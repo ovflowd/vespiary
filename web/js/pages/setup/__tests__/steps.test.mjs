@@ -1,20 +1,13 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-/** @type {Map<string, string>} */
-const stored = new Map();
-
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
   location: { hash: '#/setup' },
   addEventListener() {},
   history: { replaceState() {} },
 });
-globalThis.localStorage = /** @type {any} */ ({
-  getItem: (/** @type {string} */ key) => stored.get(key) ?? null,
-  setItem: (/** @type {string} */ key, /** @type {string} */ value) =>
-    stored.set(key, value),
-});
+const { authState } = await import('../../../lib/session.mjs');
 const { markSkipped, resumeStep, skippedSteps, STEPS, stepStates } =
   await import('../steps.mjs');
 
@@ -22,7 +15,9 @@ const NONE = {};
 const SOME = { passkey: true, providers: true, project: true };
 
 describe('setup steps', () => {
-  beforeEach(() => stored.clear());
+  beforeEach(() => {
+    authState.value = /** @type {any} */ ({ wizard: { skipped: [] } });
+  });
 
   it('lists seven steps, from the passkey to done', () => {
     assert.deepEqual(
@@ -85,7 +80,7 @@ describe('setup steps', () => {
     );
   });
 
-  it('remembers skipped steps in this browser, and forgets one once done', () => {
+  it('remembers skipped steps for this run, and forgets one once done', () => {
     markSkipped('accounts', true);
     markSkipped('project', true);
     assert.deepEqual([...skippedSteps()], ['accounts', 'project']);
@@ -93,10 +88,7 @@ describe('setup steps', () => {
     assert.deepEqual([...skippedSteps()], ['project']);
   });
 
-  it('reads a broken stored list as nothing skipped', () => {
-    stored.set('vespiary.setup.skipped', '{not json');
-    assert.equal(skippedSteps().size, 0);
-    stored.set('vespiary.setup.skipped', '{"a":1}');
+  it('starts a new run without previous skips', () => {
     assert.equal(skippedSteps().size, 0);
   });
 });

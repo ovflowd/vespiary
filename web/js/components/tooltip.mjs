@@ -107,9 +107,9 @@ export const usePlacement = (open, close, anchor, tip) => {
  * @param {boolean} open - Whether the tooltip shows
  * @param {() => void} close - Closes it
  * @param {RefObject<HTMLElement | null>} anchor - The trigger
- * @param {RefObject<HTMLElement | null>} tip - The tooltip
+ * @param {{tip: RefObject<HTMLElement | null>, consumeEscape?: boolean}} options - The tooltip and whether Escape reaches the parent panel
  */
-const useDismiss = (open, close, anchor, tip) => {
+const useDismiss = (open, close, anchor, { tip, consumeEscape = true }) => {
   // A layout effect, so Escape works from the moment the tooltip shows.
   useLayoutEffect(() => {
     if (!open) {
@@ -124,8 +124,10 @@ const useDismiss = (open, close, anchor, tip) => {
       // Only a tooltip inside the active modal can handle Escape before it.
       const modal = document.activeElement?.closest('dialog:modal');
       if (!modal || modal.contains(anchor.current)) {
-        event.preventDefault();
-        event.stopPropagation();
+        if (consumeEscape) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
         close();
       }
     };
@@ -150,32 +152,25 @@ const useDismiss = (open, close, anchor, tip) => {
 let dismissActive;
 
 /**
- * Claim the single visible tooltip at event time, even if the previous
- * trigger is still focused or waiting for the pointer to cross the gap.
- *
- * @param {RefObject<HTMLElement | null>} anchor - The last trigger
- * @param {RefObject<HTMLElement | null>} tip - The tooltip
- * @returns The open state and its handlers
+ * A preview stays open while pinned or keyboard focus is inside it.
+ * @param {boolean} pinned - Whether the trigger was activated
+ * @param {HTMLElement | null} trigger - The trigger button
+ * @param {HTMLElement | null} panel - The panel
+ * @returns {boolean} Whether the preview should stay open
  */
-const useOpen = (anchor, tip) => {
-  const [open, setOpen] = useState(false);
-  const clicked = useRef(false);
-  const timer = useRef(
-    /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined)
-  );
-  const release = useCallback(() => {
-    clearTimeout(timer.current);
-    if (dismissActive === close) {
-      dismissActive = undefined;
-    }
-  }, []);
-  const close = useCallback(() => {
-    release();
-    clicked.current = false;
-    setOpen(false);
-  }, []);
+const previewEngaged = (pinned, trigger, panel) =>
+  pinned ||
+  trigger === document.activeElement ||
+  Boolean(panel?.contains(document.activeElement));
 
-  useLayoutEffect(() => release, []);
+/**
+ * Close an overlay when its trigger disappears or its window loses focus.
+ * @param {boolean} open - The overlay is visible
+ * @param {() => void} close - Dismisses the overlay
+ * @param {RefObject<HTMLElement | null>} anchor - The trigger
+ * @param {RefObject<HTMLElement | null>} tip - The overlay
+ */
+const useTooltipLifetime = (open, close, anchor, tip) => {
   useLayoutEffect(() => {
     // A refresh can replace a trigger without sending leave or blur.
     if (open && (!anchor.current?.isConnected || !tip.current)) {
@@ -189,6 +184,40 @@ const useOpen = (anchor, tip) => {
     window.addEventListener('blur', close);
     return () => window.removeEventListener('blur', close);
   }, [open]);
+};
+
+/**
+ * Claim the single visible tooltip at event time, even if the previous
+ * trigger is still focused or waiting for the pointer to cross the gap.
+ *
+ * @param {RefObject<HTMLElement | null>} anchor - The last trigger
+ * @param {RefObject<HTMLElement | null>} tip - The tooltip
+ * @param {boolean} interactive - Whether focus can move into the panel
+ * @returns The open state and its handlers
+ */
+const useOpen = (anchor, tip, interactive = false) => {
+  const [open, setOpen] = useState(false);
+  const clicked = useRef(false);
+  const timer = useRef(
+    /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined)
+  );
+  const release = useCallback(() => {
+    clearTimeout(timer.current);
+    if (dismissActive === close) {
+      dismissActive = undefined;
+    }
+  }, []);
+  const close = useCallback(() => {
+    if (interactive && tip.current?.contains(document.activeElement)) {
+      anchor.current?.focus();
+    }
+    release();
+    clicked.current = false;
+    setOpen(false);
+  }, []);
+
+  useLayoutEffect(() => release, []);
+  useTooltipLifetime(open, close, anchor, tip);
 
   /** @param {Event} event - Entry into the trigger */
   const show = event => {
@@ -203,7 +232,12 @@ const useOpen = (anchor, tip) => {
   /** Leave time to move the pointer from the trigger onto the tooltip. */
   const leave = () => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(close, HIDE_DELAY_MS);
+    if (
+      !interactive ||
+      !previewEngaged(clicked.current, anchor.current, tip.current)
+    ) {
+      timer.current = setTimeout(close, HIDE_DELAY_MS);
+    }
   };
   /** @param {MouseEvent} event - A click or tap on a tooltip control */
   const toggle = event => {
@@ -272,7 +306,7 @@ const chain = (own, handlers) =>
  * description, open or not. The tooltip sits in the top layer, out of the
  * page's flow, so it never moves the layout, and stays inside the viewport.
  *
- * @param {{ content: Markup, children: Markup, toggleOnClick?: boolean, description?: Markup }}
+ * @param {{ content: Markup, children: Markup, toggleOnClick?: boolean, consumeEscape?: boolean, description?: Markup }}
  * props - The text, optional closed description, click behavior and the one
  * element it is about: focusable, like a button, so the keyboard reaches it
  * @returns {Markup} The element and its tooltip
@@ -281,6 +315,7 @@ export const Tooltip = ({
   content,
   children,
   toggleOnClick = true,
+  consumeEscape,
   description = content,
 }) => {
   const id = `tip-${useId()}`;
@@ -288,7 +323,7 @@ export const Tooltip = ({
   const tip = useRef(/** @type {HTMLElement | null} */ (null));
   const state = useOpen(anchor, tip);
   usePlacement(state.open, state.close, anchor, tip);
-  useDismiss(state.open, state.close, anchor, tip);
+  useDismiss(state.open, state.close, anchor, { tip, consumeEscape });
 
   const [element] = toChildArray(children);
   if (!content || !isValidElement(element)) {
@@ -323,16 +358,76 @@ export const Tooltip = ({
 };
 
 /**
+ * Treat focus moving between a preview's trigger and panel as internal.
+ * @param {ReturnType<typeof useOpen>} state - The preview's state
+ * @param {RefObject<HTMLElement | null>} anchor - The trigger
+ * @param {RefObject<HTMLElement | null>} tip - The panel
+ * @returns The trigger and panel events
+ */
+const previewHandlers = (state, anchor, tip) => {
+  /** @param {FocusEvent} event - Focus moving from the trigger or panel */
+  const blur = event => {
+    const next = /** @type {Node | null} */ (event.relatedTarget);
+    if (!anchor.current?.contains(next) && !tip.current?.contains(next)) {
+      state.close();
+    }
+  };
+  return {
+    trigger: { ...triggerHandlers(state, true), onBlur: blur },
+    panel: {
+      onPointerEnter: state.enterTip,
+      onPointerLeave: state.leave,
+      onFocusIn: state.enterTip,
+      onFocusOut: blur,
+    },
+  };
+};
+
+/**
+ * Open state, controls and hover events of a toggletip.
+ * @param {{ preview?: string, disabled?: boolean }} options - Preview text and disabled state
+ * @param {RefObject<HTMLElement | null>} anchor - The trigger
+ * @param {RefObject<HTMLElement | null>} tip - The panel
+ * @returns The open state, its controls and a preview's events
+ */
+const useToggletip = ({ preview, disabled }, anchor, tip) => {
+  const state = useOpen(anchor, tip, true);
+  const [activated, setActivated] = useState(false);
+  const open = !disabled && (preview ? state.open : activated);
+  useLayoutEffect(() => {
+    if (disabled) {
+      setActivated(false);
+    }
+  }, [disabled]);
+  /** Closes the panel and restores its trigger's focus. */
+  const close = () => {
+    if (preview) {
+      state.close();
+    } else {
+      if (tip.current?.contains(document.activeElement)) {
+        anchor.current?.focus();
+      }
+      setActivated(false);
+    }
+  };
+  usePlacement(open, close, anchor, tip);
+  useDismiss(open, close, anchor, { tip });
+  /** Toggles a panel that opens only on activation. */
+  const toggle = () => setActivated(!open);
+  const previewEvents = preview ? previewHandlers(state, anchor, tip) : null;
+  return { open, close, toggle, previewEvents };
+};
+
+/**
  * A button that opens a small panel beside it, for content a tooltip cannot
- * hold, such as buttons. Unlike a tooltip it opens only on a click, tap,
- * Enter or Space, and the keyboard tabs on into it. Escape closes it and
- * returns focus to the button; so does a press elsewhere, without moving
- * focus.
+ * hold, such as buttons. The keyboard can tab into it, and Escape closes
+ * it and returns focus to the trigger. A preview also opens on hover
+ * and focus.
  *
  * @param
- * {{ label: string, icon: Markup, children: Markup | ((close:()=>void)=>Markup), class?: string, closeOnSelect?: boolean, triggerClass?: string }}
+ * {{ label: string, icon: Markup, children: Markup | ((close:()=>void)=>Markup), class?: string, closeOnSelect?: boolean, triggerClass?: string, disabled?: boolean, alignEnd?: boolean, preview?: string }}
  * props - The button's accessible name and title, its icon, the panel, and
- * the panel's classes
+ * the panel's classes and an accessible description when it previews on hover and focus
  * @returns {Markup} The button and its panel
  */
 export const Toggletip = ({
@@ -342,41 +437,42 @@ export const Toggletip = ({
   class: extra,
   closeOnSelect,
   triggerClass,
+  disabled,
+  alignEnd,
+  preview,
 }) => {
   const id = `toggletip-${useId()}`;
   const anchor = useRef(/** @type {HTMLElement | null} */ (null));
   const tip = useRef(/** @type {HTMLElement | null} */ (null));
-  const [open, setOpen] = useState(false);
-  /** Closes the panel, giving focus back to the button when it was inside. */
-  const close = () => {
-    if (tip.current?.contains(document.activeElement)) {
-      anchor.current?.focus();
-    }
-    setOpen(false);
-  };
-  usePlacement(open, close, anchor, tip);
-  useDismiss(open, close, anchor, tip);
-
-  return html`<${Tooltip} content=${!open && label} toggleOnClick=${false}
-      ><button
-        ref=${anchor}
-        type="button"
-        class=${triggerClass ?? 'small icon ghost'}
-        aria-label=${label}
-        aria-expanded=${open ? 'true' : 'false'}
-        aria-controls=${id}
-        onClick=${() => setOpen(!open)}
-      >
-        ${icon}
-      </button><//
-    >
+  const { open, close, toggle, previewEvents } = useToggletip(
+    { preview, disabled },
+    anchor,
+    tip
+  );
+  const button = html`<button
+    ref=${anchor}
+    type="button"
+    class=${triggerClass ?? 'small icon'}
+    aria-label=${label}
+    aria-expanded=${open ? 'true' : 'false'}
+    aria-controls=${id}
+    disabled=${disabled}
+    aria-describedby=${preview ? `${id}-description` : undefined}
+    ...${previewEvents?.trigger ?? { onClick: toggle }}
+  >
+    ${icon}
+  </button>`;
+  return html`${preview ? button : html`<${Tooltip} content=${!open && label} toggleOnClick=${false}>${button}<//>`}
+    ${preview ? html`<span id=${`${id}-description`} hidden>${preview}</span>` : null}
     <div
       ref=${tip}
       id=${id}
       role="group"
       onClick=${closeOnSelect ? close : undefined}
       aria-label=${label}
+      ...${previewEvents?.panel}
       class=${['toggletip', extra].filter(Boolean).join(' ')}
+      data-align-end=${alignEnd ? 'true' : undefined}
       popover="manual"
       hidden=${!open}
     >

@@ -38,11 +38,20 @@ export const FirstPage = example(1);
 export const MiddlePage = example(5, 1000);
 export const LastPage = example(7);
 export const Loading = example(2, 340, true);
-export const SinglePage = example(1, 35);
-export const OneItem = example(1, 1);
+
 export const Thousands = example(2356, 500000);
 export const LongCounts = example(12345678, 1000000000);
-export const Empty = example(1, 0);
+/** @param {number} total - Results fitting on one page */
+const hidden = total => ({
+  ...example(1, total),
+  /** @param {{ canvasElement: HTMLElement }} context - Story canvas */
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole('navigation')).toBeNull();
+  },
+});
+export const SinglePage = hidden(50);
+export const OneItem = hidden(1);
+export const Empty = hidden(0);
 /** @type {import('@storybook/preact-vite').StoryObj<typeof Demo>} */
 export const SmallScreen = {
   ...example(4),

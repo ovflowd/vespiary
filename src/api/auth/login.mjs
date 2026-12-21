@@ -137,10 +137,15 @@ const authState = async (ctx, request, reply) => {
 
   const user = await userOf(ctx, auth ?? null);
 
+  let wizard;
+  if (user?.rights.admin) {
+    wizard = await ctx.services.webSessions.wizardState();
+  }
   reply.header('cache-control', 'no-store');
 
   return {
     setup: { completed: setup.completed, codeActive: setup.codeActive },
+    wizard,
     authenticated: Boolean(auth && auth.role !== 'node'),
     user,
     session,

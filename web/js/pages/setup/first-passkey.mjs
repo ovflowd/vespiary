@@ -229,7 +229,11 @@ function useOwnerSubmit(edits, code) {
         { reset: true, unchanged: true }
       );
       if (saved) {
-        navigate('/setup/providers');
+        navigate(
+          authState.peek()?.wizard?.completedAt === null
+            ? '/setup/providers'
+            : '/'
+        );
       }
     },
     { describe: describePasskeyError }

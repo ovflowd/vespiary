@@ -45,7 +45,7 @@ const PinCell = ({ remote }) => {
 
   return remote.hostKey
     ? html`<code class="small">${remote.hostKey.fingerprint}</code>`
-    : html`<${Badge} tone="warn">not pinned<//>`;
+    : html`<${Badge} tone="warn">Not pinned<//>`;
 };
 
 /**

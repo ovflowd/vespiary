@@ -10,6 +10,7 @@ import { loadSection, patchSection } from '../lib/settings.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
 import { useModelName } from './agent-label.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
+import { FilterChips } from './filter-chips.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { ModelPicker } from './model-popover.mjs';
@@ -215,19 +216,15 @@ export const JobModelButton = ({ job: source, reload }) => {
     ${
       job.projectId &&
       isAdmin() &&
-      html`<div class="model-scope" role="group" aria-label="Apply to">
-        ${['This job only', 'Project default'].map(
-          (title, i) =>
-            html`<button
-              type="button"
-              class="small"
-              aria-pressed=${project === Boolean(i)}
-              onClick=${() => editor.scope(Boolean(i))}
-            >
-              ${title}
-            </button>`
-        )}
-      </div>`
+      html`<${FilterChips}
+        label="Apply to"
+        value=${project ? 'project' : 'job'}
+        onChange=${(/** @type {string} */ scope) => editor.scope(scope === 'project')}
+        chips=${[
+          { value: 'job', label: 'This job only' },
+          { value: 'project', label: 'Project default' },
+        ]}
+      />`
     }
     ${defaults.error && html`<span class="error">${defaults.error.message}</span>`}
   <//>`;

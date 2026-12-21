@@ -63,11 +63,11 @@ export const MissingNotice = ({ id, shown }) =>
  */
 export const FleetState = ({ item }) => {
   if (item.usageLimited) {
-    return html`<${Badge} tone="warn">usage limit<//>`;
+    return html`<${Badge} tone="warn">Usage limit<//>`;
   }
 
   if (item.enabled === false) {
-    return html`<${Badge} tone="warn">disabled<//>`;
+    return html`<${Badge} tone="warn">Disabled<//>`;
   }
 
   return html`<${StateBadge} state=${item.state} />`;

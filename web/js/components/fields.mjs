@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
+import { IconButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { usePrefixedId } from './ui.mjs';
 
@@ -118,7 +119,7 @@ export const TextField = props => {
  * A select in a Field.
  *
  * @param
- * {{ label: Markup, hint?: Markup, error?: string | null, value: string, onChange: (value: string) => void, options: (string | { value: string, label: string })[], required?: boolean }}
+ * {{ label: Markup, hint?: Markup, error?: string | null, value: string, onChange: (value: string) => void, options: (string | { value: string, label: string, disabled?: boolean })[], required?: boolean }}
  * props - Label, value, change handler and the options
  * @returns {Markup} The field
  */
@@ -138,7 +139,9 @@ export const SelectField = props =>
         ${props.options.map(option =>
           typeof option === 'string'
             ? html`<option value=${option}>${option}</option>`
-            : html`<option value=${option.value}>${option.label}</option>`
+            : html`<option value=${option.value} disabled=${option.disabled}>
+                ${option.label}
+              </option>`
         )}
       </select>`}
   <//>`;
@@ -251,14 +254,11 @@ export const SearchField = ({
         />
         ${
           text
-            ? html`<button
-                type="button"
-                class="ghost icon small"
-                aria-label="Clear the search"
+            ? html`<${IconButton}
+                label="Clear the search"
                 onClick=${clearAndFocus}
-              >
-                <${Icon} name="close" />
-              </button>`
+                icon="close"
+              />`
             : null
         }
       </div>`}

@@ -62,7 +62,7 @@ export const RowAction = ({
   onClick,
 }) =>
   html`<${ActionButton}
-    class=${classes('small', !labelled && 'icon', primary && 'primary', !labelled && !primary && 'ghost', danger && 'destructive', danger && labelled && 'danger')}
+    class=${classes('small', !labelled && 'icon', primary && 'primary', danger && 'destructive', danger && labelled && 'danger')}
     opensDialog=${opensDialog}
     label=${label}
     title=${title}

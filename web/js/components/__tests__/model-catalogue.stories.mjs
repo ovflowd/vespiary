@@ -230,7 +230,16 @@ export const Installed = {
     await expect(
       canvas.getByRole('progressbar', { name: 'Pulling qwen3:30b' })
     ).toBeVisible();
-    await expect(canvas.getByText('in memory')).toBeVisible();
+    await expect(canvas.getByText('In memory')).toBeVisible();
+    const use = canvas.getByRole('group', { name: 'Use for swarm: gemma3:4b' });
+    const options = within(use).getByRole('button', {
+      name: 'Use options for gemma3:4b',
+    });
+    await userEvent.click(options);
+    const project = canvas.getByRole('button', { name: 'Use for a project' });
+    await expect(project).toBeVisible();
+    await userEvent.click(project);
+    await expect(options).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(
       canvas.getByRole('button', { name: 'More actions for gemma3:4b' })
     );
@@ -279,7 +288,7 @@ export const ModelDetails = {
     ],
     updated: '2025-10-10',
     remove: () => fn(),
-    selector: html`<span>Install on node-1</span>`,
+    selector: () => html`<span>Install on node-1</span>`,
   },
 };
 

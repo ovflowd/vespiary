@@ -2,11 +2,9 @@ import { useState } from 'preact/hooks';
 
 import { DASH, plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { CopyButton } from './buttons.mjs';
+import { CopyButton, IconButton } from './buttons.mjs';
 import { Modal } from './dialog.mjs';
-import { Icon } from './icons.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
-import { Tooltip } from './tooltip.mjs';
 import { Badge } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -218,16 +216,7 @@ export const DataCell = ({
   const shown = open ? withoutRedacted(data) : { value: data, hidden: 0 };
   return html`<span class="data-cell">
     ${dataSummary(shown.value).map(([key, value]) => html`<${Badge} plain=${true} title=${value}>${key}=${summaryLabel?.(key, value) ?? value}<//>`)}
-    <${Tooltip} content="Details">
-      <button
-        type="button"
-        class="ghost icon small"
-        onClick=${() => setOpen(true)}
-      >
-        <${Icon} name="info" />
-        <span class="sr-only">${name}</span>
-      </button>
-    <//>
+    <${IconButton} label=${name} icon="info" onClick=${() => setOpen(true)} />
     <${Modal}
       open=${open}
       title=${title}

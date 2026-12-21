@@ -11,18 +11,33 @@ import { DraftScope } from '../../lib/draft-scope.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { authState } from '../../lib/session.mjs';
+import { GettingStarted } from '../../pages/overview/getting-started.mjs';
 import { ProjectsPage } from '../../pages/projects.mjs';
 import { SetupPage } from '../../pages/setup.mjs';
+import { SetupAdvanced } from '../../pages/setup/action.mjs';
 import { StepArt } from '../../pages/setup/art.mjs';
 import { FirstPasskeyPage } from '../../pages/setup/first-passkey.mjs';
 import { SetupFrame, StepRail } from '../../pages/setup/frame.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { Shell } from '../layout.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
-/** Where the wizard keeps the steps skipped in this browser. */
-const SKIPPED_KEY = 'vespiary.setup.skipped';
+const OWNER = {
+  authenticated: true,
+  setup: { completed: true, codeActive: false },
+  user: {
+    actor: 'owner',
+    via: 'passkey',
+    role: 'owner',
+    credentialId: 'owner',
+    person: null,
+    rights: { admin: true, actions: [], projects: null },
+  },
+  session: null,
+  instance: { name: 'vespiary', rpName: 'Vespiary' },
+};
 
 /** A fresh install: nothing made yet, settings at their defaults. */
 const FRESH = {
@@ -220,17 +235,21 @@ const api = answers => () => {
  * A story `beforeEach` that answers the API and marks steps skipped.
  *
  * @param {Record<string, unknown>} answers - The API's answers
- * @param {string[]} [skipped] - The steps skipped in this browser
+ * @param {string[]} [skipped] - The steps skipped on this instance
  * @returns {() => () => void} The hook
  */
 const setup =
   (answers, skipped = []) =>
   () => {
-    localStorage.setItem(SKIPPED_KEY, JSON.stringify(skipped));
-    const restore = api(answers)();
+    const auth = authState.peek();
+    authState.value = {
+      ...OWNER,
+      wizard: { step: null, skipped, completedAt: null, completedBy: null },
+    };
+    const restore = api({ 'POST /auth/wizard': {}, ...answers })();
 
     return () => {
-      localStorage.removeItem(SKIPPED_KEY);
+      authState.value = auth;
       restore();
     };
   };
@@ -366,7 +385,21 @@ export const PasskeyBack = {
 
 /** @type {StoryObj<typeof SetupFrame>} */
 export const Agents = {
-  beforeEach: setup(FRESH),
+  beforeEach: setup({
+    ...FRESH,
+    ...MADE,
+    '/settings/orchestrator': {
+      ...FRESH['/settings/orchestrator'],
+      value: { ...FRESH['/settings/orchestrator'].value, account: 'paused' },
+    },
+    '/accounts': {
+      accounts: [
+        ...MADE['/accounts'].accounts,
+        { provider: 'claude', id: 'paused', label: 'Paused', enabled: false },
+        { provider: 'claude', id: 'off', label: 'Off', status: 'disabled' },
+      ],
+    },
+  }),
   render: () => html`<${SetupPage} step="providers" />`,
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Choose your agents');
@@ -382,6 +415,26 @@ export const Agents = {
     await waitFor(() =>
       expect(canvas.getByRole('link', { name: 'Skip for now' })).toBeVisible()
     );
+    const picker = within(
+      canvas.getByRole('group', { name: 'Orchestrator' })
+    ).getByRole('button', {
+      name: /Model and effort/,
+    });
+    await userEvent.click(picker);
+    const account = await canvas.findByRole('combobox', { name: 'Account' });
+    const options = within(account);
+    const paused = await options.findByRole('option', {
+      name: 'Paused (disabled)',
+    });
+    await expect(paused).toBeDisabled();
+    await expect(account).toHaveValue('paused');
+    for (const choice of ['acc_work', '']) {
+      await userEvent.selectOptions(account, choice);
+      await expect(account).toHaveValue(choice);
+      await expect(
+        options.getAllByRole('option').map(item => item.textContent)
+      ).toEqual(['Automatic', 'work']);
+    }
   },
 };
 
@@ -758,6 +811,9 @@ export const DoneComplete = {
       expect(canvas.getByText('Chat account linked')).toBeVisible()
     );
     await expect(canvas.queryByRole('link', { name: /^Set up/ })).toBeNull();
+    await expect(
+      canvas.getByRole('button', { name: 'Finish setup' })
+    ).toBeVisible();
   },
 };
 
@@ -887,20 +943,6 @@ const projectDraftNavigation = flow => {
       const current = window.location.hash;
       const auth = authState.peek();
       navigate(away, { replace: true });
-      authState.value = {
-        authenticated: true,
-        setup: { completed: true, codeActive: false },
-        user: {
-          actor: 'owner',
-          via: 'passkey',
-          role: 'owner',
-          credentialId: 'owner',
-          person: null,
-          rights: { admin: true, actions: [], projects: null },
-        },
-        session: null,
-        instance: { name: 'vespiary', rpName: 'Vespiary' },
-      };
       const restore = setup({
         ...FRESH,
         ...MADE,
@@ -1042,3 +1084,47 @@ const projectDraftNavigation = flow => {
 export const SetupProjectDraftNavigation = projectDraftNavigation('setup');
 export const EditProjectDraftNavigation = projectDraftNavigation('edit');
 export const ManualImportDraftNavigation = projectDraftNavigation('import');
+
+/** @type {StoryObj<typeof SetupFrame>} */
+export const Completed = {
+  beforeEach: () => {
+    const restore = setup(FRESH)();
+    authState.value = {
+      ...OWNER,
+      wizard: { step: null, skipped: [], completedAt: 1, completedBy: 'owner' },
+    };
+    return restore;
+  },
+  parameters: { layout: 'fullscreen' },
+  render: () =>
+    html`<${Shell}
+      ><h1>Overview</h1>
+      <${GettingStarted}
+    /><//>`,
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('a[href^="#/setup"]')).toBeNull();
+    await expect(
+      within(canvasElement).queryByText(/Finish setting up/)
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
+export const RunAgain = {
+  beforeEach: Completed.beforeEach,
+  render: () => html`<${SetupAdvanced} /><${ConfirmHost} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByText('Advanced'));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Run setup again' })
+    );
+    const dialog = await canvas.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+    await expect(
+      canvas.getByRole('button', { name: 'Run setup again' })
+    ).toBeVisible();
+  },
+};

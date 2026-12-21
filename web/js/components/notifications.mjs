@@ -5,8 +5,8 @@ import { chatOpen, inboxOpen as open, toggleChat } from '../lib/chat.mjs';
 import { html } from '../lib/html.mjs';
 import { useInboxSelection } from '../lib/inbox-selection.mjs';
 import { useFeed } from '../lib/notification-feed.mjs';
+import { IconButton } from './buttons.mjs';
 import { dockButton, useNarrow, useDockTransition } from './chat/dock.mjs';
-import { Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import {
   DeliveryLink,
@@ -16,9 +16,9 @@ import {
 } from './notification-controls.mjs';
 import { alertSummary, Row, useInboxProjects } from './notification-rows.mjs';
 import { PagingFooter } from './paging.mjs';
+import { SideSheet } from './side-sheet.mjs';
 import { SkeletonRow } from './skeleton.mjs';
 import { pendingReviews } from './terms.mjs';
-import { Tooltip } from './tooltip.mjs';
 import { ErrorNotice } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
@@ -52,20 +52,19 @@ const toggle = event => {
 export const Bell = () => {
   const { count, critical, activityUnread } = notificationTotals.value;
   const label = `Notifications, ${count} need attention${activityUnread ? ', unread activity' : ''}`;
-  return html`<${Tooltip} content=${!open.value && label} toggleOnClick=${false}
-    ><button
-      class="ghost small inbox-bell"
-      aria-label=${label}
-      aria-expanded=${open.value}
-      aria-keyshortcuts="Alt+N"
-      data-tone=${critical ? 'critical' : (count && 'warning') || ''}
-      onClick=${toggle}
-    >
-      <${Icon}
-        name="bell"
-      />${count ? html`<span>${count}</span>` : null}${activityUnread && html`<span class="inbox-dot" aria-hidden="true"></span>`}
-    </button><//
-  >`;
+  return html`<${IconButton}
+    class="inbox-bell"
+    label=${label}
+    tooltip=${!open.value && label}
+    expanded=${open.value}
+    aria-keyshortcuts="Alt+N"
+    data-tone=${critical ? 'critical' : (count && 'warning') || ''}
+    onClick=${toggle}
+  >
+    <${Icon} name="bell" />
+    ${count ? html`<span class="count" aria-hidden="true">${count}</span>` : null}
+    ${activityUnread && html`<span class="inbox-dot" aria-hidden="true"></span>`}
+  <//>`;
 };
 
 /** @param {number} at - Event instant
@@ -80,13 +79,14 @@ const day = at => {
   return date.toDateString() === today.toDateString() ? 'Yesterday' : 'Earlier';
 };
 
-/** @param {{items:Entry[],change:Change,count?:number}} props - Visible rows and priority total
+/** @param {{items:Entry[],change:Change,count?:number,selecting?:boolean}} props - Visible rows and priority total
  * @returns {Markup} Priority notices and recent activity */
-export const Inbox = ({ items, change, count }) => {
+export const Inbox = ({ items, change, count, selecting = false }) => {
   const bulk = useInboxSelection(
     items,
     change,
-    row => alertSummary(row) ?? row.title
+    row => alertSummary(row) ?? row.title,
+    selecting
   );
   const byId = useInboxProjects(items);
   const attention = items.filter(row => row.actionable);
@@ -222,6 +222,11 @@ export const Notifications = () => {
   const list = useRef(/** @type {HTMLDivElement|null} */ (null));
   const mounted = useDockTransition(visible, narrow, slot);
   const controls = useFilters();
+  useLayoutEffect(() => {
+    if (!visible) {
+      controls.setSelecting(false);
+    }
+  }, [visible]);
   const { data, error, reload, items, paging, change } = useFeed(
     controls.filters
   );
@@ -242,30 +247,21 @@ export const Notifications = () => {
     />
     <div class="inbox-scroll" ref=${list}>
       <${ErrorNotice} error=${error} retry=${reload} />
-      ${data ? html`<${Inbox} items=${items} change=${change} count=${data.count} />${paging.next && html`<${PagingFooter} paging=${paging} />`}` : !error && html`<${SkeletonRow} label="Loading notifications" />`}
+      ${data ? html`<${Inbox} selecting=${visible && controls.selecting} items=${items} change=${change} count=${data.count} />${paging.next && html`<${PagingFooter} paging=${paging} />`}` : !error && html`<${SkeletonRow} label="Loading notifications" />`}
     </div>
   </div>`;
-  return html`${live}${
-    narrow
-      ? html`<${Modal}
-          open
-          actions=${html`<${DeliveryLink} />`}
-          focusClose
-          title=${title}
-          class="chat-sheet"
-          onClose=${toggle}
-          >${body}<//
-        >`
-      : html`<div
-          class="chat-slot"
-          ref=${slot}
-          inert=${!visible}
-          data-open=${String(visible)}
-        >
-          <aside class="chat-dock inbox-panel" aria-label="Notifications">
-            <${PanelHeader} title=${title} close=${toggle} />
-            ${body}
-          </aside>
-        </div>`
-  }`;
+  return html`${live}<${SideSheet}
+      side="left"
+      narrow=${narrow}
+      open=${visible}
+      title=${title}
+      onClose=${toggle}
+      actions=${narrow ? html`<${DeliveryLink} />` : undefined}
+      focusClose
+      slot=${slot}
+      dockClass="inbox-panel"
+    >
+      ${!narrow && html`<${PanelHeader} title=${title} close=${toggle} />`}
+      ${body}
+    <//>`;
 };

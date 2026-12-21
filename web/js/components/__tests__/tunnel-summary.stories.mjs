@@ -1,4 +1,4 @@
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { RecentConnections } from '../recent-connections.mjs';
@@ -132,12 +132,18 @@ export const Errors = {
     const removed = await canvas.findByText('Retired worker');
     await expect(removed).toBeVisible();
     await expect(canvas.getByText('Disconnected')).toBeVisible();
-    await userEvent.click(
-      canvas.getByText('Calls by operation or path · last day')
-    );
+    const trigger = canvas.getByRole('button', {
+      name: /Calls by operation or path.*last day/,
+    });
+    await userEvent.click(trigger);
+    const dialog = within(canvas.getByRole('dialog'));
     await expect(
-      canvas.getByText('health', { selector: 'details[open] *' })
+      dialog.getByRole('rowheader', { name: 'health' })
     ).toBeVisible();
+    canvas
+      .getByRole('dialog')
+      .dispatchEvent(new Event('cancel', { cancelable: true }));
+    await waitFor(() => expect(trigger).toHaveFocus());
   },
   args: {
     view: {

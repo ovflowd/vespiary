@@ -168,6 +168,21 @@ const EntryDetails = ({ entry, steps }) => {
  */
 const TimelineItem = ({ entry }) => {
   const kind = TIMELINE_KINDS[entry.kind] ?? TIMELINE_KINDS.other;
+  return html`<li
+    class=${classes('timeline-entry', `tone-${kind.tone}`, entry.fresh && 'fresh')}
+  >
+    <span class="timeline-time"
+      >${entry.at || !entry.body ? html`<${Time} at=${entry.at} />` : null}</span
+    >
+    <${Marker} icon=${kind.icon} />
+    <div class="timeline-body">
+      ${entry.body ?? html`<${EventSummary} entry=${entry} />`}
+    </div>
+  </li>`;
+};
+
+/** @param {{entry:TimelineEntry}} props - Standard event text and details */
+function EventSummary({ entry }) {
   const steps = entry.steps ?? [];
   const folded = steps.length > 1;
   const title = entry.href?.includes('/jobs/')
@@ -179,24 +194,17 @@ const TimelineItem = ({ entry }) => {
       >`
     : html`<span class="timeline-text">${entry.content ?? entry.text}</span>`;
 
-  return html`<li
-    class=${classes('timeline-entry', `tone-${kind.tone}`, entry.fresh && 'fresh')}
-  >
-    <span class="timeline-time"><${Time} at=${entry.at} /></span>
-    <${Marker} icon=${kind.icon} />
-    <div class="timeline-body">
-      ${
-        folded
-          ? html`<${Progression} label=${entry.label} steps=${steps} />`
-          : html`<span class="timeline-label">${entry.label}</span>`
-      }
-      ${entry.text ? text : null}
-      ${entry.note ? html`<span class="timeline-note muted small">${entry.note}</span>` : null}
-      ${folded || entry.text || entry.note ? html`<${EntryDetails} entry=${entry} steps=${steps} />` : null}
-    </div>
-  </li>`;
-};
-
+  return html`
+    ${
+      folded
+        ? html`<${Progression} label=${entry.label} steps=${steps} />`
+        : html`<span class="timeline-label">${entry.label}</span>`
+    }
+    ${entry.text ? text : null}
+    ${entry.note ? html`<span class="timeline-note muted small">${entry.note}</span>` : null}
+    ${folded || entry.text || entry.note ? html`<${EntryDetails} entry=${entry} steps=${steps} />` : null}
+  `;
+}
 /**
  * Events as a timeline: the time on the left, a marker per event on a
  * vertical rail, and what happened on the right, linked to what it happened

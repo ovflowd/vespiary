@@ -135,7 +135,7 @@ export const Table = {
     await expect(
       canvas.getByRole('link', { name: 'team/site' })
     ).toHaveAttribute('href', 'https://git.example.org/team/site');
-    await expect(canvas.getByText('default for github.com')).toBeVisible();
+    await expect(canvas.getByText('Default for github.com')).toBeVisible();
     await expect(canvas.getByText('nas.lan:reports/2026')).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Copy the clone URL of site' })
@@ -165,7 +165,7 @@ export const AccountCards = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('@ovflowd')).toBeVisible();
     await expect(canvas.getByText('@deploy')).toBeVisible();
-    await expect(canvas.getByText('default for github.com')).toBeVisible();
+    await expect(canvas.getByText('Default for github.com')).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Remove forge' })
     ).toBeVisible();

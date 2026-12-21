@@ -1,10 +1,14 @@
 import { useEffect, useRef } from 'preact/hooks';
 
 import { SkeletonCard } from '../components/skeleton.mjs';
+import { api } from '../lib/api.mjs';
 import { DraftScope } from '../lib/draft-scope.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
+import { authState } from '../lib/session.mjs';
+import { toastError } from '../lib/toast.mjs';
+import { WizardAction } from './setup/action.mjs';
 import { AgentsStep } from './setup/agents-step.mjs';
 import { loadWizardChecks } from './setup/checks.mjs';
 import { DoneStep } from './setup/done-step.mjs';
@@ -70,9 +74,28 @@ const useChecks = step => {
   };
 };
 
+/** @param {string} step - A known, signed-in setup page */
+async function saveProgress(step) {
+  const state = authState.peek();
+  if (state?.wizard?.completedAt !== null || state.wizard.step === step) {
+    return;
+  }
+  const wizard = { ...state.wizard, step };
+  authState.value = { ...state, wizard };
+  try {
+    await api.post('/auth/wizard', {
+      action: 'progress',
+      step,
+      skipped: wizard.skipped,
+    });
+  } catch (error) {
+    toastError(error);
+  }
+}
+
 /**
  * The setup wizard after the first passkey, one step per page. `/setup` and
- * an unknown step resume at the first step neither done nor skipped.
+ * an unknown step resume at the last page visited.
  *
  * @param {{ step?: string }} props - The step, from `/setup/:step`
  * @returns {Markup} The page
@@ -83,10 +106,18 @@ export const SetupPage = ({ step = '' }) => {
   const skipped = skippedSteps();
 
   useEffect(() => {
+    if (known) {
+      void saveProgress(step);
+    }
+  }, [step]);
+  useEffect(() => {
     if (!known && loaded) {
-      navigate(`/setup/${resumeStep(checks, skippedSteps())}`, {
-        replace: true,
-      });
+      navigate(
+        `/setup/${authState.peek()?.wizard?.step ?? resumeStep(checks, skippedSteps())}`,
+        {
+          replace: true,
+        }
+      );
     }
   }, [known, loaded]);
 
@@ -119,5 +150,6 @@ export const SetupPage = ({ step = '' }) => {
     <${DraftScope} key=${step} name=${`setup:${step}`}>
       <${View} onChange=${reload} checks=${checks} skipped=${skipped} />
     <//>
+    ${step !== 'done' && html`<${WizardAction} action="skip" />`}
   <//>`;
 };

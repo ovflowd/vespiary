@@ -328,9 +328,14 @@ listener, connected count, joined satellites and last 20 connection changes. The
 URL uses the same default as **Add a node**. Set `instance.publicUrl` if it points to localhost
 or omits a proxy prefix. Each satellite authenticates with its bound node token.
 
-The last hour and day include the current minute and the previous 59 or 1,439 minutes
-since startup. Calls count on completion in either direction. Errors include failed calls
-and timeouts. In the Satellites table, calls and bytes cover both directions since tracking
+Traffic covers the current minute and the previous 59, 1,439 or 10,079 minutes for the
+hour, day or week. Restarting the listener clears these counters. Calls count on completion
+in either direction. Errors include failed calls and timeouts. Per-operation bytes count
+associated frames at the hub, including retries. The traffic card also counts control frames.
+Latency percentiles use the most recent 40 completions per row within the window, including
+time spent waiting for a satellite to reconnect.
+
+In the Satellites table, calls and bytes cover both directions since tracking
 began for each satellite. **Tunnel settings** opens **Settings → Cluster → Tunnel**.
 Search for “tunnel” there and use **View Tunnel** to return.
 

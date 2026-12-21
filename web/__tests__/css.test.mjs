@@ -138,21 +138,25 @@ describe('dashboard stylesheet layout', () => {
     }
   });
 
-  it('gives row action buttons one fixed height, and icon-only ones the same width', () => {
-    const button = rules.find(
-      rule => rule.selector === '.row-actions > button'
+  it('gives compact actions matching heights and keeps icon buttons square', () => {
+    const row = rules.find(rule =>
+      rule.selector.split(/,\s*/).includes('.row-actions > button')
     );
     const icon = rules.find(
-      rule => rule.selector === '.row-actions > button.icon'
+      rule => rule.selector === 'button.icon,\n.button.icon'
     );
-    assert.ok(button && icon, 'rules for row action buttons');
-    const [height] = declared(button.body, 'height');
-    assert.ok(height, 'a fixed height');
-    assert.deepEqual(declared(icon.body, 'width'), [height]);
+    const compact = rules.find(
+      rule => rule.selector === ':is(button, .button).icon.small'
+    );
+    assert.ok(row && icon && compact, 'rules for row actions and icons');
+    assert.deepEqual(
+      declared(row.body, 'height'),
+      declared(compact.body, '--icon-height')
+    );
+    assert.deepEqual(declared(icon.body, 'width'), ['var(--icon-height)']);
+    assert.deepEqual(declared(icon.body, 'height'), ['var(--icon-height)']);
     const busy = rules.find(
-      rule =>
-        rule.selector ===
-        ".row-actions > button.icon[aria-busy='true'] > svg.icon"
+      rule => rule.selector === "button[aria-busy='true'] > .spinner + svg.icon"
     );
     assert.deepEqual(
       declared(busy?.body ?? '', 'display'),

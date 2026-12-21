@@ -152,7 +152,7 @@ export const ProjectAccount = ({ row, accounts }) => {
 
   return html`${account.label}
     <div class="muted small">
-      ${row.accountFrom === 'mapping' ? 'chosen' : `default for ${account.host}`}
+      ${row.accountFrom === 'mapping' ? 'Chosen' : `Default for ${account.host}`}
     </div>`;
 };
 

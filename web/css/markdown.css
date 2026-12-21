@@ -408,21 +408,10 @@ a.md-help {
   margin: 0;
   border: 0;
 }
-.md-editor .tabs button[role='tab'],
-.md-bar button {
-  min-height: 1.9rem;
+.md-editor .tabs button[role='tab'] {
+  min-height: var(--control-sm);
   padding: 0.25rem 0.45rem;
   font-size: 0.85rem;
-}
-.md-bar button {
-  background: transparent;
-  border: 0;
-  min-width: 1.9rem;
-  color: var(--muted);
-}
-.md-bar button:hover {
-  background: var(--surface-2);
-  color: var(--text);
 }
 .md-editor textarea {
   display: block;
@@ -493,12 +482,6 @@ a.md-help:hover {
 .md-group + .md-group {
   border-left: 1px solid var(--border);
   padding-left: 0.2rem;
-}
-.md-bar button {
-  padding: 0.2rem;
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
 }
 .md-options {
   position: absolute;

@@ -4,7 +4,6 @@ import { WebSocketServer } from 'ws';
 
 import { createFailureThrottle } from '#api/auth/throttle.mjs';
 import { conflict, isVespiaryError, unavailable } from '#core/errors.mjs';
-import { parseJsonOrNull } from '#core/text.mjs';
 
 import {
   TUNNEL_MAX_IN_FLIGHT,
@@ -29,6 +28,7 @@ import {
   tunnelView,
 } from './tunnel-hub-state.mjs';
 import {
+  apiAnswer,
   BASE_TUNNEL_OPS,
   errorResponse,
   nodeFrame,
@@ -76,28 +76,6 @@ const hubs = new WeakMap();
 export const getTunnelHub = ctx => hubs.get(ctx.config) ?? null;
 
 /**
- * The frame answering a node's API call with what the API said.
- *
- * @param {number} id - The request id
- * @param {{ statusCode: number, body: string }} response - The API answer
- * @returns {Record<string, unknown>} The response frame
- */
-const apiAnswer = (id, response) => {
-  const payload = parseJsonOrNull(response.body);
-
-  if (response.statusCode < 400) {
-    return { type: 'response', id, ok: true, result: payload };
-  }
-
-  const fallback = {
-    code: response.statusCode >= 500 ? 'E_UNAVAILABLE' : 'E_INVALID',
-    message: `primary answered HTTP ${response.statusCode}`,
-  };
-
-  return { type: 'response', id, ok: false, error: payload?.error ?? fallback };
-};
-
-/**
  * Runs a node's satellite API call through the API itself, as that node:
  * the same routes, auth, validation and rate limit as over HTTPS, with the
  * token checked again on every call.
@@ -106,13 +84,17 @@ const apiAnswer = (id, response) => {
  * @param {NodeTunnel} tunnel - The node's tunnel
  * @param {{ id: number, method: 'GET' | 'POST', path: string, body?: unknown }}
  * frame - The request
+ * @param {number} bytesIn - Request size
  * @returns {Promise<void>}
  */
-const dispatch = async (state, tunnel, frame) => {
+const dispatch = async (state, tunnel, frame, bytesIn) => {
   const { peer } = tunnel;
   const hasBody = frame.body !== undefined;
   const key = `${frame.method} ${frame.path}`;
 
+  const started = performance.now();
+  let bytesOut = 0;
+  let failed = true;
   tunnel.requests += 1;
 
   try {
@@ -131,27 +113,27 @@ const dispatch = async (state, tunnel, frame) => {
     const fits = Buffer.byteLength(text) <= TUNNEL_PRIMARY_FRAME_MAX;
 
     // Too large for a frame is no failure: the node repeats it over HTTPS.
-    tunnel.stats.count(
-      'requests',
-      key,
-      fits && response.statusCode >= 400 ? 'failed' : 'ok'
-    );
-
+    failed = fits && response.statusCode >= 400;
     if (fits) {
-      send(tunnel, text);
+      bytesOut = send(tunnel, text);
     } else {
       const tooLarge = unavailable('the answer is too large for the tunnel');
 
-      send(tunnel, {
+      bytesOut = send(tunnel, {
         ...errorResponse(frame.id, tooLarge),
         retryHttps: true,
       });
     }
   } catch (error) {
     state.log.warn({ err: error, nodeId: tunnel.nodeId }, 'tunnel call failed');
-    tunnel.stats.count('requests', key, 'failed');
-    send(tunnel, errorResponse(frame.id, error));
+    failed = true;
+    bytesOut = send(tunnel, errorResponse(frame.id, error));
   } finally {
+    tunnel.stats.count('requests', key, failed ? 'failed' : 'ok', {
+      ms: Math.round(performance.now() - started),
+      bytesIn,
+      bytesOut,
+    });
     tunnel.requests -= 1;
   }
 };
@@ -163,19 +145,27 @@ const dispatch = async (state, tunnel, frame) => {
  * @param {HubState} state - The hub
  * @param {NodeTunnel} tunnel - The node's tunnel
  * @param {any} frame - The parsed frame
+ * @param {number} bytesIn - Frame size
  * @returns {void}
  */
-const onFrame = (state, tunnel, frame) => {
+const onFrame = (state, tunnel, frame, bytesIn) => {
   if (frame.type === 'response') {
-    state.calls.settle(tunnel.nodeId, frame);
+    state.calls.settle(tunnel.nodeId, frame, bytesIn);
   } else if (frame.type !== 'request') {
     tunnel.closing = 'bad-frame';
     tunnel.ws.close(CLOSE.badFrame, 'unexpected frame');
   } else if (tunnel.requests >= TUNNEL_MAX_IN_FLIGHT) {
-    tunnel.stats.count('requests', `${frame.method} ${frame.path}`, 'failed');
-    send(tunnel, errorResponse(frame.id, unavailable('too many calls')));
+    const bytesOut = send(
+      tunnel,
+      errorResponse(frame.id, unavailable('too many calls'))
+    );
+    tunnel.stats.count('requests', `${frame.method} ${frame.path}`, 'failed', {
+      ms: 0,
+      bytesIn,
+      bytesOut,
+    });
   } else {
-    void dispatch(state, tunnel, frame);
+    void dispatch(state, tunnel, frame, bytesIn);
   }
 };
 
@@ -324,10 +314,11 @@ const attach = (state, ws, peer) => {
       tunnel = register(state, { ws, peer }, frame);
     }
 
-    tunnel?.stats.frame('in', messageSize(data));
+    const size = messageSize(data);
+    tunnel?.stats.frame('in', size);
 
     if (frame.type !== 'hello') {
-      onFrame(state, /** @type {NodeTunnel} */ (tunnel), frame);
+      onFrame(state, /** @type {NodeTunnel} */ (tunnel), frame, size);
     }
   });
 

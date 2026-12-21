@@ -150,7 +150,9 @@ export const LongLink = {
     await expect(link.scrollWidth).toBeGreaterThan(link.clientWidth);
     await expect(getComputedStyle(link).textOverflow).toBe('ellipsis');
     await waitFor(() =>
-      expect(dialog.querySelector('[role="tooltip"]')).toBeInTheDocument()
+      expect(
+        link.parentElement?.querySelector('[role="tooltip"]')
+      ).toBeInTheDocument()
     );
     await userEvent.hover(link);
     await waitFor(() =>

@@ -1,17 +1,18 @@
-import { expect, spyOn, waitFor } from 'storybook/test';
+import { expect, spyOn, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
 import { MessagingPage } from '../../pages/messaging.mjs';
 import { ProfileIdentities } from '../people/identities.mjs';
+import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const person = {
-  id: 'pe_01ma4x5v3pxxekvtdmf97q',
+  id: 'person_story',
   name: 'Rae Kim',
-  roles: ['approver'],
+  roles: ['owner'],
   identities: {},
 };
 
@@ -27,19 +28,17 @@ export default {
  *
  * @param {string} query - People page query
  * @param {string[]} platforms - Connected platforms
+ * @param {number} count - Additional people in the directory
  * @returns {() => void} Restores the route and API
  */
-const showPeople = (query, platforms = []) => {
+const showPeople = (query, platforms = [], count = 0) => {
   const previous = location.value;
   const url = window.location.href;
   location.value = { path: '/people', query: new URLSearchParams(query) };
-  const people = query.startsWith('person=')
-    ? Array.from({ length: 60 }, (_, i) => ({
-        ...person,
-        id: String(i),
-        name: 'Another person',
-      }))
-    : [];
+  const people = Array.from(
+    { length: query.startsWith('person=') ? 60 : count },
+    (_, i) => ({ ...person, id: String(i), name: `Another person ${i}` })
+  );
   const get = spyOn(api, 'get').mockResolvedValue({
     people: [
       ...people,
@@ -49,7 +48,9 @@ const showPeople = (query, platforms = []) => {
     ],
     channels: platforms.map(platform => ({ platform })),
     passkeys: [],
-    invites: [],
+    invites: [
+      { person, idHash: 'invite_story', expiresAt: Date.UTC(2027, 0, 1) },
+    ],
   });
   const post = spyOn(api, 'post').mockResolvedValue({ learned: 0 });
   return () => {
@@ -62,6 +63,7 @@ const showPeople = (query, platforms = []) => {
 
 /** @type {StoryObj<typeof MessagingPage>} */
 export const Directory = {
+  name: 'Owner directory',
   beforeEach: () => showPeople(''),
   render: () => html`<${MessagingPage} />`,
   play: async ({ canvas, userEvent }) => {
@@ -71,14 +73,57 @@ export const Directory = {
       `#/people?person=${person.id}`
     );
     await expect(canvas.queryByText('Chat channels')).toBeNull();
-    await expect(
-      canvas.getByRole('button', { name: 'Invite person' })
-    ).toBeVisible();
+    const header = within(canvas.getByRole('banner'));
+    const invite = header.getByRole('button', { name: 'Invite person' });
+    const add = header.getByRole('button', { name: 'Add person' });
+    await expect(invite).toHaveClass('primary');
+    await expect(add).toBeVisible();
+    await expect(canvas.getAllByRole('button', { name: 'Add person' })).toEqual(
+      [add]
+    );
+    await expect(invite.parentElement).toBe(add.parentElement);
+    await expect(invite.getBoundingClientRect().height).toBe(
+      add.getBoundingClientRect().height
+    );
+    await expect(invite.getBoundingClientRect().top).toBe(
+      add.getBoundingClientRect().top
+    );
+    await expect(header.getByText(/sign-in link/)).toBeVisible();
+    await userEvent.click(invite);
+    const inviteDialog = await canvas.findByRole('dialog', {
+      name: 'Invite a person',
+    });
+    await userEvent.click(
+      within(inviteDialog).getByRole('button', { name: 'Cancel' })
+    );
+    await userEvent.click(add);
+    const addDialog = await canvas.findByRole('dialog', {
+      name: 'Add a person',
+    });
+    await userEvent.click(
+      within(addDialog).getByRole('button', { name: 'Cancel' })
+    );
     const search = canvas.getByRole('searchbox');
     await userEvent.type(search, 'Morgan');
     await canvas.findByText('No matching people');
     await userEvent.clear(search);
     await canvas.findByRole('link', { name: person.name });
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const MemberDirectory = {
+  parameters: { rights: { admin: false, actions: ['ask'], projects: null } },
+  beforeEach: Directory.beforeEach,
+  render: Directory.render,
+  play: async ({ canvas }) => {
+    await canvas.findByRole('link', { name: person.name });
+    await expect(
+      canvas.queryByRole('button', { name: 'Invite person' })
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: 'Add person' })
+    ).toBeNull();
   },
 };
 
@@ -98,7 +143,7 @@ export const Profile = {
   play: async ({ canvas }) => {
     const profile = await canvas.findByText(person.name);
     await expect(profile).toBeVisible();
-    await expect(canvas.queryByText('Another person')).toBeNull();
+    await expect(canvas.queryByText(/Another person/)).toBeNull();
     await expect(
       canvas.getByRole('link', { name: 'All people' })
     ).toHaveAttribute('href', '#/people');
@@ -107,6 +152,23 @@ export const Profile = {
     await expect(
       canvas.getByRole('link', { name: 'Connect a channel' })
     ).toHaveAttribute('href', '#/integrations/chat');
+    const section = within(
+      canvas.getByRole('region', {
+        name: `Dashboard passkeys for ${person.name}`,
+      })
+    );
+    const register = section.getByRole('button', {
+      name: 'Add a passkey here',
+    });
+    const invite = section.getByRole('button', {
+      name: `Invite ${person.name} to add a passkey`,
+    });
+    await expect(register).toBeVisible();
+    await expect(invite).toBeVisible();
+    const list = await section.findByRole('list');
+    await expect(invite.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      list.getBoundingClientRect().top
+    );
   },
 };
 
@@ -135,5 +197,19 @@ export const ConnectedProfile = {
       canvas.getByRole('button', { name: 'Add identity for Discord' })
     );
     await canvas.findByRole('dialog');
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const CardSpacing = {
+  beforeEach: () => showPeople('', [], 4),
+  decorators: [main],
+  render: Directory.render,
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByRole('link', { name: person.name });
+    const cards = [...canvasElement.querySelectorAll('.grid > .card')];
+    await expect(cards).toHaveLength(5);
+    await expectCardGaps(cards, 1);
+    await expectPagePadding(cards[4]);
   },
 };

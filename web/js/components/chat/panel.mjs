@@ -31,11 +31,11 @@ import { inConversation } from '../../lib/conversation.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
 import { readMore } from '../../lib/paging.mjs';
-import { Modal } from '../dialog.mjs';
+import { IconButton } from '../buttons.mjs';
 import { Icon } from '../icons.mjs';
 import { PagingFooter, usePrepend } from '../paging.mjs';
+import { SideSheet } from '../side-sheet.mjs';
 import { SkeletonRow } from '../skeleton.mjs';
-import { Tooltip } from '../tooltip.mjs';
 import { Empty, ErrorNotice } from '../ui.mjs';
 import { Composer } from './composer.mjs';
 import {
@@ -92,9 +92,12 @@ const ResizeHandle = ({ width, onResize }) => {
     event.preventDefault();
     const handle = /** @type {HTMLElement} */ (event.currentTarget);
     const start = event.clientX;
+    const direction = getComputedStyle(handle).direction === 'rtl' ? -1 : 1;
     /** @param {PointerEvent} move - The pointer moving */
     const onMove = move =>
-      onResize(clampWidth(width + start - move.clientX, usableWidth()));
+      onResize(
+        clampWidth(width + direction * (move.clientX - start), usableWidth())
+      );
     handle.setPointerCapture(event.pointerId);
 
     /** Stops following the pointer. */
@@ -109,9 +112,12 @@ const ResizeHandle = ({ width, onResize }) => {
 
   /** @param {KeyboardEvent} event - A key on the edge */
   const onKeyDown = event => {
+    const edge = /** @type {HTMLElement} */ (event.currentTarget);
+    const step =
+      getComputedStyle(edge).direction === 'rtl' ? -RESIZE_STEP : RESIZE_STEP;
     const next = {
-      ArrowLeft: width + RESIZE_STEP,
-      ArrowRight: width - RESIZE_STEP,
+      ArrowLeft: width - step,
+      ArrowRight: width + step,
       Home: MIN_WIDTH,
       End: max,
     }[event.key];
@@ -170,14 +176,12 @@ const ChatHeader = ({ onClose }) =>
   html`<header class="chat-header">
     <h2 id="chat-title">Chat</h2>
     <span class="muted small">with the orchestrator</span>
-    <button
-      type="button"
-      class="ghost icon small"
-      aria-label="Close the chat"
+    <${IconButton}
+      label="Close the chat"
+      consumeEscape=${false}
       onClick=${onClose}
-    >
-      <${Icon} name="close" />
-    </button>
+      icon="close"
+    />
   </header>`;
 
 /**
@@ -401,27 +405,18 @@ export const ChatDock = () => {
     composer=${{ draft: chatDraft, files: chatDraftFiles, sending: chatSending }}
   />`;
 
-  if (narrow) {
-    return html`<${Modal}
-      open=${true}
-      title="Chat"
-      onClose=${closeChat}
-      class="chat-sheet"
-      >${panel}<//
-    >`;
-  }
-
-  return html`<div
-    class="chat-slot"
-    ref=${slot}
-    inert=${!open}
-    data-open=${String(open)}
+  return html`<${SideSheet}
+    side="left"
+    narrow=${narrow}
+    open=${open}
+    title="Chat"
+    onClose=${closeChat}
+    slot=${slot}
+    labelledBy="chat-title"
   >
-    <aside class="chat-dock" aria-labelledby="chat-title">
-      <${ResizeHandle} width=${width} onResize=${resize} />
-      ${panel}
-    </aside>
-  </div>`;
+    ${panel}
+    ${!narrow && html`<${ResizeHandle} width=${width} onResize=${resize} />`}
+  <//>`;
 };
 
 /**
@@ -436,21 +431,16 @@ export const ChatButton = ({ class: extra }) => {
   const count = unread > UNREAD_CAP ? `${UNREAD_CAP}+` : String(unread);
   const label = unread > 0 ? `Chat, ${count} unread` : 'Chat';
 
-  const button = html`<button
-    type="button"
-    class=${classes('ghost icon chat-button', extra)}
-    aria-label=${label}
-    aria-expanded=${open}
+  return html`<${IconButton}
+    class=${classes('chat-button', extra)}
+    label=${label}
+    tooltip=${!open && `Chat (${shortcutLabel()})`}
+    expanded=${open}
     aria-controls=${open ? DOCK_ID : undefined}
     aria-keyshortcuts=${CHAT_SHORTCUT}
     onClick=${toggleFromOpener}
   >
     <${Icon} name="chat" />
     ${unread > 0 ? html`<span class="count" aria-hidden="true">${count}</span>` : null}
-  </button>`;
-
-  // A pinned tooltip would consume the first Escape after opening chat.
-  return open
-    ? button
-    : html`<${Tooltip} content=${`Chat (${shortcutLabel()})`}>${button}<//>`;
+  <//>`;
 };

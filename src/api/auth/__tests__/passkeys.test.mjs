@@ -95,6 +95,34 @@ describe('first-run setup', () => {
   beforeEach(startFresh);
   afterEach(stopDaemon);
 
+  it('resumes owner setup, closes it until restart and keeps registration closed', async () => {
+    await registerOwner();
+    /** @param {Record<string,unknown>} body - Wizard transition */
+    const change = body => ownerBrowser.json('/api/v1/auth/wizard', { body });
+    const progress = {
+      action: 'progress',
+      step: 'project',
+      skipped: ['accounts'],
+    };
+    const saved = await change(progress);
+    assert.equal(saved.status, 200);
+    const resumed = await ownerBrowser.json('/api/v1/auth/state');
+    assert.equal(resumed.body.wizard.step, 'project');
+    assert.deepEqual(resumed.body.wizard.skipped, ['accounts']);
+    const finished = await change({ action: 'finish' });
+    assert.equal(finished.body.completedBy, resumed.body.user.person.id);
+    assert.ok(finished.body.completedAt > 0);
+    const blocked = await change(progress);
+    assert.equal(blocked.status, 409);
+    const closed = await ownerBrowser.json('/api/v1/auth/state');
+    assert.deepEqual(closed.body.wizard, finished.body);
+    const restarted = await change({ action: 'restart' });
+    assert.equal(restarted.body.completedAt, null);
+    assert.deepEqual(restarted.body.skipped, []);
+    const code = await d.services.webSessions.createSetupCode();
+    assert.equal(code, null);
+  });
+
   it('starts with setup open and a setup code from the module', async () => {
     const state = await ownerBrowser.json('/api/v1/auth/state');
     assert.equal(state.status, 200);
@@ -857,5 +885,13 @@ describe('sessions', () => {
     const observer = await d.httpFetch('/api/v1/auth/sessions', { token });
     assert.equal(observer.status, 403);
     await observer.body?.cancel();
+    const denied = await d.httpFetch('/api/v1/auth/wizard', {
+      token,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'restart' }),
+    });
+    assert.equal(denied.status, 403);
+    await denied.body?.cancel();
   });
 });

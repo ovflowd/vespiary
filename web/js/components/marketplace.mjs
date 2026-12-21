@@ -1,9 +1,11 @@
-import { useState } from 'preact/hooks';
-
-import { exportAction, useBulk } from '../lib/bulk.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { browse } from '../lib/marketplace.mjs';
+import {
+  browse,
+  browseParams,
+  detailTab,
+  detailTabs,
+} from '../lib/marketplace.mjs';
 import { href, location, navigate } from '../lib/router.mjs';
 import { SearchField, SelectField } from './fields.mjs';
 import { FilterChips } from './filter-chips.mjs';
@@ -11,22 +13,17 @@ import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { FilterBar } from './list-controls.mjs';
 import { Markdown } from './markdown.mjs';
+import { catalogueHref, Results, Tags } from './market-results.mjs';
 import { useRecords } from './pagination.mjs';
 import { SkeletonCard } from './skeleton.mjs';
+import { Tabs, TabPanel } from './tabs.mjs';
 import { Toggletip } from './tooltip.mjs';
 import { Badge, Card, Empty, Loaded } from './ui.mjs';
 
 /** @import {Listing} from '../lib/marketplace.mjs' */
 /** @import {Markup} from '../types.d.ts' */
 
-/**
- * Preserve browse state across detail links and browser history.
- * @param {string} path - Destination
- * @param {URLSearchParams} query - Filters
- * @returns {string} Dashboard link
- */
-export const catalogueHref = (path, query) =>
-  href(query.size ? `${path}?${query}` : path);
+export { catalogueHref, Results };
 
 /**
  * Update a filter without losing keyboard focus or adding history.
@@ -36,7 +33,7 @@ export const catalogueHref = (path, query) =>
 export const changeFilter = key => value => {
   const { path, query } = location.value;
   const next = new URLSearchParams(query);
-  if (key !== 'node') {
+  if (key !== 'node' && key !== 'tab') {
     next.delete('limit');
     next.delete('page');
   }
@@ -57,15 +54,6 @@ export const changeFilter = key => value => {
  */
 const options = labels =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
-
-/**
- * @param {{item:Listing}} props - Listing
- * @returns {Markup} Category and capability badges
- */
-const Tags = ({ item }) =>
-  html`<span class="market-tags"
-    >${item.tags.map(tag => html`<${Badge} plain=${true}>${tag}<//>`)}</span
-  >`;
 
 /**
  * @typedef {object} BrowseProps
@@ -101,128 +89,6 @@ export const browseQuery = (raw, categories, filters) => {
     }
   }
   return query;
-};
-
-/** @param {Listing} item - Result, including the installation scope if any */
-const resultKey = item =>
-  JSON.stringify([
-    item.path ?? item.destination,
-    item.id,
-    item.category,
-    item.icon,
-    item.node,
-  ]);
-
-/** @param {Listing} item - Result */
-const resultLabel = item =>
-  item.selectionScope ? `${item.name} (${item.selectionScope})` : item.name;
-
-/** @param {{count:number,total:number,selectAll:()=>unknown,clear:()=>void,download:()=>unknown}} props - Section selection and export */
-const ExportBar = ({ count, total, selectAll, clear, download }) =>
-  html`<div class="row control-row" role="group" aria-label="Bulk actions">
-    <span role="status">${count} selected</span>
-    <button
-      type="button"
-      class="small ghost"
-      onClick=${selectAll}
-      disabled=${count === total}
-    >
-      Select all
-    </button>
-    <button
-      type="button"
-      class="small ghost"
-      onClick=${clear}
-      disabled=${!count}
-    >
-      Clear selection
-    </button>
-    <button type="button" class="small" onClick=${download} disabled=${!count}>
-      Export
-    </button>
-  </div>`;
-
-/** @param {{item:Listing,path:string,query:URLSearchParams,checkbox:Markup}} props - Entry and its optional selection control */
-const ResultCard = ({ item, path, query, checkbox }) =>
-  html`<div class="market-result">
-    ${checkbox}<a
-      class="market-entry"
-      href=${item.destination ? href(item.destination) : catalogueHref(`${item.path ?? path}/${encodeURIComponent(item.id)}`, query)}
-    >
-      <${IntegrationIcon} kind=${item.icon} group=${item.category} />
-      <span class="market-copy"
-        ><strong>${item.name}</strong
-        ><span class="muted small">${item.description}</span
-        ><${Tags} item=${item}
-      /></span>
-      <span class="small muted market-meta">${item.meta}</span></a
-    >
-  </div>`;
-
-/**
- * @param {{items:Listing[],all?:Listing[],path:string,query:URLSearchParams,title?:string}} props - Visible entries
- * @returns {Markup} Browsable cards with optional selection for export
- */
-export const Results = ({ items, all = items, path, query, title }) => {
-  const [selecting, setSelecting] = useState(false);
-  const { check, selected, clear, selectAll } = useBulk(
-    title ? 'installed' : 'marketplace',
-    all,
-    resultKey,
-    resultLabel
-  );
-  /** Start or finish selecting results in this section. */
-  const toggle = () => {
-    clear();
-    setSelecting(!selecting);
-  };
-  /** Export the selected entries across the current result set. */
-  const download = () =>
-    exportAction(
-      title ? 'installed' : 'marketplace',
-      selected.map(item => ({
-        id: item.path ? `${item.path}/${item.id}` : item.id,
-        title: item.name,
-        scope: item.selectionScope,
-      }))
-    ).run();
-  return html`<div class="stack">
-    <div class="row between">
-      ${title ? html`<h2>${title}</h2>` : null}
-      ${
-        all.length
-          ? html`<button
-              type="button"
-              class="small"
-              aria-label=${title ? `Select ${title}` : 'Select results'}
-              aria-pressed=${String(selecting)}
-              onClick=${toggle}
-            >
-              Select
-            </button>`
-          : null
-      }
-    </div>
-    ${
-      selecting && all.length
-        ? html`<${ExportBar}
-            count=${selected.length}
-            total=${all.length}
-            ...${{ selectAll, clear, download }}
-          />`
-        : null
-    }
-    <div class="market-list">
-      ${items.map(
-        item =>
-          html`<${ResultCard}
-            key=${resultKey(item)}
-            ...${{ item, path, query }}
-            checkbox=${selecting ? check(item) : null}
-          />`
-      )}
-    </div>
-  </div>`;
 };
 
 /**
@@ -391,44 +257,87 @@ export const Marketplace = ({
   </div>`;
 };
 
-/**
- * @param {{item:any,action:Markup,metadata:Markup,children:Markup}} props - Item and controls
- * @returns {Markup} Detail header, variants and installation metadata
- */
-export const MarketplaceDetail = ({ item, action, metadata, children }) =>
-  html`<header class="market-hero stack">
-      <div class="row between">
-        <div class="row">
-          <${IntegrationIcon} kind=${item.icon} group=${item.category} />
-          <div>
-            <h2>${item.name}</h2>
-            <span class="muted small"
-              >${item.publisher ?? item.source ?? 'Vespiary'} ·
-              ${item.status ?? (item.publisher ? 'Unverified' : 'Built-in catalogue')}
-              ${item.version}</span
-            >
-          </div>
-        </div>
-        <div class="row control-row">${action}</div>
-      </div>
-      <div class="row">
-        <${Badge}>${item.kindLabel ?? item.category}<//><${Tags} item=${item} />
-      </div>
-      <div class="small muted">
-        ${[item.license ?? 'Check publisher license', item.hub, item.updatedAt, item.size, Number.isFinite(item.installCount) ? `${item.installCount} installs` : null].filter(Boolean).join(' · ')}
-      </div>
-    </header>
+/** @param {{models?:boolean}} props - Standalone model browser or marketplace */
+export const MarketBack = ({ models }) => {
+  const { query } = location.value;
+  const standalone = models && query.get('from') !== 'marketplace';
+  return html`<a
+    href=${catalogueHref(standalone ? '/integrations/models' : '/integrations/marketplace', browseParams(query))}
+    >← Back to ${standalone ? 'models' : 'marketplace'}</a
+  >`;
+};
+
+/** @param {{item:any,action?:Markup,metadata?:Markup,children?:Markup,versions?:Markup,requirements?:Markup,permissions?:Markup,releases?:Markup,history?:Markup,review?:Markup}} props - Shared item detail and publication-specific content */
+export function MarketplaceDetail({
+  item,
+  action,
+  metadata,
+  children,
+  versions,
+  requirements,
+  permissions,
+  releases,
+  history,
+  review,
+}) {
+  const tab = detailTab(location.value.query);
+  const readme =
+    item.files?.['README.md'] ?? item.files?.['SKILL.md'] ?? item.description;
+  const panels = /** @type {Record<string,Markup>} */ ({
+    overview: html`${readme && html`<${Markdown} text=${readme} />`}${children}`,
+    versions,
+    requirements,
+    permissions,
+    releases: releases ?? 'No release notes published.',
+    history: history ?? 'Installation history is available to owners.',
+  });
+  return html`<${ItemHeader} item=${item} action=${action} />
     <div class="market-detail">
       <div class="stack">
-        <h3>Overview</h3>
-        <p>${item.description}</p>
-        ${item.files?.['SKILL.md'] ? html`<${Markdown} text=${item.files['SKILL.md']} />` : null}
-        ${children}
-        <h3>Related</h3>
-        <a
-          href=${href(`/integrations/marketplace?category=${encodeURIComponent(item.category)}`)}
-          >Browse similar integrations</a
-        >
+        <${Tabs}
+          tabs=${detailTabs}
+          label="Item details"
+          value=${tab}
+          onChange=${changeFilter('tab')}
+        />
+        <${TabPanel} id=${tab}><div class="stack">${panels[tab]}</div><//>
+        ${review}
       </div>
-      <${Card} title="Details">${metadata}<//>
+      <${Card} title="About" class="market-about">
+        <div class="stack small">
+          <div class="row">
+            <${Badge}>${item.kindLabel ?? item.category}<//
+            ><${Tags} item=${item} />
+          </div>
+          <span>License · ${item.license ?? 'Check with publisher'}</span>
+          ${item.updatedAt && html`<span>Updated ${item.updatedAt}</span>`}
+          ${Number.isFinite(item.installCount) ? `${item.installCount} installs` : null}
+          ${metadata}
+        </div><//
+      >
     </div>`;
+}
+
+/** @param {{item:any,action?:Markup}} props - Identity, trust and install target */
+function ItemHeader({ item, action }) {
+  return html`<header class="market-hero stack">
+    <div class="row between">
+      <div class="row">
+        <${IntegrationIcon} kind=${item.icon} group=${item.category} />
+        <div>
+          <h2>${item.name}</h2>
+          <div class="row small">
+            ${item.publisher ?? item.source ?? 'Vespiary'}
+            ${item.hubSigner && item.hubSigner !== 'unsigned' ? html`<${Badge} tone="ok">Signed hub<//>` : null}
+            <${Badge} tone=${item.status === 'verified' ? 'ok' : 'neutral'}
+              >${item.status === 'verified' ? 'Verified source' : (item.status ?? (item.publisher ? 'Unverified' : 'Built-in catalogue'))}<//
+            >
+            ${[item.version, item.size].filter(Boolean).join(' · ')}
+          </div>
+        </div>
+      </div>
+      <div class="row control-row">${action}</div>
+    </div>
+    <p class="market-summary">${item.description}</p>
+  </header> `;
+}

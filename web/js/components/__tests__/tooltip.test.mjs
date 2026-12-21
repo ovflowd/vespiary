@@ -39,6 +39,21 @@ describe('placeTooltip', () => {
     });
   });
 
+  it('opens dropdowns below the trigger and flips above near the bottom', () => {
+    assert.equal(
+      placeTooltip(box(400, 300), SIZE, VIEWPORT, {
+        preferBelow: true,
+      })?.top,
+      326
+    );
+    assert.equal(
+      placeTooltip(box(400, 760), SIZE, VIEWPORT, {
+        preferBelow: true,
+      })?.top,
+      714
+    );
+  });
+
   it('puts it below a trigger with no room above', () => {
     assert.deepEqual(placeTooltip(box(400, 20), SIZE, VIEWPORT), {
       top: 46,

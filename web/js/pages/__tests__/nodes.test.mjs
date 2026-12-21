@@ -180,7 +180,7 @@ describe('the updates a node has', () => {
     );
     const [system] = propsOf(update, 'SystemSection');
     assert.equal(system.node, NODE);
-    const info = propsOf(ComponentsTable({ node: NODE }), 'InfoRow');
+    const info = propsOf(ComponentsTable({ node: NODE }), 'UpdateRow');
     assert.deepEqual(
       info.map(row => row.item.id),
       ITEMS.map(item => item.id)

@@ -18,6 +18,7 @@ import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { jobPath, location, navigate } from '../lib/router.mjs';
+import { usePending } from './approvals/use-pending.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
@@ -159,8 +160,12 @@ const JobFiles = ({ job, tab, setTab }) => {
  * props - The job, a reload, and the open file tab with its setter
  * @returns {Markup} The page content
  */
-const JobView = ({ job, reload, tab, setTab }) =>
-  html`<${JobHeader} job=${job} reload=${reload}>
+const JobView = ({ job, reload, tab, setTab }) => {
+  const pending = usePending(job.id);
+  const approval = pending.items.find(
+    item => item.kind === 'approval' && item.id === job.autopilot?.approvalId
+  );
+  return html`<${JobHeader} job=${job} reload=${reload}>
       <${ReviewActions} key=${`review-${job.id}`} job=${job} reload=${reload} />
       <${MergeAction} key=${job.id} job=${job} />
       <${JobActions}
@@ -179,10 +184,10 @@ const JobView = ({ job, reload, tab, setTab }) =>
             <//>`
           : null
       }
-      <${ReviewHistory} job=${job} reload=${reload} />
-      <${JobApprovals} jobId=${job.id} />
+      <${ReviewHistory} job=${job} reload=${reload} approval=${approval} />
+      <${JobApprovals} pending=${pending} />
       ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
-      <${PushNotice} reason=${job.pushError} />
+      ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} />`}
       <div class="grid pair">
         <${JobDetails} job=${job} reload=${reload} />
         <${JobTimeline} job=${job} />
@@ -196,6 +201,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
       />
       <${JobFiles} job=${job} tab=${tab} setTab=${setTab} />
     </div>`;
+};
 
 /**
  * The job page, at `/jobs/:id`.
@@ -234,8 +240,11 @@ export const JobPage = ({ id }) => {
       />`;
   }
 
+  const lanes = (merges.data ?? []).filter(
+    (/** @type {any} */ lane) => lane.project === job.data.projectId
+  );
   return html`<${JobView}
-    job=${{ ...job.data, bases: (merges.data ?? []).filter((/** @type {any} */ lane) => lane.project === job.data.projectId).map((/** @type {any} */ lane) => lane.base), merge: mergeEntries(merges.data).find(e => e.id === id) }}
+    job=${{ ...job.data, commitRoot: lanes[0]?.commitRoot, bases: lanes.map((/** @type {any} */ lane) => lane.base), merge: mergeEntries(merges.data).find(e => e.id === id) }}
     reload=${job.reload}
     tab=${tab}
     setTab=${setTab}

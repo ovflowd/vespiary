@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { COPIED_MS } from '../lib/constants.mjs';
-import { html } from '../lib/html.mjs';
+import { classes, html } from '../lib/html.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
 import { safeHref } from './markdown/urls.mjs';
@@ -100,11 +100,7 @@ export const ActionButton = ({
 /** An icon action with a matching tooltip and accessible name.
  * @param {{icon:string,label:string,onClick:()=>unknown}} props - Action and label */
 export const IconActionButton = ({ icon, label, onClick }) =>
-  html`<${ActionButton}
-    class="small ghost icon"
-    label=${label}
-    tooltip
-    onClick=${onClick}
+  html`<${ActionButton} class="small icon" label=${label} onClick=${onClick}
     ><${Icon} name=${icon}
   /><//>`;
 
@@ -174,18 +170,15 @@ export const CopyButton = ({ text, label = 'Copy', name, compact }) => {
   const [copied, copy] = useCopy(text);
 
   if (compact) {
-    return html`<${Tooltip} content=${copied ? 'Copied' : label}>
-      <button
-        type="button"
-        class="small icon ghost copy-compact"
-        onClick=${copy}
-        aria-live="polite"
-      >
-        <${Icon} name=${copied ? 'check' : 'copy'} /><span class="sr-only"
-          >${copied ? 'Copied' : (name ?? label)}</span
-        >
-      </button>
-    <//>`;
+    return html`<${IconButton}
+      class="copy-compact"
+      label=${copied ? 'Copied' : (name ?? label)}
+      aria-live="polite"
+      onClick=${copy}
+      ><${Icon} name=${copied ? 'check' : 'copy'} /><span class="sr-only">
+        ${copied ? 'Copied' : (name ?? label)}</span
+      ><//
+    >`;
   }
 
   return html`<button
@@ -211,17 +204,16 @@ export const CopyButton = ({ text, label = 'Copy', name, compact }) => {
 export const CopyCommand = ({ command, name }) => {
   const [copied, copy] = useCopy(command);
 
-  return html`<${Tooltip} content=${html`<code>${command}</code>`}>
-    <button
-      type="button"
-      class="ghost icon small copy-icon"
-      onClick=${copy}
-      aria-live="polite"
-    >
-      <${Icon} name=${copied ? 'check' : 'copy'} />
-      <span class="sr-only">${copied ? 'Copied' : name}</span>
-    </button>
-  <//>`;
+  return html`<${IconButton}
+    label=${copied ? 'Copied' : name}
+    description=${command}
+    tooltip=${html`${copied ? 'Copied' : name}<br /><code>${command}</code>`}
+    aria-live="polite"
+    onClick=${copy}
+    ><${Icon} name=${copied ? 'check' : 'copy'} /><span class="sr-only">
+      ${copied ? 'Copied' : name}</span
+    ><//
+  >`;
 };
 
 /**
@@ -274,25 +266,33 @@ export const SecretOnce = ({
   </div>`;
 
 /**
- * @param {{label:string,icon?:string,children?:Markup,onClick:()=>void,disabled?:boolean,expanded?:boolean}} props - Compact toolbar action
- * @returns {Markup} A labelled button with the same keyboard and pointer hint
+ * A square control with a tooltip that defaults to its accessible name.
+ * @param {Omit<import('preact').ComponentProps<'button'>, 'class'> & {class?:string,label:string,icon?:string,children?:Markup,tooltip?:Markup,description?:Markup,consumeEscape?:boolean,expanded?:boolean}} props - Icon and native button attributes
+ * @returns {Markup} The button and its tooltip
  */
 export const IconButton = ({
   label,
   icon,
   children,
-  onClick,
-  disabled,
+  tooltip = label,
+  description,
+  consumeEscape,
   expanded,
+  class: extra,
+  ...button
 }) =>
-  html` <${Tooltip} content=${label} toggleOnClick=${false}>
+  html`<${Tooltip}
+    content=${tooltip}
+    description=${description}
+    toggleOnClick=${false}
+    consumeEscape=${consumeEscape}
+  >
     <button
       type="button"
-      class="small icon ghost icon-button"
+      ...${button}
+      class=${classes('small icon', extra)}
       aria-label=${label}
-      aria-expanded=${expanded}
-      disabled=${disabled}
-      onClick=${onClick}
+      aria-expanded=${expanded ?? button['aria-expanded']}
     >
       ${icon ? html`<${Icon} name=${icon} />` : children}
     </button>

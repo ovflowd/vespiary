@@ -176,7 +176,7 @@ export const LongCommand = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByText(/^npm test path/u));
-    await expect(canvas.getByText('env')).toBeVisible();
+    await expect(canvas.getByText('Env')).toBeVisible();
     await expect(canvas.getByText(/echo done/u)).toBeVisible();
     const toggle = await canvas.findByText('Show all (1 line)');
     await expect(toggle).toBeVisible();

@@ -107,7 +107,7 @@ export const Several = {
     passkeys: [laptop, key, phone],
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getAllByText('this browser')).toHaveLength(1);
+    await expect(canvas.getAllByText('This browser')).toHaveLength(1);
     await expect(canvas.getByText('Safari on iOS')).toBeVisible();
   },
 };

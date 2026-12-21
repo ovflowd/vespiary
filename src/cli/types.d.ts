@@ -429,6 +429,11 @@ export interface InitReport {
   settings: string[];
   channels: string[];
   setupCode: SetupCode | null;
+  wizard?: {
+    step: string | null;
+    completedAt: number | null;
+    completedBy: string | null;
+  };
   setupCompleted: boolean;
   dashboardUrl: string;
   agents: InstallResult[];

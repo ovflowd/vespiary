@@ -130,6 +130,10 @@ const refreshDraft = (state, action) => {
       );
       if (action === 'Model') {
         await userEvent.keyboard('{Escape}');
+        await expect(
+          fields.getByRole('button', { name: 'Provider default' })
+        ).toHaveFocus();
+        await userEvent.keyboard('{Escape}');
       } else {
         await userEvent.click(fields.getByRole('button', { name: 'Cancel' }));
       }
@@ -339,6 +343,28 @@ export const Parked = {
 export const Finished = header('succeeded');
 
 /** @type {StoryObj<typeof JobActions>} */
+export const RerunBaseOptions = {
+  render: () =>
+    html`<${JobActions}
+      labelled
+      job=${{ ...job, state: 'succeeded', baseRef: 'main', metadata: { baseCommit: 'a'.repeat(40) } }}
+      reload=${fn()}
+      onRerun=${fn()}
+    />`,
+  play: async ({ canvas }) => {
+    const group = canvas.getByRole('group', {
+      name: `Run again: ${job.title}`,
+    });
+    const options = within(group).getByRole('button', { name: 'Base options' });
+    await userEvent.click(options);
+    const sameCommit = canvas.getByRole('button', {
+      name: 'Run again on the same commit',
+    });
+    await expect(sameCommit).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobActions>} */
 export const Failed = {
   ...header('failed'),
   play: async ({ canvas }) => {
@@ -363,9 +389,12 @@ export const Hover = {
     const rem = Number.parseFloat(
       getComputedStyle(document.documentElement).fontSize
     );
+    const size = Number.parseFloat(
+      getComputedStyle(cancel).getPropertyValue('--control-sm')
+    );
     const rect = cancel.getBoundingClientRect();
-    await expect(rect.width / rem).toBeCloseTo(2.2);
-    await expect(rect.height / rem).toBeCloseTo(2.2);
+    await expect(rect.width / rem).toBeCloseTo(size);
+    await expect(rect.height / rem).toBeCloseTo(size);
     await userEvent.hover(cancel);
     const hint = await canvas.findByRole('tooltip');
     await expect(hint).toHaveTextContent('Cancel job');

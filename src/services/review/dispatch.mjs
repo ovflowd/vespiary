@@ -288,7 +288,12 @@ function childTitle({ root }, kind) {
     triage: 'Triage ',
     refresh: 'Refresh base for ',
   }[kind];
-  return (prefix + root.title).slice(0, 200);
+  const title =
+    root.title.replace(/^(?:Fix:\s*|(?:Fix|Review) round \d+:\s*)+/u, '') ||
+    root.title;
+  return (
+    kind === 'fix' && title.startsWith('Fix ') ? title : prefix + title
+  ).slice(0, 200);
 }
 
 /** @param {Context} ctx - Locked work item */

@@ -107,7 +107,7 @@ export const PROVIDER_OPERATIONS = [
     tag: 'Providers',
     summary: "List the nodes' local models",
     description:
-      'Each node that runs agents, or the `node` asked for (an id or a name): the models its Ollama and MLX have, with their size, when they were pulled, whether they are in memory now (`loaded`) and when a job last used them (`lastUsedAt`), its memory and GPUs, and its pulls, running and recent. A satellite answers over its tunnel; a node that cannot be asked has an `error` instead.',
+      'Each node that runs agents, or the `node` asked for (an id or a name): the models its Ollama and MLX have, with their size, when they were pulled, whether they are in memory now (`loaded`) and when a job last used them (`lastUsedAt`), its memory and GPUs, platform and architecture (`platformArch`), estimated free bytes on the data disk or root mount (`freeDiskBytes`, null if unknown, model storage may differ), and its pulls, running and recent. A satellite answers over its tunnel; a node that cannot be asked has an `error` instead.',
     roles: READ,
     projects: 'whole',
     query: modelsQuery,

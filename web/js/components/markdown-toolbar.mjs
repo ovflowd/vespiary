@@ -1,7 +1,7 @@
 import { useRef } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
-import { Icon } from './icons.mjs';
+import { IconButton } from './buttons.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 const groups = [
@@ -112,19 +112,14 @@ export const MarkdownToolbar = ({ editor }) => {
   const { menu, choose, history, apply, close } = editor;
   /** @param {string[]} item - Action, icon and shortcut */
   const button = ([name, icon, key]) =>
-    html`<${Tooltip}
-      toggleOnClick=${false}
-      content=${key ? `${name} (Ctrl/⌘+${key})` : name}
-    >
-      <button
-        type="button"
-        aria-label=${name}
-        disabled=${(name === 'Undo' && !history.undo) || (name === 'Redo' && !history.redo)}
-        onMouseDown=${(/** @type {MouseEvent} */ e) => e.preventDefault()}
-        onClick=${() => choose(name)}
-      >
-        <${Icon} name=${icon} /></button
-    ><//>`;
+    html`<${IconButton}
+      label=${name}
+      icon=${icon}
+      tooltip=${key ? `${name} (Ctrl/⌘+${key})` : name}
+      disabled=${(name === 'Undo' && !history.undo) || (name === 'Redo' && !history.redo)}
+      onMouseDown=${(/** @type {MouseEvent} */ e) => e.preventDefault()}
+      onClick=${() => choose(name)}
+    />`;
   return html`<div class="md-bar" role="group" aria-label="Formatting">
     ${groups.map(group => html`<div class="md-group">${group.map(button)}</div>`)}
     <div class="md-overflow">${button(['More formatting', 'more'])}</div>

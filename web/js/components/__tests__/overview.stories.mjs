@@ -70,6 +70,7 @@ export default {
       </main>`,
   ],
   beforeEach: ({ parameters }) => {
+    const count = parameters.count ?? 8;
     const previous = status.value;
     const restore = openStream();
     const running = parameters.idle ? [] : jobs;
@@ -90,15 +91,22 @@ export default {
       usage: { today: { inputTokens: 175000, costUsd: 1.75 } },
     };
     const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path.startsWith('/jobs/work')) {
+        return {
+          id: path.slice(6),
+          title: 'Review publishing',
+          state: 'succeeded',
+        };
+      }
       if (path === '/review/metrics') {
         return {
           items: parameters.idle
             ? []
-            : Array.from({ length: 8 }, (_, i) => ({
+            : Array.from({ length: count }, (_, i) => ({
                 id: `work${i}`,
                 title: i
                   ? `Deploy change ${i}`
-                  : 'Fix round 3: Fix round 2: Review publishing',
+                  : 'Fix: Fix: Fix: Fix round 3: Fix round 2: Review publishing',
                 round: i + 1,
                 status: ['needs owner', 'fixing', 'pending'][i % 3],
                 trend: ['flat', 'converging', 'diverging'][i % 3],
@@ -136,7 +144,21 @@ export default {
         return { jobs: path.includes('state=running') ? running : [] };
       }
       if (path.startsWith('/events/recent')) {
-        return { events };
+        if (path.endsWith('types=alert')) {
+          return {
+            events: events.slice(0, count).map(event => ({
+              ...event,
+              type: 'alert',
+              data: {
+                alertTitle: 'Review stuck: owner decision required',
+                status: 'stuck',
+                cta: 'Decide',
+                subjectTitle: event.data.title,
+              },
+            })),
+          };
+        }
+        return { events: count < 5 ? events.slice(0, count) : events };
       }
       if (path.startsWith('/approvals')) {
         return { approvals: [{ expiresAt: now + 600_000 }] };
@@ -221,8 +243,25 @@ export const Busy = {
       }
       await expectHeaderAlignment(label, badge);
     }
-    await expect(root.querySelectorAll('.review-chains li')).toHaveLength(6);
+    await expect(root.querySelectorAll('.review-chains li')).toHaveLength(5);
+    await expect(root.querySelectorAll('.alert-preview li')).toHaveLength(5);
+    await expect(canvas.getByText('fix round 1')).toBeVisible();
     await expectRows([...panels.children], stacked);
+    const limit = Number.parseFloat(
+      getComputedStyle(panels).getPropertyValue('--overview-panel-height')
+    );
+    await expect(limit).toBe(22);
+    for (const panel of panels.children) {
+      await expect(panel.getBoundingClientRect().height).toBeLessThanOrEqual(
+        limit * rem
+      );
+      if (panel.matches('.overview-reviews,.alert-preview,.activity-card')) {
+        await expect(panel.scrollHeight).toBeLessThanOrEqual(
+          panel.clientHeight + 1
+        );
+        await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+      }
+    }
     await expect(page.scrollWidth).toBeLessThanOrEqual(page.clientWidth);
     const stats = [...root.querySelectorAll('.overview-stats .stat')];
     const hosts = [...root.querySelectorAll('.overview-hosts .node-card')];
@@ -278,7 +317,7 @@ export const Busy = {
         list.getBoundingClientRect().height / row.height
       );
       await expect(list.children).toHaveLength(count);
-      await expect(count).toBe(6);
+      await expect(count).toBe(5);
       await expect(list.lastElementChild).toHaveTextContent(
         `Change ${26 - count} ·`
       );
@@ -290,17 +329,21 @@ export const Busy = {
     );
     await expect(feed.bottom - link.bottom).toBeLessThan(20);
     await userEvent.click(canvas.getByRole('button', { name: 'View all 8' }));
-    await expect(root.querySelectorAll('.review-chains li')).toHaveLength(8);
+    await expect(
+      document.querySelectorAll('dialog .review-chains li')
+    ).toHaveLength(8);
+    await userEvent.keyboard('{Escape}');
   },
 };
 
 /** @type {StoryObj<typeof OverviewPage>} */
 export const Idle = {
-  parameters: { idle: true },
+  parameters: { idle: true, count: 0 },
   play: async ({ canvas }) => {
     await canvas.findByText('Nothing is running.');
     await canvas.findByText('No active reviews.');
-    await canvas.findByText(/Change 25 /);
+    await canvas.findByText('No activity yet');
+    await canvas.findByText('No alerts.');
     await expect(canvas.queryByText('Usage limits')).toBeNull();
   },
 };
@@ -308,3 +351,23 @@ export const Idle = {
 export const Wide = { ...Busy, parameters: { panelWidth: 'wide' } };
 export const Medium = { ...Busy, parameters: { panelWidth: 'medium' } };
 export const Narrow = { ...Busy, parameters: { panelWidth: 'narrow' } };
+
+/** @type {StoryObj<typeof OverviewPage>} */
+export const Few = {
+  parameters: { count: 2 },
+  play: async ({ canvas, canvasElement: root }) => {
+    await canvas.findByText(/Change 25 /);
+    for (const selector of [
+      '.review-chains',
+      '.alert-preview',
+      '.activity-card',
+    ]) {
+      await waitFor(async () => {
+        await expect(
+          root.querySelectorAll(`${selector} li`),
+          selector
+        ).toHaveLength(2);
+      });
+    }
+  },
+};

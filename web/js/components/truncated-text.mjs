@@ -14,8 +14,11 @@ import { Tooltip } from './tooltip.mjs';
  * @returns {string} Display title
  */
 export const workTitle = (title, root) =>
+  (root || title).replace(
+    /^(?:Fix:\s*|(?:(?:Fix|Review) )+round \d+:\s*)+/u,
+    ''
+  ) ||
   root ||
-  title.replace(/^(?:(?:(?:Fix|Review) )+round \d+:\s*)+/u, '') ||
   title;
 
 /**

@@ -3,7 +3,8 @@ import { expect, userEvent, within } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
-import { Navigation } from '../layout.mjs';
+import { Shell } from '../layout.mjs';
+import { Navigation, navGroups } from '../navigation.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -121,5 +122,79 @@ export const RunnersUnderIntegrations = {
       link.textContent?.trim()
     );
     await expect(labels).not.toContain('Runners');
+  },
+};
+
+/** Renders the sidebar in the dashboard shell. */
+const fullSidebar = () =>
+  html`<${Shell}><h1 id="page-title" tabindex="-1">Follow-ups</h1><//>`;
+
+/**
+ * Opens the drawer at phone widths and checks the signed-in owner's navigation.
+ *
+ * @param {HTMLElement} canvasElement - The story's root
+ * @returns {Promise<HTMLElement>} The full route navigation
+ */
+const checkRoutes = async canvasElement => {
+  const canvas = within(canvasElement);
+  const opener = canvas.queryByRole('button', { name: 'Open navigation' });
+  if (opener) {
+    await userEvent.click(opener);
+  }
+  const nav = await canvas.findByRole('navigation', { name: 'Main' });
+  const routes = navGroups().flatMap(([, items]) => items);
+  const links = within(nav).getAllByRole('link');
+  await expect(links).toHaveLength(routes.length);
+  for (const [index, route] of routes.entries()) {
+    const link = links[index];
+    await expect(link).toHaveAccessibleName(
+      expect.stringContaining(route.label)
+    );
+    const icon = link.querySelector('svg.icon');
+    await expect(icon?.querySelector('path')).toBeInTheDocument();
+    await expect(icon).toHaveAttribute('aria-hidden', 'true');
+  }
+  return nav;
+};
+
+/** @type {StoryObj<typeof Navigation>} */
+export const FullSidebarExpanded = {
+  render: fullSidebar,
+  beforeEach: () => open('/followups', BUSY),
+  play: async ({ canvasElement }) => {
+    await checkRoutes(canvasElement);
+    const canvas = within(canvasElement);
+    await expect(currentLink(canvasElement)).toHaveTextContent('Follow-ups');
+    await userEvent.click(canvas.getByRole('button', { name: 'Account menu' }));
+    const account = canvas.getByRole('navigation', { name: 'Account' });
+    for (const link of within(account).getAllByRole('link')) {
+      await expect(link.querySelector('svg.icon path')).toBeInTheDocument();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof Navigation>} */
+export const FullSidebarCollapsed = {
+  render: fullSidebar,
+  beforeEach: () => open('/followups', BUSY),
+  play: async ({ canvasElement }) => {
+    const nav = await checkRoutes(canvasElement);
+    const canvas = within(canvasElement);
+    const links = within(nav);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Collapse sidebar' })
+    );
+    await expect(
+      canvas.getByRole('button', { name: 'Expand sidebar' })
+    ).toHaveAttribute('aria-expanded', 'false');
+    for (const { label } of navGroups().flatMap(([, items]) => items)) {
+      await expect(
+        links.getByRole('link', { name: new RegExp(label) })
+      ).toBeVisible();
+    }
+    await userEvent.tab();
+    await expect(links.getByRole('link', { name: 'Overview' })).toHaveFocus();
+    const tip = await links.findByRole('tooltip');
+    await expect(tip).toHaveTextContent('Overview');
   },
 };

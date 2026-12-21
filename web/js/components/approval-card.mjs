@@ -10,7 +10,7 @@ import {
   vespiaryWorded,
 } from '../lib/approvals.mjs';
 import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
-import { dateTime } from '../lib/format.mjs';
+import { dateTime, sentenceCase } from '../lib/format.mjs';
 import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
@@ -82,7 +82,7 @@ export const ApprovalState = ({ state }) =>
   state === 'pending'
     ? html`<${StateBadge} state=${state} />`
     : html`<${Badge} tone=${END_TONES[state] ?? 'neutral'}
-        >${stateLabel(state)}<//
+        >${sentenceCase(stateLabel(state))}<//
       >`;
 
 /**

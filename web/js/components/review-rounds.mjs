@@ -1,0 +1,122 @@
+import { html } from '../lib/html.mjs';
+import { findingRows, sentence } from '../lib/review-rounds.mjs';
+import { href, jobPath } from '../lib/router.mjs';
+import { CopyButton } from './buttons.mjs';
+import { Disclosure } from './disclosure.mjs';
+import { RelatedRunAgain } from './job-actions.mjs';
+import { Timeline } from './timeline.mjs';
+import { Badge, Card } from './ui.mjs';
+
+/** @param {{sha:string}} props - Review target */
+export const ReviewCommit = ({ sha }) =>
+  html`<code>${sha.slice(0, 7)}</code
+    ><${CopyButton} compact text=${sha} label="Copy commit" />`;
+
+/** @param {{id:string}} props - A single filtered follow-up */
+const FollowUp = ({ id }) =>
+  html`<a
+    class="review-follow"
+    href=${href(`/followups/${encodeURIComponent(id)}`)}
+    ><${Badge} plain tone="info">Filed follow-up · ${id.slice(0, 8)}<//></a
+  >`;
+
+/** @param {{item:any}} props - Evidence supplied by the structured review */
+function Evidence({ item }) {
+  return html`<p>
+      <strong>Explanation</strong>
+      ${item.explanation ?? `${sentence(item.severity)} severity in ${item.location.component ?? item.location.file} · ${item.reachable} · ${item.origin.replaceAll('-', ' ')}`}
+    </p>
+    <p><strong>Reproduction</strong> ${item.reproduction ?? 'Unavailable'}</p>
+    <p><strong>Suggestion</strong> ${item.suggestion}</p>`;
+}
+
+/** @param {{row:ReturnType<typeof findingRows>['rows'][number]}} props - One finding */
+function Finding({ row }) {
+  const { item, blocker, title, path, text, response } = row;
+  const label = html`<span class="row review-summary">
+    <${Badge} tone=${blocker ? 'danger' : 'neutral'} plain
+      >${blocker ? 'Blocker' : 'Minor'}<//
+    >
+    <span>${title}</span>
+    ${path && html`<code class="small muted">${path}</code>`}
+  </span>`;
+  return html`<div class="review-finding">
+    <${Disclosure} label=${label}>
+      ${
+        item?.class
+          ? html`<${Evidence} item=${item} />`
+          : html`<pre>${text}</pre>`
+      }
+      ${item?.blocking && !blocker && html`<p>Downgraded by policy · ${item.rule}</p>`}
+      ${response && html`<p>${response.id} ${response.status} · ${response.detail}</p>`}
+      <${CopyButton}
+        text=${text}
+        label=${blocker ? 'Copy blocker' : 'Copy for issue'}
+      />
+    <//>
+    ${row.followUp ? html`<${FollowUp} id=${row.followUp} />` : html`<span class="small muted">${row.status}</span>`}
+  </div>`;
+}
+
+/** @param {{round:any,next:any,index:number,commitRoot?:string}} props - Saved review attempt */
+function Attempt({ round, next, index, commitRoot }) {
+  const { rows, links } = findingRows(round, next);
+  const approved = round.verdict === 'APPROVED';
+  return html`<${Card} class="review-attempt" label=${`Review round ${index}`}>
+    <div class="row">
+      <h3>Round ${index}</h3>
+      <a href=${href(jobPath(round.reviewId))}
+        ><${Badge} tone=${approved ? 'ok' : 'warn'}
+          >${sentence(round.verdict)}<//
+        ></a
+      >
+      <${RelatedRunAgain} id=${round.reviewId} />
+      ${
+        round.head &&
+        html`<span><${ReviewCommit} sha=${round.head} /></span>
+          ${commitRoot && html`<a class="small" href=${commitRoot + round.head}>View diff</a>`}`
+      }
+      <span class="small muted"
+        >${[round.model, round.provider].filter(Boolean).join(' · ')}</span
+      >
+    </div>
+    ${round.recurring?.length > 0 && html`<p>Recurring blockers ${round.recurring.join(', ')}</p>`}
+    ${round.rulings?.map((/** @type {any} */ item) => html`<p>${item.id} ${item.status} · ${item.detail}</p>`)}
+    ${rows.map(row => html`<${Finding} row=${row} />`)}
+    ${links.map(id => html`<${FollowUp} id=${id} />`)}
+    ${round.triage && html`<p><a href=${href(jobPath(round.triage.jobId))}>Independent triage</a><${RelatedRunAgain} id=${round.triage.jobId} /></p>`}
+  <//>`;
+}
+
+/** @param {{pilot:any,commitRoot?:string}} props - Persisted reports */
+export const ReviewRounds = ({ pilot, commitRoot }) => html`
+  ${!pilot.history?.length && html`<p>No completed rounds yet.</p>`}
+  ${pilot?.extensions?.map((/** @type {any} */ grant) => html`<p>Round ${grant.round} extended automatically to ${grant.limit}. ${grant.reason}</p>`)}
+  ${
+    pilot?.followUps?.length > 0 &&
+    html`<${Disclosure} label="Follow-up notes">
+      <pre>${pilot.followUps.join('\n\n')}</pre>
+    <//>`
+  }
+  ${pilot?.approvedSha && html`<p>Approved <${ReviewCommit} sha=${pilot.approvedSha} /></p>`}
+  ${
+    pilot?.history?.length > 0 &&
+    html`<${Timeline}
+      label="Review rounds"
+      entries=${pilot.history.map(
+        (/** @type {any} */ round, /** @type {number} */ i) => ({
+          key: round.reviewId,
+          at: round.finishedAt ?? 0,
+          label: `Round ${i + 1}`,
+          kind: round.verdict === 'APPROVED' ? 'finished' : 'requeued',
+          body: html`<${Attempt}
+            round=${round}
+            next=${pilot.history.slice(i + 1).find((/** @type {any} */ later) => later.reviewedSha)}
+            index=${i + 1}
+            commitRoot=${commitRoot}
+          />`,
+        })
+      )}
+    />`
+  }
+`;

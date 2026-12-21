@@ -13,7 +13,7 @@ import { onUnauthenticated } from './lib/api.mjs';
 import { DraftScope } from './lib/draft-scope.mjs';
 import { html, render } from './lib/html.mjs';
 import { connectLive, disconnectLive } from './lib/live.mjs';
-import { pageRefusal } from './lib/rights.mjs';
+import { pageRefusal, wizardOpen } from './lib/rights.mjs';
 import { href, location, match, navigate } from './lib/router.mjs';
 import { authError, authState, refreshAuth } from './lib/session.mjs';
 import { stopStatus, trackStatus } from './lib/status.mjs';
@@ -187,6 +187,9 @@ const ROUTES = [
  */
 const resolve = path => {
   for (const [pattern, title, page] of ROUTES) {
+    if (pattern.startsWith('/setup') && !wizardOpen()) {
+      continue;
+    }
     const params = match(pattern, path);
     const refused = params ? pageRefusal(path) : null;
     if (refused) {

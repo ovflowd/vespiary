@@ -2,7 +2,7 @@ import { hash, timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { notFound } from '#core/errors.mjs';
+import { conflict, notFound } from '#core/errors.mjs';
 import { newShortCode, randomToken } from '#core/ids.mjs';
 
 import {
@@ -297,4 +297,56 @@ export const revokeInvite = (deps, idHash) => {
 
     return toInvite(row);
   });
+};
+
+const step = z.enum([
+  'providers',
+  'accounts',
+  'project',
+  'messaging',
+  'people',
+  'done',
+]);
+export const wizardBody = z.strictObject({
+  action: z.enum(['progress', 'finish', 'restart']),
+  step: step.optional(),
+  skipped: z.array(step).max(6).optional(),
+});
+
+/** @param {ServiceDeps} deps - Instance store */
+export const wizardState = async ({ store }) => {
+  const row = await store.get(
+    'SELECT wizard_step, wizard_skipped, wizard_completed_at, wizard_completed_by FROM setup_state WHERE id = 1'
+  );
+  return {
+    step: row?.wizard_step ?? null,
+    skipped: JSON.parse(row?.wizard_skipped ?? '[]'),
+    completedAt: num(row?.wizard_completed_at),
+    completedBy: row?.wizard_completed_by ?? null,
+  };
+};
+
+/** Keep first-passkey registration closed even when the owner reopens the wizard.
+ * @param {ServiceDeps} deps - Instance store and clock
+ * @param {z.infer<typeof wizardBody>} input - Requested transition
+ * @param {string} actor - Owner
+ */
+export const updateWizard = async (deps, input, actor) => {
+  const { action, step: current, skipped } = parseInput(wizardBody, input);
+  const restart = action === 'restart';
+  const finish = action === 'finish';
+  const result = await deps.store.run(
+    `UPDATE setup_state SET wizard_step = ?, wizard_skipped = ?, wizard_completed_at = ?, wizard_completed_by = ?
+ WHERE id = 1 AND completed = 1 AND wizard_completed_at IS ${restart ? 'NOT ' : ''}NULL`,
+    [
+      action === 'progress' ? (current ?? 'providers') : null,
+      JSON.stringify(action === 'progress' ? (skipped ?? []) : []),
+      finish ? deps.clock.now() : null,
+      finish ? actor : null,
+    ]
+  );
+  if (!result.changes) {
+    throw conflict('Setup state changed. Reload the dashboard.');
+  }
+  return wizardState(deps);
 };

@@ -206,17 +206,17 @@ describe('dashboard sources (strict CSP)', () => {
   });
 
   it('navigation targets all have a route', () => {
-    const layout = files.find(
-      entry => entry.file === 'js/components/layout.mjs'
+    const navigation = files.find(
+      entry => entry.file === 'js/components/navigation.mjs'
     );
     const main = files.find(entry => entry.file === 'js/main.mjs');
-    assert.ok(layout && main);
+    assert.ok(navigation && main);
     const patterns = [
       ...main.text.matchAll(/\[['"](\/[^'"]*)['"],\s*['"]/g),
     ].map(found => found[1]);
-    const targets = [...layout.text.matchAll(/path: ['"](\/[^'"]*)['"]/g)].map(
-      found => found[1]
-    );
+    const targets = [
+      ...navigation.text.matchAll(/path: ['"](\/[^'"]*)['"]/g),
+    ].map(found => found[1]);
     assert.ok(targets.length >= 10, 'the navigation lists the pages');
     for (const target of targets) {
       const ok = patterns.some(pattern => {

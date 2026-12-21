@@ -35,7 +35,7 @@ const FINAL = new Set(['done', 'failed', 'none']);
  */
 export const CodexNote = ({ pool }) =>
   html`<p class="muted small">
-      <${Badge} tone="warn">experimental<//> Each instance is one Codex server
+      <${Badge} tone="warn">Experimental<//> Each instance is one Codex server
       signed in to one ChatGPT account, reachable from the devices paired with
       it. Sessions aren't spread across instances. They can read the instance's
       ChatGPT login, and jobs they request wait for your approval.
@@ -240,14 +240,14 @@ const SignedIn = ({ slot }) => {
   }
 
   if (slot.status?.signedIn) {
-    return html`<${Badge} tone="ok">signed in<//>`;
+    return html`<${Badge} tone="ok">Signed in<//>`;
   }
 
   return slot.status?.loginError
     ? html`<${Badge} tone="danger" detail=${slot.status.loginError}
         >sign-in failed<//
       >`
-    : html`<${Badge} tone="warn">not signed in<//>`;
+    : html`<${Badge} tone="warn">Not signed in<//>`;
 };
 
 /**

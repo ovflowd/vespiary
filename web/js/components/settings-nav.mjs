@@ -93,6 +93,14 @@ export const SettingsSearch = ({ query, onQuery, matches }) => {
   </div>`;
 };
 
+const AREAS = {
+  General: ['instance', 'dashboard', 'messaging'],
+  Agents: ['orchestrator', 'swarm', 'providers', 'executor', 'runners'],
+  Git: ['gitPolicy', 'mergeQueue'],
+  Access: ['security', 'requests'],
+  Maintenance: ['janitor', 'updates', 'cluster'],
+};
+
 /**
  * The settings sections, the open section and those a search matched,
  * each with how many of its settings match.
@@ -107,28 +115,35 @@ export const SettingsNav = ({ names, current, matches, onChange }) => {
   const shown = names.filter(
     name => name === current || !matches || matches.sections.has(name)
   );
-  const tabs = shown.map(name => {
-    const count = matches?.sections.get(name)?.count ?? 0;
-    const label = humanize(name);
-    const suffix = count === 1 ? ' match' : ' matches';
-    const unsaved = dirty(name);
-    const text = count ? `${label}, ${count}${suffix}` : label;
-    return {
-      id: `settings-${name}`,
-      text: unsaved ? `${text}, unsaved` : text,
-      label: html`${label}${
-        count
-          ? html`<span class="count"
-              ><span class="sr-only">, </span>${count}<span class="sr-only"
-                >${suffix}</span
-              ></span
-            >`
-          : null
-      }${unsaved && html`<span class="count">Unsaved</span>`}`,
-    };
-  });
+  const remaining = new Set(shown);
+  const ordered = Object.entries(AREAS).flatMap(([group, keys]) =>
+    keys.filter(name => remaining.delete(name)).map(name => ({ group, name }))
+  );
+  const tabs = ordered
+    .concat([...remaining].map(name => ({ group: 'Other', name })))
+    .map(({ group, name }) => {
+      const count = matches?.sections.get(name)?.count ?? 0;
+      const label = humanize(name);
+      const suffix = count === 1 ? ' match' : ' matches';
+      const unsaved = dirty(name);
+      const text = count ? `${label}, ${count}${suffix}` : label;
+      return {
+        group,
+        id: `settings-${name}`,
+        text: unsaved ? `${text}, unsaved` : text,
+        label: html`${label}${
+          count
+            ? html`<span class="count"
+                ><span class="sr-only">, </span>${count}<span class="sr-only"
+                  >${suffix}</span
+                ></span
+              >`
+            : null
+        }${unsaved && html`<span class="count">Unsaved</span>`}`,
+      };
+    });
   return html`<${Tabs}
-      primary
+      vertical
       label="Settings sections"
       tabs=${tabs}
       value=${`settings-${current}`}

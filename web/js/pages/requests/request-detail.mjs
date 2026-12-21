@@ -237,7 +237,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       From <${Requester} item=${data} /> via
       ${data.source}${data.chatKind ? ` (${data.chatKind})` : ''} ·
       <${Time} at=${data.createdAt} />
-      ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
+      ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>Priority ${data.priority}<//>` : null}
     </p>
     <p><${RequestState} request=${data} forYou=${isAdmin()} /></p>
     <div class="stack request-thread">

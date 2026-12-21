@@ -1,14 +1,16 @@
 import { useState } from 'preact/hooks';
 
 import { AdvisoryRow, AdvisoryToggle } from '../../components/advisories.mjs';
-import { ActionButton, CopyCommand } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ReleaseButton } from '../../components/release-history.mjs';
+import { Snippet } from '../../components/snippet.mjs';
+import { Toggletip } from '../../components/tooltip.mjs';
 import { Badge, usePrefixedId } from '../../components/ui.mjs';
 import { hasFixableAdvisories, pendingFixNote } from '../../lib/advisories.mjs';
 import { api } from '../../lib/api.mjs';
-import { DASH } from '../../lib/format.mjs';
+import { DASH, sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import {
@@ -23,6 +25,7 @@ import {
 const STATE_TONES = {
   current: 'ok',
   outdated: 'warn',
+  waiting: 'info',
   missing: 'danger',
   unknown: 'neutral',
 };
@@ -78,76 +81,154 @@ export const requestUpdate = async (node, item) => {
   return true;
 };
 
+const PACKAGE_NOTE =
+  /^(\S+) owns (.+?)\. (Upgrading requires root\.|Run Homebrew as its owner\.)/;
+const SERVICE_NOTE = 'Before restarting,';
+const UPDATE_DOCS =
+  'https://github.com/ovflowd/vespiary/blob/main/docs/updates.md';
+
 /**
- * How to update a component that Vespiary does not update itself, as a short
- * badge with the whole sentence in its tooltip, and its command to copy.
- *
- * @param {any} item - The component
- * @returns {{ text: string, tone: Tone, detail: string } | null} The badge,
- * or null when there is nothing to do
+ * Group shared ownership instructions while retaining each package's name
+ * and candidate in its own details.
+ * @param {any[]} items - Components in this table
+ * @returns {Map<string, string>} Shared guidance keyed by manager
  */
-const manualStep = item => {
-  if (item.state === 'waiting') {
-    return { text: STATE_LABELS.waiting, tone: 'info', detail: item.note };
-  }
-  const pending = pendingFixNote(item);
-  if (pending) {
-    return { text: 'check again', tone: 'info', detail: pending };
-  }
-
-  if (item.restartPending) {
-    return {
-      text: 'restart pending',
-      tone: 'info',
-      detail:
-        item.note ?? 'Installed; restart the daemon to run the new version.',
-    };
-  }
-
-  if (!item.command) {
-    return null;
-  }
-
-  return item.id === SYSTEM_NODE_TARGET &&
-    item.command.startsWith(INSTALL_HELPER)
-    ? {
-        text: 'helper needed',
-        tone: 'warn',
-        detail:
-          item.note ??
-          `Install the update helper on the node once, as root, then Vespiary updates ${item.label} itself.`,
+export const sharedPackageNotes = items => {
+  const seen = new Set();
+  const shared = new Map();
+  for (const item of items) {
+    const owner = item.note?.match(PACKAGE_NOTE);
+    if (owner) {
+      const [, manager, , guidance] = owner;
+      if (seen.has(manager)) {
+        shared.set(manager, guidance);
       }
-    : {
-        text: 'manual',
-        tone: 'neutral',
-        detail:
-          item.note ?? `Run the command on the node to update ${item.label}.`,
-      };
+      seen.add(manager);
+    }
+  }
+  return shared;
+};
+
+/**
+ * A short first line for the update details panel.
+ * @param {any} item - The component
+ * @param {RegExpMatchArray | null | undefined} owner - Package ownership from the report
+ * @returns {string} The summary
+ */
+const guidanceSummary = (item, owner) => {
+  if (owner) {
+    return `${owner[1]} manages ${owner[2]}.`;
+  }
+  if (item.command?.startsWith(INSTALL_HELPER)) {
+    return 'Install the Node.js update helper.';
+  }
+  if (item.install === 'npm') {
+    return 'Installed with npm.';
+  }
+  if (item.note?.startsWith('unpacked straight into ')) {
+    return 'Installed from an unpacked archive.';
+  }
+  if (item.restartPending) {
+    return 'Restart the daemon to run the installed version.';
+  }
+  if (aheadOfRelease(item)) {
+    return 'Running a pre-release.';
+  }
+  return item.source ? `Version source: ${item.source}.` : '';
+};
+
+/**
+ * Present older reports' prose alongside newer structured install fields.
+ * @param {any} item - The component
+ * @param {Map<string, string>} shared - Guidance repeated below the table
+ * @returns {{ summary: string, detail: string, restart: string, command: string | null, root: boolean }} Update guidance
+ */
+const guidanceFor = (item, shared) => {
+  const note = item.note ?? '';
+  const owner = note.match(PACKAGE_NOTE);
+  const root =
+    /^sudo\s/.test(item.command ?? '') ||
+    owner?.[3] === 'Upgrading requires root.';
+  const pending = pendingFixNote(item);
+  const command =
+    item.state === 'outdated' || item.restartPending || !pending
+      ? item.command
+      : null;
+  const start = note.indexOf(SERVICE_NOTE);
+  const restart = start === -1 ? '' : note.slice(start);
+  const detail = (start === -1 ? note : note.slice(0, start)).trim();
+  const packageDetail = owner
+    ? [
+        shared.has(owner[1]) ? '' : owner[3],
+        detail.slice(owner[0].length).trim(),
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : detail;
+
+  return {
+    summary: guidanceSummary(item, owner),
+    detail: [
+      packageDetail,
+      pending,
+      root && !owner ? 'This command needs root.' : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
+    restart,
+    command: command ?? null,
+    root,
+  };
+};
+
+/**
+ * Update instructions kept in the overlay, including the report's exact command.
+ * @param {{ item: any, guidance: ReturnType<typeof guidanceFor>, docs?: boolean }} props - Component, instructions and docs link
+ * @returns {Markup} The overlay content
+ */
+const Instructions = ({ item, guidance, docs }) => {
+  const { summary, detail, restart, command } = guidance;
+  const href = item.docsUrl?.startsWith('https://')
+    ? item.docsUrl
+    : UPDATE_DOCS;
+  return html`
+    ${summary ? html`<p><strong>${summary}</strong></p>` : null}
+    ${detail ? html`<p>${detail}</p>` : null}
+    ${restart ? html`<p>${restart}</p>` : null}
+    ${command ? html`<${Snippet} text=${command} label="Copy command" caption=${`Command for ${item.label}`} />` : null}
+    ${docs ? html`<p><a href=${href}>${item.label} update docs</a></p>` : null}
+  `;
 };
 
 /**
  * How to update one component: Update, when the daemon does it itself, or a
- * short badge saying what is left to do (see `manualStep`) with its command
- * to copy; nothing when it is up to date.
+ * panel with the manual instructions.
  *
- * @param {{ node: any, item: any, busy: boolean, reload: () => Promise<void> }}
+ * @param {{ node: any, item: any, busy: boolean, reload?: () => Promise<void>, guidance: ReturnType<typeof guidanceFor> }}
  * props - The node, the component, whether an update is pending there, and a
  * reload
  * @returns {Markup} The cell's content
  */
-const ItemAction = ({ node, item, busy, reload }) => {
+const ItemAction = ({ node, item, busy, reload, guidance }) => {
   // A current system package with a fixable advisory still shows its
   // command: apt's lists may only be stale.
   if (
     item.state === 'current' &&
     !item.restartPending &&
     !hasFixableAdvisories(item) &&
-    !pendingFixNote(item)
+    !pendingFixNote(item) &&
+    !guidance.restart &&
+    !aheadOfRelease(item)
   ) {
     return null;
   }
 
-  if (item.applicable && item.state === 'outdated' && !item.restartPending) {
+  if (
+    reload &&
+    item.applicable &&
+    item.state === 'outdated' &&
+    !item.restartPending
+  ) {
     /** Asks for the update and reloads once it is queued. */
     const update = async () => {
       const done = await requestUpdate(node, item);
@@ -165,55 +246,24 @@ const ItemAction = ({ node, item, busy, reload }) => {
     >`;
   }
 
-  return manualAction(item);
-};
-
-/**
- * Render the manual instructions, including reports from older nodes.
- *
- * @param {any} item - The component
- * @returns {Markup} The command or documentation
- */
-const manualAction = item => {
-  const step = manualStep(item);
-  if (!step || (item.state === 'outdated' && !item.command)) {
-    const href = item.docsUrl?.startsWith('https://')
-      ? item.docsUrl
-      : 'https://github.com/ovflowd/vespiary/blob/main/docs/updates.md';
-    return html`<span class="muted small"
-      >No automatic way to update: see
-      <a href=${href}>${item.label} update docs</a></span
-    >`;
+  if (!reload && !(guidance.command || guidance.restart)) {
+    return null;
   }
 
-  return html`<span class="row nowrap">
-    <${Badge} tone=${step.tone} detail=${step.detail}>${step.text}<//>
-    ${item.command && (item.state === 'outdated' || (!pendingFixNote(item) && !item.restartPending)) ? html`<${CopyCommand} command=${item.command} name=${`Copy the command that updates ${item.label}`} />` : null}
-  </span>`;
+  return html`<${Toggletip}
+    label=${`How to update ${item.label}`}
+    icon=${'How to update'}
+    triggerClass="small ghost"
+    class="update-guidance"
+    ><${Instructions}
+      item=${item}
+      guidance=${guidance}
+      docs=${!guidance.command}
+  /><//>`;
 };
 
 /**
- * A component's versions on one line: installed, then latest when it
- * differs. Long ones, such as Ubuntu's, wrap.
- *
- * @param {{ item: any }} props - The component
- * @returns {Markup} The versions
- */
-const Versions = ({ item }) => {
-  const installed =
-    item.state === 'missing' ? STATE_LABELS.missing : (item.installed ?? DASH);
-
-  return item.state !== 'waiting' &&
-    item.latest &&
-    item.latest !== item.installed
-    ? html`<span class="version">${installed}</span> →
-        <span class="version">${item.latest}</span>`
-    : html`<span class="version">${installed}</span>`;
-};
-
-/**
- * A component's name, with where its latest version comes from, muted, and
- * the button that shows its advisories.
+ * A component's name and the button that shows its advisories.
  *
  * @param
  * {{ item: any, open: boolean, controls: string, onToggle: () => void }}
@@ -223,7 +273,7 @@ const Versions = ({ item }) => {
  */
 const ComponentName = ({ item, open, controls, onToggle }) =>
   html`<th scope="row">
-    ${item.label}${item.source ? html` <span class="muted small">${item.source}</span>` : null}
+    ${item.label}
     <${AdvisoryToggle}
       item=${item}
       open=${open}
@@ -233,43 +283,62 @@ const ComponentName = ({ item, open, controls, onToggle }) =>
   </th>`;
 
 /**
- * The status badge of a component, a Vespiary prerelease ahead of every
- * release included, with its note below.
- *
- * @param {{ item: any }} props - The component
- * @returns {Markup} The badge and note
+ * Report status and optional guidance alongside the installed version.
+ * @param {{ item: any, guidance: ReturnType<typeof guidanceFor> }} props - The component and its guidance
+ * @returns {Markup} The status and its description
  */
-const ItemStatus = ({ item }) => {
+const ItemStatus = ({ item, guidance }) => {
   const ahead = aheadOfRelease(item);
+  const root =
+    guidance.root && item.state === 'outdated' && !item.restartPending;
+  let text = STATE_LABELS[item.state] ?? item.state;
+  if (ahead) {
+    text = 'pre-release';
+  } else if (item.restartPending) {
+    text = 'restart pending';
+  } else if (root) {
+    text = 'needs root';
+  }
+  const tone =
+    ahead || item.restartPending
+      ? 'info'
+      : (STATE_TONES[item.state] ?? 'neutral');
+  const description = [guidance.summary, guidance.detail, guidance.restart]
+    .filter(Boolean)
+    .join(' ');
 
-  return html`<${Badge}
-      tone=${ahead ? 'info' : (STATE_TONES[item.state] ?? 'neutral')}
-      >${ahead ? 'pre-release' : (STATE_LABELS[item.state] ?? item.state)}<//
-    >
-    ${item.restartPending ? html` <${Badge} tone="info">restart pending<//>` : null}
-    ${item.note ? html`<div class="muted small">${item.note}</div>` : null}`;
+  return html`<${Badge} tone=${tone}>${sentenceCase(text)}<//> ${
+      description || guidance.command
+        ? html`<${Toggletip}
+            label=${`${item.label} update details`}
+            preview=${description || 'Command for this component.'}
+            icon=${html`<${Icon} name="info" />`}
+            triggerClass="small icon ghost update-info"
+            class="update-guidance"
+            ><${Instructions} item=${item} guidance=${guidance}
+          /><//>`
+        : null
+    }`;
 };
 
 /**
- * One component with an update, and what to do about it, with its
- * advisories in a row of their own under it once shown.
- *
- * @param {{ node: any, item: any, busy: boolean, reload: () => Promise<void>, open?: boolean }}
- * props - The node, the component, whether an update is pending, a reload,
- * and whether its advisories start shown
- * @returns {Markup} The rows
+ * One component with optional advisories below it.
+ * @param {{ node?: any, item: any, busy?: boolean, reload?: () => Promise<void>, open?: boolean, shared: Map<string, string> }} props - Component, actions and shared guidance
+ * @returns {Markup} The component and advisory rows
  */
 export const UpdateRow = ({
   node,
   item,
-  busy,
+  busy = false,
   reload,
   open: shown = false,
+  shared,
 }) => {
   const [open, setOpen] = useState(shown);
   const id = usePrefixedId('advisories');
+  const guidance = guidanceFor(item, shared);
 
-  return html`<tr>
+  return html`<tr class="component-update-row">
       <${ComponentName}
         item=${item}
         open=${open}
@@ -277,8 +346,13 @@ export const UpdateRow = ({
         onToggle=${() => setOpen(!open)}
       />
       <td class="version-cell">
-        <${Versions} item=${item} /><${ReleaseButton} item=${item} />
-        ${item.install === 'package' && item.kind !== 'system' ? html`<div class="muted small">${item.note}</div>` : null}
+        <span class="version">${item.installed ?? DASH}</span>
+        <${ItemStatus} item=${item} guidance=${guidance} />
+        ${
+          item.latest && item.latest !== item.installed
+            ? html`<span class="version">→ ${item.latest}</span>`
+            : null
+        }
       </td>
       <td>
         <${ItemAction}
@@ -286,34 +360,10 @@ export const UpdateRow = ({
           item=${item}
           busy=${busy}
           reload=${reload}
+          guidance=${guidance}
         />
+        <${ReleaseButton} item=${item} />
       </td>
-    </tr>
-    ${open ? html`<${AdvisoryRow} item=${item} id=${id} columns=${3} />` : null}`;
-};
-
-/**
- * One component with its versions, where the latest came from and its
- * status, and its advisories in a row of their own under it once shown.
- *
- * @param {{ item: any }} props - The component
- * @returns {Markup} The rows
- */
-export const InfoRow = ({ item }) => {
-  const [open, setOpen] = useState(false);
-  const id = usePrefixedId('advisories');
-
-  return html`<tr>
-      <${ComponentName}
-        item=${item}
-        open=${open}
-        controls=${id}
-        onToggle=${() => setOpen(!open)}
-      />
-      <td class="version-cell">
-        <${Versions} item=${item} /><${ReleaseButton} item=${item} />
-      </td>
-      <td><${ItemStatus} item=${item} /></td>
     </tr>
     ${open ? html`<${AdvisoryRow} item=${item} id=${id} columns=${3} />` : null}`;
 };

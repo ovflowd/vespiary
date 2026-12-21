@@ -1,10 +1,12 @@
 import { useState } from 'preact/hooks';
 
+import { SubmitButton, ActionButton } from '../../components/buttons.mjs';
 import { FormActions } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { FormError, usePrefixedId } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, navigate } from '../../lib/router.mjs';
+import { authState } from '../../lib/session.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -70,23 +72,9 @@ export const STEPS = /** @type {StepInfo[]} */ ([
   },
 ]);
 
-/** Where the steps skipped in this browser are kept. */
-const SKIPPED_KEY = 'vespiary.setup.skipped';
-
-/**
- * The steps skipped in this browser.
- *
- * @returns {Set<string>} Their ids
- */
-export const skippedSteps = () => {
-  try {
-    const stored = JSON.parse(localStorage.getItem(SKIPPED_KEY) ?? '[]');
-
-    return new Set(Array.isArray(stored) ? stored : []);
-  } catch {
-    return new Set();
-  }
-};
+/** The instance's skipped steps for this run. */
+export const skippedSteps = () =>
+  new Set(authState.value?.wizard?.skipped ?? []);
 
 /**
  * Remembers that a step was skipped, or forgets it once it is done.
@@ -103,7 +91,13 @@ export const markSkipped = (id, skipped) => {
     steps.delete(id);
   }
 
-  localStorage.setItem(SKIPPED_KEY, JSON.stringify([...steps]));
+  const state = authState.peek();
+  if (state?.wizard) {
+    authState.value = {
+      ...state,
+      wizard: { ...state.wizard, skipped: [...steps] },
+    };
+  }
 };
 
 /**
@@ -240,18 +234,7 @@ export const StepFooter = ({
     <${FormActions}>
       <${BackLink} step=${step} />
       ${skip.link}
-      ${
-        next
-          ? html`<button
-              type=${submit ? 'submit' : 'button'}
-              class="primary"
-              aria-busy=${busy ? 'true' : undefined}
-              onClick=${submit ? undefined : proceed}
-            >
-              ${nextLabel}
-            </button>`
-          : null
-      }
+      ${next && (submit ? html`<${SubmitButton} busy=${busy}>${nextLabel}<//>` : html`<${ActionButton} class="primary" disabled=${busy} onClick=${proceed}>${nextLabel}<//>`)}
     <//>
   </div>`;
 };

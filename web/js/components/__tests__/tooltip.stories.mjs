@@ -183,7 +183,7 @@ export const EscapeInAModal = {
     /** @type {KeyboardEvent[]} */
     const reached = [];
     dialog.addEventListener('keydown', event => reached.push(event));
-    const { trigger, tip } = parts(canvasElement);
+    const { trigger, tip } = parts(dialog.querySelector('p') ?? dialog);
     trigger.focus();
     await waitFor(() => expect(tip).toBeVisible());
     // The Escape that closes the tooltip goes no further, so the dialog,

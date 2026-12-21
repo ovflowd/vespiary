@@ -319,19 +319,19 @@ export const nextPingIn = state =>
  *
  * @param {Pick<NodeTunnel, 'ws' | 'stats'>} tunnel - The tunnel
  * @param {unknown} frame - The frame
- * @returns {boolean} Whether it was sent
+ * @returns {number} Bytes sent, zero if closed
  */
 export const send = ({ ws, stats }, frame) => {
   if (ws.readyState !== ws.OPEN) {
-    return false;
+    return 0;
   }
 
   const text = typeof frame === 'string' ? frame : JSON.stringify(frame);
 
   ws.send(text);
-  stats.frame('out', Buffer.byteLength(text));
-
-  return true;
+  const size = Buffer.byteLength(text);
+  stats.frame('out', size);
+  return size;
 };
 
 /**
@@ -371,16 +371,16 @@ export const hubState = (ctx, options) => {
        *
        * @param {string} nodeId - The node
        * @param {unknown} frame - The frame
-       * @returns {boolean} False when the node has no tunnel here
+       * @returns {number} Bytes sent
        */
       (nodeId, frame) => {
         const tunnel = tunnels.get(nodeId);
 
-        return tunnel ? send(tunnel, frame) : false;
+        return tunnel ? send(tunnel, frame) : 0;
       },
-      (nodeId, op, outcome) => {
+      (nodeId, op, outcome, metrics) => {
         // The link may have been evicted while this call was pending.
-        traffic.count('calls', op, outcome);
+        traffic.count('calls', op, outcome, metrics);
         stats.get(nodeId)?.count('calls', op, outcome);
       }
     ),

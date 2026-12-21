@@ -1,3 +1,4 @@
+import { bytes } from './format.mjs';
 /**
  * @typedef {object} Listing
  * @property {string} [node]
@@ -129,4 +130,61 @@ function rank(matches, sort) {
       );
     })
     .map(row => row.item);
+}
+
+export const detailTabs = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'versions', label: 'Versions / Tags' },
+  { id: 'requirements', label: 'Requirements' },
+  { id: 'permissions', label: 'Permissions and tools' },
+  { id: 'releases', label: 'Release notes' },
+  { id: 'history', label: 'Install history' },
+];
+
+/** @param {URLSearchParams} query - Detail route */
+export const detailTab = query =>
+  detailTabs.find(tab => tab.id === query.get('tab'))?.id ?? 'overview';
+
+/** @param {URLSearchParams} query - Preserve pagination and filters when leaving a detail. */
+export function browseParams(query) {
+  const next = new URLSearchParams(query);
+  next.delete('tab');
+  next.delete('from');
+  return next;
+}
+
+/** @param {any} variant - Model download
+ * @param {any} entry - Node inventory */
+export function nodeRequirements(variant, entry) {
+  const fit = variant.fits?.find(
+    (/** @type {any} */ row) => row.nodeId === entry.node.id
+  );
+  const reasons = [];
+  if (entry.error) {
+    reasons.push('Node unavailable');
+  }
+  if (!fit) {
+    reasons.push(
+      `Unsupported architecture (${entry.platformArch ?? 'unknown'})`
+    );
+  }
+  if (fit?.level === 'none') {
+    reasons.push(`Insufficient memory: ${fit.text}`);
+  }
+  const free = entry.freeDiskBytes;
+  if (Number.isFinite(free) && free < variant.sizeBytes) {
+    reasons.push(
+      `Insufficient disk space: ${bytes(free)} free, ${bytes(variant.sizeBytes)} needed`
+    );
+  }
+  return {
+    denied: reasons.join(' · ') || null,
+    message: [
+      ...reasons,
+      fit && fit.level !== 'none' ? fit.text : null,
+      Number.isFinite(free) ? null : 'Disk space unknown',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  };
 }

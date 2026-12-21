@@ -26,8 +26,9 @@ import { ChatMessageItem } from '../chat/message.mjs';
 import { ChatButton, ChatDock, ChatPanel } from '../chat/panel.mjs';
 import { Announcer, ThreadItems } from '../chat/thread.mjs';
 import { WebChatCard } from '../chat/web-card.mjs';
-import { Modal } from '../dialog.mjs';
 import { Shell } from '../layout.mjs';
+import { SideSheet } from '../side-sheet.mjs';
+import { expectSheetContrast } from './sheet-surface.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { ChatFile, ChatMessage } from '../../types.d.ts' */
@@ -336,11 +337,7 @@ export const Phone = {
   args: { messages: CONVERSATION, dialog: true },
   globals: { viewport: { value: 'small' } },
   render: args =>
-    html`<${Modal}
-      open=${true}
-      title="Chat"
-      onClose=${() => {}}
-      class="chat-sheet"
+    html`<${SideSheet} narrow open=${true} title="Chat" onClose=${() => {}}
       ><${ChatPanel} ...${args}
     /><//>`,
 };
@@ -685,6 +682,21 @@ export const Open = {
 };
 
 /** @type {StoryObj<typeof ChatPanel>} */
+export const SheetWithCards = {
+  ...Open,
+  play: async ({ canvasElement }) => {
+    const bubbleText = await within(canvasElement).findByText(
+      /running, 2 jobs queued/
+    );
+    const bubble = bubbleText.closest('.chat-bubble');
+    if (!bubble) {
+      throw new Error('Expected an incoming chat card');
+    }
+    await expectSheetContrast(bubble);
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
 export const LongThread = {
   ...Open,
   beforeEach: dashboard(
@@ -744,6 +756,10 @@ export const OpeningReducedMotion = {
         )
       );
     const page = canvas.getByRole('main');
+    const sidebar = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.sidebar')
+    );
+    const rtl = getComputedStyle(sidebar).direction === 'rtl';
     const left = page.getBoundingClientRect().left;
     await userEvent.click(button());
     const box = await canvas.findByRole('textbox');
@@ -753,11 +769,25 @@ export const OpeningReducedMotion = {
     const sheet = canvas.queryByRole('dialog');
     const panel = sheet ?? canvas.getByRole('complementary', { name: 'Chat' });
     const bounds = panel.getBoundingClientRect();
-    await expect(bounds.right).toBe(document.documentElement.clientWidth);
+    if (sheet) {
+      await expect(bounds.left).toBe(0);
+      await expect(bounds.right).toBe(document.documentElement.clientWidth);
+    } else {
+      const sidebarBounds = sidebar.getBoundingClientRect();
+      if (rtl) {
+        await expect(bounds.right).toBe(sidebarBounds.left);
+        await expect(page.getBoundingClientRect().right).toBe(bounds.left);
+      } else {
+        await expect(bounds.left).toBe(sidebarBounds.right);
+        await expect(page.getBoundingClientRect().left).toBe(bounds.right);
+      }
+    }
     await expect(bounds.top).toBe(0);
     await expect(bounds.height).toBe(window.innerHeight);
     await expect(bounds.width).toBe(sheet ? window.innerWidth : 448);
-    await expect(page.getBoundingClientRect().left).toBe(left);
+    await expect(getComputedStyle(panel).backgroundColor).not.toBe(
+      getComputedStyle(sidebar).backgroundColor
+    );
     await expect(canvasElement.scrollWidth).toBe(canvasElement.clientWidth);
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(button()).toHaveFocus());
@@ -765,6 +795,14 @@ export const OpeningReducedMotion = {
     await expect(chatPreference(OPEN_KEY)).toBe('false');
     await expect(page.getBoundingClientRect().left).toBe(left);
   },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const OpeningRightToLeft = {
+  ...OpeningReducedMotion,
+  decorators: [
+    story => html`<div dir="rtl" data-motion="reduce">${story()}</div>`,
+  ],
 };
 
 /**

@@ -4,6 +4,7 @@ import { html } from '../lib/html.mjs';
 import { changeSetting, commandText } from '../lib/policy-draft.mjs';
 import { HINTS, humanize } from '../lib/settings-labels.mjs';
 import { withinField } from '../lib/use-draft-form.mjs';
+import { IconButton } from './buttons.mjs';
 import { confirmAction } from './dialog.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { MarkdownField } from './markdown-field.mjs';
@@ -116,7 +117,7 @@ const Quantity = ({ name, label, value, schema, onChange }) => {
     onChange(target.value ? target.valueAsNumber : null);
   };
   return html`<div class="settings-line policy-quantity">
-    ${stepper && html`<button type="button" class="small" aria-label=${`Decrease ${label}`} disabled=${value <= minimum} onClick=${() => onChange(value - 1)}>−</button>`}
+    ${stepper && html`<${IconButton} icon="minus" label=${`Decrease ${label}`} disabled=${value <= minimum} onClick=${() => onChange(value - 1)} />`}
     <input
       type="number"
       aria-label=${label}
@@ -125,7 +126,7 @@ const Quantity = ({ name, label, value, schema, onChange }) => {
       value=${value ?? ''}
       onInput=${input}
     />
-    ${stepper && html`<button type="button" class="small" aria-label=${`Increase ${label}`} disabled=${value >= maximum} onClick=${() => onChange(value + 1)}>+</button>`}
+    ${stepper && html`<${IconButton} icon="plus" label=${`Increase ${label}`} disabled=${value >= maximum} onClick=${() => onChange(value + 1)} />`}
     ${units[name]}
   </div>`;
 };

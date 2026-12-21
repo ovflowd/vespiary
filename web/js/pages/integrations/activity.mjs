@@ -97,8 +97,8 @@ export const Timeline = ({ rows }) =>
     )}
   </div>`;
 
-/** @param {{receipts:any[],category:string,q:string}} props - Owner history */
-export const Activity = ({ receipts, category, q }) => {
+/** @param {{receipts:any[],category:string,q:string,names?:string[],hub?:string}} props - Owner history */
+export const Activity = ({ receipts, category, q, names, hub }) => {
   const [rows, set] = useState(/** @type {any[]} */ ([]));
   const [cursor, next] = useState(/** @type {string|null} */ (''));
   const [error, fail] = useState(/** @type {Error|null} */ (null));
@@ -139,6 +139,10 @@ export const Activity = ({ receipts, category, q }) => {
     row =>
       row &&
       (!category || row.category === category) &&
+      (!names || names.includes(row.name) || names.includes(row.data?.kind)) &&
+      (!hub ||
+        !(row.data?.hub ?? row.hub) ||
+        (row.data?.hub ?? row.hub) === hub) &&
       [row.name, row.actor, row.event, row.node]
         .join(' ')
         .toLowerCase()

@@ -13,15 +13,16 @@ const changes = `${defect}\n${note}\nVERDICT: CHANGES REQUESTED ${head}`;
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @param {TestServices} t - Test store
  * @param {Record<string,unknown>} [review] - Project options
- * @param {string} [branch] - Work branch */
-async function setup(t, review = {}, branch = 'topic') {
+ * @param {string} [branch] - Work branch
+ * @param {string} [title] - Original work title */
+async function setup(t, review = {}, branch = 'topic', title = 'work') {
   const { queue, projects } = t.services;
   const project = await createProject(t.services);
   await projects.update(project.id, {
     providerOverrides: { review: { convergence: 'strict', ...review } },
   });
   const job = await queue.enqueue(
-    { project: project.id, title: 'work', prompt: 'edit', branch },
+    { project: project.id, title, prompt: 'edit', branch },
     by
   );
   await finish(t, 'done', { commit: head });

@@ -24,10 +24,12 @@ const {
   deniedReason,
   isAdmin,
   isProjectLimited,
+  wizardOpen,
   pageAllowed,
   pageRefusal,
 } = await import('../rights.mjs');
-const { navGroups } = await import('../../components/layout.mjs');
+const { navGroups } = await import('../../components/navigation.mjs');
+const { ICON_NAMES } = await import('../../components/icons.mjs');
 const { ProjectLink } = await import('../../components/project-link.mjs');
 const { JobActions } = await import('../../components/job-actions.mjs');
 
@@ -210,13 +212,23 @@ describe('dashboard rights', () => {
 
 const { tunnelState } = await import('../tunnel.mjs');
 
-describe('Tunnel navigation', () => {
+describe('Sidebar navigation', () => {
+  it('uses a shared icon for every registered route', () => {
+    for (const [, items] of navGroups(OWNER)) {
+      for (const { path, icon } of items) {
+        assert.ok(ICON_NAMES.includes(icon), `${path} requires a shared icon`);
+      }
+    }
+  });
+
   it('places Tunnel after Nodes for owners only', () => {
     const pages = paths(OWNER);
     assert.equal(pages[pages.indexOf('/nodes') + 1], '/tunnel');
     assert.ok(!paths(MEMBER).includes('/tunnel'));
   });
+});
 
+describe('Tunnel status', () => {
   it('distinguishes an idle listener, normal operation and recent failures', () => {
     assert.equal(tunnelState(null), 'idle');
     const hub = { listening: true, satellites: [{ state: 'down' }] };
@@ -231,4 +243,21 @@ describe('Tunnel navigation', () => {
     );
     assert.equal(tunnelState(hub, new Error('offline')), 'degraded');
   });
+});
+
+it('only exposes setup navigation during an open owner run', () => {
+  for (const rights of [OWNER, MEMBER]) {
+    signInAs(rights);
+    const session = authState.peek();
+    assert.ok(session);
+    for (const completedAt of [null, 1]) {
+      authState.value = {
+        ...session,
+        wizard: { step: null, skipped: [], completedAt, completedBy: null },
+      };
+      const visible = rights.admin && completedAt === null;
+      assert.equal(wizardOpen(), visible);
+      assert.equal(paths(rights).includes('/setup'), visible);
+    }
+  }
 });

@@ -146,8 +146,10 @@ passkeys from a logged-in session, or invite someone from the People page
 (`vespiary people invite <name>`). A person's roles decide what their passkeys may do: an owner's
 is an admin. For a permanent HTTPS address, see [dashboard.md](dashboard.md#reaching-it).
 
-The [setup wizard](dashboard.md#first-sign-in) tracks what you have configured. Skip any
-remaining step and return at `#/setup` to continue.
+Only owners see the [setup wizard](dashboard.md#first-sign-in). Leave and return at
+`#/setup` to resume on any device. Choose **Finish setup** on the summary or confirm
+**Skip setup** to close the wizard for the instance. Running `vespiary init` again reports
+`setup complete` once the wizard is closed.
 
 ## 6. Give it work
 

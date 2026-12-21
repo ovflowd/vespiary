@@ -91,11 +91,11 @@ describe('LoginBadge', () => {
     );
     assert.deepEqual(
       loginCell({ ...loggedOut, enabled: false, login: { needed: false } }),
-      'disabled / Not logged in.'
+      'Disabled / Not logged in.'
     );
     assert.deepEqual(
       loginCell({ ...loggedOut, enabled: true, login: { needed: true } }),
-      'no'
+      'No'
     );
   });
 });
@@ -238,7 +238,7 @@ describe('InstalledBadge', () => {
         },
       }),
       {
-        label: 'unsupported',
+        label: 'Unsupported',
         tone: 'neutral',
         detail: 'MLX runs only on darwin-arm64',
       }

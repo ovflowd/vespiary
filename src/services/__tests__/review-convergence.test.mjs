@@ -107,6 +107,7 @@ it('records a complete converge review with no findings as approved', async () =
   await t.services.reviews.tick();
   const work = await t.services.jobs.get(root.id);
   assert.equal(work.autopilot?.status, 'approved');
+  assert.equal(work.autopilot.history?.[0].finishedAt, review.finishedAt);
 });
 
 it('applies the release bar and records the deciding rule', () => {

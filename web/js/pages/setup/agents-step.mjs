@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { accountDisabled } from '../../components/account-status.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
 import { Fieldset, SelectField, TextField } from '../../components/fields.mjs';
 import { ModelPicker } from '../../components/model-picker.mjs';
@@ -21,6 +22,7 @@ import { markSkipped, StepFooter } from './steps.mjs';
 /**
  * @typedef {object} AgentsDraft
  * @property {string} orchestratorProvider - Provider of the orchestrator
+ * @property {string} orchestratorAccount - Pinned account or automatic
  * @property {string} orchestratorEffort - Reasoning level
  * @property {string} orchestratorModel - Its model, empty for the default
  * @property {string} mode - How the orchestrator runs
@@ -48,6 +50,7 @@ const MODE_OPTIONS = [
  */
 const draftOf = (orchestrator, swarm) => ({
   orchestratorProvider: orchestrator.value.provider,
+  orchestratorAccount: orchestrator.value.account ?? '',
   orchestratorEffort: orchestrator.value.effort ?? '',
   orchestratorModel: orchestrator.value.model ?? '',
   mode: orchestrator.value.mode,
@@ -64,6 +67,7 @@ const patchOf = (patch, capacity) => {
   const fields = {
     orchestrator: {
       orchestratorProvider: 'provider',
+      orchestratorAccount: 'account',
       orchestratorEffort: 'effort',
       orchestratorModel: 'model',
       mode: 'mode',
@@ -90,6 +94,37 @@ const patchOf = (patch, capacity) => {
   );
 };
 
+/** @param {{draft:AgentsDraft,set:DraftSetter}} props - Main orchestrator defaults */
+const AccountChoice = ({ draft, set }) => {
+  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const value = draft.orchestratorAccount;
+  const options = (accounts.data?.accounts ?? [])
+    .filter((/** @type {any} */ a) => a.provider === draft.orchestratorProvider)
+    .flatMap((/** @type {any} */ account) => {
+      const disabled = accountDisabled(account);
+      if (disabled && account.id !== value) {
+        return [];
+      }
+      const label = disabled ? `${account.label} (disabled)` : account.label;
+      return [{ value: account.id, label, disabled }];
+    });
+  if (
+    value &&
+    !options.some((/** @type {any} */ item) => item.value === value)
+  ) {
+    options.push({ value, label: value, disabled: true });
+  }
+  return html`<${ErrorNotice}
+      error=${accounts.error}
+      retry=${accounts.reload}
+    /><${SelectField}
+      label="Account"
+      value=${value}
+      onChange=${set('orchestratorAccount')}
+      options=${[{ value: '', label: 'Automatic' }, ...options]}
+    />`;
+};
+
 /**
  * The orchestrator's provider, model and mode.
  *
@@ -105,6 +140,7 @@ const OrchestratorFields = ({ draft, set }) =>
       provider=${draft.orchestratorProvider}
       onProvider=${(/** @type {string} */ id) => {
         set('orchestratorProvider')(id);
+        set('orchestratorAccount')('');
         set('orchestratorModel')('');
         set('orchestratorEffort')('');
       }}
@@ -112,7 +148,9 @@ const OrchestratorFields = ({ draft, set }) =>
       onEffort=${set('orchestratorEffort')}
       value=${draft.orchestratorModel}
       onInput=${set('orchestratorModel')}
-    />
+      ><small>Applies to the main orchestrator.</small>
+      <${AccountChoice} draft=${draft} set=${set} />
+    <//>
     <${SelectField}
       label="Runs as"
       value=${draft.mode}
@@ -144,7 +182,10 @@ const SwarmFields = ({ draft, set }) =>
       onEffort=${set('swarmEffort')}
       value=${draft.swarmModel}
       onInput=${set('swarmModel')}
-    />
+      ><small
+        >Default for swarm jobs. Accounts are selected automatically.</small
+      ><//
+    >
     <${TextField}
       label="Jobs at once per node"
       type="number"

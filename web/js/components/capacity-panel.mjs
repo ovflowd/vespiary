@@ -56,6 +56,7 @@ import { Card } from './ui.mjs';
  */
 export const CapacityPanel = ({ pool }) => {
   return html`<${Card}
+    focusable
     class="capacity"
     title="Capacity"
     actions=${pool && html`<${PoolStatus} pool=${pool} />`}

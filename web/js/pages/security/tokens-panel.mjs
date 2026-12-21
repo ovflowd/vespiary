@@ -87,7 +87,7 @@ export const TokenRow = ({ token, names, onRevoke }) => {
       ${token.expiresAt ? html`<${Time} at=${token.expiresAt} />` : 'never'}
     </td>
     <${ActionsCell} label="Actions">
-      ${token.revoked ? html`<${Badge}>revoked<//>` : html`<${ActionButton} class="small icon danger" label=${`Revoke ${job?.title ?? token.label}`} onClick=${() => onRevoke(token)}><${Icon} name="trash" /><//>`}
+      ${token.revoked ? html`<${Badge}>Revoked<//>` : html`<${ActionButton} class="small icon danger" label=${`Revoke ${job?.title ?? token.label}`} onClick=${() => onRevoke(token)}><${Icon} name="trash" /><//>`}
     <//>
   </tr>`;
 };

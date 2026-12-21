@@ -57,7 +57,7 @@ export const MissingTool = ({ tool, compact, owner = isAdmin() }) => {
   return html`<div class=${compact ? 'row' : 'stack'} aria-live="polite">
     ${
       tool.command && compact
-        ? html`<${Badge} tone="warn" detail=${tool.message}>not installed<//>
+        ? html`<${Badge} tone="warn" detail=${tool.message}>Not installed<//>
             <${CopyCommand}
               command=${tool.command}
               name=${`Copy install command for ${tool.id}`}

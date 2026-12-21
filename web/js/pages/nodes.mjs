@@ -254,7 +254,8 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
     n => n.name
   );
 
-  return html`${bulk.bar()}
+  return html`<h2 class="sr-only">Cluster members</h2>
+    ${bulk.bar()}
     <div class="grid node-grid">
       ${nodes.map(
         node =>

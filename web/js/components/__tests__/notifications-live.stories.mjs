@@ -6,6 +6,8 @@ import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { Shell } from '../layout.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
+import { SideSheet } from '../side-sheet.mjs';
+import { expectSheetContrast } from './sheet-surface.mjs';
 
 const items = Array.from({ length: 50 }, (_, i) => ({
   key: String(i),
@@ -22,7 +24,7 @@ const items = Array.from({ length: 50 }, (_, i) => ({
 export default {
   title: 'Components/LiveNotifications',
   component: Inbox,
-  subcomponents: { Bell, Notifications },
+  subcomponents: { Bell, Notifications, SideSheet },
 };
 
 /** @param {typeof items} initial - Initial inbox */
@@ -229,10 +231,23 @@ export const GroupedAlerts = {
     const sheet = /** @type {HTMLElement} */ (
       link.closest('.chat-dock, .chat-sheet')
     );
+    const sidebar = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.sidebar')
+    );
+    const modal = sheet.matches('dialog');
     await waitFor(() =>
-      expect(sheet.getBoundingClientRect().right).toBe(
-        document.documentElement.clientWidth
+      expect(sheet.getBoundingClientRect().left).toBe(
+        modal ? 0 : sidebar.getBoundingClientRect().right
       )
+    );
+    if (modal) {
+      await expect(sheet.getBoundingClientRect().right).toBe(
+        document.documentElement.clientWidth
+      );
+    }
+    await expect(sheet.getBoundingClientRect().top).toBe(0);
+    await expect(getComputedStyle(sheet).backgroundColor).not.toBe(
+      getComputedStyle(sidebar).backgroundColor
     );
     await expect(sheet.clientHeight).toBe(window.innerHeight);
     await expect(sheet.offsetWidth).toBe(Math.min(448, window.innerWidth));
@@ -266,4 +281,33 @@ export const GroupedAlerts = {
 export const CompactAlerts = {
   ...GroupedAlerts,
   globals: { viewport: { value: 'compact' } },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const SheetWithCards = {
+  ...GroupedAlerts,
+  beforeEach: () => {
+    feed = liveFeed([
+      request,
+      { ...alerts[0], title: 'Security update required' },
+      {
+        ...items[2],
+        title: 'Deployment finished',
+        actionable: false,
+      },
+    ]);
+    return feed.cleanup;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getAllByRole('button', { name: /Notifications,/ })[0]
+    );
+    const title = await canvas.findByText('Deployment finished');
+    const row = title.closest('.inbox-row');
+    if (!row) {
+      throw new Error('Expected an activity card');
+    }
+    await expectSheetContrast(row);
+  },
 };

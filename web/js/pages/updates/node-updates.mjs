@@ -21,7 +21,7 @@ import {
   uncheckedItems,
 } from '../../lib/updates.mjs';
 import { SystemSection } from './system-updates.mjs';
-import { InfoRow, UpdateRow } from './update-rows.mjs';
+import { sharedPackageNotes, UpdateRow } from './update-rows.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -224,24 +224,42 @@ export const AvailableUpdates = ({
  * and whether their advisories start shown
  * @returns {Markup} The table
  */
-const UpdatesTable = ({ node, items, reload, security }) =>
-  html`<${DataTable}
-    caption=${`Updates for ${node.name}`}
-    class="table-wrap updates-table"
-    columns=${['Component', 'Version', 'How to update']}
-  >
-    ${items.map(
-      item =>
-        html`<${UpdateRow}
-          key=${item.id}
-          node=${node}
-          item=${item}
-          busy=${Boolean(node.request)}
-          reload=${reload}
-          open=${security}
-        />`
-    )}
-  <//>`;
+const UpdatesTable = ({ node, items, reload, security }) => {
+  const shared = sharedPackageNotes(items);
+  return html`<${DataTable}
+      caption=${`Updates for ${node.name}`}
+      class="table-wrap updates-table"
+      columns=${['Component', 'Version and status', 'Action']}
+    >
+      ${items.map(
+        item =>
+          html`<${UpdateRow}
+            key=${item.id}
+            node=${node}
+            item=${item}
+            busy=${Boolean(node.request)}
+            reload=${reload}
+            open=${security}
+            shared=${shared}
+          />`
+      )} <//
+    ><${PackageFootnote} shared=${shared} />`;
+};
+
+/**
+ * Shared package-manager requirements for this table.
+ * @param {{ shared: Map<string, string> }} props - Managers and guidance
+ * @returns {Markup} The footnote
+ */
+const PackageFootnote = ({ shared }) =>
+  shared.size
+    ? html`<p class="muted small">
+        ${Array.from(
+          shared,
+          ([manager, guidance]) => `${manager} packages · ${guidance}`
+        ).join(' ')}
+      </p>`
+    : null;
 
 /**
  * What a node with nothing listed is: up to date only when every component
@@ -273,16 +291,17 @@ export const ComponentsTable = ({ node }) => {
     return html`<p class="muted small">Not checked yet.</p>`;
   }
 
+  const shared = sharedPackageNotes(node.report.items);
   return html`<${DataTable}
-    caption=${`Components of ${node.name}`}
-    class="table-wrap updates-table"
-    columns=${['Component', 'Version', 'Status']}
-  >
-    ${node.report.items.map(
-      (/** @type {any} */ item) =>
-        html`<${InfoRow} key=${item.id} item=${item} />`
-    )}
-  <//>`;
+      caption=${`Components of ${node.name}`}
+      class="table-wrap updates-table"
+      columns=${['Component', 'Version and status', 'Action']}
+    >
+      ${node.report.items.map(
+        (/** @type {any} */ item) =>
+          html`<${UpdateRow} key=${item.id} item=${item} shared=${shared} />`
+      )} <//
+    ><${PackageFootnote} shared=${shared} />`;
 };
 
 /**
@@ -309,7 +328,7 @@ const UncheckedBadge = ({ node }) => {
   ].filter(Boolean);
 
   return lines.length > 0
-    ? html`<${Badge} tone="warn" detail=${lines.join(' ')}>could not check<//>`
+    ? html`<${Badge} tone="warn" detail=${lines.join(' ')}>Could not check<//>`
     : null;
 };
 
@@ -320,7 +339,7 @@ const UncheckedBadge = ({ node }) => {
  * @returns {Markup} The name
  */
 const NodeName = ({ node }) =>
-  html`${node.name}${node.self ? html` <${Badge} plain=${true}>this node<//>` : null}`;
+  html`${node.name}${node.self ? html` <${Badge} plain=${true}>This node<//>` : null}`;
 
 /**
  * When a node last checked, its warnings and Check now, for the right of a

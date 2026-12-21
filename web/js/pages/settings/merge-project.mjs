@@ -5,7 +5,7 @@ import {
   DraftFieldScope,
   DraftStatus,
 } from '../../components/draft-status.mjs';
-import { SelectField } from '../../components/fields.mjs';
+import { FormActions, SelectField } from '../../components/fields.mjs';
 import { GitPolicy } from '../../components/git-policy.mjs';
 import {
   PolicyField,
@@ -146,13 +146,33 @@ export function MergeProjects() {
     return html`<${SkeletonCard} label="Loading project overrides" />`;
   }
   return html`<${Card} title="Project overrides">
-    <${ErrorNotice} error=${projects.error} />
-    <${SelectField}
-      label="Git project"
-      value=${id}
-      onChange=${choose}
-      options=${[{ value: '', label: 'Choose a project' }, ...options.map(p => ({ value: p.id, label: p.name }))]}
-    />
-    ${project && html`<${ProjectPolicies} onInvalid=${setInvalid} key=${id} project=${project} patch=${draft.values.mergeQueue ?? {}} edit=${draft.set('mergeQueue')} draftForm=${draft} /><${DraftStatus} form=${draft} /><${ActionButton} disabled=${invalid || draft.busy || !draft.dirty} onClick=${save}>Save project overrides<//>`}
-  <//> `;
+    <div class="stack">
+      <${ErrorNotice} error=${projects.error} />
+      <${SelectField}
+        label="Git project"
+        value=${id}
+        onChange=${choose}
+        options=${[{ value: '', label: 'Choose a project' }, ...options.map(p => ({ value: p.id, label: p.name }))]}
+      />
+      ${
+        project &&
+        html`<${ProjectPolicies}
+            onInvalid=${setInvalid}
+            key=${id}
+            project=${project}
+            patch=${draft.values.mergeQueue ?? {}}
+            edit=${draft.set('mergeQueue')}
+            draftForm=${draft}
+          />
+          <${DraftStatus} form=${draft} />
+          <${FormActions}>
+            <${ActionButton}
+              disabled=${invalid || draft.busy || !draft.dirty}
+              onClick=${save}
+              >Save project overrides<//
+            >
+          <//>`
+      }
+    </div>
+  <//>`;
 }

@@ -41,7 +41,7 @@ export const closeReason = code =>
  * @param {number} percentile - 0 to 100
  * @returns {number} The value
  */
-const rank = (sorted, percentile) =>
+export const rank = (sorted, percentile) =>
   sorted[Math.max(Math.ceil((percentile / 100) * sorted.length) - 1, 0)];
 
 /**
@@ -199,11 +199,12 @@ export const createLinkStats = (clock, aggregate) => {
      * satellite API call the node made
      * @param {string} key - The op or `METHOD /path`
      * @param {CallOutcome} outcome - How it ended
+     * @param {{ms:number,bytesIn:number,bytesOut:number}} [metrics] - Hub measurements
      */
-    count(kind, key, outcome) {
+    count(kind, key, outcome, metrics) {
       // The call book owns aggregate calls, even after link eviction.
       if (kind === 'requests') {
-        aggregate?.count(kind, key, outcome);
+        aggregate?.count(kind, key, outcome, metrics);
       }
       countCall(callSlot(counts[kind], key), outcome);
     },

@@ -18,22 +18,21 @@ import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import {
   approvalPath,
-  headline,
   kindsLabelled,
   stateLabel,
 } from '../../lib/approvals.mjs';
-import { useBulk } from '../../lib/bulk.mjs';
 import { DECIDED_APPROVAL_STATES } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, location, setQuery } from '../../lib/router.mjs';
+import { HistoryExport, historySummary } from './history-export.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 const COLUMNS = [
   'Decision',
   'Approval',
-  'Asked for',
+  'Summary',
   'Asked by',
   'Decided by',
   'Decided',
@@ -52,18 +51,18 @@ const DECISION_OPTIONS = [
 /**
  * One decided approval in the history table.
  *
- * @param {{ approval: any,check:Markup }} props - The approval
+ * @param {{ approval: any }} props - The approval
  * @returns {Markup} The row
  */
-const HistoryRow = ({ approval, check }) => {
+const HistoryRow = ({ approval }) => {
   return html`<tr>
-    <td>${check}<${ApprovalState} state=${approval.state} /></td>
+    <td><${ApprovalState} state=${approval.state} /></td>
     <th scope="row">
       <a href=${href(approvalPath(approval.ref))}
         ><${ApprovalKind} kind=${approval.kind} /></a
       >${' '}<code class="small">${approval.ref}</code>
     </th>
-    <td class="small">${headline(approval.summary)}</td>
+    <td class="small">${historySummary(approval)}</td>
     <td>
       <${UserLink}
         at=${approval.createdAt}
@@ -97,7 +96,7 @@ const PAGE = 50;
 /**
  * Asks for a page of decided approvals, newest first.
  *
- * @param {{ state: string, search: string, before?: string }} query - The
+ * @param {{ state: string, search: string, before?: string|null }} query - The
  * decision filter (empty for any), the search text and the id of the last
  * approval already shown
  * @param {AbortSignal} [signal] - Cancels the request
@@ -173,18 +172,12 @@ const NoDecisions = ({ filtered, onClear }) =>
  */
 export const HistoryView = ({ state }) => {
   const search = location.value.query.get('q') ?? '';
-  const history = useCursorList(
-    JSON.stringify([state, search]),
-    (before, signal) => fetchPage({ state, search, before }, signal),
-    ['approval.*']
-  );
+  const key = JSON.stringify([state, search]);
+  /** @param {string|null} before - Last approval on the previous page
+   * @param {AbortSignal} signal - Cancels the request */
+  const read = (before, signal) => fetchPage({ state, search, before }, signal);
+  const history = useCursorList(key, read, ['approval.*']);
   const { items, paging } = history;
-  const bulk = useBulk(
-    'approvals',
-    history.pages,
-    i => i.id,
-    i => `${i.kind} ${i.ref}`
-  );
   return html`<${FilterBar}
       label="Filter decisions"
       summary=${html`<${Count} shown=${items.length} more=${Boolean(paging.next)} />`}
@@ -202,6 +195,11 @@ export const HistoryView = ({ state }) => {
         placeholder="Ref, kind, summary or person"
         maxLength=${200}
       />
+      <${HistoryExport}
+        key=${key}
+        disabled=${history.loading || items.length === 0}
+        read=${read}
+      />
     <//>
     <${ErrorNotice} error=${history.error} retry=${history.reload} />
     <${Loaded}
@@ -211,14 +209,14 @@ export const HistoryView = ({ state }) => {
         onClear=${() => setQuery({ state: null, q: null })}
       />`}
     >
-      ${bulk.bar()}<${DataTable}
+      <${DataTable}
         busy=${history.loading}
         paging=${history.loading ? null : paging}
         card=${true}
         caption="Decided approvals, newest first"
         columns=${COLUMNS}
       >
-        ${items.map(approval => html`<${HistoryRow} check=${bulk.check(approval)} key=${approval.id} approval=${approval} />`)}
+        ${items.map(approval => html`<${HistoryRow} key=${approval.id} approval=${approval} />`)}
       <//>
     <//>`;
 };

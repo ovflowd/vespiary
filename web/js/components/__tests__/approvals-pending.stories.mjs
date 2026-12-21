@@ -1,8 +1,10 @@
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { ApprovalsPage } from '../../pages/approvals.mjs';
 import { PendingView } from '../../pages/approvals/pending.mjs';
 import { ConfirmHost } from '../dialog.mjs';
+import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -120,3 +122,17 @@ const selectAllThenDeny = pendingCount => ({
 export const SelectAllThenDeny = selectAllThenDeny(50);
 export const SelectAllThenDenyAcrossPages = selectAllThenDeny(51);
 export const SelectAllThenDenyWithOffPageSelection = selectAllThenDeny(52);
+
+/** @type {StoryObj<typeof PendingView>} */
+export const CardSpacing = {
+  parameters: { pendingCount: 3 },
+  decorators: [main],
+  render: () => html`<${ApprovalsPage} />`,
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByRole('button', { name: 'Deny A102' });
+    const cards = [...canvasElement.querySelectorAll('.approvals .card')];
+    await expect(cards).toHaveLength(3);
+    await expectCardGaps(cards, 2);
+    await expectPagePadding(cards[2]);
+  },
+};

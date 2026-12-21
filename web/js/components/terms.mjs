@@ -6,7 +6,7 @@ import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { authState } from '../lib/session.mjs';
 import { statement, termsFor, TERMS, termsFailure } from '../lib/terms.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton, IconButton } from './buttons.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
@@ -286,13 +286,11 @@ export const TermsBanner = ({ reviews }) => {
       onClick=${() => reviewExisting(reviews)}
       >Review all<//
     >
-    <button
-      class="ghost icon"
-      aria-label="Dismiss terms reminder"
+    <${IconButton}
+      label="Dismiss terms reminder"
       onClick=${() => setSeen(new Set(keys))}
-    >
-      <${Icon} name="close" />
-    </button>
+      icon="close"
+    />
   </div>`;
 };
 

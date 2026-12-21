@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
+import { IconButton } from './buttons.mjs';
 import { Field } from './fields.mjs';
-import { Icon } from './icons.mjs';
 import { usePrefixedId } from './ui.mjs';
 
 /** @typedef {{scope:string,projectId?:string,tagCounts?:{tag:string,count:number}[]}} TagGroup */
@@ -229,13 +229,11 @@ export const TagInput = props => {
         ${values.map(
           tag =>
             html`<span class="chip"
-              >${tag}<button
-                type="button"
-                aria-label=${`Remove ${tag}`}
+              >${tag}<${IconButton}
+                label=${`Remove ${tag}`}
                 onClick=${() => update(values.filter(value => value !== tag))}
-              >
-                <${Icon} name="close" /></button
-            ></span>`
+                icon="close"
+            /></span>`
         )}
         <input
           ...${wiring}

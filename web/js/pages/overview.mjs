@@ -172,6 +172,7 @@ const OrchestratorCard = ({ current, leader }) => {
   const path = orchestratorPath(MAIN);
 
   return html`<${Card}
+    focusable
     class="overview-orchestrator"
     title="Orchestrator"
     actions=${pageAllowed(path) ? html`<a class="button small" href=${href(path)}>Open</a>` : null}

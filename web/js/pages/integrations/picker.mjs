@@ -4,7 +4,7 @@ import { CopyValue } from '../../components/buttons.mjs';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { ProviderAccounts } from '../../components/forms/account-cards.mjs';
-import { catalogueHref } from '../../components/marketplace.mjs';
+import { MarketBack } from '../../components/marketplace.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import {
   Empty,
@@ -16,7 +16,7 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { canSignIn } from '../../lib/login.mjs';
-import { href, location } from '../../lib/router.mjs';
+import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
@@ -157,8 +157,6 @@ export const countByKind = items => {
   return counts;
 };
 
-const PATH = '/integrations/marketplace';
-
 /**
  * Keep the form mounted only while its own kind is selected.
  * @param {{selected:any,connections:any[]|null,items:any[],reload:()=>Promise<void>}} props - Selected kind and inventory
@@ -217,9 +215,7 @@ export const IntegrationCatalogue = ({ id }) => {
     items.filter(item => item.kind === kind.kind && item.group === kind.group);
   return html`<${PageHeader} title="Integration" />
     <div class="stack">
-      <a href=${catalogueHref(PATH, location.value.query)}
-        >← Back to marketplace</a
-      >
+      <${MarketBack} />
       <${ErrorNotice} error=${kinds.error} retry=${kinds.reload} />
       <${ErrorNotice} error=${list.error} retry=${list.reload} />
       <${Loaded}

@@ -10,6 +10,7 @@ import {
   RUNTIME_LABELS,
 } from './model-catalogue.mjs';
 import { ActionsCell } from './row-actions.mjs';
+import { SplitButton } from './split-button.mjs';
 import { Toggletip } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 import { ACTIONS_COLUMN, Badge, DataTable, Empty } from './ui.mjs';
@@ -55,23 +56,15 @@ const ModelActions = ({ row, admin, choose }) => {
   return html`<${ActionsCell}>
     ${
       admin &&
-      html`<div class="model-use">
-        <${ActionButton}
-          class="small primary"
-          label=${`Use for swarm: ${row.name}`}
-          onClick=${() => choose('Use for swarm', row)}
-          >Use<//
-        >
-        <${Toggletip}
-          label=${`Use options for ${row.name}`}
-          triggerClass="small icon primary"
-          class="inventory-menu"
-          closeOnSelect
-          icon=${html`<${Icon} name="down" />`}
-        >
-          ${['Use for swarm', 'Use for orchestrator', 'Use for a project'].map(option)}
-        <//>
-      </div>`
+      html`<${SplitButton}
+        small
+        variant="primary"
+        label=${`Use for swarm: ${row.name}`}
+        menuLabel=${`Use options for ${row.name}`}
+        onClick=${() => choose('Use for swarm', row)}
+        menu=${['Use for swarm', 'Use for orchestrator', 'Use for a project'].map(option)}
+        >Use<//
+      >`
     }
     <${Toggletip}
       label=${`More actions for ${row.name}`}
@@ -100,7 +93,7 @@ const ModelRow = ({ row, admin, choose }) => {
         <${IntegrationIcon} kind=${runtime} group=${runtime} />
         <${TruncatedText} text=${name}><code>${name}</code><//>
         <${Badge} plain>${family}<//>
-        ${copies.some(({ model }) => model.loaded) && html`<${Badge} tone="info">in memory<//>`}
+        ${copies.some(({ model }) => model.loaded) && html`<${Badge} tone="info">In memory<//>`}
       </div>
     </td>
     <td>${RUNTIME_LABELS[runtime] ?? runtime}</td>

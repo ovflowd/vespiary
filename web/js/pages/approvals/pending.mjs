@@ -183,6 +183,7 @@ export const PendingView = () => {
       empty=${list.length === 0}
       fallback=${html`<${NothingPending} />`}
     >
+      <h2 class="sr-only">Pending approvals</h2>
       <p class="muted small">
         ${plural(list.length, 'approval')} shown, the soonest to expire first.
       </p>

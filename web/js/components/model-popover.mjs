@@ -9,10 +9,11 @@ import {
 } from '../lib/model-choices.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { AgentIcon, shortModel } from './agent-label.mjs';
+import { IconButton } from './buttons.mjs';
 import { EffortScale, levelName } from './effort-scale.mjs';
 import { Field } from './fields.mjs';
 import { Icon } from './icons.mjs';
-import { ModelMenu } from './model-menu.mjs';
+import { ModelMenu, useModelDropdown } from './model-menu.mjs';
 import { ProviderChips } from './provider-chips.mjs';
 import { LoadingStatus } from './skeleton.mjs';
 import { usePlacement, Tooltip } from './tooltip.mjs';
@@ -62,12 +63,12 @@ const statusText = (busy, loading) =>
 /**
  * @param {boolean} open - Is the panel active
  * @param {()=>void} dismiss - Clear transient state
- * @returns {{anchor:import('preact').RefObject<HTMLButtonElement|null>,panel:import('preact').RefObject<HTMLDivElement|null>,modelButton:import('preact').RefObject<HTMLButtonElement|null>,close:()=>void}} Popover bindings
  */
 const usePanel = (open, dismiss) => {
   const anchor = useRef(/** @type {HTMLButtonElement|null} */ (null));
   const panel = useRef(/** @type {HTMLDivElement|null} */ (null));
   const modelButton = useRef(/** @type {HTMLButtonElement|null} */ (null));
+  const { menu, showMenu, dropdown } = useModelDropdown(modelButton);
   /** Restore focus when the top layer closes. */
   const close = () => {
     if (
@@ -76,6 +77,7 @@ const usePanel = (open, dismiss) => {
     ) {
       anchor.current?.focus();
     }
+    showMenu(null);
     dismiss();
   };
   usePlacement(open, close, anchor, panel);
@@ -92,6 +94,11 @@ const usePanel = (open, dismiss) => {
         !anchor.current?.contains(target)
       ) {
         close();
+      } else if (
+        !dropdown.current?.contains(target) &&
+        !modelButton.current?.contains(target)
+      ) {
+        showMenu(null);
       }
     };
     /** @param {KeyboardEvent} e - Document key */
@@ -99,7 +106,12 @@ const usePanel = (open, dismiss) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        close();
+        if (dropdown.current) {
+          showMenu(null);
+          modelButton.current?.focus({ preventScroll: true });
+        } else {
+          close();
+        }
       }
     };
     document.addEventListener('click', outside, true);
@@ -109,7 +121,7 @@ const usePanel = (open, dismiss) => {
       document.removeEventListener('keydown', key, true);
     };
   }, [open]);
-  return { anchor, panel, modelButton, close };
+  return { anchor, panel, modelButton, dropdown, menu, showMenu, close };
 };
 
 /**
@@ -192,10 +204,9 @@ const useSave = (props, finish) => {
  */
 const usePicker = props => {
   const [open, toggle] = useState(false);
-  const [menu, showMenu] = useState(/** @type {string|null} */ (null));
   const save = useSave(props, () => {
-    if (menu !== null) {
-      showMenu(null);
+    if (bindings.menu !== null) {
+      bindings.showMenu(null);
       bindings.modelButton.current?.focus();
     }
   });
@@ -210,7 +221,6 @@ const usePicker = props => {
   });
   const bindings = usePanel(open, () => {
     toggle(false);
-    showMenu(null);
     save.clear();
     props.onOpen?.(false);
   });
@@ -220,8 +230,6 @@ const usePicker = props => {
     id: usePrefixedId('model'),
     open,
     toggle,
-    menu,
-    showMenu,
     reload,
     refresh,
     listing,
@@ -316,7 +324,9 @@ const ModelControl = ({ props, picker }) => {
   return html`<button
       type="button"
       ref=${picker.modelButton}
-      class="model-name"
+      class="small model-name"
+      aria-haspopup="listbox"
+      aria-controls=${menu !== null ? `${picker.id}-menu` : undefined}
       aria-disabled=${disabled}
       aria-expanded=${menu !== null}
       onKeyDown=${key}
@@ -326,14 +336,22 @@ const ModelControl = ({ props, picker }) => {
     </button>
     ${
       menu !== null &&
-      html`<${ModelMenu}
-        key=${props.provider}
-        initial=${menu}
-        list=${list}
-        value=${props.value}
-        choose=${(/** @type {string} */ model) => change(model, modelEffort(list, model, props.effort || ''))}
-        refresh=${() => picker.reload(picker.refresh + 1)}
-      />`
+      html`<div
+        ref=${picker.dropdown}
+        id=${`${picker.id}-menu`}
+        class="model-dropdown"
+        popover="manual"
+        data-placement="below"
+      >
+        <${ModelMenu}
+          key=${props.provider}
+          initial=${menu}
+          list=${list}
+          value=${props.value}
+          choose=${(/** @type {string} */ model) => change(model, modelEffort(list, model, props.effort || ''))}
+          refresh=${() => picker.reload(picker.refresh + 1)}
+        />
+      </div>`
     }`;
 };
 
@@ -373,15 +391,12 @@ const modelControls = (props, picker) => {
       !props.providerOnly &&
       html`<div class="model-heading">
           <strong>Model</strong>
-          <button
-            type="button"
-            class="small"
-            aria-label="Reset to provider default"
+          <${IconButton}
+            label="Reset to provider default"
             disabled=${busy || pending}
             onClick=${() => change('', '')}
-          >
-            <${Icon} name="refresh" />
-          </button>
+            icon="refresh"
+          />
         </div>
         <${ModelControl} props=${props} picker=${picker} />
         ${picker.notice && html`<small role="status">${picker.notice}</small>`}
@@ -392,7 +407,7 @@ const modelControls = (props, picker) => {
       props.confirm &&
       html`<button
         type="button"
-        class="primary"
+        class="small primary"
         disabled=${busy || pending}
         onClick=${() =>
           picker.run(async () => {

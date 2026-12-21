@@ -137,6 +137,8 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
     'M1 14l4.6 4.4A9 9 0 0 0 20.5 15',
   ],
   menu: ['M3 12h18', 'M3 6h18', 'M3 18h18'],
+  'panel-open': ['M3 4h18v16H3zM9 4v16', 'm13 9 3 3-3 3'],
+  'panel-close': ['M3 4h18v16H3zM9 4v16', 'm16 9-3 3 3 3'],
   logout: [
     'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4',
     'M16 17l5-5-5-5',
@@ -195,6 +197,7 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
   rerun: ['M3 12a9 9 0 1 1 3 6M3 5v7h7', 'M11 8l5 4-5 4z'],
   play: ['M5 3l14 9-14 9z'],
   cancel: ['M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z', 'M9 9l6 6M15 9l-6 6'],
+  circleStop: ['M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z', 'M9 9h6v6H9z'],
   stop: ['M6 6h12v12H6z'],
   pause: ['M6 4h4v16H6z', 'M14 4h4v16h-4z'],
   external: [

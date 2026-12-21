@@ -6,6 +6,7 @@ import {
   walkFiles,
 } from '../lib/file-selection.mjs';
 import { html } from '../lib/html.mjs';
+import { IconButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 
 /** @import {Candidate,Limits} from '../lib/file-selection.mjs' */
@@ -93,15 +94,12 @@ const Summary = ({ rows, render, onChange, locked }) => html`
                   ${row.reason ? html`<span class="badge plain warn">${row.reason}</span>` : null}
                   ${render(row)}
                 </div>
-                <button
-                  class="small icon ghost"
-                  type="button"
-                  aria-label=${`Remove ${row.path}`}
+                <${IconButton}
+                  label=${`Remove ${row.path}`}
+                  icon="close"
                   disabled=${locked}
                   onClick=${() => onChange(rows.filter((_, i) => i !== index))}
-                >
-                  <${Icon} name="close" />
-                </button>
+                />
               </li>`
           )}
         </ul>`

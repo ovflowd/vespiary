@@ -10,14 +10,15 @@ import { html } from '../lib/html.mjs';
  * @param {string} key - The pressed key
  * @param {number} index - Index of the selected tab
  * @param {number} count - Number of tabs
+ * @param {boolean} vertical - Use up and down in a sidebar
  * @returns {number | null} Index of the tab to select, or null for keys that do
  * not move
  */
-const moveTo = (key, index, count) => {
+const moveTo = (key, index, count, vertical) => {
   switch (key) {
-    case 'ArrowRight':
+    case vertical ? 'ArrowDown' : 'ArrowRight':
       return (index + 1) % count;
-    case 'ArrowLeft':
+    case vertical ? 'ArrowUp' : 'ArrowLeft':
       return (index - 1 + count) % count;
     case 'Home':
       return 0;
@@ -84,8 +85,8 @@ const fadeEnds = list => {
 };
 
 /**
- * @typedef {{id:string,label:Markup,text?:string}} Tab
- * @typedef {{tabs:Tab[],value:string,onChange:(id:string)=>void,label:string,primary?:boolean}} TabsProps
+ * @typedef {{id:string,label:Markup,text?:string,group?:string}} Tab
+ * @typedef {{tabs:Tab[],value:string,onChange:(id:string)=>void,label:string,primary?:boolean,vertical?:boolean}} TabsProps
  */
 
 /** @param {Tab[]} tabs - Measurable tabs
@@ -189,16 +190,54 @@ const PrimaryTabs = props => {
   </div>`;
 };
 
+/** @param {TabsProps} props - Grouped navigation with a compact native picker */
+const VerticalTabs = props => {
+  const { tabs, label, value, onChange } = props;
+  const groups = Object.groupBy(tabs, tab => tab.group ?? '');
+  return html`<div class="vertical-tabs">
+    <${TabList} ...${props} />
+    <select
+      aria-label=${label}
+      value=${value}
+      onChange=${(/** @type {Event} */ event) => onChange(/** @type {HTMLSelectElement} */ (event.currentTarget).value)}
+    >
+      ${Object.entries(groups).map(([group, items]) => {
+        const options = items?.map(
+          tab => html`<option value=${tab.id}>${tab.text ?? tab.label}</option>`
+        );
+        return group
+          ? html`<optgroup label=${group}>${options}</optgroup>`
+          : options;
+      })}
+    </select>
+  </div>`;
+};
+
 /** @param {TabsProps} props - Accessible tabs, optionally sticky with overflow */
-export const Tabs = props =>
-  props.primary ? html`<${PrimaryTabs} ...${props} />` : TabList(props);
+export const Tabs = props => {
+  if (props.vertical) {
+    return html`<${VerticalTabs} ...${props} />`;
+  }
+  if (props.primary) {
+    return html`<${PrimaryTabs} ...${props} />`;
+  }
+  return TabList(props);
+};
 
 /** @param {TabsProps & {hidden?:string[]}} props - Arrow keys, Home and End move among all tabs */
-const TabList = ({ tabs, value, onChange, label, primary, hidden = [] }) => {
+const TabList = ({
+  tabs,
+  value,
+  onChange,
+  label,
+  primary,
+  vertical = false,
+  hidden = [],
+}) => {
   /** @param {KeyboardEvent} event - A key pressed on a tab */
   const onKeyDown = event => {
     const index = tabs.findIndex(tab => tab.id === value);
-    const next = moveTo(event.key, index, tabs.length);
+    const next = moveTo(event.key, index, tabs.length, vertical);
     if (next === null) {
       return;
     }
@@ -217,41 +256,50 @@ const TabList = ({ tabs, value, onChange, label, primary, hidden = [] }) => {
   };
 
   return html`<div
-    ref=${primary ? undefined : fadeEnds}
+    aria-orientation=${vertical ? 'vertical' : undefined}
+    ref=${primary || vertical ? undefined : fadeEnds}
     class="tabs"
     role="tablist"
     aria-label=${label}
     onKeyDown=${onKeyDown}
   >
-    ${tabs.map(
-      tab =>
-        html`<button
-          type="button"
-          role="tab"
-          id=${`tab-${tab.id}`}
-          data-tab=${tab.id}
-          class=${hidden.includes(tab.id) ? 'tab-overflow' : undefined}
-          aria-selected=${tab.id === value ? 'true' : 'false'}
-          aria-controls=${tab.id === value ? `panel-${tab.id}` : undefined}
-          tabindex=${tab.id === value ? 0 : -1}
-          onClick=${() => onChange(tab.id)}
-        >
-          ${tab.label}
-        </button>`
-    )}
+    ${tabs.map((tab, index) => {
+      const button = html`<button
+        type="button"
+        role="tab"
+        id=${`tab-${tab.id}`}
+        data-tab=${tab.id}
+        class=${hidden.includes(tab.id) ? 'tab-overflow' : undefined}
+        aria-current=${vertical && tab.id === value ? 'page' : undefined}
+        aria-selected=${tab.id === value ? 'true' : 'false'}
+        aria-controls=${tab.id === value ? `panel-${tab.id}` : undefined}
+        tabindex=${tab.id === value ? 0 : -1}
+        onClick=${() => onChange(tab.id)}
+      >
+        ${tab.label}
+      </button>`;
+      if (vertical && tab.group && tab.group !== tabs[index - 1]?.group) {
+        return [
+          html`<span class="tab-group" role="presentation">${tab.group}</span>`,
+          button,
+        ];
+      }
+      return button;
+    })}
   </div>`;
 };
 
 /**
  * The panel of the selected tab.
  *
- * @param {{ id: string, children: Markup }} props - Id of the tab it belongs
+ * @param {{ id: string, class?: string, children: Markup }} props - Id of the tab it belongs
  * to, and its content
  * @returns {Markup} The tab panel
  */
-export const TabPanel = ({ id, children }) =>
+export const TabPanel = ({ id, class: extra, children }) =>
   html`<div
     role="tabpanel"
+    class=${extra}
     id=${`panel-${id}`}
     aria-labelledby=${`tab-${id}`}
     tabindex="0"

@@ -131,7 +131,14 @@ describe('printReport', () => {
   it('tells how to add passkeys once the dashboard is set up', () => {
     const { ctx, text } = capture();
 
-    printReport(ctx, report({ setupCompleted: true }));
+    printReport(
+      ctx,
+      report({
+        setupCompleted: true,
+        wizard: { step: null, completedAt: 1, completedBy: 'owner' },
+      })
+    );
+    assert.match(text(), /setup complete/);
 
     assert.match(text(), /add passkeys with `.*vespiary people invite <name>`/);
     assert.doesNotMatch(text(), /Next:/);

@@ -1,3 +1,4 @@
+import { ActionButton } from '../../components/buttons.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { MarketplaceDetail } from '../../components/marketplace.mjs';
 import { Badge, DataTable, Time } from '../../components/ui.mjs';
@@ -8,8 +9,10 @@ import {
 } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { methodsFor, HINTS } from '../git/account-form.mjs';
+import { Activity } from './activity.mjs';
 import { RemoveAction } from './card.mjs';
 import { GROUP_TITLES, sectionOf, sectionPath } from './sections.mjs';
 
@@ -167,7 +170,7 @@ export const IntegrationDetail = ({ kind, connections, reload, onAdd }) => {
   const local = LOCAL_KINDS.has(kind.kind);
   return html`<${MarketplaceDetail}
     item=${item}
-    action=${html`<button class="primary" type="button" onClick=${onAdd}>${local || kind.group === 'ci' ? 'Configure' : 'Add'} ${kind.label}</button><${CliCommands} commands=${[kind.add]} />`}
+    action=${html`<${ActionButton} class="primary" onClick=${onAdd}>${local || kind.group === 'ci' ? 'Configure' : 'Add'} ${kind.label}<//><${CliCommands} commands=${[kind.add]} />`}
     metadata=${html`<div class="stack">
       <a href="https://github.com/ovflowd/vespiary/tree/main/src/integrations"
         >Vespiary · BUSL-1.1 ↗</a
@@ -186,18 +189,26 @@ export const IntegrationDetail = ({ kind, connections, reload, onAdd }) => {
           : empty
       }
     </div>`}
+    permissions=${html`
+      <h3>Capabilities and permissions</h3>
+      <p>
+        Review sign-in and credential access before connecting. Jobs inherit the
+        configured project and sandbox permissions.
+      </p>
+    `}
+    requirements=${html`<${ModeTable} kind=${kind} />`}
+    versions=${html`<${DataTable}
+      caption="Adapter versions"
+      columns=${['Version', 'Size', 'Date', 'Setup']}
+      ><tr>
+        <td>Bundled with Vespiary</td>
+        <td>Included</td>
+        <td>—</td>
+        <td><${ActionButton} onClick=${onAdd}>Configure<//></td>
+      </tr><//
+    >`}
+    history=${isAdmin() ? html`<${Activity} category=${kind.group} names=${[kind.kind, ...(connections ?? []).flatMap(row => [row.id, row.name]).filter(Boolean)]} q="" receipts=${[]} />` : null}
   >
-    <h3>Capabilities and permissions</h3>
-    <p>
-      Review sign-in and credential access before connecting. Jobs inherit the
-      configured project and sandbox permissions.
-    </p>
-    <${ModeTable} kind=${kind} />
-    <h3>About ${kind.label}</h3>
-    <p>
-      ${item.description}. Manage connections in
-      <a href=${href(manage)}>${GROUP_TITLES[kind.group]}</a>.
-    </p>
     ${
       platform
         ? html`<ol>

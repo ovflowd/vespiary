@@ -81,7 +81,7 @@ const removeProfile = async profile => {
  * @returns {Markup} The badges
  */
 const Defaults = ({ profile }) =>
-  html`${profile.isDefault ? html`<${Badge} plain=${true}>default<//>` : null}
+  html`${profile.isDefault ? html`<${Badge} plain=${true}>Default<//>` : null}
   ${profile.hosts.map((/** @type {string} */ host) => html` <${Badge} plain=${true}>${host}<//>`)}`;
 
 /**

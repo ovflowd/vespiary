@@ -90,7 +90,7 @@ const Command = ({ row }) => {
   const success = row.status === 'exit 0' ? 'ok' : 'neutral';
   const tone = row.failed ? 'danger' : success;
   const label = html`<code>${command.split('\n', 1)[0]}</code>
-    ${command !== text.trimStart() && html`<${Badge}>env<//>`}
+    ${command !== text.trimStart() && html`<${Badge}>Env<//>`}
     <${Badge} tone=${tone}>${row.status}<//>
     ${row.duration !== undefined && html`<span class="muted small">${row.duration} ms</span>`}`;
   return html`<${Disclosure} class="command" label=${label}>

@@ -40,7 +40,7 @@ export const Running = {
   args: { active: true, running: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('live')).toBeVisible();
+    await expect(canvas.getByText('Live')).toBeVisible();
     await expect(canvas.getByText(num(136417))).toBeVisible();
     const [cpu, memory] = canvas
       .getAllByRole('img')
@@ -70,7 +70,7 @@ export const Finished = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.queryByText('live')).toBeNull();
+    await expect(canvas.queryByText('Live')).toBeNull();
     await expect(
       canvas.getByRole('heading', { name: 'By model · 2' })
     ).toBeVisible();

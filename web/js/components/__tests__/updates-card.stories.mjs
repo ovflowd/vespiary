@@ -1,10 +1,12 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import {
+  ComponentsTable,
   CurrentNode,
   NodeUpdatesCard,
 } from '../../pages/updates/node-updates.mjs';
+import styles from './updates-card.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -134,19 +136,19 @@ export default {
 export const Compact = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('this node')).toBeVisible();
+    await expect(canvas.getByText('This node')).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Check angelthesis now' })
     ).toBeVisible();
-    await expect(canvas.getByRole('button', { name: 'manual' })).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: 'helper needed' })
+      canvas.getByRole('button', { name: 'How to update git' })
     ).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: 'restart pending' })
+      canvas.getByRole('button', { name: 'How to update Node.js' })
     ).toBeVisible();
+    await expect(canvas.getByText('Restart pending')).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: 'could not check' })
+      canvas.getByRole('button', { name: 'Could not check' })
     ).toBeVisible();
     await expect(
       canvas.getByRole('region', { name: 'node-2: up to date' })
@@ -237,16 +239,174 @@ export const InstallMethods = {
     for (const cell of cells) {
       await expect(cell.querySelector('button,a')).toBeVisible();
     }
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'How to update Ollama' })
+    );
     await expect(
       canvas.getByRole('link', { name: 'Ollama update docs' })
     ).toHaveAttribute('href', 'https://docs.ollama.com/faq');
+    await userEvent.keyboard('{Escape}');
     await expect(
-      canvas.getByRole('button', { name: 'waiting for the distro package' })
+      canvas.getByText('Waiting for the distro package')
     ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'How to update Root npm' })
+    );
     await expect(
-      canvas.getByRole('button', {
-        name: 'Copy the command that updates Root npm',
-      })
+      canvas.getByRole('button', { name: 'Copy command' })
     ).toBeVisible();
+  },
+};
+
+const ROOT_NOTE = 'Upgrading requires root.';
+const GIT_NOTE = `apt owns git. ${ROOT_NOTE} Latest in your package manager: 1:2.43.0-1ubuntu7.5.`;
+const UNPACKED =
+  'unpacked straight into /usr/local: Vespiary only switches a release folder behind a link';
+const RESTART =
+  'Before restarting, rerun vespiary install service in the existing scope (--systemd-system with sudo or --systemd-user as the service user). Keep --home, any --config override and --user for a system unit.';
+const COMMAND = 'vespiary install service --systemd-user';
+const PANEL_NODE = row({
+  report: {
+    ...row({}).report,
+    items: [
+      ITEMS[0],
+      { ...ITEMS[1], install: 'package', note: GIT_NOTE },
+      item({
+        id: 'system:curl',
+        label: 'curl',
+        kind: 'system',
+        install: 'package',
+        state: 'current',
+        installed: '8.5.0',
+        latest: '8.5.0',
+        note: `apt owns curl. ${ROOT_NOTE} Latest in your package manager: 8.5.0.`,
+      }),
+      {
+        ...ITEMS[2],
+        install: 'tarball',
+        command: 'sudo install node /usr/local/bin/node',
+        note: UNPACKED,
+      },
+      {
+        ...ITEMS[3],
+        kind: 'vespiary',
+        installed: '0.3.0-rc.3',
+        latest: '0.2.0',
+        restartPending: false,
+        note: `newer than the latest release 0.2.0 ${RESTART}`,
+        command: COMMAND,
+      },
+      ITEMS[4],
+      item({
+        id: 'system:tmux',
+        label: 'tmux',
+        kind: 'system',
+        state: 'missing',
+      }),
+      item({ id: 'system:jq', label: 'jq', kind: 'system', state: 'waiting' }),
+      item({
+        id: 'system:service',
+        label: 'Daemon',
+        kind: 'system',
+        state: 'current',
+        restartPending: true,
+      }),
+    ],
+  },
+});
+
+/** @type {StoryObj<typeof NodeUpdatesCard>} */
+export const NarrowComponentPanel = {
+  render: () =>
+    html`<div class=${styles.narrow}>
+      <${ComponentsTable} node=${PANEL_NODE} />
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const rows = [...canvasElement.querySelectorAll('.component-update-row')];
+    await expect(rows).toHaveLength(9);
+    for (const componentRow of rows) {
+      const inline = componentRow.cloneNode(true);
+      if (!(inline instanceof HTMLElement)) {
+        throw new Error('Expected a component table row');
+      }
+      inline
+        .querySelectorAll('[popover], [hidden]')
+        .forEach(node => node.remove());
+      await expect(inline.textContent).not.toMatch(
+        /owns |requires root|package manager:|unpacked straight|Before restarting/
+      );
+      await expect(getComputedStyle(componentRow.children[1]).whiteSpace).toBe(
+        'nowrap'
+      );
+    }
+    await expect(canvas.getAllByText('Needs root')).toHaveLength(2);
+    for (const status of [
+      'Update available',
+      'Up to date',
+      'Pre-release',
+      'Latest unknown',
+      'Not installed',
+      'Waiting for the distro package',
+      'Restart pending',
+    ]) {
+      await expect(canvas.getByText(status)).toBeVisible();
+    }
+    const git = canvas.getByRole('button', { name: 'git update details' });
+    await expect(git).toHaveAccessibleDescription(
+      /apt manages git.*Latest in your package manager/
+    );
+    git.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    await userEvent.hover(git);
+    await expect(
+      canvas.getByRole('group', { name: 'git update details' })
+    ).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect(
+      canvas.queryByRole('group', { name: 'git update details' })
+    ).toBeNull();
+
+    // Entering from the previous control exercises the keyboard focus path.
+    const wrap = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.table-wrap')
+    );
+    wrap.scrollLeft = 0;
+    /** @type {HTMLElement} */ (
+      canvas.getByRole('button', { name: 'Claude Code release notes' })
+    ).focus();
+    await userEvent.tab();
+    await expect(git).toHaveFocus();
+    const group = canvas.getByRole('group', { name: 'git update details' });
+    await expect(group).toBeVisible();
+    await userEvent.tab();
+    await expect(
+      within(group).getByRole('button', { name: 'Copy command' })
+    ).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await expect(git).toHaveFocus();
+    await userEvent.pointer({ keys: '[TouchA]', target: git });
+    await expect(
+      canvas.getByRole('group', { name: 'git update details' })
+    ).toBeVisible();
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'How to update Vespiary' })
+    );
+    const instructions = canvas.getByRole('group', {
+      name: 'How to update Vespiary',
+    });
+    await expect(within(instructions).getByText(RESTART)).toBeVisible();
+    await expect(within(instructions).getByText(COMMAND)).toBeVisible();
+    const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
+      undefined
+    );
+    try {
+      await userEvent.click(
+        within(instructions).getByRole('button', { name: 'Copy command' })
+      );
+      await expect(copy).toHaveBeenCalledWith(COMMAND);
+    } finally {
+      copy.mockRestore();
+    }
   },
 };

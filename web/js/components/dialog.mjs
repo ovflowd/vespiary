@@ -15,9 +15,8 @@ import {
 } from '../lib/draft-scope.mjs';
 import { newSubmitState, useSubmit } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
+import { IconButton } from './buttons.mjs';
 import { FormActions, FormLock } from './fields.mjs';
-import { Icon } from './icons.mjs';
-import { Tooltip } from './tooltip.mjs';
 import { usePrefixedId } from './ui.mjs';
 
 /** @import { Signal } from '@preact/signals' */
@@ -114,16 +113,14 @@ const DialogHeader = ({
   html`<header>
     <h2 id=${titleId} tabindex=${focusTitle ? '-1' : undefined}>${title}</h2>
     ${actions ? html`<div class="row">${actions}</div>` : null}
-    <button
-      type="button"
-      class="small icon ghost"
+    <${IconButton}
       autofocus=${focusClose}
-      aria-label="Close"
+      label="Close"
+      consumeEscape=${false}
       disabled=${pending}
       onClick=${dismiss}
-    >
-      <${Icon} name="close" />
-    </button>
+      icon="close"
+    />
   </header>`;
 
 const LOCKED_FORM = '.form-lock:disabled';
@@ -225,15 +222,11 @@ const useDimensions = (ref, open, editing, { size, actions }) => {
 
   const controls =
     editing || size
-      ? html`${actions}<${Tooltip} content=${toggle} toggleOnClick=${false}
-            ><button
-              type="button"
-              class="small icon ghost"
-              aria-label=${toggle}
-              onClick=${() => setExpanded(!expanded)}
-            >
-              <${Icon} name=${fullscreen ? 'minimize' : 'maximize'} /></button
-          ><//>`
+      ? html`${actions}<${IconButton}
+            label=${toggle}
+            icon=${fullscreen ? 'minimize' : 'maximize'}
+            onClick=${() => setExpanded(!expanded)}
+          />`
       : actions;
   return { controls, dimension, dirty };
 };

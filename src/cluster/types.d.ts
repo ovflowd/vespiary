@@ -358,6 +358,8 @@ export interface NodeTunnel {
 }
 
 export interface PendingCall {
+  started: number;
+  bytesOut: number;
   op: TunnelOp;
   params: Record<string, unknown>;
   resolve(value: any): void;
@@ -373,7 +375,7 @@ export interface CallBook {
     timeoutMs?: number
   ): Promise<any>;
   /** Settles a call with the node's answer. */
-  settle(nodeId: string, frame: any): void;
+  settle(nodeId: string, frame: any, bytesIn?: number): void;
   /** Sends a node's waiting calls again, on its new tunnel. */
   resend(nodeId: string): void;
   rejectAll(error: unknown): void;

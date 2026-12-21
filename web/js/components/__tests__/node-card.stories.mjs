@@ -247,3 +247,32 @@ export const AtCapacity = {
     }
   },
 };
+
+/** @type {StoryObj<typeof NodeCard>} */
+export const ConnectedTunnel = {
+  args: {
+    node: node({
+      role: 'satellite',
+      leader: false,
+      tunnel: { state: 'connected', since: Date.now(), latencyMs: 130 },
+    }),
+    reload: () => {},
+  },
+  render: args => html`<${NodeCard} ...${args} />`,
+  play: async ({ canvas, canvasElement }) => {
+    const badge = canvas.getByRole('button', {
+      name: 'connected · round trip 130 ms',
+    });
+    const rows = [...canvasElement.querySelectorAll('.kv > dt, .kv > dd')];
+    await expect(rows.length).toBeGreaterThan(2);
+    const row = getComputedStyle(rows[0]);
+    for (const cell of rows) {
+      await expect(getComputedStyle(cell).height).toBe(row.height);
+    }
+    const style = getComputedStyle(badge);
+    await expect(style.fontSize).toBe(row.fontSize);
+    await expect(style.lineHeight).toBe(row.lineHeight);
+    await expect(style.height).toBe(row.height);
+    await expect(style.textDecorationLine).toBe('none');
+  },
+};

@@ -10,7 +10,7 @@ import { convergenceGuidance, triage } from './policy.mjs';
 /** @import { parseVerdict } from './verdict.mjs' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
 /** @typedef {{id:string,status:string,detail:string}} Response */
-/** @typedef {ReturnType<typeof parseVerdict> & {reviewId:string,workId:string,head:string,report?:string,provider?:string,model?:string|null,accountId?:string|null,checksPassed?:boolean,responses?:Response[],rulings?:Response[],recurring?:string[],findings?:FindingDecision[], policy?:Policy['convergence'], sweep?:FindingDecision[], followUpIds?:string[], triage?:import('#src/review/triage.mjs').TriageEvidence}} Round */
+/** @typedef {ReturnType<typeof parseVerdict> & {reviewId:string,finishedAt?:number|null,workId:string,head:string,report?:string,provider?:string,model?:string|null,accountId?:string|null,checksPassed?:boolean,responses?:Response[],rulings?:Response[],recurring?:string[],findings?:FindingDecision[], policy?:Policy['convergence'], sweep?:FindingDecision[], followUpIds?:string[], triage?:import('#src/review/triage.mjs').TriageEvidence}} Round */
 
 /** @param {Round[]} history - Prior attempts */
 export const summary = history =>

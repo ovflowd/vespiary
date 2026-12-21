@@ -451,6 +451,7 @@ export const runInit = async (initial, { env, onStep = ignoreStep }) => {
     channels: input.channels.map(channel => channel.id),
     setupCode,
     setupCompleted,
+    wizard: data.wizard,
     dashboardUrl: dashboardUrl(config.listen, input.publicUrl),
     agents,
     service,

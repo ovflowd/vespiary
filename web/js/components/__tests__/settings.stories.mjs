@@ -6,15 +6,29 @@ import {
   providersSchema,
   swarmSchema,
 } from '../../../../src/config/sections/agents.mjs';
+import { gitPolicySchema } from '../../../../src/config/sections/git-policy.mjs';
+import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
 import { messagingSchema } from '../../../../src/config/sections/messaging.mjs';
 import { requestSettingsSchema } from '../../../../src/config/sections/requests.mjs';
 import { runnersSchema } from '../../../../src/config/sections/runners.mjs';
+import {
+  executorSchema,
+  instanceSchema,
+  janitorSchema,
+  securitySchema,
+} from '../../../../src/config/sections/system.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
 import { SettingsPage } from '../../pages/settings.mjs';
 import { activityLimit } from '../../pages/settings/dashboard.mjs';
 import { ConfirmHost } from '../dialog.mjs';
+import {
+  expectCardGaps,
+  expectFooterPadding,
+  expectPagePadding,
+  main,
+} from './card-spacing.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -41,6 +55,12 @@ const messaging = {
 };
 
 const schemas = {
+  executor: executorSchema,
+  gitPolicy: gitPolicySchema,
+  instance: instanceSchema,
+  janitor: janitorSchema,
+  mergeQueue: mergeQueueSchema,
+  security: securitySchema,
   messaging: messagingSchema,
   orchestrator: orchestratorSchema,
   providers: providersSchema,
@@ -55,6 +75,7 @@ const save = fn();
 export default {
   title: 'Pages/Settings',
   component: SettingsPage,
+  decorators: [main],
   beforeEach: ({ args }) => {
     const section = args.section ?? 'messaging';
     const schema = schemas[/** @type {keyof typeof schemas} */ (args.section)];
@@ -89,7 +110,17 @@ export default {
       if (url.pathname.endsWith('/nodes')) {
         return Response.json({ nodes: [] });
       }
-      if (url.pathname.endsWith('/settings/executor')) {
+      if (url.pathname.endsWith('/projects')) {
+        return Response.json({
+          projects: [
+            { id: 'project_story', name: 'Dashboard', sourceKind: 'git' },
+          ],
+        });
+      }
+      if (
+        section !== 'executor' &&
+        url.pathname.endsWith('/settings/executor')
+      ) {
         return Response.json({ value: { limits: { memoryMax: null } } });
       }
       if (url.pathname.endsWith(`/settings/${section}`)) {
@@ -381,8 +412,14 @@ export const OrchestratorResetPending = resetPending(
 /** @type {StoryObj<typeof SettingsPage>} */
 export const Dashboard = {
   play: async ({ canvas }) => {
-    const tab = await canvas.findByRole('tab', { name: 'Dashboard' });
-    await userEvent.click(tab);
+    const picker = await canvas.findByLabelText('Settings sections', {
+      selector: 'select',
+    });
+    if (picker.offsetWidth) {
+      await userEvent.selectOptions(picker, 'settings-dashboard');
+    } else {
+      await userEvent.click(canvas.getByRole('tab', { name: 'Dashboard' }));
+    }
     await expect(location.value.path).toBe('/settings/dashboard');
     const count = await canvas.findByRole('spinbutton', {
       name: 'Live activity events',
@@ -430,3 +467,58 @@ export const StandingAnswers = {
     await expect(removed).toBeVisible();
   },
 };
+
+/**
+ * @param {string} section - Runtime settings section
+ * @param {number} cards - Number of cards in the active panel
+ * @param {string} [tab] - Entry within the section
+ * @returns {StoryObj<typeof SettingsPage>}
+ */
+const sectionSpacing = (section, cards, tab) => ({
+  args: { section, tab },
+  play: async ({ canvas, canvasElement }) => {
+    const title = humanize(section);
+    await canvas.findByRole('heading', {
+      name: section === 'mergeQueue' ? 'Merge queue defaults' : title,
+    });
+    if (section !== 'dashboard') {
+      await canvas.findByRole('button', { name: `Save ${title}` });
+    }
+    if (section === 'mergeQueue') {
+      await canvas.findByRole('heading', { name: 'Project overrides' });
+    }
+    if (section === 'swarm') {
+      await canvas.findByRole('heading', { name: 'Capacity' });
+    }
+    const panels = [
+      ...canvasElement.querySelectorAll(`#panel-settings-${section} > .card`),
+    ];
+    await expect(panels).toHaveLength(cards);
+    await expectCardGaps(panels, cards - 1);
+    await expectPagePadding(panels[cards - 1]);
+    if (section !== 'dashboard') {
+      await expectFooterPadding(panels[0]);
+    }
+    if (section === 'mergeQueue') {
+      await userEvent.selectOptions(
+        canvas.getByRole('combobox', { name: 'Git project' }),
+        'project_story'
+      );
+      await canvas.findByRole('heading', { name: 'Merge queue', level: 3 });
+      await expectFooterPadding(panels[1]);
+    }
+  },
+});
+
+export const InstanceSpacing = sectionSpacing('instance', 1);
+export const OrchestratorSpacing = sectionSpacing('orchestrator', 1);
+export const SwarmSpacing = sectionSpacing('swarm', 2);
+export const ProvidersSpacing = sectionSpacing('providers', 1, 'grok');
+export const MessagingSpacing = sectionSpacing('messaging', 1);
+export const DashboardSpacing = sectionSpacing('dashboard', 1);
+export const ExecutorSpacing = sectionSpacing('executor', 1);
+export const GitPolicySpacing = sectionSpacing('gitPolicy', 1);
+export const MergeQueueSpacing = sectionSpacing('mergeQueue', 2);
+export const SecuritySpacing = sectionSpacing('security', 1);
+export const JanitorSpacing = sectionSpacing('janitor', 1);
+export const RunnersSpacing = sectionSpacing('runners', 1);

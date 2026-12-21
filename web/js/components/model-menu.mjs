@@ -2,14 +2,32 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { modelGroups } from '../lib/model-choices.mjs';
+import { IconButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
-import { Tooltip } from './tooltip.mjs';
+import { usePlacement } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 import { usePrefixedId } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Catalogue, Choice} from '../lib/model-choices.mjs' */
 /** @typedef {{list?:Catalogue,value:string,choose:(id:string)=>void,refresh:()=>void,initial:string}} MenuProps */
+
+/**
+ * Focus search once the nested popover has entered the top layer.
+ * @param {import('preact').RefObject<HTMLButtonElement|null>} modelButton - Menu anchor
+ */
+export const useModelDropdown = modelButton => {
+  const [menu, showMenu] = useState(/** @type {string|null} */ (null));
+  const dropdown = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const expanded = menu !== null;
+  usePlacement(expanded, () => showMenu(null), modelButton, dropdown);
+  useLayoutEffect(() => {
+    if (expanded) {
+      dropdown.current?.querySelector('input')?.focus({ preventScroll: true });
+    }
+  }, [expanded]);
+  return { menu, showMenu, dropdown };
+};
 
 /**
  * @param {number} tokens - Context window
@@ -97,7 +115,6 @@ const useSearch = ({ list, value, choose, initial }) => {
   const id = usePrefixedId('models');
   const ids = new Map(rows.map((row, i) => [row.name, `${id}-${i}`]));
   const current = active === null ? undefined : ids.get(active);
-  useLayoutEffect(() => input.current?.focus(), []);
   useLayoutEffect(() => {
     if (current) {
       document.getElementById(current)?.scrollIntoView({ block: 'nearest' });
@@ -114,6 +131,9 @@ const useSearch = ({ list, value, choose, initial }) => {
       if (match !== undefined) {
         choose(match);
       }
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      move(event.key === 'Home' ? names[0] : (names.at(-1) ?? ''));
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -197,14 +217,6 @@ const MenuActions = ({ refresh, custom }) => html`
     <button class="small" type="button" onClick=${custom}>
       Other model id…
     </button>
-    <${Tooltip} content="Refresh models" toggleOnClick=${false}
-      ><button
-        class="small"
-        type="button"
-        aria-label="Refresh models"
-        onClick=${refresh}
-      >
-        <${Icon} name="refresh" /></button
-    ><//>
+    <${IconButton} label="Refresh models" onClick=${refresh} icon="refresh" />
   </div>
 `;

@@ -25,6 +25,10 @@ export const Live = {
       canvasElement.querySelector('.live-indicator')
     );
     await expect(getComputedStyle(indicator).textDecorationLine).toBe('none');
+    await expect(getComputedStyle(indicator).textTransform).not.toBe(
+      'uppercase'
+    );
+    await expect(indicator).toHaveTextContent('Live');
     const tip = /** @type {HTMLElement} */ (
       canvasElement.querySelector('[role="tooltip"]')
     );

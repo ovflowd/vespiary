@@ -10,6 +10,7 @@ import { DOCS_URL } from '../../lib/constants.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, navigate } from '../../lib/router.mjs';
+import { WizardAction } from './action.mjs';
 import { STEPS } from './steps.mjs';
 
 /** @import { Markup, Resource } from '../../types.d.ts' */
@@ -159,6 +160,7 @@ export const DoneStep = ({ checks, skipped }) => {
 
   return html`<div class="stack">
     <${SetupSummary} checks=${checks} skipped=${skipped} />
+    <${WizardAction} action="finish" />
     <h2 class="setup-subhead">Next</h2>
     <${NextSteps}
       project=${Boolean(checks.project)}

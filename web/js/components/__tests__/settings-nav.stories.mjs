@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { humanize } from '../../lib/settings-labels.mjs';
 import { searchSettings, settingsIndex } from '../../lib/settings-search.mjs';
 import { SchemaForm, SettingsMatches } from '../schema-form.mjs';
 import { SettingsNav, SettingsSearch } from '../settings-nav.mjs';
@@ -22,6 +23,17 @@ const list = { type: 'array', items: text };
 
 /** Sections shaped like the daemon's, a few fields each. */
 const SECTIONS = {
+  dashboard: object({ enabled: text }),
+  messaging: object({ enabled: text }),
+  orchestrator: object({ enabled: text }),
+  executor: object({ enabled: text }),
+  runners: object({ enabled: text }),
+  gitPolicy: object({ enabled: text }),
+  mergeQueue: object({ enabled: text }),
+  security: object({ enabled: text }),
+  requests: object({ enabled: text }),
+  updates: object({ enabled: text }),
+  cluster: object({ enabled: text }),
   instance: object({ name: text, publicUrl: text, timezone: text }),
   swarm: object({ provider: text, maxConcurrentJobs: { type: 'integer' } }),
   providers: object({
@@ -53,30 +65,42 @@ const CLAUDE = {
  */
 const Menu = ({ query: initial }) => {
   const [query, setQuery] = useState(initial);
+  const [current, select] = useState('providers');
   const matches = searchSettings(INDEX, NAMES, query);
 
   return html`<div class="settings-menu">
-    <${SettingsSearch} query=${query} onQuery=${setQuery} matches=${matches} />
-    <${SettingsNav}
-      names=${NAMES}
-      current="providers"
-      matches=${matches}
-      onChange=${() => {}}
-    />
+    <div class="settings-sidebar">
+      <${SettingsSearch}
+        query=${query}
+        onQuery=${setQuery}
+        matches=${matches}
+      />
+      <${SettingsNav}
+        names=${NAMES}
+        current=${current}
+        matches=${matches}
+        onChange=${select}
+      />
+    </div>
     <div
       role="tabpanel"
-      id="panel-settings-providers"
-      aria-labelledby="tab-settings-providers"
+      id=${`panel-settings-${current}`}
+      aria-labelledby=${`tab-settings-${current}`}
     >
-      <${Card} title="Providers">
-        <${SettingsMatches.Provider} value=${matches?.paths ?? new Set()}>
-          <${SchemaForm}
-            section="providers.claude"
-            schema=${SECTIONS.providers.properties.claude}
-            value=${CLAUDE}
-            onChange=${() => {}}
-          />
-        <//>
+      <${Card} title=${humanize(current)}>
+        ${
+          current === 'providers' &&
+          html` <${SettingsMatches.Provider}
+            value=${matches?.paths ?? new Set()}
+          >
+            <${SchemaForm}
+              section="providers.claude"
+              schema=${SECTIONS.providers.properties.claude}
+              value=${CLAUDE}
+              onChange=${() => {}}
+            />
+          <//>`
+        }
       <//>
     </div>
   </div>`;
@@ -112,7 +136,38 @@ export default {
 };
 
 /** @type {StoryObj<typeof SettingsSearch>} */
-export const Sections = {};
+export const Wide = {
+  globals: { viewport: { value: 'large' } },
+};
+
+/** @type {StoryObj<typeof SettingsSearch>} */
+export const Narrow = {
+  globals: { viewport: { value: 'compact' } },
+};
+
+/** @type {StoryObj<typeof SettingsSearch>} */
+export const ManyBadges = { args: { query: 'enabled' } };
+
+/** @type {StoryObj<typeof SettingsSearch>} */
+export const ActiveSection = {
+  play: async ({ canvasElement: root }) => {
+    const picker = /** @type {HTMLSelectElement} */ (
+      root.querySelector('.vertical-tabs select')
+    );
+    const active = () => root.querySelector('[aria-current="page"]');
+    await expect(active()).toHaveTextContent('Providers');
+    if (picker.offsetWidth) {
+      await userEvent.selectOptions(picker, 'settings-executor');
+    } else {
+      const tab = /** @type {HTMLElement} */ (active());
+      tab.focus();
+      await userEvent.keyboard('{ArrowDown}');
+      await expect(active()).toHaveFocus();
+    }
+    await expect(active()).toHaveTextContent('Executor');
+    await expect(picker.value).toBe('settings-executor');
+  },
+};
 
 /**
  * Only the sections with a match, each with its count; the matching
@@ -165,7 +220,11 @@ export const Keyboard = {
     await expect(input.value).toBe('');
     await userEvent.keyboard('retention');
     await waitFor(() =>
-      expect(shown(canvasElement)).toEqual(['Providers', 'Janitor, 1 match'])
+      expect(shown(canvasElement)).toEqual([
+        'Providers',
+        'Git Policy',
+        'Janitor, 1 match',
+      ])
     );
     await userEvent.keyboard('{Escape}');
     await waitFor(() =>

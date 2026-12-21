@@ -38,6 +38,7 @@ const BROWSER_ONLY = new Set([
   'POST /login-tools/x',
   'GET /auth/state',
   'GET /auth/profile',
+  'POST /auth/wizard',
   'POST /auth/setup/check',
   'POST /auth/invites/check',
   'POST /auth/register/options',

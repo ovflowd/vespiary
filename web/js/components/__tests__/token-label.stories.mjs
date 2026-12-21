@@ -25,7 +25,7 @@ export const Job = {
     const link = canvas.getByRole('link', { name: 'Review release notes' });
     await expect(link).toHaveAttribute('href', `#/jobs/${id}`);
     await expect(link).toHaveAttribute('aria-description', id);
-    await expect(canvas.getByText('running')).toBeVisible();
+    await expect(canvas.getByText('Running')).toBeVisible();
     await expect(canvasElement.textContent).not.toContain(id);
     await userEvent.hover(link);
     await expect(canvas.getByRole('tooltip')).toHaveTextContent(id);

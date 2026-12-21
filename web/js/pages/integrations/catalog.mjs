@@ -1,21 +1,26 @@
 import { useState } from 'preact/hooks';
 
+import { ActionButton } from '../../components/buttons.mjs';
 import { CheckField, SelectField } from '../../components/fields.mjs';
 import {
+  MarketBack,
   MarketplaceDetail,
   catalogueHref,
 } from '../../components/marketplace.mjs';
 import { ReleaseNotes } from '../../components/release-notes.mjs';
-import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { Card, DataTable, Empty, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { parseChangelog, releaseOrder } from '../../lib/release-notes.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, href, jobPath } from '../../lib/router.mjs';
+import { Activity } from './activity.mjs';
 import { download, Editor, unsignedWarning } from './hubs.mjs';
 import { actionFor, listings, removalFor, starters } from './listings.mjs';
 import { Policies } from './policies.mjs';
+import { publicationInfo } from './publication-info.mjs';
 
 const path = '/integrations/marketplace';
 
@@ -25,9 +30,7 @@ export { actionFor, listings };
  * @param {{item:any}} props - Selected publication and related pins
  */
 const Versions = ({ item }) => {
-  const rows = [item, ...(item.related ?? [])].filter(
-    row => row.hub === item.hub
-  );
+  const rows = [item, ...(item.related ?? [])];
   const versions = new Map();
   for (const row of rows) {
     const notes = row.changelog ?? row.files?.['CHANGELOG.md'] ?? '';
@@ -64,37 +67,81 @@ function declaration(item, initial) {
   );
 }
 
+/** @param {{item:any}} props - Published tools and inherited approval policy */
+function ToolAccess({ item }) {
+  const server = item.category === 'servers';
+  const tools = item.server?.tools ?? item.tools ?? [];
+  return html`<p>
+      ${server ? 'File access depends on sandbox policy.' : 'Instructions can direct agents to use their existing file, network and tool access. Tool approvals follow the job policy.'}
+    </p>
+    ${
+      tools.length
+        ? html`<${DataTable}
+            caption="Tool access"
+            columns=${['Tool', 'Capability', 'Approval default']}
+            >${tools.map(
+              (/** @type {any} */ tool) =>
+                html`<tr>
+                  <td>${tool.name}</td>
+                  <td>${tool.description ?? 'Not declared'}</td>
+                  <td>
+                    ${tool.policy ?? item.server?.policy ?? item.policy ?? 'ask'}
+                  </td>
+                </tr>`
+            )}<//
+          >`
+        : 'No tools declared.'
+    }`;
+}
+
 /** @param {{item:any,apply:(input:any)=>void}} props - Selected item */
 const Detail = ({ item, apply }) => {
   const { entry, category } = item;
   const server = category === 'servers';
   const initial = actionFor(item);
   const label = item.scope ? 'Update' : 'Install';
-  return html`<a href=${catalogueHref(path, location.value.query)}
-      >Back to marketplace</a
+  const action = item.registry ? 'Configure' : label;
+  const rows = [item, ...(item.related ?? [])];
+
+  return html`<${MarketplaceDetail}
+    item=${item}
+    metadata=${html`<${Facts} item=${item} />`}
+    action=${html`<${ActionButton} class="primary" onClick=${review}>${entry ? 'Installed · Manage' : action}<//>`}
+    versions=${html`<${DataTable}
+      caption="Published versions"
+      columns=${['Version', 'Size', 'Date', 'Action']}
     >
-    <${MarketplaceDetail}
-      item=${item}
-      metadata=${html`<${Facts} item=${item} />`}
-      action=${html`<button class="primary" onClick=${review}>${entry || item.registry ? 'Manage' : label}</button>`}
-    >
-      <h3>Capabilities and permissions</h3>
-      <p>
-        ${server ? 'Review commands, network endpoints, tools and secret references. File access depends on sandbox policy.' : 'Instructions can direct agents to use their existing file, network and tool access.'}
+      ${rows.map(
+        row =>
+          html`<tr>
+            <td>${row.version}</td>
+            <td>${row.size ?? '—'}</td>
+            <td>${row.updatedAt ?? '—'}</td>
+            <td>
+              ${row === item ? html`<${ActionButton} onClick=${review}>${entry ? 'Manage' : label}<//>` : html`<a href=${catalogueHref(`${path}/${encodeURIComponent(row.id)}`, location.value.query)}>${row.entry ? 'Installed' : 'Review install'}</a>`}
+            </td>
+          </tr>`
+      )}<//
+    >`}
+    history=${html`<${Activity} receipts=${item.receipts ?? []} category=${category} q="" names=${[item.name]} hub=${item.hub} />`}
+    requirements=${html`<p>
+        ${server ? 'Review the launch command, endpoints and secret references on each execution host.' : 'Requires a job with the skill enabled at installation or project scope.'}
       </p>
+      <pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>`}
+    permissions=${html`<${ToolAccess} item=${item} />`}
+    releases=${html`<${Versions} item=${item} />`}
+    review=${html`<section class="stack">
       <strong
         >Untrusted content. Review instructions, access and scope before
         approval.</strong
       >
-      <h3>Versions and changes</h3>
-      <${Versions} item=${item} />
-      ${item.related?.map((/** @type {any} */ row) => html`<a href=${href(`${path}/${encodeURIComponent(row.id)}`)}>Review ${row.version}</a>`)}
       <h3 id="review-pin" tabindex="-1">Review installation</h3>
       ${entry ? html`<button onClick=${() => apply(removalFor(item))}>Remove</button>` : null}
       <${PinApproval} item=${item} apply=${apply} />
       <pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>
       <${InstallControls} item=${item} initial=${initial} apply=${apply} />
-    <//>`;
+    </section>`}
+  /> `;
 };
 
 /** @param {{item:any,apply:(input:any)=>void}} props - Owner review */
@@ -160,13 +207,22 @@ const Catalog = ({ id }) => {
   const items = listings(data);
   const item = items.find(row => row.id === id);
   if (item) {
+    item.receipts = data.history;
     item.related = items.filter(
       row =>
-        row !== item && row.name === item.name && row.category === item.category
+        row !== item &&
+        row.name === item.name &&
+        row.category === item.category &&
+        row.hub === item.hub
     );
+    for (const row of [item, ...item.related]) {
+      Object.assign(row, publicationInfo(row, data));
+    }
   }
   const { message, pending, apply } = useCatalogAction(resource.reload);
   return html`<div class="stack">
+    <${MarketBack} />
+    ${!item && resource.loading && html`<${SkeletonCard} label="Loading marketplace item" />`}
     ${resource.error ? html`<${ErrorNotice} error=${resource.error} />` : null}
     <div role="status">${pending || message}</div>
     ${data.warning ? html`<strong>Potential instruction override or data exfiltration in catalog content.</strong>` : null}
@@ -297,8 +353,8 @@ function Facts({ item }) {
   const { hub, entry } = item;
   return html`<p>${hub || 'Local declaration'}</p>
     ${item.sourceUrl?.startsWith('https://') ? html`<a href=${item.sourceUrl}>Source ↗</a>` : null}
-    <p>${item.meta}</p>
-    <p>${item.status}</p>
+    ${item.hubSigner && html`<p>Hub signature · ${item.hubSigner}</p>`}
+    ${item.mirror && html`<p>Mirror · ${item.mirror}</p>`}
     <strong>Available in recent jobs</strong>
     ${item.jobs.map((/** @type {any} */ job) => html`<p><a href=${href(jobPath(job.id))}>${job.id}</a></p>`)}
     <p>${entry?.approved ? 'Approved' : ''}</p>`;

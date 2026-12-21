@@ -10,6 +10,7 @@ import {
 } from '#api/auth/schemas.mjs';
 import { auditEntrySchema } from '#security/audit.mjs';
 import { auditQuery, checkBody } from '#security/routes.mjs';
+import { wizardBody } from '#services/web-setup.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, ORCHESTRATOR_OR_AGENT, PUBLIC, READ } from '../roles.mjs';
@@ -165,6 +166,15 @@ const SIGN_IN = [
     roles: PUBLIC,
     body: ceremonyBody,
     status: 201,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/auth/wizard`,
+    id: 'updateSetupWizard',
+    tag: 'Sign-in',
+    summary: 'Save setup progress, finish or reopen the wizard',
+    roles: ADMIN,
+    body: wizardBody,
   },
   {
     method: 'POST',

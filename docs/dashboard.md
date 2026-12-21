@@ -56,7 +56,7 @@ change with daylight saving time. You can let critical alerts through during qui
 | People       | People, roles, permissions, identities, passkeys and invites ([below](#people-and-passkeys))          |
 | Settings     | Every settings section as a form from its schema, with tabs per group, reset and a search             |
 | Security     | Sessions, API tokens, the command gate and the audit log                                              |
-| Setup wizard | The first-run wizard ([below](#first-sign-in))                                                        |
+| Setup wizard | Owners during [initial setup](#first-sign-in) only                                                    |
 
 ### Chat
 
@@ -107,6 +107,12 @@ whose permissions name no project reads every project's jobs, approvals and requ
 dialog offers only the projects they may queue in. They can't see or manage their own passkeys and
 sessions, or add a passkey for a new device: an owner sends them an invite for that
 ([security](security.md#the-dashboard)).
+
+## Status label typography
+
+Use sentence case for badges, chips, status labels, and status table cells. Keep acronyms
+such as API and CI uppercase. The dashboard reserves uppercase styling for its small section
+eyebrows, using the `.eyebrow` and `.setup-eyebrow` styles.
 
 ## Lists
 
@@ -284,7 +290,16 @@ When satellites have joined or errors occur, the Nodes header also links here.
 
 On the primary, copy the endpoint, choose **Add a node** or open **Tunnel settings**.
 The tiles summarize the listener and the last hour. Compare incoming and outgoing bytes
-over the last hour and day, expand calls by operation, or scroll through recent connections.
+over the last hour and day, or scroll through recent connections.
+
+Choose **Calls by operation or path** under either pair of bars to explore the last hour,
+day or week. Switch between stacked counts over time and totals by operation. Select a legend
+entry to hide or restore a series. The chart groups smaller series when there are more than
+five. **View chart data as a table** lists each interval.
+
+Search the table below the chart or choose **Show only errors** to narrow the results.
+Select a column heading to sort. **Export CSV** includes all matching rows in that order,
+including those behind **more**, with exact byte counts and UTC timestamps.
 See [Tunnel status](cluster.md#tunnel-status) for how the counters work.
 
 ## Projects
@@ -567,9 +582,21 @@ The setup wizard then walks through the rest: agents, accounts (with Sign in for
 accounts), the first project, a chat channel and people, and ends on a summary with what is still
 open and where to go next. Every step after the passkey can be skipped and done later; the step
 says where. The step list beside the form marks a step done only once what it makes exists (the
-same checks as the Overview's checklist), and a skipped one as skipped. `#/setup` opens the first
-step that is neither, so you can leave and come back. Each step has its own address, so the
-browser's back button moves between steps, and focus moves to the step's heading.
+same checks as the Overview's checklist), and a skipped one as skipped. Owners can resume at
+`#/setup` on any device. The instance stores the last step and the skipped steps.
+
+The shared model picker sets the main orchestrator and swarm defaults separately. Choose
+an orchestrator account or leave it on Automatic. Swarm jobs select accounts automatically.
+
+**Finish setup** on the summary or confirm **Skip setup** to close the wizard for all owners.
+Vespiary saves the time and owner on the instance. The sidebar entry, Overview checklist and
+setup routes disappear. Upgrades of existing installations keep setup closed. To reopen it,
+confirm **Run setup again** under **Settings → Instance → Advanced**. Existing settings and
+passkeys stay in place.
+
+Change agent defaults under **Settings**, manage nodes on **Nodes**, connect provider and Git
+accounts or chat channels under **Integrations**, register repositories on **Projects**, and
+invite people on **People**.
 
 The drawings and their motion are decoration: they move for a few seconds when a step opens, then
 stop. With reduced motion turned on in the system, they stay still.

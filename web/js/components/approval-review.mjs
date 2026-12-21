@@ -1,3 +1,4 @@
+import { reviewVerdictLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { CopyButton } from './buttons.mjs';
@@ -78,7 +79,7 @@ function RoundTable({ detail }) {
                           ><//
                         >
                       </td>
-                      <td><${Badge}>${r.result}<//></td>
+                      <td><${Badge}>${reviewVerdictLabel(r.result)}<//></td>
                       <td>${r.blockers}</td>
                       <td>${r.minors}</td>
                     </tr>`

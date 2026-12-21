@@ -12,8 +12,8 @@ import { OP_RESULTS, responseError } from './tunnel-protocol.mjs';
  * } from './types.d.ts'
  */
 
-/** @typedef {(nodeId: string, frame: unknown) => boolean} SendToNode */
-/** @typedef {(nodeId: string, op: TunnelOp, outcome: CallOutcome) => void} ObserveCall */
+/** @typedef {(nodeId: string, frame: unknown) => number} SendToNode */
+/** @typedef {(nodeId: string, op: TunnelOp, outcome: CallOutcome, metrics: {ms:number,bytesIn:number,bytesOut:number}) => void} ObserveCall */
 
 /** Counts nothing, for a book nobody keeps stats of. */
 const IGNORE = () => {};
@@ -24,15 +24,20 @@ const IGNORE = () => {};
  *
  * @param {string} nodeId - The node
  * @param {PendingCall} call - The call
- * @param {any} frame - The response frame
+ * @param {{frame:any,bytesIn:number}} answer - Response and frame size
  * @param {ObserveCall} observe - Counts how it ended
  * @returns {void}
  */
-const settleCall = (nodeId, call, frame, observe) => {
+const settleCall = (nodeId, call, { frame, bytesIn }, observe) => {
   clearTimeout(call.timer);
+  const metrics = {
+    ms: Math.round(performance.now() - call.started),
+    bytesIn,
+    bytesOut: call.bytesOut,
+  };
 
   if (!frame.ok) {
-    observe(nodeId, call.op, 'failed');
+    observe(nodeId, call.op, 'failed', metrics);
     call.reject(responseError(frame.error));
 
     return;
@@ -41,10 +46,10 @@ const settleCall = (nodeId, call, frame, observe) => {
   const parsed = OP_RESULTS[call.op].safeParse(frame.result);
 
   if (parsed.success) {
-    observe(nodeId, call.op, 'ok');
+    observe(nodeId, call.op, 'ok', metrics);
     call.resolve(parsed.data);
   } else {
-    observe(nodeId, call.op, 'failed');
+    observe(nodeId, call.op, 'failed', metrics);
     call.reject(unavailable(`node ${nodeId} gave a malformed answer`));
   }
 };
@@ -64,12 +69,25 @@ const startCall = ({ pending, send, observe }, call) =>
     const { nodeId, id, op, params } = call;
     const timer = setTimeout(() => {
       pending.delete(id);
-      observe(nodeId, op, 'timeout');
+      observe(nodeId, op, 'timeout', {
+        ms: Math.round(performance.now() - entry.started),
+        bytesIn: 0,
+        bytesOut: entry.bytesOut,
+      });
       reject(unavailable(`node ${nodeId} did not answer in time`));
     }, call.timeoutMs);
 
-    pending.set(id, { op, params, resolve, reject, timer });
-    send(nodeId, { type: 'call', id, op, params });
+    const entry = {
+      op,
+      params,
+      resolve,
+      reject,
+      timer,
+      started: performance.now(),
+      bytesOut: 0,
+    };
+    pending.set(id, entry);
+    entry.bytesOut = send(nodeId, { type: 'call', id, op, params });
   });
 
 /**
@@ -122,15 +140,16 @@ export const createCallBook = (send, observe = IGNORE) => {
      *
      * @param {string} nodeId - The node that answered
      * @param {any} frame - The response frame
+     * @param {number} [bytesIn] - Answer size
      * @returns {void}
      */
-    settle(nodeId, frame) {
+    settle(nodeId, frame, bytesIn = 0) {
       const pending = calls.get(nodeId);
       const call = pending?.get(frame.id);
 
       if (pending && call) {
         pending.delete(frame.id);
-        settleCall(nodeId, call, frame, observe);
+        settleCall(nodeId, call, { frame, bytesIn }, observe);
       }
     },
 
@@ -142,7 +161,12 @@ export const createCallBook = (send, observe = IGNORE) => {
      */
     resend(nodeId) {
       for (const [id, call] of calls.get(nodeId) ?? []) {
-        send(nodeId, { type: 'call', id, op: call.op, params: call.params });
+        call.bytesOut += send(nodeId, {
+          type: 'call',
+          id,
+          op: call.op,
+          params: call.params,
+        });
       }
     },
 
@@ -156,7 +180,12 @@ export const createCallBook = (send, observe = IGNORE) => {
       for (const [nodeId, pending] of calls) {
         for (const call of pending.values()) {
           clearTimeout(call.timer);
-          observe(nodeId, call.op, 'failed');
+          const metrics = {
+            ms: Math.round(performance.now() - call.started),
+            bytesIn: 0,
+            bytesOut: call.bytesOut,
+          };
+          observe(nodeId, call.op, 'failed', metrics);
           call.reject(error);
         }
       }

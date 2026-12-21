@@ -132,13 +132,13 @@ describe('Orchestrators page tabs', () => {
     );
     assert.equal(limited.type, Badge);
     assert.equal(limited.props.tone, 'warn');
-    assert.deepEqual(texts(limited), ['usage limit']);
+    assert.deepEqual(texts(limited), ['Usage limit']);
 
     const off = /** @type {any} */ (
       FleetState({ item: orchestrator({ state: 'stopped', enabled: false }) })
     );
     assert.equal(off.props.tone, 'warn', 'as the State card says it');
-    assert.deepEqual(texts(off), ['disabled']);
+    assert.deepEqual(texts(off), ['Disabled']);
   });
 
   it('shows one tab per orchestrator, the selected one marked, and Add at the end', () => {
@@ -167,7 +167,7 @@ describe('Orchestrators page tabs', () => {
     );
     const label = bar.props.tabs[1].label;
     assert.equal(label.type, TabLabel);
-    assert.deepEqual(texts(label), ['east', ',', 'needs login']);
+    assert.deepEqual(texts(label), ['east', ',', 'Needs login']);
     bar.props.onChange('main');
     assert.deepEqual(selected, ['main']);
 

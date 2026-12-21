@@ -95,7 +95,7 @@ export const StatusCells = {
     await expect(Math.abs(ollama - mlx)).toBeLessThan(1);
 
     await expect(
-      canvas.getByRole('button', { name: 'unsupported' })
+      canvas.getByRole('button', { name: 'Unsupported' })
     ).toHaveAccessibleDescription(
       'MLX runs only on darwin-arm64, not linux-x64'
     );
@@ -103,7 +103,7 @@ export const StatusCells = {
       canvas.getByRole('button', { name: 'not needed' })
     ).toHaveAccessibleDescription(/runs none of its jobs/);
     await expect(
-      canvas.getByRole('button', { name: 'no orchestrator' })
+      canvas.getByRole('button', { name: 'No orchestrator' })
     ).toHaveAccessibleDescription('Codex can’t lead on this node');
 
     const copy = canvas.getByRole('button', {
@@ -113,8 +113,13 @@ export const StatusCells = {
       'vespiary install runtime ollama && vespiary install agents opencode'
     );
     const size = copy.getBoundingClientRect();
-    await expect(size.width).toBeGreaterThanOrEqual(24);
-    await expect(size.width).toBeLessThan(28);
+    const height = Number.parseFloat(
+      getComputedStyle(copy).getPropertyValue('--control-sm')
+    );
+    const rem = Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize
+    );
+    await expect(size.width / rem).toBeCloseTo(height);
     await expect(size.height).toBe(size.width);
   },
 };

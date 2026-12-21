@@ -69,7 +69,7 @@ const runsNoJobs = node =>
  */
 const HealthBadge = ({ health }) => {
   if (health === 'stale') {
-    return html`<${Badge} tone="danger">unreachable<//>`;
+    return html`<${Badge} tone="danger">Unreachable<//>`;
   }
 
   if (health === 'asleep') {
@@ -80,7 +80,7 @@ const HealthBadge = ({ health }) => {
     >`;
   }
 
-  return html`<${Badge} tone="ok">online<//>`;
+  return html`<${Badge} tone="ok">Online<//>`;
 };
 
 /**
@@ -111,9 +111,9 @@ const TunnelEntry = ({ tunnel, health }) => {
 const NodeBadges = ({ node, status }) =>
   html`<div class="row node-badges">
     ${status}
-    ${node.leader ? html`<${Badge} tone="info" plain=${true}>leader<//>` : null}
-    ${node.draining ? html`<${Badge} tone="warn">draining<//>` : null}
-    ${runsNoJobs(node) ? html`<${Badge} plain=${true} detail="No agents capability">no jobs<//>` : null}
+    ${node.leader ? html`<${Badge} tone="info" plain=${true}>Leader<//>` : null}
+    ${node.draining ? html`<${Badge} tone="warn">Draining<//>` : null}
+    ${runsNoJobs(node) ? html`<${Badge} plain=${true} detail="No agents capability">No jobs<//>` : null}
     <${HealthBadge} health=${node.health} />
   </div>`;
 

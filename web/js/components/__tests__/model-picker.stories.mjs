@@ -941,8 +941,23 @@ export const ManyModels = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button'));
+    const panel = canvas.getByRole('dialog');
+    const before = panel.getBoundingClientRect().toJSON();
     await userEvent.keyboard('{Enter}');
-    await expect(canvas.getByRole('combobox')).toHaveFocus();
+    const input = canvas.getByRole('combobox');
+    await expect(input).toHaveFocus();
+    await expect(panel.getBoundingClientRect().toJSON()).toEqual(before);
+    const options = canvas.getAllByRole('option');
+    await userEvent.keyboard('{End}');
+    await expect(input).toHaveAttribute(
+      'aria-activedescendant',
+      options.at(-1)?.id
+    );
+    const results = panel.querySelector('.model-results');
+    await expect(results?.scrollTop).toBeGreaterThan(0);
+    await expect(panel.getBoundingClientRect().toJSON()).toEqual(before);
+    await userEvent.keyboard('{Home}');
+    await expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
     const latest = within(canvas.getByRole('group', { name: 'Latest' }));
     const current = latest.getByRole('option', { selected: true });
     await expect(current).toHaveTextContent('1M');
@@ -951,6 +966,34 @@ export const ManyModels = {
     await expect(canvas.getByRole('group', { name: 'Older' })).toBeVisible();
     const dialog = canvas.getByRole('dialog');
     await expect(dialog.scrollWidth).toBe(dialog.clientWidth);
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const DropdownClosed = {
+  render: ManyModels.render,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button'));
+    const button = document.activeElement;
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(canvas.getByRole('combobox')).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await expect(button).toHaveFocus();
+    await expect(canvas.queryByRole('listbox')).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(canvas.getByText('Model'));
+    await expect(canvas.queryByRole('listbox')).toBeNull();
+    await expect(canvas.getByRole('dialog')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const FewModels = {
+  render: Listing.render,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.keyboard('{Enter}');
+    await expect(canvas.getByRole('listbox')).toBeVisible();
   },
 };
 

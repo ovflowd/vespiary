@@ -3,7 +3,6 @@
   gap: 0.125rem;
 }
 .row-actions > button.icon.destructive {
-  --control-sm: 2.2rem;
   color: var(--danger);
   font-size: 1rem;
 }
@@ -22,9 +21,6 @@
 }
 .job-header-bar > .job-header-actions {
   margin-inline-start: auto;
-}
-.job-header-actions > .row-actions {
-  --control-sm: 2.2rem;
 }
 .job-moves > span {
   align-self: center;

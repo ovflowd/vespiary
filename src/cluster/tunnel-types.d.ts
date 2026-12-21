@@ -50,7 +50,12 @@ export interface LinkStats {
   }): void;
   roundTrip(ms: number): void;
   frame(direction: 'in' | 'out', size: number): void;
-  count(kind: 'calls' | 'requests', key: string, outcome: CallOutcome): void;
+  count(
+    kind: 'calls' | 'requests',
+    key: string,
+    outcome: CallOutcome,
+    metrics?: { ms: number; bytesIn: number; bytesOut: number }
+  ): void;
   /** When it last connected or dropped. */
   lastActive(): number;
   /** The last ping's round trip in ms, null before one. */

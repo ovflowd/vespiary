@@ -31,7 +31,7 @@ export const signerDetail = data =>
 export const SignerState = ({ data }) =>
   html`<${KeyValues}>
     <${Entry} term="Signing">
-      ${data.enabled ? html`<${Badge} tone="ok">on<//>` : html`<${Badge} tone="neutral">off<//>`}
+      ${data.enabled ? html`<${Badge} tone="ok">On<//>` : html`<${Badge} tone="neutral">Off<//>`}
       <${Tooltip} content="The executor.signing setting" toggleOnClick=${false}
         ><a class="setting-link" href=${href('/settings/executor')}
           ><${Icon} name="settings" />Change in settings</a
@@ -39,7 +39,7 @@ export const SignerState = ({ data }) =>
       >
     <//>
     <${Entry} term="Signer">
-      ${data.reachable ? html`<${Badge} tone="ok">reachable<//>` : html`<${Badge} tone=${data.enabled ? 'danger' : 'neutral'}>unreachable<//>`}
+      ${data.reachable ? html`<${Badge} tone="ok">Reachable<//>` : html`<${Badge} tone=${data.enabled ? 'danger' : 'neutral'}>Unreachable<//>`}
       ${signerDetail(data) ? html`<span class="muted small">${data.detail}</span>` : null}
     <//>
     <${Entry} term="Socket"><code>${data.socket}</code><//>

@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { browse } from '../marketplace.mjs';
+import {
+  browse,
+  browseParams,
+  detailTab,
+  nodeRequirements,
+} from '../marketplace.mjs';
 
 const base = {
   name: 'Zeta',
@@ -102,5 +107,45 @@ it('requires vision, fit, size, installation and search on the same Gemma varian
       new URLSearchParams('tag=vision&state=installed&size=medium')
     )[0].sizes,
     [gemma.sizes[1]]
+  );
+});
+
+it('opens linked detail tabs and returns to the filtered result page', () => {
+  const query = new URLSearchParams(
+    'category=models&q=code&page=4&node=n&from=marketplace&tab=permissions'
+  );
+  assert.equal(detailTab(query), 'permissions');
+  assert.equal(
+    browseParams(query).toString(),
+    'category=models&q=code&page=4&node=n'
+  );
+  assert.equal(detailTab(query), 'permissions');
+  query.set('tab', 'other');
+  assert.equal(detailTab(query), 'overview');
+});
+
+it('explains architecture, memory and disk failures without inventing missing metrics', () => {
+  const entry = { node: { id: 'n' }, platformArch: 'linux-x64' };
+  const variant = {
+    sizeBytes: 2048,
+    fits: [{ nodeId: 'n', level: 'none', text: '4 GB needed' }],
+  };
+  assert.match(
+    nodeRequirements({ ...variant, fits: [] }, entry).message,
+    /Unsupported architecture \(linux-x64\)/
+  );
+  assert.match(
+    nodeRequirements(variant, { ...entry, freeDiskBytes: 0 }).message,
+    /Insufficient memory: 4 GB needed.*Insufficient disk space/
+  );
+  const fits = {
+    ...variant,
+    fits: [{ nodeId: 'n', level: 'gpu', text: 'Fits GPU' }],
+  };
+  assert.equal(nodeRequirements(fits, entry).denied, null);
+  assert.match(nodeRequirements(fits, entry).message, /Disk space unknown/);
+  assert.equal(
+    nodeRequirements(fits, { ...entry, freeDiskBytes: 2048 }).message,
+    'Fits GPU'
   );
 });

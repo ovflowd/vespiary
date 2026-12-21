@@ -249,6 +249,10 @@ export const GroupedActivity = {
     await expect(canvas.getByText('main').tagName).toBe('EM');
     await expect(canvas.queryByText('Open')).toBeNull();
     const group = canvas.getByRole('button', { name: activity.summary });
+    const link = canvas.getByRole('link', { name: 'View details' });
+    await expect(group.getBoundingClientRect().height).toBe(
+      link.getBoundingClientRect().height
+    );
     await userEvent.click(group);
     await expect(canvas.getByText('Earlier build')).toBeVisible();
     await expect(group).toHaveFocus();
@@ -412,3 +416,83 @@ const layoutStory = width => ({
 
 export const NarrowSheet = layoutStory('narrow');
 export const WideSheet = layoutStory('wide');
+
+/** @param {HTMLElement} element - Story canvas */
+async function openSheet(element) {
+  const canvas = within(element);
+  const bell = await canvas.findByRole('button', {
+    name: 'Notifications, 2 need attention',
+  });
+  await userEvent.click(bell);
+  await canvas.findByText('Job failed');
+  await expect(canvas.queryByRole('checkbox', { name: /^Select / })).toBeNull();
+  await expect(
+    canvas.getAllByRole('combobox', { name: /More options/ })
+  ).toHaveLength(3);
+  return canvas;
+}
+
+/** @param {HTMLElement} element - Story canvas */
+async function selectSheet(element) {
+  const canvas = await openSheet(element);
+  await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+  await expect(
+    canvas.queryByRole('combobox', { name: /More options/ })
+  ).toBeNull();
+  await userEvent.click(
+    canvas.getByRole('checkbox', { name: 'Select Job failed' })
+  );
+  await canvas.findByText('1 selected');
+  await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
+  await canvas.findByText('3 selected');
+  return canvas;
+}
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const NormalSheet = {
+  ...SmallScreen,
+  play: async ({ canvasElement }) => {
+    await openSheet(canvasElement);
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const SelectionMode = {
+  ...SmallScreen,
+  play: async ({ canvasElement }) => {
+    const canvas = await selectSheet(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
+    await canvas.findByText('0 selected');
+    await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
+    await canvas.findByText('3 selected');
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const FilterWithSelection = {
+  ...SmallScreen,
+  play: async ({ canvasElement }) => {
+    const canvas = await selectSheet(canvasElement);
+    const filter = canvas.getByRole('button', { name: 'Filter' });
+    await userEvent.click(filter);
+    await userEvent.keyboard('{Escape}');
+    await expect(filter).toHaveFocus();
+    await expect(canvas.queryByLabelText('Kind')).toBeNull();
+    await userEvent.click(filter);
+    await userEvent.click(canvas.getByText('3 selected'));
+    await expect(canvas.queryByLabelText('Kind')).toBeNull();
+    await userEvent.click(filter);
+    const kind = canvas.getByLabelText('Kind');
+    await expect(kind).toHaveFocus();
+    const panel = /** @type {HTMLElement} */ (kind.parentElement);
+    const bar = canvas.getByRole('group', { name: 'Selection' });
+    await expect(panel.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      filter.getBoundingClientRect().bottom
+    );
+    await expect(panel.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      bar.getBoundingClientRect().top
+    );
+    await expect(bar.scrollWidth).toBe(bar.clientWidth);
+    await expect(window.getSelection()?.toString()).toBe('');
+  },
+};

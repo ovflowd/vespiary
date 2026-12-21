@@ -7,7 +7,7 @@ import {
   Marketplace,
   browseQuery,
   changeFilter,
-  catalogueHref,
+  MarketBack,
 } from '../../components/marketplace.mjs';
 import {
   ModelCard,
@@ -26,11 +26,12 @@ import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
 import { usePoll, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { browse } from '../../lib/marketplace.mjs';
+import { browse, nodeRequirements } from '../../lib/marketplace.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location } from '../../lib/router.mjs';
 import { loadSection, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { Activity } from './activity.mjs';
 import { modelListing, modelsOn, familyNodes } from './families.mjs';
 import { ModelAction } from './model-action.mjs';
 /** @import { InventoryRow } from '../../components/model-inventory.mjs' */
@@ -165,18 +166,27 @@ const installer = (node, model, reload) => async variant => {
 };
 
 /**
- * @param {{reachable:any[],node:any}} props - Available targets
+ * @param {{reachable:any[],node:any,variant?:any}} props - Available targets
  * @returns {Markup} Node selector
  */
-const NodeSelector = ({ reachable, node }) =>
+const NodeSelector = ({ reachable, node, variant }) =>
   reachable.length
     ? html`<${SelectField}
         label="Install on"
         value=${node?.node.id ?? ''}
         onChange=${changeFilter('node')}
-        options=${[...(node ? [] : [{ value: '', label: 'Target unavailable. Choose a node' }]), ...reachable.map(entry => ({ value: entry.node.id, label: modelNodeLabel(entry.node) }))]}
+        options=${[...(node ? [] : [{ value: '', label: 'Target unavailable. Choose a node' }]), ...reachable.map(entry => ({ value: entry.node.id, label: variant ? `${modelNodeLabel(entry.node)} · ${nodeRequirements(variant, entry).message}` : modelNodeLabel(entry.node) }))]}
       />`
     : html`<span class="muted">No reachable node</span>`;
+
+/** @param {any} model - Selected model
+ * @param {any[]} nodes - Inventory
+ * @param {any} node - Selected target
+ * @param {URLSearchParams} query - Browse filters */
+function eligibleTags(model, nodes, node, query) {
+  const entries = model ? [modelListing(model, nodes, node)] : [];
+  return browse(entries, query)[0]?.sizes?.map(size => size.id) ?? [];
+}
 
 /** @param {AbortSignal} signal - Cancellation signal */
 const loadCatalogue = signal => api.get('/models/catalogue', { signal });
@@ -188,7 +198,7 @@ const loadCatalogue = signal => api.get('/models/catalogue', { signal });
 const Catalogue = ({ nodes, reload, name }) => {
   const raw = location.value.query;
   const query = browseQuery(raw, RUNTIME_LABELS, FILTERS);
-  const back = catalogueHref(PATH, raw);
+
   const catalogue = useResource(loadCatalogue, []);
   const { error, reload: retry } = catalogue;
   const reachable = nodes.filter(entry => !entry.error);
@@ -198,14 +208,12 @@ const Catalogue = ({ nodes, reload, name }) => {
   const { installed, pulling } = modelsOn(node);
   /** @type {any[]} */
   const models = catalogue.data?.models ?? [];
-  const target = html`<${NodeSelector} reachable=${reachable} node=${node} />`;
+
   const model = models.find(item => item.name === name);
-  const entries = model ? [modelListing(model, nodes, node)] : [];
-  const eligible = browse(entries, query)[0]?.sizes ?? [];
   return html`<${ErrorNotice} error=${error} retry=${retry} />
     ${
       name
-        ? html`<a href=${back}>← Back to models</a>
+        ? html`<${MarketBack} models />
             <${Loaded}
               loading=${catalogue.loading}
               skeleton=${html`<${SkeletonCard} label="Loading model" />`}
@@ -216,11 +224,12 @@ const Catalogue = ({ nodes, reload, name }) => {
                 model
                   ? html`<${ModelCard}
                       model=${model}
-                      eligible=${eligible.map(size => size.id)}
+                      eligible=${eligibleTags(model, nodes, node, query)}
                       installed=${installed}
                       pulling=${pulling}
                       target=${node?.node}
-                      selector=${target}
+                      selector=${(/** @type {any} */ variant) => html`<${NodeSelector} reachable=${reachable} node=${node} variant=${variant} />`}
+                      history=${isAdmin() ? html`<${Activity} category="models" names=${model.variants.map((/** @type {any} */ v) => v.id)} q="" receipts=${[]} />` : null}
                       updated=${model.updatedAt}
                       onInstall=${isAdmin() && node ? installer(node, model, reload) : undefined}
                       inventory=${familyNodes(model, nodes)}

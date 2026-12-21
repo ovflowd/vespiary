@@ -15,13 +15,15 @@ import { SkeletonCard } from '../components/skeleton.mjs';
 import { Tabs, TabPanel } from '../components/tabs.mjs';
 import { PageHeader, ErrorNotice } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
+import { THEMES } from '../lib/constants.mjs';
 import { actorLabel } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { navigate } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
-import { cycleTheme, theme } from '../lib/theme.mjs';
+import { humanize } from '../lib/settings-labels.mjs';
+import { setTheme, theme } from '../lib/theme.mjs';
 import { DeliverySettings } from './profile/delivery.mjs';
 import { SessionsPanel } from './security/sessions-panel.mjs';
 
@@ -44,11 +46,27 @@ const NotificationsTab = () => {
     ${data ? html`<${DeliverySettings} ...${data} refresh=${reload} />` : !error && html`<${SkeletonCard} shape="form" label="Loading delivery settings" />`}`;
 };
 
+/** @returns {Markup} Theme setting for this browser */
+const BrowserPreferences = () =>
+  html`<section>
+    <h3>This browser</h3>
+    <${PreferenceRow} label="Theme">
+      <div class="policy-segments" role="group" aria-label="Theme">
+        ${THEMES.map(value => html`<button type="button" class="small" aria-pressed=${theme.value === value} onClick=${() => setTheme(value)}>${humanize(value)}</button>`)}
+      </div>
+    <//>
+  </section>`;
+
 /** @param {{id:string}} props - Signed-in owner
  * @returns {Markup} The same editable detail as the People directory */
 const OwnerProfile = ({ id }) => {
   const platforms = useChatPlatforms();
-  return html`<${PeoplePanel} selected=${id} platforms=${platforms} compact />`;
+  return html`<${PeoplePanel}
+    selected=${id}
+    platforms=${platforms}
+    preferences=${html`<${BrowserPreferences} />`}
+    compact
+  />`;
 };
 
 /** @param {{sessions?:boolean}} props - Selected profile tab
@@ -70,7 +88,12 @@ const MemberProfile = ({ sessions }) => {
       passkeys=${data.passkeys}
     />`;
   }
-  return html`<${PersonCard} person=${data.person} me access=${data} />
+  return html`<${PersonCard}
+      person=${data.person}
+      me
+      access=${data}
+      preferences=${html`<${BrowserPreferences} />`}
+    />
     <${PreferenceCard} title="Dashboard passkeys">
       ${data.passkeys.map((/** @type {any} */ key) => html`<${PasskeyDetails} key=${key.id} passkey=${key} />`)}
       <p class="muted small">
@@ -83,7 +106,9 @@ const MemberProfile = ({ sessions }) => {
  * @returns {Markup} Their People card or sessions with role-appropriate actions */
 const ProfileRecords = ({ personId, sessions }) => {
   if (!personId) {
-    return null;
+    return html`<${PreferenceCard} title="Profile"
+      ><${BrowserPreferences}
+    /><//>`;
   }
   if (!isAdmin()) {
     return html`<${MemberProfile} sessions=${sessions} />`;
@@ -119,12 +144,12 @@ export const ProfilePage = ({ notifications, sessions }) => {
       value=${id}
       onChange=${(/** @type {string} */ tab) => navigate(tab === 'general' ? '/profile' : `/profile/${tab}`)}
     />
-    <${TabPanel} id=${id}>
+    <${TabPanel} id=${id} class="stack">
       ${
         notifications
           ? html`<${NotificationsTab} key=${personId} />`
           : html`<div class="stack">
-              <h2 class="sr-only">
+              <h2 class=${id === 'sessions' ? undefined : 'sr-only'}>
                 ${id === 'sessions' ? 'Sessions' : 'Person profile'}
               </h2>
               <${ProfileRecords}
@@ -132,19 +157,6 @@ export const ProfilePage = ({ notifications, sessions }) => {
                 personId=${personId}
                 sessions=${id === 'sessions'}
               />
-              ${
-                id === 'general' &&
-                html`<${PreferenceCard} title="Appearance">
-                  <${PreferenceRow}
-                    label="Theme"
-                    description="Applies to this browser."
-                  >
-                    <button onClick=${cycleTheme}>
-                      Change theme · ${theme.value}
-                    </button>
-                  <//>
-                <//>`
-              }
             </div>`
       }
     <//>`;

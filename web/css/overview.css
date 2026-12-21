@@ -1,4 +1,5 @@
 .overview-panels {
+  --overview-panel-height: 22rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: 'agent' 'jobs' 'reviews' 'capacity' 'feed' 'alerts';
@@ -10,6 +11,13 @@
 }
 .overview-hosts-header h2 {
   margin: 0;
+}
+.overview-panels > .card {
+  max-height: var(--overview-panel-height);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--muted) var(--surface-2);
 }
 .overview-panels > .card,
 .activity-card {
@@ -25,7 +33,6 @@
 }
 .overview-reviews {
   grid-area: reviews;
-  container: reviews / inline-size;
 }
 .overview-panels > .capacity {
   grid-area: capacity;
@@ -35,10 +42,10 @@
 }
 .overview-panels > .activity-card {
   grid-area: feed;
-  --activity-min-rows: 6;
+  --activity-min-rows: 5;
 }
 .overview-panels .activity-body .timeline {
-  max-height: calc(6 * var(--activity-row));
+  max-height: calc(var(--activity-min-rows) * var(--activity-row));
 }
 .overview-panels > .card > header {
   flex-wrap: wrap;
@@ -55,38 +62,62 @@
     grid-template-areas: 'agent jobs capacity' 'reviews alerts feed';
   }
 }
-.review-chains {
+.review-chains,
+.alert-preview .alert-list {
   list-style: none;
   padding: 0;
   margin: 0;
 }
-.review-chains li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.review-chains li,
+.alert-preview .alert-item {
+  display: flex;
   align-items: center;
   gap: 0.35rem;
-  padding-block: 0.45rem;
+  height: 2.25rem;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  padding: 0;
+  margin: 0;
+  border: none;
 }
-.review-chains li + li {
+.review-chains li + li,
+.alert-preview .alert-item + .alert-item {
   border-top: 1px solid var(--border);
 }
-.review-chains .row {
-  gap: 0.25rem;
+.review-chains .truncate,
+.alert-preview .truncate {
+  flex: 1;
+  min-width: 0;
 }
-.review-chains .badge {
+.review-chains .badge,
+.alert-preview .badge {
   margin: 0;
+  padding-inline: 0.35rem;
 }
-@container reviews (width < 400px) {
-  .review-chains li {
-    grid-template-columns: minmax(0, 1fr);
+.alert-preview .alert-item > svg {
+  color: var(--stripe);
+  flex: none;
+}
+.alert-preview .alert-item :is(.button, button) {
+  max-width: 30%;
+  padding-inline: 0.35rem;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .review-chains li:not(:hover, :focus-within) .row-actions {
+    opacity: 0;
   }
 }
-.overview-reviews > button {
-  align-self: flex-start;
+.overview-reviews > p {
+  margin: 0 0 0.25rem;
 }
-.overview-reviews > footer {
+.overview-reviews > footer,
+.alert-preview > footer {
   margin-top: auto;
-  padding-top: 0.75rem;
+  padding-top: 0.5rem;
 }
 .overview-orchestrator .usage-windows,
 .overview-jobs .bar-list {

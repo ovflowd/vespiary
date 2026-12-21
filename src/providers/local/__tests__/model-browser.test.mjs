@@ -92,6 +92,7 @@ describe('model catalogue', () => {
         stats: {
           memory: { total: 32 * GB },
           arch: 'x64',
+          dataDisk: { size: 2048, used: 768 },
           gpus: [{ model: 'RTX', vramBytes: 24 * GB }, { model: 'bad' }],
         },
       })
@@ -105,6 +106,8 @@ describe('model catalogue', () => {
       })
     );
 
+    assert.equal(linux.freeDiskBytes, 1280);
+    assert.equal(mac.freeDiskBytes, null);
     assert.equal(linux.platformArch, 'linux-x64');
     assert.deepEqual(linux.hardware?.gpus, [
       { model: 'RTX', vramBytes: 24 * GB },

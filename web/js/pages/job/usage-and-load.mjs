@@ -148,7 +148,7 @@ export const UsageCards = ({ usage, samples, active, running }) => {
           />`
         : html`<${Card}
             title="Tokens"
-            actions=${running ? html`<span class="row small live-indicator open"><span class="live-dot" aria-hidden="true"></span>live</span>` : null}
+            actions=${running ? html`<span class="row small live-indicator open"><span class="live-dot" aria-hidden="true"></span>Live</span>` : null}
           >
             <${ErrorNotice} error=${usage.error} />
             ${tokens}

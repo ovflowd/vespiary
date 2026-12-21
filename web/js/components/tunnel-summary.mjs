@@ -7,12 +7,12 @@ import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { TUNNEL_REFRESH_MS } from '../lib/tunnel.mjs';
 import { CopyValue } from './buttons.mjs';
-import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
 import { RecentConnections } from './recent-connections.mjs';
 import { SkeletonCard, SkeletonRow } from './skeleton.mjs';
-import { Calls, TunnelBadge } from './tunnel-status.mjs';
+import { TrafficDialog } from './traffic-dialog.mjs';
+import { TunnelBadge } from './tunnel-status.mjs';
 import {
   Badge,
   ErrorNotice,
@@ -108,15 +108,13 @@ const Satellites = ({ view, add }) => {
  * @returns {Markup} Traffic bars
  */
 const Traffic = ({ traffic }) => {
+  const [period, setPeriod] = useState('');
   const max = Math.max(1, traffic.day.bytesIn, traffic.day.bytesOut);
   return html`<div class="card-flow">
-    ${['hour', 'day'].map(period => {
-      const row = traffic[period];
+    ${['hour', 'day'].map(range => {
+      const row = traffic[range];
       return html`<div class="small">
-        <strong>Last ${period}</strong> · ${num(row.total)} calls ·
-        <${Badge} tone=${row.errors ? 'warn' : 'neutral'}
-          >${num(row.errors)} errors<//
-        >
+        <strong>Last ${range}</strong>
         ${['In', 'Out'].map(
           direction =>
             html`<div class="tunnel-bar" data-direction=${direction}>
@@ -135,9 +133,25 @@ const Traffic = ({ traffic }) => {
               ${bytes(row[`bytes${direction}`])}
             </div>`
         )}
-        ${row.total ? html`<${Disclosure} label=${`Calls by operation or path · last ${period}`}><${Calls} view=${row} /><//>` : null}
+        <button
+          type="button"
+          class="ghost small traffic-open"
+          aria-haspopup="dialog"
+          onClick=${() => setPeriod(range)}
+        >
+          Calls by operation or path · ${num(row.total)} calls
+          <${Badge} tone=${row.errors ? 'warn' : 'neutral'}
+            >${num(row.errors)} errors<//
+          >
+          <span class="sr-only"> · last ${range}</span>
+        </button>
       </div>`;
     })}
+    <${TrafficDialog}
+      traffic=${traffic}
+      period=${period}
+      setPeriod=${setPeriod}
+    />
   </div>`;
 };
 
@@ -164,7 +178,7 @@ const Session = ({ row, name }) => {
       <span
         >${live ? 'up for' : 'lasted'} ${spacedDuration(row.durationMs)}</span
       >
-      ${row.firstConnection ? html`<${Badge}>first connection<//>` : null}
+      ${row.firstConnection ? html`<${Badge}>First connection<//>` : null}
     </div>
     <div class="row wrap muted">
       ${!live ? html`<span>Ended <${Time} at=${row.disconnectedAt} /> · <${Badge}>${row.reason}<//></span>` : null}

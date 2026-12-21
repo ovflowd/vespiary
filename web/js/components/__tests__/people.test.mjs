@@ -12,7 +12,26 @@ globalThis.window = /** @type {any} */ ({
 const { PersonForm } = await import('../forms/person-form.mjs');
 const { PeopleDialogs } = await import('../people/dialogs.mjs');
 const { ProfileIdentities } = await import('../people/identities.mjs');
-const { platformsOf } = await import('../people.mjs');
+const { filterPeople, platformsOf } = await import('../people.mjs');
+
+it('filterPeople matches names and aliases or selects a profile by id', () => {
+  const people = [
+    { id: 'a', name: 'Casey', aliases: ['Kit'] },
+    { id: 'b', name: 'Alex' },
+  ];
+  for (const { term, selected, expected } of [
+    { term: '', expected: ['a', 'b'] },
+    { term: 'ale', expected: ['b'] },
+    { term: 'kit', expected: ['a'] },
+    { term: 'kit', selected: 'b', expected: ['b'] },
+    { term: '', selected: 'missing', expected: [] },
+  ]) {
+    assert.deepEqual(
+      filterPeople(people, term, selected).map(person => person.id),
+      expected
+    );
+  }
+});
 
 describe('platformsOf', () => {
   it('is unknown until the channels load', () => {

@@ -25,6 +25,7 @@ import { MergeProjects } from './settings/merge-project.mjs';
 import { SectionEditor, useSectionTabs } from './settings/section-editor.mjs';
 import { StandingAnswers } from './settings/standing-answers.mjs';
 import { StandingApprovals } from './settings/standing-approvals.mjs';
+import { SetupAdvanced } from './setup/action.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { SettingsMatches as Matches } from '../lib/settings-search.mjs' */
@@ -77,7 +78,7 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
   ];
 
   return html`<${Card}
-      title=${humanize(current)}
+      title=${current === 'mergeQueue' ? 'Merge queue defaults' : humanize(current)}
       actions=${html`<${CliCommands} commands=${commands} />`}
     >
       <p class="muted">
@@ -117,7 +118,8 @@ const SelectedSettings = props => {
   if (props.current === 'requests') {
     return html`<${StandingAnswers} />`;
   }
-  return html`<${SectionCard} key=${props.current} ...${props} />`;
+  return html`<${SectionCard} key=${props.current} ...${props} />
+    ${props.current === 'instance' && html`<${SetupAdvanced} />`}`;
 };
 
 /**
@@ -183,18 +185,20 @@ export const SettingsPage = ({ section, tab }) => {
     : html`<${SkeletonCard} shape="form" label="Loading settings" />`;
   if (schema.data && current) {
     body = html`<div class="settings-menu">
-      <${SettingsSearch}
-        query=${query}
-        onQuery=${(/** @type {string} */ next) => setQuery({ q: next })}
-        matches=${matches}
-      />
-      <${SettingsNav}
-        names=${names}
-        current=${current}
-        matches=${matches}
-        onChange=${select}
-      />
-      <${TabPanel} id=${`settings-${current}`}
+      <div class="settings-sidebar">
+        <${SettingsSearch}
+          query=${query}
+          onQuery=${(/** @type {string} */ next) => setQuery({ q: next })}
+          matches=${matches}
+        />
+        <${SettingsNav}
+          names=${names}
+          current=${current}
+          matches=${matches}
+          onChange=${select}
+        />
+      </div>
+      <${TabPanel} id=${`settings-${current}`} class="stack"
         ><${SelectedSettings}
           sections=${sections}
           current=${current}

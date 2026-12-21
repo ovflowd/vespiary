@@ -1,5 +1,6 @@
 import { HOUR_MS } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
+import { wizardBody } from '#services/web-setup.mjs';
 
 import { audit, authOf, validate } from '../helpers.mjs';
 import { requireAdmin, requireRead } from './guard.mjs';
@@ -333,6 +334,23 @@ export const ADMIN_ROUTES = [
     url: '/auth/profile',
     preHandler: requireRead(),
     handler: profile,
+  },
+  {
+    method: 'POST',
+    url: '/auth/wizard',
+    preHandler: admin,
+    /**
+     * Attribute setup to the owner even when they use another passkey.
+     * @param {AuthContext} ctx - Instance services
+     * @param {FastifyRequest} request - Owner transition
+     */
+    handler: (ctx, request) => {
+      const auth = authOf(request);
+      return ctx.services.webSessions.updateWizard(
+        validate(wizardBody, request.body, 'body'),
+        auth.personId ?? auth.actor
+      );
+    },
   },
   {
     method: 'POST',

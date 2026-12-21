@@ -104,7 +104,7 @@ const ChannelDetails = ({ channel }) =>
     <//>
     <${Entry} term="Does">${duties(channel)}<//>
     ${channel.since ? html`<${Entry} term="Since"><${Time} at=${channel.since} /><//>` : null}
-    ${channel.enabled ? null : html`<${Entry} term="State"><${Badge} tone="warn">disabled<//><//>`}
+    ${channel.enabled ? null : html`<${Entry} term="State"><${Badge} tone="warn">Disabled<//><//>`}
   <//>`;
 
 /** The icons of the channel actions that have one. */

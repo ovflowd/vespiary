@@ -33,10 +33,10 @@ const SCREEN_HINTS = Object.freeze({
 const StateBadges = ({ data }) =>
   html`<div class="row">
     <${StateBadge} state=${data.state} />
-    ${data.busy && data.state !== 'working' ? html`<${Badge} tone="info" plain=${true}>working<//>` : null}
-    ${data.usageLimited ? html`<${Badge} tone="warn" plain=${true}>paused on a usage limit<//>` : null}
-    ${data.dialog ? html`<${Badge} tone="warn" plain=${true}>waiting on a dialog<//>` : null}
-    ${data.enabled === false ? html`<${Badge} tone="warn" plain=${true}>disabled in settings<//>` : null}
+    ${data.busy && data.state !== 'working' ? html`<${Badge} tone="info" plain=${true}>Working<//>` : null}
+    ${data.usageLimited ? html`<${Badge} tone="warn" plain=${true}>Paused on a usage limit<//>` : null}
+    ${data.dialog ? html`<${Badge} tone="warn" plain=${true}>Waiting on a dialog<//>` : null}
+    ${data.enabled === false ? html`<${Badge} tone="warn" plain=${true}>Disabled in settings<//>` : null}
   </div>`;
 
 /**

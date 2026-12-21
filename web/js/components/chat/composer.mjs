@@ -12,7 +12,7 @@ import {
 } from '../../lib/chat.mjs';
 import { plural } from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
-import { Icon } from '../icons.mjs';
+import { IconButton } from '../buttons.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
 import { usePrefixedId } from '../ui.mjs';
 import { FileChip } from './file-chip.mjs';
@@ -447,14 +447,11 @@ const InputRow = props => {
   return html`<div class="chat-input">
     ${
       canAttach
-        ? html`<button
-              type="button"
-              class="icon"
-              aria-label="Attach files"
+        ? html`<${IconButton}
+              label="Attach files"
               onClick=${() => fileInput.current?.click()}
-            >
-              <${Icon} name="attach" />
-            </button>
+              icon="attach"
+            />
             <input
               ref=${fileInput}
               type="file"
@@ -481,14 +478,13 @@ const InputRow = props => {
         onPaste: on.onPaste,
       }}
     />
-    <button
+    <${IconButton}
       type="submit"
-      class="primary icon"
-      aria-label="Send"
+      class="primary"
+      label="Send"
       disabled=${sending.busy || sending.uploading || sending.empty}
-    >
-      <${Icon} name="send" />
-    </button>
+      icon="send"
+    />
   </div>`;
 };
 

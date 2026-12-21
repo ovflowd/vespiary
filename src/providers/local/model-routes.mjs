@@ -44,12 +44,17 @@ const ACTION_TIMEOUT_MS = 60_000;
  * What a node reported of its memory and GPUs in its host stats.
  *
  * @param {NodeInfo} node - The node
- * @returns {{ hardware: NodeHardware | null, platformArch: string }} Its
+ * @returns {{ hardware: NodeHardware | null, platformArch: string, freeDiskBytes:number|null }} Its
  * hardware, null before it reported any, and its platform as runtimes list
  * them
  */
 export const hardwareOf = node => {
   const stats = /** @type {Record<string, any>} */ (node.stats ?? {});
+  const disk =
+    stats.dataDisk ??
+    (Array.isArray(stats.disks)
+      ? stats.disks.find(row => row.mount === '/')
+      : null);
   const ramBytes = Number(stats.memory?.total) || null;
   const arch = typeof stats.arch === 'string' ? stats.arch : null;
   const platformArch = `${node.platform ?? 'unknown'}-${arch ?? 'unknown'}`;
@@ -63,6 +68,10 @@ export const hardwareOf = node => {
     : [];
 
   return {
+    freeDiskBytes:
+      Number.isFinite(disk?.size) && Number.isFinite(disk?.used)
+        ? Math.max(0, disk.size - disk.used)
+        : null,
     hardware: ramBytes
       ? { ramBytes, gpus, unified: platformArch === 'darwin-arm64' }
       : null,

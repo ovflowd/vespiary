@@ -3,6 +3,7 @@ import { useContext, useRef, useState } from 'preact/hooks';
 import { html } from '../lib/html.mjs';
 import { commandArgs, commandText } from '../lib/policy-draft.mjs';
 import { humanize } from '../lib/settings-labels.mjs';
+import { IconButton } from './buttons.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { ChipsField, SelectField, TextField } from './fields.mjs';
 import { Icon } from './icons.mjs';
@@ -166,24 +167,14 @@ const ItemActions = ({ label, length, index, move, remove }) => {
   return html`<div class="policy-actions">
     ${[-1, 1].map(offset => {
       const direction = offset < 0 ? 'up' : 'down';
-      return html`<button
-        class="small ghost icon"
-        type="button"
-        aria-label=${`Move ${label} ${direction}`}
+      return html`<${IconButton}
+        label=${`Move ${label} ${direction}`}
         disabled=${index + offset < 0 || index + offset >= length}
         onClick=${() => move(offset)}
-      >
-        <${Icon} name=${direction} />
-      </button>`;
+        icon=${direction}
+      />`;
     })}
-    <button
-      class="small ghost icon"
-      type="button"
-      aria-label=${`Remove ${label}`}
-      onClick=${remove}
-    >
-      <${Icon} name="trash" />
-    </button>
+    <${IconButton} label=${`Remove ${label}`} onClick=${remove} icon="trash" />
   </div>`;
 };
 

@@ -135,7 +135,7 @@ const PasskeyItem = ({ passkey, onEdit, reload }) =>
   html`<li class="access-item">
     <div class="access-passkey">
       <${PasskeyDetails} passkey=${passkey} />
-      ${passkey.current ? html`<${Badge} tone="info" plain=${true}>this browser<//>` : null}
+      ${passkey.current ? html`<${Badge} tone="info" plain=${true}>This browser<//>` : null}
     </div>
     <span class="row-actions">
       <${Tooltip} content="Rename or move passkey" toggleOnClick=${false}
@@ -207,9 +207,22 @@ export const PersonPasskeys = ({
   const empty = passkeys.length === 0 && invites.length === 0;
 
   return html`<section class="access" aria-labelledby=${titleId}>
-    <h4 class="access-title" id=${titleId}>
-      Dashboard passkeys<span class="sr-only"> for ${person.name}</span>
-    </h4>
+    <div class="row between">
+      <h4 class="access-title" id=${titleId}>
+        Dashboard passkeys<span class="sr-only"> for ${person.name}</span>
+      </h4>
+      <div class="row control-row" data-size="small">
+        ${me ? html`<${AddPasskeyHere} onAdded=${reload} />` : null}
+        <button
+          type="button"
+          class="small"
+          aria-label=${`Invite ${person.name} to add a passkey`}
+          onClick=${() => onInvite(person)}
+        >
+          <${Icon} name="key" />Invite
+        </button>
+      </div>
+    </div>
     ${
       empty
         ? html`<p class="muted small">
@@ -222,17 +235,6 @@ export const PersonPasskeys = ({
             </ul>
             ${footer}`
     }
-    <div class="row end">
-      ${me ? html`<${AddPasskeyHere} onAdded=${reload} />` : null}
-      <button
-        type="button"
-        class="small"
-        aria-label=${`Invite ${person.name} to add a passkey`}
-        onClick=${() => onInvite(person)}
-      >
-        <${Icon} name="key" />Invite
-      </button>
-    </div>
   </section>`;
 };
 

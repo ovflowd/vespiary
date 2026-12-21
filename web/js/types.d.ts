@@ -67,6 +67,8 @@ export interface TimelineStep {
 
 /** One entry of a `Timeline`. */
 export interface TimelineEntry {
+  /** Custom body in place of the standard event summary. */
+  body?: Markup;
   key: string | number;
   /** When it happened; the latest step's time for a folded entry. */
   at: number;
@@ -125,6 +127,12 @@ export interface Rights {
 export type Right = 'admin' | 'request' | 'approve' | 'queue';
 
 export interface AuthState {
+  wizard?: {
+    step: string | null;
+    skipped: string[];
+    completedAt: number | null;
+    completedBy: string | null;
+  };
   setup: { completed: boolean; codeActive: boolean };
   authenticated: boolean;
   user: {
@@ -331,7 +339,12 @@ export interface NavItem {
 /** A column header of a data table. */
 export type Column =
   | string
-  | { label: string; class?: string; hidden?: boolean };
+  | {
+      label: Markup;
+      class?: string;
+      hidden?: boolean;
+      sort?: 'ascending' | 'descending';
+    };
 
 /** One line of a line chart. */
 export interface Series {

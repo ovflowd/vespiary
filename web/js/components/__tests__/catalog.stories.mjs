@@ -10,6 +10,7 @@ import {
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { location } from '../../lib/router.mjs';
 import { authState } from '../../lib/session.mjs';
 import { Timeline } from '../../pages/integrations/activity.mjs';
 import { CatalogPanel, listings } from '../../pages/integrations/catalog.mjs';
@@ -920,4 +921,67 @@ export const VersionDrafts = {
       edited
     );
   },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const ServerTools = {
+  ...installedServer,
+  beforeEach: () => {
+    const restore = installedServer.beforeEach();
+    const previous = location.value;
+    location.value = {
+      path: '/integrations/marketplace/servers__manuals_',
+      query: new URLSearchParams('tab=permissions&category=servers&page=2'),
+    };
+    return () => {
+      restore();
+      location.value = previous;
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const tab = await canvas.findByRole('tab', {
+      name: 'Permissions and tools',
+    });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await canvas.findByText('List a directory');
+    await expect(
+      canvas.getByRole('link', { name: /Back to marketplace/ })
+    ).toHaveAttribute(
+      'href',
+      '#/integrations/marketplace?category=servers&page=2'
+    );
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const SkillDetail = {
+  beforeEach: PreserveSkillScopeDraft.beforeEach,
+  render: PreserveSkillScopeDraft.render,
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const LoadingDetail = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(
+      () => new Promise(() => {})
+    );
+    return () => {
+      get.mockRestore();
+    };
+  },
+  render: installedServer.render,
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const DetailError = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockRejectedValue(
+      new Error('Could not load this publication.')
+    );
+    return () => {
+      get.mockRestore();
+    };
+  },
+  render: installedServer.render,
 };

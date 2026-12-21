@@ -1,7 +1,5 @@
 import { classes, html } from '../lib/html.mjs';
-import { CopyButton } from './buttons.mjs';
-import { Icon } from './icons.mjs';
-import { Tooltip } from './tooltip.mjs';
+import { CopyButton, IconButton } from './buttons.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -84,15 +82,11 @@ export const InheritedField = ({
       <span class="setting-summary">${summary}</span>
       ${
         local
-          ? html`<${Tooltip} content="Reset to inherited" toggleOnClick=${false}
-              ><button
-                type="button"
-                class="small icon ghost"
-                aria-label=${`Reset ${label} to inherited`}
-                onClick=${onReset}
-              >
-                <${Icon} name="refresh" /></button
-            ><//>`
+          ? html`<${IconButton}
+              label=${`Reset ${label} to inherited`}
+              icon="refresh"
+              onClick=${onReset}
+            />`
           : html`<button
               type="button"
               class="small ghost"

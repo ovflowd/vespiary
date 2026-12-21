@@ -6,6 +6,7 @@ import { pendingReviews, reviewExisting } from '../../components/terms.mjs';
 import { Card } from '../../components/ui.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { wizardOpen } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { loadSetupChecks } from '../setup/checks.mjs';
 
@@ -41,7 +42,7 @@ const loadChecks = async signal => {
  *
  * @returns {Markup} The checklist card, or nothing
  */
-export const GettingStarted = () => {
+const Checklist = () => {
   const [dismissed, setDismissed] = useState(
     () => localStorage.getItem(CHECKLIST_KEY) === '1'
   );
@@ -84,3 +85,7 @@ export const GettingStarted = () => {
     </ul>
   <//>`;
 };
+
+/** Keep the checklist and its requests inside the initial setup period. */
+export const GettingStarted = () =>
+  wizardOpen() ? html`<${Checklist} />` : null;

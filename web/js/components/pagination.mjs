@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { location, navigate } from '../lib/router.mjs';
+import { IconButton } from './buttons.mjs';
 import { SkeletonText } from './skeleton.mjs';
 
 const sizes = [10, 25, 50, 100];
@@ -114,6 +115,35 @@ const moveFocus = event => {
 };
 
 /**
+ * A numbered page or a directional control in the same button group.
+ * @param {{target:number,page:number,last:number,icon?:string,name?:string,onClick:()=>void}} props - Destination, navigation state and action
+ */
+const pageButton = ({ target, page, last, icon, name, onClick }) => {
+  if (icon && name) {
+    const disabled = target < 1 || target > last || target === page;
+    return html`<${IconButton}
+      label=${name}
+      disabled=${disabled}
+      aria-disabled=${disabled}
+      onClick=${onClick}
+      >${icon}<//
+    >`;
+  }
+  const current = target === page;
+  return html`<button
+    type="button"
+    class=${current ? 'primary' : ''}
+    data-page=${target}
+    aria-disabled=${false}
+    aria-current=${current ? 'page' : undefined}
+    aria-label=${`Page ${target}`}
+    onClick=${onClick}
+  >
+    ${target}
+  </button>`;
+};
+
+/**
  * @param {{page:number,size:number,total:number,change:(page:number,size:number)=>void,loading?:boolean,label?:string}} props - Page state and navigation
  */
 export const Pagination = ({
@@ -128,52 +158,43 @@ export const Pagination = ({
     return html`<${SkeletonText} count=${1} label=${`Loading ${label}`} />`;
   }
   const last = Math.max(1, Math.ceil(total / size));
+  if (last === 1) {
+    return null;
+  }
   const offset = (page - 1) * size;
-  /**
-   * @param {number} target - Destination page
+  /** @param {number} target - Destination page
    * @param {string} [icon] - Direction
-   * @param {string} [name] - Accessible label
-   */
-  const button = (target, icon, name) => {
-    const disabled =
-      target < 1 || target > last || Boolean(icon && target === page);
-    const current = !icon && target === page;
-    return html`<button
-      type="button"
-      class=${current ? 'primary' : ''}
-      data-page=${icon ? undefined : target}
-      disabled=${disabled}
-      aria-disabled=${disabled}
-      aria-current=${current ? 'page' : undefined}
-      aria-label=${name ?? `Page ${target}`}
-      onClick=${() => change(target, size)}
-    >
-      ${icon ?? target}
-    </button>`;
-  };
+   * @param {string} [name] - Accessible label */
+  const button = (target, icon, name) =>
+    pageButton({
+      target,
+      icon,
+      name,
+      page,
+      last,
+      /** Changes the page at the current page size. */
+      onClick: () => change(target, size),
+    });
   return html`<nav class="pagination" aria-label=${label}>
     <span class="page-count" role="status" aria-live="polite"
-      >${total ? `${offset + 1}–${Math.min(total, offset + size)} of ${total}` : '0 of 0'}</span
+      >${offset + 1}–${Math.min(total, offset + size)} of ${total}</span
     >
-    ${
-      last > 1 &&
-      html`<div class="page-buttons" onKeyDown=${moveFocus}>
-          ${button(1, '«', 'First')}${button(page - 1, '‹', 'Previous')}
-          ${pageRange(page, last).map(n => (typeof n === 'number' ? button(n) : html`<span aria-hidden="true">…</span>`))}
-          <span class="page-position">${page} / ${last}</span>
-          ${button(page + 1, '›', 'Next')}${button(last, '»', 'Last')}
-        </div>
-        <label
-          ><span>Rows</span>
-          <select
-            aria-label="Rows per page"
-            value=${size}
-            onChange=${(/** @type {Event} */ event) => change(1, Number(/** @type {HTMLSelectElement} */ (event.currentTarget).value))}
-          >
-            ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
-          </select></label
-        >`
-    }
+    <div class="page-buttons" onKeyDown=${moveFocus}>
+      ${button(1, '«', 'First')}${button(page - 1, '‹', 'Previous')}
+      ${pageRange(page, last).map(n => (typeof n === 'number' ? button(n) : html`<span aria-hidden="true">…</span>`))}
+      <span class="page-position">${page} / ${last}</span>
+      ${button(page + 1, '›', 'Next')}${button(last, '»', 'Last')}
+    </div>
+    <label
+      ><span>Rows</span>
+      <select
+        aria-label="Rows per page"
+        value=${size}
+        onChange=${(/** @type {Event} */ event) => change(1, Number(/** @type {HTMLSelectElement} */ (event.currentTarget).value))}
+      >
+        ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
+      </select></label
+    >
   </nav>`;
 };
 
@@ -220,7 +241,7 @@ export const usePagination = (total, prefix = '') => {
     size,
     anchor: html`<div ref=${top} tabindex="-1"></div>`,
     footer:
-      total !== undefined
+      total !== undefined && total > size
         ? html`<${Pagination}
             page=${current}
             size=${size}

@@ -318,3 +318,19 @@ export const spacedDuration = ms =>
       (_, n, unit) => `${n} ${unit === 'm' ? 'min' : unit}`
     )
     .replace(/ 0 (min|s|h)$/u, '');
+
+/**
+ * Capitalizes the first letter of a display label while preserving acronyms.
+ * @param {string} label - Display label
+ * @returns {string} The sentence-case label
+ */
+export const sentenceCase = label =>
+  label.charAt(0).toUpperCase() + label.slice(1);
+
+/**
+ * Formats a review verdict for display.
+ * @param {string} verdict - Stored review verdict
+ * @returns {string} The display label
+ */
+export const reviewVerdictLabel = verdict =>
+  sentenceCase(verdict.toLowerCase());

@@ -2,11 +2,16 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
+import { sentence } from '../lib/review-rounds.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath, location } from '../lib/router.mjs';
-import { ActionButton, CopyButton, IconActionButton } from './buttons.mjs';
+import { decideApproval } from '../pages/approvals/decide.mjs';
+import { ActionButton, IconActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { RelatedRunAgain } from './job-actions.mjs';
+import { ReviewProblem } from './review-problem.mjs';
+import { ReviewCommit, ReviewRounds } from './review-rounds.mjs';
+import { SkeletonText } from './skeleton.mjs';
 import { Toggletip } from './tooltip.mjs';
 import { Badge, Card } from './ui.mjs';
 
@@ -63,61 +68,10 @@ const Rounds = ({ pilot }) => {
     <span class="review-track" aria-hidden="true">
       ${Array.from({ length: limit }, (_, i) => html`<span class=${i < round ? 'filled' : ''} data-extension=${extensions?.some((/** @type {any} */ grant) => grant.round === i) || undefined}></span>`)}
     </span>
-    ${round ?? 0} of ${limit}
+    Round ${round ?? 0} of ${limit}
     ${(automatic || extensions?.length > 0) && html`<${Badge} plain>Extended<//>`}
   </span>`;
 };
-
-/** @param {{sha:string}} props - Review target */
-const Commit = ({ sha }) =>
-  html`<code>${sha.slice(0, 7)}</code
-    ><${CopyButton} compact text=${sha} label="Copy commit" />`;
-
-/** @param {{round:any}} props - Saved review attempt */
-const Attempt = ({ round }) =>
-  html`<li>
-    <a href=${href(jobPath(round.reviewId))}>${round.verdict}</a
-    ><${RelatedRunAgain} id=${round.reviewId} /> ·
-    ${round.head && html`<${Commit} sha=${round.head} />`}
-    ${round.recurring?.length > 0 && html`<p>Recurring blockers ${round.recurring.join(', ')}</p>`}
-    ${[...(round.responses ?? []), ...(round.rulings ?? [])].map(item => html`<p>${item.id} ${item.status} · ${item.detail}</p>`)}
-    ${round.blockers.map(
-      (/** @type {string} */ text) =>
-        html`<details>
-          <summary>Release blocker</summary>
-          <pre>${text}</pre>
-        </details>`
-    )}
-    ${round.findings
-      ?.filter(
-        /** @param {any} item - Finding decision */ item =>
-          item.blocking && !item.blocks
-      )
-      .map(
-        /** @param {any} item - Downgraded finding */ item =>
-          html`<p>
-            Downgraded by policy · ${item.rule} ·
-            ${item.location.file}:${item.location.line}
-          </p>`
-      )}
-    ${round.followUpIds?.map(
-      /** @param {string} id - Filed finding */ id =>
-        html`<p>
-          <a href=${href(`/followups/${id}`)}
-            >Filed follow-up ${id.slice(0, 8)}</a
-          >
-        </p>`
-    )}
-    ${round.triage && html`<p><a href=${href(jobPath(round.triage.jobId))}>Independent triage</a><${RelatedRunAgain} id=${round.triage.jobId} /></p>`}
-    ${round.minors.map(
-      (/** @type {string} */ text) =>
-        html`<details>
-          <summary>MINOR follow-up</summary>
-          <pre>${text}</pre>
-          <${CopyButton} text=${text} label="Copy for issue" />
-        </details>`
-    )}
-  </li>`;
 
 /** @param {any} job - Job
  * @param {any} pilot - Current status */
@@ -174,8 +128,8 @@ export function ReviewActions({ job, reload }) {
   return html`<${ReviewChip} job=${job} />${
       active &&
       html`<${Toggletip}
-        label="Stop review autopilot for this work item"
-        icon=${html`<${Icon} name="stop" />`}
+        label="Stop review"
+        icon=${html`<${Icon} name="circleStop" />`}
       >
         ${(/** @type {()=>void} */ close) =>
           html`<p>
@@ -197,8 +151,13 @@ export function ReviewActions({ job, reload }) {
     }`;
 }
 
-/** @param {{job:any,reload:()=>void}} props - Job and refresh action */
-export function ReviewHistory({ job, reload }) {
+/** @param {{job:any,reload:()=>void,approval?:any}} props - Job and refresh action */
+export function ReviewHistory({ job, reload, approval }) {
+  if (!job) {
+    return html`<${Card} title="Review loop"
+      ><${SkeletonText} label="Loading review loop"
+    /><//>`;
+  }
   const pilot = job.autopilot;
   if (!pilot) {
     return null;
@@ -215,22 +174,69 @@ export function ReviewHistory({ job, reload }) {
     job=${job}
     pilot=${pilot}
     active=${canStop(job, pilot)}
+    reload=${reload}
+    approval=${approval}
     change=${change}
   />`;
 }
 
-/** @param {{job:any,pilot:any,active:boolean,change:(action:string)=>Promise<void>}} props - Review series */
-function Loop({ job, pilot, active, change }) {
+/** @param {{approval:any,reload:()=>void}} props - Allowed owner decisions */
+function OwnerActions({ approval, reload }) {
+  const choices = approval?.detail?.choices ?? [];
+  /** @param {'approve'|'land'} decision - Owner choice */
+  const decide = async decision => {
+    const changed = await decideApproval(approval, decision);
+    if (changed) {
+      reload();
+    }
+  };
+  return html` ${choices.includes('another') && html`<${ActionButton} class="small primary" opensDialog onClick=${() => decide('approve')}>Run another round<//>`}
+  ${choices.includes('land') && html`<${ActionButton} class="small" opensDialog onClick=${() => decide('land')}>Land as is<//>`}`;
+}
+
+/** @param {{pilot:any,child:boolean,active:boolean,open:boolean,setOpen:(open:boolean)=>void,change:(action:string)=>Promise<void>,owner:boolean,approval:any,reload:()=>void}} props - Header actions */
+function LoopHeader({
+  pilot,
+  child,
+  active,
+  open,
+  setOpen,
+  change,
+  owner,
+  approval,
+  reload,
+}) {
+  const paused = pilot.status === 'paused';
+  const waiting = paused || owner;
+  const policy = pilot.policy;
+  const finishedTone = pilot.status === 'approved' ? 'ok' : 'neutral';
+  const progressTone = active ? 'info' : finishedTone;
+  const view = html`<${Icon} name="clock" /> View rounds`;
+  return html`
+    <${Badge} tone=${waiting ? 'warn' : progressTone}
+      >${sentence(pilot.status || 'pending')}<//
+    >
+    ${policy && html`<${Badge} plain>${sentence(policy)} policy<//>`}
+    <${Rounds} pilot=${pilot} />
+    <${ReviewProgress} pilot=${pilot} />
+    <div class="row review-actions">
+      ${!child && owner && isAdmin() && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
+      ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
+      ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}
+    </div>
+  `;
+}
+/** @param {{job:any,pilot:any,reload:()=>void,approval?:any,active:boolean,change:(action:string)=>Promise<void>}} props - Review series */
+function Loop({ job, pilot, active, change, reload, approval }) {
   const child = pilot.root && pilot.root !== job.id;
   const linked = !child && location.value.query.has('rounds');
-  const [open, setOpen] = useState(linked);
+  const [open, setOpen] = useState(true);
   const timeline = useRef(/** @type {HTMLDivElement|null} */ (null));
   useEffect(() => {
     if (linked) {
       timeline.current?.scrollIntoView({ block: 'nearest' });
     }
   }, [linked]);
-  const paused = pilot.status === 'paused';
   const owner = [
     'needs owner',
     'needs owner decision',
@@ -240,28 +246,24 @@ function Loop({ job, pilot, active, change }) {
     'blocked',
     'review failed',
   ].includes(pilot.status);
-  const waiting = paused || owner;
-  const reason = paused ? 'Paused' : 'Needs owner';
-  const progress = active ? 'Running' : 'Done';
-  const state = waiting ? reason : progress;
-  const finishedTone = pilot.status === 'approved' ? 'ok' : 'neutral';
-  const progressTone = active ? 'info' : finishedTone;
-  const view = html`<${Icon} name="clock" /> View rounds`;
-  const actions = html`
-    <${Badge} tone=${waiting ? 'warn' : progressTone}>${state}<//>
-    <${Rounds} pilot=${pilot} />
-    <${ReviewProgress} pilot=${pilot} />
-    <div class="row review-actions">
-      ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-expanded=${open} onClick=${() => setOpen(!open)}>${view}</button>`}
-      ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}
-    </div>
-  `;
+
+  const reason = pilot.reason;
+  const publish =
+    pilot.status === 'stuck' && /^Could not publish /i.test(reason);
   return html`<${Card}
     class="review-loop"
     title="Review loop"
-    actions=${actions}
+    actions=${html`<${LoopHeader} ...${{ pilot, child, active, open, setOpen, change, owner, approval, reload }} />`}
   >
-    <p class="small muted">${description(job, pilot)}</p>
+    <p>
+      ${publish ? 'Waiting on you: the branch could not be published.' : description(job, pilot)}
+    </p>
+    <${ReviewProblem}
+      publish=${publish}
+      job=${job}
+      owner=${owner}
+      reload=${reload}
+    />
     ${
       !child &&
       html`<div
@@ -271,7 +273,7 @@ function Loop({ job, pilot, active, change }) {
         onFocus=${() => setOpen(true)}
       >
         <span class="sr-only">${loopLabel(pilot)}</span>
-        ${open && html`<div class="review-history"><${History} pilot=${pilot} /></div>`}
+        ${open && html`<div class="review-history"><${ReviewRounds} commitRoot=${job.commitRoot} pilot=${pilot} /></div>`}
       </div>`
     }
   <//>`;
@@ -283,7 +285,7 @@ function reviewTarget({ state, metadata, id }, pilot) {
   const reviewing = ['queued', 'leased', 'running', 'parked'].includes(state);
   const sha = reviewing ? metadata?.reviewCommit : undefined;
   const target = pilot.workId === id ? metadata?.commit : sha;
-  return target ? html` on commit <${Commit} sha=${target} />` : '';
+  return target ? html` on commit <${ReviewCommit} sha=${target} />` : '';
 }
 
 /** @param {any} job - Visible job
@@ -311,8 +313,14 @@ function description(job, pilot) {
       return 'Review approved. The work is ready to land.';
     case 'stopped':
       return 'The review loop was cancelled.';
+    case 'fix failed':
+      return 'The fix failed. Check the fix job before continuing.';
+    case 'review cancelled':
+      return 'The reviewer stopped before returning a verdict.';
+    case 'superseded':
+      return 'A newer job replaced this review.';
     default:
-      return `Review loop status: ${pilot.status}.`;
+      return 'The loop could not continue. Check the latest review job.';
   }
 }
 
@@ -334,7 +342,7 @@ function Controls({ paused, change }) {
       onClick=${() => change(paused ? 'resume' : 'pause')}
     />
     <${IconActionButton}
-      icon="stop"
+      icon="circleStop"
       label="Cancel loop"
       onClick=${() => panel.current?.showPopover()}
     />
@@ -366,24 +374,3 @@ function Controls({ paused, change }) {
     </div>
   `;
 }
-
-/** @param {{pilot:any}} props - Persisted reports */
-const History = ({ pilot }) => html`
-  ${!pilot.history?.length && html`<p>No completed rounds yet.</p>`}
-  ${pilot?.extensions?.map((/** @type {any} */ grant) => html`<p>Round ${grant.round} extended automatically to ${grant.limit}. ${grant.reason}</p>`)}
-  ${pilot?.reason && html`<p>${pilot.reason}</p>`}
-  ${
-    pilot?.followUps?.length > 0 &&
-    html`<details>
-      <summary>Filed follow-ups</summary>
-      <pre>${pilot.followUps.join('\n\n')}</pre>
-    </details>`
-  }
-  ${pilot?.approvedSha && html`<p>Approved <${Commit} sha=${pilot.approvedSha} /></p>`}
-  ${
-    pilot?.history?.length > 0 &&
-    html`<ol>
-      ${pilot.history.map((/** @type {any} */ round) => html`<${Attempt} key=${round.reviewId} round=${round} />`)}
-    </ol>`
-  }
-`;

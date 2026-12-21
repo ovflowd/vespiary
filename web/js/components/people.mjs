@@ -4,6 +4,7 @@ import { api } from '../lib/api.mjs';
 import { CHAT_KINDS, PERSON_ACTIONS, ROLE_ACTIONS } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { authState, refreshAuth } from '../lib/session.mjs';
 import { toast } from '../lib/toast.mjs';
@@ -193,7 +194,7 @@ const PersonActions = ({ person, passkeys, me, actions }) => {
  * buttons.
  *
  * @param
- * {{ person: any, access: Access, me: boolean, actions?: CardActions, directory?:boolean, platforms?: string[] | null }}
+ * {{ person: any, access: Access, me: boolean, actions?: CardActions, directory?:boolean, preferences?:Markup, platforms?: string[] | null }}
  * props - The person, their passkeys and invites, whether it is the signed-in
  * person, and the card's actions
  * @returns {Markup} The card
@@ -205,6 +206,7 @@ export const PersonCard = ({
   actions,
   platforms,
   directory,
+  preferences,
 }) => {
   return html`<${ItemCard}
     title=${directory ? html`<a href=${href(`/people?person=${encodeURIComponent(person.id)}`)}>${person.name}</a>` : person.name}
@@ -213,6 +215,7 @@ export const PersonCard = ({
       ${person.roles.map((/** @type {string} */ role) => html`<${Badge} tone=${role === 'owner' ? 'info' : 'neutral'} plain=${true}>${role}<//>`)}
     </div>`}
   >
+    ${preferences}
     ${person.aliases?.length ? html`<p class="small muted">Also known as ${person.aliases.join(', ')}.</p>` : null}
     ${person.description ? html`<p class="small">${person.description}</p>` : null}
     <p class="small muted">May ${permissionsText(person)}.</p>
@@ -276,29 +279,59 @@ const PanelIntro = ({ onInvite, onAdd }) => {
 /**
  * The directory actions, profile back link or setup instructions.
  *
- * @param {{ compact?: boolean, selected?: string|null, invite: () => void, add: () => void }} props - View and dialog actions
+ * @param {{ compact?: boolean, selected?: string|null, admin: boolean, invite: () => void, add: () => void }} props - View and dialog actions
  * @returns {Markup} The panel heading
  */
-const PeopleHeader = ({ compact, selected, invite, add }) => {
+const PeopleHeader = ({ compact, selected, admin, invite, add }) => {
   if (compact) {
-    return html`<${PanelIntro} onInvite=${invite} onAdd=${add} />`;
+    return admin && !selected
+      ? html`<${PanelIntro} onInvite=${invite} onAdd=${add} />`
+      : null;
   }
+
+  const actions = selected
+    ? html`<a href=${href('/people')}>All people</a>`
+    : admin &&
+      html`<button type="button" class="primary" onClick=${invite}>
+          <${Icon} name="key" />Invite person
+        </button>
+        <button type="button" onClick=${add}>
+          <${Icon} name="plus" />Add person
+        </button>`;
   return html`
     <${PageHeader}
       title="People"
-      description="People who use Vespiary, with their roles, chat identities, and the passkeys and invites for signing in to this dashboard."
+      description=${
+        admin && !selected
+          ? 'Invite someone with a sign-in link, or create their account directly without an invitation.'
+          : 'People who use Vespiary, with their roles, chat identities, and dashboard access.'
+      }
     >
-      ${selected ? html`<a href=${href('/people')}>All people</a>` : html`<button type="button" class="primary" onClick=${invite}><${Icon} name="key" />Invite person</button>`}
+      ${actions || null}
     <//>
     <h2 class="sr-only">${selected ? 'Person profile' : 'People directory'}</h2>
   `;
 };
 
 /**
+ * @param {any[]} all - People in directory order
+ * @param {string} term - Normalized search text
+ * @param {string | null} [selected] - Person id for a profile
+ */
+export const filterPeople = (all, term, selected) =>
+  selected
+    ? all.filter(person => person.id === selected)
+    : all.filter(person =>
+        [person.name, ...(person.aliases ?? [])].some(name =>
+          name.toLowerCase().includes(term)
+        )
+      );
+
+/**
  * The people, each as a card, or a note when there is nobody.
  *
  * @param
- * {{ people: { data?: any, loading: boolean }, access: Access | null | undefined, actions: CardActions, platforms: string[] | null, selected?:string|null, compact?: boolean }}
+ * {{ people: { data?: any, loading: boolean }, access: Access | null | undefined, actions: CardActions, platforms: string[] | null, selected?:string|null, compact?: boolean, preferences?:Markup }}
  * props - The people as loaded, everyone's passkeys and invites, the cards'
  * actions, and whether to stack the cards; the signed-in person's card says
  * so
@@ -311,19 +344,18 @@ const PeopleList = ({
   compact,
   selected,
   platforms,
+  preferences,
 }) => {
   /** @type {any[]} */
   const all = people.data?.people ?? [];
   const search = (!compact && !selected && location.value.query.get('q')) || '';
   const term = search.trim().toLowerCase();
-  const list = selected
-    ? all.filter(person => person.id === selected)
-    : all.filter(person =>
-        [person.name, ...(person.aliases ?? [])].some(name =>
-          name.toLowerCase().includes(term)
-        )
-      );
-  const { items, anchor, footer } = useRecords(list, '', people.loading);
+  const list = filterPeople(all, term, selected);
+  const { items, anchor, footer } = useRecords(
+    list,
+    '',
+    people.loading || Boolean(selected)
+  );
 
   const empty = term
     ? html`<${Empty} title="No matching people" />`
@@ -348,9 +380,9 @@ const PeopleList = ({
       empty=${list.length === 0}
       fallback=${selected ? html`<${Empty} title="Person unavailable">This person is no longer listed.<//>` : empty}
     >
-      ${anchor}
+      ${!selected && anchor}
       <div class=${compact ? 'stack' : 'grid wide'}>
-        ${items.map(
+        ${(selected ? list : items).map(
           person =>
             html`<${PersonCard}
               person=${person}
@@ -359,6 +391,7 @@ const PeopleList = ({
               access=${accessOf(access, person)}
               me=${person.id === authState.value?.user?.person?.id}
               actions=${actions}
+              preferences=${preferences}
             />`
         )}
       </div>
@@ -366,22 +399,8 @@ const PeopleList = ({
     <//>`;
 };
 
-/**
- * People, their roles, chat identities and dashboard passkeys, link codes and
- * invites. Used by the People page and the setup wizard, which read the chat
- * platforms with `useChatPlatforms` and pass them in.
- *
- * @param
- * {{ compact?: boolean, platforms: string[] | null, chatSetup?: string, selected?:string|null }}
- * props - `compact` stacks the cards instead of a grid; the platforms with a
- * chat channel (null when unknown) and where to set one up
- * (Integrations → Chat by default), and an optional person id
- * @returns {Markup} The panel
- */
-export const PeoplePanel = ({ compact, platforms, chatSetup, selected }) => {
-  const people = useResource(signal => api.get('/people', { signal }), []);
-  const { access, reload } = useAccess(people);
-  useNameLookup(reload);
+/** @param {() => Promise<void>} reload - Refresh people and access after edits */
+const usePeopleDialogs = reload => {
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   const [adding, setAdding] = useState(false);
   const [linkCode, setLinkCode] = useState(/** @type {?LinkCode} */ (null));
@@ -416,36 +435,58 @@ export const PeoplePanel = ({ compact, platforms, chatSetup, selected }) => {
   /** Opens a dashboard invitation for a new or existing person. */
   const invite = () => setDialog({ kind: 'invite' });
 
+  /** Opens the new person form. */
+  const add = () => setAdding(true);
+  return {
+    actions,
+    invite,
+    add,
+    forms: { adding, editing, linkCode, close, saved },
+    dialogs: { dialog, show: setDialog, close, saved },
+  };
+};
+
+/**
+ * People, their roles, chat identities and dashboard passkeys, link codes and
+ * invites. Used by the People page and the setup wizard, which read the chat
+ * platforms with `useChatPlatforms` and pass them in.
+ *
+ * @param
+ * {{ compact?: boolean, platforms: string[] | null, chatSetup?: string, selected?:string|null, preferences?:Markup }}
+ * props - `compact` stacks the cards instead of a grid; the platforms with a
+ * chat channel (null when unknown) and where to set one up
+ * (Integrations → Chat by default), and an optional person id
+ * @returns {Markup} The panel
+ */
+export const PeoplePanel = ({
+  compact,
+  platforms,
+  chatSetup,
+  selected,
+  preferences,
+}) => {
+  const admin = isAdmin();
+  const people = useResource(signal => api.get('/people', { signal }), []);
+  const { access, reload } = useAccess(people);
+  useNameLookup(reload);
+  const { forms, dialogs, actions, invite, add } = usePeopleDialogs(reload);
+
   return html`<div class="stack">
-    <${PeopleHeader}
-      ...${{ compact, selected, invite }}
-      add=${() => setAdding(true)}
-    />
+    ${
+      !(compact && selected) &&
+      html`<${PeopleHeader}
+        ...${{ compact, selected, admin, invite }}
+        add=${add}
+      />`
+    }
     <${ErrorNotice} error=${people.error ?? access.error} retry=${reload} />
     <${PeopleList}
-      ...${{ platforms, selected, people }}
+      ...${{ platforms, selected, people, preferences }}
       access=${access.data}
-      actions=${actions}
+      actions=${admin ? actions : undefined}
       compact=${compact}
     />
-    ${
-      !compact && !selected
-        ? html`<div class="row">
-            <button type="button" onClick=${() => setAdding(true)}>
-              <${Icon} name="plus" />Add person
-            </button>
-          </div>`
-        : null
-    }
-    <${PeopleDialogs}
-      ...${{ adding, editing, linkCode, platforms, chatSetup, close, saved }}
-    />
-    <${AccessDialogs}
-      dialog=${dialog}
-      people=${people.data?.people ?? []}
-      show=${setDialog}
-      close=${close}
-      saved=${saved}
-    />
+    <${PeopleDialogs} ...${{ ...forms, platforms, chatSetup }} />
+    <${AccessDialogs} ...${dialogs} people=${people.data?.people ?? []} />
   </div>`;
 };

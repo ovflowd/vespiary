@@ -34,21 +34,22 @@ const apply = value => {
 
 apply(theme.value);
 
-/**
- * Switches to the next theme (system, light, dark) and remembers it.
- *
- * @returns {void}
- */
-export const cycleTheme = () => {
-  const next =
-    THEMES[(THEMES.indexOf(theme.value) + 1) % THEMES.length] ?? 'system';
-  theme.value = next;
+/** @param {Theme} value - The browser theme to apply and remember */
+export const setTheme = value => {
+  theme.value = value;
 
-  if (next === 'system') {
+  if (value === 'system') {
     localStorage.removeItem(THEME_KEY);
   } else {
-    localStorage.setItem(THEME_KEY, next);
+    localStorage.setItem(THEME_KEY, value);
   }
 
-  apply(next);
+  apply(value);
+};
+
+/** Switches to the next theme in the sidebar. */
+export const cycleTheme = () => {
+  setTheme(
+    THEMES[(THEMES.indexOf(theme.value) + 1) % THEMES.length] ?? 'system'
+  );
 };

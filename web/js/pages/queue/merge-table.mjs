@@ -1,6 +1,7 @@
 import { useRef, useState } from 'preact/hooks';
 
 import { BulkActionBar } from '../../components/bulk-action-bar.mjs';
+import { IconButton } from '../../components/buttons.mjs';
 import { ReviewedCommit } from '../../components/ci.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
@@ -12,7 +13,7 @@ import {
 import { Tooltip } from '../../components/tooltip.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
 import { ACTIONS_COLUMN, Badge, DataTable } from '../../components/ui.mjs';
-import { duration } from '../../lib/format.mjs';
+import * as format from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { approval } from '../../lib/merge-queue.mjs';
 import { href, jobPath, location } from '../../lib/router.mjs';
@@ -107,15 +108,13 @@ function MergeRow(props) {
       ${workCell(props)} ${statusCell(props, active)}
       ${[reviewed, verdict, priority, age].map(value => html`<td class="merge-extra small">${value}</td>`)}
       <${ActionsCell}>
-        <button
-          class="merge-details small icon ghost"
-          type="button"
+        <${IconButton}
+          class="merge-details"
           aria-expanded=${expanded}
-          aria-label="Entry details"
+          label="Entry details"
           onClick=${() => toggle(!expanded)}
-        >
-          <${Icon} name=${expanded ? 'up' : 'down'} />
-        </button>
+          icon=${expanded ? 'up' : 'down'}
+        />
         ${rowActions(props)}<//
       >
     </tr>
@@ -324,7 +323,7 @@ function statusCell({ e }, active) {
       <${Badge}
         detail=${info}
         tone=${active ? 'info' : (tones[status] ?? 'neutral')}
-        >${status}<//
+        >${format.sentenceCase(status.replaceAll('-', ' '))}<//
       >
       ${(e.status || e.reason) && html`<small>${e.status || e.reason}</small>`}
       ${e.supersededBy && html`<a href=${href(jobPath(e.supersededBy))}>Replacement</a>`}
@@ -365,12 +364,12 @@ function rowFields(props) {
   const reviewed = html`<${ReviewedCommit} entry=${e} />`;
   const verdict = html`<a href=${href(jobPath(e.review))}
       ><${Badge} plain tone=${e.verdict === 'APPROVED' ? 'ok' : fallback}
-        >${e.verdict || 'Review'}<//
+        >${e.verdict ? format.reviewVerdictLabel(e.verdict) : 'Review'}<//
       ></a
     >
     <span class="small">${approval(e, lane)}</span>`;
   const priority = html`${waiting && e.priority > -1000 && button('priority', 'minus', 'Lower priority', { priority: e.priority - 1 })}${e.priority}${waiting && e.priority < 1000 && button('priority', 'plus', 'Increase priority')}`;
-  const age = duration(Date.now() - e.reviewedAt);
+  const age = format.duration(Date.now() - e.reviewedAt);
 
   return { position, reviewed, verdict, priority, age };
 }

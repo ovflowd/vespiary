@@ -116,7 +116,7 @@ const SessionRow = ({ session, passkey, onRevoke }) => {
           location=${session.location}
           at=${session.lastSeenAt}
         />
-        ${session.current && html`<${Badge} plain tone="info">this browser<//>`}
+        ${session.current && html`<${Badge} plain tone="info">This browser<//>`}
       </div>
     </th>
     <td data-label="Passkey">

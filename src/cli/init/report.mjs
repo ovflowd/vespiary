@@ -85,12 +85,19 @@ const printDashboard = ({ out, io }, report) => {
       `Setup code: ${out.style('bold', report.setupCode.code)} ${expires}`
     );
   } else if (report.setupCompleted) {
+    if (report.wizard) {
+      out.line(
+        report.wizard.completedAt === null
+          ? `Resume setup at #/setup/${report.wizard.step ?? 'providers'}`
+          : 'setup complete'
+      );
+    }
     const vespiary = `${homePrefix(report.home, io.env)}vespiary`;
 
     out.line(
       out.style(
         'dim',
-        `Dashboard setup is complete; add passkeys with \`${vespiary} people invite <name>\`.`
+        `You can add passkeys with \`${vespiary} people invite <name>\`.`
       )
     );
   }

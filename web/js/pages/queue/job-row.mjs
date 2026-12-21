@@ -67,7 +67,7 @@ const JobLine = ({ job }) => {
         ? html`<${JobChips} labels=${labels}>
             <${AutopilotBadge} job=${job} />
             ${relation && html`<${Badge} plain=${true}>${relation}<//>`}
-            ${job.kind === 'review' ? html`<${Badge} tone="info" plain=${true}>review<//>` : null}
+            ${job.kind === 'review' ? html`<${Badge} tone="info" plain=${true}>Review<//>` : null}
             ${job.priority ? html`<${PriorityBadge} priority=${job.priority} />` : null}
             ${attempt ? html`<span class="muted small">${attempt}</span>` : null}
           <//>`

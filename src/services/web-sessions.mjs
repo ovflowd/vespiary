@@ -28,6 +28,8 @@ import {
   listInvites,
   revokeInvite,
   setupState,
+  wizardState,
+  updateWizard,
   verifySetupCode,
 } from './web-setup.mjs';
 
@@ -267,6 +269,8 @@ export const createWebSessionsService = (deps, { people }) =>
       list,
       pruneExpired,
       setupState,
+      wizardState,
+      updateWizard,
       createSetupCode,
       verifySetupCode,
       completeSetup,

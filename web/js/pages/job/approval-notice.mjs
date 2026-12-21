@@ -7,7 +7,7 @@ import { ErrorNotice } from '../../components/ui.mjs';
 import { approvalPath, headline } from '../../lib/approvals.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
-import { usePending } from '../approvals/use-pending.mjs';
+/** @import { usePending } from '../approvals/use-pending.mjs' */
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -50,11 +50,10 @@ export const ApprovalNotice = ({ approvals }) => {
 /**
  * The job's pending approvals, kept live.
  *
- * @param {{ jobId: string }} props - The job
+ * @param {{ pending: ReturnType<typeof usePending> }} props - The job approvals
  * @returns {Markup} The notice, or nothing
  */
-export const JobApprovals = ({ jobId }) => {
-  const pending = usePending(jobId);
+export const JobApprovals = ({ pending }) => {
   return html`<${ErrorNotice}
       error=${pending.error}
       retry=${pending.reload}

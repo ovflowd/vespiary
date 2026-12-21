@@ -49,7 +49,7 @@ const OutcomeCell = ({ write }) => {
     >`;
   }
   if (write.error) {
-    return html`<${Badge} tone="danger" detail=${write.error}>error<//>`;
+    return html`<${Badge} tone="danger" detail=${write.error}>Error<//>`;
   }
 
   return write.skipped.length > 0

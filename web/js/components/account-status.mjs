@@ -77,6 +77,10 @@ const failingState = (account, guided) => {
   };
 };
 
+/** @param {any} account - A provider account or integration health summary */
+export const accountDisabled = account =>
+  account.enabled === false || account.status === 'disabled';
+
 /**
  * Choose the status and the action to offer beside it.
  *
@@ -84,7 +88,7 @@ const failingState = (account, guided) => {
  * @returns {{ text: string, tone: Tone, action?: 'login' | 'test', detail?: string }} The status
  */
 export const accountState = account => {
-  if (account.enabled === false || account.status === 'disabled') {
+  if (accountDisabled(account)) {
     return { text: 'disabled', tone: 'neutral' };
   }
 

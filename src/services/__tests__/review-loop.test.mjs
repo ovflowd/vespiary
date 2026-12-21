@@ -97,6 +97,17 @@ it('requires one outcome per blocker and refuses missing evidence', () => {
   }
 });
 
+it('generates one fix prefix for a legacy work title', async () => {
+  await using t = await createTestServices();
+  await setup(t, {}, 'topic', 'Fix: Fix: Normalize paths');
+  const { reviews, queue } = t.services;
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  const [fix] = await queue.list();
+  assert.equal(fix.title, 'Fix Normalize paths');
+});
+
 it('escalates after two claimed fixes of a recurring defect even if line numbers and the SHA changed', async () => {
   await using t = await createTestServices();
   const root = await setup(t);

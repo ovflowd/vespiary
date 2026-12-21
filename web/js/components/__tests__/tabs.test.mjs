@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { markOverflow } from '../tabs.mjs';
+import { markOverflow, Tabs } from '../tabs.mjs';
 
 /**
  * A tab list scrolled to a point.
@@ -35,6 +35,26 @@ describe('markOverflow', () => {
       const tabs = list(scrollLeft, 600);
       markOverflow(tabs);
       assert.equal(tabs.dataset.more, more);
+    }
+  });
+});
+
+describe('Tabs', () => {
+  it('renders one direct button per horizontal tab with or without groups', () => {
+    for (const group of [undefined, 'Settings']) {
+      const tabs = ['first', 'second'].map(id => ({ id, label: id, group }));
+      const tabList = Tabs({
+        tabs,
+        value: 'second',
+        label: 'Sections',
+        onChange: () => {},
+      });
+      const buttons = tabList.props.children;
+      assert.equal(buttons.length, tabs.length);
+      for (const [index, tab] of tabs.entries()) {
+        assert.equal(buttons[index].type, 'button');
+        assert.equal(buttons[index].props['data-tab'], tab.id);
+      }
     }
   });
 });

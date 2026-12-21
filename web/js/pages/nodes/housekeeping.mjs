@@ -43,7 +43,7 @@ const CleanupActions = ({ actions }) => {
       action =>
         html`<tr>
           <td>
-            ${action.what}${action.done ? html` <${Badge} tone="ok">done<//>` : null}
+            ${action.what}${action.done ? html` <${Badge} tone="ok">Done<//>` : null}
           </td>
           <td>
             <code class="small">${action.path}</code>

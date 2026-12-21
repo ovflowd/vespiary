@@ -74,7 +74,7 @@ export const AccountCard = ({ account, onTest, onRemove }) => {
       <span class="muted small"
         >${METHODS[account.method] ?? account.method}</span
       >
-      ${account.isDefault ? html`<${Badge} tone="info" plain=${true}>default for ${account.host}<//>` : null}
+      ${account.isDefault ? html`<${Badge} tone="info" plain=${true}>Default for ${account.host}<//>` : null}
     </div>
     <${GitLoginTool} method=${account.method} hostType=${account.hostType} />
     ${account.expiresAt ? html`<p class="muted small">Expires <${Time} at=${account.expiresAt} /></p>` : null}

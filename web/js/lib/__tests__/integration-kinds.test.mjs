@@ -56,12 +56,12 @@ describe('integration kinds', () => {
       ...Object.values(INTEGRATION_KINDS),
       ...Object.values(LOCAL_KINDS),
     ].map(info => info.brand ?? info.icon ?? '');
-    const layout = await readFile(
-      join(import.meta.dirname, '../../components/layout.mjs'),
+    const navigation = await readFile(
+      join(import.meta.dirname, '../../components/navigation.mjs'),
       'utf8'
     );
     const pages = new Set(
-      [...layout.matchAll(/icon: '([\w-]+)'/g)].map(match => match[1])
+      [...navigation.matchAll(/icon: '([\w-]+)'/g)].map(match => match[1])
     );
 
     assert.deepEqual(icons, [...new Set(icons)]);

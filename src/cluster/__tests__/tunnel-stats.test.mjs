@@ -68,6 +68,37 @@ describe('tunnel stats', () => {
     assert.equal(traffic.view().day.bytesIn, 123);
     clock.advance(86400000);
     assert.equal(traffic.view().day.total, 0);
+    assert.equal(traffic.view().week.total, 2);
+    clock.advance(7 * 86400000);
+    assert.equal(traffic.view().week.total, 0);
+  });
+
+  it('aligns completion counts and measures latency across minute buckets', () => {
+    const clock = manualClock();
+    const traffic = createTraffic(clock);
+    for (const ms of [90, 10, 20]) {
+      clock.advance(180000);
+      traffic.count('calls', 'health', ms === 90 ? 'timeout' : 'ok', {
+        ms,
+        bytesIn: 12,
+        bytesOut: 32,
+      });
+    }
+    const { hour, day, week } = traffic.view();
+    for (const window of [hour, day, week]) {
+      const entry = window.calls.health;
+      assert.equal(entry.lastSeen, clock.now());
+      assert.equal(entry.p50Ms, 20);
+      assert.equal(entry.p95Ms, 90);
+      assert.equal(entry.bytesIn, 36);
+      assert.equal(entry.bytesOut, 96);
+      assert.equal(entry.timedOut, 1);
+      assert.equal(
+        entry.series.reduce((a, b) => a + b, 0),
+        3
+      );
+    }
+    assert.deepEqual(hour.calls.health.series.slice(-4), [0, 1, 1, 1]);
   });
 
   it('reports the listening endpoint before any satellite joins', async t => {
@@ -471,6 +502,13 @@ describe('tunnel status', () => {
     assert.equal(summary.satellites[0].state, 'connected');
     assert.equal(summary.events[0].event, 'connected');
     assert.equal(summary.traffic.hour.calls.health.total, 1);
+    for (const entry of [
+      summary.traffic.hour.calls.health,
+      summary.traffic.day.requests['GET /cluster/info'],
+    ]) {
+      assert.ok(entry.bytesIn > 0 && entry.bytesOut > 0);
+      assert.equal(typeof entry.p95Ms, 'number');
+    }
     assert.equal(summary.traffic.day.requests['GET /cluster/info'].total, 1);
     assert.equal(JSON.stringify(summary).includes(token), false);
     const own = tunnel.stats();

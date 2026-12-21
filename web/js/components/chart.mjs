@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import uPlot from 'uplot';
 
 import { html } from '../lib/html.mjs';
+import { Tooltip } from './tooltip.mjs';
 
 /** @import { Markup, Series } from '../types.d.ts' */
 
@@ -162,22 +163,31 @@ const chartData = (x, series) => [
  * Colour keys of a chart with several lines. A figure has one caption, so the
  * legend is a plain block when the chart already has one.
  *
- * @param {{ series: Series[], tag: string }} props - The lines, and the element
+ * @param {{ series: Series[], tag: string, hidden?:string[], toggle?:(name:string)=>void }} props - The lines, and the element
  * to render as
  * @returns {Markup} The legend
  */
-const Legend = ({ series, tag }) =>
+const Legend = ({ series, tag, hidden, toggle }) =>
   html`<${tag} class="legend">
-    ${series.map(
-      (item, index) =>
-        html`<span
-          ><i
-            class=${`swatch s${(index % PALETTE_SIZE) + 1}`}
-            aria-hidden="true"
-          ></i
-          >${item.label}</span
-        >`
-    )}
+    ${series.map((item, index) => {
+      const key = html`<span
+        ><i
+          class=${`swatch s${(index % PALETTE_SIZE) + 1}`}
+          aria-hidden="true"
+        ></i
+        >${item.label}</span
+      >`;
+      return toggle
+        ? html`<button
+            type="button"
+            class="small ghost"
+            aria-pressed=${!hidden?.includes(item.label)}
+            onClick=${() => toggle(item.label)}
+          >
+            ${key}
+          </button>`
+        : key;
+    })}
   <//>`;
 
 /**
@@ -254,5 +264,90 @@ export const LineChart = ({
       aria-label=${summary}
     ></div>
     ${spark || series.length < 2 ? null : html`<${Legend} series=${series} tag=${caption ? 'div' : 'figcaption'} />`}
+  </figure>`;
+};
+
+/** Calculate segment offsets after hiding series.
+ * @param {{series: Series[],labels:string[],hidden:string[],horizontal:boolean}} props - Chart inputs
+ * @returns Bars in display order
+ */
+const countBars = ({ series, labels, hidden, horizontal }) => {
+  const visible = series
+    .map((item, index) => ({ ...item, index }))
+    .filter(item => !hidden.includes(item.label));
+  const points = horizontal
+    ? visible.map(item => ({ label: item.label, items: [item] }))
+    : labels.map(label => ({ label, items: visible }));
+  const bars = points.map(({ label, items }, i) => {
+    let total = 0;
+    const segments = items.map(({ label: name, values, index }) => {
+      const value = horizontal
+        ? values.reduce((/** @type {number} */ sum, n) => sum + (n ?? 0), 0)
+        : (values[i] ?? 0);
+      const start = total;
+      total += value;
+      return { value, start, index, name };
+    });
+    return { label, total, segments };
+  });
+  return { bars, visible };
+};
+
+/** Compare aligned counts as stacks or horizontal totals with stable colour keys.
+ * @param {{series: Series[],labels:string[],hidden:string[],toggle:(name:string)=>void,horizontal:boolean,summary:string}} props - Chart and legend state
+ * @returns {Markup} Count chart
+ */
+export const CountChart = ({
+  series,
+  labels,
+  hidden,
+  toggle,
+  horizontal,
+  summary,
+}) => {
+  const { bars, visible } = countBars({ series, labels, hidden, horizontal });
+  const max = Math.max(1, ...bars.map(bar => bar.total));
+  return html`<figure class="chart-figure">
+    <figcaption class="chart-caption">${summary}</figcaption>
+    ${
+      visible.length
+        ? html`<div class="count-axis small muted">
+              <span
+                >${horizontal ? 'Operation or path' : 'Interval start'} ·
+                Calls</span
+              ><span>0 – ${max}</span>
+            </div>
+            <div class=${horizontal ? 'count-horizontal' : 'count-stacks'}>
+              ${bars.map(({ label, total, segments }) => {
+                const tip = horizontal
+                  ? `${label} · ${total} calls`
+                  : [
+                      label,
+                      ...segments.map(s => `${s.name} · ${s.value}`),
+                    ].join(' | ');
+                return html`<${Tooltip} content=${tip}
+                  ><span
+                    class="count-point"
+                    role="img"
+                    aria-label=${tip}
+                    tabindex="0"
+                  >
+                    ${horizontal ? html`<span>${label}</span>` : null}
+                    <svg
+                      viewBox=${horizontal ? `0 0 ${max} 1` : `0 0 1 ${max}`}
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      ${segments.map(({ value, start, index }) => html`<rect class=${`s${index + 1}`} y=${horizontal ? 0 : max - start - value} width=${horizontal ? value : 1} height=${horizontal ? 1 : value} />`)}
+                    </svg>
+                    ${horizontal ? total : null}
+                  </span><//
+                >`;
+              })}
+            </div>
+            ${horizontal ? null : html`<div class="count-axis small muted">${[0, Math.floor(labels.length / 2), labels.length - 1].map(i => html`<span>${labels[i]}</span>`)}</div>`}`
+        : html`<p>Select a series to show calls.</p>`
+    }
+    <${Legend} series=${series} tag="div" hidden=${hidden} toggle=${toggle} />
   </figure>`;
 };

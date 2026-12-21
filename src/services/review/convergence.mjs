@@ -24,6 +24,7 @@ export function readRound({ work, data, policy }, job, report) {
   const round = {
     ...parsed,
     reviewId: job.id,
+    finishedAt: job.finishedAt,
     workId: work.id,
     head,
     report,

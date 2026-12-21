@@ -24,6 +24,7 @@ import { seedAccounts, seedAll } from './seed.mjs';
  * @property {string[]} migrations - Migrations applied to the store
  * @property {SeedOutcome} seed - What seeding did
  * @property {InitReport['setupCode']} setupCode - A fresh dashboard setup code
+ * @property {InitReport['wizard']} [wizard] - Owner setup progress
  * @property {boolean} setupCompleted - Whether the first passkey exists
  */
 
@@ -102,7 +103,10 @@ export const seedThroughDaemon = async ({
 
   outcome.setupCompleted = code.completed;
 
-  if (!code.completed) {
+  if (code.completed) {
+    const state = await client.get('/auth/state');
+    outcome.wizard = state.wizard;
+  } else {
     outcome.setupCode = { code: code.code, expiresAt: code.expiresAt };
   }
 
@@ -165,6 +169,7 @@ export const seedThroughStore = async context => {
     const state = await services.webSessions.setupState();
 
     outcome.setupCompleted = state.completed;
+    outcome.wizard = await services.webSessions.wizardState();
 
     return outcome;
   } finally {

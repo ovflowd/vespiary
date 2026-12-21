@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MAX_TAIL_LINES } from '#api/constants.mjs';
 import { NODE_CAPABILITIES } from '#config/constants.mjs';
 import { knownErrorCode, VespiaryError } from '#core/errors.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 import { passSchema, reportSchema } from '#janitor/schemas.mjs';
 import {
   MODEL_OP_PARAMS,
@@ -268,3 +269,25 @@ export const responseError = error =>
   new VespiaryError(knownErrorCode(error.code) ?? 'E_INTERNAL', error.message, {
     details: error.details,
   });
+
+/**
+ * The frame answering a node's API call with what the API said.
+ *
+ * @param {number} id - The request id
+ * @param {{ statusCode: number, body: string }} reply - The API answer
+ * @returns {Record<string, unknown>} The response frame
+ */
+export const apiAnswer = (id, reply) => {
+  const payload = parseJsonOrNull(reply.body);
+
+  if (reply.statusCode < 400) {
+    return { type: 'response', id, ok: true, result: payload };
+  }
+
+  const fallback = {
+    code: reply.statusCode >= 500 ? 'E_UNAVAILABLE' : 'E_INVALID',
+    message: `primary answered HTTP ${reply.statusCode}`,
+  };
+
+  return { type: 'response', id, ok: false, error: payload?.error ?? fallback };
+};

@@ -1,4 +1,4 @@
-import { bytes, DASH, duration, num } from '../lib/format.mjs';
+import { bytes, DASH, dateTime, duration, num } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { Badge, DataTable, Time } from './ui.mjs';
@@ -82,12 +82,13 @@ export const TunnelBadge = ({ tunnel, health }) => {
 
     return html`<${Badge}
       tone="ok"
-      detail=${html`Up since <${Time} at=${tunnel.since} />.${ms === null ? null : ` Latency is the last ping's round trip.`}`}
+      detail=${`Up since ${dateTime(tunnel.since)}.${ms === null ? '' : ` Latency is the last ping's round trip.`}`}
       >connected${
         ms === null
           ? null
-          : html` ·
-              <span class="sr-only">round trip</span> ${ms} ms`
+          : html`<span class="muted"
+              >· <span class="sr-only">round trip</span> ${ms} ms</span
+            >`
       }<//
     >`;
   }

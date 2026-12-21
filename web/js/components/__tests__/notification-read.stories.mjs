@@ -156,3 +156,44 @@ export const AnotherTab = {
     await expect(canvas.queryByText('Build failed')).toBeNull();
   },
 };
+
+/** @type {StoryObj<typeof Notifications>} */
+export const BulkActions = {
+  play: async ({ canvasElement }) => {
+    const { canvas } = await start(canvasElement);
+    api.post = fn(async () => ({}));
+    const toggle = canvas.getByRole('button', { name: 'Select' });
+    await userEvent.click(toggle);
+    for (const action of ['readSelected', '1h', 'dismiss']) {
+      await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
+      await canvas.findByText('2 selected');
+      if (action === '1h') {
+        await userEvent.selectOptions(canvas.getByLabelText('Snooze'), action);
+      } else {
+        await userEvent.click(
+          canvas.getByRole('button', {
+            name: action === 'dismiss' ? 'Dismiss' : 'Mark read',
+          })
+        );
+      }
+      await canvas.findByText('0 selected');
+      if (action === 'readSelected') {
+        await expect(api.post).toHaveBeenCalledWith('/notifications', {
+          action,
+          keys: ['one', 'two'],
+          read: true,
+        });
+      } else {
+        for (const key of ['one', 'two']) {
+          await expect(api.post).toHaveBeenCalledWith('/notifications', {
+            action,
+            key,
+          });
+        }
+      }
+    }
+    await userEvent.click(toggle);
+    await expect(canvas.queryByRole('group', { name: 'Selection' })).toBeNull();
+    await expect(canvas.getAllByRole('combobox')).toHaveLength(2);
+  },
+};

@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { bytes } from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
+import { IconButton } from '../buttons.mjs';
 import { Modal } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
 import { SkeletonText } from '../skeleton.mjs';
@@ -72,13 +73,10 @@ export const FileChip = ({ file, onRemove, onEdit, uploadSrc }) => {
       }
       <span class="small muted">${chipDetail(file)}</span>
     </div>
-    <button
-      type="button"
-      class="ghost icon small"
-      aria-label=${`Remove ${file.name}`}
+    <${IconButton}
+      label=${`Remove ${file.name}`}
       onClick=${onRemove}
-    >
-      <${Icon} name="close" />
-    </button>
+      icon="close"
+    />
   </li>`;
 };

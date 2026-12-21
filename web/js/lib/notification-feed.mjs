@@ -129,7 +129,7 @@ export const useFeed = filters => {
    * @param {boolean} [desired] - Desired read state */
   const change = (action, key, desired) => {
     if (Array.isArray(key)) {
-      return writeSelection(queue, key, desired, reload);
+      return writeSelection(queue, { action, keys: key, desired }, reload);
     }
     sequence.current += 1;
     const decision = { action, key, revision: sequence.current };
@@ -173,20 +173,26 @@ function useReadEvents(reload) {
 }
 
 /** @param {{current:Promise<unknown>}} queue - Pending changes
- * @param {string[]} keys - Selected notices
- * @param {boolean|undefined} desired - Desired read state
+ * @param {{action:string,keys:string[],desired?:boolean}} selection - Bulk operation
  * @param {()=>Promise<void>} reload - Refresh the feed */
-function writeSelection(queue, keys, desired, reload) {
+function writeSelection(queue, { action, keys, desired }, reload) {
   const previous = queue.current;
   /** Keep later changes running if this selection fails. */
   async function write() {
     await previous;
-    await api.post('/notifications', {
-      action: 'readSelected',
-      keys,
-      read: desired,
-    });
-    await reload();
+    if (action === 'readSelected') {
+      await api.post('/notifications', { action, keys, read: desired });
+      await reload();
+      return;
+    }
+    // Dismiss and snooze accept one key per write. Refresh even on partial success.
+    try {
+      for (const key of keys) {
+        await api.post('/notifications', { action, key });
+      }
+    } finally {
+      await reload();
+    }
   }
   const result = write();
   queue.current = Promise.allSettled([result]);

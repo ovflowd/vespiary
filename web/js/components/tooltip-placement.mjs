@@ -15,6 +15,19 @@ const MARGIN = 8;
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
 /**
+ * Whether the trigger is at least partly visible within a set of bounds.
+ *
+ * @param {{ top: number, bottom: number, left: number, right: number }} anchor - Trigger bounds
+ * @param {{ width: number, height: number, x?: number, y?: number }} bounds - Visible area
+ * @returns {boolean} True if the trigger intersects the visible area
+ */
+const anchorVisible = (anchor, { width, height, x = 0, y = 0 }) =>
+  anchor.bottom > y &&
+  anchor.right > x &&
+  anchor.top < y + height &&
+  anchor.left < x + width;
+
+/**
  * Where a tooltip goes: centred above its trigger, below it when there is no
  * room above, on the roomier side when neither fits, and always moved back
  * inside the viewport. Nowhere once its trigger has scrolled out of view, so
@@ -25,18 +38,19 @@ const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
  * anchor - The trigger's box, in viewport coordinates
  * @param {{ width: number, height: number }} size - The tooltip's size
  * @param {{ width: number, height: number, x?:number, y?:number }} viewport - Visible bounds
+ * @param {{ alignEnd?: 'ltr' | 'rtl', preferBelow?: boolean }} [options] - Open below and align to the trigger’s inline end, or only prefer below when it fits
  * @returns {{ top: number, left: number } | null} The tooltip's top left
  * corner, or null when the trigger is out of view
  */
-export const placeTooltip = (anchor, size, { width, height, x = 0, y = 0 }) => {
+export const placeTooltip = (
+  anchor,
+  size,
+  { width, height, x = 0, y = 0 },
+  { alignEnd, preferBelow = false } = {}
+) => {
   const right = x + width;
   const bottom = y + height;
-  if (
-    anchor.bottom <= y ||
-    anchor.right <= x ||
-    anchor.top >= bottom ||
-    anchor.left >= right
-  ) {
+  if (!anchorVisible(anchor, { width, height, x, y })) {
     return null;
   }
 
@@ -45,8 +59,13 @@ export const placeTooltip = (anchor, size, { width, height, x = 0, y = 0 }) => {
   const fitsAbove = above >= y + MARGIN;
   const fitsBelow = below + size.height <= bottom - MARGIN;
   const roomierAbove = anchor.top - y > bottom - anchor.bottom;
-  const top = fitsAbove || (!fitsBelow && roomierAbove) ? above : below;
-  const left = anchor.left + anchor.width / 2 - size.width / 2;
+  const preferAbove = !(alignEnd || preferBelow) || !fitsBelow;
+  const top =
+    (preferAbove && fitsAbove) || (!fitsBelow && roomierAbove) ? above : below;
+  let left = anchor.left + anchor.width / 2 - size.width / 2;
+  if (alignEnd) {
+    left = alignEnd === 'rtl' ? anchor.left : anchor.right - size.width;
+  }
 
   return {
     top: clamp(top, y + MARGIN, bottom - MARGIN - size.height),
@@ -125,9 +144,21 @@ export const positionOverlay = (trigger, element, panels, close) => {
     return;
   }
   const tooltip = element.getAttribute('role') === 'tooltip';
-  const bounds = visibleBounds(panels);
   const box = trigger.getBoundingClientRect();
-  if (tooltip) {
+  const clipped = visibleBounds(panels);
+  if (!anchorVisible(box, clipped)) {
+    close();
+    return;
+  }
+  const placementPanels = panels.filter(
+    panel => !panel.hasAttribute('data-tooltip-viewport')
+  );
+  const bounds =
+    placementPanels.length === panels.length
+      ? clipped
+      : visibleBounds(placementPanels);
+  const dropdown = element.dataset.placement === 'below';
+  if (tooltip || dropdown) {
     const room =
       Math.max(box.top - bounds.y, bounds.y + bounds.height - box.bottom) -
       MARGIN -
@@ -141,7 +172,15 @@ export const positionOverlay = (trigger, element, panels, close) => {
     element.style.setProperty('--tooltip-height', `${room}px`);
   }
   const size = element.getBoundingClientRect();
-  const spot = placeTooltip(box, size, bounds);
+  /** @type {'ltr' | 'rtl' | undefined} */
+  let alignEnd;
+  if (element.dataset.alignEnd) {
+    alignEnd = getComputedStyle(trigger).direction === 'rtl' ? 'rtl' : 'ltr';
+  }
+  const spot = placeTooltip(box, size, bounds, {
+    alignEnd,
+    preferBelow: dropdown,
+  });
   if (!spot) {
     close();
     return;

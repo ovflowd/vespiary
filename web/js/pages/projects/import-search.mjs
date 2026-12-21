@@ -56,7 +56,7 @@ export const ResultOption = ({ entry }) =>
       <span class="source-result-title">
         <strong>${entry.title}</strong>
         ${entry.private === null ? null : html`<${Badge} plain=${true}>${entry.private ? 'private' : 'public'}<//>`}
-        ${entry.canPush === false ? html`<${Badge} plain=${true} tone="warn">read only<//>` : null}
+        ${entry.canPush === false ? html`<${Badge} plain=${true} tone="warn">Read only<//>` : null}
       </span>
       ${entry.description ? html`<span class="muted small truncate">${entry.description}</span>` : null}
     </span>

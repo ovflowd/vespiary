@@ -266,13 +266,15 @@ export const FooterIdentity = () => {
       icon=${html`<${Icon} name="more" />`}
       closeOnSelect
     >
-      <nav aria-label="Account" class="stack">
+      <nav aria-label="Account" class="stack account-nav">
         <a href=${routeHref('/profile')}
-          >${person ? 'Profile and passkeys' : 'Profile'}</a
+          ><${Icon}
+            name="person"
+          />${person ? 'Profile and passkeys' : 'Profile'}</a
         >
-        ${person && html`<a href=${routeHref('/profile/sessions')}>Sessions</a>`}
+        ${person && html`<a href=${routeHref('/profile/sessions')}><${Icon} name="monitor" />Sessions</a>`}
         <a href=${routeHref('/profile/notifications')}
-          >Notification preferences</a
+          ><${Icon} name="bell" />Notification preferences</a
         >
       </nav>
     <//>`;

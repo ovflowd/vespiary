@@ -100,9 +100,12 @@ export const Empty = { render: () => panel({ ...lane, entries: [] }) };
 export const Several = {
   render: () => panel(lane),
   play: async ({ canvasElement }) => {
-    const [title] = within(canvasElement).getAllByText(
-      'Refresh dashboard navigation'
-    );
+    const canvas = within(canvasElement);
+    const verdicts = canvas.getAllByText('Approved', { selector: '.badge' });
+    for (const badge of verdicts) {
+      await expect(getComputedStyle(badge).textTransform).not.toBe('uppercase');
+    }
+    const [title] = canvas.getAllByText('Refresh dashboard navigation');
     const card = title.closest('.merge-lane');
     const cell = title.closest('td');
     if (!(card instanceof HTMLElement) || !cell) {

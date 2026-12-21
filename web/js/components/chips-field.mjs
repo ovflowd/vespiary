@@ -1,6 +1,7 @@
 import { useContext, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
+import { IconButton } from './buttons.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { Icon } from './icons.mjs';
 import { usePrefixedId } from './ui.mjs';
@@ -37,13 +38,11 @@ const Chips = ({ label, values, onChange, describedBy, display, name }) => {
       value =>
         html`<li class="chip">
           ${display ? display(value) : value}
-          <button
-            type="button"
-            aria-label=${`Remove ${name ? name(value) : value}`}
+          <${IconButton}
+            label=${`Remove ${name ? name(value) : value}`}
             onClick=${() => onChange(values.filter(item => item !== value))}
-          >
-            <${Icon} name="close" />
-          </button>
+            icon="close"
+          />
         </li>`
     )}
   </ul>`;

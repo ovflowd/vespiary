@@ -7,17 +7,24 @@ import { href, jobPath } from '../../lib/router.mjs';
 import { JobHeader } from '../../pages/job/job-header.mjs';
 import { ReviewSettings } from '../../pages/projects/review-settings.mjs';
 import { AutopilotBadge, ReviewActions, ReviewHistory } from '../autopilot.mjs';
+import { JobActions } from '../job-actions.mjs';
+import { ReviewProblem } from '../review-problem.mjs';
+import { ReviewCommit, ReviewRounds } from '../review-rounds.mjs';
 
 export default {
   title: 'Jobs/ReviewAutopilot',
   component: AutopilotBadge,
-  subcomponents: { ReviewHistory },
+  subcomponents: { ReviewHistory, ReviewCommit, ReviewRounds, ReviewProblem },
 };
 
 const head = 'b'.repeat(40);
 const round = {
   head,
   reviewId: 'j_review',
+  reviewedSha: head,
+  provider: 'codex',
+  model: 'gpt-5',
+  finishedAt: Date.now() - 60000,
   verdict: 'CHANGES REQUESTED',
   blockers: ['src/store.mjs:90 loses a saved edit'],
   minors: ['src/store.mjs:98 clarify the label'],
@@ -28,12 +35,20 @@ export const NeedsOwner = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Needs owner')).toBeVisible();
-    await userEvent.click(canvas.getByText('View rounds'));
-    await userEvent.click(canvas.getByText('MINOR follow-up'));
-    await expect(canvas.getByText('Copy for issue')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Run another round' })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Land as is' })
+    ).toBeNull();
+    await userEvent.click(canvas.getByText('Minor'));
+    await expect(
+      canvas.getByRole('button', { name: 'Copy for issue' })
+    ).toBeVisible();
   },
   render: () =>
     html`<${ReviewHistory}
+      approval=${{ detail: { choices: ['another', 'cancel'] } }}
       job=${{ id: 'j_work', autopilot: { root: 'j_work', round: 9, limit: 12, automatic: true, status: 'needs owner', history: [round] } }}
       reload=${() => {}}
     />`,
@@ -104,8 +119,11 @@ export const Done = {
     await expect(
       canvas.getByRole('img', { name: 'Blockers per round: 2, 1, 0' })
     ).toBeVisible();
-    await userEvent.click(canvas.getByText('View rounds'));
+    await userEvent.click(canvas.getByText('Minor'));
     await expect(canvas.getByText(/Downgraded by policy/)).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: /Filed follow-up/ })
+    ).toHaveAttribute('href', `#/followups/${'a'.repeat(64)}`);
   },
 };
 
@@ -113,7 +131,7 @@ export const Done = {
  * @param {object} [extra] - Progress overrides */
 const loop = (status, extra = {}) =>
   html`<${ReviewHistory}
-    job=${{ id: 'j_work', metadata: { commit: head }, autopilot: { root: 'j_work', workId: 'j_work', round: 3, limit: 3, status, counts: [4, 2], trend: 'converging', history: [round], ...extra } }}
+    job=${{ id: 'j_work', commitRoot: 'https://example.org/commit/', metadata: { commit: head }, autopilot: { policy: 'converge', root: 'j_work', workId: 'j_work', round: 3, limit: 3, status, counts: [4, 2], trend: 'converging', history: [round], ...extra } }}
     reload=${() => {}}
   />`;
 
@@ -177,7 +195,7 @@ export const BeforeFirstRound = {
         canvas.queryByRole('heading', { name: 'Review' })
       ).toBeNull();
       const trigger = canvas.getByRole('button', {
-        name: 'Stop review autopilot for this work item',
+        name: 'Stop review',
       });
       await userEvent.click(trigger);
       await expect(canvas.getByText(/Running child jobs/)).toBeVisible();
@@ -192,6 +210,49 @@ export const BeforeFirstRound = {
     } finally {
       post.mockRestore();
     }
+  },
+};
+
+/** @type {StoryObj} */
+export const ReviewBanner = {
+  render: () => {
+    const job = {
+      ...running,
+      title: 'Update invoices',
+      provider: 'codex',
+      state: 'queued',
+      autopilot: { root: running.id, round: 2, limit: 2, status: 'pending' },
+    };
+    return html`<${JobHeader} job=${job}>
+        <${ReviewActions} job=${job} reload=${() => {}} />
+        <${JobActions} labelled job=${job} reload=${() => {}} />
+      <//>
+      <${ReviewHistory} job=${job} reload=${() => {}} />`;
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Review loop: round 2/2')).toBeVisible();
+    const stop = canvas.getByRole('button', { name: 'Stop review' });
+    const flag = canvas.getByRole('button', {
+      name: 'Priority of Update invoices',
+    });
+    const size = stop.getBoundingClientRect();
+    await expect(size.width).toBeGreaterThan(0);
+    await expect(size.height).toBe(size.width);
+    for (const button of [stop, flag]) {
+      await expect(button).toBeVisible();
+      const bounds = button.getBoundingClientRect();
+      await expect(bounds.width).toBe(size.width);
+      await expect(bounds.height).toBe(size.height);
+      const style = getComputedStyle(button);
+      await expect(style.borderTopStyle).toBe('solid');
+      await expect(Number.parseFloat(style.borderTopWidth)).toBeGreaterThan(0);
+      await expect(style.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
+    }
+    await userEvent.tab();
+    stop.focus();
+    await expect(stop).toHaveFocus();
+    await expect(getComputedStyle(stop).outlineStyle).toBe('solid');
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent('Stop review');
   },
 };
 
@@ -222,7 +283,7 @@ export const ActiveLoop = {
     await expect(document.activeElement).toHaveTextContent(
       'Review loop: round 2/7, awaiting fix'
     );
-    await expect(canvas.getByText('CHANGES REQUESTED')).toBeVisible();
+    await expect(canvas.getByText('Changes requested')).toBeVisible();
   },
 };
 
@@ -237,5 +298,153 @@ export const ChildJob = {
     await expect(
       canvas.getByRole('link', { name: 'Review loop: round 2/7' })
     ).toHaveAttribute('href', href(jobPath(running.id)));
+  },
+};
+
+const finding = {
+  id: 'f'.repeat(64),
+  class: 'data-loss',
+  severity: 'high',
+  reachable: 'ordinary single-user flow',
+  origin: 'introduced-by-fix',
+  blocks: true,
+  blocking: true,
+  location: { file: 'src/store.mjs', line: 90, symbol: 'save' },
+  reproduction: 'Save an edit and reopen the page.',
+  suggestion: 'Wait for the transaction to complete.',
+};
+const first = {
+  ...round,
+  findings: [finding],
+  responses: [
+    { id: 'B1', status: 'fixed', detail: 'Added a persistence test.' },
+  ],
+};
+const second = {
+  ...round,
+  head: 'c'.repeat(40),
+  reviewId: 'j_second',
+  blockers: [],
+  verdict: 'APPROVED',
+  minors: [],
+  findings: [],
+};
+
+export const Approved = {
+  render: () =>
+    loop('approved', {
+      history: [first, second],
+      counts: [1, 0],
+      round: 2,
+      approvedSha: second.head,
+    }),
+};
+export const StrictPolicy = {
+  render: () => loop('fixing', { policy: 'strict' }),
+};
+export const Loading = {
+  render: () => html`<${ReviewHistory} job=${null} reload=${() => {}} />`,
+};
+export const ManyFindings = {
+  render: () =>
+    loop('fixing', {
+      history: [
+        {
+          ...round,
+          findings: Array.from({ length: 24 }, (_, i) => ({
+            ...finding,
+            blocks: i < 3,
+            blocking: i < 3,
+            location: { ...finding.location, line: 90 + i },
+          })),
+        },
+      ],
+    }),
+};
+
+/** @type {StoryObj} */
+export const Converging = {
+  render: () =>
+    loop('reviewing', {
+      history: [
+        first,
+        {
+          ...round,
+          reviewId: 'j_next',
+          head: 'a'.repeat(40),
+          blockers: ['src/view.mjs:4 missing label'],
+        },
+      ],
+      counts: [2, 1],
+    }),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('heading', { name: 'Round 2' })
+    ).toBeVisible();
+    await expect(canvas.getByText('Fixed in next round')).toBeVisible();
+    await userEvent.click(canvas.getByText('Data loss in save'));
+    await expect(canvas.getByText(/Save an edit/)).toBeVisible();
+    await expect(canvas.getAllByText('View diff')[0]).toHaveAttribute(
+      'href',
+      `https://example.org/commit/${head}`
+    );
+  },
+};
+
+/** @type {StoryObj} */
+export const StuckPublish = {
+  beforeEach: () => {
+    const mock = spyOn(api, 'get').mockResolvedValue({
+      id: 'n_123456789012345',
+      name: 'build-east',
+    });
+    return () => mock.mockRestore();
+  },
+  render: () =>
+    html`<${ReviewHistory}
+      job=${{ ...running, state: 'succeeded', branch: 'work', metadata: { commit: head, commits: 1, pushed: false }, autopilot: { status: 'stuck', policy: 'converge', round: 1, limit: 4, reason: `Could not publish vespiary/j_123456789012345 after two retries. Recovery requires the saved commit ${head} on node n_123456789012345. Push refused: protected branch.`, history: [round] } }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvas }) => {
+    const retry = await canvas.findByRole('button', {
+      name: 'Retry publish on build-east',
+    });
+    await expect(retry).toBeVisible();
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    try {
+      await userEvent.click(retry);
+      await expect(post).toHaveBeenCalledWith('/jobs/j_work/push', {});
+    } finally {
+      post.mockRestore();
+    }
+    await expect(canvas.getByText(/Push refused/)).not.toBeVisible();
+    await userEvent.click(canvas.getByText('Details'));
+    await expect(canvas.getByText(/Push refused/)).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Copy details' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj} */
+export const LandingAllowed = {
+  render: () =>
+    html`<${ReviewHistory}
+      job=${{ ...running, autopilot: { status: 'needs owner', round: 1, limit: 1, policy: 'converge', history: [round] } }}
+      approval=${{ ref: 'A123', kind: 'approval', detail: { head, choices: ['land', 'cancel'] } }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('button', { name: 'Land as is' })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Run another round' })
+    ).toBeNull();
+    const hide = canvas.getByRole('button', { name: 'Hide rounds' });
+    await userEvent.click(hide);
+    await expect(hide).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.keyboard('{Enter}');
+    await expect(hide).toHaveAttribute('aria-expanded', 'true');
   },
 };

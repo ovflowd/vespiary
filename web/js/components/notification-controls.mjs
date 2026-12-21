@@ -1,9 +1,10 @@
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { inboxOpen as open } from '../lib/chat.mjs';
 import { useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
+import { IconButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
 /** @import {Markup} from '../types.d.ts' */
@@ -40,6 +41,7 @@ export const DeliveryLink = () =>
 
 /** @returns Filter values and controls */
 export const useFilters = () => {
+  const [selecting, setSelecting] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, search] = useState('');
   const [kind, setKind] = useState('');
@@ -61,6 +63,8 @@ export const useFilters = () => {
     : '';
 
   return {
+    selecting,
+    setSelecting,
     filters,
     kind,
     setKind,
@@ -84,23 +88,28 @@ export const NotificationToolbar = ({ controls, data, change }) => {
   return html`
     <div class="inbox-buttons">
       <button
-        class="small ghost"
+        class="sm"
+        aria-pressed=${controls.selecting}
+        onClick=${() => controls.setSelecting(!controls.selecting)}
+      >
+        Select
+      </button>
+      <button
+        class="sm ghost"
         disabled=${!data?.unread}
         onClick=${() => change('readAll')}
       >
         Mark all read
       </button>
-      <button
-        class="small ghost icon"
-        aria-label="Search notifications"
+      <${IconButton}
+        label="Search notifications"
         aria-expanded=${searching}
         onClick=${() => {
           setSearching(!searching);
           search('');
         }}
-      >
-        <${Icon} name="search" />
-      </button>
+        icon="search"
+      />
       <${Filter} controls=${controls} data=${data} change=${change} />
     </div>
     ${searching && html`<input type="search" autofocus maxlength="200" placeholder="Search notifications" aria-label="Search notifications" value=${query} onInput=${(/** @type {any} */ e) => search(e.target.value)} />`}
@@ -139,18 +148,62 @@ const Tabs = ({ controls }) => {
   `;
 };
 
+/** Keep the filter disclosure inside the sheet's keyboard handling. */
+const useFilterPanel = () => {
+  const [shown, show] = useState(false);
+  const trigger = useRef(/** @type {HTMLButtonElement|null} */ (null));
+  const panel = useRef(/** @type {HTMLDivElement|null} */ (null));
+  useLayoutEffect(() => {
+    if (!shown) {
+      return undefined;
+    }
+    panel.current?.querySelector('select')?.focus();
+    /** @param {MouseEvent|KeyboardEvent} event - Outside activation or Escape */
+    const close = event => {
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== 'Escape') {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+      } else if (
+        event.target instanceof Node &&
+        (trigger.current?.contains(event.target) ||
+          panel.current?.contains(event.target))
+      ) {
+        return;
+      }
+      show(false);
+      trigger.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('click', close, true);
+    document.addEventListener('keydown', close, true);
+    return () => {
+      document.removeEventListener('click', close, true);
+      document.removeEventListener('keydown', close, true);
+    };
+  }, [shown]);
+  return { shown, show, trigger, panel };
+};
+
 /** @param {{controls:ReturnType<typeof useFilters>,data:any,change:Change}} props - Filter menu
  * @returns {Markup} Kind and severity filters */
 const Filter = ({ controls, data, change }) => {
   const { kind, setKind, severity, setSeverity } = controls;
+  const { shown, show, trigger, panel } = useFilterPanel();
   return html`
-    <details class="inbox-filter">
-      <${Tooltip} content="Filter" toggleOnClick=${false}
-        ><summary aria-label="Filter">
-          <${Icon} name="filter" /> Filter${kind || severity ? ' •' : ''}
-        </summary><//
-      >
-      <div class="stack">
+    <button
+      ref=${trigger}
+      class="sm ghost inbox-filter"
+      aria-label="Filter"
+      aria-expanded=${shown}
+      onClick=${() => show(!shown)}
+    >
+      <${Icon} name="filter" /> Filter${kind || severity ? ' •' : ''}
+    </button>
+    ${
+      shown &&
+      html`<div ref=${panel} class="stack inbox-filters">
         <select
           aria-label="Kind"
           value=${kind}
@@ -168,8 +221,8 @@ const Filter = ({ controls, data, change }) => {
           ${['critical', 'error', 'warning', 'success', 'info'].map(k => html`<option>${k}</option>`)}
         </select>
         ${data?.muted?.map((/** @type {string} */ k) => html`<button class="small" onClick=${() => change('unmute', k)}>Unmute ${k}</button>`)}
-      </div>
-    </details>
+      </div>`
+    }
   `;
 };
 
@@ -179,13 +232,12 @@ export const PanelHeader = ({ title, close }) => html`
   <header class="chat-header">
     <h2>${title}</h2>
     <${DeliveryLink} />
-    <button
-      class="small icon ghost"
-      aria-label="Close notifications"
+    <${IconButton}
+      label="Close notifications"
+      consumeEscape=${false}
       onClick=${close}
-    >
-      <${Icon} name="close" />
-    </button>
+      icon="close"
+    />
   </header>
 `;
 
@@ -193,12 +245,11 @@ export const PanelHeader = ({ title, close }) => html`
  * @returns {Markup} Activity disclosure or repeated alert count */
 export const Occurrences = ({ row, expanded, expand }) =>
   row.history?.length
-    ? html`<button
-        class="small ghost"
-        aria-expanded=${expanded}
+    ? html`<${IconButton}
+        icon="clock"
+        label=${row.summary ?? (expanded ? 'Show less' : 'Show more')}
+        expanded=${expanded}
         onClick=${() => expand(!expanded)}
-      >
-        ${row.summary ?? (expanded ? 'Show less' : 'Show more')}
-      </button>`
+      />`
     : (row.occurrences ?? 1) > 1 &&
       html`<span class="count">×${row.occurrences}</span>`;

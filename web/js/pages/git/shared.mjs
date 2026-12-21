@@ -23,7 +23,7 @@ const TONES = /** @type {Record<string, Tone>} */ ({
  */
 export const CheckBadge = ({ check }) => {
   if (!check) {
-    return html`<${Badge} tone="neutral">not checked<//>`;
+    return html`<${Badge} tone="neutral">Not checked<//>`;
   }
 
   return html`<${Badge}

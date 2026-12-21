@@ -1,6 +1,6 @@
 import { html } from '../lib/html.mjs';
 import { dismiss, toasts, toastError } from '../lib/toast.mjs';
-import { Icon } from './icons.mjs';
+import { IconButton } from './buttons.mjs';
 import { StartFailure } from './terms.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -36,14 +36,11 @@ export const Toasts = () =>
               Undo
             </button>`
           }
-          <button
-            type="button"
-            class="ghost icon small"
-            aria-label="Dismiss"
+          <${IconButton}
+            label="Dismiss"
             onClick=${() => dismiss(item.id)}
-          >
-            <${Icon} name="close" />
-          </button>
+            icon="close"
+          />
         </li>`
     )}
   </ul>`;

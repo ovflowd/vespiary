@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { toastError } from '../lib/toast.mjs';
+import { IconButton } from './buttons.mjs';
 import { Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 
@@ -365,15 +366,12 @@ function Bar(props) {
   >
     <span class="bulk-chip"
       ><span role="status">${format(count)} selected</span
-      ><button
-        type="button"
-        class="small ghost icon"
+      ><${IconButton}
+        label="Clear selection"
+        icon="close"
         disabled=${disabled}
-        aria-label="Clear selection"
         onClick=${clear}
-      >
-        <${Icon} name="close" /></button
-    ></span>
+    /></span>
     ${(more || total > count) && html`<button type="button" class="ghost small bulk-all" disabled=${disabled} onClick=${selectAll}>${label}</button>`}
     <${Menu} ...${props} ...${{ nav, disabled, lock, confirm }} />
     ${dialog && remove && html`<${DeleteDialog} ...${props} close=${() => confirm(false)} />`}

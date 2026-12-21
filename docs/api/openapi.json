@@ -12423,7 +12423,7 @@
           "Providers"
         ],
         "summary": "List the nodes' local models",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nEach node that runs agents, or the `node` asked for (an id or a name): the models its Ollama and MLX have, with their size, when they were pulled, whether they are in memory now (`loaded`) and when a job last used them (`lastUsedAt`), its memory and GPUs, and its pulls, running and recent. A satellite answers over its tunnel; a node that cannot be asked has an `error` instead.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nEach node that runs agents, or the `node` asked for (an id or a name): the models its Ollama and MLX have, with their size, when they were pulled, whether they are in memory now (`loaded`) and when a job last used them (`lastUsedAt`), its memory and GPUs, platform and architecture (`platformArch`), estimated free bytes on the data disk or root mount (`freeDiskBytes`, null if unknown, model storage may differ), and its pulls, running and recent. A satellite answers over its tunnel; a node that cannot be asked has an `error` instead.",
         "parameters": [
           {
             "name": "node",
@@ -18821,7 +18821,7 @@
           "Cluster"
         ],
         "summary": "Read the local tunnel endpoint",
-        "description": "Roles: `admin`.\n\nOn a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, `transport: hub` gives the listening state, WebSocket URL, authentication method, connected count, satellites with latency and last reconnect, recent connection events and traffic for the last hour and day in minute buckets since startup. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
+        "description": "Roles: `admin`.\n\nOn a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, `transport: hub` gives the listening state, WebSocket URL, authentication method, connected count, satellites with latency and last reconnect, recent connection events and in-memory traffic since startup for the last hour, day and week. Each traffic window (hour, day, week) includes from (Unix ms) and intervalMs (3 minutes, 1 hour or 6 hours respectively). Each calls (operation) or requests (METHOD /path) row includes series (completion counts from oldest interval to current), lastSeen (Unix ms), bytesIn and bytesOut (associated hub frame bytes including retries), and p50Ms and p95Ms (nearest rank of up to 40 recent durations including waits, null without samples). Window errors include failed and timedOut calls. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
         "responses": {
           "200": {
             "description": "OK",
@@ -22457,6 +22457,82 @@
         },
         "security": [],
         "x-vespiary-roles": []
+      }
+    },
+    "/api/v1/auth/wizard": {
+      "post": {
+        "operationId": "updateSetupWizard",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Save setup progress, finish or reopen the wizard",
+        "description": "Roles: `admin`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "progress",
+                      "finish",
+                      "restart"
+                    ]
+                  },
+                  "step": {
+                    "type": "string",
+                    "enum": [
+                      "providers",
+                      "accounts",
+                      "project",
+                      "messaging",
+                      "people",
+                      "done"
+                    ]
+                  },
+                  "skipped": {
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "providers",
+                        "accounts",
+                        "project",
+                        "messaging",
+                        "people",
+                        "done"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
       }
     },
     "/api/v1/auth/setup-code": {

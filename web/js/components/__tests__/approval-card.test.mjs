@@ -31,7 +31,7 @@ describe('ApprovalState', () => {
     const node = /** @type {any} */ (ApprovalState({ state: 'cancelled' }));
     assert.equal(node.type, Badge);
     assert.equal(node.props.tone, 'neutral');
-    assert.equal(node.props.children, 'withdrawn');
+    assert.equal(node.props.children, 'Withdrawn');
   });
 
   it('tints approved and denied, and leaves pending to StateBadge', () => {

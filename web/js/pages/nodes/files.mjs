@@ -224,7 +224,7 @@ const RootsTable = ({ roots, open, onOpen }) =>
           </td>
           <td class="nowrap">${bytes(root.maxFileBytes)}</td>
           <td>
-            ${root.problem ? html`<${Badge} tone="danger" detail=${root.problem}>unavailable<//>` : 'ready'}
+            ${root.problem ? html`<${Badge} tone="danger" detail=${root.problem}>Unavailable<//>` : 'ready'}
           </td>
           <${ActionsCell}>
             <button

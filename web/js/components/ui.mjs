@@ -1,7 +1,7 @@
 import { toChildArray } from 'preact';
 import { useId } from 'preact/hooks';
 
-import { ago, DASH, dateTime, pct } from '../lib/format.mjs';
+import { ago, DASH, dateTime, pct, sentenceCase } from '../lib/format.mjs';
 import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
@@ -101,9 +101,9 @@ export const SectionHeader = ({ description, children }) =>
  * A titled section of a page.
  *
  * @param
- * {{ title?: Markup, label?: string, actions?: Markup, children?: Markup, flush?: boolean, id?: string, class?: string }}
+ * {{ title?: Markup, label?: string, actions?: Markup, children?: Markup, flush?: boolean, focusable?: boolean, id?: string, class?: string }}
  * props - Heading, the accessible name of a card without one, header actions,
- * body, and `flush` for edge-to-edge content
+ * body, `flush` for edge-to-edge content and `focusable` for keyboard scrolling
  * @returns {Markup} The card
  */
 export const Card = ({
@@ -112,6 +112,7 @@ export const Card = ({
   actions,
   children,
   flush,
+  focusable,
   id,
   class: extra,
 }) => {
@@ -120,6 +121,7 @@ export const Card = ({
   return html`<section
     class=${classes('card', flush && 'flush', extra)}
     id=${id}
+    tabindex=${focusable ? 0 : undefined}
     aria-labelledby=${title ? headingId : undefined}
     aria-label=${title ? undefined : label}
   >
@@ -274,7 +276,7 @@ export const StateBadge = ({ state }) => {
   const value = state ?? 'unknown';
 
   return html`<${Badge} tone=${STATE_TONES[value] ?? 'neutral'}
-    >${value.replaceAll('_', ' ')}<//
+    >${sentenceCase(value.replaceAll('_', ' '))}<//
   >`;
 };
 
@@ -378,7 +380,9 @@ const ColumnHeader = ({ column }) => {
     ? html`<span class="sr-only">${column.label}</span>`
     : column.label;
 
-  return html`<th scope="col" class=${column.class}>${label}</th>`;
+  return html`<th scope="col" aria-sort=${column.sort} class=${column.class}>
+    ${label}
+  </th>`;
 };
 
 /** The header of a table's last column, which holds row actions. */

@@ -98,7 +98,7 @@ export const InstalledBadge = ({ provider, opencodeMissing }) => {
   }
 
   if (detect.local && !detect.local.supported) {
-    return html`<${Badge} detail=${detect.detail}>unsupported<//>`;
+    return html`<${Badge} detail=${detect.detail}>Unsupported<//>`;
   }
 
   const command = installCommands(provider, opencodeMissing).join(' && ');
@@ -125,7 +125,7 @@ export const InstalledBadge = ({ provider, opencodeMissing }) => {
  */
 const ServerBadge = ({ local }) => {
   if (local.running) {
-    return html`<${Badge} tone="ok" detail="No login needed">server up<//>`;
+    return html`<${Badge} tone="ok" detail="No login needed">Server up<//>`;
   }
 
   return local.installed
@@ -185,11 +185,11 @@ export const LoginBadge = ({ provider }) => {
           detail="Not logged in. This node runs none of its jobs and doesn’t use it as orchestrator, so it needs no login."
           >not needed<//
         >`
-      : html`<${Badge} detail="Not logged in.">disabled<//>`;
+      : html`<${Badge} detail="Not logged in.">Disabled<//>`;
   }
 
   if (authenticated === false) {
-    return html`<${Badge} tone="warn">no<//>`;
+    return html`<${Badge} tone="warn">No<//>`;
   }
 
   return html`<span class="muted">unknown</span>`;
@@ -209,16 +209,18 @@ const ProviderRow = ({ provider, opencodeMissing, where }) => {
   return html`<tr>
     <th scope="row">${provider.label ?? providerLabel(provider.id)}${where}</th>
     <td>
-      <${InstalledBadge}
-        provider=${provider}
-        opencodeMissing=${opencodeMissing}
-      />
+      <span class="provider-install-status">
+        <${InstalledBadge}
+          provider=${provider}
+          opencodeMissing=${opencodeMissing}
+        />
+      </span>
       <${LocalModels} local=${provider.detected?.local} />
     </td>
     <td><${LoginBadge} provider=${provider} /></td>
     <td>
       ${roles.length > 0 ? html`<span class="small">${roles.join(', ')}</span> ` : null}
-      ${blocked.map(entry => html`<${Badge} plain=${true} detail=${entry.why}>no ${entry.role}<//>`)}
+      ${blocked.map(entry => html`<${Badge} plain=${true} detail=${entry.why}>No ${entry.role}<//>`)}
       ${roles.length === 0 && blocked.length === 0 ? DASH : null}
     </td>
   </tr>`;

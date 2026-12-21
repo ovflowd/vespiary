@@ -11,7 +11,7 @@ import { confirmAction, Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { PriorityDialog } from './job-priority.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
-import { Toggletip } from './tooltip.mjs';
+import { SplitButton } from './split-button.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 import { ErrorNotice, StateBadge } from './ui.mjs';
 
@@ -125,10 +125,15 @@ const canPush = job =>
 /**
  * Pushes the saved commit and refreshes the job after either outcome.
  *
- * @param {JobActionsProps} props - The job and refresh callback
+ * @param {JobActionsProps & {label?:string}} props - The job and refresh callback
  * @returns {Markup} The push action when available
  */
-const PushBranch = ({ job, reload, labelled }) => {
+export const PushBranch = ({
+  job,
+  reload,
+  labelled,
+  label = 'Push branch',
+}) => {
   if (!canPush(job)) {
     return null;
   }
@@ -143,8 +148,8 @@ const PushBranch = ({ job, reload, labelled }) => {
   };
   return html`<${RowAction}
     labelled=${labelled}
-    label="Push branch"
-    title="Push branch"
+    label=${label}
+    title=${label}
     icon="send"
     onClick=${push}
   />`;
@@ -193,6 +198,29 @@ const QueuedActions = ({ job, reload, labelled, denied }) => {
       title="Park"
     />`;
 };
+
+/** Renders the default rerun action with the option to pin its base commit.
+ * @param {string} label - Accessible name of the rerun action
+ * @param {JobActionsProps['labelled']} labelled - Whether to show the action text
+ * @param {(sameCommit: boolean) => Promise<void>} run - Reruns the job
+ */
+const rerunSplitButton = (label, labelled, run) =>
+  html`<${SplitButton}
+    small
+    iconOnly=${!labelled}
+    label=${label}
+    menuLabel="Base options"
+    title="Run again"
+    onClick=${() => run(false)}
+    menu=${html`<${RowAction}
+      labelled
+      label="Run again on the same commit"
+      title="Run again on the same commit"
+      icon="rerun"
+      onClick=${() => run(true)}
+    />`}
+    ><${Icon} name="rerun" />${labelled ? 'Run again' : null}<//
+  >`;
 
 /** Render the same control in tables, notices and job details.
  * @param {JobActionsProps} props - Job and refresh callbacks
@@ -245,15 +273,18 @@ export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
     job.state === 'succeeded' &&
     /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(job.metadata?.baseCommit) &&
     job.metadata.baseCommit !== job.baseRef;
+  const label = `Run again: ${job.title}`;
+  if (menu) {
+    return rerunSplitButton(label, labelled, run);
+  }
   return html`<${RowAction}
-      labelled=${labelled}
-      denied=${denied}
-      label=${`Run again: ${job.title}`}
-      title="Run again"
-      icon="rerun"
-      onClick=${() => run(false)}
-    />
-    ${menu ? html`<${Toggletip} label="Base options" icon=${html`<${Icon} name="more" />`}><${RowAction} labelled label="Run again on the same commit" title="Run again on the same commit" icon="rerun" onClick=${() => run(true)} /><//>` : null}`;
+    labelled=${labelled}
+    denied=${denied}
+    label=${label}
+    title="Run again"
+    icon="rerun"
+    onClick=${() => run(false)}
+  />`;
 };
 
 /** Look up the current state and permissions for a linked job.
@@ -321,7 +352,7 @@ export const JobActions = ({
   return html`<${RowActions} overflow=${overflow} key=${id}>
       ${runAgainAction({ job, project, reload, onRerun, labelled })}
       <${PushBranch} job=${job} reload=${reload} labelled=${labelled} />
-      ${WAITING.has(job.state) ? html`<${RowAction} ...${action} opensDialog icon="flag" title="Priority" label=${`Priority of ${job.title}`} onClick=${() => priority.current?.()} />` : null}
+      ${WAITING.has(job.state) ? html`<${RowAction} ...${action} labelled=${false} opensDialog icon="flag" title="Priority" label=${`Priority of ${job.title}`} onClick=${() => priority.current?.()} />` : null}
       ${queued ? html`<${QueuedActions} ...${action} job=${job} reload=${reload} />` : null}
       ${finished && isAdmin() ? html`<${RowAction} labelled=${labelled} danger opensDialog label=${`Delete ${job.title}`} onClick=${remove} icon="trash" title="Delete" />` : null}
       ${CANCELLABLE.has(job.state) ? html`<${RowAction} ...${action} danger opensDialog label=${cancelLabel} onClick=${cancel} icon="cancel" title=${cancelTitle} />` : null}
