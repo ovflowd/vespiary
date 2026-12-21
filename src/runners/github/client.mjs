@@ -3,6 +3,7 @@ import { createSign } from 'node:crypto';
 import { VespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
+import { hasRateLimitMessage } from '#git/github-rate-limit.mjs';
 
 import {
   API_TIMEOUT_MS,
@@ -78,9 +79,7 @@ export const rateLimitWait = (response, now) => {
   const limited =
     status === 429 ||
     (status === 403 &&
-      (retryAfter !== null ||
-        remaining === '0' ||
-        /rate limit/i.test(messageOf(body))));
+      (retryAfter !== null || remaining === '0' || hasRateLimitMessage(body)));
 
   if (!limited) {
     return null;

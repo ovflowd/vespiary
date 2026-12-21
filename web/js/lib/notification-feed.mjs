@@ -78,6 +78,7 @@ const read = async (query, cursor, signal) => {
 const feedOptions = {
   events: [
     'approval.*',
+    'ci.updated',
     'job.*',
     'request.*',
     'alert',

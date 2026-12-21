@@ -1,7 +1,7 @@
 import { useRef, useState } from 'preact/hooks';
 
 import { BulkActionBar } from '../../components/bulk-action-bar.mjs';
-import { CopyButton } from '../../components/buttons.mjs';
+import { ReviewedCommit } from '../../components/ci.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import {
@@ -366,10 +366,7 @@ function rowFields(props) {
         >${e.commitRoot ? html`<a href=${e.commitRoot + e.candidate}>${e.candidate.slice(0, 7)}</a>` : e.candidate.slice(0, 7)}</code
       >`
     : rank;
-  const reviewed = html`<${Tooltip}
-      content=${e.head + (e.base ? ` · rebased onto ${e.base.slice(0, 7)} (${e.base})` : '')}
-      ><code tabindex="0">${e.head.slice(0, 7)}</code><//
-    ><${CopyButton} compact text=${e.head} label="Copy reviewed SHA" />`;
+  const reviewed = html`<${ReviewedCommit} entry=${e} />`;
   const verdict = html`<a href=${href(jobPath(e.review))}
       ><${Badge} plain tone=${e.verdict === 'APPROVED' ? 'ok' : fallback}
         >${e.verdict || 'Review'}<//

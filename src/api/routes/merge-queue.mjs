@@ -16,6 +16,9 @@ export const MERGE_ROUTES = [
      */
     async handler(ctx) {
       const queues = await lanes(ctx);
+      const results = await ctx.services.ci.results(
+        queues.flatMap(q => q.entries.map(e => e.head))
+      );
       const ids = queues.flatMap(q =>
         q.entries.flatMap(e => (e.state === 'removed' ? [] : [e.id, e.review]))
       );
@@ -24,6 +27,7 @@ export const MERGE_ROUTES = [
         ...q,
         entries: q.entries.map(e => ({
           ...e,
+          ci: results.get(q.project + e.head),
           title: labels.get(e.id)?.title,
           parentId: labels.get(e.id)?.parentId,
           verdict: labels.get(e.review)?.verdict,

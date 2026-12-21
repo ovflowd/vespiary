@@ -156,7 +156,7 @@ export const exportSeed = async (client, options) => {
     client,
     Boolean(options.withSecretRefs)
   );
-  const projects = await client.get('/projects');
+  const projects = await client.get('/projects', { includeLegacyCi: true });
   const people = await client.get('/people');
   const accounts = await client.get('/accounts');
 

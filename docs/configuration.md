@@ -361,6 +361,9 @@ See [Job capacity](capacity.md) for admission, memory pressure handling and syst
 
 See [Git policy](git.md) for project overrides and current limitations.
 
+The project override `providerOverrides.ci` accepts `observe` and `notify` (both default on) and
+`workflows` (an empty list means all). See [Observe GitHub CI](ci-observe.md).
+
 - `gitPolicy.delivery` defaults to branch only. `gitPolicy.rules` run in order before
   `gitPolicy.fallback`. Configure `gitPolicy.pullRequest.base`, `gitPolicy.pullRequest.draft`,
   `gitPolicy.pullRequest.template`, `gitPolicy.pullRequest.labels`, `gitPolicy.pullRequest.reviewers`,

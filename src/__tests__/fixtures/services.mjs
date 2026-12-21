@@ -22,8 +22,7 @@ export { TEST_KEY };
  * Creates the services over a fresh store with a manual clock, a silent logger
  * and a recorder of every event.
  *
- * @param {TestServicesOptions} [options] - Store driver, node id and
- * queue/approvals tuning
+ * @param {TestServicesOptions} [options] - Store, node and service options
  * @returns {Promise<TestServices>} The services and their collaborators,
  * disposable with `await using`
  */

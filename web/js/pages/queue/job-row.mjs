@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { AgentLabel } from '../../components/agent-label.mjs';
 import { AutopilotBadge, loopLabel } from '../../components/autopilot.mjs';
+import { CiChip } from '../../components/ci.mjs';
 import { JobActions } from '../../components/job-actions.mjs';
 import { PriorityBadge } from '../../components/job-priority.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
@@ -114,7 +115,8 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
       <${ProjectLink} project=${project} fallback=${job.projectId} />
     </td>
     <td class="nowrap">
-      <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
+      <${StateBadge} state=${job.state} />
+      <${MergeBadge} job=${job} /><${CiChip} ci=${job.ci} />
       ${job.reviewStopped ? html`<div class="muted small">Review series stopped by owner</div>` : null}
       <${PushBadge}
         reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}

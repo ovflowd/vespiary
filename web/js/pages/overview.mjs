@@ -289,6 +289,7 @@ export const OverviewPage = () => {
     />
     <div class="stack">
       ${isAdmin() ? html`<${TermsBanner} reviews=${pendingReviews.value} /><${GettingStarted} />` : null}
+      ${current?.redMain?.map(r => html`<${Notice} tone="danger" role="status" title=${`CI red on ${r.branch}`}><a href=${href(`/projects?ci=${encodeURIComponent(r.project)}`)}>${r.name}</a> · ${r.detail}<//>`)}
       <${UsageLimitBanner} current=${current} />
       ${
         (current?.approvals.staleDecisions ?? 0) > 0

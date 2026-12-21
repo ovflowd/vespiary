@@ -8,6 +8,7 @@ import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { needsSignIn } from './account-status.mjs';
 import { ActionButton } from './buttons.mjs';
+import { CiActions } from './ci.mjs';
 import { Icon } from './icons.mjs';
 import { JobNoticeAction } from './job-actions.mjs';
 import { inlineMarkdown } from './markdown.mjs';
@@ -125,6 +126,7 @@ export const Row = ({ row, project, change, check }) => {
               >${actionLabel(row)}</a
             >`
       }
+      <${CiActions} target=${row.ci} />
       ${!row.review && row.path && html`<${JobNoticeAction} ...${{ row, project, change, title: workTitle(row.title) }} />`}
       ${!row.review && html`<${More} row=${row} change=${change} />`}
     </div>

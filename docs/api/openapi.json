@@ -7722,7 +7722,20 @@
           "Projects"
         ],
         "summary": "List projects",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nAdmins can include legacy CI values in provider overrides with `includeLegacyCi=true` when exporting settings.",
+        "parameters": [
+          {
+            "name": "includeLegacyCi",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -10340,6 +10353,122 @@
         "x-vespiary-roles": [
           "admin"
         ]
+      }
+    },
+    "/api/v1/projects/{id}/ci/refresh": {
+      "post": {
+        "operationId": "refreshCI",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Refresh default branch CI or a published job commit",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jobId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/ci/fix": {
+      "post": {
+        "operationId": "fixCI",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Queue a reviewed fix for a failing default branch commit",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sha": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  }
+                },
+                "required": [
+                  "sha"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator"
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/projects/{id}/snapshot": {

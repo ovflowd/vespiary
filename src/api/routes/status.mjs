@@ -126,13 +126,16 @@ const fleetSummary = async (services, limited) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {ReturnType<typeof authOf>} auth - The caller
+ * @param {string[]|null} projectIds - Visible projects
  * @returns {Promise<Record<string, unknown>>} The `store` and `chat` fields
  */
-const storeAndChat = async (ctx, auth) => {
+const storeAndChat = async (ctx, auth, projectIds) => {
+  const redMain = await ctx.services.ci.red(projectIds);
   const files = await ctx.services.health.files();
   const messaging = await ctx.services.settings.get('messaging');
 
   return {
+    redMain,
     store: { driver: ctx.config.store.driver, files },
     chat: {
       enabled: webChatOn(messaging),
@@ -253,7 +256,7 @@ const getStatus = async (ctx, request) => {
   const orchestrator = await orchestratorSummary(services, projectIds !== null);
   const orchestrators = await fleetSummary(services, projectIds !== null);
   const nodes = await services.nodes.list();
-  const extras = await storeAndChat(ctx, auth);
+  const extras = await storeAndChat(ctx, auth, projectIds);
 
   return {
     now,

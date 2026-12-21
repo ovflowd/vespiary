@@ -380,6 +380,12 @@ const subjectChecks = (services, { scope, poster }) => {
         return personId !== null && personId === poster;
       }
 
+      case 'project': {
+        return (
+          event.type === 'ci.updated' && seesProject(scope, event.subjectId)
+        );
+      }
+
       case 'source-write': {
         return seesProject(scope, /** @type {any} */ (event.data.projectId));
       }

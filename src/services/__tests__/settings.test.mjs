@@ -64,6 +64,24 @@ for (const driver of DRIVERS) {
       }
     });
 
+    for (const maxTotal of ['80%', '4G']) {
+      it(`preserves read-only mode and paused review with a ${maxTotal} memory pool`, async () => {
+        const { settings } = t.services;
+        await settings.update('swarm', {
+          defaultMode: 'ro',
+          review: { paused: true },
+          memory: { maxTotal },
+        });
+        await settings.update('executor', { limits: { memoryMax: '2G' } });
+        const saved = await settings.get('swarm');
+        assert.equal(saved.defaultMode, 'ro');
+        assert.equal(saved.review.paused, true);
+        assert.equal(saved.memory.maxTotal, maxTotal);
+        const executor = await settings.get('executor');
+        assert.equal(executor.limits.memoryMax, '2G');
+      });
+    }
+
     it('merge-patches, validates and bumps the version', async () => {
       const first = await t.services.settings.update(
         'swarm',

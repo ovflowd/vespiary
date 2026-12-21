@@ -333,19 +333,21 @@ The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 
 The repositories and folders jobs run in, imports from Git accounts, and the snapshots of file projects.
 
-| Route                                | Who   | What                                                |
-| ------------------------------------ | ----- | --------------------------------------------------- |
-| `GET /projects`                      | read  | List projects                                       |
-| `GET /projects/:id`                  | read  | Read a project                                      |
-| `POST /projects`                     | admin | Add a project                                       |
-| `PATCH /projects/:id`                | admin | Change a project                                    |
-| `DELETE /projects/:id`               | admin | Remove a project by ID                              |
-| `GET /projects/:id/snapshot`         | read  | Read a file project's last snapshot                 |
-| `POST /projects/:id/pull`            | admin | Pull a file project now                             |
-| `GET /sources/git`                   | admin | List the Git accounts projects can be imported from |
-| `GET /sources/git/:account/repos`    | admin | List the repositories a Git account reaches         |
-| `GET /sources/git/:account/branches` | admin | List a repository's branches                        |
-| `POST /projects/import`              | admin | Import a project from a Git account                 |
+| Route                                | Who                     | What                                                     |
+| ------------------------------------ | ----------------------- | -------------------------------------------------------- |
+| `GET /projects`                      | read                    | List projects                                            |
+| `GET /projects/:id`                  | read                    | Read a project                                           |
+| `POST /projects`                     | admin                   | Add a project                                            |
+| `PATCH /projects/:id`                | admin                   | Change a project                                         |
+| `DELETE /projects/:id`               | admin                   | Remove a project by ID                                   |
+| `POST /projects/:id/ci/refresh`      | admin                   | Refresh default branch CI or a published job commit      |
+| `POST /projects/:id/ci/fix`          | orchestrator, may queue | Queue a reviewed fix for a failing default branch commit |
+| `GET /projects/:id/snapshot`         | read                    | Read a file project's last snapshot                      |
+| `POST /projects/:id/pull`            | admin                   | Pull a file project now                                  |
+| `GET /sources/git`                   | admin                   | List the Git accounts projects can be imported from      |
+| `GET /sources/git/:account/repos`    | admin                   | List the repositories a Git account reaches              |
+| `GET /sources/git/:account/branches` | admin                   | List a repository's branches                             |
+| `POST /projects/import`              | admin                   | Import a project from a Git account                      |
 
 ### File remotes
 

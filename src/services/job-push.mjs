@@ -1,5 +1,6 @@
 import { conflict } from '#core/errors.mjs';
 
+import { published } from './ci.mjs';
 import { toJob } from './job-model.mjs';
 import { lockJob, reload } from './queue/rows.mjs';
 import { toJson } from './utils.mjs';
@@ -37,6 +38,7 @@ export const recordPush = async (deps, job, error) => {
       'UPDATE jobs SET metadata = ?, updated_at = ? WHERE id = ?',
       [toJson(metadata), deps.clock.now(), job.id]
     );
+    await published(deps, job.projectId, metadata);
     return reload(deps, job.id);
   });
 };

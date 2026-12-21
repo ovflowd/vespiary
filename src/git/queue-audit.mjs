@@ -46,6 +46,7 @@ export async function saveOutcome(
     await kv.set(namespace, key, record);
     if (e.state === 'landed') {
       await resolveApproval(ctx, lane, e);
+      await ctx.services.ci.schedule(lane.project);
     }
   });
   return key;

@@ -137,7 +137,8 @@ The rest are groups of subcommands:
   `accounts add ... --login` signs the new account in right away
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
   account, roles): `ls`, `show`, and `models` for configured or locally installed models
-- `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`, `import` from a
+- `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`,
+  `ci` for [GitHub CI](ci-observe.md), `import` from a
   [Git account](#importing-from-git-accounts) (with `repos` and `branches`) or a
   [file remote](#projects-from-file-remotes), and for file projects `pull`, `snapshot`, `writes`
   and `sources` (`ls`, `show`, `add`, `update`, `pin`, `test`, `browse`, `rm`)

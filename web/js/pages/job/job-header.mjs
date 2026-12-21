@@ -1,5 +1,6 @@
 import { AgentLabel } from '../../components/agent-label.mjs';
 import { CopyButton } from '../../components/buttons.mjs';
+import { CiChip, RefreshCi } from '../../components/ci.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
@@ -32,6 +33,8 @@ export const JobHeader = ({ job, children }) =>
       <div class="job-header-actions">
         <${AgentLabel} agent=${job} />
         <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
+        <${CiChip} ci=${job.ci} />
+        ${(job.ci || job.ciRefresh) && html`<${RefreshCi} project=${job.projectId} jobId=${job.id} />`}
         ${children}
       </div>
     </div>

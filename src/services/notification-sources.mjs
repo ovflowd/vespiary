@@ -12,7 +12,7 @@ import { pendingReviews } from './terms.mjs';
 
 /** @import {Services} from './types.d.ts' */
 /** @typedef {{person?:import('./types.d.ts').Person,mayReview?:boolean,projectIds:string[]|null,personId?:string,recipientId?:string,owner:string,admin:boolean}} Scope */
-/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,ref?:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
+/** @typedef {{key:string,kind:string,ci?:{project:string,name:string,sha:string,url?:string},title:string,detail:string,at:number,path:string,severity:string,ref?:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 /**
  * Make a stable identity independent of presentation and polling time.

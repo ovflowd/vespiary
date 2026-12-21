@@ -108,6 +108,7 @@ for (const driver of DRIVERS) {
         '056_reconcile_review_grants',
         '057_project_revision',
         '058_tunnel_sessions',
+        '059_ci',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -115,6 +116,36 @@ for (const driver of DRIVERS) {
         const row = await t.store.get(`SELECT COUNT(*) AS n FROM ${table}`);
         assert.equal(row?.n, 0, table);
       }
+    });
+
+    for (const [current, previous] of [
+      ['039_review_autopilot', '030_review_autopilot'],
+      ['040_review_attempt', '031_review_attempt'],
+    ]) {
+      it(`recognizes legacy review migration ${previous}`, async () => {
+        const { store } = t;
+        await store.run('UPDATE schema_migrations SET id=? WHERE id=?', [
+          previous,
+          current,
+        ]);
+        const applied = await migrate(store);
+        assert.deepEqual(applied, []);
+      });
+    }
+
+    it('adds CI to a database already on main', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      const main = MIGRATIONS.findIndex(m => m.id === '058_tunnel_sessions');
+      assert.ok(main >= 0);
+      await migrate(store, { migrations: MIGRATIONS.slice(0, main + 1) });
+      await store.all('SELECT required_projects FROM web_chat_messages');
+      await store.all('SELECT actor_person_id FROM audit');
+      await store.all('SELECT review_cutoff_at FROM jobs');
+      const applied = await migrate(store);
+      assert.deepEqual(applied, ['059_ci']);
+      await store.all('SELECT due FROM ci_watch');
+      await store.all('SELECT result FROM ci_results');
     });
 
     it('backfills installation events once across the audit publication upgrade', async () => {
@@ -170,7 +201,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '058_tunnel_sessions']
+        ['030_audit_publication', '059_ci']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -223,6 +254,7 @@ for (const driver of DRIVERS) {
         '056_reconcile_review_grants',
         '057_project_revision',
         '058_tunnel_sessions',
+        '059_ci',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -266,7 +298,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '058_tunnel_sessions');
+          assert.equal(applied.at(-1), '059_ci');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

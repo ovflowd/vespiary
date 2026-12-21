@@ -3,6 +3,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 
 import { HOST_TIMEOUT_MS } from './constants.mjs';
+import { hasRateLimitMessage } from './github-rate-limit.mjs';
 
 /** @import { FetchLike } from './types.d.ts' */
 
@@ -173,6 +174,37 @@ export const hostError = response => {
   return `HTTP ${response.status}${message ? `: ${scrubText(message, 200)}` : ''}`;
 };
 
+/** Keep the host status and retry hints separate from the public API error. */
+export class HostHttpError extends VespiaryError {
+  /**
+   * @param {HostResponse} response - Failed host call
+   * @param {string} what - Requested operation
+   */
+  constructor(response, what) {
+    super(
+      response.status >= 500 ? 'E_UNAVAILABLE' : 'E_INVALID',
+      `${what} failed: ${hostError(response)}`
+    );
+    const headers = new Headers();
+    for (const name of [
+      'retry-after',
+      'x-ratelimit-remaining',
+      'x-ratelimit-reset',
+    ]) {
+      const value = response.headers.get(name);
+      if (value !== null) {
+        headers.set(name, value);
+      }
+    }
+    this.response = {
+      status: response.status,
+      headers,
+      rateLimitMessage:
+        response.status === 403 && hasRateLimitMessage(response.body),
+    };
+  }
+}
+
 /**
  * Throws E_UNAVAILABLE (5xx) or E_INVALID unless the response is a success.
  *
@@ -185,8 +217,5 @@ export const expectOk = (response, what) => {
     return response;
   }
 
-  throw new VespiaryError(
-    response.status >= 500 ? 'E_UNAVAILABLE' : 'E_INVALID',
-    `${what} failed: ${hostError(response)}`
-  );
+  throw new HostHttpError(response, what);
 };

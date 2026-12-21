@@ -6,6 +6,7 @@ import { notFound } from '#core/errors.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
 import { liveCapacity } from '#executor/pool.mjs';
+import { jobWithCi } from '#services/ci.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 import { idCursor } from '#services/utils.mjs';
@@ -110,7 +111,8 @@ const listJobs = async (ctx, request) => {
   });
   const jobs = await withVisibleParents(ctx.services, auth, page.jobs);
 
-  return { ...page, jobs };
+  const decorated = await ctx.services.ci.decorate(jobs);
+  return { ...page, jobs: decorated };
 };
 
 /**
@@ -301,7 +303,8 @@ const getJob = async (ctx, request) => {
 
   const resources = await jobResources(ctx, job);
   const catalog = await ctx.services.kv.get('catalog-jobs', id);
-  return { ...shown, resources, ...(catalog ? { catalog } : {}) };
+  const decorated = await jobWithCi(ctx.services, shown, auth.role === 'admin');
+  return { ...decorated, resources, ...(catalog ? { catalog } : {}) };
 };
 
 /**

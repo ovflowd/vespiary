@@ -95,6 +95,7 @@ export const derive = async (s, scope, now) => {
       projectName: project?.name,
     });
   }
+  await ciNotices(s, projectIds, rows);
   await otherSources(s, scope, now, rows);
   return retained(
     rows.toSorted((a, b) => b.at - a.at),
@@ -189,3 +190,23 @@ const otherSources = async (s, scope, now, rows) => {
     await webNotices(s, scope.recipientId, rows, recovered);
   }
 };
+
+/** @param {Services} s - Live sources
+ * @param {string[]|null} projectIds - Read scope
+ * @param {Item[]} rows - Inbox */
+async function ciNotices(s, projectIds, rows) {
+  const incidents = await s.ci.red(projectIds, true);
+  for (const incident of incidents) {
+    const { project, name, branch, since, sha, at, url, detail } = incident;
+    const notice = item('ci', project + sha, [
+      `CI red on ${branch} since ${since.slice(0, 12)}: ${detail}`,
+      name,
+      at,
+      `/projects?ci=${encodeURIComponent(project)}`,
+      'critical',
+    ]);
+    notice.projectId = project;
+    notice.ci = { project, name, sha, url };
+    rows.push(notice);
+  }
+}

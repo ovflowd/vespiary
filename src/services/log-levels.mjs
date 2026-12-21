@@ -69,6 +69,7 @@ const CATEGORY_PREFIXES = /** @type {const} */ ([
   ['leader.', 'cluster'],
   ['runner.', 'runners'],
   ['git.', 'sources'],
+  ['ci.', 'sources'],
   ['source.', 'sources'],
   ['messaging.', 'messaging'],
 ]);

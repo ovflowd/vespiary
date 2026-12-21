@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { CiSettings } from '../../components/ci.mjs';
 import { DialogActions, useDialogSubmit } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
 import {
@@ -190,6 +191,7 @@ export const EditProject = ({
         checked=${draft.pushBranches}
         onChange=${set('pushBranches')}
       />
+      ${project.ci && html`<${CiSettings} value=${{ ...project.ci.settings, ...draft.preferences.ci }} onChange=${(/** @type {any} */ ci) => set('preferences')({ ...draft.preferences, ci })} />`}
       ${panes}
       <${DraftStatus} form=${form} />
       <${FormError}

@@ -13,9 +13,10 @@ import { fromFlag, fromJson } from './utils.mjs';
  * Maps a `projects` row.
  *
  * @param {Row} row - The row
+ * @param {boolean} includeLegacyCi - Include legacy CI settings for export and updates
  * @returns {Project} The project
  */
-export const toProject = row => {
+export const toProject = (row, includeLegacyCi = false) => {
   const project = {
     id: row.id,
     name: row.name,
@@ -36,6 +37,9 @@ export const toProject = row => {
   };
   return {
     ...project,
+    ...(includeLegacyCi && {
+      providerOverrides: storedOverrides(row.provider_overrides, true),
+    }),
     revision: Number(row.revision),
     version: hash('sha256', JSON.stringify(project)),
   };

@@ -1,14 +1,26 @@
 import { stat } from 'node:fs/promises';
 
+import { z } from 'zod';
+
 import { invalid } from '#core/errors.mjs';
+import { withCi } from '#services/ci.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope, visibleProject } from '../auth/scope.mjs';
-import { audit, authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
+import {
+  audit,
+  authOf,
+  idParams,
+  mountRoutes,
+  queryFlag,
+  validate,
+} from '../helpers.mjs';
 import { expectedVersion } from '../revision.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+
+export const listQuery = z.object({ includeLegacyCi: queryFlag });
 
 /**
  * Whether a path is a directory.
@@ -55,13 +67,19 @@ const assertFolder = async (config, source) => {
  * @returns {Promise<{ projects: unknown[] }>} The projects
  */
 const listProjects = async (ctx, request) => {
-  const projects = await ctx.services.projects.list();
-  const scope = await readScope(ctx.services, authOf(request));
+  const { includeLegacyCi } = validate(listQuery, request.query, 'query');
+  const auth = authOf(request);
+  const projects = await ctx.services.projects.list({
+    includeLegacyCi: includeLegacyCi && auth.role === 'admin',
+  });
+  const scope = await readScope(ctx.services, auth);
 
+  const mains = await ctx.services.ci.mains();
   return {
-    projects: scope
+    projects: (scope
       ? projects.filter(project => scope.includes(project.id))
-      : projects,
+      : projects
+    ).map(p => withCi(p, mains)),
   };
 };
 
@@ -72,10 +90,12 @@ const listProjects = async (ctx, request) => {
  * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The project
  */
-const getProject = (ctx, request) => {
+const getProject = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
 
-  return visibleProject(ctx.services, authOf(request), id);
+  const project = await visibleProject(ctx.services, authOf(request), id);
+  const mains = await ctx.services.ci.mains(project.id);
+  return withCi(project, mains);
 };
 
 /**

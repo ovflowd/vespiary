@@ -1,4 +1,5 @@
 import { idParams } from '#api/helpers.mjs';
+import { listQuery } from '#api/routes/projects.mjs';
 import {
   createSchema as projectCreate,
   updateSchema as projectUpdate,
@@ -17,6 +18,9 @@ export const PROJECTS = [
     id: 'listProjects',
     tag: 'Projects',
     summary: 'List projects',
+    description:
+      'Admins can include legacy CI values in provider overrides with `includeLegacyCi=true` when exporting settings.',
+    query: listQuery,
     roles: READ,
     projects: 'scoped',
   },

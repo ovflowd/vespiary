@@ -22,7 +22,6 @@ import type { createFileRemotesService } from './file-remotes.mjs';
 import type { createGitService } from './git.mjs';
 import type { createIntegrationCacheService } from './integration-cache.mjs';
 import type { createJobsService } from './jobs.mjs';
-import type { createKvService } from './kv.mjs';
 import type { createLeasesService } from './leases.mjs';
 import type { LogCategory, LogLevelName } from './log-levels.mjs';
 import type { createLogsService } from './logs.mjs';
@@ -162,7 +161,7 @@ export type BackupService = ReturnType<typeof createBackupService>;
 export type BoardService = ReturnType<typeof createBoardService>;
 export type EventsLogService = ReturnType<typeof createEventsLogService>;
 export type JobsService = ReturnType<typeof createJobsService>;
-export type KvService = ReturnType<typeof createKvService>;
+export type KvService = ReturnType<typeof import('./kv.mjs').createKvService>;
 export type LogsService = ReturnType<typeof createLogsService>;
 export type LeasesService = ReturnType<typeof createLeasesService>;
 export type NodesService = ReturnType<typeof createNodesService>;
@@ -268,6 +267,7 @@ export type PersonTarget =
     };
 
 export interface Services extends ReviewServices {
+  ci: ReturnType<typeof import('./ci.mjs').createCiService>;
   memories: ReturnType<typeof import('./memories.mjs').createMemoriesService>;
   terms: ReturnType<typeof import('./terms.mjs').createTermsService>;
   settings: SettingsService;

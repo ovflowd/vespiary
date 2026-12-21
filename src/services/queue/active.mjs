@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
+import { published } from '../ci.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
 import { completionOutcome } from '../job-model.mjs';
 import { suggestMemories } from '../memories.mjs';
@@ -119,6 +120,7 @@ export const complete = async (deps, id, token, result = {}) => {
 
     const now = clock.now();
     const { metadata, pushError, pushSkipped } = completionOutcome(row, result);
+    await published(deps, row.project_id, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
     await onCompletion(deps, row, { ...result, metadata }, now);
     await store.run(

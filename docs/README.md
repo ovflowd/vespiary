@@ -14,6 +14,7 @@ the reference lists every command, setting and route.
 
 - [Git policy](git.md) for delivery, cleanup and hooks
 - [Orchestrator doctor](orchestrator-doctor.md) for stale status and automatic recovery
+- [Observe GitHub CI](ci-observe.md) for branch results and reviewed fix jobs
 - [Job capacity](capacity.md) for memory admission, pressure handling and settings
 - [Review autopilot](review-autopilot.md) for automatic reviews, fixes and owner decisions
 - [Review convergence](review-convergence.md) for the release policy, structured findings and follow-ups

@@ -4,12 +4,14 @@ import { providerOverrides } from '#config/effort.mjs';
 import { storedProjectReview } from '#config/sections/agents.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
+import { isPlainObject } from '#config/utils.mjs';
 
+import { ciSettings } from './ci.mjs';
 import { patterns } from './job-branch.mjs';
 import { parseReview, toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
 import { reviewPolicy } from './review/policy.mjs';
-import { fromJson } from './utils.mjs';
+import { fromJson, toJson } from './utils.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Job,ServiceDeps} from './types.d.ts' */
 /** A fix branch may have a different job ID from the root of its series.
@@ -114,11 +116,37 @@ export async function enrollReview(deps, row, result, now) {
   }
 }
 
-/** @param {unknown} raw - Sparse project overrides */
-export function storedOverrides(raw) {
-  const value = storedProjectReview(fromJson(raw, null));
+/** Detect values saved before CI became a reserved override.
+ * @param {unknown} ci - Stored override */
+const isLegacyCi = ci => ci !== undefined && !ciSettings.safeParse(ci).success;
+
+/** Keep an omitted legacy CI override on replacement, and clear CI on an explicit null.
+ * @param {Record<string, unknown> | undefined} replacement - Validated replacement
+ * @param {unknown} [previousCi] - Original stored value */
+export function serializeOverrides(replacement, previousCi) {
+  if (replacement === undefined) {
+    return undefined;
+  }
+  const { ci, ...overrides } = replacement;
+  if (ci === undefined && isLegacyCi(previousCi)) {
+    return toJson({ ...overrides, ci: previousCi });
+  }
+  return toJson(ci === null ? overrides : replacement);
+}
+
+/** @param {unknown} raw - Sparse project overrides
+ * @param {boolean} includeLegacyCi - Keep the original value for an owner export or update */
+export function storedOverrides(raw, includeLegacyCi = false) {
+  const parsed = fromJson(raw, null);
+  if (!isPlainObject(parsed)) {
+    return parsed;
+  }
+  const value = storedProjectReview({ ...parsed });
+  if (!includeLegacyCi && isLegacyCi(value.ci)) {
+    delete value.ci;
+  }
   for (const key of ['mergeQueue', 'land']) {
-    if (value?.[key]) {
+    if (value[key]) {
       value[key] = storedPolicy(value[key]);
     }
   }
@@ -133,6 +161,7 @@ export const overrideSchema = providerOverrides
   )
   .optional();
 const projectSettings = z.looseObject({
+  ci: ciSettings.nullish(),
   review: reviewPolicy.optional(),
   gitPolicy: projectPolicy.optional(),
   protectedBranches: patterns.optional(),

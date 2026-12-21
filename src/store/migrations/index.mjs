@@ -56,6 +56,7 @@ import * as decisionRecipient from './055_decision_recipient.mjs';
 import * as reconcileReviewGrants from './056_reconcile_review_grants.mjs';
 import * as projectRevision from './057_project_revision.mjs';
 import * as tunnelSessions from './058_tunnel_sessions.mjs';
+import * as ci from './059_ci.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -119,4 +120,5 @@ export const MIGRATIONS = [
   reconcileReviewGrants,
   projectRevision,
   tunnelSessions,
+  ci,
 ];

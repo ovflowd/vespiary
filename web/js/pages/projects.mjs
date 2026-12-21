@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../components/buttons.mjs';
+import { CiChip, ProjectCi } from '../components/ci.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
@@ -130,6 +131,7 @@ const ProjectRow = ({ project, icon, git, onEdit, onRemove }) =>
       />
     </td>
     <td>
+      ${project.ci && html`<div class="row"><button type="button" class="small" aria-label=${`CI for ${project.name}`} onClick=${() => setQuery({ ci: project.id })}>CI</button><${CiChip} ci=${project.ci.current} /></div>`}
       ${project.defaultBranch ? html`<${TruncatedText} text=${project.defaultBranch}><span>${project.defaultBranch}</span><//>` : html`<span class="muted">default</span>`}
     </td>
     <td>
@@ -274,13 +276,20 @@ const useProjectDialogs = (list, reload) => {
   return { target, setEditing, close, saved };
 };
 
+/** Refresh projects when a CI observation changes. */
+const useProjects = () =>
+  useResource(signal => api.get('/projects', { signal }), [], {
+    events: ['ci.updated'],
+    intervalMs: 30000,
+  });
+
 /**
  * The projects table, its empty state and its dialogs.
  *
  * @returns {Markup} The panel
  */
 const ProjectsPanel = () => {
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   const git = useProjectGit();
   /** @param {any} project - A project */
   const iconOf = project => sourceIcon(project, git.accounts);
@@ -329,6 +338,7 @@ const ProjectsPanel = () => {
         ${list.map(project => html`<${ProjectRow} project=${project} icon=${iconOf(project)} git=${git} onEdit=${setEditing} onRemove=${remove} />`)}
       <//>
     <//>
+    <${CiDialog} list=${list} />
     <${DraftedDialogs}
       adding=${adding}
       editing=${target}
@@ -386,3 +396,19 @@ export const ProjectsPage = () => {
       ${panelOf(tab)}
     </div>`;
 };
+
+/** @param {{list:any[]}} props - Visible projects */
+function CiDialog({ list }) {
+  const selected = list.find(
+    p => p.ci && p.id === location.value.query.get('ci')
+  );
+  return html`
+    <${Modal}
+      open=${Boolean(selected)}
+      title=${`CI · ${selected?.name ?? ''}`}
+      onClose=${() => setQuery({ ci: null })}
+    >
+      ${selected && html`<${ProjectCi} project=${selected} />`}
+    <//>
+  `;
+}

@@ -61,6 +61,7 @@ const ACTIONS = new Map([
   ['integration.test', 'tested an integration'],
   ['janitor.run', 'ran cleanup'],
   ['job.enqueue', 'queued @'],
+  ['ci.fix', 'queued CI fix @'],
   ['job.cancel', 'cancelled @'],
   ['job.delete', 'deleted @'],
   ['review.transition', 'updated the review loop for @'],

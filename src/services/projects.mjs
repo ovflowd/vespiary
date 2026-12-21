@@ -10,6 +10,7 @@ import { rootProblem } from '#sources/names.mjs';
 
 import { SOURCE_WRITE_KIND } from './constants.mjs';
 import {
+  serializeOverrides,
   overrideSchema,
   validSettings,
   invalidSettings,
@@ -179,9 +180,10 @@ const remoteOf = async ({ store }, data) => {
  * The columns an update writes, for the fields it sets.
  *
  * @param {z.output<typeof updateSchema>} data - The validated update
+ * @param {unknown} previousCi - Original stored CI override
  * @returns {[string, SqlValue][]} Column and value pairs
  */
-const changedColumns = data => {
+const changedColumns = (data, previousCi) => {
   /** @type {Record<string, SqlValue | undefined>} */
   const columns = {
     source: data.source,
@@ -192,10 +194,7 @@ const changedColumns = data => {
     push_branches:
       data.pushBranches === undefined ? undefined : toFlag(data.pushBranches),
     labels: data.labels === undefined ? undefined : toJson(data.labels),
-    provider_overrides:
-      data.providerOverrides === undefined
-        ? undefined
-        : toJson(data.providerOverrides),
+    provider_overrides: serializeOverrides(data.providerOverrides, previousCi),
     sync: data.sync === undefined ? undefined : toJson(data.sync),
   };
 
@@ -208,12 +207,13 @@ const changedColumns = data => {
  * Lists every project, by name.
  *
  * @param {ServiceDeps} deps - The store
+ * @param {{ includeLegacyCi?: boolean }} [options] - Include the original CI override
  * @returns {Promise<Project[]>} The projects
  */
-const list = async ({ store }) => {
+const list = async ({ store }, { includeLegacyCi } = {}) => {
   const rows = await store.all('SELECT * FROM projects ORDER BY name');
 
-  return rows.filter(validSettings).map(toProject);
+  return rows.filter(validSettings).map(row => toProject(row, includeLegacyCi));
 };
 
 /**
@@ -221,7 +221,7 @@ const list = async ({ store }) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The project id or name
- * @param {{ idOnly?: boolean, lock?: boolean }} [options] - Require an id or lock for update
+ * @param {{ idOnly?: boolean, lock?: boolean, includeLegacyCi?: boolean }} [options] - Require an id or lock for update
  * @returns {Promise<Project | null>} The project, or null
  */
 const find = async ({ store, tx }, idOrName, options = {}) => {
@@ -242,7 +242,7 @@ const find = async ({ store, tx }, idOrName, options = {}) => {
     );
     throw invalid(text);
   }
-  return row ? toProject(row) : null;
+  return row ? toProject(row, options.includeLegacyCi) : null;
 };
 
 /**
@@ -250,7 +250,7 @@ const find = async ({ store, tx }, idOrName, options = {}) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The project id or name
- * @param {{ idOnly?: boolean, lock?: boolean }} [options] - Require an id or lock for update
+ * @param {{ idOnly?: boolean, lock?: boolean, includeLegacyCi?: boolean }} [options] - Require an id or lock for update
  * @returns {Promise<Project>} The project
  */
 const get = async (deps, idOrName, options) => {
@@ -307,7 +307,7 @@ const create = async (deps, input) => {
         toFlag(data.reviewInstall ?? false),
         toFlag(push.enabled),
         toJson(data.labels ?? []),
-        toJson(data.providerOverrides ?? {}),
+        serializeOverrides(data.providerOverrides) ?? '{}',
         remoteId,
         toJson('sync' in data ? (data.sync ?? {}) : {}),
         clock.now(),
@@ -333,7 +333,10 @@ const create = async (deps, input) => {
 const update = (deps, idOrName, patch, revision) =>
   deps.tx.run(async () => {
     const data = parseInput(updateSchema, patch, 'project update');
-    const current = await get(deps, idOrName, { lock: true });
+    const current = await get(deps, idOrName, {
+      lock: true,
+      includeLegacyCi: true,
+    });
     if (revision !== undefined && current.revision !== revision) {
       throw conflict('Project changed elsewhere', { current });
     }
@@ -346,7 +349,7 @@ const update = (deps, idOrName, patch, revision) =>
       current.providerOverrides,
       data.providerOverrides
     );
-    const changes = changedColumns(data);
+    const changes = changedColumns(data, current.providerOverrides?.ci);
 
     if (changes.length > 0) {
       await deps.store.run(
