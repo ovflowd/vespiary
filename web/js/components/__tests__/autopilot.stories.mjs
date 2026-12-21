@@ -21,14 +21,11 @@ const round = {
 };
 /** @import {StoryObj} from '@storybook/preact-vite' */
 /** @type {StoryObj} */
-export const Waiting = {
+export const NeedsOwner = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText(
-        'Review loop: round 9/12, extended automatically, needs owner'
-      )
-    ).toBeVisible();
+    await expect(canvas.getByText('Needs owner')).toBeVisible();
+    await userEvent.click(canvas.getByText('View rounds'));
     await userEvent.click(canvas.getByText('MINOR follow-up'));
     await expect(canvas.getByText('Copy for issue')).toBeVisible();
   },
@@ -52,7 +49,7 @@ const Editor = () => {
 };
 
 /** @type {StoryObj} */
-export const Paused = {
+export const Settings = {
   render: () => html`<${Editor} />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -67,7 +64,7 @@ export const Paused = {
 };
 
 /** @type {StoryObj} */
-export const Converging = {
+export const Done = {
   render: () =>
     html`<${ReviewHistory}
       job=${{
@@ -104,6 +101,61 @@ export const Converging = {
     await expect(
       canvas.getByRole('img', { name: 'Blockers per round: 2, 1, 0' })
     ).toBeVisible();
+    await userEvent.click(canvas.getByText('View rounds'));
     await expect(canvas.getByText(/Downgraded by policy/)).toBeVisible();
+  },
+};
+
+/** @param {string} status - Loop phase
+ * @param {object} [extra] - Progress overrides */
+const loop = (status, extra = {}) =>
+  html`<${ReviewHistory}
+    job=${{ id: 'j_work', metadata: { commit: head }, autopilot: { root: 'j_work', workId: 'j_work', round: 3, limit: 3, status, counts: [4, 2], trend: 'converging', history: [round], ...extra } }}
+    reload=${() => {}}
+  />`;
+
+/** @type {StoryObj} */
+export const Running = {
+  render: () => loop('reviewing'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('button', { name: 'Pause loop' })
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel loop' }));
+    await expect(canvas.getByRole('dialog')).toBeVisible();
+    await userEvent.click(canvas.getByText('Keep loop'));
+    await expect(canvas.queryByRole('dialog')).toBeNull();
+  },
+};
+export const Paused = {
+  render: () => loop('paused', { counts: [2, 2], trend: 'flat' }),
+};
+export const TieBreak = { render: () => loop('tie-break') };
+export const ExtendedRounds = {
+  render: () =>
+    loop('reviewing', {
+      limit: 6,
+      round: 4,
+      automatic: true,
+      extensions: [{ round: 3, limit: 6, reason: 'Blockers decreased.' }],
+      counts: [1, 2, 3],
+      trend: 'diverging',
+    }),
+};
+
+/** @type {StoryObj} */
+export const ReviewJob = {
+  render: () =>
+    html`<${ReviewHistory}
+      job=${{ id: 'j_review', state: 'running', metadata: { reviewCommit: head }, autopilot: { root: 'j_work', status: 'tie-break', round: 3, limit: 3, counts: [4, 2, 1], trend: 'converging' } }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('bbbbbbb')).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: 'View rounds' })
+    ).toHaveAttribute('href', '#/jobs/j_work?rounds');
   },
 };

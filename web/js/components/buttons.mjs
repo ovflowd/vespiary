@@ -99,6 +99,17 @@ export const ActionButton = ({
     : button;
 };
 
+/** An icon action with a matching tooltip and accessible name.
+ * @param {{icon:string,label:string,onClick:()=>unknown}} props - Action and label */
+export const IconActionButton = ({ icon, label, onClick }) =>
+  html`<${ActionButton}
+    class="small ghost icon"
+    label=${label}
+    tooltip
+    onClick=${onClick}
+    ><${Icon} name=${icon}
+  /><//>`;
+
 /**
  * The primary submit button of a form, with a spinner while it submits.
  *

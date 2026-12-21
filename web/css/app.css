@@ -6858,3 +6858,56 @@ button.preference-switch[aria-checked='true'] {
   outline: 2px solid var(--focus);
   border-radius: var(--radius-sm);
 }
+
+.card.review-loop > header {
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
+}
+.review-loop > header > .row {
+  flex: 1 1 24rem;
+}
+.review-loop > p {
+  margin: 0;
+}
+.review-actions {
+  margin-left: auto;
+  gap: 0.2rem;
+}
+.review-rounds,
+.review-trend,
+.review-actions {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.review-rounds {
+  max-width: 100%;
+}
+.review-track {
+  min-width: 0;
+  display: flex;
+  gap: 2px;
+}
+.review-track > span {
+  width: 0.65rem;
+  height: 0.4rem;
+  border-radius: 2px;
+  background: var(--border);
+}
+.review-track > .filled {
+  background: var(--accent);
+}
+.review-track > [data-extension] {
+  margin-left: 0.25rem;
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+.review-history {
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.review-cancel {
+  width: min(22rem, 90vw);
+  color: var(--text);
+  white-space: normal;
+}

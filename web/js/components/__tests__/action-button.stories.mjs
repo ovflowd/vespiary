@@ -1,5 +1,5 @@
 import { html } from '../../lib/html.mjs';
-import { ActionButton } from '../buttons.mjs';
+import { ActionButton, IconActionButton } from '../buttons.mjs';
 import { Icon } from '../icons.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -15,6 +15,7 @@ const slow = () => new Promise(resolve => setTimeout(resolve, 1000));
 export default {
   title: 'Actions/ActionButton',
   component: ActionButton,
+  subcomponents: { IconActionButton },
   args: { onClick: slow, children: 'Retry' },
 };
 
@@ -25,6 +26,7 @@ export const Default = {};
 export const Kinds = {
   render: () =>
     html`<div class="row">
+      <${IconActionButton} icon="pause" label="Pause" onClick=${slow} />
       <${ActionButton} onClick=${slow}>Default<//>
       <${ActionButton} class="primary" onClick=${slow}>Approve<//>
       <${ActionButton} class="danger" onClick=${slow}>Deny<//>
