@@ -3,6 +3,7 @@ import { expect, fireEvent, spyOn, userEvent, waitFor } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { MemoryPage } from '../../pages/memory.mjs';
+import { DraftProvider } from '../draft-status.mjs';
 import { MemoryList } from '../memory-list.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
@@ -101,7 +102,8 @@ export const EmptyList = { args: { items: [] } };
  * @returns {StoryObj<typeof MemoryPage>} Full page story
  */
 const page = (records, admin = true, waitForSave) => ({
-  render: () => html`<${MemoryPage} />`,
+  render: (_, { id }) =>
+    html`<${DraftProvider} scope=${id}><${MemoryPage} /><//>`,
   beforeEach: () => {
     const real = globalThis.fetch;
     let rows = [...records];

@@ -75,6 +75,7 @@ the reference lists every command, setting and route.
 - [Contributing](../CONTRIBUTING.md): the development setup, code style, tests and releases
 - [Writing the docs](contributing/documentation.md): how these pages are organized, the page
   template, what is generated from the code, and the checks
+- [Dashboard form drafts](web-forms.md)
 - [Job tools and skills](design/mcp-skills.md)
 - [Memory design](design/memories.md) and local retrieval
 - [Several orchestrators](design/multi-orchestrator.md): design of how orchestrators share requests

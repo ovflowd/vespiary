@@ -230,7 +230,11 @@ function InstallControls({ item, initial, apply }) {
             <${Scope} scope=${item.scope} initial=${initial} apply=${apply} />
             <details>
               <summary>Edit declaration</summary>
-              <${Editor} initial=${initial} apply=${apply} />
+              <${Editor}
+                entityId=${item.id}
+                initial=${initial}
+                apply=${apply}
+              />
             </details>`
         : null
     }

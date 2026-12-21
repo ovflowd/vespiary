@@ -12,8 +12,12 @@ import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { GitLoginTool } from '../../components/login-tool.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  createWithDraft,
+  draftFields,
+  useDraftForm,
+} from '../../lib/use-draft-form.mjs';
 import {
   ClientIdField,
   DeviceProgress,
@@ -242,29 +246,24 @@ export const AccountForm = ({
   onCancel = onDone,
   hostType = 'github',
 }) => {
-  const [raw, set] = useDraft(
-    /** @type {AccountDraft} */ ({
-      label: '',
-      host: DEFAULT_HOSTS[hostType] ?? '',
-      hostType,
-      method: DEFAULT_HOSTS[hostType] ? 'cli' : 'token',
-      username: '',
-      appId: '',
-      secret: '',
-      clientId: '',
-      generate: true,
-      isDefault: true,
-    })
-  );
+  const edits = useGitAccountDraft(hostType);
+  const raw = /** @type {AccountDraft} */ (edits.values);
+  const { set } = edits;
   const draft = withValidMethod(raw);
   const signIn = SIGN_IN.has(draft.method);
   const [created, setCreated] = useState(/** @type {any} */ (null));
   const submit = useDialogSubmit(
-    () => send(draft),
+    () =>
+      createWithDraft(edits, values =>
+        send(withValidMethod(/** @type {AccountDraft} */ (values)))
+      ),
     added => {
+      if (!added) {
+        return;
+      }
       if (signIn || added.publicKey) {
         setCreated(added);
-      } else {
+      } else if (!edits.isDirty()) {
         onDone();
       }
     }
@@ -284,7 +283,15 @@ export const AccountForm = ({
     <${AccountFields} draft=${draft} set=${set} errors=${submit.errors} />
     <${FormError} message=${submit.error} />
     <${FormActions}>
-      <button type="button" onClick=${onCancel}>Cancel</button>
+      <button
+        type="button"
+        onClick=${() => {
+          edits.discard();
+          onCancel();
+        }}
+      >
+        Cancel
+      </button>
       <${GitLoginTool} method=${draft.method} hostType=${draft.hostType}
         ><${SubmitButton}
           busy=${submit.busy}
@@ -295,3 +302,25 @@ export const AccountForm = ({
     <//>
   <//>`;
 };
+
+/** @param {string} hostType - Default Git host type */
+function useGitAccountDraft(hostType) {
+  const initial = {
+    label: '',
+    host: DEFAULT_HOSTS[hostType] ?? '',
+    hostType,
+    method: DEFAULT_HOSTS[hostType] ? 'cli' : 'token',
+    username: '',
+    appId: '',
+    secret: '',
+    clientId: '',
+    generate: true,
+    isDefault: true,
+  };
+  return useDraftForm({
+    key: 'git-account-create',
+    entityId: hostType,
+    serverValue: initial,
+    fields: draftFields(initial, ['secret']),
+  });
+}

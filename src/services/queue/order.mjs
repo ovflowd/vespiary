@@ -156,14 +156,23 @@ export const move = async (deps, id, to, actor) => {
  * @param {QueueDeps} deps - The store, transactor and clock
  * @param {string} id - The job id
  * @param {number} priority - The new priority
- * @param {Actor} actor - Who changed it
+ * @param {Actor & {revision?: number}} actor - Who changed it and expected job update stamp
  * @returns {Promise<Job>} The job
  */
-export const setPriority = async (deps, id, priority, actor) => {
+export const setPriority = async (deps, id, priority, { by, revision }) => {
   const value = parseInput(prioritySchema, priority, 'priority');
 
   await deps.tx.run(async () => {
     const row = await lockJob(deps, id);
+
+    if (revision !== undefined && revision !== Number(row.updated_at)) {
+      throw conflict('Job changed elsewhere', {
+        current: {
+          value: { priority: String(row.priority) },
+          revision: Number(row.updated_at),
+        },
+      });
+    }
 
     if (row.state !== 'queued' && row.state !== 'parked') {
       throw conflict(
@@ -187,7 +196,7 @@ export const setPriority = async (deps, id, priority, actor) => {
       to: 'priority',
       priority: value,
       previousPriority: Number(row.priority),
-      by: actor.by,
+      by,
     });
   });
 

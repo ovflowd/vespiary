@@ -10,6 +10,7 @@ import {
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { authState } from '../../lib/session.mjs';
 import { Timeline } from '../../pages/integrations/activity.mjs';
 import { CatalogPanel, listings } from '../../pages/integrations/catalog.mjs';
 import { History, Mirror } from '../../pages/integrations/hubs.mjs';
@@ -21,6 +22,7 @@ import {
   Store,
 } from '../../pages/integrations/store.mjs';
 import { JobCatalog } from '../../pages/job.mjs';
+import { DraftProvider } from '../draft-status.mjs';
 import { Marketplace, MarketplaceDetail } from '../marketplace.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
@@ -818,6 +820,96 @@ export const PreserveHubDraftAcrossTabs = {
     const hub = within(/** @type {HTMLElement} */ (heading.closest('section')));
     await expect(hub.getByLabelText('Catalog action (JSON)')).toHaveValue(
       JSON.stringify(draft)
+    );
+  },
+};
+
+const versions = ['1', '2'].map(version => ({
+  name: 'guide',
+  version,
+  checksum: `checksum-${version}`,
+  status: 'verified',
+  files: [],
+  tags: [],
+}));
+const catalog = {
+  hubs: {
+    manuals: { source: { name: 'manuals', url: 'offline' }, items: versions },
+  },
+};
+const pins = listings(catalog).filter(item => item.hub === 'manuals');
+
+/** Switch between versions while keeping the dashboard's draft store. */
+function Versions() {
+  const [index, select] = useState(0);
+  return html`<${DraftProvider} scope="catalog-versions-story">
+    ${pins.map((item, position) => html`<button type="button" onClick=${() => select(position)}>Version ${item.version}</button>`)}
+    <${CatalogPanel} id=${pins[index].id} />
+  <//>`;
+}
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const VersionDrafts = {
+  render: () => html`<${Versions} />`,
+  beforeEach: () => {
+    const fetch = globalThis.fetch;
+    const auth = authState.value;
+    authState.value = {
+      setup: { completed: true, codeActive: false },
+      authenticated: true,
+      session: null,
+      instance: { name: 'Vespiary', rpName: 'Vespiary' },
+      user: {
+        actor: 'owner',
+        via: 'passkey',
+        role: 'owner',
+        credentialId: null,
+        person: null,
+        rights: { admin: true, actions: [], projects: null },
+      },
+    };
+    globalThis.fetch = async (input, config) => {
+      if (String(input).endsWith('/mcp-servers')) {
+        return Response.json(catalog);
+      }
+      if (String(input).endsWith('/projects')) {
+        return Response.json({ projects: [] });
+      }
+      return fetch(input, config);
+    };
+    return () => {
+      globalThis.fetch = fetch;
+      authState.value = auth;
+    };
+  },
+  play: async ({ canvas }) => {
+    const declaration = await canvas.findByText('Edit declaration');
+    await userEvent.click(declaration);
+    const first = await canvas.findByLabelText('Catalog action (JSON)');
+    const edited = '{"checksum":"checksum-1","action":"install","global":true}';
+    await userEvent.clear(first);
+    await userEvent.paste(edited);
+    await userEvent.click(canvas.getByRole('button', { name: 'Version 2' }));
+    const secondDeclaration = await canvas.findByText('Edit declaration');
+    await userEvent.click(secondDeclaration);
+    const second = await canvas.findByLabelText('Catalog action (JSON)');
+    await expect(second).toHaveValue(
+      JSON.stringify(
+        {
+          action: 'install',
+          hub: 'manuals',
+          name: 'guide',
+          checksum: 'checksum-2',
+        },
+        null,
+        2
+      )
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Version 1' }));
+    const returnedDeclaration = await canvas.findByText('Edit declaration');
+    await userEvent.click(returnedDeclaration);
+    await expect(canvas.getByLabelText('Catalog action (JSON)')).toHaveValue(
+      edited
     );
   },
 };

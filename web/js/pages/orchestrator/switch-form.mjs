@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'preact/hooks';
-
 import { confirmAction } from '../../components/dialog.mjs';
+import { DraftStatus } from '../../components/draft-status.mjs';
 import {
   CheckField,
   FormActions,
@@ -11,11 +10,12 @@ import { Icon } from '../../components/icons.mjs';
 import { TargetFields } from '../../components/model-picker.mjs';
 import { StartFailure } from '../../components/terms.mjs';
 import { FormError, Loading } from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
+import { api, ApiError } from '../../lib/api.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -78,37 +78,6 @@ const SwitchFields = ({ draft, set, setDraft }) => {
 };
 
 /**
- * @param {string} id - Orchestrator id
- * @param {any} status - Configured target
- * @returns {ReturnType<typeof useState<any>>} Editable configuration
- */
-const useDraft = (id, status) => {
-  const [draft, setDraft] = useState(/** @type {any} */ (null));
-
-  const current = status?.configured ?? status;
-  useEffect(() => {
-    if (status) {
-      setDraft({
-        provider: current.provider,
-        effort: current.effort ?? '',
-        model: current.model ?? '',
-        mode: current.mode,
-        enabled: status.enabled,
-      });
-    }
-  }, [
-    id,
-    current?.provider,
-    current?.model,
-    current?.mode,
-    current?.effort,
-    status?.enabled,
-  ]);
-
-  return [draft, setDraft];
-};
-
-/**
  * Provider, model, mode and switch of one orchestrator; a change takes effect
  * on restart.
  *
@@ -117,35 +86,30 @@ const useDraft = (id, status) => {
  * @returns {Markup} The form
  */
 export const SwitchForm = ({ id, status, onSaved }) => {
-  const [draft, setDraft] = useDraft(id, status);
-  const form = useSubmit(async () => {
-    await api.patch(`/orchestrators/${encodeURIComponent(id)}`, {
-      provider: draft.provider,
-      effort: draft.effort || null,
-      model: draft.model || null,
-      mode: draft.mode,
-      enabled: draft.enabled,
-    });
-    if (draft.enabled) {
-      await offerRestart(id);
-    }
-    onSaved();
+  const initial = configured(status);
+  const edits = useDraftForm({
+    key: 'orchestrator-target',
+    entityId: id,
+    serverValue: initial,
+    revision: status?.revision,
+    fields: draftFields(initial),
   });
+  const draft = edits.values;
+  const form = useOrchestratorSave(id, edits, onSaved);
 
-  if (!draft) {
+  if (!status) {
     return html`<${Loading} />`;
   }
 
-  /**
-   * @param {string} key - The field
-   * @param {unknown} value - Its new value
-   */
-  const set = (key, value) => setDraft({ ...draft, [key]: value });
+  /** @param {string} key - Field name
+   * @param {unknown} value - Its new value */
+  const set = (key, value) => edits.set(key)(value);
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${FormLock} busy=${form.busy}>
       <p class="muted">Each change takes effect on restart.</p>
-      <${SwitchFields} setDraft=${setDraft} draft=${draft} set=${set} />
+      <${SwitchFields} setDraft=${edits.replace} draft=${draft} set=${set} />
+      <${DraftStatus} form=${edits} />
       <${FormError}
         message=${form.error && html`<${StartFailure} source=${{ error: form.error, provider: draft.provider }} />`}
       />
@@ -156,6 +120,7 @@ export const SwitchForm = ({ id, status, onSaved }) => {
         <button
           type="submit"
           class="primary"
+          disabled=${form.busy || !edits.dirty}
           aria-busy=${form.busy ? 'true' : undefined}
         >
           Save
@@ -164,3 +129,63 @@ export const SwitchForm = ({ id, status, onSaved }) => {
     <//>
   </form>`;
 };
+
+/** @param {string} id - Edited orchestrator
+ * @param {ReturnType<typeof useDraftForm>} edits - Target and mode
+ * @param {() => void} onSaved - Refresh the live fleet */
+function useOrchestratorSave(id, edits, onSaved) {
+  return useSubmit(async () => {
+    let restart = false;
+    let saved;
+    try {
+      saved = await edits.save(
+        async ({ patch, values, revision }) => {
+          if (revision === undefined) {
+            Object.assign(patch, values);
+          }
+          for (const key of ['effort', 'model']) {
+            if (key in patch) {
+              patch[key] ||= null;
+            }
+          }
+          const result = await api.patch(
+            `/orchestrators/${encodeURIComponent(id)}`,
+            patch,
+            {
+              headers:
+                revision === undefined
+                  ? undefined
+                  : { 'if-match': String(revision) },
+            }
+          );
+          restart = values.enabled;
+          return { value: configured(result), revision: result.revision };
+        },
+        { reloadConflict: true }
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        onSaved();
+      }
+      throw error;
+    }
+    if (saved) {
+      if (restart) {
+        await offerRestart(id);
+      }
+      onSaved();
+    }
+  });
+}
+
+/** @param {any} status - Live or stopped orchestrator */
+function configured(status) {
+  const current = status?.configured ?? status;
+  return {
+    provider: current?.provider,
+    effort: current?.effort ?? '',
+    model: current?.model ?? '',
+    mode: current?.mode,
+    enabled: status?.enabled,
+  };
+}

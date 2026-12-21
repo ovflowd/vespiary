@@ -18,15 +18,60 @@ export const modelSchema = z.strictObject({
   model: modelId.nullable().optional(),
   effort,
 });
+export const modelPatchSchema = modelSchema.partial();
+
+const snapshot = z.object({ model: modelId.nullable(), effort });
+const nodeTargets = z.object({
+  base: snapshot,
+  nodes: z.array(snapshot.extend({ nodeId: z.string() })),
+});
+
+/**
+ * A null model in a partial edit resets it to the routing default.
+ * @param {string|null|undefined} model - Patch field
+ * @param {z.output<typeof snapshot>|undefined} previous - Saved target
+ * @param {string|null} fallback - Routing default
+ */
+function editedModel(model, previous, fallback) {
+  if (model === undefined) {
+    return previous ? previous.model : fallback;
+  }
+  return previous && model === null ? fallback : model;
+}
+
+/**
+ * On reset, new nodes previously used the saved base effort.
+ * @param {{nodeId:string,model?:string|null,effort?:string|null}[]} nodes - Current matching defaults
+ * @param {{saved?:z.output<typeof nodeTargets>,model?:string|null}} input - Edit
+ * @param {(node?:{model?:string|null,effort?:string|null},previous?:z.output<typeof snapshot>)=>{model:string|null,effort:string|null}} choose - Resolve one target
+ */
+function selectNodes(nodes, { saved, model }, choose) {
+  const selected = (saved?.nodes ?? []).map(entry => ({
+    nodeId: entry.nodeId,
+    ...choose(
+      nodes.find(node => node.nodeId === entry.nodeId),
+      entry
+    ),
+  }));
+  if (!saved || model === null) {
+    for (const node of nodes) {
+      if (!selected.some(entry => entry.nodeId === node.nodeId)) {
+        selected.push({ nodeId: node.nodeId, ...choose(node, saved?.base) });
+      }
+    }
+  }
+  return selected;
+}
 
 /**
  * Resolve the base and node choices before validating the effort.
  * @param {Pick<import('#config/types.d.ts').Settings, 'providers'|'swarm'>} config - Routing defaults
  * @param {Record<string, unknown>} overrides - Project overrides
  * @param {string} provider - Provider id
- * @param {{model?:string|null, effort?:string|null,nodeAffinity?:string|null}} input - Job fields
+ * @param {{model?:string|null, effort?:string|null,nodeAffinity?:string|null,saved?:z.output<typeof nodeTargets>}} input - Job fields
  */
 const targetChoices = ({ providers, swarm }, overrides, provider, input) => {
+  const { saved } = input;
   const override = overrides[provider];
   const project =
     typeof override === 'string'
@@ -48,22 +93,21 @@ const targetChoices = ({ providers, swarm }, overrides, provider, input) => {
     ) ?? [];
   /** Resolve each field independently.
    * @param {{model?:string|null,effort?:string|null}} [node] - Node preference
+   * @param {z.output<typeof snapshot>} [previous] - Saved target
    * @returns {{model:string|null,effort:string|null}} Effective choice
    */
-  const choose = (node = {}) => {
-    const model =
-      input.model === undefined
-        ? (project.model ?? node.model ?? fallback)
-        : input.model;
-    const level =
-      input.effort === undefined
-        ? (project.effort ?? node.effort ?? defaults?.effort ?? null)
-        : input.effort;
+  const choose = (node = {}, previous) => {
+    const defaultModel = project.model ?? node.model ?? fallback;
+    const model = editedModel(input.model, previous, defaultModel);
+    const defaultEffort = previous
+      ? (previous.effort ?? null)
+      : (project.effort ?? node.effort ?? defaults?.effort ?? null);
+    const { effort: level = defaultEffort } = input;
     return { model, effort: level };
   };
   return {
-    base: choose(input.nodeAffinity ? nodes[0] : undefined),
-    nodes: nodes.map(entry => ({ nodeId: entry.nodeId, ...choose(entry) })),
+    base: choose(input.nodeAffinity ? nodes[0] : undefined, saved?.base),
+    nodes: selectNodes(nodes, input, choose),
   };
 };
 
@@ -297,38 +341,89 @@ export const resolveTarget = async (deps, overrides, provider, input) => {
   return target;
 };
 
+/** Reads snapshots from current and pre-snapshot queued jobs.
+ * @param {import('#store/types.d.ts').Row} row - Locked job
+ */
+function savedTargets(row) {
+  return parseInput(
+    nodeTargets,
+    row.node_targets
+      ? fromJson(row.node_targets, null)
+      : {
+          base: { model: row.model ?? null, effort: row.effort ?? null },
+          nodes: [],
+        },
+    'node targets'
+  );
+}
+
+/** @param {import('#store/types.d.ts').Row} row - Current job
+ * @param {number} [revision] - Expected job update stamp */
+function assertRevision(row, revision) {
+  const current = {
+    provider: row.provider,
+    model: row.model ?? '',
+    effort: row.effort ?? '',
+  };
+  if (revision !== undefined && revision !== Number(row.updated_at)) {
+    throw conflict('Job changed elsewhere', {
+      current: { value: current, revision: Number(row.updated_at) },
+    });
+  }
+}
+
+/**
+ * Resolve a queued job edit against its routing context.
+ * @param {QueueDeps} deps - Queue services
+ * @param {import('#store/types.d.ts').Row} row - Locked job
+ * @param {string} provider - Provider after applying the edit
+ * @param {{patch: z.output<typeof modelPatchSchema>, partial?: boolean}} edit - Model edit
+ */
+async function resolveModelEdit(deps, row, provider, { patch, partial }) {
+  const project = await deps.projects.get(String(row.project_id));
+  const saved =
+    partial && provider === row.provider ? savedTargets(row) : undefined;
+  return resolveTarget(deps, project.providerOverrides, provider, {
+    ...patch,
+    model: saved ? patch.model : (patch.model ?? undefined),
+    nodeAffinity: row.node_affinity,
+    labels: fromJson(row.labels, []),
+    saved,
+  });
+}
+
 /**
  * Change the target under the same row lock as other queue controls.
  * @param {QueueDeps} deps - Queue services
  * @param {string} id - Job id
- * @param {z.input<typeof modelSchema>} input - Target
- * @param {Actor} actor - Who changed it
+ * @param {z.input<typeof modelPatchSchema>} input - Target
+ * @param {Actor & { partial?: boolean, revision?: number }} actor - Who changed it and how
  * @returns {Promise<Job>} Updated job
  */
-export const setModel = async (deps, id, input, actor) => {
-  const data = parseInput(modelSchema, input, 'model');
+export const setModel = async (deps, id, input, { by, partial, revision }) => {
+  const patch = parseInput(
+    partial ? modelPatchSchema : modelSchema,
+    input,
+    'model'
+  );
   await deps.tx.run(async () => {
     const row = await lockJob(deps, id);
+    assertRevision(row, revision);
+    const provider = patch.provider ?? row.provider;
     if (row.state !== 'queued') {
       throw conflict('Only queued jobs can change model');
     }
-    if (row.account_id && row.provider !== data.provider) {
+    if (row.account_id && row.provider !== provider) {
       throw conflict('Job is pinned to an account');
     }
-    const project = await deps.projects.get(String(row.project_id));
     const {
       model,
       effort: level,
       targets,
-    } = await resolveTarget(deps, project.providerOverrides, data.provider, {
-      ...data,
-      model: data.model ?? undefined,
-      nodeAffinity: row.node_affinity,
-      labels: fromJson(row.labels, []),
-    });
+    } = await resolveModelEdit(deps, row, provider, { patch, partial });
     const metadata = schedulingMetadata(row);
     let available = row.available_at;
-    if (row.provider !== data.provider) {
+    if (row.provider !== provider) {
       if (metadata.usageLimitUntil === Number(available)) {
         available = null;
       }
@@ -338,7 +433,7 @@ export const setModel = async (deps, id, input, actor) => {
     await deps.store.run(
       'UPDATE jobs SET provider = ?, model = ?, effort = ?, node_targets = ?, available_at = ?, metadata = ?, updated_at = ? WHERE id = ?',
       [
-        data.provider,
+        provider,
         model,
         level,
         targets,
@@ -352,19 +447,13 @@ export const setModel = async (deps, id, input, actor) => {
       jobIds: [id],
       projectIds: [row.project_id],
       to: 'model',
-      provider: data.provider,
+      provider,
       model,
-      by: actor.by,
+      by,
     });
   });
   return reload(deps, id);
 };
-
-const snapshot = z.object({ model: modelId.nullable(), effort });
-const nodeTargets = z.object({
-  base: snapshot,
-  nodes: z.array(snapshot.extend({ nodeId: z.string() })),
-});
 
 /**
  * Apply the node snapshot before checking rejected or exhausted models.
@@ -375,11 +464,7 @@ export const selectNodeTarget = (candidate, nodeId) => {
   if (!candidate.node_targets) {
     return;
   }
-  const targets = parseInput(
-    nodeTargets,
-    fromJson(candidate.node_targets, null),
-    'node targets'
-  );
+  const targets = savedTargets(candidate);
   const match = targets.nodes.find(node => node.nodeId === nodeId);
   const { model, effort: level } = match ?? targets.base;
   Object.assign(candidate, { model, effort: level });

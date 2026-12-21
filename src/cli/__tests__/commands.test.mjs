@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { json as readJson } from 'node:stream/consumers';
 import { after, before, describe, it } from 'node:test';
 
 import { createAuthModule } from '#api/auth/index.mjs';
@@ -21,6 +24,43 @@ let d;
 let env;
 /** @type {ReturnType<typeof createMemoryPlatform> | undefined} */
 let telegram;
+
+it('changes a queue target on daemons that only expose the POST route', async t => {
+  const requests = /** @type {unknown[]} */ ([]);
+  const server = createServer(async (req, res) => {
+    if (req.method !== 'POST' || req.url !== '/api/v1/jobs/j1/model') {
+      res.writeHead(404).end();
+      return;
+    }
+    const body = await readJson(req);
+    const target =
+      /** @type {{provider: string, model: string|null, effort: string|null}} */ (
+        body
+      );
+    requests.push(target);
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ id: 'j1', ...target }));
+  });
+  t.after(() => server.close());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+
+  const result = await cli([
+    'queue',
+    'model',
+    'j1',
+    'codex',
+    '--url',
+    `http://127.0.0.1:${address.port}`,
+    '--json',
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+  const target = { provider: 'codex', model: null, effort: null };
+  assert.deepEqual(requests, [target]);
+  assert.deepEqual(result.json(), { id: 'j1', ...target });
+});
 
 /**
  * A Telegram adapter whose start fails the way a rejected bot token does: it

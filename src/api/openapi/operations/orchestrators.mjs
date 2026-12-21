@@ -119,6 +119,13 @@ export const ORCHESTRATOR_OPERATIONS = [
     summary: 'Change an orchestrator',
     roles: ADMIN,
     params: orchestratorIdParams,
+    headers: [
+      {
+        name: 'If-Match',
+        description:
+          'The current orchestrator settings revision returned in the fleet listing.',
+      },
+    ],
     body: updateBody,
   },
   {

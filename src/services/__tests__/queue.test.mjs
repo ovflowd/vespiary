@@ -83,6 +83,72 @@ for (const driver of DRIVERS) {
       await assert.rejects(settings.update('swarm', { effort: 'xhigh' }));
     });
 
+    for (const { patch, base, node } of [
+      {
+        patch: /** @type {const} */ ({ effort: 'high' }),
+        base: { model: 'base-model', effort: 'high' },
+        node: { model: 'node-model', effort: 'high' },
+      },
+      {
+        patch: /** @type {const} */ ({ provider: 'codex', model: 'new-model' }),
+        base: { model: 'new-model', effort: 'low' },
+        node: { model: 'new-model', effort: 'medium' },
+      },
+    ]) {
+      it(`preserves each queued target on a partial ${Object.keys(patch).at(-1)} edit`, async () => {
+        const { settings, queue } = t.services;
+        await settings.update('swarm', {
+          provider: 'codex',
+          model: 'base-model',
+          effort: 'low',
+          nodeModels: [
+            {
+              nodeId: 'n1',
+              provider: 'codex',
+              model: 'node-model',
+              effort: 'medium',
+            },
+          ],
+        });
+        const job = await enqueue('edit target');
+        await settings.update('swarm', { nodeModels: [] });
+        const edited = await queue.setModel(job.id, patch, {
+          ...by,
+          partial: true,
+        });
+        assert.deepEqual({ model: edited.model, effort: edited.effort }, base);
+        const leased = await queue.lease({ nodeId: 'n1' });
+        assert.deepEqual(
+          { model: leased?.model, effort: leased?.effort },
+          node
+        );
+      });
+    }
+
+    for (const existing of [false, true]) {
+      it(`resets newly configured node models with saved targets: ${existing}`, async () => {
+        const { settings, queue } = t.services;
+        const node = {
+          nodeId: 'n1',
+          provider: 'codex',
+          model: 'new',
+          effort: 'high',
+        };
+        await settings.update('swarm', {
+          provider: 'codex',
+          model: 'base',
+          effort: 'low',
+          nodeModels: existing ? [{ ...node, nodeId: 'n2' }] : [],
+        });
+        const job = await enqueue('reset');
+        await settings.update('swarm', { nodeModels: [node] });
+        await queue.setModel(job.id, { model: null }, { ...by, partial: true });
+        const leased = await queue.lease({ nodeId: 'n1' });
+        assert.equal(leased?.model, 'new');
+        assert.equal(leased?.effort, 'low');
+      });
+    }
+
     const haiku = { providerOverrides: { claude: 'claude-haiku-4-5' } };
     const high = { fallbacks: ['claude'], fallbackEfforts: { claude: 'high' } };
     const incompatible = /effort high not supported by claude-haiku-4-5/;

@@ -63,6 +63,8 @@ const EQUIVALENT = new Map([
   ['GET /orchestrators/x/pane/stream', 'GET /orchestrators/x/pane'],
   ['GET /nodes', 'GET /cluster/status'],
   ['PATCH /settings', 'PATCH /settings/x'],
+  // The CLI sends a complete target through the route older daemons expose.
+  ['PATCH /jobs/x/model', 'POST /jobs/x/model'],
 ]);
 
 /**

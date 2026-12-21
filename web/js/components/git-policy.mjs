@@ -1,15 +1,19 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
+import { fieldValue, sameValue } from '../lib/draft-store.mjs';
 import { html } from '../lib/html.mjs';
 import { policyIssues } from '../lib/policy-draft.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Modal } from './dialog.mjs';
+import { DraftFieldScope } from './draft-status.mjs';
 import { TextField } from './fields.mjs';
-import { PolicyGroups } from './policy-fields.mjs';
+import { PolicyGroups, replacePolicyLists } from './policy-fields.mjs';
 import { SettingsCard } from './settings-card.mjs';
 
+/** @import {DraftForm} from './draft-status.mjs' */
 /** @import {Patch,Issue} from '../lib/policy-draft.mjs' */
+/** @typedef {{value:string,onInput:(text:string)=>void,schema:any,draftForm?:DraftForm}} PolicyEditor */
 
 const gitGroups = {
   Delivery: ['delivery', 'rules', 'fallback'],
@@ -37,17 +41,33 @@ const gitGroups = {
   ].map(name => `landing.${name}`),
   Hooks: ['repoPrePush', 'prePush', 'preMerge', 'postMerge'],
 };
+const policyPaths = Object.values(gitGroups).flat();
+const applyPrefix = 'apply:';
 
 /** @param {Patch} patch - Lists override as a whole, nested objects by field */
 function overrideCount(patch) {
-  return Object.values(gitGroups)
-    .flat()
+  return policyPaths.filter(path => {
+    const [parent, child] = path.split('.');
+    return child
+      ? Object.hasOwn(patch[parent] ?? {}, child)
+      : Object.hasOwn(patch, parent);
+  }).length;
+}
+
+/** @param {Patch} before - Current structured policy overrides
+ * @param {Patch} after - Valid replacement overrides
+ * @returns {string[]} Draft paths of the replaced lists */
+function replacedLists(before, after) {
+  return policyPaths
     .filter(path => {
-      const [parent, child] = path.split('.');
-      return child
-        ? Object.hasOwn(patch[parent] ?? {}, child)
-        : Object.hasOwn(patch, parent);
-    }).length;
+      const previous = fieldValue(before, path);
+      const next = fieldValue(after, path);
+      return (
+        (Array.isArray(previous) || Array.isArray(next)) &&
+        !sameValue(previous, next)
+      );
+    })
+    .map(path => `policy.${path}`);
 }
 
 /**
@@ -99,8 +119,8 @@ const Cleanup = ({ project }) => {
   </div>`;
 };
 
-/** @param {{value:string,issues:Issue[],discard?:()=>void,input:(text:string)=>void}} props - Advanced editor */
-const Advanced = ({ value, issues, input, discard }) =>
+/** @param {{value:string,issues:Issue[],discard?:()=>void,apply?:()=>void,input:(text:string)=>void}} props - Advanced editor */
+const Advanced = ({ value, issues, input, discard, apply }) =>
   html` <details class="settings-foot">
     <summary>Advanced · Edit as JSON</summary>
     <${TextField}
@@ -121,71 +141,118 @@ const Advanced = ({ value, issues, input, discard }) =>
           </div>`
         : null
     }
-    ${discard && html`<button type="button" class="small" onClick=${discard}>Discard invalid JSON</button>`}
+    ${apply && html`<p class="hint" role="status">Applying this JSON draft replaces the current Git policy overrides.</p>`}
+    ${apply && html`<button type="button" class="small" onClick=${apply}>Apply JSON draft</button>`}
+    ${discard && html`<button type="button" class="small" onClick=${discard}>${issues.length ? 'Discard invalid JSON' : 'Discard JSON draft'}</button>`}
   </details>`;
 
 /**
  * Keep invalid JSON out of the structured controls without losing the text.
  * @param {string} text - Raw editor input
  * @param {any} schema - Git policy input schema
- * @returns {Issue[]} Syntax or schema failures
+ * @returns {{patch?:Patch,issues:Issue[]}} Parsed policy and validation issues
  */
-function jsonIssues(text, schema) {
+function readPolicy(text, schema) {
   try {
-    return policyIssues(schema, JSON.parse(text));
+    const patch = JSON.parse(text);
+    return { patch, issues: policyIssues(schema, patch) };
   } catch (error) {
-    return [{ path: 'JSON', message: /** @type {Error} */ (error).message }];
+    return {
+      issues: [{ path: 'JSON', message: /** @type {Error} */ (error).message }],
+    };
   }
 }
 
-/**
- * Edit the sparse JSON draft saved with the rest of the project.
- * @param {{project:string,value:string,onInput:(text:string)=>void,schema:any,defaults:Patch,onInvalid:(invalid:boolean)=>void}} props - Project, draft and global settings
- */
-export const GitPolicy = ({
-  project,
-  value,
-  onInput,
-  schema,
-  defaults,
-  onInvalid,
-}) => {
-  const [raw, setRaw] = useState(/** @type {string|null} */ (null));
-  const patch = JSON.parse(value);
-  const issues =
-    raw === null ? policyIssues(schema, patch) : jsonIssues(raw, schema);
-  const invalid = issues.length > 0;
-  useLayoutEffect(() => onInvalid(invalid), [invalid]);
-  /** @param {string} text - Accept only valid JSON changes in the form */
-  const input = text => {
-    if (jsonIssues(text, schema).length) {
-      setRaw(text);
+/** @param {DraftForm} [draftForm] - Project draft shared with the structured editor */
+function usePolicyText(draftForm) {
+  const [local, setLocal] = useState(/** @type {string|null} */ (null));
+  const stored = draftForm ? draftForm.pending['policy.json']?.text : local;
+  const manual = stored?.startsWith(applyPrefix) ?? false;
+  const raw = stored?.slice(manual ? applyPrefix.length : 1) ?? null;
+  /** @param {string | null} text - Unapplied JSON input
+   * @param {boolean} [requireApply] - Keep staging after a structured edit */
+  const setRaw = (text, requireApply = manual) => {
+    const prefix = requireApply ? applyPrefix : '\0';
+    const pending = text === null ? null : prefix + text;
+    if (draftForm) {
+      draftForm.setPending('policy.json', pending ?? '', true);
     } else {
+      setLocal(pending);
+    }
+  };
+  return { raw, setRaw, manual };
+}
+
+/** @param {PolicyEditor} props - Structured overrides and their raw draft */
+function usePolicyEditor({ value, onInput, schema, draftForm }) {
+  const { raw, setRaw, manual } = usePolicyText(draftForm);
+  const patch = JSON.parse(value);
+  const issues = policyIssues(schema, patch);
+  const jsonIssues = raw === null ? issues : readPolicy(raw, schema).issues;
+  /** @param {Patch} next - Valid replacement overrides
+   * @param {string} text - Full replacement for the policy section */
+  const replacePolicy = (next, text) =>
+    replacePolicyLists(draftForm, replacedLists(patch, next), () => {
       setRaw(null);
       onInput(text);
+    });
+  /** @param {string} text - JSON input
+   * @param {boolean} [explicit] - Whether the user chose to replace structured edits */
+  const input = async (text, explicit = false) => {
+    const candidate = readPolicy(text, schema);
+    if ((manual && !explicit) || !candidate.patch || candidate.issues.length) {
+      setRaw(text);
+      return;
+    }
+    const replaced = await replacePolicy(candidate.patch, text);
+    if (!replaced) {
+      setRaw(text);
     }
   };
   /** @param {Patch} next - Updated project fields */
   const edit = next => {
-    setRaw(null);
+    if (raw !== null && !manual && !sameValue(patch, next)) {
+      setRaw(raw, true);
+    }
     onInput(JSON.stringify(next, null, 2));
   };
-  return html`<${SettingsCard}
-    title="Git policy"
-    count=${overrideCount(patch)}
-    locked=${raw !== null}
-    clear=${() => edit({})}
-    description=${html`Choose how to deliver work and clean up branches. Unchanged fields follow <a href="#/settings/gitPolicy">global defaults</a>.`}
-    footer=${html`<${Advanced} value=${raw ?? value} discard=${raw === null ? undefined : () => setRaw(null)} input=${input} issues=${issues} /><${Cleanup} project=${project} />`}
-  >
-    <${PolicyGroups}
-      groups=${gitGroups}
-      section="gitPolicy"
-      schema=${schema}
-      defaults=${defaults}
-      patch=${patch}
-      edit=${edit}
-      issues=${raw === null ? issues : []}
-    />
-  <//>`;
+  return { raw, setRaw, patch, issues, jsonIssues, replacePolicy, input, edit };
+}
+
+/**
+ * Edit the sparse JSON draft saved with the rest of the project.
+ * @param {PolicyEditor & {project:string,defaults:Patch,onInvalid:(invalid:boolean)=>void}} props - Project, draft and global settings
+ */
+export const GitPolicy = ({ project, defaults, onInvalid, ...editor }) => {
+  const { value, schema, draftForm } = editor;
+  const { raw, setRaw, patch, issues, jsonIssues, replacePolicy, input, edit } =
+    usePolicyEditor(editor);
+  const invalid = raw !== null || issues.length > 0;
+  useLayoutEffect(() => onInvalid(invalid), [invalid]);
+  return html`<${DraftFieldScope.Provider}
+    value=${draftForm ? { form: draftForm, path: 'policy', secret: true } : null}
+    ><${SettingsCard}
+      title="Git policy"
+      count=${overrideCount(patch)}
+      clearDisabled=${raw !== null}
+      clear=${() => replacePolicy({}, '{}')}
+      description=${html`Choose how to deliver work and clean up branches. Unchanged fields follow <a href="#/settings/gitPolicy">global defaults</a>.`}
+      footer=${html`<${Advanced}
+          value=${raw ?? value}
+          discard=${raw === null ? undefined : () => setRaw(null)}
+          apply=${raw !== null && !jsonIssues.length ? () => input(raw, true) : undefined}
+          input=${input}
+          issues=${jsonIssues}
+        /><${Cleanup} project=${project} />`}
+    >
+      <${PolicyGroups}
+        groups=${gitGroups}
+        section="gitPolicy"
+        schema=${schema}
+        defaults=${defaults}
+        patch=${patch}
+        edit=${edit}
+        issues=${issues}
+      /> <//
+  ><//>`;
 };

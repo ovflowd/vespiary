@@ -1,6 +1,7 @@
 import { useEffect } from 'preact/hooks';
 
 import { ConfirmHost } from './components/dialog.mjs';
+import { DraftProvider, DraftTitle } from './components/draft-status.mjs';
 import { Shell } from './components/layout.mjs';
 import { NoAccess } from './components/no-access.mjs';
 import { TermsHost } from './components/terms.mjs';
@@ -251,14 +252,13 @@ const SignedIn = () => {
     };
   }, []);
   const { title, view } = resolve(location.value.path);
-  useEffect(() => {
-    const name = authState.value?.instance.name;
-    document.title = `${title} · ${name && name !== 'vespiary' ? name : 'Vespiary'}`;
-  }, [title]);
-
+  const name = authState.value?.instance.name;
   return html`<${TunnelContext.Provider} value=${tunnel}
     ><${DraftScope} key=${authState.value?.user?.credentialId} name="dashboard"
-      ><${Shell}>${view}<//><//
+      ><${DraftTitle}
+        title=${`${title} · ${name && name !== 'vespiary' ? name : 'Vespiary'}`}
+      />
+      <${Shell}>${view}<//><//
     ><//
   >`;
 };
@@ -290,11 +290,14 @@ const screen = (state, invite) => {
   }
 
   if (state.authenticated) {
-    return html`<${SignedIn} />`;
+    return html`<${DraftProvider}
+      scope=${state.user?.person?.id ?? state.user?.actor ?? 'session'}
+      ><${SignedIn}
+    /><//>`;
   }
 
   if (!state.setup.completed) {
-    return html`<${FirstPasskeyPage} />`;
+    return html`<${DraftProvider} scope="setup"><${FirstPasskeyPage} /><//>`;
   }
 
   return html`<${LoginPage} />`;

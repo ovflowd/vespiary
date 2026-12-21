@@ -231,10 +231,15 @@ const affectsTargets = section =>
  * Validates inherited targets against the complete settings write.
  *
  * @param {SettingsDeps} deps - The store
- * @param {Settings} previous - Stored settings
+ * @param {Settings} original - Stored settings
  * @param {Settings} proposed - Proposed settings
  */
-const validateRouting = async (deps, previous, proposed) => {
+const validateRouting = async (deps, original, proposed) => {
+  // Resume must check legacy fallback choices before scheduling new jobs.
+  const previous =
+    !original.swarm.maxConcurrentJobs && proposed.swarm.maxConcurrentJobs
+      ? { ...original, swarm: { ...original.swarm, fallbacks: [] } }
+      : original;
   const keys = /** @type {const} */ ([
     'provider',
     'model',
@@ -352,20 +357,19 @@ const prepare = async (deps, section, patch, options) => {
   const current = await read(deps, section, options.replace);
   const { expectedVersion } = options;
 
-  if (
-    expectedVersion !== undefined &&
-    expectedVersion !== null &&
-    expectedVersion !== current.version
-  ) {
+  if ((expectedVersion ?? current.version) !== current.version) {
     throw conflict(
       `settings section ${section} changed (version ${current.version}, expected ${expectedVersion})`,
-      { version: current.version }
+      {
+        version: current.version,
+        current: { value: current.value, revision: current.version },
+      }
     );
   }
 
   const merged = options.replace
     ? structuredClone(patch)
-    : mergePatch(current.value, patch);
+    : mergePatch(current.value, patch, SECTION_SCHEMAS[section]);
 
   await storeSecrets(deps.secretsService, section, {
     previous: current.value,
@@ -381,7 +385,7 @@ const prepare = async (deps, section, patch, options) => {
  * @param {SettingsDeps} deps - The settings dependencies
  * @param {SettingsSection[]} names - Sections to write, in result order
  * @param {Record<string, unknown>} patches - Patches by section
- * @param {SettingsWriteOptions} options - Who writes and how to apply the patches
+ * @param {SettingsWriteOptions & {versions?:Record<string,number|null|undefined>}} options - Who writes and how to apply the patches
  * @returns {Promise<SettingsEntry[]>} The new entries
  */
 const write = async (deps, names, patches, options) => {
@@ -390,7 +394,11 @@ const write = async (deps, names, patches, options) => {
   }
   const changes = [];
   for (const name of names) {
-    const change = await prepare(deps, name, patches[name], options);
+    const expectedVersion = options.versions?.[name] ?? options.expectedVersion;
+    const change = await prepare(deps, name, patches[name], {
+      ...options,
+      expectedVersion,
+    });
     changes.push(change);
   }
 
@@ -504,7 +512,7 @@ const update = async (deps, section, patch, options = {}) => {
  *
  * @param {SettingsDeps} deps - The service's dependencies
  * @param {Record<string, unknown>} patches - Patches by section
- * @param {Omit<SettingsWriteOptions, 'expectedVersion'>} [options] - Who
+ * @param {Omit<SettingsWriteOptions, 'expectedVersion'> & {versions?:Record<string,number|null|undefined>}} [options] - Who
  * writes and whether to replace
  * @returns {Promise<SettingsEntry[]>} Copies of the new entries
  */

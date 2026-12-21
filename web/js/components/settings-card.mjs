@@ -6,7 +6,7 @@ import { Icon } from './icons.mjs';
 
 /**
  * Group project settings under a single status and reset action.
- * @param {{title:string, description:Markup, count:number, clear:()=>void, master?:Markup, locked?:boolean,dimmed?:boolean, children:Markup, footer?:Markup}} props - Card contents and actions
+ * @param {{title:string, description:Markup, count:number, clear:()=>void, master?:Markup, clearDisabled?:boolean,dimmed?:boolean, children:Markup, footer?:Markup}} props - Card contents and actions
  * @returns {Markup} Responsive settings grid
  */
 export const SettingsCard = ({
@@ -15,7 +15,7 @@ export const SettingsCard = ({
   count,
   clear,
   master,
-  locked,
+  clearDisabled,
   dimmed,
   children,
   footer,
@@ -33,7 +33,7 @@ export const SettingsCard = ({
         <button
           type="button"
           class="small ghost"
-          disabled=${!count}
+          disabled=${!count || clearDisabled}
           onClick=${clear}
         >
           Clear overrides
@@ -42,9 +42,7 @@ export const SettingsCard = ({
       <p class="small muted">${description}</p>
       ${master}
     </div>
-    <div inert=${locked} class=${classes('settings-grid', dimmed && 'dimmed')}>
-      ${children}
-    </div>
+    <div class=${classes('settings-grid', dimmed && 'dimmed')}>${children}</div>
     ${footer}
   </section>`;
 

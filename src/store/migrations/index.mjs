@@ -54,6 +54,7 @@ import * as reviewSeries from './053_review_series.mjs';
 import * as durableReviewSeries from './054_durable_review_series.mjs';
 import * as decisionRecipient from './055_decision_recipient.mjs';
 import * as reconcileReviewGrants from './056_reconcile_review_grants.mjs';
+import * as projectRevision from './057_project_revision.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -115,4 +116,5 @@ export const MIGRATIONS = [
   durableReviewSeries,
   decisionRecipient,
   reconcileReviewGrants,
+  projectRevision,
 ];

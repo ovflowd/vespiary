@@ -788,11 +788,7 @@
                       }
                     },
                     "required": [
-                      "action",
-                      "kinds",
-                      "channels",
-                      "start",
-                      "end"
+                      "action"
                     ],
                     "additionalProperties": false
                   },
@@ -2379,6 +2375,99 @@
           "admin"
         ],
         "x-vespiary-action": "queue"
+      },
+      "patch": {
+        "operationId": "patchJobModel",
+        "tags": [
+          "Queue"
+        ],
+        "summary": "Change fields of a queued job's target",
+        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.\n\nIf-Match accepts the job updatedAt value. A stale revision returns 409 and the current target.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "claude",
+                      "codex",
+                      "opencode",
+                      "grok",
+                      "copilot",
+                      "perplexity",
+                      "ollama",
+                      "mlx"
+                    ]
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "effort": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/jobs/{id}/priority": {
@@ -2398,6 +2487,15 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "The job updatedAt value. A stale revision returns 409 and the current priority.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -4712,7 +4810,7 @@
           "Settings"
         ],
         "summary": "Change several sections at once",
-        "description": "Roles: `admin`.\n\nA JSON merge patch per section, keyed by section. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`.",
+        "description": "Roles: `admin`.\n\nA JSON merge patch per section, keyed by section. All sections are validated together and saved in one transaction. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`.",
         "parameters": [
           {
             "name": "force",
@@ -4723,6 +4821,15 @@
                 "string",
                 "boolean"
               ]
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "One tag per section, e.g. `\"orchestrator:2\", \"swarm:4\"`.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -4860,7 +4967,7 @@
             "name": "If-Match",
             "in": "header",
             "required": false,
-            "description": "The section's `ETag`, such as `\"3\"`. A section someone changed since is refused with a 409 instead of overwritten.",
+            "description": "The section's `ETag`, such as `\"3\"`. A 409 response carries the current value and revision.",
             "schema": {
               "type": "string"
             }
@@ -4930,7 +5037,7 @@
             "name": "If-Match",
             "in": "header",
             "required": false,
-            "description": "The section's `ETag`, such as `\"3\"`. A section someone changed since is refused with a 409 instead of overwritten.",
+            "description": "The section's `ETag`, such as `\"3\"`. A 409 response carries the current value and revision.",
             "schema": {
               "type": "string"
             }
@@ -8369,6 +8476,15 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "The current project revision. A stale revision returns 409 and the current project.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -12891,6 +13007,15 @@
             "schema": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9-]{0,23}$"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "The current orchestrator settings revision returned in the fleet listing.",
+            "schema": {
+              "type": "string"
             }
           }
         ],

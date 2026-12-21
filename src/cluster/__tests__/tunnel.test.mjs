@@ -434,6 +434,20 @@ describe('node tunnel', () => {
       { what: 'the server to record the second tunnel closing' }
     );
 
+    /** Reads transitions after the primary has processed the socket close. */
+    const loggedChanges = () =>
+      primary.services.eventsLog.list({
+        types: ['node.tunnel'],
+        subjectId: 'n_strict',
+      });
+    await waitUntil(
+      async () => {
+        const logged = await loggedChanges();
+        return logged.length === 2;
+      },
+      { what: 'the first tunnel close in the log' }
+    );
+
     const third = /** @type {{ ws: WebSocket }} */ (
       await rawTunnel(url, headers)
     );
@@ -461,19 +475,12 @@ describe('node tunnel', () => {
 
     await waitUntil(
       async () => {
-        const logged = await primary.services.eventsLog.list({
-          types: ['node.tunnel'],
-          subjectId: 'n_strict',
-        });
-
+        const logged = await loggedChanges();
         return logged.length === 4;
       },
       { what: 'the tunnel changes in the log' }
     );
-    const changes = await primary.services.eventsLog.list({
-      types: ['node.tunnel'],
-      subjectId: 'n_strict',
-    });
+    const changes = await loggedChanges();
     assert.deepEqual(
       changes.map(event => [event.data.state, event.data.resumed, event.level]),
       [

@@ -529,3 +529,37 @@ it('rejects conflicting paths, links, escapes and oversized skill folders', () =
     );
   }
 });
+
+it('keeps an imported offline index and independently updates installed skill scope', async () => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  const hub = { name: 'offline-docs', url: 'offline' };
+  const index = JSON.stringify([skill]);
+  await changeCatalog(services, { action: 'hub', hub });
+  await changeCatalog(services, {
+    action: 'import',
+    name: hub.name,
+    bundle: packIndex(index),
+  });
+  await changeCatalog(services, {
+    action: 'hub',
+    hub: { ...hub, trustUnsigned: true },
+  });
+  const changed = await readCatalog(services);
+  assert.equal(changed?.hubs[hub.name].index, index);
+  const pin = { hub: hub.name, name: skill.name, checksum: skill.checksum };
+  await changeCatalog(services, { ...pin, action: 'install', global: true });
+  const installed = await readCatalog(services);
+  await changeCatalog(services, {
+    ...pin,
+    action: 'scope',
+    projects: { example: false },
+  });
+  const scoped = await readCatalog(services);
+  assert.equal(scoped?.skills[skill.name].global, true);
+  assert.equal(scoped?.skills[skill.name].projects.example, false);
+  assert.equal(
+    scoped?.skills[skill.name].approvalId,
+    installed?.skills[skill.name].approvalId
+  );
+});

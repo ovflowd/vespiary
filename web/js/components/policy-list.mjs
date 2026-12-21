@@ -1,8 +1,9 @@
-import { useState } from 'preact/hooks';
+import { useContext, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { commandArgs, commandText } from '../lib/policy-draft.mjs';
 import { humanize } from '../lib/settings-labels.mjs';
+import { DraftFieldScope } from './draft-status.mjs';
 import { ChipsField, SelectField, TextField } from './fields.mjs';
 import { Icon } from './icons.mjs';
 
@@ -16,21 +17,29 @@ import { Icon } from './icons.mjs';
  */
 const Command = ({ label, value, onChange }) => {
   const [draft, setDraft] = useState({ text: '', key: '' });
+  const scope = useContext(DraftFieldScope);
+  const pending = scope?.form.pending[scope.path]?.text;
+  const unfinished = scope?.form.warn && pending;
   /** @param {Event} event - Command edit */
   const input = event => {
     const text = /** @type {HTMLInputElement} */ (event.currentTarget).value;
     const args = commandArgs(text);
-    setDraft({ text, key: JSON.stringify(args) });
-    onChange(args);
+    const incomplete = text.trim() && !args.length;
+    scope?.form.setPending(scope.path, incomplete ? text : '', scope.secret);
+    if (!scope || !incomplete) {
+      setDraft({ text, key: JSON.stringify(args) });
+      onChange(args);
+    }
   };
   return html`<input
-    class="mono"
-    aria-label=${label}
-    spellcheck="false"
-    value=${draft.key === JSON.stringify(value) ? draft.text : commandText(value)}
-    placeholder="npm test"
-    onInput=${input}
-  />`;
+      class="mono"
+      aria-invalid=${unfinished ? true : undefined}
+      aria-label=${label}
+      spellcheck="false"
+      value=${pending ?? (draft.key === JSON.stringify(value) ? draft.text : commandText(value))}
+      placeholder="npm test"
+      onInput=${input}
+    />${unfinished && html`<span class="hint">You have an unfinished entry.</span>`}`;
 };
 
 /** @type {Record<string,string>} */
@@ -117,8 +126,9 @@ const Member = ({ name, label, schema, value, onChange, optional }) => {
  * @param {Editor & {schema:any,actions:Markup}} props - List item
  * @returns {Markup} Rule, reviewer requirement or hook
  */
-const RecordEditor = ({ label, schema, value, onChange, actions }) =>
-  html`<fieldset class="policy-item">
+const RecordEditor = ({ label, schema, value, onChange, actions }) => {
+  const scope = useContext(DraftFieldScope);
+  return html`<fieldset class="policy-item">
     <legend>${label}</legend>
     ${Object.entries(schema.properties).map(([name, child]) => {
       const optional =
@@ -131,32 +141,28 @@ const RecordEditor = ({ label, schema, value, onChange, actions }) =>
         }
         onChange(item);
       };
-      return html`<${Member}
-        key=${name}
-        name=${name}
-        label=${labels[name] ?? humanize(name)}
-        schema=${child}
-        optional=${optional}
-        value=${value[name] ?? child.default}
-        onChange=${update}
-      />`;
+      return html`<${DraftFieldScope.Provider}
+        value=${scope && { ...scope, path: `${scope.path}.${name}` }}
+        ><${Member}
+          key=${name}
+          name=${name}
+          label=${labels[name] ?? humanize(name)}
+          schema=${child}
+          optional=${optional}
+          value=${value[name] ?? child.default}
+          onChange=${update}
+      /><//>`;
     })}
     ${actions}
   </fieldset>`;
+};
 
 /**
  * Move a command or rule without rewriting its arguments.
- * @param {{label:string,items:any[],index:number,onChange:(items:any[])=>void}} props - Ordered list position
+ * @param {{label:string,length:number,index:number,move:(offset:number)=>void,remove:()=>void}} props - Ordered list position
  * @returns {Markup} Keyboard-accessible list actions
  */
-const ItemActions = ({ label, items, index, onChange }) => {
-  /** @param {number} offset - One step either way */
-  const move = offset =>
-    onChange(
-      items
-        .with(index, items[index + offset])
-        .with(index + offset, items[index])
-    );
+const ItemActions = ({ label, length, index, move, remove }) => {
   return html`<div class="policy-actions">
     ${[-1, 1].map(offset => {
       const direction = offset < 0 ? 'up' : 'down';
@@ -164,7 +170,7 @@ const ItemActions = ({ label, items, index, onChange }) => {
         class="small ghost icon"
         type="button"
         aria-label=${`Move ${label} ${direction}`}
-        disabled=${!items[index + offset]}
+        disabled=${index + offset < 0 || index + offset >= length}
         onClick=${() => move(offset)}
       >
         <${Icon} name=${direction} />
@@ -174,7 +180,7 @@ const ItemActions = ({ label, items, index, onChange }) => {
       class="small ghost icon"
       type="button"
       aria-label=${`Remove ${label}`}
-      onClick=${() => onChange(items.toSpliced(index, 1))}
+      onClick=${remove}
     >
       <${Icon} name="trash" />
     </button>
@@ -188,6 +194,38 @@ const entries = {
   requiredReviewers: ['reviewer group', { path: '', reviewers: [] }],
 };
 const examples = ['npm test', 'npm run lint', 'npm run typecheck'];
+let nextRowId = 0;
+
+/** @template T
+ * @param {T[]} items - Values or their row keys
+ * @param {number} from - Current position
+ * @param {number} to - Adjacent position */
+const swap = (items, from, to) =>
+  items.with(from, items[to]).with(to, items[from]);
+
+/** @param {import('preact').ContextType<typeof DraftFieldScope>} scope - Shared policy draft
+ * @param {number} count - Number of visible rows */
+const useRowKeys = (scope, count) => {
+  const localKeys = useRef(/** @type {string[] | undefined} */ (undefined));
+  const stored = scope
+    ? scope.form.listKeys.get(scope.path)
+    : localKeys.current;
+  const keys = Array.from(
+    { length: count },
+    (_, index) =>
+      stored?.[index] ?? (stored ? `row-${++nextRowId}` : String(index))
+  );
+  /** @param {string[]} next - Current order of stable row keys */
+  const remember = next => {
+    if (scope) {
+      scope.form.listKeys.set(scope.path, next);
+    } else {
+      localKeys.current = next;
+    }
+  };
+  remember(keys);
+  return { keys, remember };
+};
 
 /**
  * Edit ordered lists as one project override, matching how the server merges arrays.
@@ -205,53 +243,82 @@ export const PolicyList = ({ name, schema, value, onChange, label }) => {
       />
     </div>`;
   }
+  return html`<${PolicyRows}
+    name=${name}
+    schema=${schema}
+    value=${value}
+    onChange=${onChange}
+  />`;
+};
+
+/** @param {Omit<Editor, 'label'> & {name:string,schema:any}} props - Ordered policy records */
+const PolicyRows = ({ name, schema, value, onChange }) => {
+  const scope = useContext(DraftFieldScope);
   const [kind, empty] = entries[name] ?? ['hook', { command: [] }];
   const full = value.length >= schema.maxItems;
+  const { keys, remember } = useRowKeys(scope, value.length);
+  /** @param {any} item - Newly added policy row */
+  const add = item => {
+    remember([...keys, `row-${++nextRowId}`]);
+    onChange([...value, item]);
+  };
   return html`<div class="policy-list">
     ${value.map((/** @type {any} */ item, /** @type {number} */ index) => {
       const title = `${kind} ${index + 1}`;
+      const key = keys[index];
+      const row = scope && { ...scope, path: `${scope.path}.${key}` };
+      /** @param {number} offset - Adjacent position relative to the row */
+      const move = offset => {
+        remember(swap(keys, index, index + offset));
+        onChange(swap(value, index, index + offset));
+      };
+      /** Remove the row and its unfinished entries together. */
+      const remove = () => {
+        remember(keys.toSpliced(index, 1));
+        row?.form.clearPending(row.path);
+        onChange(value.toSpliced(index, 1));
+      };
       const actions = html`<${ItemActions}
         label=${title}
-        items=${value}
+        length=${value.length}
         index=${index}
-        onChange=${onChange}
+        move=${move}
+        remove=${remove}
       />`;
       /** @param {any} next - Replacement item */
       const replace = next => onChange(value.with(index, next));
-      return kind === 'check'
-        ? html`<div class="policy-command">
-            <${Command}
+      const content =
+        kind === 'check'
+          ? html`<div class="policy-command">
+              <${Command}
+                label=${title}
+                value=${item}
+                onChange=${replace}
+              />${actions}
+            </div>`
+          : html`<${RecordEditor}
               label=${title}
+              schema=${schema.items}
               value=${item}
               onChange=${replace}
-            />${actions}
-          </div>`
-        : html`<${RecordEditor}
-            label=${title}
-            schema=${schema.items}
-            value=${item}
-            onChange=${replace}
-            actions=${actions}
-          />`;
+              actions=${actions}
+            />`;
+      return html`<${DraftFieldScope.Provider} key=${key} value=${row}
+        >${content}<//
+      >`;
     })}
-    <${AddItem}
-      kind=${kind}
-      full=${full}
-      empty=${empty}
-      value=${value}
-      onChange=${onChange}
-    />
+    <${AddItem} kind=${kind} full=${full} empty=${empty} add=${add} />
   </div>`;
 };
 
-/** @param {{kind:string,full:boolean,empty:any,value:any[],onChange:(items:any[])=>void}} props - New list entries */
-const AddItem = ({ kind, full, empty, value, onChange }) => html`
+/** @param {{kind:string,full:boolean,empty:any,add:(item:any)=>void}} props - New list entries */
+const AddItem = ({ kind, full, empty, add }) => html`
   <div class="settings-line">
     <button
       class="small ghost"
       type="button"
       disabled=${full}
-      onClick=${() => onChange([...value, empty])}
+      onClick=${() => add(empty)}
     >
       <${Icon} name="plus" />Add ${kind}
     </button>
@@ -263,7 +330,7 @@ const AddItem = ({ kind, full, empty, value, onChange }) => html`
               type="button"
               class="small mono"
               disabled=${full}
-              onClick=${() => onChange([...value, commandArgs(text)])}
+              onClick=${() => add(commandArgs(text))}
             >
               ${text}
             </button>`

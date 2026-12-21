@@ -16,6 +16,7 @@ import { SetupPage } from '../../pages/setup.mjs';
 import { StepArt } from '../../pages/setup/art.mjs';
 import { FirstPasskeyPage } from '../../pages/setup/first-passkey.mjs';
 import { SetupFrame, StepRail } from '../../pages/setup/frame.mjs';
+import { DraftProvider } from '../draft-status.mjs';
 import { Shell } from '../layout.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -253,6 +254,9 @@ export default {
   title: 'Pages/Setup',
   component: SetupFrame,
   subcomponents: { StepRail, StepArt },
+  decorators: [
+    (Story, { id }) => html`<${DraftProvider} scope=${id}><${Story} /><//>`,
+  ],
 };
 
 /** @type {StoryObj<typeof SetupFrame>} */

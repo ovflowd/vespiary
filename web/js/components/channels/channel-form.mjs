@@ -1,11 +1,11 @@
-import { useState } from 'preact/hooks';
-
 import { api } from '../../lib/api.mjs';
 import { PLATFORMS } from '../../lib/constants.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isSecretRef } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { DraftStatus } from '../draft-status.mjs';
 import { CheckField, Fieldset, SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 import { Notice } from '../notice.mjs';
@@ -237,39 +237,27 @@ export const ChannelForm = ({
   onCancel,
   platform: initialPlatform,
 }) => {
-  const [platform, setPlatform] = useState(
-    channel?.platform ?? initialPlatform ?? 'whatsapp'
-  );
-  const [label, setLabel] = useState(channel?.label ?? '');
-  const [id, setId] = useState('');
-  const [secrets, setSecrets] = useState(
-    /** @type {Record<string, string>} */ ({})
-  );
-  const [behaviour, setBehaviour] = useState(() => behaviourOf(channel));
+  const edits = useChannelDraft(channel, initialPlatform);
+  const { platform, label, id, secrets, behaviour } = edits.values;
   const info = PLATFORMS.find(item => item.id === platform);
   const suggestedId = slugify(label) || platform;
-
-  const form = useSubmit(async () => {
-    const saved = await saveChannel({
-      channel,
-      platform,
-      id: id || suggestedId,
-      existingIds,
-      common: { label: label.trim(), ...behaviour },
-      secrets: secretsToSend(info, secrets, channel),
-    });
-    onDone(saved);
+  const form = useChannelSubmit(edits, {
+    channel,
+    existingIds,
+    info,
+    suggestedId,
+    onDone,
   });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    ${channel ? null : html`<${SelectField} label="Platform" value=${platform} onChange=${setPlatform} options=${PLATFORM_OPTIONS} />`}
+    ${channel ? null : html`<${SelectField} label="Platform" value=${platform} onChange=${edits.set('platform')} options=${PLATFORM_OPTIONS} />`}
     <${PlatformGuide} platform=${platform} />
     <${ChannelNaming}
       editing=${Boolean(channel)}
       label=${label}
-      onLabel=${setLabel}
+      onLabel=${edits.set('label')}
       id=${id}
-      onId=${setId}
+      onId=${edits.set('id')}
       suggestedId=${suggestedId}
       placeholder=${`${info?.label ?? ''} team`}
     />
@@ -277,9 +265,13 @@ export const ChannelForm = ({
       info=${info}
       channel=${channel}
       values=${secrets}
-      onChange=${setSecrets}
+      onChange=${edits.set('secrets')}
     />
-    <${BehaviourFields} values=${behaviour} onChange=${setBehaviour} />
+    <${BehaviourFields}
+      values=${behaviour}
+      onChange=${edits.set('behaviour')}
+    />
+    <${DraftStatus} form=${edits} />
     <${FormFooter}
       busy=${form.busy}
       label=${channel ? 'Save channel' : 'Add channel'}
@@ -288,3 +280,59 @@ export const ChannelForm = ({
     />
   </form>`;
 };
+
+/** @param {any} channel - Edited channel
+ * @param {string} [initialPlatform] - Creation default */
+function useChannelDraft(channel, initialPlatform) {
+  const initial = {
+    platform: channel?.platform ?? initialPlatform ?? 'whatsapp',
+    label: channel?.label ?? '',
+    id: '',
+    secrets: {},
+    behaviour: behaviourOf(channel),
+  };
+  return useDraftForm({
+    key: channel ? 'messaging-channel' : 'messaging-channel-create',
+    entityId: channel?.id ?? initialPlatform,
+    serverValue: initial,
+    fields: draftFields(initial, ['secrets']),
+  });
+}
+
+/** @param {ReturnType<typeof useDraftForm>} edits - Channel draft
+ * @param {{channel:any,existingIds:string[],info:Parameters<typeof secretsToSend>[0],suggestedId:string,onDone:(channel:any)=>void}} options - Save options */
+function useChannelSubmit(
+  edits,
+  { channel, existingIds, info, suggestedId, onDone }
+) {
+  return useSubmit(async () => {
+    let channelAfter;
+    const saved = await edits.save(
+      async ({ values }) => {
+        channelAfter = await saveChannel({
+          channel,
+          platform: values.platform,
+          id: values.id || suggestedId,
+          existingIds,
+          common: { label: values.label.trim(), ...values.behaviour },
+          secrets: secretsToSend(info, values.secrets, channel),
+        });
+        if (!channel) {
+          return;
+        }
+        return {
+          value: {
+            ...values,
+            secrets: {},
+            label: channelAfter.label,
+            behaviour: behaviourOf(channelAfter),
+          },
+        };
+      },
+      { unchanged: !channel, reset: !channel }
+    );
+    if (saved && !edits.isDirty()) {
+      onDone(channelAfter);
+    }
+  });
+}

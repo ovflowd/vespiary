@@ -5,6 +5,7 @@ import { invalid } from '#core/errors.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope, visibleProject } from '../auth/scope.mjs';
 import { audit, authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { expectedVersion } from '../revision.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -121,7 +122,11 @@ const updateProject = async (ctx, request) => {
     await assertFolder(ctx.config, body.source);
   }
 
-  const project = await ctx.services.projects.update(id, body);
+  const project = await ctx.services.projects.update(
+    id,
+    body,
+    expectedVersion(request)
+  );
 
   await audit(ctx.services, request, {
     action: 'project.update',

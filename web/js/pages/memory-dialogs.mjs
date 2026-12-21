@@ -1,18 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { DialogActions, Modal } from '../components/dialog.mjs';
-import {
-  appendChip,
-  ChipsField,
-  SelectField,
-  TextField,
-} from '../components/fields.mjs';
+import { DraftStatus } from '../components/draft-status.mjs';
+import { ChipsField, SelectField, TextField } from '../components/fields.mjs';
 import { MarkdownField } from '../components/markdown-field.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
 import { api } from '../lib/api.mjs';
 import { useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { scopes } from '../lib/memory-filters.mjs';
+import { draftFields, useDraftForm } from '../lib/use-draft-form.mjs';
 
 /** @import {Project} from '../components/project-link.mjs' */
 
@@ -29,6 +26,24 @@ export const ProjectPicker = ({ projects, value, onChange, filter }) =>
     ]}
   />`;
 
+/** @param {any} item - Existing memory or creation defaults */
+function useMemoryDraft(item) {
+  const initial = {
+    scope: item.scope,
+    project: item.projectId ?? '',
+    title: item.title ?? '',
+    body: item.body ?? '',
+    tags: item.tags ?? [],
+    tagDraft: '',
+  };
+  return useDraftForm({
+    key: 'memory',
+    entityId: item.id ?? JSON.stringify([item.scope, item.projectId]),
+    serverValue: initial,
+    fields: draftFields(initial),
+  });
+}
+
 /** Scope and project are fixed once the record has been created.
  * @param {{item:any,projects:Project[],suggestions:string[],admin:boolean,personal:boolean,done:(scope:string,project:string)=>void,refresh:()=>Promise<void>,close:()=>void}} props - Destination and permissions
  */
@@ -40,28 +55,30 @@ const useEditor = ({ item, admin, personal, done, refresh }) => {
     },
     []
   );
-  const [scope, setScope] = useState(item.scope);
-  const [project, setProject] = useState(item.projectId ?? '');
-  const [title, setTitle] = useState(item.title ?? '');
-  const [body, setBody] = useState(item.body ?? '');
-  const [tags, setTags] = useState(item.tags ?? []);
-  const tagDraft = useState('');
+  const draft = useMemoryDraft(item);
+  const { scope, project, title, body, tags, tagDraft } = draft.values;
   const options = scopes.filter(s =>
     s.value === 'person' ? personal : admin && s.value !== 'all'
   );
   const submit = useSubmit(async () => {
-    await api.post('/memories', {
-      action: item.id ? 'update' : 'create',
-      id: item.id,
-      scope,
-      projectId: scope === 'project' ? project : undefined,
-      title,
-      body,
-      tags: appendChip(tags, tagDraft[0].trim()),
-    });
-    if (active.current) {
+    const tag = tagDraft.trim();
+    const saved = await draft.save(
+      async () => {
+        await api.post('/memories', {
+          action: item.id ? 'update' : 'create',
+          id: item.id,
+          scope,
+          projectId: scope === 'project' ? project : undefined,
+          title,
+          body,
+          tags: tag && !tags.includes(tag) ? [...tags, tag] : tags,
+        });
+      },
+      { reset: true, unchanged: true }
+    );
+    if (saved && active.current && !draft.isDirty()) {
       done(scope, project);
-    } else {
+    } else if (saved) {
       void refresh();
     }
   });
@@ -73,16 +90,16 @@ const useEditor = ({ item, admin, personal, done, refresh }) => {
     (scope === 'project' && !project);
   return {
     scope,
-    setScope,
+    setScope: draft.set('scope'),
     project,
-    setProject,
+    setProject: draft.set('project'),
     title,
-    setTitle,
+    setTitle: draft.set('title'),
     body,
-    setBody,
+    setBody: bodySetter(draft),
     tags,
-    setTags,
-    tagDraft,
+    setTags: draft.set('tags'),
+    draft,
     options,
     submit,
     invalid,
@@ -137,7 +154,7 @@ export const Editor = props => {
     setBody,
     tags,
     setTags,
-    tagDraft,
+    draft,
     submit,
     invalid,
   } = editor;
@@ -163,9 +180,10 @@ export const Editor = props => {
         suggestions=${suggestions}
         values=${tags}
         onChange=${setTags}
-        draftState=${tagDraft}
+        draftState=${[draft.values.tagDraft, draft.set('tagDraft')]}
       />
     </fieldset>
+    <${DraftStatus} form=${draft} />
     <div class="small muted">
       Keep credentials out of memories. Vespiary checks for them when you save.
     </div>
@@ -238,3 +256,10 @@ const Matches = ({ result, projects }) => html`
   >
   ${result.matches.length ? html`<${MemoryList} items=${result.matches} projects=${projects} openRouteLinksInNewTab />` : html`<p>${result.budget ? 'No memories would be added.' : 'Memory retrieval is disabled.'}</p>`}
 `;
+
+/** @param {ReturnType<typeof useMemoryDraft>} draft - Latest memory fields */
+const bodySetter =
+  draft => (/** @type {string|((current:string)=>string)} */ value) =>
+    draft.set('body')(
+      typeof value === 'function' ? value(draft.valueOf('body')) : value
+    );

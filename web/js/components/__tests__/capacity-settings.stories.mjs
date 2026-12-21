@@ -3,6 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { SettingsPage } from '../../pages/settings.mjs';
+import { DraftProvider } from '../draft-status.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -113,7 +114,10 @@ let settings = /** @type {ReturnType<typeof mockSettings>} */ (
 export default {
   title: 'Settings/Capacity',
   component: SettingsPage,
-  render: () => html`<${SettingsPage} section="swarm" />`,
+  render: () =>
+    html`<${DraftProvider} scope="capacity-story"
+      ><${SettingsPage} section="swarm"
+    /><//>`,
   beforeEach: () => {
     settings = mockSettings();
     return settings.restore;

@@ -33,9 +33,12 @@ export function download(name, bundle) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-/** @param {{initial:any,apply:(input:any)=>void}} props - Owner action */
-export const Editor = ({ initial, apply }) => {
-  const { text, action, editText, conflict } = useCatalogDraft(initial);
+/** @param {{initial:any,entityId?:string,apply:(input:any)=>void}} props - Owner action */
+export const Editor = ({ initial, apply, entityId }) => {
+  const { text, action, editText, conflict } = useCatalogDraft(
+    initial,
+    entityId
+  );
   const [error, fail] = useState('');
   /** Submit only valid JSON. */
   const submit = () => {

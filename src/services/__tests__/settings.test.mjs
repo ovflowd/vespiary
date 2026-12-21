@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
+import { z } from 'zod';
+
+import { SECTION_SCHEMAS } from '#config/settings.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+import { sectionPatch } from '#web/pages/settings/section-draft.mjs';
 
 for (const driver of DRIVERS) {
   describe(`settings service (${driver})`, () => {
@@ -92,6 +96,55 @@ for (const driver of DRIVERS) {
         [1, 2]
       );
     });
+
+    for (const { section, initial, draft, expected } of [
+      {
+        section: /** @type {const} */ ('providers'),
+        initial: { codex: { env: { REMOVE: 'old', KEEP: 'same' } } },
+        draft: {
+          codex: { env: { KEEP: 'same' }, preferredModels: ['custom'] },
+        },
+        expected: {
+          codex: { env: { KEEP: 'same' }, preferredModels: ['custom'] },
+        },
+      },
+      {
+        section: /** @type {const} */ ('swarm'),
+        initial: {
+          memorySuggestionModels: { remove: 'old', keep: 'same' },
+          model: 'custom',
+        },
+        draft: {
+          memorySuggestionModels: { keep: 'same' },
+          model: null,
+          fallbackEfforts: { codex: null },
+        },
+        expected: {
+          memorySuggestionModels: { keep: 'same' },
+          model: null,
+          fallbackEfforts: { codex: null },
+        },
+      },
+    ]) {
+      it(`removes a map entry when saving a ${section} draft`, async () => {
+        const { settings } = t.services;
+        const before = await settings.update(section, initial);
+        const schema = z.toJSONSchema(SECTION_SCHEMAS[section], {
+          io: 'input',
+          unrepresentable: 'any',
+        });
+        const patch = sectionPatch(draft, before.value, schema);
+        const saved = await settings.update(section, patch);
+        assert.partialDeepStrictEqual(saved.value, expected);
+        if (section === 'providers') {
+          assert.deepEqual(saved.value.codex.env, { KEEP: 'same' });
+        } else {
+          assert.deepEqual(saved.value.memorySuggestionModels, {
+            keep: 'same',
+          });
+        }
+      });
+    }
 
     for (const [section, stored] of /** @type {const} */ ([
       [
@@ -284,6 +337,96 @@ for (const driver of DRIVERS) {
           ['instance', 1],
         ]
       );
+    });
+
+    for (const reverse of [false, true]) {
+      it(`validates the final multi-section update in ${reverse ? 'reverse' : 'forward'} order`, async () => {
+        const { settings } = t.services;
+        settings.registerValidator((section, _value, all) => {
+          if (
+            ['providers', 'swarm'].includes(section) &&
+            (all.swarm.maxAttempts === 2) !==
+              all.providers.grok.extraArgs.length > 0
+          ) {
+            return 'Update both together';
+          }
+        });
+        const sections = [
+          ['swarm', { maxAttempts: 2 }],
+          ['providers', { grok: { extraArgs: ['--quiet'] } }],
+        ];
+        const writes = await settings.updateMany(
+          Object.fromEntries(reverse ? sections.toReversed() : sections)
+        );
+        assert.equal(writes.length, 2);
+        await assert.rejects(
+          settings.updateMany(
+            { swarm: { maxAttempts: 3 } },
+            {
+              versions: { swarm: 0 },
+            }
+          ),
+          {
+            code: 'E_CONFLICT',
+            details: {
+              version: 1,
+              current: {
+                value: writes.find(write => write.section === 'swarm')?.value,
+                revision: 1,
+              },
+            },
+          }
+        );
+      });
+    }
+
+    it('can pause a swarm with incompatible fallback settings from an older deployment', async () => {
+      const { settings } = t.services;
+      await settings.update('swarm', {
+        fallbacks: ['claude'],
+        fallbackEfforts: { claude: 'high' },
+      });
+      const project = await createProject(t.services);
+      // Current validation prevents creating this legacy combination through the API.
+      await t.store.run(
+        'UPDATE projects SET provider_overrides = ? WHERE id = ?',
+        [JSON.stringify({ claude: 'claude-haiku-4-5' }), project.id]
+      );
+      const paused = await settings.update('swarm', { maxConcurrentJobs: 0 });
+      assert.equal(paused.value.maxConcurrentJobs, 0);
+      assert.deepEqual(paused.value.fallbacks, ['claude']);
+      await assert.rejects(
+        settings.update('swarm', { maxConcurrentJobs: 3 }),
+        /unsupported fallback effort/i
+      );
+    });
+
+    it('rejects a stale project patch and allows the pending branch to be retried', async () => {
+      const { projects } = t.services;
+      const project = await createProject(t.services);
+      const changed = await projects.update(
+        project.id,
+        { setupCommand: 'npm ci' },
+        project.revision
+      );
+      await assert.rejects(
+        projects.update(
+          project.id,
+          { defaultBranch: 'trunk' },
+          project.revision
+        ),
+        {
+          code: 'E_CONFLICT',
+          details: { current: changed },
+        }
+      );
+      const retried = await projects.update(
+        project.id,
+        { defaultBranch: 'trunk' },
+        changed.revision
+      );
+      assert.equal(retried.defaultBranch, 'trunk');
+      assert.equal(retried.setupCommand, 'npm ci');
     });
 
     it('hands out copies and drops cache entries on remote changes', async () => {

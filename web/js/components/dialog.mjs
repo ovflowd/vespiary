@@ -8,7 +8,11 @@ import {
   useState,
 } from 'preact/hooks';
 
-import { useClearDraft, useDraftSlot } from '../lib/draft-scope.mjs';
+import {
+  useClearDraft,
+  useDraftSlot,
+  useDraftValue,
+} from '../lib/draft-scope.mjs';
 import { newSubmitState, useSubmit } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { FormActions, FormLock } from './fields.mjs';
@@ -58,10 +62,24 @@ export const useDialogSubmit = (save, onSuccess, onSaved) => {
  * @template T
  * @param {() => Promise<T>} save - The project request
  * @param {(value: T) => void} onSuccess - What to do with the result on the current route
- * @returns {Submission} The form's submit state
+ * @returns {Submission & {labelDraft:[string,(text:string)=>void]}} The submission and unfinished label
  */
-export const useProjectSubmit = (save, onSuccess) =>
-  useDialogSubmit(save, onSuccess, useClearDraft(true));
+export const useProjectSubmit = (save, onSuccess) => {
+  const [label, setLabel] = useDraftValue('pending-label', '');
+  const submission = useDialogSubmit(
+    async () => {
+      if (label.trim()) {
+        throw new Error(
+          'You have an unfinished entry. Add or clear the label before saving.'
+        );
+      }
+      return save();
+    },
+    onSuccess,
+    useClearDraft(true)
+  );
+  return { ...submission, labelDraft: [label, setLabel] };
+};
 
 /**
  * @param {{ title: string, titleId: string, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, pending: boolean, dismiss: () => void }} props

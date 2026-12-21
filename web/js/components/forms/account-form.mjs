@@ -1,11 +1,10 @@
-import { useState } from 'preact/hooks';
-
 import { api } from '../../lib/api.mjs';
 import { ACCOUNT_PROVIDERS, AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { numberInput } from '../../lib/format.mjs';
-import { useDraft, useResource, useSubmit } from '../../lib/hooks.mjs';
+import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from './form-footer.mjs';
 
@@ -153,40 +152,32 @@ export const AccountForm = ({
   onCancel,
   provider: initialProvider = 'claude',
 }) => {
-  const [provider, setProvider] = useState(initialProvider);
+  const edits = useNewAccount(initialProvider);
+  const { values: draft, set } = edits;
+  const { provider, authKind } = draft;
   const info = accountProvider(provider);
   const kinds = Object.keys(info?.auth ?? {});
-  const [authKind, setAuthKind] = useState(kinds[0] ?? 'api_key');
   const kind = kinds.includes(authKind) ? authKind : (kinds[0] ?? 'api_key');
-  const [draft, set] = useDraft({ label: '', secret: '', weight: '1' });
   const existing = useResource(signal => api.get('/accounts', { signal }), []);
   const suggested = freeLabel(
     `${info?.label ?? provider} ${AUTH_KIND_LABELS[kind]}`,
     (existing.data?.accounts ?? []).map((/** @type {any} */ item) => item.label)
   );
 
-  const form = useSubmit(async () => {
-    const account = await api.post('/accounts', {
-      provider,
-      label: draft.label.trim() || suggested,
-      authKind: kind,
-      secret: kind === 'cli_login' ? null : draft.secret,
-      weight: numberInput(draft.weight, 1),
-    });
-    toast('Account added.', 'ok');
-    set('secret')('');
-    set('label')('');
-    void existing.reload();
-    onDone(account);
+  const form = useAccountSubmit(edits, {
+    suggested,
+    kind,
+    reload: existing.reload,
+    onDone,
   });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${ProviderAndKind}
       provider=${provider}
-      setProvider=${setProvider}
+      setProvider=${set('provider')}
       kind=${kind}
       kinds=${kinds}
-      setKind=${setAuthKind}
+      setKind=${set('authKind')}
       error=${form.errors.authKind}
     />
     <${LabelAndWeight}
@@ -197,8 +188,8 @@ export const AccountForm = ({
     />
     <${SecretField}
       kind=${kind}
-      value=${draft.secret}
-      onInput=${set('secret')}
+      value=${draft.secrets?.[`${provider}.${kind}`] ?? ''}
+      onInput=${(/** @type {string} */ secret) => set('secrets')({ ...draft.secrets, [`${provider}.${kind}`]: secret })}
       error=${form.errors.secret}
     />
     <${FormFooter}
@@ -209,3 +200,50 @@ export const AccountForm = ({
     />
   </form>`;
 };
+
+/** @param {string} initialProvider - Default provider for this entry point */
+function useNewAccount(initialProvider) {
+  const initial = {
+    provider: initialProvider,
+    authKind: '',
+    label: '',
+    secrets: {},
+    weight: '1',
+  };
+  return useDraftForm({
+    key: 'account-create',
+    entityId: initialProvider,
+    serverValue: initial,
+    fields: draftFields(initial, ['secrets']),
+  });
+}
+
+/** @param {ReturnType<typeof useDraftForm>} edits - Account draft
+ * @param {{suggested:string,kind:string,reload:()=>Promise<void>,onDone:(account:any)=>void}} options - Creation callbacks */
+function useAccountSubmit(edits, { suggested, kind, reload, onDone }) {
+  return useSubmit(async () => {
+    let account;
+    const saved = await edits.save(
+      async ({ values }) => {
+        account = await api.post('/accounts', {
+          provider: values.provider,
+          label: values.label.trim() || suggested,
+          authKind: kind,
+          secret:
+            kind === 'cli_login'
+              ? null
+              : (values.secrets?.[`${values.provider}.${kind}`] ?? ''),
+          weight: numberInput(values.weight, 1),
+        });
+      },
+      { reset: true, unchanged: true }
+    );
+    if (saved) {
+      toast('Account added.', 'ok');
+      void reload();
+      if (!edits.isDirty()) {
+        onDone(account);
+      }
+    }
+  });
+}

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 
 import { html } from '../../lib/html.mjs';
+import { useDraftForm } from '../../lib/use-draft-form.mjs';
 
 /** @param {unknown} value - Catalog action or declaration field */
 const format = value => JSON.stringify(value, null, 2);
@@ -190,13 +191,23 @@ function reconcile(base, draft, latest) {
 }
 
 /** Keep each editor's original revision until its edits are reconciled.
- * @param {any} initial - Latest persisted action */
-export function useCatalogDraft(initial) {
-  const [state, set] = useState({
+ * @param {any} initial - Latest persisted action
+ * @param {string} [entityId] - Marketplace version being edited */
+export function useCatalogDraft(initial, entityId) {
+  const [local, setLocal] = useState({
     base: initial,
     action: initial,
     text: /** @type {string|undefined} */ (undefined),
   });
+  const draft = useDraftForm({
+    key: 'catalog-declaration',
+    entityId,
+    serverValue: { state: undefined },
+    fields: { state: { secret: true } },
+  });
+  const retained = Boolean(entityId);
+  const state = retained ? (draft.values.state ?? local) : local;
+  const set = retained ? draft.set('state') : setLocal;
   const { base, action, text } = state;
   const changed = format(base) !== format(initial);
   const merged = changed && reconcile(base, action, initial);

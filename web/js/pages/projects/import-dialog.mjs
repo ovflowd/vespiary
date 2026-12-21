@@ -175,6 +175,7 @@ const FileSettings = ({ remote, path, onDone, onBack }) => {
     <${SyncFields} draft=${draft} set=${set} />
     <${ChipsField}
       label="Labels"
+      draftState=${form.labelDraft}
       values=${draft.labels}
       onChange=${set('labels')}
     />

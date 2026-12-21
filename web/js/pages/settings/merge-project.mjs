@@ -1,18 +1,30 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
+import {
+  DraftFieldScope,
+  DraftStatus,
+} from '../../components/draft-status.mjs';
 import { SelectField } from '../../components/fields.mjs';
 import { GitPolicy } from '../../components/git-policy.mjs';
-import { PolicyField, PolicyGroups } from '../../components/policy-fields.mjs';
+import {
+  PolicyField,
+  PolicyGroups,
+  replacePolicyLists,
+} from '../../components/policy-fields.mjs';
 import { SettingsCard } from '../../components/settings-card.mjs';
 import { Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { policyIssues } from '../../lib/policy-draft.mjs';
-import { location } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
+import {
+  saveProjectFields,
+  useProjectDraft,
+} from '../projects/project-draft.mjs';
 
+/** @import {DraftForm} from '../../components/draft-status.mjs' */
 /** @import {Patch} from '../../lib/policy-draft.mjs' */
 
 const queueGroups = {
@@ -34,7 +46,7 @@ const queueGroups = {
   Checks: ['checks'],
 };
 
-/** @typedef {{project:any,patch:Patch,edit:(patch:Patch)=>void,onInvalid:(invalid:boolean)=>void}} QueueProps */
+/** @typedef {{project:any,patch:Patch,edit:(patch:Patch)=>void,onInvalid:(invalid:boolean)=>void,draftForm?:DraftForm}} QueueProps */
 
 /**
  * Resolve the queue in the same order as the server, including legacy projects.
@@ -47,6 +59,7 @@ export const ProjectPolicy = ({
   onInvalid,
   schema,
   defaults,
+  draftForm,
 }) => {
   const land = project.providerOverrides?.land;
   const legacy = land ? { queueReviewedWork: true, ...land } : undefined;
@@ -64,16 +77,18 @@ export const ProjectPolicy = ({
     legacy,
   };
   const enabled = patch.enabled ?? inherited.enabled;
-  return html`<${SettingsCard}
-    title="Merge queue"
-    count=${Object.keys(patch).length}
-    clear=${() => edit({})}
-    dimmed=${!enabled}
-    description=${enabled ? `Review and land changes for ${project.name}.` : 'Queue off. You can still prepare settings before enabling it.'}
-    master=${html`<${PolicyField} ...${policy} path="enabled" />`}
-  >
-    <${PolicyGroups} ...${policy} groups=${queueGroups} />
-  <//>`;
+  const scope = draftForm ? { form: draftForm, path: 'mergeQueue' } : null;
+  return html`<${DraftFieldScope.Provider} value=${scope}
+    ><${SettingsCard}
+      title="Merge queue"
+      count=${Object.keys(patch).length}
+      clear=${() => replacePolicyLists(draftForm, ['mergeQueue'], () => edit({}))}
+      dimmed=${!enabled}
+      description=${enabled ? `Review and land changes for ${project.name}.` : 'Queue off. You can still prepare settings before enabling it.'}
+      master=${html`<${PolicyField} ...${policy} path="enabled" />`}
+    >
+      <${PolicyGroups} ...${policy} groups=${queueGroups} /> <//
+  ><//>`;
 };
 
 /**
@@ -99,57 +114,41 @@ export function ProjectPolicies({ git, ...queue }) {
   const { schema, merge, policy } = settings.data;
   return html`
     ${showQueue && html`<${ProjectPolicy} ...${queue} schema=${schema.mergeQueue} defaults=${merge.value} />`}
-    ${git && html`<${GitPolicy} ...${git} project=${queue.project.id} schema=${schema.gitPolicy} defaults=${policy.value} />`}
+    ${git && html`<${GitPolicy} ...${git} draftForm=${queue.draftForm} project=${queue.project.id} schema=${schema.gitPolicy} defaults=${policy.value} />`}
   `;
 }
 
 /** Select a Git project without editing the global draft. */
 export function MergeProjects() {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
-  const [project, select] = useState(/** @type {any} */ (null));
+  const [id, select] = useState('');
   const [invalid, setInvalid] = useState(false);
-  const [patch, edit] = useState({});
   const options = /** @type {any[]} */ (projects.data?.projects ?? []).filter(
     p => p.sourceKind === 'git'
   );
-
+  const project = options.find(p => p.id === id);
+  const draft = useProjectDraft(project, '', ['mergeQueue']);
   /** @param {string} next - Selected project */
   const choose = next => {
-    const selected = options.find(p => p.id === next);
-    select(selected);
+    select(next);
     setInvalid(false);
-    edit(selected?.providerOverrides?.mergeQueue ?? {});
   };
-  const requested = location.value.query.get('project');
-  useLayoutEffect(() => {
-    if (requested && options.some(p => p.id === requested)) {
-      choose(requested);
-      document.getElementById('merge-overrides')?.scrollIntoView();
-    }
-  }, [requested, projects.loading]);
   /** Save just the project policy. */
   const save = async () => {
-    const updated = await api.patch(
-      `/projects/${encodeURIComponent(project.id)}`,
-      {
-        expectedVersion: project.version,
-        providerOverrides: { ...project.providerOverrides, mergeQueue: patch },
-      }
-    );
-    select((/** @type {any} */ current) =>
-      current === project ? updated : current
-    );
-    await projects.reload();
-    toast('Merge queue overrides saved.', 'ok');
+    const saved = await saveProjectFields(draft, project);
+    if (saved) {
+      await projects.reload();
+      toast('Merge queue overrides saved.', 'ok');
+    }
   };
-  return html`<${Card} id="merge-overrides" title="Project overrides">
+  return html`<${Card} title="Project overrides">
     <${ErrorNotice} error=${projects.error} />
     <${SelectField}
       label="Git project"
-      value=${project?.id ?? ''}
+      value=${id}
       onChange=${choose}
       options=${[{ value: '', label: 'Choose a project' }, ...options.map(p => ({ value: p.id, label: p.name }))]}
     />
-    ${project && html`<${ProjectPolicies} onInvalid=${setInvalid} key=${project.id} project=${project} patch=${patch} edit=${edit} /><${ActionButton} disabled=${invalid} onClick=${save}>Save project overrides<//>`}
+    ${project && html`<${ProjectPolicies} onInvalid=${setInvalid} key=${id} project=${project} patch=${draft.values.mergeQueue ?? {}} edit=${draft.set('mergeQueue')} draftForm=${draft} /><${DraftStatus} form=${draft} /><${ActionButton} disabled=${invalid || draft.busy || !draft.dirty} onClick=${save}>Save project overrides<//>`}
   <//> `;
 }

@@ -1,0 +1,181 @@
+import { api } from '../../lib/api.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { saveAccount } from './project-git.mjs';
+import { isFileProject, syncBody, syncDraft } from './sources.mjs';
+
+/** @param {any} project - Saved project
+ * @param {Record<string, any>} patch - Changed fields
+ * @param {Record<string, any>} values - Captured form */
+const patchBody = (project, patch, values) => {
+  const result = Object.fromEntries(
+    Object.entries(patch).filter(([key]) =>
+      [
+        'source',
+        'defaultBranch',
+        'setupCommand',
+        'pushBranches',
+        'labels',
+      ].includes(key)
+    )
+  );
+  for (const key of ['defaultBranch', 'setupCommand']) {
+    if (key in result) {
+      result[key] = result[key].trim() || null;
+    }
+  }
+  if ('source' in result) {
+    result.source = result.source.trim();
+  }
+  if (
+    isFileProject(project) &&
+    Object.keys(syncDraft(project.sync)).some(key => key in patch)
+  ) {
+    result.sync = syncBody(values);
+  }
+  if (['preferences', 'policy', 'mergeQueue'].some(key => key in patch)) {
+    result.providerOverrides = {
+      ...values.preferences,
+      gitPolicy: JSON.parse(values.policy),
+      mergeQueue: values.mergeQueue,
+    };
+  }
+  if (project.version && project.revision === undefined) {
+    result.expectedVersion = project.version;
+    if (
+      result.providerOverrides &&
+      !project.providerOverrides?.gitPolicy &&
+      !Object.keys(result.providerOverrides.gitPolicy).length
+    ) {
+      delete result.providerOverrides.gitPolicy;
+    }
+  }
+  return result;
+};
+
+/** @param {any} project - Saved project
+ * @param {string} account - Selected account */
+const projectDraft = (project, account) => ({
+  account,
+  preferences: Object.fromEntries(
+    Object.entries(project.providerOverrides ?? {}).filter(
+      ([key]) => !['gitPolicy', 'mergeQueue'].includes(key)
+    )
+  ),
+  mergeQueue: project.providerOverrides?.mergeQueue,
+  pushBranches: project.pushBranches,
+  labels: project.labels,
+  source: project.source,
+  policy: JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2),
+  defaultBranch: project.defaultBranch ?? '',
+  setupCommand: project.setupCommand ?? '',
+  ...syncDraft(project.sync),
+});
+
+/** @param {any} project - Saved project
+ * @param {string} account - Current Git mapping
+ * @param {string[]} [only] - Fields shown in this view */
+export function useProjectDraft(project, account, only) {
+  const values = project ? projectDraft(project, account) : {};
+  return useDraftForm({
+    key: 'project',
+    only,
+    entityId: project?.id,
+    serverValue: values,
+    revision: project?.revision ?? project?.version,
+    fields: draftFields(values, [
+      'source',
+      'setupCommand',
+      'policy',
+      'mergeQueue',
+    ]),
+  });
+}
+
+/** @param {ReturnType<typeof useProjectDraft>} form - Project draft
+ * @param {any} project - Stored project
+ * @param {string[]} [only] - Fields owned by the action
+ * @param {(project:any)=>void} [onPatched] - Refresh project list */
+export async function saveProjectFields(form, project, only, onPatched) {
+  try {
+    return await form.save(
+      async ({ patch, revision }) => {
+        const current = await api.patch(
+          `/projects/${encodeURIComponent(project.id)}`,
+          patchBody(
+            typeof revision === 'string'
+              ? { ...project, version: revision }
+              : project,
+            patch,
+            { ...form.latest(), ...patch }
+          ),
+          {
+            headers:
+              typeof revision !== 'number'
+                ? undefined
+                : { 'if-match': String(revision) },
+          }
+        );
+        onPatched?.(current);
+        return {
+          value: projectDraft(current, form.serverValue.account),
+          revision: current.revision ?? current.version,
+        };
+      },
+      { only }
+    );
+  } catch (error) {
+    const current = /** @type {any} */ (error)?.details?.current;
+    if (current?.id) {
+      form.receive({
+        value: projectDraft(current, form.serverValue.account),
+        revision: current.revision ?? current.version,
+      });
+    }
+    throw error;
+  }
+}
+
+/** @param {ReturnType<typeof useDraftForm>} form - Project draft
+ * @param {any} project - Server project
+ * @param {{row:Parameters<typeof saveAccount>[1],account:string,onPatched?:(project:any)=>void}} options - Mapping and project list update */
+export async function saveProject(form, project, { row, account, onPatched }) {
+  let saved;
+  try {
+    saved = await saveProjectFields(
+      form,
+      project,
+      Object.keys(form.values).filter(key => key !== 'account'),
+      onPatched
+    );
+  } catch (error) {
+    return [/** @type {Error} */ (error).message];
+  }
+
+  if (
+    form.valueOf('account') !== account ||
+    (!saved &&
+      (Object.keys(form.pending).length ||
+        form.conflicts.some(path => path !== 'account')))
+  ) {
+    return [];
+  }
+  try {
+    await form.save(
+      async () => {
+        await saveAccount(project, row, account);
+        return {
+          value: { ...form.latest(), account },
+          revision: form.latestRevision(),
+        };
+      },
+      { only: ['account'] }
+    );
+    return [];
+  } catch (error) {
+    return [
+      saved ? 'Project settings saved.' : '',
+      'Git mapping failed.',
+      /** @type {Error} */ (error).message,
+    ].filter(Boolean);
+  }
+}

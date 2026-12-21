@@ -8,6 +8,7 @@ import {
   isByteCount,
   MANAGED_ELSEWHERE,
 } from '../lib/settings-labels.mjs';
+import { DraftFieldScope } from './draft-status.mjs';
 import { Fieldset, TextField } from './fields.mjs';
 import { TargetFields } from './model-picker.mjs';
 import {
@@ -24,6 +25,7 @@ import {
   UnsupportedField,
 } from './schema-fields.mjs';
 
+/** @import { DraftForm } from './draft-status.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
@@ -50,6 +52,10 @@ const Matched = ({ path, children }) => {
 };
 
 /** Item types a list setting may have to be edited as chips. */
+const SchemaDraft = createContext(
+  /** @type {{form: DraftForm, root: string} | null} */ (null)
+);
+
 const LIST_ITEM_TYPES = new Set(['string', 'integer', 'number']);
 
 /**
@@ -277,6 +283,8 @@ const ObjectField = ({ path, label, schema, value, onChange }) =>
  * @returns {Markup} The field
  */
 const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
+  const context = useContext(SchemaDraft);
+  const fieldPath = context ? path.slice(context.root.length + 1) : path;
   const label = humanize(name);
   const managed = MANAGED_ELSEWHERE[path];
   if (managed) {
@@ -288,17 +296,19 @@ const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
   const { schema, nullable } = unwrapNullable(raw);
   const Field = fieldFor(schema, name, value);
 
+  const entry = context && { form: context.form, path: fieldPath };
   return html`<${Matched} path=${path}
-    ><${Field}
-      path=${path}
-      name=${name}
-      label=${label}
-      hint=${hintFor(path)}
-      schema=${schema}
-      nullable=${nullable}
-      value=${value}
-      onChange=${onChange}
-  /><//>`;
+    ><${DraftFieldScope.Provider} value=${entry}
+      ><${Field}
+        path=${path}
+        name=${name}
+        label=${label}
+        hint=${hintFor(path)}
+        schema=${schema}
+        nullable=${nullable}
+        value=${value}
+        onChange=${onChange} /><//
+  ><//>`;
 };
 
 /**
@@ -306,19 +316,28 @@ const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
  * /settings/schema), or from one entry of a section edited per entry.
  *
  * @param
- * {{ section: string, schema: any, value: any, onChange: (value: any) => void }}
+ * {{ section: string, schema: any, value: any, onChange: (value: any) => void, draftForm?: DraftForm, root?: string }}
  * props - Path of the section or entry, its schema, value and change handler
  * @returns {Markup} The form fields
  */
-export const SchemaForm = ({ section, schema, value, onChange }) =>
-  html`<div class="form">
-    <${PropertyFields}
-      path=${section}
-      schema=${schema}
-      value=${value}
-      onChange=${onChange}
-    />
-  </div>`;
+export const SchemaForm = ({
+  section,
+  schema,
+  value,
+  onChange,
+  draftForm,
+  root = section,
+}) =>
+  html`<${SchemaDraft.Provider}
+    value=${draftForm ? { form: draftForm, root } : null}
+    ><div class="form">
+      <${PropertyFields}
+        path=${section}
+        schema=${schema}
+        value=${value}
+        onChange=${onChange}
+      /></div
+  ><//>`;
 
 /** @param {{value:string[][],onChange:(next:string[][])=>void,hint:any}} props - Ordered argument vectors */
 function Commands({ value = [], onChange, hint }) {

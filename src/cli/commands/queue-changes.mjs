@@ -184,7 +184,8 @@ export const registerQueueChanges = (io, queue) => {
     const client = await ctx.client();
     const job = await client.post(`/jobs/${enc(id)}/model`, {
       ...spec,
-      effort: ctx.opts.effort,
+      model: spec.model ?? null,
+      effort: ctx.opts.effort ?? null,
     });
     ctx.out.result(job, () =>
       ctx.out.success(`${job.id} ${job.provider} ${job.model ?? 'default'}`)

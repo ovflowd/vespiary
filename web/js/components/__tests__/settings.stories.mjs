@@ -74,6 +74,10 @@ export default {
           progress: { level: 'normal' },
           voice: { transcriber: 'none' },
         };
+    if (section === 'providers') {
+      /** @type {ReturnType<typeof providersSchema.parse>} */ (value).grok.env =
+        { MULTILINE: 'line one\nline two', MODE: 'old' };
+    }
     globalThis.fetch = async (input, init) => {
       const url = new URL(String(input), window.location.href);
       if (url.pathname.endsWith('/settings/schema')) {
@@ -96,6 +100,7 @@ export default {
         }
         return Response.json({
           value,
+          version: save.mock.calls.length,
           updatedBy: 'Robin',
           updatedAt: Date.now() - 3_600_000,
         });
@@ -200,9 +205,35 @@ export const SaveAcrossTabs = {
     await waitFor(() =>
       expect(save).toHaveBeenCalledExactlyOnceWith({
         prefix: 'chat-bot',
-        web: { title: 'Inbox', enabled: true },
         progress: { level: 'quiet' },
         voice: { transcriber: 'local' },
+      })
+    );
+  },
+};
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const ProviderEnvironment = {
+  args: { section: 'providers', tab: 'grok' },
+  play: async ({ canvas }) => {
+    const multiline = await canvas.findByLabelText('MULTILINE');
+    await expect(multiline).toHaveValue('line one\nline two');
+    const mode = canvas.getByLabelText('MODE');
+    await userEvent.clear(mode);
+    await userEvent.type(mode, 'new');
+    const entry = canvas.getByLabelText('New entry');
+    await userEvent.type(entry, 'NEW=value');
+    const button = canvas.getByRole('button', { name: 'Save Providers' });
+    await userEvent.click(button);
+    await expect(canvas.getByRole('alert')).toHaveTextContent(
+      'You have an unfinished entry'
+    );
+    await expect(save).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole('button', { name: 'Add entry' }));
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        grok: { env: { MODE: 'new', NEW: 'value' } },
       })
     );
   },

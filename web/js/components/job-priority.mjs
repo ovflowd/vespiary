@@ -1,10 +1,11 @@
 import { useImperativeHandle, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
-import { useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
+import { draftFields, useDraftForm } from '../lib/use-draft-form.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
+import { DraftStatus } from './draft-status.mjs';
 import { TextField } from './fields.mjs';
 import { Badge } from './ui.mjs';
 
@@ -39,41 +40,37 @@ export const PriorityBadge = ({ priority }) => {
  */
 export const PriorityDialog = ({ job, reload, showRef }) => {
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState(String(job.priority));
+  const initial = { priority: String(job.priority) };
+  const draft = useDraftForm({
+    key: 'queue-priority',
+    entityId: job.id,
+    serverValue: initial,
+    revision: job.updatedAt,
+    fields: draftFields(initial),
+  });
+  const value = draft.values.priority;
   const priority = Number(value);
   const valid =
     value.trim() !== '' &&
     Number.isInteger(priority) &&
     Math.abs(priority) <= 1000;
 
-  /** Opens the dialog with the job's current priority. */
-  const show = () => {
-    setValue(String(job.priority));
-    setOpen(true);
-  };
-  useImperativeHandle(showRef, () => show, [job]);
-  const form = useSubmit(async () => {
-    if (!valid || priority === job.priority) {
-      return;
-    }
-    try {
-      await api.post(`/jobs/${encodeURIComponent(job.id)}/priority`, {
-        priority,
-      });
-      toast(`Priority of “${job.title}” set to ${priority}.`, 'ok');
-      setOpen(false);
-      reload();
-    } catch (error) {
-      toastError(error);
-    }
+  useImperativeHandle(showRef, () => () => setOpen(true), []);
+  /** Closes this editor, keeping its current draft. */
+  const close = () => setOpen(false);
+  const save = savePriority(draft, {
+    job,
+    priority,
+    reload,
+    close,
   });
 
   return html`<${Modal}
     open=${open}
     title="Job priority"
     onClose=${() => setOpen(false)}
-    onSubmit=${form.onSubmit}
-    busy=${form.busy}
+    onSubmit=${save}
+    busy=${draft.busy}
   >
     <${TextField}
       label="Priority"
@@ -81,7 +78,7 @@ export const PriorityDialog = ({ job, reload, showRef }) => {
       min=${-1000}
       max=${1000}
       value=${value}
-      onInput=${setValue}
+      onInput=${draft.set('priority')}
       required=${true}
       hint="Higher runs first (-1000 to 1000). The job goes to the end of its new priority."
       error=${
@@ -90,10 +87,48 @@ export const PriorityDialog = ({ job, reload, showRef }) => {
           : 'A whole number from -1000 to 1000.'
       }
     />
+    <${DraftStatus} form=${draft} />
     <${DialogActions}
       onCancel=${() => setOpen(false)}
       label="Set priority"
-      disabled=${!valid || priority === job.priority}
+      disabled=${!valid || draft.busy || !draft.dirty}
     />
   <//>`;
 };
+
+/** @param {ReturnType<typeof useDraftForm>} draft - Edited priority
+ * @param {{job:any,priority:number,reload:()=>void,close:()=>void}} options - Dialog callbacks */
+function savePriority(draft, { job, priority, reload, close }) {
+  /** Saves the priority and keeps the editor open for any later edits. */
+  return async () => {
+    try {
+      const saved = await draft.save(async ({ patch, revision }) => {
+        const result = await api.post(
+          `/jobs/${encodeURIComponent(job.id)}/priority`,
+          {
+            priority: Number(patch.priority),
+          },
+          {
+            headers:
+              revision === undefined
+                ? undefined
+                : { 'if-match': String(revision) },
+          }
+        );
+        return {
+          value: { priority: String(result.priority) },
+          revision: result.updatedAt,
+        };
+      });
+      if (saved) {
+        toast(`Priority of “${job.title}” set to ${priority}.`, 'ok');
+        if (!draft.isDirty()) {
+          close();
+        }
+        reload();
+      }
+    } catch (error) {
+      toastError(error);
+    }
+  };
+}

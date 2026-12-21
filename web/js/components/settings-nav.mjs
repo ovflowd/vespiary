@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { html } from '../lib/html.mjs';
 import { humanize } from '../lib/settings-labels.mjs';
 import { matchSummary } from '../lib/settings-search.mjs';
+import { useDraftBadges } from '../lib/use-draft-form.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { SettingsMatches } from '../lib/settings-search.mjs' */
@@ -102,6 +103,7 @@ export const SettingsSearch = ({ query, onQuery, matches }) => {
  * @returns {Markup} The navigation, or a note when nothing matches
  */
 export const SettingsNav = ({ names, current, matches, link }) => {
+  const dirty = useDraftBadges('settings');
   if (matches?.sections.size === 0) {
     return html`<p class="small muted settings-no-match">
       Nothing here matches. To list every key, run
@@ -131,7 +133,7 @@ export const SettingsNav = ({ names, current, matches, link }) => {
                     ></span
                   >`
                 : null
-            }</a
+            }${dirty(name) && html`<span class="count">Unsaved</span>`}</a
           >
         </li>`;
       })}

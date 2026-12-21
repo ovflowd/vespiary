@@ -1,12 +1,18 @@
+import { useContext } from 'preact/hooks';
+
 import { html } from '../lib/html.mjs';
 import { changeSetting, commandText } from '../lib/policy-draft.mjs';
 import { HINTS, humanize } from '../lib/settings-labels.mjs';
+import { withinField } from '../lib/use-draft-form.mjs';
+import { confirmAction } from './dialog.mjs';
+import { DraftFieldScope } from './draft-status.mjs';
 import { MarkdownField } from './markdown-field.mjs';
 import { PolicyList } from './policy-list.mjs';
 import { InheritedField, SettingRow } from './settings-card.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Issue,Patch} from '../lib/policy-draft.mjs' */
+/** @import {DraftForm} from './draft-status.mjs' */
 /** @typedef {{section:string, schema:any, defaults:Patch, patch:Patch, edit:(patch:Patch)=>void, issues:Issue[], legacy?:Patch}} Policy */
 /** @typedef {{name:string,label:string,value:any,schema:any,onChange:(value:any)=>void}} Control */
 
@@ -212,6 +218,39 @@ function rowErrors(issues, path) {
     });
 }
 
+/** @param {import('preact').ContextType<typeof DraftFieldScope>} parent - Project draft scope
+ * @param {string} path - Leaf path */
+function fieldScope(parent, path) {
+  return parent && { ...parent, path: `${parent.path}.${path}` };
+}
+
+/**
+ * Apply the replacement after clearing any affected pending inputs and row keys.
+ * @param {DraftForm | undefined} form - Shared project draft
+ * @param {string[]} paths - Replaced list paths or their parent scope
+ * @param {() => void} replace - Change to apply after confirmation
+ * @returns {Promise<boolean>} Whether the replacement was applied
+ */
+export async function replacePolicyLists(form, paths, replace) {
+  const pending = Object.keys(form?.pending ?? {});
+  if (paths.some(root => pending.some(path => withinField(path, root)))) {
+    const confirmed = await confirmAction({
+      title: 'Replace lists with unfinished entries?',
+      body: 'Replacing these lists will discard their unfinished entries.',
+      confirmLabel: 'Replace lists',
+      danger: true,
+    });
+    if (!confirmed) {
+      return false;
+    }
+  }
+  for (const path of paths) {
+    form?.clearPending(path);
+  }
+  replace();
+  return true;
+}
+
 /**
  * Resolve a sparse override and its reset source, including legacy queue values.
  * @param {Policy & {path:string}} props - Section and leaf
@@ -226,6 +265,8 @@ export const PolicyField = ({
   issues,
   legacy,
 }) => {
+  const draft = useContext(DraftFieldScope);
+  const scope = fieldScope(draft, path);
   const [parent, child] = path.split('.');
   const name = child ?? parent;
   const field = child
@@ -264,9 +305,12 @@ export const PolicyField = ({
       summary=${summary(path, base, field)}
       source=${legacy && Object.hasOwn(legacy, name) ? 'legacy policy' : 'global'}
       onOverride=${() => change(base ?? '')}
-      onReset=${() => change(undefined)}
+      onReset=${() =>
+        replacePolicyLists(scope?.form, scope ? [scope.path] : [], () =>
+          change(undefined)
+        )}
     >
-      ${!toggle && html`<${Editor} name=${name} label=${label} value=${current} schema=${field} onChange=${change} />`}
+      ${!toggle && html`<${DraftFieldScope.Provider} value=${scope}><${Editor} name=${name} label=${label} value=${current} schema=${field} onChange=${change} /><//>`}
     <//>
   <//>`;
 };
@@ -275,7 +319,10 @@ export const PolicyField = ({
 export const PolicyGroups = ({ groups, ...policy }) =>
   Object.entries(groups).map(
     ([title, paths]) =>
-      html` <section class="settings-group" aria-label=${title}>
+      html` <section
+        class="settings-group"
+        aria-label=${`${humanize(policy.section)} · ${title}`}
+      >
         <h4>${title}</h4>
         ${paths.map(path => html`<${PolicyField} key=${path} ...${policy} path=${path} />`)}
       </section>`

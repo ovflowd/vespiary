@@ -1,8 +1,9 @@
-import { useState } from 'preact/hooks';
+import { useContext, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { mebibytes } from '../lib/settings-labels.mjs';
 import { isSecretRef } from '../lib/settings.mjs';
+import { DraftFieldScope } from './draft-status.mjs';
 import { CheckField, ChipsField, SelectField, TextField } from './fields.mjs';
 import { MarkdownField } from './markdown-field.mjs';
 
@@ -49,54 +50,60 @@ export const ManagedField = ({ label, managed }) =>
     ${managed.href ? html`<a href=${managed.href}>${managed.label}</a>` : managed.label}.
   </p>`;
 
-/**
- * key=value lines ⇄ record of strings (environment maps).
- *
- * @param {FieldProps} props - The field
- * @returns {Markup} A textarea of KEY=value lines
- */
+/** @param {FieldProps} props - Key/value settings with multiline values */
 export const RecordField = ({ label, value, onChange, hint }) => {
-  const [text, setText] = useState(
-    Object.entries(value ?? {})
-      .map(([key, item]) => `${key}=${item}`)
-      .join('\n')
-  );
-  const [error, setError] = useState(/** @type {string | null} */ (null));
-  /** @param {string} next - The edited lines */
-  const update = next => {
-    setText(next);
-    /** @type {Record<string, string>} */
-    const record = {};
-    for (const line of next.split('\n')) {
-      if (!line.trim()) {
-        continue;
-      }
-
-      const index = line.indexOf('=');
-      if (index <= 0) {
-        setError(`“${line}” is not KEY=value`);
-
-        return;
-      }
-
-      record[line.slice(0, index).trim()] = line.slice(index + 1);
-    }
-
-    setError(null);
-    onChange(record);
+  const entry = useContext(DraftFieldScope);
+  const items = /** @type {Record<string, string>} */ (value ?? {});
+  const [local, setLocal] = useState('');
+  const pending = entry ? (entry.form.pending[entry.path]?.text ?? '') : local;
+  /** @param {string} text - Unfinished KEY=value entry */
+  const edit = text =>
+    entry ? entry.form.setPending(entry.path, text) : setLocal(text);
+  const equals = pending.indexOf('=');
+  const key = equals > 0 ? pending.slice(0, equals).trim() : '';
+  /** Adds the new key while preserving every existing value. */
+  const add = () => {
+    onChange({ ...items, [key]: pending.slice(equals + 1) });
+    edit('');
   };
 
-  return html`<${TextField}
-    label=${label}
-    value=${text}
-    onInput=${update}
-    multiline=${true}
-    rows=${3}
-    mono=${true}
-    placeholder="KEY=value"
-    hint=${hint}
-    error=${error}
-  />`;
+  return html`<fieldset class="stack">
+    <legend>${label}</legend>
+    ${hint && html`<span class="hint">${hint}</span>`}
+    ${Object.entries(items).map(
+      ([name, text]) =>
+        html`<div key=${name} class="stack">
+          <${TextField}
+            label=${name}
+            value=${text}
+            onInput=${(/** @type {string} */ next) => onChange({ ...items, [name]: next })}
+            multiline
+            rows=${2}
+            mono
+          />
+          <button
+            type="button"
+            onClick=${() => onChange(Object.fromEntries(Object.entries(items).filter(([item]) => item !== name)))}
+          >
+            Remove ${name}
+          </button>
+        </div>`
+    )}
+    <${TextField}
+      label="New entry"
+      placeholder="KEY=value"
+      value=${pending}
+      onInput=${edit}
+      error=${entry?.form.warn && pending ? 'You have an unfinished entry.' : null}
+    />
+    <button
+      type="button"
+      disabled=${!key || Object.hasOwn(items, key)}
+      onClick=${add}
+    >
+      Add entry
+    </button>
+  </fieldset>`;
 };
 
 /**
@@ -152,16 +159,29 @@ export const EnumField = ({
  */
 export const ListField = ({ label, schema, value, onChange, hint }) => {
   const numeric = schema.items.type !== 'string';
+  /** @param {string} text - Unfinished list value */
+  const parse = text => {
+    const item = text.trim();
+    if (!item) {
+      return { value: null };
+    }
+    const number = Number(item);
+    const valid =
+      schema.items.type === 'integer'
+        ? Number.isInteger(number)
+        : Number.isFinite(number);
+    return !numeric || valid
+      ? { value: item }
+      : { value: null, note: 'Enter a valid number.' };
+  };
   /** @param {string[]} next - The edited chips */
-  const update = next =>
-    onChange(
-      numeric ? next.map(Number).filter(item => !Number.isNaN(item)) : next
-    );
+  const update = next => onChange(numeric ? next.map(Number) : next);
 
   return html`<${ChipsField}
     label=${label}
     values=${(value ?? []).map(String)}
     onChange=${update}
+    parse=${parse}
     hint=${hint}
   />`;
 };

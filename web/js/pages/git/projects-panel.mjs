@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../../components/buttons.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { Modal, useDialogSubmit } from '../../components/dialog.mjs';
+import { DraftStatus } from '../../components/draft-status.mjs';
 import { SelectField } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
@@ -18,11 +19,11 @@ import {
   SectionHeader,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import {
   accountFor,
   JobToolsBadge,
@@ -69,25 +70,25 @@ const Chosen = ({ items, id, from, name }) => {
  * @returns {Markup} The form
  */
 const MappingForm = ({ row, data, onDone }) => {
-  const [draft, set, update] = useDraft(mappingDraft(row, data.accounts));
+  const initial = mappingDraft(row, data.accounts);
+  const form = useDraftForm({
+    key: 'git-mapping',
+    entityId: row.projectId,
+    serverValue: initial,
+    fields: draftFields(initial),
+  });
+  const draft = /** @type {ReturnType<typeof mappingDraft>} */ (form.values);
+  const { set } = form;
   const tools = toolsFor(
     accountFor(data.accounts, row.repo, draft.account),
     row.repo
   );
   /** @param {string} value - The account picked, '' for the host's default */
   const pickAccount = value =>
-    update(current =>
-      withAccount(current, value, { repo: row.repo, accounts: data.accounts })
+    form.replace(
+      withAccount(draft, value, { repo: row.repo, accounts: data.accounts })
     );
-  const submit = useDialogSubmit(
-    () =>
-      api.put(`/git/mappings/${encodeURIComponent(row.projectId)}`, {
-        account: draft.account || null,
-        profile: draft.profile || null,
-        tools: draft.tools,
-      }),
-    onDone
-  );
+  const submit = useMappingSubmit(form, row.projectId, onDone);
 
   return html`<${SubmitForm} class="stack" submission=${submit}>
     <${SelectField}
@@ -107,10 +108,14 @@ const MappingForm = ({ row, data, onDone }) => {
       checked=${draft.tools}
       onChange=${set('tools')}
     />
+    <${DraftStatus} form=${form} />
     <${FormFooter}
       busy=${submit.busy}
       error=${submit.error}
-      onCancel=${onDone}
+      onCancel=${() => {
+        form.discard();
+        onDone();
+      }}
       label="Save"
     />
   <//>`;
@@ -239,7 +244,31 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
       title=${`Git for ${editing?.project ?? ''}`}
       onClose=${close}
     >
-      ${editing ? html`<${MappingForm} key=${editing.projectId} row=${editing} data=${data} onDone=${close} />` : null}
+      ${editing ? html`<${MappingForm} key=${editing.projectId} row=${rows.find(item => item.projectId === editing.projectId) ?? editing} data=${data} onDone=${close} />` : null}
     <//>
   </div>`;
 };
+
+/** @param {ReturnType<typeof useDraftForm>} form - Mapping draft
+ * @param {string} id - Project id
+ * @param {() => void} onDone - Close and reload */
+function useMappingSubmit(form, id, onDone) {
+  return useDialogSubmit(
+    () =>
+      form.save(
+        async ({ values }) => {
+          await api.put(`/git/mappings/${encodeURIComponent(id)}`, {
+            account: values.account || null,
+            profile: values.profile || null,
+            tools: values.tools,
+          });
+        },
+        { unchanged: true }
+      ),
+    saved => {
+      if (saved && !form.isDirty()) {
+        onDone();
+      }
+    }
+  );
+}

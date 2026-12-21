@@ -4,7 +4,7 @@ import { forbidden } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
 import { JOB_STATES, QUEUE_LIST_LIMIT } from '#services/constants.mjs';
 import { bulkFields } from '#services/jobs.mjs';
-import { modelSchema } from '#services/queue/model.mjs';
+import { modelPatchSchema, modelSchema } from '#services/queue/model.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
 import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
@@ -24,6 +24,7 @@ import {
   mountRoutes,
   validate,
 } from '../helpers.mjs';
+import { expectedVersion } from '../revision.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -367,11 +368,20 @@ const moveJob = async (ctx, request) => {
  */
 const setModel = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
-  const data = validate(modelSchema, request.body, 'body');
+  const partial = request.method === 'PATCH';
+  const data = validate(
+    partial ? modelPatchSchema : modelSchema,
+    request.body,
+    'body'
+  );
 
   await assertMayChangeJob(ctx, request, id);
 
-  const job = await ctx.services.queue.setModel(id, data, actorOf(request));
+  const job = await ctx.services.queue.setModel(id, data, {
+    ...actorOf(request),
+    partial,
+    revision: expectedVersion(request),
+  });
 
   await audit(ctx.services, request, {
     action: 'job.model',
@@ -394,11 +404,10 @@ const setPriority = async (ctx, request) => {
 
   await assertMayChangeJob(ctx, request, id);
 
-  const job = await ctx.services.queue.setPriority(
-    id,
-    priority,
-    actorOf(request)
-  );
+  const job = await ctx.services.queue.setPriority(id, priority, {
+    ...actorOf(request),
+    revision: expectedVersion(request),
+  });
 
   await audit(ctx.services, request, {
     action: 'job.priority',
@@ -455,6 +464,12 @@ const ROUTES = [
   },
   {
     method: 'POST',
+    url: '/jobs/:id/model',
+    preHandler: requireAction('queue'),
+    handler: setModel,
+  },
+  {
+    method: 'PATCH',
     url: '/jobs/:id/model',
     preHandler: requireAction('queue'),
     handler: setModel,

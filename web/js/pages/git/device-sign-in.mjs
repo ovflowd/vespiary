@@ -14,10 +14,15 @@ import { GitLoginTool } from '../../components/login-tool.mjs';
 import { useQrCode } from '../../components/qr-code.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft, usePoll } from '../../lib/hooks.mjs';
+import { usePoll } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { loginStatus } from '../../lib/login.mjs';
 import { toastError } from '../../lib/toast.mjs';
+import {
+  createWithDraft,
+  draftFields,
+  useDraftForm,
+} from '../../lib/use-draft-form.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -277,10 +282,24 @@ export const ready = draft =>
  * @returns {Markup} The form, then the code
  */
 export const DeviceSignIn = ({ account, onDone }) => {
-  const [draft, set] = useDraft(initialDraft(account));
+  const initial = initialDraft(account);
+  const edits = useDraftForm({
+    key: 'git-device',
+    entityId: account?.id,
+    serverValue: initial,
+    fields: draftFields(initial, ['clientSecret']),
+  });
+  const draft = /** @type {DeviceDraft} */ (edits.values);
+  const { set } = edits;
   const [session, setSession] = useState(/** @type {any} */ (null));
   const submit = useDialogSubmit(
-    () => api.post('/git/device', startBody(draft, account?.apiUrl)),
+    () =>
+      createWithDraft(edits, values =>
+        api.post(
+          '/git/device',
+          startBody(/** @type {DeviceDraft} */ (values), account?.apiUrl)
+        )
+      ),
     setSession
   );
   if (session) {
@@ -291,7 +310,15 @@ export const DeviceSignIn = ({ account, onDone }) => {
     <${DeviceFields} draft=${draft} set=${set} again=${Boolean(account)} />
     <${FormError} message=${submit.error} />
     <${FormActions}>
-      <button type="button" onClick=${onDone}>Cancel</button>
+      <button
+        type="button"
+        onClick=${() => {
+          edits.discard();
+          onDone();
+        }}
+      >
+        Cancel
+      </button>
       <${GitLoginTool} method=${draft.method} hostType=${draft.hostType}
         ><${SubmitButton} busy=${submit.busy} disabled=${!ready(draft)}
           >Get a code<//

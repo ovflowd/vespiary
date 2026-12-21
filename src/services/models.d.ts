@@ -98,6 +98,7 @@ export interface JobPage {
 export type * from './queue/model-types.d.ts';
 
 export interface Project {
+  revision: number;
   id: string;
   version: string;
   name: string;

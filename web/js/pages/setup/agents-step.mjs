@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
+import { DraftStatus } from '../../components/draft-status.mjs';
 import { Fieldset, SelectField, TextField } from '../../components/fields.mjs';
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { ProviderStatus } from '../../components/providers.mjs';
@@ -11,6 +12,7 @@ import { html } from '../../lib/html.mjs';
 import { navigate } from '../../lib/router.mjs';
 import { loadSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { markSkipped, StepFooter } from './steps.mjs';
 
 /** @import { Markup, SettingsEntry } from '../../types.d.ts' */
@@ -55,29 +57,37 @@ const draftOf = (orchestrator, swarm) => ({
   savedMaxConcurrentJobs: swarm.value.maxConcurrentJobs,
 });
 
-/**
- * The PATCH /settings body of the form.
- *
- * @param {AgentsDraft} draft - The form values
- * @returns {Record<string, unknown>} The orchestrator and swarm patches
- */
-const patchOf = draft => ({
-  orchestrator: {
-    provider: draft.orchestratorProvider,
-    effort: draft.orchestratorEffort || null,
-    model: draft.orchestratorModel.trim() || null,
-    mode: draft.mode,
-  },
-  swarm: {
-    provider: draft.swarmProvider,
-    effort: draft.swarmEffort || null,
-    model: draft.swarmModel.trim() || null,
-    maxConcurrentJobs: numberInput(
-      draft.maxConcurrentJobs,
-      draft.savedMaxConcurrentJobs
-    ),
-  },
-});
+/** @param {Record<string, any>} patch - Changed inputs
+ * @param {number} capacity - Current capacity */
+const patchOf = (patch, capacity) => {
+  const fields = {
+    orchestrator: {
+      orchestratorProvider: 'provider',
+      orchestratorEffort: 'effort',
+      orchestratorModel: 'model',
+      mode: 'mode',
+    },
+    swarm: {
+      swarmProvider: 'provider',
+      swarmEffort: 'effort',
+      swarmModel: 'model',
+      maxConcurrentJobs: 'maxConcurrentJobs',
+    },
+  };
+  return Object.fromEntries(
+    Object.entries(fields).flatMap(([section, keys]) => {
+      const entries = Object.entries(keys)
+        .filter(([field]) => field in patch)
+        .map(([field, key]) => [
+          key,
+          key === 'maxConcurrentJobs'
+            ? numberInput(patch[field], capacity)
+            : patch[field].trim() || null,
+        ]);
+      return entries.length ? [[section, Object.fromEntries(entries)]] : [];
+    })
+  );
+};
 
 /**
  * The orchestrator's provider, model and mode.
@@ -170,70 +180,97 @@ const SignInNote = () =>
     code here, so the server needs no browser.
   </p>`;
 
+/** @param {ReturnType<typeof useDraftForm>} edits - Wizard draft
+ * @param {{orchestrator:import('../../types.d.ts').Resource<SettingsEntry>,swarm:import('../../types.d.ts').Resource<SettingsEntry>,setError:(text:string)=>void}} options - Resources and error display */
+function saveAgents(edits, { orchestrator, swarm, setError }) {
+  /** @param {SubmitEvent} event - Saves the two sections in one request */
+  return async event => {
+    event.preventDefault();
+    setError('');
+    try {
+      const saved = await edits.save(
+        async ({ patch, values, revision }) => {
+          const body = patchOf(patch, values.savedMaxConcurrentJobs);
+          if (!Object.keys(body).length) {
+            return;
+          }
+          const [o, s] = String(revision).split(':');
+          const tags = Object.keys(body).map(
+            key => `"${key}:${key === 'swarm' ? s : o}"`
+          );
+          const result = await api.patch('/settings', body, {
+            headers: { 'if-match': tags.join(', ') },
+          });
+          const nextOrchestrator =
+            result.sections.orchestrator ?? orchestrator.data;
+          const nextSwarm = result.sections.swarm ?? swarm.data;
+          return {
+            value: draftOf(nextOrchestrator, nextSwarm),
+            revision: `${nextOrchestrator.version}:${nextSwarm.version}`,
+          };
+        },
+        { unchanged: true, reloadConflict: true }
+      );
+      if (saved && !edits.isDirty()) {
+        markSkipped('providers', false);
+        toast('Agents saved.', 'ok');
+        navigate('/setup/accounts');
+      }
+    } catch (caught) {
+      setError(/** @type {Error} */ (caught).message);
+      await Promise.all([orchestrator.reload(), swarm.reload()]);
+    }
+  };
+}
+
 /**
  * Picks the orchestrator's and the swarm's provider and model.
  *
  * @returns {Markup} The form
  */
 export const AgentsStep = () => {
-  const orchestrator = useResource(() => loadSection('orchestrator'), []);
-  const swarm = useResource(() => loadSection('swarm'), []);
-  const [draft, setDraft] = useState(/** @type {AgentsDraft | null} */ (null));
-  const [error, setError] = useState(/** @type {string | null} */ (null));
-  const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const orchestrator = useResource(() => loadSection('orchestrator'), [], {
+    events: ['settings.changed'],
+  });
+  const swarm = useResource(() => loadSection('swarm'), [], {
+    events: ['settings.changed'],
+  });
+  const initial =
+    orchestrator.data && swarm.data
+      ? draftOf(orchestrator.data, swarm.data)
+      : null;
+  const edits = useDraftForm({
+    key: 'setup-agents',
+    serverValue: initial ?? {},
+    fields: draftFields(initial ?? {}),
+    revision: `${orchestrator.data?.version}:${swarm.data?.version}`,
+  });
+  const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (orchestrator.data && swarm.data && !draft) {
-      setDraft(draftOf(orchestrator.data, swarm.data));
-    }
-  }, [orchestrator.data, swarm.data]);
-
-  if (!draft) {
+  if (!initial) {
     const failed = orchestrator.error ?? swarm.error;
-
     return html`<${ErrorNotice}
         error=${failed}
       />${failed ? null : html`<${Loading} />`}`;
   }
+  const draft = /** @type {AgentsDraft} */ (edits.values);
 
-  /** @type {DraftSetter} */
-  const set = key => value => {
-    setDraft(current => ({ ...(current ?? draft), [key]: value }));
-    setSaved(false);
-  };
-  /** @param {SubmitEvent} event - The form's submit */
-  const save = async event => {
-    event.preventDefault();
-    setError(null);
-    setBusy(true);
-
-    try {
-      await api.patch('/settings', patchOf(draft));
-      setSaved(true);
-      markSkipped('providers', false);
-      toast('Agents saved.', 'ok');
-      navigate('/setup/accounts');
-    } catch (caught) {
-      setError(/** @type {Error} */ (caught).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const save = saveAgents(edits, { orchestrator, swarm, setError });
 
   return html`<form class="form" onSubmit=${save}>
     <${AgentsIntro} />
-    <${OrchestratorFields} draft=${draft} set=${set} />
-    <${SwarmFields} draft=${draft} set=${set} />
+    <${OrchestratorFields} draft=${draft} set=${edits.set} />
+    <${SwarmFields} draft=${draft} set=${edits.set} />
     <${ProviderStatus} />
     <${SignInNote} />
+    <${DraftStatus} form=${edits} />
     <${FormError} message=${error} />
     <${StepFooter}
       step="providers"
       submit=${true}
-      busy=${busy}
+      busy=${edits.busy}
       skippable=${true}
-      nextLabel=${saved ? 'Saved, continue' : 'Save and continue'}
+      nextLabel="Save and continue"
     />
   </form>`;
 };

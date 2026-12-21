@@ -13,11 +13,10 @@ import {
   queryFlag,
   validate,
 } from '../helpers.mjs';
+import { expectedVersion } from '../revision.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
-
-const IF_MATCH = /^(?:W\/)?"?(\d+)"?$/;
 
 export const sectionParams = z.strictObject({
   section: z.string().min(1).max(64),
@@ -29,28 +28,29 @@ export const objectBody = z.record(z.string(), z.unknown());
 // while they run, needs `?force=true`; the CLI and the dashboard ask first.
 export const writeQuery = z.object({ force: queryFlag });
 
-/**
- * Reads the expected settings version from `If-Match`: `"3"`, `W/"3"` or
- * `3` all mean 3.
- *
- * @param {FastifyRequest} request - The request
- * @returns {number | undefined} The version, or undefined without the header
- * (no concurrency check)
- */
-const expectedVersion = request => {
+/** @param {FastifyRequest} request - Batch request
+ * @param {string[]} sections - Sections in the request body */
+const expectedVersions = (request, sections) => {
   const header = request.headers['if-match'];
-
   if (header === undefined) {
-    return undefined;
+    return {};
   }
 
-  const match = IF_MATCH.exec(String(header).trim());
-
-  if (!match) {
-    throw invalid('If-Match must be a settings version, e.g. "3"');
+  const versions = Object.fromEntries(
+    String(header)
+      .split(',')
+      .map(tag => {
+        const match = /^"([a-zA-Z]+):(\d+)"$/.exec(tag.trim());
+        if (!match || !sections.includes(match[1])) {
+          throw invalid('If-Match must list section versions, e.g. "swarm:3"');
+        }
+        return [match[1], Number(match[2])];
+      })
+  );
+  if (Object.keys(versions).length !== sections.length) {
+    throw invalid('If-Match must include a version for each changed section');
   }
-
-  return Number(match[1]);
+  return versions;
 };
 
 /**
@@ -136,10 +136,10 @@ const patchSettings = async (ctx, request) => {
     });
   }
 
-  const entries = await ctx.services.settings.updateMany(
-    patches,
-    actorOf(request)
-  );
+  const entries = await ctx.services.settings.updateMany(patches, {
+    ...actorOf(request),
+    versions: expectedVersions(request, sections),
+  });
 
   await save();
   await audit(ctx.services, request, {

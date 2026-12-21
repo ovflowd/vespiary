@@ -1,30 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-
 import { confirmAction } from '../../components/dialog.mjs';
+import { DraftStatus } from '../../components/draft-status.mjs';
 import { FormActions, FormLock } from '../../components/fields.mjs';
-import { SchemaForm, swarmPatch } from '../../components/schema-form.mjs';
-import { TabBar, TabLabel } from '../../components/tab-bar.mjs';
-import { TabPanel } from '../../components/tabs.mjs';
+import { swarmPatch } from '../../components/schema-form.mjs';
 import { ErrorNotice, FormError, Loading, Time } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import {
-  hostsSuffix,
-  providerShown,
-  useNodes,
-} from '../../lib/provider-hosts.mjs';
-import { navigate } from '../../lib/router.mjs';
-import { humanize, MANAGED_ELSEWHERE } from '../../lib/settings-labels.mjs';
-import {
-  entryForm,
-  entryKeys,
-  settingsPath,
-} from '../../lib/settings-search.mjs';
+import { humanize } from '../../lib/settings-labels.mjs';
 import { needsForce, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { offerRestart } from '../orchestrator/switch-form.mjs';
+import { sectionPatch, useSectionDraft } from './section-draft.mjs';
+import { SectionFields } from './section-tabs.mjs';
+
+export { useSectionTabs } from './section-tabs.mjs';
 
 /** @import { Markup, Resource, SettingsEntry } from '../../types.d.ts' */
 /** @import { SectionMatches } from '../../lib/settings-search.mjs' */
@@ -46,7 +36,7 @@ const saveErrorText = (caught, section) => {
   }
 
   if (caught instanceof ApiError && caught.status === 409) {
-    return 'Someone else changed these settings since you opened them. Reload to see their version, then make your change again.';
+    return 'Settings changed elsewhere. Review your edits and save again.';
   }
 
   if (caught instanceof ApiError && Array.isArray(caught.details)) {
@@ -68,20 +58,6 @@ const saveErrorText = (caught, section) => {
  * error text
  */
 const errorDescriber = section => caught => saveErrorText(caught, section);
-
-/**
- * A section's values without the fields edited on other pages.
- *
- * @param {string} section - The settings section
- * @param {Record<string, unknown>} draft - The edited values
- * @returns {Record<string, unknown>} The patch to send
- */
-const withoutManaged = (section, draft) =>
-  Object.fromEntries(
-    Object.entries(draft).filter(
-      ([key]) => !MANAGED_ELSEWHERE[`${section}.${key}`]
-    )
-  );
 
 /**
  * Resets a section to its defaults after a confirmation.
@@ -117,13 +93,13 @@ const resetSection = async section => {
  *
  * @param {string} section - The settings section
  * @param {Record<string, unknown>} patch - The edits
- * @param {SettingsEntry | null | undefined} stored - The version they were
- * made on
- * @returns {Promise<void>}
+ * @param {number | undefined} version - Stored version
+ * @returns {Promise<SettingsEntry>} Updated entry
  */
-const saveSection = async (section, patch, stored) => {
+const saveSection = async (section, patch, version) => {
   try {
-    await patchSection(section, patch, stored?.version);
+    const saved = await patchSection(section, patch, version);
+    return saved;
   } catch (caught) {
     if (!needsForce(caught)) {
       throw caught;
@@ -140,53 +116,8 @@ const saveSection = async (section, patch, stored) => {
       throw caught;
     }
 
-    await patchSection(section, patch, stored?.version, { force: true });
+    return patchSection(section, patch, version, { force: true });
   }
-};
-
-/**
- * One tab per entry of a section edited per entry, such as per provider,
- * each with the number of its settings a search matched. A provider only
- * some nodes run names them.
- *
- * @param
- * {{ section: string, entries: string[], open: string, counts: Map<string, number>, query: string, nodes: any[] | null }}
- * props - The section, its entries, the open one, matches per entry, the
- * search and the cluster's nodes
- * @returns {Markup} The tab row
- */
-const EntryTabs = ({ section, entries, open, counts, query, nodes }) => {
-  const tabs = entries.map(key => {
-    const count = counts.get(key) ?? 0;
-    const name = `${humanize(key)}${hostsSuffix(key, nodes)}`;
-
-    return {
-      id: `${section}-${key}`,
-      label: count
-        ? html`<${TabLabel} name=${name}
-            ><span class="count"
-              >${count}<span class="sr-only"
-                >${count === 1 ? ' match' : ' matches'}</span
-              ></span
-            ><//
-          >`
-        : name,
-    };
-  });
-
-  /** @param {string} id - The tab picked */
-  const pick = id =>
-    navigate(settingsPath(section, id.slice(section.length + 1), query), {
-      replace: true,
-      keepFocus: true,
-    });
-
-  return html`<${TabBar}
-    label=${humanize(section)}
-    tabs=${tabs}
-    value=${`${section}-${open}`}
-    onChange=${pick}
-  />`;
 };
 
 /**
@@ -213,154 +144,6 @@ const SectionActions = ({ section, dirty, busy, onReset, onDiscard }) =>
       Save ${humanize(section)}
     </button>
   <//>`;
-
-/**
- * The stored values of a section and the edited copy, which follows the stored
- * one while unchanged.
- *
- * @param {Resource<SettingsEntry | undefined>} entry - The shared stored entry
- */
-const useSectionDraft = entry => {
-  const [draft, setDraft] = useState(/** @type {any} */ (null));
-  const [dirty, setDirty] = useState(false);
-
-  // Apply the stored values before the unlocked form can accept input again.
-  useLayoutEffect(() => {
-    if (entry.data && !dirty) {
-      setDraft(structuredClone(entry.data.value));
-    }
-  }, [entry.data]);
-
-  /** @param {any} next - The edited values */
-  const edit = next => {
-    setDraft(next);
-    setDirty(true);
-  };
-  /** Drops the edits and reloads. */
-  const discard = () => {
-    setDirty(false);
-    setDraft(structuredClone(entry.data?.value));
-    void entry.reload();
-  };
-  /** Marks the edits as stored and reloads. */
-  const saved = async () => {
-    setDirty(false);
-    await entry.reload();
-  };
-
-  return { draft, dirty, edit, discard, saved };
-};
-
-/**
- * The entry tab to show: the one the path names, else the first. A search
- * that matches nothing in it opens the first tab it matches.
- *
- * @param
- * {{ section: string, entries: string[] | null, tab?: string, query: string, matches?: SectionMatches }}
- * props - The section, its entries, the tab the path names, the search and
- * what it matched in the section
- * @returns {string | null} The open entry, or null for a section without tabs
- */
-const useOpenTab = ({ section, entries, tab, query, matches }) => {
-  const open =
-    entries && tab && entries.includes(tab) ? tab : (entries?.[0] ?? null);
-  const redirect = useRef(
-    /** @type {{ from: string, to: string } | null} */ (null)
-  );
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    // A manual tab change supersedes the last search redirect.
-    if (redirect.current?.to !== open) {
-      redirect.current = null;
-    }
-    const prefix = query.trim().toLowerCase();
-    const typingSection = [section, humanize(section)].some(name =>
-      name.toLowerCase().startsWith(prefix)
-    );
-    const first = typingSection
-      ? undefined
-      : matches?.entries.keys().next().value;
-    const original = redirect.current?.from ?? open;
-    if (first && matches?.entries.has(open)) {
-      return;
-    }
-    const next = first ?? original;
-    if (next !== open) {
-      redirect.current =
-        next === original ? null : { from: original, to: next };
-      navigate(settingsPath(section, next, query), {
-        replace: true,
-        keepFocus: true,
-      });
-    }
-  }, [section, query]);
-
-  return open;
-};
-
-/**
- * The entries of a section to give a tab. A provider no node can run has
- * none, unless the path or the search leads to it; its settings stay stored.
- *
- * @param
- * {{ section: string, schema: any, tab?: string, query: string, matches?: SectionMatches }}
- * props - The section, its JSON Schema, the tab the path names and what the
- * search matched in the section
- * @returns The visible tabs and the form and CLI path for the active tab
- */
-export const useSectionTabs = ({ section, schema, tab, query, matches }) => {
-  const nodes = useNodes(section === 'providers');
-  const entries =
-    entryKeys(schema, section)?.filter(
-      key =>
-        key === tab || matches?.entries.has(key) || providerShown(key, nodes)
-    ) ?? null;
-
-  const open = useOpenTab({ section, entries, tab, query, matches });
-
-  const target = entryForm(schema, open);
-  const path = target.key ? `${section}.${target.key}` : section;
-
-  return { nodes, entries, open, query, target, path };
-};
-
-/**
- * The fields of a section, or of its open entry behind one tab per entry.
- *
- * @param
- * {{ section: string, tabs: ReturnType<typeof useSectionTabs>, draft: any, edit: (next: any) => void, matches?: SectionMatches }}
- * props - The section, tab state, edited values, change handler and matches
- * @returns {Markup} The fields
- */
-const SectionFields = ({ section, tabs, draft, edit, matches }) => {
-  const { open, entries, query, nodes, target, path } = tabs;
-  const { key } = target;
-  const fields = html`<${SchemaForm}
-    key=${open}
-    section=${path}
-    schema=${target.schema}
-    value=${key ? draft[key] : draft}
-    onChange=${key ? (/** @type {any} */ next) => edit({ ...draft, [key]: next }) : edit}
-  />`;
-  if (!open || !entries) {
-    return fields;
-  }
-
-  return html`<div>
-    <${EntryTabs}
-      section=${section}
-      entries=${entries}
-      open=${open}
-      counts=${matches?.entries ?? new Map()}
-      query=${query}
-      nodes=${nodes}
-    />
-    <${TabPanel} id=${`${section}-${open}`}> ${fields} <//>
-  </div>`;
-};
 
 /**
  * Counts notification channels in the draft, including the built-in chat
@@ -408,27 +191,38 @@ const restartChanges = async (previous, draft) => {
  * section with several groups shows one tab per group and saves as a whole.
  *
  * @param
- * {{ section: string, tabs: ReturnType<typeof useSectionTabs>, matches?: SectionMatches, entry: Resource<SettingsEntry | undefined> }}
- * props - Section, tabs, search matches and shared stored entry
+ * {{ section: string, tabs: ReturnType<typeof import('./section-tabs.mjs').useSectionTabs>, matches?: SectionMatches, entry: Resource<SettingsEntry | undefined> }}
+ * props - The section, its tab state and its search matches
  * @returns {Markup} The form
  */
 export const SectionEditor = ({ section, tabs, matches, entry }) => {
-  const { draft, dirty, edit, discard, saved } = useSectionDraft(entry);
+  const schema = tabs.schema ?? tabs.target.schema;
+  const draft = useSectionDraft(section, schema, entry);
   const form = useSubmit(
     async () => {
-      const patch = section === 'swarm' ? swarmPatch(draft) : draft;
-      await saveSection(section, withoutManaged(section, patch), entry.data);
-      toast(`${humanize(section)} settings saved.`, 'ok');
-      const previous = entry.data?.value;
-      await saved();
-      if (section === 'orchestrator' && previous) {
-        await restartChanges(previous, draft);
+      const previous = draft.serverValue;
+      let value;
+      const saved = await draft.save(async ({ patch, revision }) => {
+        const next = await saveSection(
+          section,
+          preparePatch(section, patch, previous, schema),
+          Number(revision)
+        );
+        value = next.value;
+        return { value, revision: next.version };
+      });
+      if (saved) {
+        toast(`${humanize(section)} settings saved.`, 'ok');
+        await entry.reload();
+        if (section === 'orchestrator') {
+          await restartChanges(previous, value);
+        }
       }
     },
     { describe: errorDescriber(section) }
   );
 
-  if (entry.loading || !draft) {
+  if (entry.loading || !entry.data) {
     return html`<${ErrorNotice}
         error=${entry.error}
         retry=${entry.reload}
@@ -440,30 +234,41 @@ export const SectionEditor = ({ section, tabs, matches, entry }) => {
     form.run(async () => {
       const done = await resetSection(section);
       if (done) {
-        await saved();
+        draft.discard();
+        await entry.reload();
       }
     });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${FormLock} busy=${form.busy}>
       ${entry.data?.updatedBy ? html`<p class="muted small">Changed by ${entry.data.updatedBy}, <${Time} at=${entry.data.updatedAt} /></p>` : null}
-      ${section === 'messaging' ? notificationReach(draft) : null}
+      ${section === 'messaging' ? notificationReach(/** @type {any} */ (draft.values)) : null}
       ${section === 'orchestrator' ? html`<p class="muted">Each orchestrator’s model selection takes effect on restart.</p>` : null}
-      <${SectionFields}
-        section=${section}
-        tabs=${tabs}
-        draft=${draft}
-        edit=${edit}
-        matches=${matches}
-      />
+      <${SectionFields} ...${{ section, tabs, draft, matches }} />
+      <${DraftStatus} form=${draft} />
       <${FormError} message=${form.error} />
       <${SectionActions}
         section=${section}
-        dirty=${dirty}
+        dirty=${draft.dirty}
         busy=${form.busy}
         onReset=${reset}
-        onDiscard=${discard}
+        onDiscard=${draft.discard}
       />
     <//>
   </form>`;
 };
+
+/** @param {string} section - Edited section
+ * @param {Record<string,any>} patch - Changes
+ * @param {Record<string,any>} previous - Stored values
+ * @param {any} schema - Settings schema */
+function preparePatch(section, patch, previous, schema) {
+  const changes = sectionPatch(patch, previous, schema);
+  return section === 'swarm' && patch.fallbackRows
+    ? swarmPatch({
+        fallbacks: previous.fallbacks,
+        fallbackEfforts: previous.fallbackEfforts,
+        ...changes,
+      })
+    : changes;
+}

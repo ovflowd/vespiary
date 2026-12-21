@@ -15,6 +15,7 @@ const JOB = {
   kind: 'task',
   projectId: 'p_01ma1x',
   priority: 2,
+  updatedAt: 123,
   position: 1,
 };
 
@@ -110,7 +111,8 @@ export const PendingPrioritySave = {
       await userEvent.click(save);
       await expect(send).toHaveBeenCalledExactlyOnceWith(
         `/jobs/${JOB.id}/priority`,
-        { priority: 65 }
+        { priority: 65 },
+        { headers: { 'if-match': '123' } }
       );
       await expect(input).toBeDisabled();
       await expect(save).toBeDisabled();

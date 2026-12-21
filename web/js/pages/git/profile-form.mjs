@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { SubmitButton } from '../../components/buttons.mjs';
 import { useDialogSubmit } from '../../components/dialog.mjs';
+import { DraftStatus } from '../../components/draft-status.mjs';
 import {
   CheckField,
   ChipsField,
@@ -12,8 +13,8 @@ import {
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { PublicKey } from './shared.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -249,35 +250,18 @@ const draftOf = initial => ({
  * @returns {Markup} The form
  */
 export const ProfileForm = ({ profile: source, accounts, onDone }) => {
-  const [initial] = useState(source ?? {});
-  const [draft, set] = useDraft(draftOf(initial));
+  const initial = source ?? {};
+  const values = draftOf(initial);
+  const edits = useDraftForm({
+    key: 'git-profile',
+    entityId: initial.id,
+    serverValue: values,
+    fields: draftFields(values, ['privateKey']),
+  });
+  const draft = /** @type {ReturnType<typeof draftOf>} */ (edits.values);
+  const { set } = edits;
   const [created, setCreated] = useState(/** @type {any} */ (null));
-  const submit = useDialogSubmit(
-    async () => {
-      const body = bodyOf(initial, draft);
-      let profile;
-      if (initial.id) {
-        profile = await api.patch(
-          `/git/profiles/${encodeURIComponent(initial.id)}`,
-          body
-        );
-      } else {
-        profile = await api.post('/git/profiles', body);
-      }
-      return profile;
-    },
-    profile => {
-      if (
-        profile.publicKey &&
-        profile.publicKey !== initial.publicKey &&
-        profile.signing !== 'signer'
-      ) {
-        setCreated(profile);
-      } else {
-        onDone();
-      }
-    }
-  );
+  const submit = useProfileSubmit(edits, { initial, onDone, setCreated });
   if (created) {
     const what = created.signing === 'gpg' ? 'a GPG key' : 'an SSH signing key';
 
@@ -298,12 +282,64 @@ export const ProfileForm = ({ profile: source, accounts, onDone }) => {
       accounts=${accounts}
     />
     ${initial.hasKey && (draft.signing !== initial.signing || draft.replace) ? html`<p>Saving will delete the existing private key.</p>` : null}
+    <${DraftStatus} form=${edits} />
     <${FormError} message=${submit.error} />
     <${FormActions}>
-      <button type="button" onClick=${onDone}>Cancel</button>
+      <button
+        type="button"
+        onClick=${() => {
+          edits.discard();
+          onDone();
+        }}
+      >
+        Cancel
+      </button>
       <${SubmitButton} busy=${submit.busy} disabled=${!draft.name.trim()}
         >${initial.id ? 'Save' : 'Add'}<//
       >
     <//>
   <//>`;
 };
+
+/** @param {ReturnType<typeof useDraftForm>} edits - Signing profile draft
+ * @param {{initial:any,onDone:()=>void,setCreated:(profile:any)=>void}} options - Profile and completion */
+function useProfileSubmit(edits, { initial, onDone, setCreated }) {
+  return useDialogSubmit(
+    async () => {
+      /** @type {any} */
+      let profile;
+      const saved = await edits.save(
+        async ({ values }) => {
+          const body = bodyOf(
+            initial,
+            /** @type {ReturnType<typeof draftOf>} */ (values)
+          );
+          if (initial.id) {
+            profile = await api.patch(
+              `/git/profiles/${encodeURIComponent(initial.id)}`,
+              body
+            );
+            return { value: draftOf(profile) };
+          }
+          profile = await api.post('/git/profiles', body);
+        },
+        { reset: !initial.id, unchanged: !initial.id }
+      );
+      return saved ? profile : null;
+    },
+    profile => {
+      if (!profile) {
+        return;
+      }
+      if (
+        profile.publicKey &&
+        profile.publicKey !== initial.publicKey &&
+        profile.signing !== 'signer'
+      ) {
+        setCreated(profile);
+      } else if (!edits.isDirty()) {
+        onDone();
+      }
+    }
+  );
+}

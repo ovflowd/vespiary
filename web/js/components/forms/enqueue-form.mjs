@@ -1,9 +1,7 @@
-import { useState } from 'preact/hooks';
-
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   matchesLabels,
@@ -12,6 +10,8 @@ import {
 } from '../../lib/provider-hosts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { DraftStatus } from '../draft-status.mjs';
 import {
   CheckField,
   ChipsField,
@@ -153,7 +153,10 @@ const JobBasics = ({ projects, draft, set, errors }) =>
         value=${draft.project}
         onChange=${set('project')}
         required=${true}
-        options=${projects.map(item => ({ value: item.name, label: item.name }))}
+        options=${[
+          ...(!draft.project ? [{ value: '', label: 'Choose a project' }] : []),
+          ...projects.map(item => ({ value: item.name, label: item.name })),
+        ]}
         error=${errors.project}
       />
       <${TextField}
@@ -213,26 +216,6 @@ export const jobBody = (draft, labels, gpu = false) => {
   };
 };
 
-/**
- * Shows the placement requirements owners can add to a job.
- * @param {{labels:string[], setLabels:(labels:string[])=>void, gpu:boolean, setGpu:(gpu:boolean)=>void}} props - The current requirements and setters
- * @returns {Markup} The placement fields
- */
-const PlacementFields = ({ labels, setLabels, gpu, setGpu }) =>
-  isAdmin() &&
-  html`<${ChipsField}
-      label="Labels"
-      values=${labels}
-      onChange=${setLabels}
-      hint="Only nodes with these labels pick it up."
-    />
-    <${CheckField}
-      label="GPU"
-      checked=${gpu}
-      onChange=${setGpu}
-      hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
-    />`;
-
 const JOB_DEFAULTS = {
   title: '',
   prompt: '',
@@ -255,38 +238,27 @@ const JOB_DEFAULTS = {
  * @returns {Markup} The form
  */
 export const EnqueueForm = ({ projects, onDone, onCancel }) => {
-  const [draft, set] = useDraft({
-    project: projects[0]?.name ?? '',
-    ...JOB_DEFAULTS,
-  });
-  const [labels, setLabels] = useState(/** @type {string[]} */ ([]));
-  const [gpu, setGpu] = useState(false);
-
+  const edits = useJobDraft(projects);
+  const { values: draft, set } = edits;
+  const available = projects.some(item => item.name === draft.project);
   const nodes = useNodes();
   const requiredLabels = [
     ...(projects.find(project => project.name === draft.project)?.labels ?? []),
-    ...labels,
-    ...(gpu ? ['gpu'] : []),
+    ...draft.labels,
+    ...(draft.gpu ? ['gpu'] : []),
   ];
   const node = placement(
     nodes,
     [...new Set(requiredLabels)],
     draft.nodeAffinity
   );
-  const form = useSubmit(async () => {
-    if (node.error) {
-      return;
-    }
-    const job = await api.post('/queue', jobBody(draft, labels, gpu));
-    toast('Job queued.', 'ok');
-    onDone(job);
-  });
 
+  const form = useEnqueueSubmit(edits, onDone, projects, node.error);
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${FormLock} busy=${form.busy}>
       <${JobBasics}
         projects=${projects}
-        draft=${draft}
+        draft=${available ? draft : { ...draft, project: '' }}
         set=${set}
         errors=${form.errors}
       />
@@ -297,12 +269,23 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
         node=${node}
         errors=${form.errors}
       />
-      <${PlacementFields}
-        labels=${labels}
-        setLabels=${setLabels}
-        gpu=${gpu}
-        setGpu=${setGpu}
-      />
+      ${
+        isAdmin() &&
+        html`<${ChipsField}
+            label="Labels"
+            values=${draft.labels}
+            onChange=${set('labels')}
+            draftEntry=${{ form: edits, path: 'labels' }}
+            hint="Only nodes with these labels pick it up."
+          />
+          <${CheckField}
+            label="GPU"
+            checked=${draft.gpu}
+            onChange=${set('gpu')}
+            hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
+          />`
+      }
+      <${DraftStatus} form=${edits} />
       <${FormFooter}
         busy=${form.busy}
         disabled=${Boolean(node.error)}
@@ -313,3 +296,50 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
     <//>
   </form>`;
 };
+
+/** @param {ReturnType<typeof useDraftForm>} edits - Job draft
+ * @param {(job: any) => void} onDone - Queued callback
+ * @param {any[]} projects - Available projects
+ * @param {string|null} error - Placement error */
+function useEnqueueSubmit(edits, onDone, projects, error) {
+  return useSubmit(async () => {
+    if (error) {
+      return;
+    }
+    let job;
+    const saved = await edits.save(
+      async ({ values }) => {
+        if (!projects.some(item => item.name === values.project)) {
+          throw new Error('Choose an available project.');
+        }
+        job = await api.post(
+          '/queue',
+          jobBody(values, values.labels, values.gpu)
+        );
+      },
+      { reset: true }
+    );
+    if (saved) {
+      toast('Job queued.', 'ok');
+      if (!edits.isDirty()) {
+        onDone(job);
+      }
+    }
+  });
+}
+
+/** @param {any[]} projects - Available projects */
+function useJobDraft(projects) {
+  const initial = {
+    project: projects[0]?.name ?? '',
+    ...JOB_DEFAULTS,
+    labels: [],
+    gpu: false,
+  };
+  return useDraftForm({
+    key: 'enqueue',
+    retainDefault: 'project',
+    serverValue: initial,
+    fields: draftFields(initial),
+  });
+}

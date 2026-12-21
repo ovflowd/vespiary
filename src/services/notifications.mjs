@@ -60,7 +60,9 @@ export const deliverySchema = z.strictObject({
   end: z.number().int().min(0).max(23),
 });
 const inboxChange = z.discriminatedUnion('action', [
-  deliverySchema.extend({ revision: z.string().length(64).optional() }),
+  deliverySchema
+    .partial({ kinds: true, channels: true, start: true, end: true })
+    .extend({ revision: z.string().length(64).optional() }),
   z.strictObject({ action: z.literal('readAll') }),
   z.strictObject({
     action: z.enum(['mute', 'unmute']),
@@ -204,13 +206,21 @@ const deliveryRevision = value => hash('sha256', JSON.stringify(value ?? null));
 /**
  * @param {Services} s - Live services
  * @param {string} owner - Recipient
- * @param {z.infer<typeof deliverySchema> & {revision?:string}} change - Submitted preferences
+ * @param {Partial<z.infer<typeof deliverySchema>> & {revision?:string}} change - Submitted preferences
  */
 const saveDelivery = async (s, owner, { revision, ...value }) => {
   const key = 'notification-delivery';
   const stored = await s.kv.get(key, owner);
   if (revision === undefined || deliveryRevision(stored) === revision) {
-    const saved = await s.kv.compareAndSet(key, owner, stored, value);
+    const next = deliverySchema.parse({
+      kinds: [],
+      channels: [],
+      start: 0,
+      end: 0,
+      ...stored,
+      ...value,
+    });
+    const saved = await s.kv.compareAndSet(key, owner, stored, next);
     if (saved) {
       return;
     }

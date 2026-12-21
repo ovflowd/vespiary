@@ -89,7 +89,7 @@ const IdentitiesIntro = ({ anyChannel, chatSetup }) =>
  * only removable.
  *
  * @param
- * {{ identities: Record<string, string[]>, saved: Record<string, string[]>, configured: string[] | null, chatSetup?: string, onChange: (identities: Record<string, string[]>) => void }}
+ * {{ identities: Record<string, string[]>, saved: Record<string, string[]>, configured: string[] | null, chatSetup?: string, draftForm?: import('../draft-status.mjs').DraftForm, onChange: (identities: Record<string, string[]>) => void }}
  * props - Ids by platform as edited and as saved, the platforms with a
  * channel (null when unknown), where to set up a channel (Integrations → Chat
  * by default), and the change handler
@@ -100,6 +100,7 @@ export const IdentitiesField = ({
   saved,
   configured,
   chatSetup = CHAT_SETUP_PATH,
+  draftForm,
   onChange,
 }) => {
   const platforms = identityPlatforms(configured, saved, identities);
@@ -114,6 +115,7 @@ export const IdentitiesField = ({
 
       return html`<${ChipsField}
         key=${id}
+        draftEntry=${draftForm ? { form: draftForm, path: `identities.${id}` } : null}
         label=${hasChannel ? label : `${label} (no channel)`}
         values=${values}
         onChange=${(/** @type {string[]} */ next) => onChange({ ...identities, [id]: next })}

@@ -4,7 +4,13 @@ import { z } from 'zod';
 
 import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
 import { html } from '../../lib/html.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { ProjectPolicy } from '../../pages/settings/merge-project.mjs';
+import {
+  DraftFieldScope,
+  DraftProvider,
+  DraftStatus,
+} from '../draft-status.mjs';
 import { PolicyField, PolicyGroups } from '../policy-fields.mjs';
 import { PolicyList } from '../policy-list.mjs';
 import { InheritedField, SettingRow, SettingsCard } from '../settings-card.mjs';
@@ -119,3 +125,98 @@ export const NarrowWidth = {
     await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   },
 };
+
+const rowCases = {
+  checks: {
+    kind: 'check',
+    schema: { items: { type: 'array' } },
+    items: [['first'], ['second']],
+    pending: 'first "unfinished',
+  },
+  prePush: {
+    kind: 'hook',
+    schema: {
+      items: { type: 'object', properties: { command: { type: 'array' } } },
+    },
+    items: [{ command: ['first'] }, { command: ['second'] }],
+    pending: 'first "unfinished',
+  },
+  requiredReviewers: {
+    kind: 'reviewer group',
+    schema: {
+      items: { type: 'object', properties: { reviewers: { type: 'array' } } },
+    },
+    items: [{ reviewers: [] }, { reviewers: [] }],
+    pending: 'unfinished reviewer',
+  },
+};
+
+/** @param {{name:keyof typeof rowCases}} props - Policy list under test */
+function DraftList({ name }) {
+  const { schema: listSchema, items } = rowCases[name];
+  const initial = { policy: { [name]: items } };
+  const draft = useDraftForm({
+    key: name,
+    serverValue: initial,
+    fields: draftFields(initial, ['policy']),
+  });
+  return html`<${DraftFieldScope.Provider}
+    value=${{ form: draft, path: `policy.${name}` }}
+  >
+    <${PolicyList}
+      name=${name}
+      schema=${listSchema}
+      label=${name}
+      value=${draft.values.policy[name]}
+      onChange=${(/** @type {any[]} */ value) => draft.set('policy')({ [name]: value })}
+    />
+    <${DraftStatus} form=${draft} />
+    <button
+      type="button"
+      disabled=${!draft.dirty}
+      onClick=${() => draft.save(() => Promise.resolve())}
+    >
+      Save policy
+    </button>
+  <//>`;
+}
+
+/** @param {keyof typeof rowCases} name - Policy list under test
+ * @returns {StoryObj<typeof SettingsCard>} Row reorder and deletion regression */
+function unfinishedRow(name) {
+  const { kind, pending } = rowCases[name];
+  return {
+    render: () =>
+      html`<${DraftProvider} scope=${`policy-rows-${name}`}
+        ><${DraftList} name=${name}
+      /><//>`,
+    play: async ({ canvas }) => {
+      /** @param {number} index - Row position */
+      const input = index =>
+        name === 'checks'
+          ? canvas.getByRole('textbox', { name: `check ${index}` })
+          : within(
+              canvas.getByRole('group', { name: `${kind} ${index}` })
+            ).getByRole('textbox');
+      await userEvent.clear(input(1));
+      await userEvent.type(input(1), pending);
+      await userEvent.click(
+        canvas.getByRole('button', { name: `Move ${kind} 1 down` })
+      );
+      await expect(input(2)).toHaveValue(pending);
+      await expect(input(1)).toHaveValue(
+        name === 'requiredReviewers' ? '' : 'second'
+      );
+      await userEvent.click(
+        canvas.getByRole('button', { name: `Remove ${kind} 2` })
+      );
+      const save = canvas.getByRole('button', { name: 'Save policy' });
+      await userEvent.click(save);
+      await expect(save).toBeDisabled();
+    },
+  };
+}
+
+export const CheckDraftMoves = unfinishedRow('checks');
+export const HookDraftMoves = unfinishedRow('prePush');
+export const ReviewerDraftMoves = unfinishedRow('requiredReviewers');

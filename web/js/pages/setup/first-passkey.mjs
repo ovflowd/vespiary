@@ -9,9 +9,8 @@ import {
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { FormError } from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
 import { platformLabel } from '../../lib/format.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { identityPlaceholder, isPhonePlatform } from '../../lib/identities.mjs';
 import { navigate } from '../../lib/router.mjs';
@@ -22,7 +21,9 @@ import {
   passkeySupportProblem,
   registerPasskey,
 } from '../../lib/session.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { keyIcon, SupportNotice } from '../auth.mjs';
+import { CodeStep } from './code-step.mjs';
 import { SetupFrame } from './frame.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -35,45 +36,6 @@ import { SetupFrame } from './frame.mjs';
 
 /** The select's value for an owner who is not listed yet. */
 const NEW_OWNER = '';
-
-/**
- * Asks for the setup code and checks it.
- *
- * @param
- * {{ code: string, setCode: (code: string) => void, onChecked: (check: SetupCheck) => void, onBack: () => void }}
- * props - The code typed, its setter, what to do with a right code's answer,
- * and the way back
- * @returns {Markup} The form
- */
-const CodeStep = ({ code, setCode, onChecked, onBack }) => {
-  const form = useSubmit(async () => {
-    const check = await api.post('/auth/setup/check', { code });
-    onChecked(check);
-  });
-
-  return html`<form class="form" onSubmit=${form.onSubmit}>
-    <${TextField}
-      label="Setup code"
-      value=${code}
-      onInput=${setCode}
-      required=${true}
-      autocomplete="one-time-code"
-      placeholder="ABCD-EFGH"
-      mono=${true}
-      hint=${html`Printed once in the daemon log at startup. Get a fresh one with <code>vespiary setup-code</code>. It is valid for 30 minutes.`}
-    />
-    <${FormError} message=${form.error} />
-    <div class="setup-footer">
-      <${FormActions}>
-        <button type="button" class="ghost setup-back" onClick=${onBack}>
-          <${Icon} name="back" />Back
-        </button>
-        <${SubmitButton} busy=${form.busy}>Continue<//>
-      <//>
-    </div>
-  </form>`;
-};
-
 /**
  * The owner's chat identity, on a platform that has a channel: optional, and
  * left out when no channel is set up yet.
@@ -200,27 +162,21 @@ const ownerOf = draft => {
  * @returns {Markup} The form
  */
 const OwnerStep = ({ code, check, onBack }) => {
-  const [draft, set] = useDraft(
-    /** @type {OwnerDraft} */ ({
-      who: check.owners[0]?.id ?? NEW_OWNER,
-      name: '',
-      platform: check.platforms[0] ?? '',
-      platformId: '',
-      label: deviceLabel(),
-    })
-  );
+  const initial = {
+    who: check.owners[0]?.id ?? NEW_OWNER,
+    name: '',
+    platform: check.platforms[0] ?? '',
+    platformId: '',
+    label: deviceLabel(),
+  };
+  const edits = useDraftForm({
+    key: 'setup-owner',
+    serverValue: initial,
+    fields: draftFields(initial),
+  });
+  const draft = /** @type {OwnerDraft} */ (edits.values);
   const unsupported = passkeySupportProblem() !== null;
-  const form = useSubmit(
-    async () => {
-      await registerPasskey({
-        setupCode: code,
-        label: draft.label.trim() || deviceLabel(),
-        person: ownerOf(draft),
-      });
-      navigate('/setup/providers');
-    },
-    { describe: describePasskeyError }
-  );
+  const form = useOwnerSubmit(edits, code);
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <p>
@@ -230,13 +186,13 @@ const OwnerStep = ({ code, check, onBack }) => {
     <${OwnerFields}
       check=${check}
       draft=${draft}
-      set=${set}
+      set=${edits.set}
       errors=${form.errors}
     />
     <${TextField}
       label="Name for this passkey"
       value=${draft.label}
-      onInput=${set('label')}
+      onInput=${edits.set('label')}
       hint="Helps you tell your passkeys apart, like “work laptop”."
     />
     <${FormError} message=${form.error} />
@@ -256,8 +212,31 @@ const OwnerStep = ({ code, check, onBack }) => {
   </form>`;
 };
 
-/** @typedef {'welcome' | 'code' | 'owner'} Phase - A part of the first step */
+/** @param {ReturnType<typeof useDraftForm>} edits - Owner wizard draft
+ * @param {string} code - Setup secret */
+function useOwnerSubmit(edits, code) {
+  return useSubmit(
+    async () => {
+      const saved = await edits.save(
+        async ({ values }) => {
+          const owner = /** @type {OwnerDraft} */ (values);
+          await registerPasskey({
+            setupCode: code,
+            label: owner.label.trim() || deviceLabel(),
+            person: ownerOf(owner),
+          });
+        },
+        { reset: true, unchanged: true }
+      );
+      if (saved) {
+        navigate('/setup/providers');
+      }
+    },
+    { describe: describePasskeyError }
+  );
+}
 
+/** @typedef {'welcome' | 'code' | 'owner'} Phase - A part of the first step */
 /** Heading, line and drawing of each part of the first step. */
 const PHASE_TEXT =
   /** @type {Record<Phase, { title: string, why: string, scene: string }>} */ ({
@@ -358,7 +337,11 @@ const useHeadingFocus = key => {
  */
 export const FirstPasskeyPage = ({ start = 'welcome' }) => {
   const [phase, setPhase] = useState(/** @type {Phase} */ (start));
-  const [code, setCode] = useState('');
+  const setup = useDraftForm({
+    key: 'setup-code',
+    serverValue: { code: '' },
+    fields: { code: { secret: true } },
+  });
   const [check, setCheck] = useState(/** @type {SetupCheck | null} */ (null));
   const shown = phase === 'owner' && !check ? 'code' : phase;
   const text = PHASE_TEXT[shown];
@@ -394,8 +377,8 @@ export const FirstPasskeyPage = ({ start = 'welcome' }) => {
       ${
         shown === 'code'
           ? html`<${CodeStep}
-              code=${code}
-              setCode=${setCode}
+              code=${setup.values.code}
+              setCode=${setup.set('code')}
               onChecked=${onChecked}
               onBack=${() => setPhase('welcome')}
             />`
@@ -405,7 +388,7 @@ export const FirstPasskeyPage = ({ start = 'welcome' }) => {
         shown === 'owner' && check
           ? html`<${SupportNotice} />
               <${OwnerStep}
-                code=${code}
+                code=${setup.values.code}
                 check=${check}
                 onBack=${() => setPhase('code')}
               />`

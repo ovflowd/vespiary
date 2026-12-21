@@ -30,9 +30,14 @@ import {
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { TOKEN_ROLES } from '../../lib/constants.mjs';
-import { useDraft, useResource } from '../../lib/hooks.mjs';
+import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import {
+  createWithDraft,
+  draftFields,
+  useDraftForm,
+} from '../../lib/use-draft-form.mjs';
 import { scopeId, useNames } from './names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -155,7 +160,13 @@ const TokenFields = ({ draft, set, onCancel }) =>
  * @returns {Markup} The dialog
  */
 const CreateTokenDialog = ({ open, onClose, onCreated }) => {
-  const [draft, set] = useDraft({ label: '', role: 'observer', ttl: '' });
+  const initial = { label: '', role: 'observer', ttl: '' };
+  const edits = useDraftForm({
+    key: 'token-create',
+    serverValue: initial,
+    fields: draftFields(initial),
+  });
+  const { values: draft, set } = edits;
   const [created, setCreated] = useState(/** @type {any} */ (null));
   /** Closes the dialog and forgets the shown token. */
   const close = () => {
@@ -171,15 +182,20 @@ const CreateTokenDialog = ({ open, onClose, onCreated }) => {
     }
 
     try {
-      const hours = Number(draft.ttl);
-      const result = await api.post('/tokens', {
-        label: draft.label.trim(),
-        role: draft.role,
-        ...(hours > 0 ? { ttlSec: Math.round(hours * SECONDS_PER_HOUR) } : {}),
+      const result = await createWithDraft(edits, values => {
+        const hours = Number(values.ttl);
+        return api.post('/tokens', {
+          label: values.label.trim(),
+          role: values.role,
+          ...(hours > 0
+            ? { ttlSec: Math.round(hours * SECONDS_PER_HOUR) }
+            : {}),
+        });
       });
-      setCreated(result);
-      set('label')('');
-      await onCreated();
+      if (result) {
+        setCreated(result);
+        await onCreated();
+      }
     } catch (error) {
       toastError(error);
     }

@@ -6,6 +6,7 @@ import {
 } from '@simplewebauthn/browser';
 
 import { api, ApiError } from './api.mjs';
+import { clearReplyDrafts } from './draft-store.mjs';
 import { clearRequestDrafts, setRequestDraftOwner } from './request-drafts.mjs';
 import { clearRequestReplyDrafts } from './request-reply-drafts.mjs';
 
@@ -184,6 +185,8 @@ export const signOut = async () => {
 
 /** Clear local data after an intentional session revocation. */
 export const endSession = async () => {
+  const user = authState.peek()?.user;
+  clearReplyDrafts(user?.person?.id ?? user?.actor ?? 'session');
   clearRequestDrafts();
   clearRequestReplyDrafts();
   authState.value = null;

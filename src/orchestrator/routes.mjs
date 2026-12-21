@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { requireAdmin, requireWholeRead } from '#api/auth/guard.mjs';
 import { actorOf, audit, validate } from '#api/helpers.mjs';
+import { expectedVersion } from '#api/revision.mjs';
 import { effort } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
 import {
@@ -71,23 +72,26 @@ const PATCH_ATTEMPTS = 5;
  * @param {(section: OrchestratorSection) => Partial<OrchestratorSection>}
  * build - Makes the patch from the current section
  * @param {string} by - Who changes it
- * @returns {Promise<void>}
+ * @param {number} [revision] - Revision of the edited section
+ * @returns {Promise<number>} Saved section version
  */
-export const patchOrchestrators = async (ctx, build, by) => {
+export const patchOrchestrators = async (ctx, build, by, revision) => {
   const { settings } = ctx.services;
   for (let attempt = 1; ; attempt += 1) {
     const current = await settings.entry('orchestrator');
     const patch = build(/** @type {OrchestratorSection} */ (current.value));
     try {
-      await settings.update('orchestrator', patch, {
+      const saved = await settings.update('orchestrator', patch, {
         by,
-        expectedVersion: current.version,
+        expectedVersion: revision ?? current.version,
       });
 
-      return;
+      return saved.version;
     } catch (error) {
       const raced =
-        hasErrorCode(error, 'E_CONFLICT') && attempt < PATCH_ATTEMPTS;
+        revision === undefined &&
+        hasErrorCode(error, 'E_CONFLICT') &&
+        attempt < PATCH_ATTEMPTS;
       if (!raced) {
         throw error;
       }
@@ -283,11 +287,12 @@ const registerFleet = (app, ctx, fleet) => {
   const { settings } = ctx.services;
 
   app.get('/orchestrators', { preHandler: requireWholeRead() }, async () => {
-    const section = await settings.get('orchestrator');
+    const entry = await settings.entry('orchestrator');
+    const section = entry.value;
     const orchestrators = [];
     for (const spec of orchestratorSpecs(section)) {
       const status = await statusOf(ctx, fleet, spec.id);
-      orchestrators.push(status);
+      orchestrators.push({ ...status, revision: entry.version });
     }
 
     return { routing: section.routing, orchestrators };
@@ -325,10 +330,11 @@ const registerFleetChanges = (app, ctx, fleet) => {
     async request => {
       const { id } = validate(orchestratorIdParams, request.params, 'params');
       const changes = validate(updateBody, request.body, 'body');
-      await patchOrchestrators(
+      const revision = await patchOrchestrators(
         ctx,
         section => updateInstancePatch(section, id, changes),
-        actorOf(request).by
+        actorOf(request).by,
+        expectedVersion(request)
       );
       await audit(ctx.services, request, {
         action: 'orchestrator.update',
@@ -336,7 +342,8 @@ const registerFleetChanges = (app, ctx, fleet) => {
         data: { fields: Object.keys(changes) },
       });
 
-      return statusOf(ctx, fleet, id);
+      const status = await statusOf(ctx, fleet, id);
+      return { ...status, revision };
     }
   );
 

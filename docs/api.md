@@ -213,6 +213,7 @@ The queue in the order it runs, and the controls that queue, move, park and canc
 | `POST /jobs/:id/rerun`    | orchestrator, may queue | Queue a finished job again as a new job |
 | `POST /jobs/:id/move`     | may queue               | Move a job up or down the queue         |
 | `POST /jobs/:id/model`    | may queue               | Set a job's model                       |
+| `PATCH /jobs/:id/model`   | may queue               | Change fields of a queued job's target  |
 | `POST /jobs/:id/priority` | may queue               | Set a job's priority                    |
 
 ### Jobs

@@ -237,6 +237,7 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
     <${SetupAndProfile} draft=${draft} set=${set} />
     <${ChipsField}
       label="Labels"
+      draftState=${form.labelDraft}
       values=${draft.labels}
       onChange=${set('labels')}
     />

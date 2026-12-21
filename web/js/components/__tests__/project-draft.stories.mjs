@@ -1,0 +1,211 @@
+import { useState } from 'preact/hooks';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { z } from 'zod';
+
+import { gitPolicySchema } from '../../../../src/config/sections/git-policy.mjs';
+import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
+import { html } from '../../lib/html.mjs';
+import { EditProject } from '../../pages/projects/edit-project.mjs';
+import { MergeProjects } from '../../pages/settings/merge-project.mjs';
+import { DraftProvider } from '../draft-status.mjs';
+
+const project = {
+  id: 'p1',
+  name: 'demo',
+  sourceKind: 'git',
+  source: 'https://github.com/acme/demo.git',
+  defaultBranch: 'main',
+  labels: [],
+  providerOverrides: {},
+  revision: 1,
+  pushBranches: false,
+  setupCommand: '',
+  createdAt: 1,
+};
+const git = {
+  accounts: [{ id: 'a1', host: 'github.com', label: 'Work account' }],
+  rows: new Map(),
+  remotes: new Map(),
+};
+const patch = fn();
+const mapping = fn();
+
+/** Switch between the full editor and the queue panel within a session. */
+function ProjectAndQueue() {
+  const [editing, edit] = useState(true);
+  return html`<${DraftProvider} scope="project-queue-story">
+    <button type="button" onClick=${() => edit(!editing)}>
+      ${editing ? 'Show project overrides' : 'Edit project'}
+    </button>
+    ${
+      editing
+        ? html`<${EditProject}
+            project=${project}
+            icon="github"
+            git=${git}
+            onDone=${() => {}}
+            onCancel=${() => {}}
+          />`
+        : html`<${MergeProjects} />`
+    }
+  <//>`;
+}
+
+/** @type {import('@storybook/preact-vite').Meta<typeof EditProject>} */
+export default {
+  title: 'Forms/ProjectDraft',
+  component: EditProject,
+  beforeEach: ({ id }) => {
+    const fetch = globalThis.fetch;
+    const queueStory = id.endsWith('--queue-only');
+    let remote = project;
+    patch.mockClear();
+    mapping.mockClear();
+    globalThis.fetch = async (input, config) => {
+      const url = new URL(String(input), window.location.href);
+      if (url.pathname.endsWith('/projects') && queueStory) {
+        return Response.json({ projects: [remote] });
+      }
+      if (url.pathname.endsWith('/settings/schema')) {
+        return Response.json({
+          sections: {
+            gitPolicy: z.toJSONSchema(gitPolicySchema, {
+              io: 'input',
+              unrepresentable: 'any',
+            }),
+            mergeQueue: z.toJSONSchema(mergeQueueSchema, {
+              io: 'input',
+              unrepresentable: 'any',
+            }),
+          },
+        });
+      }
+      if (url.pathname.endsWith('/settings/gitPolicy')) {
+        return Response.json({ value: gitPolicySchema.parse(undefined) });
+      }
+      if (url.pathname.endsWith('/settings/mergeQueue')) {
+        return Response.json({ value: mergeQueueSchema.parse(undefined) });
+      }
+      if (url.pathname.endsWith('/projects/p1') && config?.method === 'PATCH') {
+        const data = JSON.parse(String(config.body));
+        patch(data);
+        remote = { ...project, ...data, revision: 2 };
+        return Response.json(remote);
+      }
+      if (
+        url.pathname.endsWith('/git/mappings/p1') &&
+        config?.method === 'PUT'
+      ) {
+        mapping(JSON.parse(String(config.body)));
+        return mapping.mock.calls.length === 1
+          ? Response.json(
+              {
+                error: {
+                  code: 'E_NETWORK',
+                  message: 'Git service unavailable',
+                },
+              },
+              { status: 503 }
+            )
+          : Response.json({ accountId: 'a1' });
+      }
+      return fetch(input, config);
+    };
+    return () => {
+      globalThis.fetch = fetch;
+    };
+  },
+  render: () =>
+    html`<${DraftProvider} scope="project-draft-story"
+      ><${EditProject}
+        project=${project}
+        icon="github"
+        git=${git}
+        onDone=${() => {}}
+        onCancel=${() => {}}
+    /><//>`,
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+export const PartialSaveRetry = {
+  play: async ({ canvas }) => {
+    const branch = await canvas.findByLabelText('Default branch');
+    await userEvent.clear(branch);
+    await userEvent.type(branch, 'trunk');
+    await userEvent.selectOptions(canvas.getByLabelText('Git account'), 'a1');
+    const save = canvas.getByRole('button', { name: /^Save$/ });
+    await userEvent.click(save);
+    const error = await canvas.findByRole('alert');
+    await expect(error).toHaveTextContent(
+      'Project settings saved. Git mapping failed.'
+    );
+    await expect(branch).toHaveValue('trunk');
+    await expect(patch).toHaveBeenCalledExactlyOnceWith({
+      defaultBranch: 'trunk',
+    });
+    await userEvent.click(save);
+    await waitFor(() => expect(mapping).toHaveBeenCalledTimes(2));
+    await expect(patch).toHaveBeenCalledTimes(1);
+    await expect(save).toBeDisabled();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+export const QueueOnly = {
+  render: () => html`<${ProjectAndQueue} />`,
+  play: async ({ canvas }) => {
+    await userEvent.type(canvas.getByLabelText('Default branch'), '-draft');
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: 'Labels' }),
+      'unfinished label'
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Show project overrides' })
+    );
+    const projects = await canvas.findByLabelText('Git project');
+    await waitFor(() =>
+      expect(canvas.getByRole('option', { name: 'demo' })).toBeVisible()
+    );
+    await userEvent.selectOptions(projects, 'p1');
+    const save = await canvas.findByRole('button', {
+      name: 'Save project overrides',
+    });
+    await expect.soft(save).toBeDisabled();
+    const enabled = await canvas.findByRole('switch', { name: 'Enabled' });
+    await userEvent.click(enabled);
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledExactlyOnceWith({
+        providerOverrides: { gitPolicy: {}, mergeQueue: { enabled: true } },
+      })
+    );
+    await expect(save).toBeDisabled();
+    await userEvent.click(canvas.getByRole('button', { name: 'Edit project' }));
+    await expect(canvas.getByLabelText('Default branch')).toHaveValue(
+      'main-draft'
+    );
+    await expect(canvas.getByRole('textbox', { name: 'Labels' })).toHaveValue(
+      'unfinished label'
+    );
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+export const MemoryOnlyPending = {
+  play: async ({ canvas }) => {
+    const queue = await canvas.findByRole('region', { name: 'Merge queue' });
+    const override = within(queue).getByRole('button', {
+      name: 'Override Check commands',
+    });
+    await userEvent.click(override);
+    await userEvent.click(canvas.getByRole('button', { name: 'npm test' }));
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: 'check 1' }),
+      ' "draft-command-marker'
+    );
+    const stored = Object.keys(sessionStorage)
+      .filter(key => key.includes('project-draft-story'))
+      .map(key => sessionStorage.getItem(key));
+    expect(stored.join('')).not.toContain('draft-command-marker');
+  },
+};

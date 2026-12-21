@@ -105,6 +105,7 @@ for (const driver of DRIVERS) {
         '054_durable_review_series',
         '055_decision_recipient',
         '056_reconcile_review_grants',
+        '057_project_revision',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -167,7 +168,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '056_reconcile_review_grants']
+        ['030_audit_publication', '057_project_revision']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -218,18 +219,31 @@ for (const driver of DRIVERS) {
         '054_durable_review_series',
         '055_decision_recipient',
         '056_reconcile_review_grants',
+        '057_project_revision',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
     });
 
-    for (const history of ['release', 'development', 'early development']) {
+    for (const [history, count] of Object.entries({
+      'rc.4': 42,
+      release: 41,
+      '032_project_revision': 31,
+      '043_project_revision': 42,
+      development: 31,
+      'early development': 31,
+    })) {
       it(`resumes the migration ledger from ${history}`, async () => {
         await using fresh = await createTestStore(driver, { migrate: false });
         const { store } = fresh;
-        const earlier = MIGRATIONS.slice(0, history === 'release' ? 41 : 31);
+        const earlier = MIGRATIONS.slice(0, count);
         await migrate(store, { migrations: earlier });
-        if (history !== 'release') {
+        const hasRevision = history.endsWith('_project_revision');
+        if (hasRevision) {
+          await migrate(store, {
+            migrations: [{ ...MIGRATIONS[56], id: history }],
+          });
+        } else if (earlier.length === 31) {
           const migrations = MIGRATIONS.slice(38, 40).map(m => ({
             ...m,
             id: String(
@@ -239,8 +253,17 @@ for (const driver of DRIVERS) {
           await migrate(store, { migrations });
         }
         const applied = await migrate(store);
-        assert.equal(applied.includes('039_review_autopilot'), false);
-        assert.equal(applied.includes('040_review_attempt'), false);
+        if (hasRevision) {
+          assert.deepEqual(
+            applied,
+            MIGRATIONS.slice(count, 56).map(m => m.id)
+          );
+        } else {
+          assert.equal(applied.includes('039_review_autopilot'), false);
+          assert.equal(applied.includes('040_review_attempt'), false);
+          assert.equal(applied.at(-1), '057_project_revision');
+        }
+        await store.all('SELECT revision FROM projects');
         await store.all(
           'SELECT review_root,review_attempt,review_cutoff_at FROM jobs'
         );

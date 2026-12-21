@@ -356,7 +356,9 @@ export interface SettingsService {
   ): Promise<SettingsEntry>;
   updateMany(
     patches: Record<string, unknown>,
-    options?: Omit<SettingsWriteOptions, 'expectedVersion'>
+    options?: Omit<SettingsWriteOptions, 'expectedVersion'> & {
+      versions?: Record<string, number | null | undefined>;
+    }
   ): Promise<SettingsEntry[]>;
   isWritten(section: string): Promise<boolean>;
   registerValidator(validator: SettingsValidator): () => void;

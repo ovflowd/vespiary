@@ -327,12 +327,16 @@ const create = async (deps, input) => {
  * @param {ProjectDeps} deps - Project services
  * @param {string} idOrName - The project id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
+ * @param {number} [revision] - Expected revision for a conditional update
  * @returns {Promise<Project>} The updated project
  */
-const update = (deps, idOrName, patch) =>
+const update = (deps, idOrName, patch, revision) =>
   deps.tx.run(async () => {
     const data = parseInput(updateSchema, patch, 'project update');
     const current = await get(deps, idOrName, { lock: true });
+    if (revision !== undefined && current.revision !== revision) {
+      throw conflict('Project changed elsewhere', { current });
+    }
     if (data.expectedVersion && data.expectedVersion !== current.version) {
       throw conflict('Project changed. Reload the page and retry your edit.');
     }
@@ -346,7 +350,7 @@ const update = (deps, idOrName, patch) =>
 
     if (changes.length > 0) {
       await deps.store.run(
-        `UPDATE projects SET ${changes.map(([column]) => `${column} = ?`).join(', ')} WHERE id = ?`,
+        `UPDATE projects SET ${changes.map(([column]) => `${column} = ?`).join(', ')}, revision = revision + 1 WHERE id = ?`,
         [...changes.map(([, value]) => value), current.id]
       );
     }

@@ -211,6 +211,7 @@ export const ProjectForm = ({ onDone, onCancel, gitFields, accountFor }) => {
     <${BranchAndSetup} draft=${draft} set=${set} errors=${form.errors} />
     <${ChipsField}
       label="Labels"
+      draftState=${form.labelDraft}
       values=${draft.labels}
       onChange=${set('labels')}
       placeholder="gpu, large"

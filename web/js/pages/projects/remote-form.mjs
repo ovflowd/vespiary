@@ -3,9 +3,13 @@ import { SelectField, TextField } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
+import {
+  createWithDraft,
+  draftFields,
+  useDraftForm,
+} from '../../lib/use-draft-form.mjs';
 import { REMOTE_KINDS, remoteBody } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -136,22 +140,17 @@ const ServerFields = ({ draft, set, errors }) =>
  * @returns {Markup} The form
  */
 export const RemoteForm = ({ onDone, onCancel, kind = 'sftp' }) => {
-  const [draft, set] = useDraft({
-    name: '',
-    kind,
-    host: '',
-    port: '',
-    user: '',
-    root: '',
-    share: '',
-    domain: '',
-    protection: 'encrypt',
-    privateKey: '',
-    password: '',
-  });
+  const edits = useRemoteDraft(kind);
+  const { values: draft, set } = edits;
   const form = useDialogSubmit(
-    () => api.post('/sources/remotes', remoteBody(draft)),
+    () =>
+      createWithDraft(edits, values =>
+        api.post('/sources/remotes', remoteBody(values))
+      ),
     remote => {
+      if (!remote || edits.isDirty()) {
+        return;
+      }
       toast(
         remote.kind === 'smb'
           ? `${remote.name} added.`
@@ -186,8 +185,34 @@ export const RemoteForm = ({ onDone, onCancel, kind = 'sftp' }) => {
     <${FormFooter}
       busy=${form.busy}
       label="Add remote"
-      onCancel=${onCancel}
+      onCancel=${() => {
+        edits.discard();
+        onCancel();
+      }}
       error=${form.error}
     />
   <//>`;
 };
+
+/** @param {string} kind - Default remote protocol */
+function useRemoteDraft(kind) {
+  const initial = {
+    name: '',
+    kind,
+    host: '',
+    port: '',
+    user: '',
+    root: '',
+    share: '',
+    domain: '',
+    protection: 'encrypt',
+    privateKey: '',
+    password: '',
+  };
+  return useDraftForm({
+    key: 'remote-create',
+    entityId: kind,
+    serverValue: initial,
+    fields: draftFields(initial, ['privateKey', 'password']),
+  });
+}

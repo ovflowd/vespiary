@@ -34,5 +34,9 @@ export const toProject = row => {
     sync: fromJson(row.sync, {}),
     createdAt: Number(row.created_at),
   };
-  return { ...project, version: hash('sha256', JSON.stringify(project)) };
+  return {
+    ...project,
+    revision: Number(row.revision),
+    version: hash('sha256', JSON.stringify(project)),
+  };
 };

@@ -21,13 +21,10 @@ import {
   createSchema as personCreate,
   updateSchema as personUpdate,
 } from '#services/people.mjs';
-import {
-  createSchema as projectCreate,
-  updateSchema as projectUpdate,
-} from '#services/projects.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
+import { PROJECTS } from './projects.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
@@ -38,7 +35,7 @@ const FORCE =
 const IF_MATCH = {
   name: 'If-Match',
   description:
-    'The section\'s `ETag`, such as `"3"`. A section someone changed since is refused with a 409 instead of overwritten.',
+    'The section\'s `ETag`, such as `"3"`. A 409 response carries the current value and revision.',
 };
 
 /**
@@ -89,7 +86,13 @@ const SETTINGS = [
     id: 'patchSettings',
     tag: 'Settings',
     summary: 'Change several sections at once',
-    description: `A JSON merge patch per section, keyed by section. ${FORCE}`,
+    description: `A JSON merge patch per section, keyed by section. All sections are validated together and saved in one transaction. ${FORCE}`,
+    headers: [
+      {
+        name: 'If-Match',
+        description: 'One tag per section, e.g. `"orchestrator:2", "swarm:4"`.',
+      },
+    ],
     roles: ADMIN,
     query: writeQuery,
     body: objectBody,
@@ -170,64 +173,6 @@ const SECRETS = [
     id: 'deleteSecret',
     tag: 'Secrets',
     summary: 'Delete a secret',
-    roles: ADMIN,
-    params: idParams,
-    status: 204,
-  },
-];
-
-/** @type {Operation[]} */
-const PROJECTS = [
-  {
-    method: 'GET',
-    path: `${V1}/projects`,
-    id: 'listProjects',
-    tag: 'Projects',
-    summary: 'List projects',
-    roles: READ,
-    projects: 'scoped',
-  },
-  {
-    method: 'GET',
-    path: `${V1}/projects/:id`,
-    id: 'getProject',
-    tag: 'Projects',
-    summary: 'Read a project',
-    description: 'By id or name.',
-    roles: READ,
-    projects: 'scoped',
-    params: idParams,
-  },
-  {
-    method: 'POST',
-    path: `${V1}/projects`,
-    id: 'createProject',
-    tag: 'Projects',
-    summary: 'Add a project',
-    description:
-      "For a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. A file project names its `remote` and a folder under the remote's root as `source`.",
-    roles: ADMIN,
-    body: projectCreate,
-    status: 201,
-  },
-  {
-    method: 'PATCH',
-    path: `${V1}/projects/:id`,
-    id: 'updateProject',
-    tag: 'Projects',
-    summary: 'Change a project',
-    description:
-      "Pass the project's `version` as `expectedVersion` to reject a stale edit with 409. A file project's `sync` is replaced whole, and it has no `defaultBranch`.",
-    roles: ADMIN,
-    params: idParams,
-    body: projectUpdate,
-  },
-  {
-    method: 'DELETE',
-    path: `${V1}/projects/:id`,
-    id: 'deleteProject',
-    tag: 'Projects',
-    summary: 'Remove a project by ID',
     roles: ADMIN,
     params: idParams,
     status: 204,

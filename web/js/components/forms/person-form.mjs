@@ -1,5 +1,3 @@
-import { useState } from 'preact/hooks';
-
 import { api } from '../../lib/api.mjs';
 import {
   CHAT_KINDS,
@@ -10,6 +8,8 @@ import {
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { DraftStatus } from '../draft-status.mjs';
 import { CheckField, ChipsField, Fieldset, TextField } from '../fields.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
 import { FormFooter } from './form-footer.mjs';
@@ -80,11 +80,11 @@ const fromRoles = roles => ({
  * their own with project, chat and channel scopes.
  *
  * @param
- * {{ roles: string[], permissions: Permissions | null, onChange: (permissions: Permissions | null) => void }}
+ * {{ roles: string[], permissions: Permissions | null, form?: ReturnType<typeof useDraftForm>, onChange: (permissions: Permissions | null) => void }}
  * props - Roles, own permissions (null for the roles') and the change handler
  * @returns {Markup} The fieldset
  */
-const PermissionsField = ({ roles, permissions, onChange }) => {
+const PermissionsField = ({ roles, permissions, onChange, form }) => {
   const owner = roles.includes('owner');
   /**
    * Changes one key of the permissions.
@@ -123,6 +123,7 @@ const PermissionsField = ({ roles, permissions, onChange }) => {
             )}
             <${ChipsField}
               label="Only these projects"
+              draftEntry=${form ? { form, path: 'permissions.projects' } : null}
               values=${permissions.projects ?? []}
               onChange=${(/** @type {string[]} */ values) => patch({ projects: values.length ? values : null })}
               placeholder="project name"
@@ -130,6 +131,7 @@ const PermissionsField = ({ roles, permissions, onChange }) => {
             />
             <${ChipsField}
               label="Only these channels"
+              draftEntry=${form ? { form, path: 'permissions.channels' } : null}
               values=${permissions.channels ?? []}
               onChange=${(/** @type {string[]} */ values) => patch({ channels: values.length ? values : null })}
               placeholder="channel id"
@@ -176,13 +178,14 @@ const RolesField = ({ roles, onChange, error }) => {
  * Aliases and description: how chat and the orchestrator know a person.
  *
  * @param
- * {{ draft: Draft, set: (key: keyof Draft) => (value: any) => void, error?: string }}
+ * {{ draft: Draft, set: (key: keyof Draft) => (value: any) => void, form?: ReturnType<typeof useDraftForm>, error?: string }}
  * props - The draft, its field setters and the description's error
  * @returns {Markup} The fields
  */
-const AboutFields = ({ draft, set, error }) =>
+const AboutFields = ({ draft, set, error, form }) =>
   html`<${ChipsField}
       label="Aliases"
+      draftEntry=${form ? { form, path: 'aliases' } : null}
       values=${draft.aliases}
       onChange=${set('aliases')}
       placeholder="Bobby"
@@ -282,21 +285,10 @@ export const PersonForm = ({
   onDone,
   onCancel,
 }) => {
-  const [draft, setDraft] = useState(() => initialDraft(person));
-  /**
-   * Returns a setter for one field of the draft.
-   *
-   * @param {keyof Draft} key - The field
-   * @returns {(value: any) => void} The setter
-   */
-  const set = key => value =>
-    setDraft(current => ({ ...current, [key]: value }));
-
-  const form = useSubmit(async () => {
-    const saved = await save(person, draft);
-    toast(person ? 'Saved.' : `${saved.name} added.`, 'ok');
-    onDone(saved);
-  });
+  const edits = usePersonDraft(person);
+  const draft = /** @type {Draft} */ (edits.values);
+  const { set } = edits;
+  const form = usePersonSubmit(edits, person, onDone);
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${TextField}
@@ -307,6 +299,7 @@ export const PersonForm = ({
       error=${form.errors.name}
     />
     <${AboutFields}
+      form=${edits}
       draft=${draft}
       set=${set}
       error=${form.errors.description}
@@ -317,11 +310,13 @@ export const PersonForm = ({
       error=${form.errors.roles}
     />
     <${PermissionsField}
+      form=${edits}
       roles=${draft.roles}
       permissions=${draft.permissions}
       onChange=${set('permissions')}
     />
     <${IdentitiesField}
+      draftForm=${edits}
       identities=${draft.identities}
       saved=${person?.identities ?? {}}
       configured=${platforms ?? null}
@@ -334,6 +329,7 @@ export const PersonForm = ({
       onChange=${set('preferDm')}
       hint="Questions for this person go to a DM, with a copy in the group for reference."
     />
+    <${DraftStatus} form=${edits} />
     <${FormFooter}
       busy=${form.busy}
       label=${person ? 'Save' : 'Add person'}
@@ -342,3 +338,38 @@ export const PersonForm = ({
     />
   </form>`;
 };
+
+/** @param {any} person - Current person or a new entry */
+function usePersonDraft(person) {
+  const initial = initialDraft(person);
+  return useDraftForm({
+    key: 'person',
+    entityId: person?.id,
+    serverValue: initial,
+    fields: draftFields(initial),
+  });
+}
+
+/** @param {ReturnType<typeof useDraftForm>} edits - Person draft
+ * @param {any} person - Current person
+ * @param {(person: any) => void} onDone - Saved callback */
+function usePersonSubmit(edits, person, onDone) {
+  return useSubmit(async () => {
+    let saved;
+    const complete = await edits.save(
+      async ({ values }) => {
+        saved = await save(person, /** @type {Draft} */ (values));
+        if (person) {
+          return { value: initialDraft(saved) };
+        }
+      },
+      { reset: !person, unchanged: !person }
+    );
+    if (complete) {
+      toast(person ? 'Saved.' : 'Person added.', 'ok');
+      if (!edits.isDirty()) {
+        onDone(saved);
+      }
+    }
+  });
+}

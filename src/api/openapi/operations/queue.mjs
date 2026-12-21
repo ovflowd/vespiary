@@ -8,7 +8,7 @@ import {
   rerunBody,
 } from '#api/routes/queue.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
-import { modelSchema } from '#services/queue/model.mjs';
+import { modelPatchSchema, modelSchema } from '#services/queue/model.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, ORCHESTRATOR, READ } from '../roles.mjs';
@@ -134,11 +134,31 @@ ${HELD} A job held for such an approval that was never granted can be rerun only
     body: modelSchema,
   },
   {
+    method: 'PATCH',
+    path: `${V1}/jobs/:id/model`,
+    id: 'patchJobModel',
+    tag: 'Queue',
+    summary: "Change fields of a queued job's target",
+    description:
+      'If-Match accepts the job updatedAt value. A stale revision returns 409 and the current target.',
+    roles: ADMIN,
+    action: 'queue',
+    params: idParams,
+    body: modelPatchSchema,
+  },
+  {
     method: 'POST',
     path: `${V1}/jobs/:id/priority`,
     id: 'setJobPriority',
     tag: 'Queue',
     summary: "Set a job's priority",
+    headers: [
+      {
+        name: 'If-Match',
+        description:
+          'The job updatedAt value. A stale revision returns 409 and the current priority.',
+      },
+    ],
     roles: ADMIN,
     action: 'queue',
     params: idParams,
