@@ -493,6 +493,7 @@ it('opens one mention-free PR and follows the host merge', async () => {
     number: 12,
     state: 'open',
     head: { sha, ref: name },
+    base: { ref: 'main' },
     merged_at: null,
   };
   const fake = createFakeHost({
@@ -513,7 +514,9 @@ it('opens one mention-free PR and follows the host merge', async () => {
               },
             },
           },
-    [`GET ${root}/pulls`]: { body: [] },
+    [`GET ${root}/pulls`]: {
+      body: [{ ...opened, number: 13, base: { ref: 'old' } }],
+    },
     [`POST ${root}/pulls`]: { body: opened },
     [`GET ${root}/pulls/12`]: {
       body: { ...opened, state: 'closed', merged_at: '2026-12-19' },

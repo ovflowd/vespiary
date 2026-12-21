@@ -28,6 +28,7 @@ const KIND_LABELS = /** @type {Record<string, string>} */ ({
   'node.files.fetch': 'Fetch a file from a node',
   'node.files.put': 'Drop a file on a node',
   'mcp.confirm': 'Confirm an MCP tool call',
+  'issue.write': 'Approve a forge issue change',
   'updates.system': 'Upgrade system packages',
 });
 
@@ -55,6 +56,7 @@ const QUOTING_KINDS = new Set([
   'node.files.fetch',
   'node.files.put',
   'mcp.confirm',
+  'issue.write',
 ]);
 
 /**
@@ -369,9 +371,10 @@ export const approvalEffect = (approval, context = {}) => {
         text: mcpEffect(detail),
         tone: 'danger',
       };
+    case 'issue.write':
     case 'mcp.confirm':
       return {
-        text: `The MCP client can call ${detail.tool ?? 'the tool'} once more with the same arguments, and the call runs.`,
+        text: `The MCP client can call ${toolName(detail)} once more with the same arguments, and the call runs.`,
         tone: 'danger',
       };
     default:
@@ -410,3 +413,6 @@ function mcpEffect(detail) {
     ? 'This job can call this tool again with different arguments without another prompt.'
     : 'The bridge forwards this call with the arguments shown.';
 }
+
+/** @param {Record<string,any>} detail - Tool approval */
+const toolName = detail => detail.tool ?? 'the tool';

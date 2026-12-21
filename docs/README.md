@@ -12,6 +12,7 @@ the reference lists every command, setting and route.
 
 ## Guides
 
+- [Git host connections](git-hosts.md) for cloud and self-hosted sign-ins, grants, and renewal
 - [Git policy](git.md) for delivery, cleanup and hooks
 - [Orchestrator doctor](orchestrator-doctor.md) for stale status and automatic recovery
 - [Observe GitHub CI](ci-observe.md) for branch results and reviewed fix jobs
@@ -25,6 +26,7 @@ the reference lists every command, setting and route.
 - [Memories](memories.md) for shared, project and personal job context
 - [Providers](providers.md): the agent CLIs that can be the orchestrator or the swarm, and their
   [accounts](providers.md#accounts)
+- [Issues and chat references](issues.md): link jobs, look up issues and mention people.
 - [Dashboard Markdown](markdown.md): formatting messages, memories, and job results.
 - [Chat](messaging.md): [dashboard chat](dashboard.md#chat), [Telegram](messaging.md#telegram),
   [Discord](messaging.md#discord), [Slack](messaging.md#slack) and [WhatsApp](messaging.md#whatsapp) channels, people, and what

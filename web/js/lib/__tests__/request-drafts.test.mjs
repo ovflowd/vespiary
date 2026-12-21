@@ -119,3 +119,17 @@ it('keeps unsent decision notes out of approval batches', () => {
   }
   clearRequestDrafts();
 });
+
+it('clears only the submitted comment or reply', () => {
+  setRequestDraftOwner('author');
+  for (const key of ['comment:j_work', 'reply:r_work']) {
+    requestDraft(key).setText('posted');
+    const submitted = requestDraft(key);
+    submitted.setText('next draft');
+    submitted.discard();
+    assert.equal(requestDraft(key).text, 'next draft');
+    requestDraft(key).discard();
+    assert.equal(requestDraft(key).text, '');
+  }
+  clearRequestDrafts();
+});

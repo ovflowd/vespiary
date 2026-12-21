@@ -7,6 +7,7 @@ import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { headingTarget } from '../components/markdown/heading-links.mjs';
 import { Notice } from '../components/notice.mjs';
+import { IssueLinks } from '../components/reference-chip.mjs';
 import { Relations, ChildList } from '../components/relations.mjs';
 import { SkeletonCard, SkeletonText } from '../components/skeleton.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
@@ -21,6 +22,7 @@ import { isAdmin } from '../lib/rights.mjs';
 import { jobPath, location, navigate } from '../lib/router.mjs';
 import { usePending } from './approvals/use-pending.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
+import { JobComments } from './job/comments.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
 import { LogView } from './job/log-view.mjs';
@@ -180,6 +182,7 @@ const Overview = ({ job, reload, tab, setTab, select }) => {
       ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
       ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} />`}
       <div class="grid pair">
+        ${job.links?.issues.length || job.links?.board || job.links?.milestone ? html`<${Card} title="Linked issues"><${IssueLinks} links=${job.links} grouping=${true} /><//>` : null}
         <${JobDetails} job=${job} reload=${reload} />
         <${JobTimeline} job=${job} />
       </div>
@@ -191,6 +194,7 @@ const Overview = ({ job, reload, tab, setTab, select }) => {
         running=${job.state === 'running'}
       />
       <${JobFiles} job=${job} tab=${tab} setTab=${setTab} />
+      <${JobComments} key=${job.id} job=${job} />
     </div>
     <aside>
       <${Relations} job=${job} view=${() => select('related')} />

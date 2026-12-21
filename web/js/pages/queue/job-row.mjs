@@ -7,6 +7,7 @@ import { PriorityBadge } from '../../components/job-priority.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { JobModelButton } from '../../components/model-picker.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
+import { IssueLinks } from '../../components/reference-chip.mjs';
 import { Lineage } from '../../components/relations.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
 import { Badge, StateBadge, Time } from '../../components/ui.mjs';
@@ -123,6 +124,7 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
         reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}
       />
     </td>
+    <td><${IssueLinks} links=${job.links} /></td>
     <td class="small job-agent">
       <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
     </td>

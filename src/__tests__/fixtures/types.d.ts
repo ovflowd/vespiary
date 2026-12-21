@@ -41,6 +41,7 @@ export interface TestServicesOptions {
   migrate?: boolean;
   driver?: StoreDriver;
   nodeId?: string;
+  issueProvider?: import('#services/issues/types.d.ts').IssueProviderFactory;
   queue?: QueueOptions;
   approvals?: { pollMs?: number };
 }

@@ -208,6 +208,12 @@ export const toAccount = row => ({
   isDefault: fromFlag(row.is_default),
   expiresAt: num(row.expires_at),
   lastCheck: readCheck(row.last_check),
+  ...(row.connection
+    ? { connection: fromJson(row.connection, undefined) }
+    : {}),
+  ...(row.connection_revision
+    ? { connectionRevision: Number(row.connection_revision) }
+    : {}),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 });
@@ -234,6 +240,12 @@ export const toProfile = row => ({
   hosts: fromJson(row.hosts, []),
   isDefault: fromFlag(row.is_default),
   lastCheck: readCheck(row.last_check),
+  ...(row.connection
+    ? { connection: fromJson(row.connection, undefined) }
+    : {}),
+  ...(row.connection_revision
+    ? { connectionRevision: Number(row.connection_revision) }
+    : {}),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 });
@@ -257,10 +269,14 @@ export const toMapping = row => ({
  *
  * @template {{ secretRef: string | null }} T
  * @param {T} record - The record
- * @returns {Omit<T, 'secretRef'>} The record without its secret ref
+ * @returns {Omit<T, 'secretRef' | 'connectionRevision'>} The record without its secret ref
  */
 export const publicView = record => {
-  const { secretRef: _secretRef, ...rest } = record;
+  const {
+    secretRef: _secretRef,
+    connectionRevision: _revision,
+    ...rest
+  } = /** @type {T & {connectionRevision?:number}} */ (record);
 
   return rest;
 };

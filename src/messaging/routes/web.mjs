@@ -19,6 +19,7 @@ import {
   WEB_MESSAGES_PER_HOUR,
   WEB_PENDING_UPLOADS,
 } from '../constants.mjs';
+import { notifyMentions } from '../mentions.mjs';
 import { isTrusted } from '../model.mjs';
 import { canUseWebChat, inboundOf, webUploadDir } from '../web-chat.mjs';
 import {
@@ -220,6 +221,8 @@ const postMessage = async (ctx, request, reply) => {
     text,
     uploadIds: [...new Set(body.uploads)],
   });
+
+  await notifyMentions(ctx, text, person.id);
 
   platform.deliver(
     inboundOf({

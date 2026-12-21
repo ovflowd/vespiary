@@ -7,12 +7,14 @@ import {
 } from '../constants.mjs';
 import { toJob } from '../job-model.mjs';
 import { rerunSource } from './continuation.mjs';
+import { rerunLinks } from './enqueue.mjs';
 import { enqueue, releaseHold } from './manage.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Actor, Job, QueueDeps, ReleaseOptions } from '../types.d.ts' */
 /** @import { enqueueSchema } from './manage.mjs' */
+/** @import { EnqueueInput } from './enqueue.mjs' */
 
 /**
  * The branch a rerun asks for: the one the original asked for, and none when
@@ -44,7 +46,7 @@ const requestedBranch = job => {
  * `keepAccount: false` it leaves the account pin behind, for callers that could
  * not have set one when enqueueing (the MCP surface); `release` lets the
  * caller rerun a job held for a runner approval that was never granted
- * @returns {Promise<z.input<typeof enqueueSchema> & { [rerunSource]: string }>} The new job's input
+ * @returns {Promise<EnqueueInput & { [rerunSource]: string }>} The new job's input
  * @throws {VespiaryError} `E_FORBIDDEN` for a job held for a runner approval
  * the caller may not release
  */
@@ -90,6 +92,7 @@ export const rerunInput = async (deps, id, options = {}) => {
     [rerunSource]: id,
     project: job.projectId,
     title: job.title,
+    [rerunLinks]: job.links,
     prompt: job.prompt,
     kind: job.kind,
     parentId: parent ? job.parentId : null,

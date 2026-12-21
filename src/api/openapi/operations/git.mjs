@@ -29,6 +29,7 @@ const ACCOUNTS = [
     id: 'listGitAccounts',
     tag: 'Git',
     summary: 'List git accounts',
+    projects: 'whole',
     description: `${NO_SECRETS} \`jobTools\` names the CLI its projects' jobs can get, \`gh\` or \`glab\`, or why neither and what would fix that (\`connect\` another account, \`grant\` what its last test found missing, or \`test\` it).`,
     roles: READ,
   },
@@ -267,7 +268,7 @@ export const GIT_OPERATIONS = [
     tag: 'Cluster',
     summary: "Get a satellite job's git grant",
     description:
-      "The primary's account and profile for a job the satellite holds, with short-lived credentials.",
+      'For a trusted satellite daemon holding the job lease. GitHub App credentials are short-lived and repository-scoped. Other methods may return a long-lived transport credential, including managed PATs and OAuth access tokens.',
     roles: NODE,
     body: grantBody,
   },

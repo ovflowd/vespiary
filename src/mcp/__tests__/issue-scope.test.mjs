@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { createLogger } from '#core/logger.mjs';
+import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
+import { ISSUE_REQUESTS_NAMESPACE } from '#services/constants.mjs';
+import { issueProvider } from '#test/issue-provider.mjs';
+import { createTestServices } from '#test/services.mjs';
+
+import { issueTools } from '../tools/issues.mjs';
+import { queueTools } from '../tools/queue.mjs';
+
+/** @import {JobLinks} from '#services/issues/types.d.ts' */
+/** @import {ToolCall} from '../types.d.ts' */
+
+it('requires verified attribution for issue actions and an owner decision for forge writes', async () => {
+  /** @type {string[]} */
+  const writes = [];
+  await using fixture = await createTestServices({
+    issueProvider: async project => issueProvider(project, writes),
+  });
+  const { services, clock } = fixture;
+  const project = await services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://github.com/acme/demo.git',
+    providerOverrides: { issues: { writes: true, comments: 'send' } },
+  });
+  const owner = await services.people.create({
+    name: 'Owner',
+    roles: ['owner'],
+  });
+  const member = await services.people.create({
+    name: 'Member',
+    roles: ['member'],
+  });
+  const request = await services.requests.post({
+    source: 'chat',
+    fromLabel: 'chat',
+    personId: owner.id,
+    text: 'Change issue',
+  });
+  const other = await services.requests.post({
+    source: 'chat',
+    fromLabel: 'chat',
+    personId: member.id,
+    text: 'Read issue',
+  });
+  const unrelated = await services.requests.post({
+    source: 'chat',
+    fromLabel: 'chat',
+    personId: owner.id,
+    text: 'Other request',
+  });
+  const token = await services.tokens.create({
+    label: 'main',
+    role: 'orchestrator',
+    scope: 'orchestrator',
+  });
+  await services.memories.grant(token.id);
+  for (const id of [request.id, other.id]) {
+    await services.leases.acquire(
+      `${CLAIM_PREFIX}request:${id}`,
+      'main',
+      60_000
+    );
+  }
+  await services.leases.acquire(
+    `${CLAIM_PREFIX}request:${unrelated.id}`,
+    'other',
+    60_000
+  );
+  const job = await services.queue.enqueue(
+    {
+      project: project.id,
+      title: 'Linked',
+      prompt: 'Do it',
+    },
+    { by: 'cli' }
+  );
+  const log = createLogger({ level: 'silent' });
+  /** @type {ToolCall} */
+  const call = {
+    ctx: /** @type {ToolCall['ctx']} */ (/** @type {unknown} */ ({ clock })),
+    log,
+    services,
+    actor: { by: 'token:main' },
+    auth: {
+      actor: 'token:main',
+      role: 'orchestrator',
+      via: 'token',
+      tokenId: token.id,
+      scope: 'orchestrator',
+    },
+  };
+  /**
+   * Run the same validation used by the registered MCP tool.
+   * @param {string} name - Tool name
+   * @param {Record<string, unknown>} args - JSON arguments
+   */
+  const run = async (name, args) => {
+    const tool = [...issueTools, ...queueTools].find(
+      item => item.name === name
+    );
+    assert.ok(tool);
+    return tool.run(tool.input.parse(args), call);
+  };
+  const locator = { project: project.id, number: '12', wait_sec: 0 };
+  const cases = [
+    { name: 'issue_lookup', args: { project: project.id, ref: '#12' } },
+    { name: 'issue_update', args: { ...locator, patch: { state: 'closed' } } },
+    { name: 'issue_comment', args: { ...locator, body: 'Approved comment' } },
+    { name: 'job_link_issue', args: { job_id: job.id, ref: '#12' } },
+    {
+      name: 'queue_enqueue',
+      args: {
+        project: project.id,
+        title: 'Link',
+        prompt: 'Do it',
+        links: { issues: ['#12'] },
+      },
+    },
+  ];
+  for (const { name, args } of cases) {
+    await assert.rejects(run(name, args), { code: 'E_FORBIDDEN' });
+    await assert.rejects(run(name, { ...args, request_id: unrelated.id }), {
+      code: 'E_FORBIDDEN',
+    });
+  }
+  const visible = await run('issue_lookup', {
+    project: project.id,
+    ref: '#12',
+    request_id: other.id,
+  });
+  assert.equal(visible.data.key, '12');
+  await assert.rejects(
+    run('job_link_issue', { job_id: job.id, ref: '#12', request_id: other.id }),
+    { code: 'E_NOT_FOUND' }
+  );
+  const update = { ...locator, patch: { state: 'closed' } };
+  await assert.rejects(
+    run('issue_update', { ...update, request_id: other.id }),
+    { code: 'E_FORBIDDEN' }
+  );
+
+  const args = { ...update, request_id: request.id };
+  const proposed = await run('issue_update', args);
+  assert.equal(proposed.data.status, 'pending');
+  assert.deepEqual(writes, []);
+  const ref = String(proposed.data.ref);
+  await assert.rejects(
+    services.approvals.decide(ref, {
+      by: 'Member',
+      roles: ['approver'],
+      principal: member.id,
+      approve: true,
+      via: 'test',
+    }),
+    { code: 'E_FORBIDDEN' }
+  );
+  await services.approvals.decide(ref, {
+    by: 'Owner',
+    roles: ['owner'],
+    principal: owner.id,
+    approve: true,
+    via: 'test',
+  });
+  await run('issue_update', { ...args, approval_ref: ref });
+  assert.deepEqual(writes, ['update:12:closed']);
+
+  const attributed = await run('queue_enqueue', {
+    project: project.id,
+    title: 'Link from chat',
+    prompt: 'Do it',
+    links: { issues: ['#12'] },
+    request_id: other.id,
+  });
+  const { id: attributedId } = /** @type {{id:string}} */ (attributed.data.job);
+  const added = await run('job_link_issue', {
+    job_id: attributedId,
+    ref: '#13',
+    request_id: other.id,
+  });
+  const { issues } = /** @type {JobLinks} */ (added.data.links);
+  assert.equal(issues.length, 2);
+  assert.ok(issues.every(issue => issue.authorized === false));
+  await services.queue.cancel(attributedId, { by: 'cli' });
+  await services.jobs.remove({ ids: [attributedId] }, { by: 'cli' });
+  const attribution = await services.kv.get(
+    ISSUE_REQUESTS_NAMESPACE,
+    attributedId
+  );
+  assert.equal(attribution, undefined);
+});

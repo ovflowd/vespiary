@@ -19,6 +19,7 @@ import {
 import { prettyLogs } from '../transcript.mjs';
 import { registerMerge } from './merge-queue.mjs';
 import { JOB_ID } from './queue-changes.mjs';
+import { registerJobDiscussion } from './references.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
@@ -425,6 +426,7 @@ export const registerJobCommands = (io, program) => {
     ctx.out.result(result, () => ctx.out.success('Review autopilot stopped'));
   });
   registerListing(io, jobs);
+  registerJobDiscussion(io, jobs);
   registerDelete(io, jobs);
   registerOutput(io, jobs);
   registerResources(io, jobs);

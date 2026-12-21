@@ -318,6 +318,43 @@ async function gitRoutes() {
     check: true,
   });
   await run(['git', 'accounts', 'test', 'pat']);
+  await run(['git', 'hosts', 'discover', 'github', 'https://git.invalid']);
+  await run(
+    [
+      'git',
+      'hosts',
+      'permissions',
+      'github',
+      'https://git.invalid',
+      '--auth',
+      'fine-grained',
+      '--selection',
+      '{"code":"read"}',
+    ],
+    { check: true }
+  );
+  await run([
+    'git',
+    'hosts',
+    'connect',
+    'gitea',
+    'https://gitea.invalid',
+    'forge',
+    '--auth',
+    'oauth',
+    '--selection',
+    '{"profile":"read"}',
+    '--client-id',
+    'parity',
+    '--accept-terms',
+  ]);
+  await run(['git', 'hosts', 'oauth-finish'], {
+    stdin: 'https://example.test/integrations/git?code=example&state=unused\n',
+  });
+  await run(['git', 'hosts', 'verify', 'ga_unknown']);
+  await run(['git', 'hosts', 'replace', 'ga_unknown', '{"code":"read"}'], {
+    stdin: 'replacement-token\n',
+  });
   await run(
     [
       'git',
@@ -774,6 +811,12 @@ describe('CLI parity with the dashboard', () => {
         const result = await json(args);
         assert.deepEqual(result, { id: job.id, detached });
       }
+      await run(['jobs', 'comments', job.id], { check: true });
+      await run(['jobs', 'comment', job.id, 'Checking this job.'], {
+        check: true,
+      });
+      await run(['references', 'resolve', '@pe_unknown'], { check: true });
+      await run(['references', 'search', 'demo'], { check: true });
       await run(['jobs', 'logs', job.id], { check: true });
       await run(['jobs', 'logs', job.id, '--pretty'], { check: true });
       await run(['jobs', 'logs', job.id, '--stderr'], { check: true });

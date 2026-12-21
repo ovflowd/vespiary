@@ -27,6 +27,10 @@ import {
 const ORCHESTRATOR_ONLY = [
   'job_split',
   'job_create_followup',
+  'issue_lookup',
+  'job_link_issue',
+  'issue_comment',
+  'issue_update',
   'set_status',
   'decision_request',
   'review_allowance',
@@ -66,6 +70,7 @@ const AGENT_PLUS = [
   'post_request',
   'request_approval',
   'report_progress',
+  'request_permission',
 ];
 /** Tools only a remote runner session's token lists (runner-role.test.mjs). */
 const RUNNER_ONLY = new Set([

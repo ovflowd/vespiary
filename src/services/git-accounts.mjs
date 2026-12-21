@@ -122,10 +122,13 @@ export const defaultAccount = async (deps, host) => {
  * @param {AccountDeps} deps - The store,
  * transactor, clock and secrets
  * @param {import('zod').input<typeof accountCreate>} input - The account
+ * @param {import('#src/githosts/types.d.ts').Connection} [connection] - Verified grant state
  * @returns {Promise<GitAccountRecord>} The account
  */
-export const createAccount = async (deps, input) => {
+export const createAccount = async (deps, input, connection) => {
   const data = parseInput(accountCreate, input, 'git account');
+  const isDefault =
+    data.isDefault && !Object.keys(connection?.needs ?? {}).length;
   const id = newId(ID_PREFIX.gitAccount);
   const now = deps.clock.now();
   await deps.tx.run(async () => {
@@ -147,8 +150,8 @@ export const createAccount = async (deps, input) => {
     });
     await deps.store.run(
       `INSERT INTO git_accounts (id, label, host, host_type, api_url, method, username, secret_ref, app_id,
-         client_id, public_key, is_default, expires_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         client_id, public_key, is_default, expires_at, created_at, updated_at, connection)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.label,
@@ -161,13 +164,14 @@ export const createAccount = async (deps, input) => {
         data.appId,
         data.clientId,
         data.publicKey,
-        toFlag(data.isDefault),
+        toFlag(isDefault),
         data.expiresAt,
         now,
         now,
+        connection ? toJson(connection) : null,
       ]
     );
-    if (data.isDefault) {
+    if (isDefault) {
       await clearDefaults(deps, 'git_accounts', { id, host: data.host });
     }
 
@@ -195,21 +199,73 @@ const checkCliUpdate = (account, data, expectedDir) => {
   }
 };
 
+/** @typedef {{state?:import('#src/githosts/types.d.ts').Connection, revision:number}} ConnectionUpdate */
+/** @typedef {import('zod').output<typeof accountUpdate>} AccountPatch */
+
 /**
- * Changes an account; a new secret replaces the stored one in place.
- *
- * @param {AccountDeps} deps - The store,
- * transactor, clock and secrets
- * @param {string} idOrLabel - The account
- * @param {import('zod').input<typeof accountUpdate>} patch - What changes
- * @param {string} [expectedDir] - Random CLI login generation at sign-in start
- * @returns {Promise<GitAccountRecord>} The account
+ * Hold the account row lock while comparing the old sign-in generation.
+ * @param {AccountDeps} deps - Services
+ * @param {GitAccountRecord} account - Account being written
+ * @param {string} generation - Expected CLI login directory
  */
-export const updateAccount = async (deps, idOrLabel, patch, expectedDir) => {
+const checkCliGeneration = async (deps, account, generation) => {
+  const current = await deps.secretsService.resolve(account.secretRef);
+  if (
+    !current ||
+    account.method !== 'cli' ||
+    JSON.parse(current)?.dir !== generation
+  ) {
+    throw conflict('the git login changed during sign-in');
+  }
+};
+
+/**
+ * Apply credential and cache changes inside the account update transaction.
+ * @param {AccountDeps} deps - Services
+ * @param {GitAccountRecord} account - Locked account
+ * @param {AccountPatch} data - Patch
+ */
+const accountSideEffects = async (deps, account, data) => {
+  if (data.secret !== undefined && account.secretRef) {
+    await deps.secretsService.update(refToId(account.secretRef), data.secret);
+  }
+  if (data.isDefault) {
+    await clearDefaults(deps, 'git_accounts', account);
+  }
+  if (
+    [data.secret, data.apiUrl, data.username, data.clientId].some(
+      value => value !== undefined
+    )
+  ) {
+    await forgetIntegration(deps, account.id);
+  }
+  await changed(deps, 'account', account.id);
+};
+
+/**
+ * Replace a credential and its grant metadata in the same transaction.
+ * @param {AccountDeps} deps - Services
+ * @param {string} idOrLabel - Account identifier
+ * @param {import('zod').input<typeof accountUpdate>} patch - Changes
+ * @param {string|ConnectionUpdate} [expected] - CLI generation or managed connection revision
+ * @returns {Promise<GitAccountRecord>} Updated account
+ */
+export const updateAccount = async (deps, idOrLabel, patch, expected) => {
   const data = parseInput(accountUpdate, patch, 'git account change');
   const account = await getAccount(deps, idOrLabel);
+  const expectedDir = typeof expected === 'string' ? expected : undefined;
+  const connection = typeof expected === 'object' ? expected : undefined;
   checkCliUpdate(account, data, expectedDir);
-  /** @type {Record<string, SqlValue | undefined>} */
+  const replacesCredentials = [
+    data.apiUrl,
+    data.secret,
+    data.clientId,
+    data.expiresAt,
+  ].some(value => value !== undefined);
+  if (account.connection && !connection && replacesCredentials) {
+    throw conflict('Use Edit permissions to update this connection');
+  }
+
   const columns = {
     label: data.label,
     api_url: data.apiUrl,
@@ -218,53 +274,40 @@ export const updateAccount = async (deps, idOrLabel, patch, expectedDir) => {
     expires_at: data.expiresAt,
     is_default:
       data.isDefault === undefined ? undefined : toFlag(data.isDefault),
-    // A new secret makes the last test's result stale.
     last_check: data.secret === undefined ? undefined : null,
+    connection: connection?.state ? toJson(connection.state) : undefined,
+    updated_at: deps.clock.now(),
   };
   const set = Object.entries(columns).filter(
     ([, value]) => value !== undefined
   );
+  let where = replacesCredentials ? 'id = ? AND connection IS NULL' : 'id = ?';
+  if (connection) {
+    where = 'id = ? AND connection_revision = ?';
+  }
+  const params = [
+    ...set.map(([, value]) => /** @type {SqlValue} */ (value)),
+    account.id,
+  ];
+  if (connection) {
+    params.push(connection.revision);
+  }
   await deps.tx.run(async () => {
+    const assignments = set.map(([key]) => `${key} = ?`).join(', ');
     const result = await deps.store.run(
-      `UPDATE git_accounts SET ${[...set.map(([key]) => `${key} = ?`), 'updated_at = ?'].join(', ')} WHERE id = ?`,
-      [
-        ...set.map(([, value]) => /** @type {SqlValue} */ (value)),
-        deps.clock.now(),
-        account.id,
-      ]
+      `UPDATE git_accounts SET ${assignments}, connection_revision = connection_revision + 1 WHERE ${where}`,
+      params
     );
+    if (!result.changes) {
+      throw conflict('Git host connection changed. Refresh and retry');
+    }
     if (expectedDir !== undefined) {
-      // The update holds the account row lock until the secret replacement commits.
-      const current = await deps.secretsService.resolve(account.secretRef);
-      if (
-        !result.changes ||
-        account.id !== idOrLabel ||
-        account.method !== 'cli' ||
-        !current ||
-        JSON.parse(current)?.dir !== expectedDir
-      ) {
+      if (account.id !== idOrLabel) {
         throw conflict('the git login changed during sign-in');
       }
+      await checkCliGeneration(deps, account, expectedDir);
     }
-    if (data.secret !== undefined && account.secretRef) {
-      await deps.secretsService.update(refToId(account.secretRef), data.secret);
-    }
-    if (data.isDefault) {
-      await clearDefaults(deps, 'git_accounts', account);
-    }
-
-    // The repository listing is what the old credential, host or App
-    // reached.
-    if (
-      data.secret !== undefined ||
-      data.apiUrl !== undefined ||
-      data.username !== undefined ||
-      data.clientId !== undefined
-    ) {
-      await forgetIntegration(deps, account.id);
-    }
-
-    await changed(deps, 'account', account.id);
+    await accountSideEffects(deps, account, data);
   });
 
   return getAccount(deps, account.id);

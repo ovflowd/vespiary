@@ -1192,7 +1192,9 @@ Who sees what:
   read.
 - **Satellites** ask the primary for a grant per job, fenced by the job's lease. They get App and
   GitLab job tokens as above, but a `token`, `oauth` or `ssh` account has no short-lived form, so
-  its credential is sent to the satellite's daemon for that job (never to its agent). Map such
+  its credential is sent to the satellite's daemon for that job (never to its agent).
+  The node-only grant API is a trusted-daemon exception to secret-free account APIs. It covers
+  managed PATs and OAuth access tokens and should run over HTTPS or the TLS tunnel. Map such
   accounts only to projects whose jobs may run on satellites you trust with them, or use a GitHub
   App. `signer` profiles are the exception to "the primary's keys": the signer runs on each node,
   so a satellite signs with its own signer's key. Install the same key in every node's signer that

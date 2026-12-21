@@ -13,6 +13,7 @@ import { authOf, mountRoutes, validate } from '#api/helpers.mjs';
 import { nodeOf, requireNode } from '#cluster/binding.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
+import { gitHostRoutes } from '#src/githosts/routes.mjs';
 
 import { ciRoutes } from './ci/routes.mjs';
 import { cleanup, cleanupBody } from './cleanup.mjs';
@@ -130,9 +131,10 @@ const grantDeps = (ctx, nodeId, { jobId, leaseToken }) => ({
  *
  * @param {GitRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The response
  * @returns {Promise<unknown>} The grant
  */
-const nodeGrant = async (ctx, request) => {
+const nodeGrant = async (ctx, request, reply) => {
   const body = validate(grantBody, request.body, 'body');
   const nodeId = await nodeOf(ctx.services, request);
   const jobs = await ctx.services.queue.leasedBy(nodeId);
@@ -149,6 +151,7 @@ const nodeGrant = async (ctx, request) => {
     mode: job.mode,
   });
 
+  reply.header('cache-control', 'no-store');
   return grant;
 };
 
@@ -220,6 +223,7 @@ export const registerGitRoutes = async (app, ctx) => {
       handler: nodeRelease,
     },
     ...manageRoutes({ admin, read, whole }),
+    ...gitHostRoutes(admin),
   ];
   mountRoutes(app, ctx, routes);
 };

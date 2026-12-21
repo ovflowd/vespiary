@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { can } from '#access/index.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { notifyMentions } from '#messaging/mentions.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
 import { requestGroup } from '#services/request-query.mjs';
 import {
@@ -179,6 +180,7 @@ const replyToRequest = async (ctx, request, reply) => {
     data: { close: Boolean(body.close) },
   });
 
+  await notifyMentions(ctx, body.text, authOf(request).personId);
   reply.status(201);
 
   return created;

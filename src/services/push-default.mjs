@@ -4,16 +4,16 @@ import { join } from 'node:path';
 
 import { MINUTE_MS } from '#core/constants.mjs';
 import { git, gitEnvironmentFrom } from '#executor/git.mjs';
+import { transportFor } from '#git/credentials.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
-import { apiBase } from '#git/hosts.mjs';
+import { apiBase, installationBase, relativeRepository } from '#git/hosts.mjs';
 import { revokeInstallationToken } from '#git/minting.mjs';
 import { parseRemote, safeSource } from '#git/remote.mjs';
 import { prepareTransport } from '#git/transport.mjs';
-import { transportFor } from '#sources/git-import.mjs';
 
 /** @import { ServiceDeps, GitService, SecretsService } from './types.d.ts' */
 /** @import { GitAccountRecord, RepoRef } from '#git/types.d.ts' */
-/** @typedef {ServiceDeps & {paths:import('#core/types.d.ts').Paths,git:GitService,secretsService:SecretsService}} ProjectDeps */
+/** @typedef {ServiceDeps & {paths:import('#core/types.d.ts').Paths,git:GitService,settings:import('./types.d.ts').SettingsService,secretsService:SecretsService}} ProjectDeps */
 
 /**
  * Reject stale or incomplete checks. A successful installation or SSH
@@ -100,7 +100,9 @@ export const pushDefault = async (deps, source, choice) => {
     const selected = await deps.git.getAccount(choice);
     accounts = [selected];
   }
-  const matches = accounts.filter(account => account.host === repo.host);
+  const matches = accounts.filter(account =>
+    relativeRepository(installationBase(account), repo)
+  );
   if (!matches.length && choice === true) {
     const enabled = await probePush(source, {});
     return { enabled, accountId: null };
@@ -134,11 +136,12 @@ export const pushDefault = async (deps, source, choice) => {
 const checkCredential = async (deps, account, repo, source) => {
   try {
     const services = { git: deps.git, secrets: deps.secretsService };
-    const host = hostDeps(deps);
+    const host = hostDeps({ ...deps, services: { settings: deps.settings } });
     const { transport, checkCurrent } = await transportFor(
       { services, host },
       account,
-      repo
+      repo,
+      true
     );
     try {
       const prepared = await prepareTransport(deps.paths.home, transport);

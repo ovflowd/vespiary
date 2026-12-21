@@ -216,6 +216,8 @@ export const connectionKind = (path, body) => {
   switch (path) {
     case '/accounts':
       return body.provider;
+    case '/git/hosts/oauth':
+      return 'gitea';
     case '/git/accounts':
     case '/git/device': {
       const host = String(body.host).trim().toLowerCase();

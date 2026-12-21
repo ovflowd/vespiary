@@ -12,6 +12,7 @@ import { parentReview, reviewCwd } from './review-export.mjs';
 
 /**
  * @typedef {object} PromptInput
+ * @property {string} [issueData] - Framed remote issue data
  * @property {string} [scratch] - Attempt directory
  * @property {LeasedJob} job - The job
  * @property {Project} project - Its project
@@ -127,6 +128,7 @@ export const promptText = (
     push,
     commits = true,
     gpu,
+    issueData,
     scratch = paths.job(job.id).scratch,
   }
 ) => {
@@ -139,16 +141,7 @@ export const promptText = (
     `- Scratch files go under $TMPDIR (${scratch}), never /tmp.`,
   ];
   lines.push(...projectRules(project, workspace, review));
-  if (integrationJob(job)) {
-    lines.push(
-      `- The integration base resolved at setup is ${workspace.baseCommit}. Verify HEAD equals this commit before integration. If it differs, report "BLOCKER: The checkout is at <HEAD>, not the requested base ${workspace.baseCommit}".`
-    );
-  }
-  if (workspace.commonDir) {
-    lines.push(
-      `${SHARED_REPO_RULE} ${workspace.commonDir}: a test fixture that inherits GIT_DIR writes into it.`
-    );
-  }
+  lines.push(...baseNotes(job, workspace));
 
   const branch = branchRule(job, workspace, { push, commits });
   if (review) {
@@ -177,10 +170,35 @@ export const promptText = (
     lines.push(FILE_PROJECT_RULE);
   }
 
-  lines.push(...CLOSING_RULES, '', '---', '', job.prompt);
+  lines.push(
+    ...CLOSING_RULES,
+    '',
+    '---',
+    '',
+    job.prompt,
+    ...(issueData ? [issueData] : [])
+  );
 
   return `${lines.join('\n')}\n`;
 };
+
+/** @param {PromptInput['job']} job - The job
+ * @param {PromptInput['workspace']} workspace - Its checkout
+ * @returns {string[]} Notes about the base */
+function baseNotes(job, workspace) {
+  const notes = [];
+  if (integrationJob(job)) {
+    notes.push(
+      `- The integration base resolved at setup is ${workspace.baseCommit}. Verify HEAD equals this commit before integration. If it differs, report "BLOCKER: The checkout is at <HEAD>, not the requested base ${workspace.baseCommit}".`
+    );
+  }
+  if (workspace.commonDir) {
+    notes.push(
+      `${SHARED_REPO_RULE} ${workspace.commonDir}: a test fixture that inherits GIT_DIR writes into it.`
+    );
+  }
+  return notes;
+}
 
 /** @param {PromptInput['job']} job - Pinned review
  * @param {unknown} head - Checkout */

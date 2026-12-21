@@ -10,6 +10,7 @@ import { registerCatalogRoutes } from './catalog.mjs';
 import { registerEnvironmentRoutes } from './environment.mjs';
 import { registerEventRoutes } from './events.mjs';
 import { registerFollowupRoutes } from './followups.mjs';
+import { registerJobComments } from './job-comments.mjs';
 import { registerJobRoutes } from './jobs.mjs';
 import { registerLogRoutes } from './logs.mjs';
 import { registerMemoryRoutes } from './memories.mjs';
@@ -17,6 +18,7 @@ import { registerNodeRoutes } from './nodes.mjs';
 import { registerPeopleRoutes } from './people.mjs';
 import { registerProjectRoutes } from './projects.mjs';
 import { registerQueueRoutes } from './queue.mjs';
+import { registerReferenceRoutes } from './references.mjs';
 import { registerRequestRoutes } from './requests.mjs';
 import { registerSecretRoutes } from './secrets.mjs';
 import { registerSettingsRoutes } from './settings.mjs';
@@ -40,7 +42,9 @@ const REGISTRARS = [
   registerTermsRoutes,
   registerProjectRoutes,
   registerQueueRoutes,
+  registerReferenceRoutes,
   registerJobRoutes,
+  registerJobComments,
   registerRequestRoutes,
   registerBoardRoutes,
   registerMemoryRoutes,

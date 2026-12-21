@@ -223,6 +223,8 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 
 | Route                           | Who           | What                                                            |
 | ------------------------------- | ------------- | --------------------------------------------------------------- |
+| `GET /jobs/:id/comments`        | read          | List job comments                                               |
+| `POST /jobs/:id/comments`       | may request   | Post a job comment                                              |
 | `POST /jobs/:id/stack`          | admin         | Detach or reattach a job and its descendants in the stack view  |
 | `POST /jobs/:id/review-loop`    | admin         | Pause, resume or cancel a review loop                           |
 | `POST /jobs/:id/stop-autopilot` | admin         | Stop review autopilot for a job                                 |
@@ -432,34 +434,36 @@ The orchestrator agents: their state, tmux panes and sessions, and the list of t
 
 Chat channels on Telegram, Discord, Slack and WhatsApp: setup, pairing, messages and the daily brief.
 
-| Route                                     | Who          | What                                         |
-| ----------------------------------------- | ------------ | -------------------------------------------- |
-| `GET /messaging/platforms`                | read         | List the chat platforms                      |
-| `GET /messaging/channels`                 | read         | List chat channels                           |
-| `POST /messaging/channels`                | admin        | Add a chat channel                           |
-| `GET /messaging/channels/:id`             | read         | Read a chat channel                          |
-| `PATCH /messaging/channels/:id`           | admin        | Change a chat channel                        |
-| `DELETE /messaging/channels/:id`          | admin        | Remove a chat channel                        |
-| `GET /messaging/channels/:id/status`      | read         | Read a channel's connection status           |
-| `POST /messaging/channels/:id/group`      | admin        | Point a channel at a group                   |
-| `POST /messaging/channels/:id/test`       | admin        | Send a test message to a channel's group     |
-| `POST /messaging/channels/:id/pair`       | admin        | Open a pairing window                        |
-| `GET /messaging/channels/:id/qr`          | admin        | Read the current pairing QR code             |
-| `GET /messaging/channels/:id/groups`      | admin        | List the groups the bot can post in          |
-| `GET /messaging/channels/:id/members`     | admin        | List the members of a channel's group        |
-| `POST /messaging/channels/:id/connect`    | admin        | Connect a channel                            |
-| `POST /messaging/channels/:id/disconnect` | admin        | Disconnect a channel                         |
-| `POST /messaging/channels/:id/logout`     | admin        | Log a channel out                            |
-| `POST /messaging/notify`                  | orchestrator | Send a message                               |
-| `GET /messaging/brief`                    | read         | Preview the daily brief                      |
-| `POST /messaging/brief`                   | admin        | Send the daily brief now                     |
-| `GET /messaging/web/messages`             | may ask      | Read your dashboard chat                     |
-| `POST /messaging/web/messages`            | may ask      | Write to the orchestrator from the dashboard |
-| `POST /messaging/web/read`                | may ask      | Mark your dashboard chat read                |
-| `GET /messaging/web/commands`             | may ask      | List the chat commands you may run           |
-| `PUT /messaging/web/uploads`              | may ask      | Attach a file to your next message           |
-| `GET /messaging/web/uploads/:id`          | may ask      | Download a file of your dashboard chat       |
-| `DELETE /messaging/web/uploads/:id`       | may ask      | Take a file off before sending it            |
+| Route                                     | Who                | What                                         |
+| ----------------------------------------- | ------------------ | -------------------------------------------- |
+| `GET /references/resolve`                 | observer, operator | Resolve a reference                          |
+| `GET /references/search`                  | observer, operator | Search for references                        |
+| `GET /messaging/platforms`                | read               | List the chat platforms                      |
+| `GET /messaging/channels`                 | read               | List chat channels                           |
+| `POST /messaging/channels`                | admin              | Add a chat channel                           |
+| `GET /messaging/channels/:id`             | read               | Read a chat channel                          |
+| `PATCH /messaging/channels/:id`           | admin              | Change a chat channel                        |
+| `DELETE /messaging/channels/:id`          | admin              | Remove a chat channel                        |
+| `GET /messaging/channels/:id/status`      | read               | Read a channel's connection status           |
+| `POST /messaging/channels/:id/group`      | admin              | Point a channel at a group                   |
+| `POST /messaging/channels/:id/test`       | admin              | Send a test message to a channel's group     |
+| `POST /messaging/channels/:id/pair`       | admin              | Open a pairing window                        |
+| `GET /messaging/channels/:id/qr`          | admin              | Read the current pairing QR code             |
+| `GET /messaging/channels/:id/groups`      | admin              | List the groups the bot can post in          |
+| `GET /messaging/channels/:id/members`     | admin              | List the members of a channel's group        |
+| `POST /messaging/channels/:id/connect`    | admin              | Connect a channel                            |
+| `POST /messaging/channels/:id/disconnect` | admin              | Disconnect a channel                         |
+| `POST /messaging/channels/:id/logout`     | admin              | Log a channel out                            |
+| `POST /messaging/notify`                  | orchestrator       | Send a message                               |
+| `GET /messaging/brief`                    | read               | Preview the daily brief                      |
+| `POST /messaging/brief`                   | admin              | Send the daily brief now                     |
+| `GET /messaging/web/messages`             | may ask            | Read your dashboard chat                     |
+| `POST /messaging/web/messages`            | may ask            | Write to the orchestrator from the dashboard |
+| `POST /messaging/web/read`                | may ask            | Mark your dashboard chat read                |
+| `GET /messaging/web/commands`             | may ask            | List the chat commands you may run           |
+| `PUT /messaging/web/uploads`              | may ask            | Attach a file to your next message           |
+| `GET /messaging/web/uploads/:id`          | may ask            | Download a file of your dashboard chat       |
+| `DELETE /messaging/web/uploads/:id`       | may ask            | Take a file off before sending it            |
 
 ### Integrations
 
@@ -480,29 +484,35 @@ Everything Vespiary connects to, in one list: provider accounts, Git accounts, f
 
 Git accounts, commit profiles and signing keys, per-project mappings, and signing for jobs.
 
-| Route                           | Who   | What                                          |
-| ------------------------------- | ----- | --------------------------------------------- |
-| `POST /git/cleanup`             | admin | Preview or confirm merged job branch deletion |
-| `GET /git`                      | read  | Read the git overview                         |
-| `GET /git/accounts`             | read  | List git accounts                             |
-| `POST /git/accounts`            | admin | Add a git account                             |
-| `PATCH /git/accounts/:id`       | admin | Change a git account                          |
-| `DELETE /git/accounts/:id`      | admin | Remove a git account                          |
-| `POST /git/accounts/:id/test`   | admin | Check a git account's credential              |
-| `POST /git/device`              | admin | Start a device sign-in                        |
-| `POST /git/device/:id/poll`     | admin | Poll a device sign-in once                    |
-| `GET /git/device/:id/qr`        | admin | Draw a device sign-in's link as a QR code     |
-| `DELETE /git/device/:id`        | admin | Cancel a device sign-in                       |
-| `GET /git/profiles`             | read  | List commit profiles                          |
-| `POST /git/profiles`            | admin | Add a commit profile                          |
-| `PATCH /git/profiles/:id`       | admin | Change a commit profile                       |
-| `DELETE /git/profiles/:id`      | admin | Remove a commit profile and its key           |
-| `POST /git/profiles/:id/check`  | admin | Check that the host lists a profile's key     |
-| `GET /git/mappings`             | read  | List the project mappings                     |
-| `PUT /git/mappings/:project`    | admin | Set a project's account and profile           |
-| `DELETE /git/mappings/:project` | admin | Put a project back on the defaults            |
-| `GET /git/doctor`               | read  | Read the git checks                           |
-| `POST /git/sign`                | agent | Sign a commit or tag for a job                |
+| Route                                  | Who   | What                                          |
+| -------------------------------------- | ----- | --------------------------------------------- |
+| `POST /git/cleanup`                    | admin | Preview or confirm merged job branch deletion |
+| `GET /git`                             | read  | Read the git overview                         |
+| `GET /git/accounts`                    | read  | List git accounts                             |
+| `POST /git/accounts`                   | admin | Add a git account                             |
+| `PATCH /git/accounts/:id`              | admin | Change a git account                          |
+| `DELETE /git/accounts/:id`             | admin | Remove a git account                          |
+| `POST /git/accounts/:id/test`          | admin | Check a git account's credential              |
+| `POST /git/device`                     | admin | Start a device sign-in                        |
+| `POST /git/device/:id/poll`            | admin | Poll a device sign-in once                    |
+| `GET /git/device/:id/qr`               | admin | Draw a device sign-in's link as a QR code     |
+| `DELETE /git/device/:id`               | admin | Cancel a device sign-in                       |
+| `GET /git/profiles`                    | read  | List commit profiles                          |
+| `POST /git/profiles`                   | admin | Add a commit profile                          |
+| `PATCH /git/profiles/:id`              | admin | Change a commit profile                       |
+| `DELETE /git/profiles/:id`             | admin | Remove a commit profile and its key           |
+| `POST /git/profiles/:id/check`         | admin | Check that the host lists a profile's key     |
+| `GET /git/mappings`                    | read  | List the project mappings                     |
+| `PUT /git/mappings/:project`           | admin | Set a project's account and profile           |
+| `DELETE /git/mappings/:project`        | admin | Put a project back on the defaults            |
+| `GET /git/doctor`                      | read  | Read the git checks                           |
+| `POST /git/sign`                       | agent | Sign a commit or tag for a job                |
+| `POST /git/hosts/oauth`                | admin | Start Gitea browser authorization             |
+| `POST /git/hosts/oauth/finish`         | admin | Complete Gitea browser authorization          |
+| `POST /git/hosts/discover`             | admin | Check a git host before sign-in               |
+| `POST /git/hosts/permissions`          | admin | Prepare git host permissions                  |
+| `POST /git/accounts/:id/verify-grants` | admin | Refresh git host grants                       |
+| `PATCH /git/accounts/:id/permissions`  | admin | Verify and replace a git host token           |
 
 ### Nodes
 

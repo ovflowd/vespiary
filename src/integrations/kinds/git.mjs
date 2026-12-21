@@ -145,10 +145,14 @@ const accountStatus = (account, now) => {
     return { status: 'failing', detail: 'its token expired' };
   }
 
+  if (account.connection && Object.keys(account.connection.needs).length) {
+    return { status: 'needs_setup', detail: 'Needs more permissions' };
+  }
+
   const check = account.lastCheck;
 
   if (!check) {
-    return { status: 'untested', detail: null };
+    return { status: account.connection ? 'ok' : 'untested', detail: null };
   }
 
   return {
@@ -189,7 +193,10 @@ const list = async (services, { now }) => {
         detail,
       ]),
       users: users.get(account.id) ?? [],
-      checkedAt: account.lastCheck?.at ?? null,
+      checkedAt:
+        account.connection?.inspection.verifiedAt ??
+        account.lastCheck?.at ??
+        null,
       signIn:
         account.method === 'cli' ||
         (account.method === 'oauth' && Boolean(account.clientId)),

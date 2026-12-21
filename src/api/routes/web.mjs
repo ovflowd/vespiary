@@ -156,6 +156,21 @@ export const registerWebRoutes = async app => {
     const { ref } = validate(approvalNoticeParams, request.params, 'params');
     return reply.redirect(`/#/approvals?ref=${ref}`);
   });
+  app.get('/integrations/git', async (request, reply) => {
+    const incoming = new URL(request.url, 'https://dashboard.invalid');
+    const result = new URLSearchParams();
+    for (const key of ['state', 'code']) {
+      const value = incoming.searchParams.get(key);
+      if (value) {
+        result.set(key, value);
+      }
+    }
+    return reply
+      .header('cache-control', 'no-store')
+      .header('referrer-policy', 'no-referrer')
+      .redirect(`/#/integrations/git?${result}`);
+  });
+
   app.get('/ui/*', STATIC_ROUTE, serveUi(ui));
   app.get('/vendor/*', STATIC_ROUTE, serve(vendor, 'no-cache'));
   await registerApiReferenceRoutes(app);

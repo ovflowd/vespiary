@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { OUTBOX_NAMESPACE } from '#messaging/constants.mjs';
+import { notifyMentions } from '#messaging/mentions.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { issueProvider } from '#test/issue-provider.mjs';
 import { FAKE_PRIVATE_KEY } from '#test/remote.mjs';
 
 import {
@@ -33,7 +36,6 @@ const GLOBAL = {
   'GET /api/v1/accounts/:id/login': "a provider account's sign-in",
   'GET /api/v1/cluster/info': 'this node',
   'GET /api/v1/cluster/status': 'the nodes and how busy each is',
-  'GET /api/v1/git/accounts': 'git accounts, which belong to no project',
   'GET /api/v1/git/doctor': 'checks of git accounts and keys',
   'GET /api/v1/git/profiles': 'signing profiles',
   'GET /api/v1/integrations/kinds': 'the kinds an integration can be',
@@ -1043,6 +1045,86 @@ describe('reads of a person limited to some projects', () => {
   });
 });
 
+it('filters linked issue associations in job detail, job list and queue', async () => {
+  const project = await d.services.projects.get(ids.alpha);
+  const { repo } = issueProvider({
+    ...project,
+    source: 'https://github.com/acme/alpha.git',
+  });
+  const local = {
+    ...repo,
+    kind: /** @type {const} */ ('issue'),
+    key: '12',
+    url: 'https://github.com/acme/alpha/issues/12',
+    title: 'stale forge title',
+    state: null,
+    refreshedAt: 1,
+  };
+  const foreign = {
+    ...local,
+    projectId: ids.bravo,
+    key: '13',
+    path: 'acme/bravo',
+    connectionId: 'private-connection',
+    url: 'https://github.com/acme/bravo/issues/13',
+  };
+  const job = await d.services.jobs.get(ids.alphaJob);
+  await d.services.issues.add(
+    job,
+    [local, foreign].map(item => ({ ...item, authorized: true })),
+    {
+      actor: 'admin',
+      via: 'test',
+    }
+  );
+  for (const path of ['/jobs', '/queue', `/jobs/${job.id}`]) {
+    const response = await get(sessions.scoped, `/api/v1${path}`);
+    assert.equal(response.status, 200);
+    const shown =
+      response.body.jobs?.find(
+        /** @param {typeof job} candidate */ candidate =>
+          candidate.id === job.id
+      ) ?? response.body;
+    assert.deepEqual(shown.links.issues, []);
+    assert.doesNotMatch(response.text, /private-connection|stale forge title/);
+  }
+});
+
+it('scopes person search, profile resolution and projectless mentions', async () => {
+  const author = await d.services.people.create({
+    name: 'Scoped Author',
+    roles: ['member'],
+    permissions: { actions: ['ask'], projects: ['alpha'] },
+  });
+  const target = await d.services.people.create({
+    name: 'Private Person',
+    roles: ['member'],
+    permissions: { actions: ['ask'], projects: ['bravo'] },
+  });
+  for (const project of ['', '&project=alpha']) {
+    const search = await get(
+      sessions.scoped,
+      `/api/v1/references/search?kind=person&q=Private${project}`
+    );
+    assert.equal(search.status, 200);
+    assert.deepEqual(search.body.items, []);
+    const profile = await get(
+      sessions.scoped,
+      `/api/v1/references/resolve?ref=@${target.id}${project}`
+    );
+    assert.equal(profile.status, 200);
+    assert.equal(profile.body.item, null);
+  }
+  const agents = await get(
+    sessions.scoped,
+    '/api/v1/references/search?kind=person&q='
+  );
+  assert.doesNotMatch(agents.text, /agent-/);
+  const noticesBefore = await d.services.kv.keys(OUTBOX_NAMESPACE);
+  await notifyMentions(d.daemon.ctx, `Hello @${target.id}`, author.id);
+  const noticesAfter = await d.services.kv.keys(OUTBOX_NAMESPACE);
+  assert.deepEqual(noticesAfter, noticesBefore);
+});
 for (const source of /** @type {const} */ (['chat', 'web'])) {
   it(`checks current project access on list and detail for a ${source} request`, async () => {
     const reader = await sessionOf(`reader-${source}`, {

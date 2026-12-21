@@ -49,6 +49,7 @@ export const createTestServices = async (options = {}) => {
     paths,
     nodeId,
     queue: options.queue,
+    issueProvider: options.issueProvider,
     approvals: options.approvals,
   });
 

@@ -8,9 +8,15 @@ import {
   PROBE_TIMEOUT_MS,
   REQUIRED_PERMISSIONS,
 } from './constants.mjs';
-import { accountSecret, httpsToken, httpsUsername } from './credentials.mjs';
+import { accountSecret, httpsToken, transportFor } from './credentials.mjs';
 import { matchesAccountHost, resolveProject } from './grant.mjs';
-import { apiBase, repoAccess, whoami } from './hosts.mjs';
+import {
+  apiBase,
+  installationBase,
+  installationRepository,
+  repoAccess,
+  whoami,
+} from './hosts.mjs';
 import { keyRegistered } from './key-check.mjs';
 import { appInfo, installationFor } from './minting.mjs';
 import { prepareTransport } from './transport.mjs';
@@ -73,23 +79,12 @@ const servedRepos = async (deps, account) => {
  * its refs
  */
 const lsRemote = async (deps, account, repo) => {
-  const secret = await accountSecret(deps.services, account);
-  const transport =
-    account.method === 'ssh'
-      ? /** @type {const} */ ({
-          kind: 'ssh',
-          host: repo.host,
-          privateKey: secret,
-        })
-      : /** @type {const} */ ({
-          kind: 'https',
-          host: repo.host,
-          username: httpsUsername(account),
-          password: secret,
-          expiresAt: null,
-        });
+  const { transport, checkCurrent } = await transportFor(deps, account, repo);
+  const secret =
+    transport.kind === 'ssh' ? transport.privateKey : transport.password;
   const prepared = await prepareTransport(deps.home, transport);
   try {
+    await checkCurrent?.();
     const url =
       account.method === 'ssh'
         ? `git@${repo.host}:${repo.path}.git`
@@ -161,7 +156,11 @@ const testApp = async (deps, account, repos) => {
   const results = [];
   for (const repo of repos) {
     try {
-      await installationFor(deps.host, app, repo.path);
+      await installationFor(
+        deps.host,
+        app,
+        installationRepository(installationBase(account), repo)
+      );
       results.push({ repo: repo.path, ok: true, detail: 'installed' });
     } catch (error) {
       results.push({ repo: repo.path, ok: false, detail: scrubError(error) });
@@ -216,7 +215,12 @@ const testToken = async (deps, account, served) => {
   /** @type {NonNullable<GitCheck['repos']>} */
   const results = [];
   for (const repo of served.repos) {
-    const access = await repoAccess(apiHost, account, token, repo.path);
+    const access = await repoAccess(
+      apiHost,
+      account,
+      token,
+      installationRepository(installationBase(account), repo)
+    );
     results.push({ repo: repo.path, ...access, canWrite: access.ok });
   }
 

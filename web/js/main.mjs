@@ -37,6 +37,7 @@ import { OverviewPage } from './pages/overview.mjs';
 import { ProfilePage } from './pages/profile.mjs';
 import { ProjectsPage } from './pages/projects.mjs';
 import { QueuePage } from './pages/queue.mjs';
+import { ReferenceProfile } from './pages/reference-profile.mjs';
 import { RequestsPage } from './pages/requests.mjs';
 import { SecurityPage } from './pages/security.mjs';
 import { SettingsPage } from './pages/settings.mjs';
@@ -156,6 +157,11 @@ const ROUTES = [
     () => html`<${ProfilePage} notifications />`,
   ],
   ['/profile/sessions', 'Sessions', () => html`<${ProfilePage} sessions />`],
+  [
+    '/profile/:id',
+    'Profile',
+    params => html`<${ReferenceProfile} id=${params.id} />`,
+  ],
   ['/people', 'People', () => html`<${MessagingPage} />`],
   ['/messaging', 'People', () => html`<${Redirect} to="/people" />`],
   ['/settings', 'Settings', () => html`<${SettingsPage} />`],

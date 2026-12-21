@@ -100,6 +100,7 @@ export interface PrimaryClient {
  */
 export interface RemoteAgentAccess {
   context?: string;
+  issueData?: string;
   /** An `agent` role token scoped to `job:<id>`, revoked when the job ends. */
   token: string;
   mcpUrl: string;

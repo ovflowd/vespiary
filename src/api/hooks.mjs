@@ -100,7 +100,7 @@ export const registerRequestHooks = (app, services) => {
   app.addHook('onResponse', async (request, reply) => {
     const entry = {
       method: request.method,
-      url: request.url,
+      url: request.url.split('?')[0],
       status: reply.statusCode,
       ms: Math.round(reply.elapsedTime),
       via: request.auth?.via ?? 'anonymous',

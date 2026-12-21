@@ -167,6 +167,17 @@ const prepareScratch = async (
   if (!item.state.job.agent) {
     context = await runtime.ctx.services.memories.context(item.state.job);
   }
+  let issueData = item.state.job.agent?.issueData;
+  if (!item.state.job.agent && item.state.job.links?.issues.length) {
+    try {
+      issueData = await runtime.ctx.services.issues.context(
+        item.state.job,
+        project
+      );
+    } catch {
+      runtime.log.warn({ jobId: item.id }, 'Could not load issue context');
+    }
+  }
   const prompt = promptText(runtime.paths, {
     scratch,
     job: { ...item.state.job, prompt: context + item.state.job.prompt },
@@ -175,6 +186,7 @@ const prepareScratch = async (
     push: item.state.push,
     commits,
     gpu,
+    issueData,
   });
   await writeFileAtomic(
     files.prompt,

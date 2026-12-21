@@ -280,11 +280,7 @@ export const finalizeWorkspace = async (context, input) => {
     result.committed = await integrate(context, input, options);
     const head = await context.run(['rev-parse', 'HEAD'], options);
     result.commit = head.trim();
-    result.subjectBody = await subjectBody(context, options, result.committed);
-    if (workspace.baseCommit) {
-      result.commits = await countAhead(context, options, workspace.baseCommit);
-      result.diffStat = await diffStat(context, options, workspace.baseCommit);
-    }
+    await recordCommits(context, workspace, options, result);
 
     await recordFix(context, input, options, result);
     if (input.push && result.commits > 0) {
@@ -427,4 +423,45 @@ async function squash(context, input, options, head) {
     throw new Error('Integration differs from reviewed merge');
   }
   return committed;
+}
+
+/**
+ * Record the commits created in this attempt.
+ * @param {WorkspaceContext} context - Git runners
+ * @param {import('./types.d.ts').Workspace} workspace - The job checkout
+ * @param {GitOptions} options - Checkout options
+ * @param {import('./workspace-types.d.ts').FinalizeResult} result - Branch outcome
+ */
+async function recordCommits(context, workspace, options, result) {
+  result.subjectBody = await subjectBody(context, options, result.committed);
+  if (workspace.baseCommit) {
+    result.commits = await countAhead(context, options, workspace.baseCommit);
+    result.diffStat = await diffStat(context, options, workspace.baseCommit);
+    if (result.commits > 0) {
+      const messages = await readMessages(
+        context,
+        options,
+        workspace.baseCommit
+      );
+      result.issueText = messages;
+    }
+  }
+}
+
+/**
+ * Read a bounded excerpt for issue detection without affecting branch delivery.
+ * @param {WorkspaceContext} context - Git runners
+ * @param {GitOptions} options - Checkout options
+ * @param {string} base - Starting commit
+ */
+async function readMessages(context, options, base) {
+  try {
+    const messages = await context.run(
+      ['log', '-100', '--format=%B', `${base}..HEAD`],
+      options
+    );
+    return messages.slice(0, 64_000);
+  } catch {
+    return '';
+  }
 }

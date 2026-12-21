@@ -159,9 +159,14 @@ const registerRerun = (io, queue) => {
     const client = await ctx.client();
     const job = await client.post(`/jobs/${enc(id)}/rerun`, {});
 
-    ctx.out.result(job, () =>
-      ctx.out.success(`${job.id} queued as a rerun of ${id}`)
-    );
+    ctx.out.result(job, () => {
+      ctx.out.success(`${job.id} queued as a rerun of ${id}`);
+      if (job.metadata?.rerunIssuesOmitted) {
+        ctx.out.warn(
+          `Unavailable issue links omitted: ${job.metadata.rerunIssuesOmitted}`
+        );
+      }
+    });
   });
 };
 

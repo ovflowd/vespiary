@@ -1,0 +1,108 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+import { randomToken } from '#core/ids.mjs';
+
+import { createKvService, setValue } from '../kv.mjs';
+import { createLeasesService } from '../leases.mjs';
+import { closingRefs } from './references.mjs';
+
+/** @import {Job, ServiceDeps} from '../types.d.ts' */
+/** @import {IssueDeps} from './types.d.ts' */
+/** @typedef {Pick<Job, 'id'|'projectId'|'links'|'metadata'>} OutcomeJob */
+/** @typedef {{job:OutcomeJob,when:'finish'|'landing',commit:string,refs:string[]}} Pending */
+
+const namespace = 'issue.outcomes';
+
+/**
+ * Record work inside the transaction that confirms the job outcome.
+ * @param {ServiceDeps} deps - Transaction services
+ * @param {OutcomeJob} job - Associations at the time of the outcome
+ * @param {'finish'|'landing'} when - Confirmed operation
+ * @param {{commit:unknown,text?:string}} outcome - Commit and Git text to scan for suggestions
+ */
+export const stageOutcome = async (deps, job, when, { commit, text = '' }) => {
+  if (typeof commit !== 'string' || !/^[a-f0-9]{7,64}$/i.test(commit)) {
+    return;
+  }
+  const refs = closingRefs(text);
+  const number = /** @type {{number?:unknown}|undefined} */ (
+    job.metadata.pullRequest
+  )?.number;
+  const pullRequest =
+    typeof number === 'number' && Number.isSafeInteger(number) && number > 0
+      ? { number }
+      : undefined;
+  if (
+    !job.links?.issues.length &&
+    !(when === 'finish' && (refs.length || pullRequest))
+  ) {
+    return;
+  }
+  /** @type {Pending} */
+  const value = {
+    job: {
+      id: job.id,
+      projectId: job.projectId,
+      links: job.links,
+      metadata: { pullRequest },
+    },
+    when,
+    commit,
+    refs,
+  };
+  const key = JSON.stringify([job.id, when, commit]);
+  await setValue(deps, { namespace, key, value });
+};
+
+/**
+ * Drain committed outcomes even when the process stopped before dispatch.
+ * @param {IssueDeps} deps - Issue services
+ * @param {(job:OutcomeJob,when:'finish'|'landing',commit:string)=>Promise<void>} completed - Deliver authorized issue operations
+ * @param {(job:OutcomeJob,text:string)=>Promise<unknown>} discover - Save review suggestions
+ */
+export const drainOutcomes = async (deps, completed, discover) => {
+  const leases = createLeasesService(deps);
+  const kv = createKvService(deps);
+  const pending = await kv.keys(namespace);
+  for (const key of pending) {
+    const lease = `${namespace}:${key}`;
+    const holder = randomToken(12);
+    try {
+      const claim = await leases.acquire(lease, holder, 10 * MINUTE_MS);
+      if (!claim.acquired || !claim.lease) {
+        continue;
+      }
+      try {
+        /** @type {Pending|undefined} */
+        const outcome = await kv.get(namespace, key);
+        if (!outcome) {
+          continue;
+        }
+        const { job, when, commit, refs } = outcome;
+        await completed(job, when, commit);
+        if (when === 'finish') {
+          await discoverOutcome(deps, job, refs, discover);
+        }
+        await kv.delete(namespace, key);
+      } finally {
+        await leases.release(lease, holder, claim.lease.epoch);
+      }
+    } catch {
+      deps.log.warn('Will retry pending issue outcome');
+    }
+  }
+};
+
+/**
+ * Keep discovery failures independent of confirmed issue deliveries.
+ * @param {IssueDeps} deps - Issue services
+ * @param {OutcomeJob} job - Completed job
+ * @param {string[]} refs - Candidate references
+ * @param {(job:OutcomeJob,text:string)=>Promise<unknown>} discover - Save review suggestions
+ */
+async function discoverOutcome(deps, job, refs, discover) {
+  try {
+    await discover(job, refs.map(ref => `fixes ${ref}`).join('\n'));
+  } catch {
+    deps.log.warn({ jobId: job.id }, 'Could not discover issue references');
+  }
+}

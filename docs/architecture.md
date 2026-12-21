@@ -60,8 +60,9 @@ three files was deleted under it, and logs an error when either fails. `GET /api
 it under `store.files`, and `vespiary doctor` as `store files`.
 
 Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/master.key` or
-`VESPIARY_MASTER_KEY`). Everything else refers to them as `secret:<id>`, and the API never returns
-their values ([Secrets](security.md#secrets)).
+`VESPIARY_MASTER_KEY`). Account APIs use `secret:<id>` references and keep the values private.
+A trusted satellite daemon holding a job lease can receive the Git transport credential for that
+job ([Git accounts and signing](security.md#git-accounts-and-signing)).
 
 Every state change writes a row to `events` in the same transaction. The dashboard follows events
 over SSE (`GET /api/v1/events`, which replays from an id and then streams), and chat progress

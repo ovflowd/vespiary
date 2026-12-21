@@ -4,6 +4,7 @@ import { Disclosure } from '../../components/disclosure.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { JobModelButton } from '../../components/model-picker.mjs';
+import { IssueLinks } from '../../components/reference-chip.mjs';
 import { Lineage, StackPill } from '../../components/relations.mjs';
 import { StateBadge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
@@ -41,6 +42,7 @@ export const JobHeader = ({ job, reload, children }) =>
         ${children}
       </div>
     </div>
+    <${IssueLinks} links=${job.links} />
   </header>`;
 
 /**

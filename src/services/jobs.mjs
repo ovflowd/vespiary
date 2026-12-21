@@ -2,8 +2,8 @@ import { conflict, notFound } from '#core/errors.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import {
-  CLEAR_EVENT_IDS,
   DELETE_CHUNK,
+  CLEAR_EVENT_IDS,
   FINISHED_STATES,
   HISTORY_STATES,
   MAX_DELETE_IDS,
@@ -25,7 +25,12 @@ import {
   readResult,
 } from './job-read.mjs';
 import { tree, setStack } from './job-relations.mjs';
-import { checkJobs, jobDigest, removeSchema } from './job-set.mjs';
+import {
+  checkJobs,
+  deleteJobRows,
+  jobDigest,
+  removeSchema,
+} from './job-set.mjs';
 import { latestReview, latestRound } from './merge-policy.mjs';
 import { jobNotices as notices } from './notification-query.mjs';
 import { reviewContext } from './review-context.mjs';
@@ -225,36 +230,6 @@ const preview = async (deps, input) => {
 };
 
 /**
- * Deletes the rows of finished jobs: their stored results and samples, then
- * the jobs, a chunk of ids at a time. Usage rows stay, so token and cost
- * totals do not change, and events and audit entries age out as usual.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string[]} ids - The jobs, all locked and finished
- * @returns {Promise<void>}
- */
-const deleteRows = async (deps, ids) => {
-  const { store } = deps;
-  for (let start = 0; start < ids.length; start += DELETE_CHUNK) {
-    const chunk = ids.slice(start, start + DELETE_CHUNK);
-    const inChunk = sqlList(chunk);
-
-    await store.run(
-      `DELETE FROM job_results WHERE job_id IN ${inChunk}`,
-      chunk
-    );
-    await store.run(
-      `DELETE FROM samples WHERE subject_kind = 'job' AND subject_id IN ${inChunk}`,
-      chunk
-    );
-    await store.run(
-      `DELETE FROM jobs WHERE id IN ${inChunk} AND state IN ${sqlList(HISTORY_STATES)}`,
-      [...chunk, ...HISTORY_STATES]
-    );
-  }
-};
-
-/**
  * Deletes finished jobs (succeeded, failed or cancelled) from the history:
  * the ones named, or every one matching a project and states. Jobs that are
  * not finished are left alone, so a job retried meanwhile survives. Each
@@ -295,7 +270,7 @@ const remove = async (deps, input, actor, options) => {
     const deleted = rows.map(row => /** @type {string} */ (row.id));
 
     checkJobs(deleted, target.expected);
-    await deleteRows(deps, deleted);
+    await deleteJobRows(deps, deleted);
 
     // The jobs can no longer be looked up, so the event names their projects
     // for the streams of people limited to some.

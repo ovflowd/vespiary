@@ -10,6 +10,9 @@ import { createEventsLogService } from './events-log.mjs';
 import { createFileRemotesService } from './file-remotes.mjs';
 import { createGitService } from './git.mjs';
 import { createIntegrationCacheService } from './integration-cache.mjs';
+import { forgeProviders } from './issues/forge.mjs';
+import { createIssuesService } from './issues/index.mjs';
+import { createJobComments } from './issues/job-comments.mjs';
 import { createJobsService } from './jobs.mjs';
 import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
@@ -64,9 +67,8 @@ export const createServices = options => {
     queue,
   } = services;
   const kv = createKvService(deps);
-  const audit = createAuditService(deps);
+  const { audit, people } = services;
   const requestServices = { paths, projects, settings, approvals, audit };
-  const people = withAccessFeed(log, events, createPeopleService(deps));
 
   /** @param {import('./types.d.ts').Person} person - Current thread owner */
   const inbox = person => inboxOf(result, person, clock.now(), Infinity);
@@ -75,11 +77,11 @@ export const createServices = options => {
     ...services,
     secrets: secretsService,
     ci: createCiService(deps),
+    jobComments: createJobComments(deps),
     jobs: createJobsService({ ...deps, paths }, { projects }),
     requests: createRequestsService({ ...deps, ...requestServices }),
     board: createBoardService(deps),
     memories: createMemoriesService(deps, settings),
-    people,
     runners: createRunnersService(deps, {
       secrets: secretsService,
       queue,
@@ -95,7 +97,6 @@ export const createServices = options => {
     nodes: createNodesService(deps),
     tunnelSessions: createTunnelSessions(deps),
     tokens: createTokensService(deps),
-    audit,
     terms: createTermsService(deps, { kv, audit }),
     eventsLog: createEventsLogService(deps),
     logs: createLogsService(deps),
@@ -139,6 +140,18 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
     /** @param {Parameters<import('./types.d.ts').ApprovalsDeps['queue']['setModel']>} args - Job, target and actor */
     setModel: (...args) => queue.setModel(...args),
   };
+  const { clock, log, events } = deps;
+  const audit = createAuditService(deps);
+  const people = withAccessFeed(log, events, createPeopleService(deps));
+  const provider =
+    options.issueProvider ??
+    forgeProviders({
+      services: { git, secrets: secretsService, settings },
+      clock,
+      paths,
+      log,
+    });
+  const issues = createIssuesService({ ...deps, projects, audit, provider });
   const kv = createKvService(deps);
   const approvals = createApprovalsService(
     deps,
@@ -147,11 +160,14 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
   );
   const queue = createQueueService(
     deps,
-    { ...services, approvals },
+    { ...services, approvals, issues, people },
     options.queue
   );
   return {
     ...services,
+    issues,
+    audit,
+    people,
     secrets: secretsService,
     git,
     approvals,

@@ -188,8 +188,8 @@ describe('queue job row', () => {
     assert.doesNotMatch(plain, /\b(high|low)\b/);
     const raised = cells(job({ priority: 3 }));
     assert.match(texts(raised).join(' '), /\bhigh\b/);
-    // #, job, project, state, agent, created and actions: no priority cell.
-    assert.equal(raised.length, 7);
+    // #, job, project, state, issues, agent, created and actions: no priority cell.
+    assert.equal(raised.length, 8);
     assert.match(texts(cells(job({ priority: -2 }))).join(' '), /\blow\b/);
   });
 });

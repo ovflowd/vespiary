@@ -84,6 +84,7 @@ export interface FinalizeInput {
 
 export interface FinalizeResult {
   subjectBody?: string;
+  issueText?: string;
   createdBranch?: string;
   securityAlert?: boolean;
   commit: string | null;

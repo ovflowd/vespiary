@@ -13,7 +13,6 @@ import { Icon } from '../icons.mjs';
 import { Markdown } from '../markdown.mjs';
 import { SkeletonCard } from '../skeleton.mjs';
 import { Tooltip } from '../tooltip.mjs';
-import { chatReference } from './references.mjs';
 
 /** @import { ChatMessage, ChatPart, Markup } from '../../types.d.ts' */
 
@@ -170,7 +169,6 @@ const Body = ({ message }) => {
         softBreaks
         source=${message.text}
         openRouteLinksInNewTab
-        resolveReference=${chatReference}
         anchorPrefix=${`chat-${message.id}`}
       />
     <//>`;

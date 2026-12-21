@@ -32,7 +32,7 @@ const testDeps = (ctx, options) => {
     home: ctx.paths.home,
     now: ctx.clock.now.bind(ctx.clock),
     fetch: fetcher,
-    git: hostDeps(ctx, { fetch: fetcher }),
+    git: hostDeps(ctx, { fetch: options.fetch }),
     github: {
       fetch: fetcher,
       apiUrl: GITHUB_API,

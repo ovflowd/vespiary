@@ -1,0 +1,80 @@
+import { z } from 'zod';
+
+import { notifyMentions } from '#messaging/mentions.mjs';
+
+import { requireAction, requireRead } from '../auth/guard.mjs';
+import { assertMayIn } from '../auth/rights.mjs';
+import { visibleJob } from '../auth/scope.mjs';
+import { authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
+
+/** @import {RouteSpec} from '../types.d.ts' */
+
+export const commentsQuery = z.strictObject({
+  before: z
+    .string()
+    .regex(/^jc_[a-z\d]+$/)
+    .optional(),
+});
+export const commentsBody = z.strictObject({
+  text: z.string().trim().min(1).max(6000),
+});
+
+/** @type {RouteSpec[]} */
+const routes = [
+  {
+    method: 'GET',
+    url: '/jobs/:id/comments',
+    preHandler: requireRead(),
+    /**
+     * Read discussion after checking job access.
+     * @param ctx - Daemon services
+     * @param request - Caller and query
+     */
+    async handler(ctx, request) {
+      const { id } = validate(idParams, request.params, 'params');
+      const { before } = validate(commentsQuery, request.query, 'query');
+      const job = await visibleJob(ctx.services, authOf(request), id);
+      const comments = await ctx.services.jobComments.list(job, before);
+      return {
+        comments,
+        next: comments.length === 50 ? comments.at(-1)?.id : null,
+      };
+    },
+  },
+  {
+    method: 'POST',
+    url: '/jobs/:id/comments',
+    preHandler: requireAction('request'),
+    /**
+     * Record a comment after checking project permissions.
+     * @param ctx - Daemon services
+     * @param request - Caller and comment
+     * @param reply - Created response
+     */
+    async handler(ctx, request, reply) {
+      const { id } = validate(idParams, request.params, 'params');
+      const { text } = validate(commentsBody, request.body, 'body');
+      const auth = authOf(request);
+      const job = await visibleJob(ctx.services, auth, id);
+      const project = await ctx.services.projects.get(job.projectId);
+      assertMayIn(auth, 'request', project);
+      const comment = await ctx.services.jobComments.add(
+        job,
+        auth.personName ?? auth.actor,
+        text
+      );
+      await notifyMentions(ctx, comment.text, auth.personId, project.id);
+      reply.status(201);
+      return comment;
+    },
+  },
+];
+
+/**
+ * Mount job discussion alongside the job's other subresources.
+ * @param {import('fastify').FastifyInstance} app - API
+ * @param {import('../types.d.ts').RouteContext} ctx - Daemon services
+ */
+export const registerJobComments = async (app, ctx) => {
+  mountRoutes(app, ctx, routes);
+};

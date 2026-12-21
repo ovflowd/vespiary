@@ -1,5 +1,6 @@
 import { classes, html } from '../lib/html.mjs';
 import { jobWords } from '../lib/job-references.mjs';
+import { inlineReferences } from './reference-inline.mjs';
 
 /** @import { Ref } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
@@ -10,6 +11,7 @@ import { jobWords } from '../lib/job-references.mjs';
  * @property {string} label - Accessible name, e.g. `Agent output`
  * @property {string} text - The text, shown as is
  * @property {string} [empty] - What to show without text, `(empty)` by default
+ * @property {boolean} [references] - Resolve URLs in job output
  * @property {boolean} [tall] - Grow to most of the screen before scrolling
  * @property {boolean} [terminal] - Terminal output: keep its own line breaks
  * and shrink the font to fit its widest line, down to a readable size
@@ -36,11 +38,17 @@ export const LogBox = ({
   text,
   empty = '(empty)',
   tall,
+  references,
   terminal,
   boxRef,
   onScroll,
-}) =>
-  html`<div class=${terminal ? 'terminal-fit' : undefined}>
+}) => {
+  const content = references
+    ? inlineReferences(text, true).map(part =>
+        typeof part === 'string' ? jobWords(part) : part
+      )
+    : jobWords(text);
+  return html`<div class=${terminal ? 'terminal-fit' : undefined}>
     <pre
       ref=${boxRef}
       class=${classes('log', tall && 'tall', terminal && 'terminal')}
@@ -49,5 +57,6 @@ export const LogBox = ({
       aria-label=${label}
       onScroll=${onScroll}
     >
-${header}${text ? jobWords(text) : empty}</pre>
+${header}${text ? content : empty}</pre>
   </div>`;
+};

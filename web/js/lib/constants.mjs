@@ -312,6 +312,7 @@ export const SYSTEM_APPROVAL_KINDS = [
   'land',
   'source.write',
   'mcp.confirm',
+  'issue.write',
   'updates.system',
 ];
 

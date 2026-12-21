@@ -387,6 +387,8 @@ The project override `providerOverrides.ci` accepts `observe` and `notify` (both
   directory. Only configured commands can opt into network access with `network: true`.
   `gitPolicy.repoPrePush` defaults off. Landing hooks and retention expiry are inactive.
 
+See [issue settings](issues.md#issue-writes) for per-project forge writes and lifecycle updates.
+
 ### mergeQueue
 
 The [merge queue](merge-queue.md) is off by default. Override defaults with
@@ -404,11 +406,12 @@ remain protected from executor pushes. Only group size 1 is supported in 0.3.0.
 
 ### security
 
-| Key                       | Default | Meaning                                                                                  |
-| ------------------------- | ------- | ---------------------------------------------------------------------------------------- |
-| `security.gate.enabled`   | `true`  | The confirmation gate for Claude Code ([security.md](security.md#the-confirmation-gate)) |
-| `security.gate.extraAsk`  | `[]`    | Extra regular expressions on commands that need a human's approval                       |
-| `security.gate.extraDeny` | `[]`    | Extra regular expressions on commands that are always refused                            |
+| Key                         | Default | Meaning                                                                                  |
+| --------------------------- | ------- | ---------------------------------------------------------------------------------------- |
+| `security.gate.enabled`     | `true`  | The confirmation gate for Claude Code ([security.md](security.md#the-confirmation-gate)) |
+| `security.gate.extraAsk`    | `[]`    | Extra regular expressions on commands that need a human's approval                       |
+| `security.gate.extraDeny`   | `[]`    | Extra regular expressions on commands that are always refused                            |
+| `security.gitHostAllowList` | `[]`    | Exact hostnames or CIDRs for on-premises [git host connections](git-hosts.md)            |
 
 ### janitor
 

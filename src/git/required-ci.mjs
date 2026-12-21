@@ -83,6 +83,17 @@ export async function requiredCI(source, base, sha, transport) {
     }
     return response.body;
   };
+  return requiredContexts(get, base, sha);
+}
+
+/**
+ * Evaluate the protected branch's requirements against the exact candidate.
+ * @param {(path:string)=>Promise<any>} get - Bound repository API
+ * @param {string} base - Protected branch
+ * @param {string} sha - Candidate commit
+ * @returns {Promise<boolean>} Whether each required check passed
+ */
+export async function requiredContexts(get, base, sha) {
   const required = await get(
     `branches/${encodeURIComponent(base)}/protection/required_status_checks`
   );

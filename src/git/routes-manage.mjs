@@ -5,20 +5,25 @@ import { conflict, invalid } from '#core/errors.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { requireTerms, recordTerms } from '#integrations/terms.mjs';
 import { publicView } from '#services/git.mjs';
+import { prepareDevice, createManagedAccount } from '#src/githosts/sign-in.mjs';
 
 import { checkProfile, testAccount } from './checks.mjs';
 import { cliLoginDir, cliLoginName, removeCliLoginDir } from './cli-login.mjs';
-import { resolveAccount, resolveProject } from './grant.mjs';
+import { resolveProject } from './grant.mjs';
 import {
+  accountBody,
   accountInput,
   deviceBody,
   hostTypeOf,
   profileBody,
   profileInput,
 } from './inputs.mjs';
-import { accountView, assertJobTools, projectJobTools } from './job-tools.mjs';
+import {
+  accountView,
+  assertMappingAccount,
+  projectJobTools,
+} from './job-tools.mjs';
 import { keyTools } from './keys.mjs';
-import { parseRemote } from './remote.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
@@ -103,6 +108,22 @@ export const projectRows = async ctx => {
 };
 
 /**
+ * Creates the account: a managed connection, or a token, App key or SSH key.
+ *
+ * @param {GitRouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {z.output<typeof accountBody>} body - The validated body
+ * @returns {Promise<any>} The account
+ */
+const createAccount = async (ctx, request, body) => {
+  if (body.permissions) {
+    return createManagedAccount(ctx, body);
+  }
+  const input = await accountInput(keyTools(ctx.host), request.body);
+  return ctx.services.git.createAccount(/** @type {any} */ (input));
+};
+
+/**
  * Adds an account (admin): a token, App key or SSH key, which never comes
  * back.
  *
@@ -113,11 +134,9 @@ export const projectRows = async ctx => {
  */
 const addAccount = async (ctx, request, reply) => {
   const receipt = await requireTerms(ctx.services, request, '/git/accounts');
-  const input = await accountInput(keyTools(ctx.host), request.body);
+  const body = validate(accountBody, request.body, 'body');
   return ctx.services.kv.transaction(async () => {
-    const account = await ctx.services.git.createAccount(
-      /** @type {any} */ (input)
-    );
+    const account = await createAccount(ctx, request, body);
     const { label, host, method } = account;
     await recordTerms(ctx.services, receipt, account.id);
     await audit(ctx.services, request, {
@@ -226,13 +245,11 @@ const startDevice = async (ctx, request, reply) => {
   const hostType = /** @type {'github' | 'gitlab'} */ (
     hostTypeOf(body.host, body.hostType)
   );
+  const input = await prepareDevice(ctx, { ...body, hostType });
   reply.header('cache-control', 'no-store');
   const session = await ctx.devices.start(
     { receipt, key: deviceOwner(request), actor: authOf(request).actor },
-    {
-      ...body,
-      hostType,
-    }
+    input
   );
   reply.status(201);
 
@@ -436,11 +453,9 @@ const removeProfile = async (ctx, request, reply) => {
  * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The check
  */
-const checkProfileRoute = async (ctx, request) => {
+const checkProfileRoute = (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
-  const check = await checkProfile(checkDeps(ctx), id);
-
-  return check;
+  return checkProfile(checkDeps(ctx), id);
 };
 
 /**
@@ -454,18 +469,7 @@ const setMapping = async (ctx, request) => {
   const params = validate(projectParams, request.params, 'params');
   const body = validate(mappingBody, request.body, 'body');
   const project = await ctx.services.projects.get(params.project);
-  if (body.tools) {
-    // The account the job would use: the mapping's, else its host's
-    // default, as the grant resolves it.
-    const repo =
-      project.sourceKind === 'git' ? parseRemote(project.source) : null;
-    const { account } = await resolveAccount(
-      ctx.services,
-      { accountId: body.account },
-      repo
-    );
-    assertJobTools({ account, repo });
-  }
+  await assertMappingAccount(ctx.services, project, body);
 
   const mapping = await ctx.services.git.setMapping(project.id, {
     accountId: body.account,
@@ -538,7 +542,6 @@ const listProfiles = async ctx => {
  */
 const listMappings = async ctx => {
   const projects = await projectRows(ctx);
-
   return { projects };
 };
 
@@ -552,7 +555,7 @@ const listMappings = async ctx => {
  */
 export const manageRoutes = ({ admin, read, whole }) =>
   /** @type {const} */ ([
-    ['GET', '/git/accounts', read, listAccounts],
+    ['GET', '/git/accounts', whole, listAccounts],
     ['POST', '/git/accounts', admin, addAccount],
     ['PATCH', '/git/accounts/:id', admin, updateAccount],
     ['DELETE', '/git/accounts/:id', admin, removeAccount],

@@ -59,7 +59,13 @@ export const queueControlTools = [
           if (call.auth.role !== 'admin') {
             await assertNoUnauthorizedAsk(call, input.project);
           }
-          return enqueueWatched(call.services, input, call.actor);
+          return enqueueWatched(
+            call.services,
+            input,
+            call.auth.role === 'orchestrator'
+              ? { ...call.actor, referenceScope: [] }
+              : call.actor
+          );
         }
       );
       await audit(call, 'job.run-again', job.id, {
@@ -150,7 +156,9 @@ export const queueControlTools = [
       const { job, approvalRef } = await enqueueWatched(
         call.services,
         input,
-        call.actor
+        call.auth.role === 'orchestrator'
+          ? { ...call.actor, referenceScope: [] }
+          : call.actor
       );
       await audit(call, 'job.rerun', job.id, {
         rerunOf: args.id,
@@ -159,15 +167,19 @@ export const queueControlTools = [
         approvalRef,
       });
 
+      const omitted = job.metadata.rerunIssuesOmitted;
+      const notice = omitted
+        ? ` Unavailable issue links omitted: ${omitted}.`
+        : '';
       if (approvalRef) {
         return result(
           `Parked ${job.id}, a rerun of ${args.id}. A remote runner's request is open, so the job waits for a ` +
-            `human to approve ${approvalRef}; it is queued once approved and cancelled if denied.`,
+            `human to approve ${approvalRef}; it is queued once approved and cancelled if denied.${notice}`,
           { job: jobSummary(job), approvalRef }
         );
       }
 
-      return result(`Queued ${job.id} as a rerun of ${args.id}.`, {
+      return result(`Queued ${job.id} as a rerun of ${args.id}.${notice}`, {
         job: jobSummary(job),
       });
     },

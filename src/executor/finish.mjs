@@ -180,6 +180,7 @@ const saveBranch = async (runtime, item, metadata) => {
       repositoryIdentity: workspace.repositoryIdentity,
       commit: git.commit,
       subjectBody: git.subjectBody,
+      issueText: git.issueText,
       commits: git.commits,
       diffStat: git.diffStat,
       testsOnlyFix: git.testsOnlyFix ?? false,

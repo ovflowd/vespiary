@@ -24,6 +24,7 @@ const PUBLIC = {
   'GET /readyz': 'readiness probe, names no internals',
   'GET /': 'the dashboard shell, no data',
   'GET /approvals/:ref': 'redirect to the dashboard, no data',
+  'GET /integrations/git': 'browser OAuth callback handoff',
   'GET /ui/*': 'dashboard files, no data',
   'GET /vendor/*': 'dashboard libraries, no data',
   'GET /api/v1/auth/state': 'whether to show sign-in or setup',
@@ -121,6 +122,9 @@ const READS = new Set([
   'GET /api/v1/jobs',
   'GET /api/v1/jobs/:id',
   'GET /api/v1/jobs/:id/log',
+  'GET /api/v1/jobs/:id/comments',
+  'GET /api/v1/references/resolve',
+  'GET /api/v1/references/search',
   'GET /api/v1/jobs/:id/output',
   'GET /api/v1/jobs/:id/result',
   'GET /api/v1/jobs/:id/samples',
@@ -188,6 +192,7 @@ const READS = new Set([
  * @type {Record<string, 'queue' | 'approve' | 'request' | 'ask'>}
  */
 const ACTIONS = {
+  'POST /api/v1/jobs/:id/comments': 'request',
   'POST /api/v1/queue': 'queue',
   'POST /api/v1/projects/:id/ci/fix': 'queue',
   'POST /api/v1/jobs/:id/cancel': 'queue',

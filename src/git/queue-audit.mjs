@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { hasErrorCode } from '#core/errors.mjs';
+
 import { resolveApproval } from './queue-alerts.mjs';
 import { saveLane } from './queue-state.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -44,6 +46,7 @@ export async function saveOutcome(
   await kv.transaction(async () => {
     await saveLane(ctx, old, lane);
     await kv.set(namespace, key, record);
+    await stageLanding(ctx, e);
     if (e.state === 'landed') {
       await resolveApproval(ctx, lane, e);
       await ctx.services.ci.schedule(lane.project);
@@ -77,6 +80,24 @@ export async function deliver(ctx, key) {
       });
     } catch (error) {
       ctx.log.warn({ err: error }, 'Will retry merge queue audit');
+    }
+  }
+}
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Entry} e - Confirmed queue entry */
+async function stageLanding(ctx, e) {
+  if (e.state === 'landed' && e.candidate) {
+    const job = await ctx.services.jobs.get(e.id).catch(error => {
+      if (hasErrorCode(error, 'E_NOT_FOUND')) {
+        return null;
+      }
+      throw error;
+    });
+    if (job) {
+      await ctx.services.issues.stageOutcome(job, 'landing', {
+        commit: e.candidate,
+      });
     }
   }
 }

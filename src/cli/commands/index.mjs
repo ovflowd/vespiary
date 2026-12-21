@@ -25,6 +25,7 @@ import { registerPeopleCommands } from './people.mjs';
 import { registerProjectCommands } from './projects.mjs';
 import { registerProviderCommands } from './providers.mjs';
 import { registerQueueCommands } from './queue.mjs';
+import { registerReferenceCommands } from './references.mjs';
 import { registerReportCommands } from './reports.mjs';
 import { registerRequestCommands } from './requests.mjs';
 import { registerRunnerCommands } from './runners.mjs';
@@ -51,6 +52,7 @@ const COMMAND_GROUPS = [
   registerQueueCommands,
   registerJobCommands,
   registerFollowupCommands,
+  registerReferenceCommands,
   registerRequestCommands,
   registerApprovalCommands,
   registerBoardCommands,

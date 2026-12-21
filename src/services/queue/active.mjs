@@ -3,7 +3,7 @@ import { boundResultText } from '#src/review/contract.mjs';
 
 import { published } from '../ci.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
-import { completionOutcome } from '../job-model.mjs';
+import { completionOutcome, toJob } from '../job-model.mjs';
 import { suggestMemories } from '../memories.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { onCompletion } from '../review/completion.mjs';
@@ -120,7 +120,11 @@ export const complete = async (deps, id, token, result = {}) => {
     await startUsage(deps, row, result.attempt);
 
     const now = clock.now();
-    const { metadata, pushError, pushSkipped } = completionOutcome(row, result);
+    const { issueText, ...rest } = result.metadata ?? {};
+    const { metadata, pushError, pushSkipped } = completionOutcome(row, {
+      ...result,
+      metadata: rest,
+    });
     await published(deps, row.project_id, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
     await onCompletion(deps, row, { ...result, metadata }, now);
@@ -152,6 +156,7 @@ export const complete = async (deps, id, token, result = {}) => {
       );
     }
 
+    await stageFinish(deps, { ...toJob(row), metadata }, issueText);
     await closeObsolete(deps, id);
     await tx.append('job.succeeded', jobSubject(row), {
       jobId: id,
@@ -166,6 +171,7 @@ export const complete = async (deps, id, token, result = {}) => {
   const job = await reload(deps, id);
   const summary = result.resultText || result.resultSummary || '';
   void suggestMemories(deps, job, summary);
+  void drainIssues(deps, id);
   return job;
 };
 
@@ -236,3 +242,33 @@ export const reclaimExpired = deps =>
 
     return reclaimed;
   });
+
+/**
+ * Stage issue delivery alongside successful write-mode completion.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Job} job - Completed job
+ * @param {unknown} issueText - Git text supplied by the executor
+ */
+async function stageFinish(deps, job, issueText) {
+  const { commits, commit, mergeBranch, subjectBody } = job.metadata;
+  if (job.mode !== 'rw' || typeof commits !== 'number' || commits < 1) {
+    return;
+  }
+  const text = [mergeBranch, issueText, subjectBody]
+    .filter(value => typeof value === 'string')
+    .join('\n');
+  await deps.issues.stageOutcome(job, 'finish', { commit, text });
+}
+
+/**
+ * Try immediate delivery while the lifecycle worker handles retries.
+ * @param {QueueDeps} deps - Queue services
+ * @param {string} id - Completed job
+ */
+async function drainIssues(deps, id) {
+  try {
+    await deps.issues.drain();
+  } catch {
+    deps.log.warn({ jobId: id }, 'Will retry pending issue outcome');
+  }
+}

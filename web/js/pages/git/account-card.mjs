@@ -1,4 +1,5 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { GitGrantsPanel } from '../../components/git-grants-panel.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ItemCard } from '../../components/item-card.mjs';
@@ -26,7 +27,10 @@ const METHODS = /** @type {Record<string, string>} */ ({
  * @returns {string | null} The login, without `@`
  */
 const accountLogin = account =>
-  account.username ?? account.lastCheck?.login ?? null;
+  account.connection?.inspection.login ??
+  account.username ??
+  account.lastCheck?.login ??
+  null;
 
 /**
  * A round mark with the first letter of a login or label: the host's own
@@ -46,11 +50,17 @@ const Avatar = ({ name }) =>
  * it is its host's default, its last test and expiry, and its buttons.
  *
  * @param
- * {{ account: any, onTest: (account: any) => Promise<void>, onRemove: (account: any) => Promise<void> }}
+ * {{ account: any, onTest: (account: any) => Promise<void>, onRemove: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, onEdit?:()=>void }}
  * props - The account, and its test and remove actions
  * @returns {Markup} The card
  */
-export const AccountCard = ({ account, onTest, onRemove }) => {
+export const AccountCard = ({
+  account,
+  onTest,
+  onRemove,
+  onVerify,
+  onEdit,
+}) => {
   const login = accountLogin(account);
 
   return html`<${ItemCard}
@@ -76,9 +86,11 @@ export const AccountCard = ({ account, onTest, onRemove }) => {
       >
       ${account.isDefault ? html`<${Badge} tone="info" plain=${true}>Default for ${account.host}<//>` : null}
     </div>
+    ${account.connection && onVerify && onEdit ? html`<${GitGrantsPanel} account=${account} onVerify=${onVerify} onEdit=${onEdit} />` : null}
     <${GitLoginTool} method=${account.method} hostType=${account.hostType} />
     ${account.expiresAt ? html`<p class="muted small">Expires <${Time} at=${account.expiresAt} /></p>` : null}
     <div class="row end">
+      ${!account.connection && onVerify && account.hostType !== 'generic' && ['token', 'oauth', 'github-app'].includes(account.method) ? html`<${ActionButton} class="small" onClick=${onVerify}>Inspect grants<//>` : null}
       <${ActionButton} class="small" onClick=${() => onTest(account)}>Test<//>
       <${ActionButton}
         class="small danger"

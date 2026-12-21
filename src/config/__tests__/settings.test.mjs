@@ -165,6 +165,7 @@ describe('settings schema', () => {
       },
     });
     assert.deepEqual(settings.security, {
+      gitHostAllowList: [],
       gate: { enabled: true, extraAsk: [], extraDeny: [] },
     });
     assert.deepEqual(settings.janitor, {

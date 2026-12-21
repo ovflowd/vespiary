@@ -4,281 +4,35 @@ import {
   chatPaste,
   chatGeneration,
   coarsePointer,
-  deleteChatUpload,
-  matchCommands,
   failureText,
-  snippetLines,
-  uploadChatFile,
 } from '../../lib/chat.mjs';
-import { plural } from '../../lib/format.mjs';
-import { classes, html } from '../../lib/html.mjs';
+import { html } from '../../lib/html.mjs';
 import { IconButton } from '../buttons.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
 import { usePrefixedId } from '../ui.mjs';
+import { useAttachments, useKept } from './attachments.mjs';
+import {
+  CommandList,
+  commandNotice,
+  useCommandPicker,
+} from './command-picker.mjs';
 import { FileChip } from './file-chip.mjs';
 import { uploadUrl } from './message.mjs';
+import {
+  ReferenceSuggestions,
+  useReferencePicker,
+} from './reference-suggestions.mjs';
 
 /** @import { Signal } from '@preact/signals' */
 /** @import { ChatCommand, ChatFile, Markup } from '../../types.d.ts' */
 
 /** @typedef {(file: File, abort?: AbortSignal) => Promise<NonNullable<ChatFile['upload']>>} Uploader */
 
-let fileKey = 0;
-
-/**
- * The suggestions for a command being typed.
- *
- * @param
- * {{ id: string, matches: ChatCommand[], active: number, onPick: (command: ChatCommand) => void }}
- * props - The list's id, the matching commands, the highlighted one and what
- * picks one
- * @returns {Markup} The list box
- */
-const CommandList = ({ id, matches, active, onPick }) =>
-  html`<ul class="chat-commands" id=${id} role="listbox" aria-label="Commands">
-    ${matches.map(
-      (command, index) =>
-        html`<li
-          id=${`${id}-${index}`}
-          role="option"
-          aria-selected=${index === active}
-          class=${classes(index === active && 'active')}
-          onMouseDown=${(/** @type {MouseEvent} */ event) => {
-            event.preventDefault();
-            onPick(command);
-          }}
-        >
-          <code>${command.usage}</code>
-          <span class="muted small">${command.help}</span>
-        </li>`
-    )}
-  </ul>`;
-
-/**
- * State kept in a signal when one is given, so it outlives the composer (the
- * panel's draft), or in the component otherwise (the catalog).
- *
- * @template T
- * @param {Signal<T> | undefined} kept - The signal, if any
- * @param {T} initial - The value to start with without one
- * @returns {[T, (next: T | ((current: T) => T)) => void]} The value and its
- * setter
- */
-const useKept = (kept, initial) => {
-  const [local, setLocal] = useState(initial);
-
-  if (!kept) {
-    return [local, setLocal];
-  }
-
-  return [
-    kept.value,
-    next => {
-      kept.value =
-        typeof next === 'function'
-          ? /** @type {(current: T) => T} */ (next)(kept.value)
-          : next;
-    },
-  ];
-};
-
-/**
- * The attached files: each uploads at once and becomes a chip, which can be
- * taken off. A failed upload is announced.
- *
- * @param {ComposerProps} props - What uploads and discards, and the kept
- * files
- * @param {(text: string) => void} announce - Tells the screen reader
- * @returns {{ files: ChatFile[], add: (picked: File[], snippet?: string) => void, remove: (file: ChatFile) => void, clearSent: (keys: Set<number>) => void }}
- * The chips and what changes them
- */
-const useAttachments = (props, announce) => {
-  const upload = props.upload ?? uploadChatFile;
-  const discard = props.discard ?? deleteChatUpload;
-  const [files, setFiles] = useKept(props.files, props.initialFiles ?? []);
-
-  /**
-   * Changes one chip.
-   *
-   * @param {number} key - Which
-   * @param {Partial<ChatFile>} change - What changes
-   * @returns {void}
-   */
-  const update = (key, change) =>
-    setFiles(current =>
-      current.map(file => (file.key === key ? { ...file, ...change } : file))
-    );
-
-  /**
-   * Uploads one file into its chip.
-   *
-   * @param {File} file - The file
-   * @param {string} [snippet] - Original text for preview and editing
-   * @returns {Promise<void>}
-   */
-  const uploadOne = async (file, snippet) => {
-    const name = snippet
-      ? `Pasted text, ${plural(snippetLines(snippet), 'line')}`
-      : file.name;
-    fileKey += 1;
-    const key = fileKey;
-    const generation = chatGeneration;
-    const controller = new AbortController();
-
-    setFiles(current => [
-      ...current,
-      { key, name, snippet, state: 'uploading', controller },
-    ]);
-
-    try {
-      const stored = await upload(file, controller.signal);
-
-      if (generation !== chatGeneration) {
-        return;
-      }
-      if (controller.signal.aborted) {
-        void discard(stored.id);
-      } else {
-        update(key, { state: 'ready', upload: stored });
-        announce(`${name} attached.`);
-      }
-    } catch (failure) {
-      if (!controller.signal.aborted) {
-        const error = failureText(failure);
-
-        update(key, { state: 'failed', error });
-        announce(`${name} was not attached. ${error}`);
-      }
-    }
-  };
-
-  /**
-   * Uploads files, each into a chip of its own.
-   *
-   * @param {File[]} picked - The files
-   * @param {string} [snippet] - Text of a single pasted snippet
-   * @returns {void}
-   */
-  const add = (picked, snippet) => {
-    announce('');
-    for (const file of picked) {
-      void uploadOne(file, snippet);
-    }
-  };
-
-  /**
-   * Takes a chip off, stopping its upload or deleting what it uploaded.
-   *
-   * @param {ChatFile} file - The chip
-   * @returns {void}
-   */
-  const remove = file => {
-    file.controller?.abort();
-
-    if (file.state === 'ready' && file.upload) {
-      void discard(file.upload.id);
-    }
-
-    setFiles(current => current.filter(item => item.key !== file.key));
-  };
-
-  /**
-   * Takes off the chips that were sent.
-   *
-   * @param {Set<number>} keys - Chips submitted with this request
-   * @returns {void}
-   */
-  const clearSent = keys =>
-    setFiles(current => current.filter(file => !keys.has(file.key)));
-
-  return { files, add, remove, clearSent };
-};
-
-/**
- * The command suggestions of the text box: open while the text is a slash
- * and the start of a command, moved with the arrow keys, taken with Enter or
- * Tab, closed with Escape.
- *
- * @param {string} text - The text box's text
- * @param {ChatCommand[]} commands - The commands
- * @param {(text: string) => void} setText - Sets the text
- * @returns {{ matches: ChatCommand[], active: number, pick: (command: ChatCommand) => void, onKey: (event: KeyboardEvent) => boolean, reset: () => void }}
- * The suggestions, and what handles a key (true when it took it)
- */
-const useCommandPicker = (text, commands, setText) => {
-  const [active, setActive] = useState(0);
-  const [dismissed, setDismissed] = useState(false);
-  const matches = dismissed ? [] : matchCommands(text, commands);
-
-  /** @param {ChatCommand} command - The command to put in the text box */
-  const pick = command => {
-    setText(`/${command.name} `);
-    setActive(0);
-  };
-
-  /**
-   * Handles a key while suggestions show.
-   *
-   * @param {KeyboardEvent} event - The key
-   * @returns {boolean} True when it was the picker's
-   */
-  const onKey = event => {
-    if (matches.length === 0) {
-      return false;
-    }
-
-    const { key } = event;
-
-    if (key === 'ArrowDown' || key === 'ArrowUp') {
-      const step = key === 'ArrowDown' ? 1 : -1;
-      setActive((active + step + matches.length) % matches.length);
-    } else if (key === 'Tab' || key === 'Enter') {
-      pick(matches[active] ?? /** @type {ChatCommand} */ (matches[0]));
-    } else if (key === 'Escape') {
-      event.stopPropagation();
-      setDismissed(true);
-    } else {
-      return false;
-    }
-
-    event.preventDefault();
-
-    return true;
-  };
-
-  /**
-   * Opens the suggestions again after typing.
-   *
-   * @returns {void}
-   */
-  const reset = () => {
-    setDismissed(false);
-    setActive(0);
-  };
-
-  return { matches, active, pick, onKey, reset };
-};
-
-/**
- * The highlighted command, for the screen reader: a text box cannot be a
- * combobox, so its active option is not read out by itself.
- *
- * @param {{ matches: ChatCommand[], active: number }} picker - The
- * suggestions
- * @returns {string} What to announce, empty while none show
- */
-const commandNotice = ({ matches, active }) => {
-  const command = matches[active];
-
-  return command
-    ? `${plural(matches.length, 'command')}. ${command.usage}: ${command.help}`
-    : '';
-};
-
 /**
  * @typedef {object} ComposerProps
  * @property {(text: string, uploads: string[]) => Promise<void>} onSend -
  * Sends a message
+ * @property {typeof import('../../lib/references.mjs').searchReferences} [referenceSearch] - Reference directory
  * @property {ChatCommand[]} [commands] - The commands for suggestions
  * @property {{ current: HTMLTextAreaElement | null }} [inputRef] - The text
  * box
@@ -288,10 +42,9 @@ const commandNotice = ({ matches, active }) => {
  * @property {string} [initialText] - Text to start with, for the catalog
  * @property {string} [initialError] - An error to start with, for the catalog
  * @property {(id: string) => Promise<void>} [discard] - Deletes an upload
- * taken off
  * @property {boolean} [canAttach] - Whether the person may attach files
  * @property {{ current: ((files: File[]) => void) | null }} [adderRef] - Set
- * to what attaches files, for drops on the whole panel
+ * to the panel's drop handler
  * @property {Signal<boolean>} [sending] - Keeps the send guard across mounts
  * @property {Signal<string>} [draft] - Keeps the text while the panel is
  * closed
@@ -362,7 +115,7 @@ const useSend = (props, attachments) => {
  * @param
  * {{ canAttach: boolean, inputRef?: { current: HTMLTextAreaElement | null } }}
  * view - Whether files are taken, and the text box
- * @returns {Record<string, (event: any) => void>} The handlers
+ * @returns The handlers
  */
 const handlersOf = (sending, attachments, picker, { canAttach, inputRef }) => ({
   /** @param {ChatFile} file - The chip to take off */
@@ -434,14 +187,21 @@ const handlersOf = (sending, attachments, picker, { canAttach, inputRef }) => ({
  * The text box between Attach and Send.
  *
  * @param
- * {{ on: ReturnType<typeof handlersOf>, sending: ReturnType<typeof useSend>, inputRef?: { current: HTMLTextAreaElement | null }, hintId: string, listId: string | null, active: number, canAttach: boolean }}
+ * {{ on: ReturnType<typeof composeHandlers>, sending: ReturnType<typeof useSend>, inputRef?: { current: HTMLTextAreaElement | null }, hintId: string, listId: string | null, active: number, canAttach: boolean }}
  * props - The handlers, the text, the text box's ref, the hint's id, the
  * open suggestion list's id with its highlighted option, and whether files
  * are taken
  * @returns {Markup} The row
  */
-const InputRow = props => {
-  const { on, sending, inputRef, hintId, listId, active, canAttach } = props;
+const InputRow = ({
+  on,
+  sending,
+  inputRef,
+  hintId,
+  listId,
+  active,
+  canAttach,
+}) => {
   const fileInput = useRef(/** @type {HTMLInputElement | null} */ (null));
 
   return html`<div class="chat-input">
@@ -474,6 +234,7 @@ const InputRow = props => {
         'aria-autocomplete': 'list',
         'aria-controls': listId ?? undefined,
         'aria-activedescendant': listId ? `${listId}-${active}` : undefined,
+        onSelect: on.onSelect,
         onKeyDown: on.onKeyDown,
         onPaste: on.onPaste,
       }}
@@ -489,10 +250,55 @@ const InputRow = props => {
 };
 
 /**
- * Where the person writes: Enter sends, Shift+Enter starts a new line (on a
- * touch screen Enter does, and only Send sends), a leading slash suggests
- * commands, and owners and approvers attach files with Attach, a drop or a
- * paste. Each file uploads at once, as a chip.
+ * Route caret and keyboard events to both pickers.
+ * @param {{sending:ReturnType<typeof useSend>,attachments:ReturnType<typeof useAttachments>,picker:ReturnType<typeof useCommandPicker>,references:ReturnType<typeof useReferencePicker>,canAttach:boolean,inputRef:{current:HTMLTextAreaElement|null}}} state - Composer state
+ */
+const composeHandlers = ({
+  sending,
+  attachments,
+  picker,
+  references,
+  canAttach,
+  inputRef,
+}) => {
+  const baseHandlers = handlersOf(sending, attachments, picker, {
+    canAttach,
+    inputRef,
+  });
+  return {
+    ...baseHandlers,
+    /** @param {string} value - Update the draft and caret. */
+    onInput: (/** @type {string} */ value) => {
+      baseHandlers.onInput(value);
+      references.onCaret({
+        type: 'input',
+        currentTarget: inputRef.current,
+      });
+    },
+    onSelect: references.onCaret,
+    /** @param {KeyboardEvent} event - Dispatch active suggestions first. */
+    onKeyDown: (/** @type {KeyboardEvent} */ event) => {
+      if (!references.onKey(event)) {
+        baseHandlers.onKeyDown(event);
+      }
+    },
+  };
+};
+
+/**
+ * Show the files attached to the current draft.
+ * @param {{attachments:ReturnType<typeof useAttachments>,on:ReturnType<typeof handlersOf>,uploadSrc:(id:string)=>string}} props - Attachments and their actions
+ */
+const ComposerFiles = ({ attachments, on, uploadSrc }) => {
+  return attachments.files.length > 0
+    ? html`<ul class="chat-chips" aria-label="Attached files">
+        ${attachments.files.map(file => html`<${FileChip} key=${file.key} file=${file} uploadSrc=${uploadSrc} onEdit=${() => on.edit(file)} onRemove=${() => on.remove(file)} />`)}
+      </ul>`
+    : null;
+};
+
+/**
+ * Compose messages with reference suggestions and optional attachments.
  *
  * @param {ComposerProps} props - What sends and uploads, and the commands
  * @returns {Markup} The composer
@@ -516,41 +322,75 @@ export const Composer = props => {
     props.commands ?? [],
     sending.setText
   );
-  const on = handlersOf(sending, attachments, picker, {
+  const references = useReferencePicker(
+    sending.text,
+    sending.setText,
+    inputRef,
+    { load: props.referenceSearch }
+  );
+  const on = composeHandlers({
+    sending,
+    attachments,
+    picker,
+    references,
     canAttach,
     inputRef,
   });
   const listId = usePrefixedId('chat-commands');
   const hintId = usePrefixedId('chat-hint');
-  const open = picker.matches.length > 0;
-
   if (props.adderRef) {
     props.adderRef.current = canAttach ? attachments.add : null;
   }
 
   return html`<form class="chat-composer" onSubmit=${on.onSubmit}>
     ${sending.error ? html`<p class="chat-error" role="alert">${sending.error}</p>` : null}
-    ${
-      attachments.files.length > 0
-        ? html`<ul class="chat-chips" aria-label="Attached files">
-            ${attachments.files.map(file => html`<${FileChip} key=${file.key} file=${file} uploadSrc=${uploadSrc} onEdit=${() => on.edit(file)} onRemove=${() => on.remove(file)} />`)}
-          </ul>`
-        : null
-    }
+    <${ComposerFiles}
+      attachments=${attachments}
+      on=${on}
+      uploadSrc=${uploadSrc}
+    />
+    <${ComposerInput}
+      state=${{ picker, references, on, sending, inputRef, hintId, listId, canAttach }}
+    />
+    <p class="sr-only" role="status">${notice}</p>
+  </form>`;
+};
+
+/**
+ * Present the matching suggestion list and announce the highlighted option.
+ * @param {{state:{picker:ReturnType<typeof useCommandPicker>,references:ReturnType<typeof useReferencePicker>,on:ReturnType<typeof composeHandlers>,sending:ReturnType<typeof useSend>,inputRef:{current:HTMLTextAreaElement|null},hintId:string,listId:string,canAttach:boolean}}} props - Composer controls
+ */
+const ComposerInput = ({
+  state: {
+    picker,
+    references,
+    on,
+    sending,
+    inputRef,
+    hintId,
+    listId,
+    canAttach,
+  },
+}) => {
+  const open = picker.matches.length > 0;
+  const showingReferences = references.items.length > 0 && !open;
+  return html`
     ${open ? html`<${CommandList} id=${listId} matches=${picker.matches} active=${picker.active} onPick=${picker.pick} />` : null}
+    ${showingReferences ? html`<${ReferenceSuggestions} id=${listId} picker=${references} />` : null}
     <${InputRow}
       on=${on}
       sending=${sending}
       inputRef=${inputRef}
       hintId=${hintId}
-      listId=${open ? listId : null}
-      active=${picker.active}
+      listId=${open || showingReferences ? listId : null}
+      active=${showingReferences ? references.active : picker.active}
       canAttach=${canAttach}
     />
     <p class="chat-hint small muted" id=${hintId}>
       ${coarsePointer() ? '/ lists commands.' : 'Enter sends, Shift+Enter adds a line, / lists commands.'}
     </p>
-    <p class="sr-only" role="status">${notice}</p>
-    <p class="sr-only" aria-live="polite">${commandNotice(picker)}</p>
-  </form>`;
+    <p class="sr-only" aria-live="polite">
+      ${showingReferences ? references.items[references.active]?.title : commandNotice(picker)}
+    </p>
+  `;
 };

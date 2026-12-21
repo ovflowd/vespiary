@@ -1,4 +1,5 @@
 import { recipientsFor } from '#access/index.mjs';
+import { gitHostNotices } from '#src/githosts/notices.mjs';
 
 import { DECISION_KIND } from './constants.mjs';
 import { mayChoose, STALE_DECISION_MS } from './decision-input.mjs';
@@ -178,8 +179,13 @@ const approvalItems = async (s, scope, approvals, now) => {
 const otherSources = async (s, scope, now, rows) => {
   const recovered = recoveries(s);
   if (scope.projectIds === null && allows(scope, 'node')) {
-    if (scope.admin && scope.mayReview !== false && allows(scope, 'terms')) {
-      await termsNotices(s, now, rows);
+    if (scope.admin && scope.mayReview !== false) {
+      if (allows(scope, 'terms')) {
+        await termsNotices(s, now, rows);
+      }
+      if (allows(scope, 'account')) {
+        await gitHostNotices(s, now, rows);
+      }
     }
     await fleet(s, now, rows);
     await accountNotices(s, now, rows);

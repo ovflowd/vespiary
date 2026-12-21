@@ -1,14 +1,9 @@
-import { conflict, notFound } from '#core/errors.mjs';
+import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { currentBranchRules } from '#services/job-branch.mjs';
 
 import { MINTED_NAMESPACE } from './constants.mjs';
-import {
-  accountSecret,
-  httpsToken,
-  httpsUsername,
-  apiCredential,
-} from './credentials.mjs';
-import { apiBase } from './hosts.mjs';
+import { apiCredential, transportFor } from './credentials.mjs';
+import { apiBase, installationBase, relativeRepository } from './hosts.mjs';
 import { revokeInstallationToken, revokeProjectToken } from './minting.mjs';
 import { parseRemote } from './remote.mjs';
 import { checkTransportExpiry } from './transport.mjs';
@@ -53,7 +48,9 @@ export const resolveAccount = async (services, mapping, repo) => {
   if (mapping?.accountId) {
     const account = await services.git.getAccount(mapping.accountId);
 
-    return { account, accountFrom: 'mapping' };
+    const matches =
+      !repo || relativeRepository(installationBase(account), repo);
+    return { account: matches ? account : null, accountFrom: 'mapping' };
   }
 
   if (!repo) {
@@ -62,7 +59,10 @@ export const resolveAccount = async (services, mapping, repo) => {
 
   const account = await services.git.defaultAccount(repo.host);
 
-  return { account, accountFrom: account ? 'host-default' : null };
+  if (!account || !relativeRepository(installationBase(account), repo)) {
+    return { account: null, accountFrom: null };
+  }
+  return { account, accountFrom: 'host-default' };
 };
 
 /**
@@ -145,47 +145,26 @@ export const matchesAccountHost = (host, repo) => {
  * revocation).
  *
  * @param {GrantDeps} deps - Services and host access
- * @param {{ jobId: string, account: GitAccountRecord, repo: RepoRef }} input
+ * @param {{ jobId: string, account: GitAccountRecord, repo: RepoRef, purpose: GrantPurpose }} input
  * - The job, its account and repository
  * @returns {Promise<{ transport: Transport, minted: boolean, checkCurrent?:()=>Promise<void> }>} The
  * credential, and whether a token was minted for it
  */
-const grantTransport = async (deps, { jobId, account, repo }) => {
+const grantTransport = async (deps, { jobId, account, repo, purpose }) => {
   if (!matchesAccountHost(account.host, repo)) {
     throw conflict(
       `Git account ${account.label} is for ${account.host}, not ${repo.host}`
     );
   }
-  if (account.method === 'ssh') {
-    const privateKey = await accountSecret(deps.services, account);
-
-    return {
-      transport: { kind: 'ssh', host: repo.host, privateKey },
-      minted: false,
-    };
-  }
-
-  const token = await httpsToken(deps, account, { repo: repo.path });
-  if (token.minted) {
+  const result = await transportFor(deps, account, repo, purpose === 'push');
+  if (result.minted && result.transport.kind === 'https') {
     await remember(deps, jobId, {
       kind: 'github',
       apiUrl: /** @type {string} */ (apiBase(account)),
-      token: token.token,
+      token: result.transport.password,
     });
   }
-
-  return {
-    transport: {
-      kind: 'https',
-      host: repo.host,
-      username: httpsUsername(account),
-      password: token.token,
-      expiresAt: token.expiresAt,
-      ...(token.refreshDetail ? { refreshDetail: token.refreshDetail } : {}),
-    },
-    minted: token.minted,
-    checkCurrent: token.checkCurrent,
-  };
+  return result;
 };
 
 /**
@@ -213,11 +192,19 @@ const profileGrant = profile => {
   };
 };
 
-/** @param {GitAccountRecord} account - Push host */
-const protectionApi = account => ({
-  type: account.hostType,
-  api: apiBase(account),
-});
+/**
+ * Keep a rejected explicit mapping from falling back to anonymous transport.
+ * @param {GitGrant} grant - Grant without a credential
+ * @param {Resolution} resolution - Account and mapping resolution
+ */
+const unmappedGrant = (grant, resolution) => {
+  if (resolution.accountFrom === 'mapping') {
+    throw invalid(
+      'The project remote is outside the configured git host installation'
+    );
+  }
+  return grant;
+};
 
 /**
  * Build the executor's transport, identity and signing grant on the primary.
@@ -246,14 +233,21 @@ export const buildGrant = async (deps, { jobId, projectId, purpose }) => {
   if (purpose === 'push') {
     const { sourceKind, source, defaultBranch } = project;
     grant.pushProject = { sourceKind, source, defaultBranch };
-    if (account && repo) {
-      grant.pushProject.protection = protectionApi(account);
-    }
     const { settings } = deps.services;
+    if (account && repo) {
+      const security = await settings.get('security');
+      grant.pushProject.protection = {
+        type: account.hostType,
+        api: apiBase(account),
+        baseUrl: installationBase(account),
+        allowList: security.gitHostAllowList,
+        method: account.method,
+      };
+    }
     grant.branchRules = await currentBranchRules(project, settings);
   }
   if (!account) {
-    return grant;
+    return unmappedGrant(grant, resolution);
   }
 
   if (!repo) {
@@ -268,6 +262,7 @@ export const buildGrant = async (deps, { jobId, projectId, purpose }) => {
     jobId,
     account,
     repo,
+    purpose,
   });
   grant.transport = transport;
 

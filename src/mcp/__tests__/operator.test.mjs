@@ -405,6 +405,58 @@ describe('MCP for people: the operator role and its tools', () => {
     assert.equal(audit.data.entries[0].actor, 'token:operator');
   });
 
+  it('records only structured data for a git host permission request', async () => {
+    const project = await d.services.projects.create({
+      name: 'grant-audit',
+      sourceKind: 'git',
+      source: 'https://gitlab.com/group/demo.git',
+    });
+    const opaque = 'OpaqueCredentialEmbeddedInReason';
+    const account = await d.services.git.createAccount(
+      {
+        label: 'grant-audit',
+        host: 'gitlab.com',
+        hostType: 'gitlab',
+        method: 'token',
+        isDefault: true,
+        secret: opaque,
+      },
+      {
+        baseUrl: 'https://gitlab.com',
+        auth: 'pat',
+        selection: {},
+        needs: {},
+        requestedAt: null,
+        inspection: {
+          login: 'bot',
+          grants: [],
+          scopes: null,
+          expiresAt: null,
+          verifiedAt: 1,
+          repositories: null,
+          organizations: null,
+        },
+      }
+    );
+    await ok(admin, 'request_permission', {
+      project: project.id,
+      capability: 'pulls',
+      access: 'write',
+      reason: `Please grant permission to ${opaque}`,
+    });
+    const audit = await d.services.audit.list({
+      action: 'git.account.permission-request',
+    });
+    assert.equal(audit[0]?.target, account.id);
+    assert.deepEqual(audit[0]?.data, {
+      project: project.id,
+      capability: 'pulls',
+      access: 'write',
+    });
+    await d.services.projects.remove(project.id);
+    await d.services.git.removeAccount(account.id);
+  });
+
   it('confirms policy changes for the admin and refuses operators', async () => {
     const input = { project: 'demo', set: { retentionDays: 27 } };
     const refused = await call(operator, 'git_policy', input);

@@ -3,7 +3,15 @@ import type { Project } from '#services/types.d.ts';
 export type PushProject = Pick<
   Project,
   'sourceKind' | 'source' | 'defaultBranch'
-> & { protection?: { type: HostType; api: string | null } };
+> & {
+  protection?: {
+    type: HostType;
+    api: string | null;
+    baseUrl?: string;
+    allowList?: string[];
+    method?: GitAccountRecord['method'];
+  };
+};
 
 export type HostType = 'github' | 'gitlab' | 'gitea' | 'generic';
 export type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh' | 'cli';
@@ -45,12 +53,14 @@ export interface GitAccount {
   isDefault: boolean;
   expiresAt: number | null;
   lastCheck: GitCheck | null;
+  connection?: import('#src/githosts/types.d.ts').Connection;
   createdAt: number;
   updatedAt: number;
 }
 
 /** A git account with its secret ref, for in-process use. */
 export interface GitAccountRecord extends GitAccount {
+  connectionRevision?: number;
   secretRef: string | null;
 }
 
@@ -126,6 +136,7 @@ export type Transport =
   | {
       kind: 'https';
       host: string;
+      installationPath?: string;
       username: string;
       password: string;
       expiresAt: number | null;

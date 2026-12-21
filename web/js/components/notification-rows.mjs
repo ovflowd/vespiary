@@ -46,6 +46,9 @@ const actionLabel = row => {
     return 'Open job';
   }
   if (row.kind === 'account') {
+    if (row.path.includes('?reauthorize=')) {
+      return 'Re-authorize';
+    }
     return row.account && needsSignIn(row.account) ? 'Sign in' : 'Open';
   }
   return labels.get(row.kind) ?? 'View details';

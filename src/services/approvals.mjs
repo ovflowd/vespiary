@@ -19,6 +19,7 @@ import { personPrincipal, record } from './audit.mjs';
 import {
   APPROVAL_POLL_MS,
   CATALOG_APPROVAL_KINDS as catalog,
+  ISSUE_WRITE_KIND,
 } from './constants.mjs';
 import { createDecision } from './decision-create.mjs';
 import { isDecision, mayChoose } from './decision-input.mjs';
@@ -124,8 +125,11 @@ const assertMayDecide = async (deps, approval, decision) => {
   if (isDecision(approval) && !mayChoose(decision)) {
     throw forbidden('Only owners and admins can answer decisions');
   }
-  if (catalog.includes(approval.kind) && !can(decision, 'instance.owner')) {
-    throw forbidden('Only owners can decide catalog approvals');
+  if (
+    (catalog.includes(approval.kind) || approval.kind === ISSUE_WRITE_KIND) &&
+    !can(decision, 'instance.owner')
+  ) {
+    throw forbidden('Only owners can decide this approval');
   }
   const project = await projectOf(deps, approval);
 

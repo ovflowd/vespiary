@@ -1,6 +1,10 @@
 import { invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
 
+import { resolveAccount } from './grant.mjs';
+import { installationBase, installationRepository } from './hosts.mjs';
+import { parseRemote } from './remote.mjs';
+
 /**
  * @import {
  *   GitAccount,
@@ -40,11 +44,12 @@ const GITHUB_KINDS = /** @type {Record<string, string>} */ ({
  * glab account
  */
 export const toolsMintable = account =>
-  account.method === 'github-app' ||
-  (account.hostType === 'gitlab' &&
-    (account.method === 'token' ||
-      account.method === 'oauth' ||
-      account.method === 'cli'));
+  (!account.connection || account.connection.legacyTools === true) &&
+  (account.method === 'github-app' ||
+    (account.hostType === 'gitlab' &&
+      (account.method === 'token' ||
+        account.method === 'oauth' ||
+        account.method === 'cli')));
 
 /**
  * Why an account of a kind that mints no token cannot give jobs gh or glab.
@@ -53,6 +58,9 @@ export const toolsMintable = account =>
  * @returns {string} The reason, one clause
  */
 const kindReason = account => {
+  if (account.connection) {
+    return 'This connection is used by the daemon';
+  }
   if (account.method === 'ssh') {
     return `${account.label} is an SSH key, which reaches git only`;
   }
@@ -197,3 +205,30 @@ export const accountView = account => ({
   ...publicView(account),
   jobTools: jobTools(account),
 });
+
+/**
+ * Validate the account and tool choice before saving a project mapping.
+ * @param {Pick<import('#services/types.d.ts').Services,'git'>} services - Accounts
+ * @param {import('#services/types.d.ts').Project} project - Project being mapped
+ * @param {{ account?:string|null,tools?:boolean }} mapping - Proposed mapping
+ */
+export const assertMappingAccount = async (services, project, mapping) => {
+  if (!mapping.account && !mapping.tools) {
+    return;
+  }
+  const repo =
+    project.sourceKind === 'git' ? parseRemote(project.source) : null;
+  let account;
+  if (mapping.account) {
+    account = await services.git.getAccount(mapping.account);
+  } else {
+    const fallback = await resolveAccount(services, null, repo);
+    account = fallback.account;
+  }
+  if (mapping.tools) {
+    assertJobTools({ account, repo });
+  }
+  if (account && repo) {
+    installationRepository(installationBase(account), repo);
+  }
+};

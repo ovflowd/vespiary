@@ -1,6 +1,5 @@
-import { conflict, invalid, notFound } from '#core/errors.mjs';
+import { conflict, invalid, notFound, hasErrorCode } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
-import { isVendorUrl } from '#core/net.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import { checkCliLogin, openCliLogin, releaseCli } from './cli-sessions.mjs';
@@ -15,6 +14,7 @@ import {
 import {
   accountNamed,
   assertOauthLabel,
+  verificationLink,
   storeToken,
 } from './device-accounts.mjs';
 import { endpoints, webBase } from './hosts.mjs';
@@ -26,7 +26,7 @@ import { expectOk, hostRequest } from './http.mjs';
 /** @import { recordTerms } from '#integrations/terms.mjs' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { CliRun } from './cli-login.mjs' */
-/** @import { DeviceSessionView, HostDeps } from './types.d.ts' */
+/** @import { DeviceSessionView, GitAccountRecord, HostDeps } from './types.d.ts' */
 
 /**
  * @typedef {object} DeviceStart
@@ -39,6 +39,8 @@ import { expectOk, hostRequest } from './http.mjs';
  * @property {string | null} [clientId] - The OAuth or GitHub App client id
  * @property {string | null} [clientSecret] - Kept to refresh expiring tokens
  * @property {string | null} [scope] - The scopes to ask for
+ * @property {{baseUrl:string,selection:import('#src/githosts/types.d.ts').Selection}} [connection] - Managed permissions
+ * @property {GitAccountRecord} [replacement] - Connection snapshot to replace
  * @property {boolean} [isDefault] - Make it the host's default
  */
 
@@ -75,19 +77,6 @@ import { expectOk, hostRequest } from './http.mjs';
  * @property {number} [cliCodeWaitMs] - How long gh or glab may take to show
  * its code
  */
-
-/**
- * Whether a host's sign-in link is an https URL, the only kind the dashboard
- * and the CLI show: anything else could run script or leak the code.
- *
- * @param {unknown} value - The link as the host gave it
- * @param {string} host - Expected host and port
- * @returns {value is string} True for an https URL on this host
- */
-const isHttps = (value, host) =>
-  typeof value === 'string' &&
-  URL.canParse(value) &&
-  isVendorUrl(new URL(value), [host], { exact: true });
 
 /**
  * The session as its owner reads it: never the device code or the token.
@@ -298,6 +287,17 @@ const pollOnce = async (manager, session) => {
     });
   } catch (error) {
     session.saving = false;
+    if (
+      session.input.connection &&
+      (hasErrorCode(error, 'E_INVALID') || hasErrorCode(error, 'E_CONFLICT'))
+    ) {
+      finish(manager, session, {
+        state: 'failed',
+        detail:
+          'The credential could not be verified or the connection changed. Start a new sign-in.',
+      });
+      return;
+    }
     manager.log.warn(
       { err: error, host: session.input.host },
       'device flow poll failed'
@@ -370,6 +370,13 @@ const startOauth = async (manager, owner, input) => {
 
   const existing = await accountNamed(manager.services, input);
   assertOauthLabel(existing, input.label);
+  if (
+    existing &&
+    (existing.connection || input.connection) &&
+    !input.replacement
+  ) {
+    throw conflict('Use Edit permissions to sign in again to this account');
+  }
 
   const response = await hostRequest(
     manager.host.fetch,
@@ -394,13 +401,7 @@ const startOauth = async (manager, owner, input) => {
     throw invalid(`${input.host} returned no device code`);
   }
 
-  const verificationUri = [
-    body.verification_uri_complete,
-    body.verification_uri,
-  ].find(value => isHttps(value, new URL(webBase(input)).host));
-  if (!verificationUri) {
-    throw invalid(`${input.host} returned no https link to enter the code at`);
-  }
+  const verificationUri = verificationLink(input, body);
 
   /** @type {DeviceSession} */
   const session = {

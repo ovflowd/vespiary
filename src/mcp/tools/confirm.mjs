@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { conflict } from '#core/errors.mjs';
-import { MCP_CONFIRM_KIND } from '#services/constants.mjs';
+import { ISSUE_WRITE_KIND, MCP_CONFIRM_KIND } from '#services/constants.mjs';
 
 import { approvalFor, onceApproved } from './gate.mjs';
 import { audit, result } from './shared.mjs';
@@ -15,6 +15,7 @@ import { audit, result } from './shared.mjs';
 
 /**
  * @typedef {object} Confirmable
+ * @property {boolean} [ownerOnly] - Require an owner decision
  * @property {string} tool - The tool, to call again with `approval_ref`
  * @property {string | null} target - What it acts on, for the audit log
  * @property {string} summary - What will happen, in Vespiary's words
@@ -191,7 +192,7 @@ export const approvedJobs = expected => {
  * @returns {Promise<ToolResult>} The action's result, or where it stands
  */
 export const confirmThen = async (call, action) => {
-  if (!action.ref && call.elicit) {
+  if (!action.ownerOnly && !action.ref && call.elicit) {
     const confirmed = await elicitConfirmation(call, action);
 
     if (!confirmed) {
@@ -208,7 +209,7 @@ export const confirmThen = async (call, action) => {
     call: callDigest(action.tool, action.args),
   };
   const approval = await approvalFor(call, {
-    kind: MCP_CONFIRM_KIND,
+    kind: action.ownerOnly ? ISSUE_WRITE_KIND : MCP_CONFIRM_KIND,
     summary: `${action.summary}; ${askedBy(call)}`,
     detail: {
       ...match,

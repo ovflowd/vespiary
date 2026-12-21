@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { assertCanReadJob, jobFor } from '#api/auth/guard.mjs';
+import { withVisibleParents } from '#api/auth/scope.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
 
@@ -116,8 +117,11 @@ export const jobTools = [
 
       lines.push('', 'prompt:', clip(job.prompt, 4000));
 
-      return result(lines.join('\n'), {
+      const [visible] = await withVisibleParents(call.services, call.auth, [
         job,
+      ]);
+      return result(lines.join('\n'), {
+        job: visible,
         usage,
         project: { id: project.id, name: project.name },
         children: children.map(jobSummary),

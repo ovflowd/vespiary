@@ -1,3 +1,5 @@
+import { guardedFetch } from '#src/githosts/network.mjs';
+
 import { createKeyCache } from './key-listing.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -17,21 +19,33 @@ import { createKeyCache } from './key-listing.mjs';
  * How git code reaches hosts and the clock in this daemon, with one cache of
  * public key listings, so checks spend little of a host's rate limit.
  *
- * @param {Pick<ModuleContext, 'clock'> & Partial<Pick<ModuleContext, 'paths' | 'config' | 'nodeId'>>}
+ * @param {Pick<ModuleContext, 'clock'> & Partial<Pick<ModuleContext, 'paths' | 'config' | 'nodeId'>> & {services?: Pick<ModuleContext['services'],'settings'>}}
  * ctx - The module context
  * @param {GitModuleOptions} [options] - Overrides
  * @returns {HostDeps} fetch, the clock, the binaries and the key cache
  */
-export const hostDeps = (ctx, options = {}) => ({
-  nodeId: ctx.nodeId,
-  fetch: options.fetch ?? globalThis.fetch,
-  now: ctx.clock.now.bind(ctx.clock),
-  node: ctx.config?.cluster.nodeName,
-  keyCache: createKeyCache(),
-  ...(options.git ? { git: options.git } : {}),
-  ...(options.gpg ? { gpg: options.gpg } : {}),
-  ...(options.sshKeygen ? { sshKeygen: options.sshKeygen } : {}),
-  ...(options.gh ? { gh: options.gh } : {}),
-  ...(options.glab ? { glab: options.glab } : {}),
-  ...(ctx.paths ? { home: ctx.paths.home } : {}),
-});
+export const hostDeps = (ctx, options = {}) => {
+  /** @type {FetchLike} */
+  const fetch =
+    options.fetch ??
+    (async (url, init) => {
+      const policy = await ctx.services?.settings.get('security');
+      const transport = guardedFetch(policy?.gitHostAllowList ?? []);
+      const response = await transport(url, init);
+
+      return response;
+    });
+  return {
+    nodeId: ctx.nodeId,
+    fetch,
+    now: ctx.clock.now.bind(ctx.clock),
+    node: ctx.config?.cluster.nodeName,
+    keyCache: createKeyCache(),
+    ...(options.git ? { git: options.git } : {}),
+    ...(options.gpg ? { gpg: options.gpg } : {}),
+    ...(options.sshKeygen ? { sshKeygen: options.sshKeygen } : {}),
+    ...(options.gh ? { gh: options.gh } : {}),
+    ...(options.glab ? { glab: options.glab } : {}),
+    ...(ctx.paths ? { home: ctx.paths.home } : {}),
+  };
+};

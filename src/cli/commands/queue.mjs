@@ -46,6 +46,15 @@ const optionalFields = opts => ({
   ...(opts.reviewOf ? { kind: 'review', parentId: opts.reviewOf } : {}),
   ...providerFields(opts.provider),
   effort: opts.effort,
+  ...(opts.issue || opts.board || opts.milestone
+    ? {
+        links: {
+          issues: opts.issue,
+          board: opts.board,
+          milestone: opts.milestone,
+        },
+      }
+    : {}),
   ...(opts.priority === undefined ? {} : { priority: opts.priority }),
   ...(opts.mode ? { mode: opts.mode } : {}),
   ...(opts.label ? { labels: opts.label } : {}),
@@ -107,6 +116,9 @@ const registerAdd = (io, queue) => {
       intArg({ min: -MAX_PRIORITY, max: MAX_PRIORITY })
     )
     .option('--effort <level>', 'reasoning effort')
+    .option('--issue <ref>', 'link an issue (repeatable)', collect)
+    .option('--board <ref>', 'link an issue board or project')
+    .option('--milestone <ref>', 'link a milestone')
     .option(
       '--provider <provider[:model]>',
       'agent for this job (default: swarm.provider)',

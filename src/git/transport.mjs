@@ -93,6 +93,7 @@ export const prepareTransport = async (home, transport) => {
     await writeFileAtomic(helper, CREDENTIAL_HELPER, { mode: 0o700 });
 
     checkTransportExpiry(transport, Date.now());
+    const path = transport.installationPath?.replace(/\/+$/, '') ?? '';
     return {
       env: {
         [ASKPASS_USER_ENV]: transport.username,
@@ -101,7 +102,15 @@ export const prepareTransport = async (home, transport) => {
         // helper list, so only this host's helper is left.
         ...gitConfigEnv([
           ['credential.helper', ''],
-          [`credential.https://${transport.host}.helper`, shellJoin([helper])],
+          [
+            `credential.https://${transport.host}${path}.helper`,
+            shellJoin([helper]),
+          ],
+          ...(path
+            ? /** @type {[string, string][]} */ ([
+                ['http.followRedirects', 'false'],
+              ])
+            : []),
           ...rewriteConfig(transport.host, 'https'),
         ]),
       },

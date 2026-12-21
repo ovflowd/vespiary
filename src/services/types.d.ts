@@ -97,19 +97,6 @@ export interface Subject {
   id: string;
 }
 
-/** Who did something, as events and audit entries record it. */
-export interface Actor {
-  agentOnly?: boolean;
-  principal?: string;
-  personId?: string | null;
-  by: string;
-}
-
-/** Whether a caller may queue again a job held for a remote runner's approval: its approval, or an admin. */
-export interface ReleaseOptions {
-  release?: boolean;
-}
-
 export interface Transactor {
   /** Runs `fn` in one store transaction; events appended inside go out on the bus only after commit. */
   run<T>(fn: () => Promise<T>, options?: TxOptions): Promise<T>;
@@ -150,6 +137,7 @@ export interface CreateServicesOptions extends TransactorDeps {
   log: Logger;
   secrets: Secrets;
   paths: Paths;
+  issueProvider?: import('./issues/types.d.ts').IssueProviderFactory;
   queue?: QueueOptions;
   approvals?: { pollMs?: number };
 }
@@ -268,6 +256,10 @@ export type PersonTarget =
 
 export interface Services extends ReviewServices {
   ci: ReturnType<typeof import('./ci.mjs').createCiService>;
+  jobComments: ReturnType<
+    typeof import('./issues/job-comments.mjs').createJobComments
+  >;
+  issues: ReturnType<typeof import('./issues/index.mjs').createIssuesService>;
   memories: ReturnType<typeof import('./memories.mjs').createMemoriesService>;
   terms: ReturnType<typeof import('./terms.mjs').createTermsService>;
   settings: SettingsService;
@@ -383,6 +375,8 @@ export interface JobsDeps extends ServiceDeps {
 }
 
 export interface QueueDeps extends ServiceDeps {
+  issues: Services['issues'];
+  people: PeopleService;
   approvals: ApprovalsService;
   accounts: AccountsService;
   settings: SettingsService;

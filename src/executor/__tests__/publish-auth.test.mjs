@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -8,6 +9,7 @@ import { createServer as httpsServer } from 'node:https';
 import { createServer as tcpServer } from 'node:net';
 import { join } from 'node:path';
 import { it } from 'node:test';
+import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 
 import { shellJoin } from '#core/shell.mjs';
 import { prepareTransport } from '#git/transport.mjs';
@@ -82,11 +84,61 @@ const backend = root => (req, res) => {
 };
 
 /**
+ * Exercise Gitea's branch protection and pull endpoints against the actual pushed tip.
+ * @param {string} root - Source repository
+ * @param {import('node:http').IncomingMessage} req - API request
+ * @param {import('node:http').ServerResponse} res - API response
+ */
+const giteaApi = async (root, req, res) => {
+  assert.equal(req.headers.authorization, 'token secret');
+  const url = new URL(req.url ?? '/', 'https://localhost');
+  const prefix = '/api/v1/repos/acme/demo';
+  if (url.pathname === `${prefix}/branch_protections`) {
+    return res.end(JSON.stringify([{ rule_name: 'main' }]));
+  }
+  if (url.pathname.startsWith(`${prefix}/branches/`)) {
+    const name = decodeURIComponent(url.pathname.slice(prefix.length + 10));
+    const id = git(root, ['rev-parse', name]);
+    return res.end(
+      JSON.stringify({
+        name,
+        protected: false,
+        commit: { id, message: 'Edit' },
+      })
+    );
+  }
+  assert.equal(url.pathname, `${prefix}/pulls`);
+  if (req.method === 'GET') {
+    return res.end('[]');
+  }
+  assert.equal(req.method, 'POST');
+  let payload = '';
+  for await (const chunk of req) {
+    payload += String(chunk);
+  }
+  const { head, base } = JSON.parse(payload);
+  assert.match(head, /^vespiary\/j_/);
+  assert.equal(base, 'main');
+  res.writeHead(201);
+  return res.end(
+    JSON.stringify({
+      number: 42,
+      head: { ref: head, repo_id: 1 },
+      base: { ref: 'main', repo_id: 1 },
+      state: 'open',
+      merged: false,
+    })
+  );
+};
+
+/**
+ * @param {import('node:test').TestContext} t - Cleanup scope
  * @param {string} home - Test daemon home
  * @param {string} root - Source repository
+ * @param {import('node:http').RequestListener} [api] - Alternate host API
  * @returns {Promise<import('node:https').Server>} Loopback Git server
  */
-const secureBackend = async (home, root) => {
+const secureBackend = async (t, home, root, api) => {
   const cert = join(home, 'cert.pem');
   const key = join(home, 'key.pem');
   execFileSync(
@@ -123,22 +175,76 @@ exec git -c http.sslCAInfo="$HOME/cert.pem" "$@"
     { mode: 0o700 }
   );
   const credentials = await Promise.all([readFile(key), readFile(cert)]);
+  const trust = getCACertificates('default');
+  setDefaultCACertificates([...trust, credentials[1].toString()]);
+  t.after(() => setDefaultCACertificates(trust));
+  const serveGit = backend(root);
   return httpsServer(
     { key: credentials[0], cert: credentials[1] },
-    backend(root)
+    (req, res) => {
+      const path = req.url ?? '';
+      if (path.startsWith('/api/') || path.startsWith('/forge/api/')) {
+        if (api) {
+          return api(req, res);
+        }
+        assert.equal(req.headers.authorization, 'Bearer secret');
+        if (path === '/api/graphql') {
+          return res.end(
+            JSON.stringify({
+              data: {
+                repository: {
+                  branchProtectionRules: {
+                    nodes: [],
+                    pageInfo: { hasNextPage: false },
+                  },
+                },
+              },
+            })
+          );
+        }
+        assert.match(
+          path,
+          /^\/api\/v3\/repos\/acme\/demo\/rules\/branches\/vespiary%2Fj_/
+        );
+        return res.end('[]');
+      }
+      return serveGit(req, res);
+    }
   );
 };
 
-for (const { automatic, account } of [
+/**
+ * Select the native delivery API fixture.
+ * @param {string} root - Repository directory
+ * @param {boolean} [gitea] - Use the Gitea API
+ * @returns {import('node:http').RequestListener|undefined} API override
+ */
+const publicationApi = (root, gitea) => {
+  if (!gitea) {
+    return undefined;
+  }
+  return async (req, res) => {
+    try {
+      await giteaApi(root, req, res);
+    } catch (error) {
+      res.destroy(/** @type {Error} */ (error));
+    }
+  };
+};
+
+for (const { automatic, account, blocked, gitea } of [
   { automatic: true, account: false },
   { automatic: false, account: false },
   { automatic: true, account: true },
   { automatic: false, account: true },
+  { automatic: true, account: true, blocked: true },
+  { automatic: true, account: true, gitea: true },
 ]) {
   const path = automatic ? 'automatic' : 'manual';
 
-  const auth = account ? 'HTTPS account' : 'global helper without includes';
-  it(`${account ? 'authenticates' : 'refuses unverified'} ${path} push with ${auth}`, async t => {
+  const credential = gitea ? 'Gitea pull delivery' : 'HTTPS account';
+  const auth = account ? credential : 'global helper without includes';
+  it(`${account && !blocked ? 'authenticates' : 'refuses unverified'} ${path} push with ${auth}`, async t => {
     const h = await createExecutorHarness();
     const root = await createSourceRepo();
     h.track(root);
@@ -155,21 +261,63 @@ for (const { automatic, account } of [
     });
     let server;
     if (account) {
-      server = await secureBackend(h.paths.home, root);
+      server = await secureBackend(
+        t,
+        h.paths.home,
+        root,
+        publicationApi(root, gitea)
+      );
     } else {
       server = createServer(backend(root));
     }
     const host = await listen(t, server);
     if (account) {
-      await h.services.git.createAccount({
-        label: 'demo',
-        host,
-        hostType: 'github',
-        method: 'token',
-        username: 'demo',
-        secret: 'secret',
-        isDefault: true,
-      });
+      if (!blocked) {
+        await h.services.settings.update(
+          'security',
+          { gitHostAllowList: ['127.0.0.1'] },
+          { by: 'test' }
+        );
+      }
+      await h.services.git.createAccount(
+        {
+          label: 'demo',
+          host,
+          hostType: gitea ? 'gitea' : 'github',
+          method: 'token',
+          username: 'demo',
+          secret: 'secret',
+          isDefault: true,
+        },
+        gitea
+          ? {
+              auth: 'pat',
+              baseUrl: `https://${host}`,
+              selection: { code: 'write', pulls: 'write' },
+              inspection: {
+                login: 'demo',
+                scopes: ['write:repository', 'write:issue'],
+                grants: [],
+                expiresAt: null,
+                verifiedAt: Date.now(),
+                repositories: 1,
+                organizations: 0,
+              },
+              needs: {},
+              requestedAt: null,
+            }
+          : undefined
+      );
+      if (gitea) {
+        await h.services.settings.update(
+          'gitPolicy',
+          {
+            delivery: 'pull-request',
+            pullRequest: { base: 'main' },
+          },
+          { by: 'test' }
+        );
+      }
     }
     const marker = join(h.paths.home, 'included-helper-ran');
     const included = join(h.paths.repo('demo'), 'included.config');
@@ -197,30 +345,6 @@ for (const { automatic, account } of [
       { project: 'demo', title: 'Edit', prompt: 'Go.', provider: 'claude' },
       { by: 'test' }
     );
-    const rules = `https://${host}/api/v3/repos/acme/demo/rules/branches/${encodeURIComponent(`vespiary/${job.id}`)}`;
-    const originalFetch = globalThis.fetch;
-    t.mock.method(
-      globalThis,
-      'fetch',
-      async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {
-        if (url === `https://${host}/api/graphql`) {
-          return Response.json({
-            data: {
-              repository: {
-                branchProtectionRules: {
-                  nodes: [],
-                  pageInfo: { hasNextPage: false },
-                },
-              },
-            },
-          });
-        }
-        if (url === rules) {
-          return Response.json([]);
-        }
-        return originalFetch(url, init);
-      }
-    );
     await executor.start();
     const done = await waitForState(h.services, job.id, [
       'succeeded',
@@ -228,7 +352,7 @@ for (const { automatic, account } of [
       'parked',
     ]);
     assert.equal(done.state, 'succeeded', done.error ?? '');
-    if (!account) {
+    if (!account || blocked) {
       assert.equal(done.metadata.pushed, false);
       if (automatic) {
         assert.match(done.metadata.gitError, /cannot verify branch protection/);
@@ -246,6 +370,12 @@ for (const { automatic, account } of [
       assert.equal(done.metadata.pushed, false);
       result = await pushJob({ ...h.ctx, env }, job.id);
     }
+    if (gitea) {
+      assert.deepEqual(result.metadata.pullRequest, {
+        number: 42,
+        state: 'open',
+      });
+    }
     assert.equal(existsSync(marker), false, 'included helper executed');
     assert.equal(
       result.metadata.pushed,
@@ -258,6 +388,66 @@ for (const { automatic, account } of [
     );
   });
 }
+
+it('uses the enterprise allow-list for the automatic push probe after an API endpoint upgrade', async t => {
+  const h = await createExecutorHarness();
+  t.after(() => h.cleanup());
+  const paths = /** @type {string[]} */ ([]);
+  const server = await secureBackend(
+    t,
+    h.paths.home,
+    h.paths.home,
+    (req, res) => {
+      paths.push(req.url ?? '');
+      res.writeHead(403).end('{}');
+    }
+  );
+  const host = await listen(t, server);
+  const { git: accounts, projects, settings } = h.services;
+  const privateKey = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    .privateKey.export({ type: 'pkcs8', format: 'pem' })
+    .toString();
+  const account = await accounts.createAccount({
+    label: 'legacy-app',
+    host,
+    hostType: 'github',
+    apiUrl: `http://${host}/forge/api/v3`,
+    method: 'github-app',
+    appId: '4',
+    secret: privateKey,
+  });
+  const input = {
+    sourceKind: /** @type {const} */ ('git'),
+    source: `https://${host}/forge/acme/demo.git`,
+  };
+  const existing = await projects.create({ ...input, name: 'legacy' });
+  await accounts.setMapping(existing.id, { accountId: account.id });
+  await accounts.recordAccountCheck(account.id, {
+    check: {
+      status: 'ok',
+      at: h.ctx.clock.now(),
+      detail: 'installed',
+      scopes: ['contents:write'],
+    },
+  });
+  const probe = { ...input, autoPush: account.id };
+  await projects.create({ ...probe, name: 'http-api' });
+  assert.deepEqual(paths, []);
+  await accounts.updateAccount(account.id, {
+    apiUrl: `https://${host}/forge/api/v3`,
+  });
+  await projects.create({ ...probe, name: 'private-api' });
+  assert.deepEqual(paths, []);
+  await settings.update(
+    'security',
+    { gitHostAllowList: ['127.0.0.1'] },
+    { by: 'test' }
+  );
+  await projects.create({ ...probe, name: 'allowed-api' });
+  assert.deepEqual(paths, ['/forge/api/v3/repos/acme/demo/installation']);
+  const mapping = await accounts.getMapping(existing.id);
+  assert.equal(mapping?.accountId, account.id);
+});
 
 it('contacts HTTPS for an SSH origin with a prepared HTTPS account', async t => {
   await using h = await createExecutorHarness();

@@ -16,7 +16,7 @@ import { hostDeps } from './host-deps.mjs';
 import { assertLease, leaseKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { readLane, reviewed } from './queue-state.mjs';
-import { requiredCI } from './required-ci.mjs';
+import { requiredCheckReader } from './required-reader.mjs';
 import { prepareTransport } from './transport.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -219,16 +219,14 @@ export class UnknownSwap extends Error {
  * @param {Entry} entry - Tested candidate */
 export async function ciReady(ctx, project, lane, entry) {
   await using cleanup = new AsyncDisposableStack();
-  const { grant } = await access(ctx, project, cleanup, entry);
+  const ready = await requiredCheckReader(ctx, project, lane.base, async () => {
+    const { grant } = await access(ctx, project, cleanup, entry);
+    return grant.transport;
+  });
   const policy = await policyFor(ctx, project);
   if (policy.pauseOnRedBase && entry.base) {
     try {
-      const green = await requiredCI(
-        project.source,
-        lane.base,
-        entry.base,
-        grant.transport
-      );
+      const green = await ready(entry.base);
       if (!green) {
         return false;
       }
@@ -243,13 +241,7 @@ export async function ciReady(ctx, project, lane, entry) {
       throw error;
     }
   }
-  const ready = await requiredCI(
-    project.source,
-    lane.base,
-    entry.candidate ?? '',
-    grant.transport
-  );
-  return ready;
+  return ready(entry.candidate ?? '');
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Awaited<ReturnType<typeof access>>} accessData - Grant

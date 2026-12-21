@@ -4,6 +4,8 @@ import { SECRET_REF } from '#config/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { scrubRecord } from '#core/scrub.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
 import { SECRET_MAX_BYTES } from './constants.mjs';
 import { bindOperations, parseInput, toBuffer } from './utils.mjs';
@@ -245,6 +247,38 @@ const resolve = async (deps, ref) => {
 };
 
 /**
+ * Scrub remote data using configured credentials before caching it.
+ * @template T
+ * @param {ServiceDeps} deps - Encrypted secret storage
+ * @param {T} data - Decoded remote record
+ * @param {string} activeToken - The current grant, which may be ephemeral
+ * @returns {Promise<T>} Sanitized data
+ */
+const scrubWithKnownSecrets = async (deps, data, activeToken) => {
+  const rows = await deps.store.all(
+    'SELECT id, nonce, ciphertext, tag FROM secrets'
+  );
+  const credentials = new Set([activeToken]);
+  for (const row of rows) {
+    const value = decrypt(deps, row).toString('utf8');
+    credentials.add(value);
+    const fields = parseJsonOrNull(value);
+    for (const key of [
+      'accessToken',
+      'refreshToken',
+      'clientSecret',
+      'token',
+      'password',
+    ]) {
+      if (typeof fields?.[key] === 'string') {
+        credentials.add(fields[key]);
+      }
+    }
+  }
+  return scrubRecord(data, ...credentials);
+};
+
+/**
  * Encrypted secret storage. Plaintext only leaves through `reveal` and
  * `resolve`, which are for in-process use (executor, messaging adapters);
  * nothing that serves HTTP or MCP may return their result.
@@ -262,4 +296,5 @@ export const createSecretsService = deps =>
     remove,
     reveal,
     resolve,
+    scrubWithKnownSecrets,
   });

@@ -4,6 +4,7 @@ import { classes, html } from '../lib/html.mjs';
 import { redactText } from '../lib/redact.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { Markdown } from './markdown.mjs';
+import { inlineReferences } from './reference-inline.mjs';
 import { Snippet } from './snippet.mjs';
 import { Badge } from './ui.mjs';
 
@@ -116,10 +117,12 @@ const Row = ({ row }) => {
     case 'reasoning':
       return html`<details class="muted small">
         <summary>Reasoning</summary>
-        <div class="prose">${row.text}</div>
+        <div class="prose">${inlineReferences(row.text, true)}</div>
       </details>`;
     default:
-      return html`<div class="prose small">${row.text}</div>`;
+      return html`<div class="prose small">
+        ${inlineReferences(row.text, true)}
+      </div>`;
   }
 };
 

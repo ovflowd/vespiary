@@ -33,6 +33,7 @@ export type JobPhase = 'preparing' | 'launched';
 /** Agent access a primary minted for a job one of its satellites runs (C: `RemoteLeasedJob`). */
 export interface AgentAccess {
   context?: string;
+  issueData?: string;
   token: string;
   mcpUrl: string;
   expiresAt: number | null;

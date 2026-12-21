@@ -1,0 +1,69 @@
+import { idParams } from '#api/helpers.mjs';
+import { acceptance } from '#integrations/terms.mjs';
+import { browserFinish, browserStart } from '#src/githosts/browser-oauth.mjs';
+import { hostInput } from '#src/githosts/connection.mjs';
+import { planBody, replaceBody } from '#src/githosts/routes.mjs';
+
+import { V1 } from '../constants.mjs';
+import { ADMIN } from '../roles.mjs';
+
+/** @type {import('../types.d.ts').Operation[]} */
+export const GIT_HOST_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/git/hosts/oauth`,
+    id: 'startGiteaOAuth',
+    tag: 'Git',
+    summary: 'Start Gitea browser authorization',
+    roles: ADMIN,
+    ownerOnly: true,
+    body: browserStart.safeExtend(acceptance.shape),
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/hosts/oauth/finish`,
+    id: 'finishGiteaOAuth',
+    tag: 'Git',
+    summary: 'Complete Gitea browser authorization',
+    roles: ADMIN,
+    body: browserFinish,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/hosts/discover`,
+    id: 'discoverGitHost',
+    tag: 'Git',
+    summary: 'Check a git host before sign-in',
+    roles: ADMIN,
+    body: hostInput,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/hosts/permissions`,
+    id: 'planGitHostPermissions',
+    tag: 'Git',
+    summary: 'Prepare git host permissions',
+    roles: ADMIN,
+    body: planBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/git/accounts/:id/verify-grants`,
+    id: 'verifyGitHostGrants',
+    tag: 'Git',
+    summary: 'Refresh git host grants',
+    roles: ADMIN,
+    params: idParams,
+    body: 'none',
+  },
+  {
+    method: 'PATCH',
+    path: `${V1}/git/accounts/:id/permissions`,
+    id: 'replaceGitHostToken',
+    tag: 'Git',
+    summary: 'Verify and replace a git host token',
+    roles: ADMIN,
+    params: idParams,
+    body: replaceBody,
+  },
+];

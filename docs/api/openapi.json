@@ -1787,6 +1787,32 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "links": {
+                    "type": "object",
+                    "properties": {
+                      "issues": {
+                        "default": [],
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "board": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "milestone": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      }
+                    },
+                    "additionalProperties": false
+                  },
                   "title": {
                     "type": "string",
                     "minLength": 1,
@@ -2665,6 +2691,252 @@
           "admin"
         ],
         "x-vespiary-action": "queue"
+      }
+    },
+    "/api/v1/jobs/{id}/comments": {
+      "get": {
+        "operationId": "listJobComments",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "List job comments",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^jc_[a-z\\d]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      },
+      "post": {
+        "operationId": "postJobComment",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Post a job comment",
+        "description": "Roles: `admin`, or a dashboard session whose person may `request`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 6000
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "request",
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/references/resolve": {
+      "get": {
+        "operationId": "resolveReference",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Resolve a reference",
+        "description": "Roles: `admin`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nReturns repository metadata only for readable projects with configured forge grants, or a public mention profile.",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/references/search": {
+      "get": {
+        "operationId": "searchReferences",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Search for references",
+        "description": "Roles: `admin`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nSearches readable repositories or the Vespiary people and orchestrator directory.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "host",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "github",
+                "gitlab",
+                "gitea"
+              ]
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pull",
+                "person"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/jobs/{id}/stack": {
@@ -7743,6 +8015,15 @@
                     "default": {},
                     "type": "object",
                     "properties": {
+                      "gitHostAllowList": {
+                        "default": [],
+                        "maxItems": 128,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 253
+                        }
+                      },
                       "gate": {
                         "default": {},
                         "type": "object",
@@ -16252,7 +16533,7 @@
           "Git"
         ],
         "summary": "List git accounts",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nNever a secret: public keys, fingerprints, expiry and the last check. `jobTools` names the CLI its projects' jobs can get, `gh` or `glab`, or why neither and what would fix that (`connect` another account, `grant` what its last test found missing, or `test` it).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nNever a secret: public keys, fingerprints, expiry and the last check. `jobTools` names the CLI its projects' jobs can get, `gh` or `glab`, or why neither and what would fix that (`connect` another account, `grant` what its last test found missing, or `test` it).",
         "responses": {
           "200": {
             "description": "OK",
@@ -16271,7 +16552,8 @@
           "orchestrator",
           "observer",
           "operator"
-        ]
+        ],
+        "x-vespiary-projects": "whole"
       },
       "post": {
         "operationId": "addGitAccount",
@@ -16325,6 +16607,56 @@
                       "ssh",
                       "cli"
                     ]
+                  },
+                  "permissions": {
+                    "type": "object",
+                    "properties": {
+                      "baseUrl": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048
+                      },
+                      "auth": {
+                        "type": "string",
+                        "enum": [
+                          "classic",
+                          "fine-grained",
+                          "app",
+                          "pat",
+                          "device",
+                          "oauth"
+                        ]
+                      },
+                      "selection": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "enum": [
+                            "code",
+                            "issues",
+                            "projects",
+                            "pulls",
+                            "ci",
+                            "webhooks",
+                            "profile",
+                            "packages"
+                          ]
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "write"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "baseUrl",
+                      "auth",
+                      "selection"
+                    ],
+                    "additionalProperties": false
                   },
                   "username": {
                     "anyOf": [
@@ -16694,6 +17026,61 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "permissions": {
+                    "type": "object",
+                    "properties": {
+                      "baseUrl": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048
+                      },
+                      "auth": {
+                        "type": "string",
+                        "enum": [
+                          "classic",
+                          "fine-grained",
+                          "app",
+                          "pat",
+                          "device",
+                          "oauth"
+                        ]
+                      },
+                      "selection": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "enum": [
+                            "code",
+                            "issues",
+                            "projects",
+                            "pulls",
+                            "ci",
+                            "webhooks",
+                            "profile",
+                            "packages"
+                          ]
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "write"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "baseUrl",
+                      "auth",
+                      "selection"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "isDefault": {
                     "default": false,
@@ -17489,7 +17876,7 @@
           "Cluster"
         ],
         "summary": "Get a satellite job's git grant",
-        "description": "Roles: `node`.\n\nThe primary's account and profile for a job the satellite holds, with short-lived credentials.",
+        "description": "Roles: `node`.\n\nFor a trusted satellite daemon holding the job lease. GitHub App credentials are short-lived and repository-scoped. Other methods may return a long-lived transport credential, including managed PATs and OAuth access tokens.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17603,6 +17990,442 @@
         ],
         "x-vespiary-roles": [
           "node"
+        ]
+      }
+    },
+    "/api/v1/git/hosts/oauth": {
+      "post": {
+        "operationId": "startGiteaOAuth",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Start Gitea browser authorization",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "baseUrl": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "selection": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "code",
+                        "issues",
+                        "projects",
+                        "pulls",
+                        "ci",
+                        "webhooks",
+                        "profile",
+                        "packages"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "write"
+                      ]
+                    }
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "clientId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "isDefault": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accepted": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "baseUrl",
+                  "selection",
+                  "label",
+                  "clientId",
+                  "challengeId",
+                  "accepted",
+                  "termsVersion"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/hosts/oauth/finish": {
+      "post": {
+        "operationId": "finishGiteaOAuth",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Complete Gitea browser authorization",
+        "description": "Roles: `admin`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "state": {
+                    "type": "string",
+                    "pattern": "^vg[wc]_[a-zA-Z0-9_-]{43}$"
+                  }
+                },
+                "required": [
+                  "code",
+                  "state"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/hosts/discover": {
+      "post": {
+        "operationId": "discoverGitHost",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Check a git host before sign-in",
+        "description": "Roles: `admin`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "github",
+                      "gitlab",
+                      "gitea"
+                    ]
+                  },
+                  "baseUrl": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  }
+                },
+                "required": [
+                  "kind",
+                  "baseUrl"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/hosts/permissions": {
+      "post": {
+        "operationId": "planGitHostPermissions",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Prepare git host permissions",
+        "description": "Roles: `admin`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "github",
+                      "gitlab",
+                      "gitea"
+                    ]
+                  },
+                  "baseUrl": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "auth": {
+                    "type": "string",
+                    "enum": [
+                      "classic",
+                      "fine-grained",
+                      "app",
+                      "pat",
+                      "device",
+                      "oauth"
+                    ]
+                  },
+                  "selection": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "code",
+                        "issues",
+                        "projects",
+                        "pulls",
+                        "ci",
+                        "webhooks",
+                        "profile",
+                        "packages"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "write"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "kind",
+                  "baseUrl",
+                  "auth",
+                  "selection"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/accounts/{id}/verify-grants": {
+      "post": {
+        "operationId": "verifyGitHostGrants",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Refresh git host grants",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/git/accounts/{id}/permissions": {
+      "patch": {
+        "operationId": "replaceGitHostToken",
+        "tags": [
+          "Git"
+        ],
+        "summary": "Verify and replace a git host token",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirmWrites": {
+                    "type": "boolean"
+                  },
+                  "selection": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "code",
+                        "issues",
+                        "projects",
+                        "pulls",
+                        "ci",
+                        "webhooks",
+                        "profile",
+                        "packages"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "write"
+                      ]
+                    }
+                  },
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  }
+                },
+                "required": [
+                  "selection",
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
         ]
       }
     },

@@ -60,10 +60,9 @@ for (const driver of DRIVERS) {
         first,
         MIGRATIONS.map(migration => migration.id)
       );
-      const skipped = first.some(id => id.startsWith('061_')) ? 0 : 1;
       for (const [index, id] of first.entries()) {
         const number = Number(id.split('_')[0]);
-        assert.equal(number, index + 1 + (number > 61 ? skipped : 0));
+        assert.equal(number, index + 1);
       }
       const review = first.indexOf('016_review_install');
       assert.ok(review >= 0);
@@ -119,6 +118,9 @@ for (const driver of DRIVERS) {
         '065_setup_wizard',
         '066_followup_export',
         '067_job_relations',
+        '068_issue_links',
+        '069_pending_deliveries',
+        '070_git_host_grants',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -195,7 +197,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '067_job_relations');
+      assert.equal(applied.at(-1), '070_git_host_grants');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -282,7 +284,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '067_job_relations']
+        ['030_audit_publication', '070_git_host_grants']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -344,9 +346,35 @@ for (const driver of DRIVERS) {
         '065_setup_wizard',
         '066_followup_export',
         '067_job_relations',
+        '068_issue_links',
+        '069_pending_deliveries',
+        '070_git_host_grants',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
+    });
+
+    it('upgrades release and development issue ledgers without replaying DDL', async () => {
+      for (const development of [false, true]) {
+        await using fresh = await createTestStore(driver, { migrate: false });
+        const { store } = fresh;
+        const migrations = MIGRATIONS.slice(0, development ? 31 : 43);
+        if (development) {
+          migrations.push({
+            ...MIGRATIONS[
+              MIGRATIONS.findIndex(m => m.id === '068_issue_links')
+            ],
+            id: '032_issue_links',
+          });
+        }
+        await migrate(store, { migrations });
+        await migrate(store);
+        await store.all('SELECT project_id FROM replies');
+        await store.all('SELECT issue_links, review_root FROM jobs');
+        await store.all('SELECT pending FROM issue_deliveries');
+        const repeated = await migrate(store);
+        assert.deepEqual(repeated, []);
+      }
     });
 
     for (const [history, count] of Object.entries({
@@ -387,9 +415,12 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '067_job_relations');
+          assert.equal(applied.at(-1), '070_git_host_grants');
         }
         await store.all('SELECT revision FROM projects');
+        await store.all(
+          'SELECT connection, connection_revision FROM git_accounts'
+        );
         await store.all(
           'SELECT review_root,review_attempt,review_cutoff_at FROM jobs'
         );
@@ -397,6 +428,25 @@ for (const driver of DRIVERS) {
         assert.deepEqual(repeated, []);
       });
     }
+
+    it('resumes migrations after 032_git_host_grants', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const grants = MIGRATIONS.find(m => m.id === '070_git_host_grants');
+      assert.ok(grants);
+      await migrate(fresh.store, {
+        migrations: [
+          ...MIGRATIONS.slice(0, 31),
+          { ...grants, id: '032_git_host_grants' },
+        ],
+      });
+      const applied = await migrate(fresh.store);
+      assert.equal(applied.includes(grants.id), false);
+      await fresh.store.all(
+        'SELECT connection, connection_revision FROM git_accounts'
+      );
+      const repeated = await migrate(fresh.store);
+      assert.deepEqual(repeated, []);
+    });
 
     it('upgrades the serial queue schema with the account migrations in order', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });

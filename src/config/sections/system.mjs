@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 import { z } from 'zod';
 
 import { httpUrl, origin, positiveInt, timezone } from '../fields.mjs';
@@ -87,8 +89,37 @@ export const executorSchema = z
   })
   .prefault({});
 
+/**
+ * Validate an exact HTTPS hostname or an IP network for private git hosts.
+ * @param {string} entry - Administrator allow-list entry
+ * @returns {boolean} Whether the entry is usable
+ */
+const gitHostRule = entry => {
+  const [address = '', width, ...rest] = entry.split('/');
+  const ip = isIP(address);
+  return width === undefined
+    ? /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(entry)
+    : Boolean(
+        ip &&
+        !rest.length &&
+        /^\d+$/.test(width) &&
+        Number(width) <= (ip === 4 ? 32 : 128)
+      );
+};
+
 export const securitySchema = z
   .strictObject({
+    gitHostAllowList: z
+      .array(
+        z
+          .string()
+          .trim()
+          .toLowerCase()
+          .max(253)
+          .refine(gitHostRule, 'Use an exact hostname or CIDR')
+      )
+      .max(128)
+      .default([]),
     gate: z
       .strictObject({
         enabled: z.boolean().default(true),

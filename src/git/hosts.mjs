@@ -61,22 +61,87 @@ export const requireApi = account => {
 };
 
 /**
+ * A managed installation's base, or the prefix of a conventional legacy API.
+ * @param {Pick<GitAccount,'host'|'hostType'|'apiUrl'|'connection'>} account - Account
+ * @returns {string} Installation URL
+ */
+export const installationBase = account => {
+  const api = apiBase(account);
+  const suffix = {
+    github: '/api/v3',
+    gitlab: '/api/v4',
+    gitea: '/api/v1',
+    generic: '',
+  }[account.hostType];
+  const base =
+    suffix && api?.endsWith(suffix)
+      ? new URL(api.slice(0, -suffix.length))
+      : null;
+  return (
+    account.connection?.baseUrl ??
+    (base?.host === account.host ? base.href : `https://${account.host}`)
+  );
+};
+
+/**
+ * Resolve a repository against the installation before accessing its credential.
+ * @param {string} base - Installation URL
+ * @param {Pick<import('./types.d.ts').RepoRef,'host'|'path'>} repo - Remote
+ * @returns {string|null} Provider-relative repository path
+ */
+export const relativeRepository = (base, repo) => {
+  const url = new URL(base);
+  const prefix = decodeURIComponent(url.pathname).replaceAll(/^\/+|\/+$/g, '');
+  if (
+    url.host !== repo.host ||
+    (prefix &&
+      (!repo.path.startsWith(`${prefix}/`) ||
+        repo.path
+          .split('/')
+          .some(part => !part || part === '.' || part === '..') ||
+        /[\\%]/.test(repo.path)))
+  ) {
+    return null;
+  }
+  return prefix ? repo.path.slice(prefix.length + 1) : repo.path;
+};
+
+/**
+ * Check the destination and strip its installation prefix.
+ * @param {string} base - Installation URL
+ * @param {Pick<import('./types.d.ts').RepoRef,'host'|'path'>} repo - Remote
+ * @returns {string} Provider-relative repository path
+ */
+export const installationRepository = (base, repo) => {
+  const path = relativeRepository(base, repo);
+  if (!path) {
+    throw invalid(
+      'The project remote is outside the configured git host installation'
+    );
+  }
+  return path;
+};
+
+/**
  * The web base of an account's host, where OAuth endpoints live.
  *
- * @param {Pick<GitAccount, 'host'>} account - The account
+ * @param {Pick<GitAccount, 'host'> & { connection?: {baseUrl:string} }} account - The account
  * @returns {string} `https://<host>`
  */
-export const webBase = account => `https://${account.host}`;
+export const webBase = account =>
+  account.connection?.baseUrl ?? `https://${account.host}`;
 
 /**
  * The Authorization header a host takes a token in.
  *
- * @param {Pick<GitAccount, 'hostType'>} account - The account
+ * @param {Pick<GitAccount, 'hostType'> & Partial<Pick<GitAccount, 'method'>>} account - The account
  * @param {string} token - The token
  * @returns {string} The header value
  */
 export const authHeader = (account, token) =>
-  account.hostType === 'gitea' ? `token ${token}` : `Bearer ${token}`;
+  account.hostType === 'gitea' && account.method !== 'oauth'
+    ? `token ${token}`
+    : `Bearer ${token}`;
 
 /**
  * Splits a repository path into its owner and name.
@@ -205,7 +270,9 @@ const gitlabTokenInfo = async (deps, account, token) => {
       `${webBase(account)}/oauth/token/info`,
       { token }
     );
-    const scopes = info.status === 200 ? info.body?.scope : null;
+    const raw = info.status === 200 ? info.body?.scope : null;
+    const scopes =
+      typeof raw === 'string' ? raw.split(/[\s,]+/).filter(Boolean) : raw;
 
     return { scopes: hostScopes(scopes, token), expiresAt: null };
   }

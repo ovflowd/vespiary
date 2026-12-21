@@ -400,6 +400,7 @@ export const LogPanel = ({
       rows && !raw
         ? html`<${Transcript} rows=${rows} header=${header} boxRef=${boxRef} />`
         : html`<${LogBox}
+            references=${kind === 'output'}
             label=${file.label}
             text=${text}
             empty=${error ? '' : '(empty)'}

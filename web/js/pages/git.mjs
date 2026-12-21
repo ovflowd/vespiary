@@ -8,6 +8,7 @@ import { html } from '../lib/html.mjs';
 import { location, navigate, setQuery } from '../lib/router.mjs';
 import { AccountsPanel } from './git/accounts-panel.mjs';
 import { ChecksPanel } from './git/checks-panel.mjs';
+import { useGitOAuthReturn } from './git/oauth-return.mjs';
 import { ProfilesPanel } from './git/profiles-panel.mjs';
 import { ProjectsPanel } from './git/projects-panel.mjs';
 import { SignerPanel } from './git/signer-panel.mjs';
@@ -42,6 +43,7 @@ export const GitPanel = () => {
   const git = useResource(signal => api.get('/git', { signal }), [], {
     events: ['git.updated'],
   });
+  useGitOAuthReturn(git.reload);
   const { path, query } = location.value;
   const requested = query.get('tab') ?? 'accounts';
   const tab = Object.hasOwn(PANELS, requested) ? requested : 'accounts';
@@ -65,8 +67,8 @@ export const GitPanel = () => {
   return html`<div class="stack">
     <p class="muted">
       How agents reach your git hosts, who their commits are from and how
-      they're signed. Tokens and keys stay in the daemon. Jobs only get
-      short-lived tokens and signatures.
+      they're signed. The daemon uses git host credentials for repository access
+      and signs commits for jobs.
     </p>
     <${ErrorNotice} error=${git.error} retry=${git.reload} />
     <${ChecksPanel} data=${git.data} reload=${git.reload} />

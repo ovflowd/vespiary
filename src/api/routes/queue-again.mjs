@@ -6,6 +6,7 @@ import { runAgain } from '#services/queue/rerun.mjs';
 import { assertMayIn } from '../auth/rights.mjs';
 import { visibleJob, withVisibleParents } from '../auth/scope.mjs';
 import { actorOf, audit, authOf, idParams, validate } from '../helpers.mjs';
+import { rerunActor } from './queue-links.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteContext } from '../types.d.ts' */
@@ -62,7 +63,7 @@ export const againJob = async (ctx, request) => {
     ctx.services,
     id,
     { actor, ...body, release: auth.role === 'admin' },
-    input => enqueueFor(ctx.services, auth, input, actor)
+    input => enqueueFor(ctx.services, auth, input, rerunActor(auth, actor))
   );
   await audit(ctx.services, request, {
     action: 'job.run-again',

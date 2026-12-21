@@ -4,6 +4,7 @@ import {
   ACCOUNT_COLUMNS,
   registerGitAccountCommands,
 } from './git-accounts.mjs';
+import { registerGitHostCommands } from './git-hosts.mjs';
 import {
   profileOption,
   PROFILE_COLUMNS,
@@ -181,4 +182,5 @@ export const registerGitCommands = (io, program) => {
   registerGitAccountCommands(io, git);
   registerGitProfileCommands(io, git);
   registerMap(io, git);
+  registerGitHostCommands(io, git);
 };

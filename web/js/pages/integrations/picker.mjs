@@ -20,6 +20,7 @@ import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
+import { ConnectionForm } from '../git/connection-form.mjs';
 import { RemoteForm } from '../projects/remote-form.mjs';
 import { IntegrationDetail, LOCAL_KINDS } from './catalogue-detail.mjs';
 import { useIntegrations } from './overview.mjs';
@@ -115,6 +116,13 @@ const ConnectForm = ({ kind, channelIds, onDone, onCancel, onAdded }) => {
   }
 
   if (kind.group === 'git') {
+    if (kind.kind !== 'git') {
+      return html`<${ConnectionForm}
+        hostType=${kind.kind}
+        onDone=${onDone}
+        onCancel=${onCancel}
+      />`;
+    }
     return html`<${GitAccountForm}
       hostType=${kind.kind === 'git' ? 'generic' : kind.kind}
       onDone=${onDone}

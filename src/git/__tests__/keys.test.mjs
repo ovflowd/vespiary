@@ -404,14 +404,15 @@ describe('git transport', () => {
      * Asks git for the credential of a URL, as a fetch or push would.
      *
      * @param {string} url - The remote URL
+     * @param {Record<string, string>} [env] - Credential helper settings
      * @returns {string} git's answer, or '' when it has none
      */
-    const fill = url => {
+    const fill = (url, env = https.env) => {
       try {
         return execFileSync('git', ['-C', repo, 'credential', 'fill'], {
           input: `url=${url}\n\n`,
           env: {
-            ...https.env,
+            ...env,
             PATH: process.env.PATH,
             HOME: home,
             GIT_TERMINAL_PROMPT: '0',
@@ -431,6 +432,23 @@ describe('git transport', () => {
       '',
       'no token for a host a rewritten URL points at'
     );
+    const scoped = await prepareTransport(home, {
+      kind: 'https',
+      host: 'github.com',
+      installationPath: '/forge',
+      username: 'x-access-token',
+      password: 'ghs_secret',
+      expiresAt: null,
+    });
+    assert.match(
+      fill('https://github.com/forge/acme/web.git', scoped.env),
+      /^password=ghs_secret$/m
+    );
+    assert.equal(
+      fill('https://github.com/forge-other/acme/web.git', scoped.env),
+      ''
+    );
+    assert.equal(fill('https://github.com/acme/web.git', scoped.env), '');
     await assert.rejects(stat(`${trap}.ran`), { code: 'ENOENT' });
     await rm(repo, { recursive: true, force: true });
 

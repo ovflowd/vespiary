@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 
 import { testAccount } from '#git/checks.mjs';
 import { MINTED_NAMESPACE } from '#git/constants.mjs';
+import { transportFor } from '#git/credentials.mjs';
 import {
   buildGrant,
   matchesAccountHost,
@@ -107,7 +108,7 @@ describe('git grants', () => {
           purpose: 'job',
           mode: 'rw',
         }),
-        /other.example.*github.com/
+        /outside the configured git host/
       );
       const check = await testAccount(deps, account.id);
       assert.deepEqual(check.repos, []);
@@ -128,6 +129,47 @@ describe('git grants', () => {
     assert.ok(
       !matchesAccountHost('gitlab.com', { ...alias, transport: 'ssh' })
     );
+  });
+
+  it('rejects credentials outside the installation for default, mapped and import destinations', async () => {
+    await using t = await withProject();
+    const host = createFakeHost({});
+    const deps = {
+      services: t.services,
+      host: { fetch: host.fetch, now: t.clock.now.bind(t.clock) },
+      log: silent,
+    };
+    const account = await t.services.git.createAccount({
+      label: 'subpath',
+      host: 'github.com',
+      hostType: 'github',
+      apiUrl: 'https://github.com/forge/api/v3',
+      method: 'github-app',
+      secret: APP_KEY,
+      appId: '12345',
+      isDefault: true,
+    });
+    const request = {
+      jobId: 'j_scope',
+      projectId: t.projectId,
+      purpose: /** @type {const} */ ('job'),
+      mode: /** @type {const} */ ('rw'),
+    };
+    const grant = await buildGrant(deps, request);
+    assert.equal(grant.transport, null);
+    await t.services.git.setMapping(t.projectId, { accountId: account.id });
+    await assert.rejects(
+      () => buildGrant(deps, request),
+      /outside the configured git host/
+    );
+    for (const repoHost of ['github.com', 'other.example.test']) {
+      const repo = { host: repoHost, path: 'forge-other/acme/web' };
+      await assert.rejects(
+        () => transportFor(deps, account, repo),
+        /outside the configured git host/
+      );
+    }
+    assert.equal(host.calls.length, 0);
   });
 
   it('mints a GitHub App token for the one repository, keeps it in the daemon and revokes both transport grants', async () => {
@@ -200,7 +242,7 @@ describe('git grants', () => {
     );
     assert.deepEqual(mints[0]?.body, {
       repositories: ['web'],
-      permissions: { contents: 'write', metadata: 'read' },
+      permissions: { contents: 'read', metadata: 'read' },
     });
     assert.equal(mints.length, 1);
     const mint = mints[0];
@@ -282,7 +324,7 @@ describe('git grants', () => {
     );
     assert.equal(mints.length, 1, 'only the daemon transport token');
     assert.deepEqual(mints[0]?.body.permissions, {
-      contents: 'write',
+      contents: 'read',
       metadata: 'read',
     });
   });

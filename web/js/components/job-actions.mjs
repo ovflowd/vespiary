@@ -229,6 +229,25 @@ const rerunSplitButton = (label, labelled, run) =>
     ><${Icon} name="rerun" />${labelled ? 'Run again' : null}<//
   >`;
 
+/**
+ * Words for the toast after a rerun.
+ * @param {string} mode - How the job was queued again
+ * @param {{state:string,metadata?:Record<string, any>}} next - The new job
+ * @returns {string} The message
+ */
+const rerunMessage = (mode, next) => {
+  if (next.state === 'parked') {
+    return 'Waiting for approval.';
+  }
+  const messages = new Map([
+    ['new', 'New job queued.'],
+    ['resumed', 'Job resumed in place.'],
+  ]);
+  const omitted = next.metadata?.rerunIssuesOmitted;
+  const note = omitted ? ` Unavailable issue links omitted: ${omitted}.` : '';
+  return `${messages.get(mode) ?? 'Job queued again.'}${note}`;
+};
+
 /** Render the same control in tables, notices and job details.
  * @param {JobActionsProps} props - Job and refresh callbacks
  */
@@ -258,16 +277,7 @@ export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
       `/jobs/${encodeURIComponent(job.id)}/run-again`,
       sameCommit ? { sameCommit } : {}
     );
-    const messages = new Map([
-      ['new', 'New job queued.'],
-      ['resumed', 'Job resumed in place.'],
-    ]);
-    toast(
-      next.state === 'parked'
-        ? 'Waiting for approval.'
-        : (messages.get(mode) ?? 'Job queued again.'),
-      'ok'
-    );
+    toast(rerunMessage(mode, next), 'ok');
     if (mode === 'new' && onRerun) {
       onRerun(next);
     } else {

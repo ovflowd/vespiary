@@ -4,6 +4,7 @@ import { CHAT_OPERATIONS } from './chat.mjs';
 import { CLUSTER_OPERATIONS } from './cluster.mjs';
 import { CONFIG_OPERATIONS } from './config.mjs';
 import { FOLLOWUP_OPERATIONS } from './followups.mjs';
+import { GIT_HOST_OPERATIONS } from './git-hosts.mjs';
 import { GIT_OPERATIONS } from './git.mjs';
 import { INTEGRATION_OPERATIONS } from './integrations.mjs';
 import { JOB_OPERATIONS } from './jobs.mjs';
@@ -12,6 +13,7 @@ import { NODE_OPERATIONS } from './nodes.mjs';
 import { ORCHESTRATOR_OPERATIONS } from './orchestrators.mjs';
 import { PROVIDER_OPERATIONS } from './providers.mjs';
 import { QUEUE_OPERATIONS } from './queue.mjs';
+import { REFERENCE_OPERATIONS } from './references.mjs';
 import { REQUEST_OPERATIONS } from './requests.mjs';
 import { ROOT_OPERATIONS } from './root.mjs';
 import { RUNNER_OPERATIONS } from './runners.mjs';
@@ -30,6 +32,7 @@ import { STATUS_OPERATIONS } from './status.mjs';
 export const OPERATIONS = [
   ...STATUS_OPERATIONS,
   ...QUEUE_OPERATIONS,
+  ...REFERENCE_OPERATIONS,
   ...JOB_OPERATIONS,
   ...FOLLOWUP_OPERATIONS,
   ...REQUEST_OPERATIONS,
@@ -41,6 +44,7 @@ export const OPERATIONS = [
   ...CHAT_OPERATIONS,
   ...INTEGRATION_OPERATIONS,
   ...GIT_OPERATIONS,
+  ...GIT_HOST_OPERATIONS,
   ...NODE_OPERATIONS,
   ...CLUSTER_OPERATIONS,
   ...RUNNER_OPERATIONS,

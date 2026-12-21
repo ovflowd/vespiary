@@ -39,6 +39,14 @@ const host = createFakeHost({
     },
   }),
   'DELETE https://api.github.com/installation/token': { status: 204 },
+  'GET https://api.github.com/app': { body: { slug: 'legacy-app' } },
+  'GET https://api.github.com/app/installations': {
+    body: [{ permissions: { contents: 'write', members: 'read' } }],
+  },
+  'GET https://gitlab.com/api/v4/user': { body: { username: 'legacy-bot' } },
+  'GET https://gitlab.com/api/v4/personal_access_tokens/self': {
+    body: { scopes: ['api'] },
+  },
   'POST https://gitlab.example.com/oauth/authorize_device': {
     body: {
       device_code: 'dev-lab',
@@ -585,6 +593,46 @@ describe('git routes', () => {
     await d.services.projects.remove(docs.id);
   });
 
+  for (const hostType of /** @type {const} */ (['gitlab', 'github'])) {
+    it(`keeps a legacy ${hostType} tools mapping editable after grant inspection`, async () => {
+      const project = await d.services.projects.create({
+        name: 'legacy-tools',
+        sourceKind: 'git',
+        source: `https://${hostType}.com/acme/legacy.git`,
+      });
+      const account = await d.services.git.createAccount({
+        label: 'legacy-tools',
+        host: `${hostType}.com`,
+        hostType,
+        ...(hostType === 'github'
+          ? {
+              method: /** @type {const} */ ('github-app'),
+              appId: '4',
+              secret: APP_KEY,
+            }
+          : { method: /** @type {const} */ ('token'), secret: 'legacy-token' }),
+      });
+      const body = { account: account.id, tools: true };
+      const original = await call('/git/mappings/legacy-tools', {
+        method: 'PUT',
+        body,
+      });
+      assert.equal(original.status, 200);
+      const report = await call(`/git/accounts/${account.id}/verify-grants`, {
+        method: 'POST',
+      });
+      assert.equal(report.status, 200);
+      const saved = await call('/git/mappings/legacy-tools', {
+        method: 'PUT',
+        body,
+      });
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.tools, true);
+      await d.services.projects.remove(project.id);
+      await d.services.git.removeAccount(account.id);
+    });
+  }
+
   it("refuses gh/glab where the account isn't used, or is another host's", async () => {
     const elsewhere = await call('/git/mappings/web', {
       method: 'PUT',
@@ -732,6 +780,103 @@ describe('git routes', () => {
     await assert.rejects(
       client.gitGrant('j_notmine', leased.leaseToken, 'job')
     );
+  });
+
+  it('marks a managed credential grant private and requires the bound satellite lease', async () => {
+    const project = await d.services.projects.create({
+      name: 'managed-private',
+      sourceKind: 'git',
+      source: 'https://github.com/acme/private.git',
+    });
+    const account = await d.services.git.createAccount(
+      {
+        host: 'github.com',
+        hostType: 'github',
+        label: 'managed-private',
+        method: 'token',
+        secret: 'opaque-managed-token',
+      },
+      {
+        auth: 'classic',
+        baseUrl: 'https://github.com',
+        selection: { code: 'write' },
+        needs: {},
+        requestedAt: null,
+        inspection: {
+          login: 'bot',
+          grants: [],
+          scopes: ['repo'],
+          expiresAt: null,
+          verifiedAt: Date.now(),
+          organizations: null,
+          repositories: 1,
+        },
+      }
+    );
+    await d.services.git.setMapping(project.id, { accountId: account.id });
+    const nodeId = 'n_gitmanaged';
+    const node = await d.services.tokens.create({
+      label: 'git-managed',
+      role: 'node',
+    });
+    const client = createRemoteQueueClient({
+      primaryUrl: d.url,
+      token: node.token,
+    });
+    await client.join({
+      nodeId,
+      name: 'git-managed',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+    const job = await d.services.queue.enqueue(
+      {
+        project: project.name,
+        title: 'Private checkout',
+        prompt: 'x',
+        provider: 'claude',
+      },
+      { by: 'test' }
+    );
+    const leased = await client.lease({ capacity: 1 });
+    assert.equal(leased?.id, job.id);
+    const headers = {
+      authorization: `Bearer ${node.token}`,
+      'content-type': 'application/json',
+      'x-vespiary-node': nodeId,
+    };
+    const grantUrl = `${d.url}/api/v1/cluster/git/grant`;
+    const wrongLease = await fetch(grantUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        jobId: job.id,
+        leaseToken: 'invalid-lease-token',
+        purpose: 'job',
+      }),
+    });
+    assert.equal(wrongLease.status, 409);
+    const denied = await wrongLease.text();
+    assert.doesNotMatch(denied, /opaque-managed-token/);
+    const response = await fetch(grantUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        jobId: job.id,
+        leaseToken: leased?.leaseToken,
+        purpose: 'job',
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const grant = await response.json();
+    assert.equal(grant.transport.password, 'opaque-managed-token');
+    const accounts = await call('/git/accounts');
+    assert.doesNotMatch(JSON.stringify(accounts.body), /opaque-managed-token/);
+    await d.services.queue.cancel(job.id, { by: 'test' });
+    await d.services.projects.remove(project.id);
+    await d.services.git.removeAccount(account.id);
   });
 
   it('releases cancelled satellite grants only for the owning attempt', async () => {

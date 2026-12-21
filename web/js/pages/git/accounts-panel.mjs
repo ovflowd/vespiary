@@ -7,9 +7,11 @@ import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, Empty, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { location, setQuery } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { AccountCard } from './account-card.mjs';
 import { AccountForm } from './account-form.mjs';
+import { ConnectionForm } from './connection-form.mjs';
 import { runAccountTest } from './shared.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -59,6 +61,16 @@ const removeAccount = async account => {
 };
 
 /**
+ * Refresh the account list after removal.
+ * @param {any} account - Account
+ * @param {()=>Promise<void>} reload - Account listing
+ */
+const removeAndReload = async (account, reload) => {
+  await removeAccount(account);
+  await reload();
+};
+
+/**
  * Git accounts: how Vespiary reaches each host.
  *
  * @param {{ data: any, loading: boolean, reload: () => Promise<void> }} props
@@ -69,16 +81,18 @@ export const AccountsPanel = ({ data, loading, reload }) => {
   const [dialog, setDialog] = useState(/** @type {string | null} */ (null));
   /** @type {any[]} */
   const accounts = data?.accounts ?? [];
+  const reauthorize = location.value.query.get('reauthorize');
+  const editing = accounts.find(
+    account => account.connection && account.id === (dialog ?? reauthorize)
+  );
   /** Closes the dialog and reloads. */
   const close = () => {
     setDialog(null);
+    setQuery({ reauthorize: null });
     void reload();
   };
   /** @param {any} account - The account to remove, once confirmed */
-  const remove = async account => {
-    await removeAccount(account);
-    await reload();
-  };
+  const remove = account => removeAndReload(account, reload);
 
   return html`<div class="stack">
     <div class="row end">
@@ -93,19 +107,36 @@ export const AccountsPanel = ({ data, loading, reload }) => {
       loading=${loading}
       skeleton=${html`<${SkeletonCard} grid="grid wide" label="Loading Git accounts" />`}
       empty=${accounts.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No git accounts yet">Without one, jobs use the daemon user's own git credentials. With a GitHub App, each job gets a one-hour token for its repository only.<//><//>`}
+      fallback=${html`<${Card}><${Empty} title="No git accounts yet">Without one, jobs use the daemon user's own git credentials. With a GitHub App, the daemon mints a short-lived token for the repository it accesses.<//><//>`}
     >
       <div class="grid wide">
-        ${accounts.map(account => html`<${AccountCard} key=${account.id} account=${account} onTest=${testAccount} onRemove=${remove} />`)}
+        ${accounts.map(
+          account =>
+            html`<${AccountCard}
+              key=${account.id}
+              account=${account}
+              onTest=${testAccount}
+              onRemove=${remove}
+              onVerify=${async () => {
+                await api.post(
+                  `/git/accounts/${encodeURIComponent(account.id)}/verify-grants`
+                );
+                await reload();
+              }}
+              onEdit=${() => setDialog(account.id)}
+            />`
+        )}
       </div>
     <//>
     <${Modal}
-      open=${dialog === 'add'}
-      title="Add a git account"
+      open=${dialog === 'add' || dialog === 'advanced' || Boolean(editing)}
+      title=${editing ? `Edit permissions for ${editing.label}` : 'Add a git account'}
       onClose=${close}
       wide=${true}
     >
-      ${dialog === 'add' ? html`<${AccountForm} onDone=${close} />` : null}
+      ${editing ? html`<${ConnectionForm} key=${editing.id} account=${editing} onDone=${close} />` : null}
+      ${dialog === 'add' ? html`<${ConnectionForm} onDone=${close} onAdvanced=${() => setDialog('advanced')} />` : null}
+      ${dialog === 'advanced' ? html`<${AccountForm} onDone=${close} />` : null}
     <//>
   </div>`;
 };

@@ -7,6 +7,7 @@ import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 import { isPlainObject } from '#config/utils.mjs';
 
 import { ciSettings } from './ci.mjs';
+import { issuePolicy } from './issues/references.mjs';
 import { patterns } from './job-branch.mjs';
 import { parseReview, toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
@@ -166,6 +167,7 @@ const projectSettings = z.looseObject({
   spawn: spawnPolicy.partial().optional(),
   review: reviewPolicy.optional(),
   gitPolicy: projectPolicy.optional(),
+  issues: issuePolicy.optional(),
   protectedBranches: patterns.optional(),
   land: landPolicy.optional(),
   mergeQueue: landPolicy.optional(),

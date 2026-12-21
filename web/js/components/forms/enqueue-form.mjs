@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
@@ -26,6 +28,7 @@ import {
 import { MarkdownField } from '../markdown-field.mjs';
 import { StartFailure } from '../terms.mjs';
 import { FormFooter } from './form-footer.mjs';
+import { JobLinkFields, linkFields } from './job-links.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -225,6 +228,8 @@ export const jobBody = (draft, labels, gpu = false) => {
 const JOB_DEFAULTS = {
   title: '',
   prompt: '',
+  board: '',
+  milestone: '',
   provider: '',
   model: '',
   effort: '',
@@ -270,6 +275,26 @@ const useJobModel = (draft, nodes, labels, placementError) => {
 };
 
 /**
+ * Show the queue placement controls reserved for owners.
+ * @param {{edits: ReturnType<typeof useDraftForm>}} props - Job draft
+ */
+const NodeFields = ({ edits }) =>
+  isAdmin() &&
+  html`<${ChipsField}
+      label="Labels"
+      values=${edits.values.labels}
+      onChange=${edits.set('labels')}
+      draftEntry=${{ form: edits, path: 'labels' }}
+      hint="Only nodes with these labels pick it up."
+    />
+    <${CheckField}
+      label="GPU"
+      checked=${edits.values.gpu}
+      onChange=${edits.set('gpu')}
+      hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
+    />`;
+
+/**
  * Queues a job for the swarm. POST /queue.
  *
  * @param
@@ -303,6 +328,7 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
         set=${set}
         errors=${form.errors}
       />
+      <${JobLinkFields} draft=${draft} set=${set} form=${form} />
       <${JobOptions}
         draft=${draft}
         set=${set}
@@ -311,22 +337,7 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
         model=${model}
         errors=${form.errors}
       />
-      ${
-        isAdmin() &&
-        html`<${ChipsField}
-            label="Labels"
-            values=${draft.labels}
-            onChange=${set('labels')}
-            draftEntry=${{ form: edits, path: 'labels' }}
-            hint="Only nodes with these labels pick it up."
-          />
-          <${CheckField}
-            label="GPU"
-            checked=${draft.gpu}
-            onChange=${set('gpu')}
-            hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
-          />`
-      }
+      <${NodeFields} edits=${edits} />
       <${DraftStatus} form=${edits} />
       <${FormFooter}
         busy=${form.busy}
@@ -344,7 +355,10 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
  * @param {any[]} projects - Available projects
  * @param {boolean} blocked - Placement or model problem */
 function useEnqueueSubmit(edits, onDone, projects, blocked) {
-  return useSubmit(async () => {
+  const [issues, setIssues] = useState(
+    /** @type {import('../../lib/references.d.ts').Reference[]} */ ([])
+  );
+  const submit = useSubmit(async () => {
     if (blocked) {
       return;
     }
@@ -354,10 +368,10 @@ function useEnqueueSubmit(edits, onDone, projects, blocked) {
         if (!projects.some(item => item.name === values.project)) {
           throw new Error('Choose an available project.');
         }
-        job = await api.post(
-          '/queue',
-          jobBody(values, values.labels, values.gpu)
-        );
+        job = await api.post('/queue', {
+          ...jobBody(values, values.labels, values.gpu),
+          ...linkFields(values, issues),
+        });
       },
       { reset: true }
     );
@@ -368,6 +382,7 @@ function useEnqueueSubmit(edits, onDone, projects, blocked) {
       }
     }
   });
+  return { ...submit, issues, setIssues };
 }
 
 /** @param {any[]} projects - Available projects */

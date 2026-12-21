@@ -5,8 +5,13 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { accountSecret, httpsToken, httpsUsername } from '#git/credentials.mjs';
-import { apiBase, authHeader } from '#git/hosts.mjs';
+import { accountSecret, httpsToken, transportFor } from '#git/credentials.mjs';
+import {
+  apiBase,
+  authHeader,
+  installationBase,
+  installationRepository,
+} from '#git/hosts.mjs';
 import { expectOk, hostRequest } from '#git/http.mjs';
 import { accountView, assertJobTools } from '#git/job-tools.mjs';
 import { knownSecrets } from '#git/known-secrets.mjs';
@@ -32,7 +37,7 @@ import {
   searchRepos,
 } from './repos.mjs';
 
-/** @import { GitAccountRecord, HostDeps, Transport } from '#git/types.d.ts' */
+/** @import { GitAccountRecord, HostDeps } from '#git/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { BranchList, HostRepo } from './types.d.ts' */
 
@@ -277,35 +282,6 @@ export const accountRepos = async (deps, idOrLabel, query = {}) => {
 };
 
 /**
- * The credential the account gives git, for `git ls-remote`.
- *
- * @param {import('#git/credentials.mjs').CredentialDeps} deps - Services and host access
- * @param {GitAccountRecord} account - The account
- * @param {{ host: string, path: string }} repo - The repository
- * @returns {Promise<{transport: Transport, checkCurrent?:()=>Promise<void>}>} The credential
- */
-export const transportFor = async (deps, account, repo) => {
-  if (account.method === 'ssh') {
-    const privateKey = await accountSecret(deps.services, account);
-
-    return { transport: { kind: 'ssh', host: repo.host, privateKey } };
-  }
-
-  const token = await httpsToken(deps, account, { repo: repo.path });
-
-  return {
-    checkCurrent: token.checkCurrent,
-    transport: {
-      kind: 'https',
-      host: repo.host,
-      username: httpsUsername(account),
-      password: token.token,
-      expiresAt: token.expiresAt,
-    },
-  };
-};
-
-/**
  * The branches of a repository typed by URL, with git itself and the
  * account's credential: for SSH keys and hosts without an API, and as the
  * connection test of every Git host.
@@ -498,9 +474,14 @@ export const importGitProject = async (deps, input) => {
   if (!safeRemote(source, knownSecrets(account, secret))) {
     throw invalid('unsafe repository URL');
   }
+  const repo = parseRemote(source);
   if (data.tools) {
-    assertJobTools({ account, repo: parseRemote(source) });
+    assertJobTools({ account, repo });
   }
+  if (!repo) {
+    throw invalid('Import needs a remote repository');
+  }
+  installationRepository(installationBase(account), repo);
 
   const project = await deps.services.projects.create({
     name: data.name,

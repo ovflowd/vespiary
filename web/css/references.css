@@ -1,0 +1,81 @@
+.reference-wrap {
+  display: inline-block;
+  max-width: 100%;
+  position: relative;
+  vertical-align: baseline;
+}
+.reference-chip {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  color: var(--text);
+  display: inline-flex;
+  gap: 0.35rem;
+  max-width: 100%;
+  padding: 0.12rem 0.4rem;
+  white-space: normal;
+}
+.reference-mark {
+  align-items: center;
+  display: inline-flex;
+  flex: none;
+  gap: 0.25rem;
+  font-weight: 700;
+}
+.ref-open .reference-mark {
+  color: var(--ok);
+}
+.ref-closed .reference-mark {
+  color: var(--muted);
+}
+.ref-merged .reference-mark {
+  color: var(--accent);
+}
+.reference-title {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reference-details {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  box-shadow: 0 0.4rem 1rem #0003;
+  color: var(--text);
+  display: grid;
+  font-family: var(--font);
+  font-size: 0.85rem;
+  font-weight: normal;
+  gap: 0.35rem;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  overflow-wrap: anywhere;
+  padding: 0.6rem;
+  position: absolute;
+  white-space: normal;
+  width: min(17rem, 80vw);
+  z-index: 4;
+}
+.issue-links,
+.reference-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0.35rem 0;
+  padding: 0;
+}
+.reference-comments {
+  display: grid;
+  gap: 0.6rem;
+  list-style: none;
+  padding: 0;
+}
+.issue-picker {
+  min-width: 0;
+}
+.reference-field {
+  position: relative;
+}

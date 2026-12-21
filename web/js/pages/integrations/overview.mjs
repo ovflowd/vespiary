@@ -11,6 +11,7 @@ import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { byName } from '../../lib/integration-kinds.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
+import { ConnectionForm } from '../git/connection-form.mjs';
 import { DeviceSignIn } from '../git/device-sign-in.mjs';
 import { IntegrationItem } from './card.mjs';
 import { GROUP_TITLES } from './sections.mjs';
@@ -149,7 +150,7 @@ export const GitSignIn = ({ id, onDone }) => {
       empty=${!account}
       fallback=${html`<p class="muted">This account no longer exists.</p>`}
     >
-      <${DeviceSignIn} account=${account} onDone=${onDone} />
+      ${account?.connection ? html`<${ConnectionForm} account=${account} onDone=${onDone} />` : html`<${DeviceSignIn} account=${account} onDone=${onDone} />`}
     <//>`;
 };
 

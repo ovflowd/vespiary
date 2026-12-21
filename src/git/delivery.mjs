@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { alternateProjectClient } from '#src/githosts/project-api.mjs';
+import {
+  deliverNativePull,
+  matchesPull,
+  readNativePull,
+} from '#src/githosts/pull-delivery.mjs';
 
 import { githubRepository } from './github-repository.mjs';
 import { effectivePolicy, deliveryFor, renderBody } from './policy.mjs';
@@ -12,12 +18,20 @@ const file = z.object({
   previous_filename: z.string().optional(),
   changes: z.int().nonnegative(),
 });
-const pull = z.object({
-  number: z.int().positive(),
-  state: z.enum(['open', 'closed']),
-  merged_at: z.string().nullable(),
-  head: z.object({ sha: z.string() }),
-});
+const pull = z
+  .object({
+    number: z.int().positive(),
+    state: z.enum(['open', 'closed']),
+    merged_at: z.string().nullable(),
+    head: z.object({ sha: z.string(), ref: z.string() }),
+    base: z.object({ ref: z.string() }),
+  })
+  .transform(row => ({
+    number: row.number,
+    branch: row.head.ref,
+    base: row.base.ref,
+    state: row.merged_at ? /** @type {const} */ ('merged') : row.state,
+  }));
 
 /**
  * Apply explicit host metadata only to the new PR.
@@ -87,20 +101,19 @@ const selectDelivery = async (get, policy, job, { base, commit }) => {
  * @param {Request} get - Host API
  * @param {string} path - Repository
  * @param {string} branch - Job head
+ * @param {string} base - Target branch
  */
-const previousPull = async (get, path, branch) => {
+const previousPull = async (get, path, branch, base) => {
   const [owner] = path.split('/');
   const existing = await get(
-    `/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}`
+    `/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}&base=${encodeURIComponent(base)}`
   );
-  const found = z.array(pull).parse(existing)[0];
-  if (found) {
-    return {
-      number: found.number,
-      state: found.merged_at ? 'merged' : found.state,
-    };
-  }
-  return null;
+  return (
+    z
+      .array(pull)
+      .parse(existing)
+      .find(row => matchesPull(row, branch, base)) ?? null
+  );
 };
 
 /**
@@ -124,6 +137,34 @@ const openPull = async (ctx, job, branch, commit) => {
   if (receipt?.commit !== commit || receipt.jobId !== job.id) {
     throw conflict('Unverified delivery branch');
   }
+  const native = await alternateProjectClient(ctx, project);
+  if (native) {
+    if (policy.delivery !== 'pull-request') {
+      throw conflict('Select pull-request delivery for this host');
+    }
+    const { publicUrl } = await ctx.services.settings.get('instance');
+    const opened = await deliverNativePull(native, {
+      job,
+      project,
+      branch,
+      commit,
+      options: policy.pullRequest,
+      publicUrl,
+    });
+    return { ...opened, native: native.kind };
+  }
+  return openGitHubPull(ctx, { job, project, branch, commit, policy });
+};
+
+/**
+ * Apply GitHub-specific policy and configuration before opening a PR.
+ * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
+ * @param {{job:import('#services/types.d.ts').Job,project:import('#services/types.d.ts').Project,branch:string,commit:string,policy:ReturnType<typeof effectivePolicy>}} input - Job with a verified publication receipt
+ */
+const openGitHubPull = async (
+  ctx,
+  { job, project, branch, commit, policy }
+) => {
   const { get, repo } = await githubRepository(ctx, project, true);
   const options = policy.pullRequest;
   const base = options.base ?? project.defaultBranch;
@@ -138,7 +179,7 @@ const openPull = async (ctx, job, branch, commit) => {
   if (!paths) {
     return null;
   }
-  const previous = await previousPull(get, repo.path, branch);
+  const previous = await previousPull(get, repo.path, branch, base);
   if (previous) {
     return previous;
   }
@@ -165,8 +206,11 @@ const openPull = async (ctx, job, branch, commit) => {
     draft: options.draft,
   });
   const created = pull.parse(response);
+  if (!matchesPull(created, branch, base)) {
+    throw conflict('Git host returned a pull request for a different branch');
+  }
   await configure(get, created.number, options, paths);
-  return { number: created.number, state: created.state };
+  return created;
 };
 
 /**
@@ -186,9 +230,11 @@ export const deliver = async (ctx, job, branch, commit) => {
       branch,
       commit,
       number: result.number,
+      base: result.base,
+      ...('native' in result && result.native ? { native: result.native } : {}),
     });
   }
-  return result;
+  return result ? { number: result.number, state: result.state } : null;
 };
 
 /**
@@ -208,21 +254,10 @@ export const refreshPulls = async ctx => {
       if (project.source !== record.source) {
         continue;
       }
-      const { get } = await githubRepository(ctx, project, true);
-      // A closed PR retains its head SHA even after the ref disappears.
-      await get(`/branches/${encodeURIComponent(record.branch)}`).catch(
-        () => null
-      );
-      const response = await get(`/pulls/${record.number}`);
-      const current = pull.parse(response);
-      if (
-        current.number !== record.number ||
-        response.head.ref !== record.branch ||
-        current.state === 'open'
-      ) {
+      const state = await currentPullState(ctx, project, record);
+      if (!state || state === 'open') {
         continue;
       }
-      const state = current.merged_at ? 'merged' : 'closed';
       const changed = await jobs.recordPullState(id, record.number, state);
       if (changed) {
         await eventsLog.append('alert', {
@@ -240,4 +275,33 @@ export const refreshPulls = async ctx => {
       ctx.log.warn({ jobId: id }, 'Could not refresh job pull request');
     }
   }
+};
+
+/**
+ * Return final status only for the same repository and source branch.
+ * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
+ * @param {import('#services/types.d.ts').Project} project - Saved source
+ * @param {{branch:string,base?:string,number:number,native?:string}} record - Verified delivery
+ * @returns {Promise<'open'|'closed'|'merged'|null>} Host state
+ */
+const currentPullState = async (ctx, project, record) => {
+  let current;
+  if (record.native) {
+    const client = await alternateProjectClient(ctx, project);
+    if (!client || client.kind !== record.native) {
+      return null;
+    }
+    current = await readNativePull(client, record.number);
+  } else {
+    const { get } = await githubRepository(ctx, project, true);
+    await get(`/branches/${encodeURIComponent(record.branch)}`).catch(
+      () => null
+    );
+    const response = await get(`/pulls/${record.number}`);
+    current = pull.parse(response);
+  }
+  return matchesPull(current, record.branch, record.base) &&
+    current.number === record.number
+    ? current.state
+    : null;
 };

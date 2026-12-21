@@ -65,6 +65,9 @@ import * as standingApprovals from './064_standing_approvals.mjs';
 import * as setupWizard from './065_setup_wizard.mjs';
 import * as followupExport from './066_followup_export.mjs';
 import * as relations from './067_job_relations.mjs';
+import * as issueLinks from './068_issue_links.mjs';
+import * as pendingDeliveries from './069_pending_deliveries.mjs';
+import * as gitHostGrants from './070_git_host_grants.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -137,4 +140,7 @@ export const MIGRATIONS = [
   setupWizard,
   followupExport,
   relations,
+  issueLinks,
+  pendingDeliveries,
+  gitHostGrants,
 ];

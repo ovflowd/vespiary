@@ -11,12 +11,9 @@ import {
   confirmsDestructive,
 } from './confirm.mjs';
 import { searchInput } from './history.mjs';
+import { authorizeEnqueue } from './queue-authorization.mjs';
 import { queueClearTool } from './queue-clear.mjs';
 import { queueControlTools } from './queue-controls.mjs';
-import {
-  assertMayRequest,
-  assertNoUnauthorizedAsk,
-} from './request-checks.mjs';
 import {
   audit,
   clip,
@@ -125,6 +122,7 @@ export const queueTools = [
     input: z.strictObject({
       project: enqueueSchema.shape.project.describe('project name or id'),
       title: enqueueSchema.shape.title,
+      links: enqueueSchema.shape.links,
       prompt: enqueueSchema.shape.prompt,
       kind: enqueueSchema.shape.kind,
       parent_id: jobId
@@ -169,28 +167,13 @@ export const queueTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      let personId;
-      if (args.request_id) {
-        await assertMayRequest(call, args.request_id, args.project);
-        if (call.auth.role === 'orchestrator') {
-          const trusted = await call.services.memories.assigned(
-            call.auth.tokenId
-          );
-          if (trusted) {
-            const request = await call.services.requests.get(args.request_id);
-            if (request.status === 'open') {
-              personId = request.personId;
-            }
-          }
-        }
-      } else if (call.auth.role !== 'admin') {
-        await assertNoUnauthorizedAsk(call, args.project);
-      }
+      const actor = await authorizeEnqueue(call, args);
 
       const { job, approvalRef } = await enqueueWatched(
         call.services,
         {
           project: args.project,
+          links: args.links,
           title: args.title,
           prompt: args.prompt,
           kind: args.kind,
@@ -207,7 +190,7 @@ export const queueTools = [
           priority: args.priority,
           maxAttempts: args.max_attempts,
         },
-        { ...call.actor, personId }
+        actor
       );
       await audit(call, 'queue.enqueue', job.id, {
         title: job.title,

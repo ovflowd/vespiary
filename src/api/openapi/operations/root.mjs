@@ -72,6 +72,7 @@ export const ROOT_OPERATIONS = [
     errors: [400],
   },
   hidden('GET', '/', 'The dashboard', PUBLIC),
+  hidden('GET', '/integrations/git', 'Git host browser OAuth callback', PUBLIC),
   hidden('GET', '/ui/*', "The dashboard's modules and styles", PUBLIC),
   hidden('GET', '/vendor/*', "The dashboard's browser packages", PUBLIC),
   hidden('GET', REFERENCE_PATH, 'This API reference', READ),

@@ -1,0 +1,89 @@
+import { invalid } from '#core/errors.mjs';
+
+/** @import {ForgeRequest, IssueRepository, IssuePatch} from './types.d.ts' */
+
+/**
+ * Translate an issue update using only known repository endpoints.
+ * @param {ForgeRequest} request - Authenticated repository request
+ * @param {IssueRepository} repo - Forge identity
+ * @param {string} key - Issue number
+ * @param {IssuePatch} patch - Requested changes
+ */
+export const forgeUpdate = async (request, repo, key, patch) => {
+  const { state, labels, assignee } = patch;
+  const path = `/issues/${key}`;
+  if (repo.host === 'gitlab') {
+    await gitlabUpdate(request, path, patch);
+    return;
+  }
+  if (repo.host === 'gitea' && labels) {
+    const available = await request('/labels?limit=50');
+    const ids = labels.map(
+      label =>
+        Array.isArray(available) &&
+        available.find(item => item.name === label)?.id
+    );
+    if (ids.some(id => !Number.isSafeInteger(id))) {
+      throw invalid('A Gitea label was not found');
+    }
+    await request(`${path}/labels`, { method: 'PUT', body: { labels: ids } });
+  }
+  if (repo.host !== 'gitea' || state || assignee !== undefined) {
+    await request(path, {
+      method: 'PATCH',
+      body: {
+        state,
+        labels: repo.host === 'github' ? labels : undefined,
+        assignees: assigneesOf(assignee),
+      },
+    });
+  }
+};
+
+/**
+ * Preserve an omitted assignee while allowing an explicit clear.
+ * @template T
+ * @param {T|null|undefined} assignee - Host login or ID
+ */
+const assigneesOf = assignee => {
+  if (assignee === undefined) {
+    return undefined;
+  }
+  return assignee === null ? [] : [assignee];
+};
+
+const stateEvent = { open: 'reopen', closed: 'close' };
+
+/**
+ * GitLab issue mutations identify assignees by numeric user ID.
+ * @param {ForgeRequest} request - Authenticated repository request
+ * @param {string} path - Scoped issue endpoint
+ * @param {IssuePatch} patch - Requested changes
+ */
+async function gitlabUpdate(request, path, { state, labels, assignee }) {
+  if (labels?.some(label => label.includes(','))) {
+    throw invalid('GitLab labels in issue updates cannot contain commas');
+  }
+  let id = /** @type {number|null|undefined} */ (
+    assignee === null ? null : undefined
+  );
+  if (assignee) {
+    const people = await request(
+      `/../users?username=${encodeURIComponent(assignee)}`
+    );
+    id =
+      Array.isArray(people) &&
+      people.find(person => person.username === assignee)?.id;
+    if (!Number.isSafeInteger(id)) {
+      throw invalid('GitLab assignee was not found');
+    }
+  }
+  await request(path, {
+    method: 'PUT',
+    body: {
+      state_event: state && stateEvent[state],
+      labels: labels?.join(','),
+      assignee_ids: assigneesOf(id),
+    },
+  });
+}

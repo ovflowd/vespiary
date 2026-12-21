@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 import { githubUser, hostName } from '#services/git.mjs';
 import { parseInput } from '#services/utils.mjs';
+import { choice } from '#src/githosts/connection.mjs';
 
 import {
   ACCOUNT_METHODS,
@@ -29,6 +30,7 @@ export const accountBody = z.strictObject({
     .nullable()
     .optional(),
   method: z.enum(ACCOUNT_METHODS),
+  permissions: choice.optional(),
   username: z.string().trim().min(1).max(100).nullable().optional(),
   appId: z.string().trim().min(1).max(100).nullable().optional(),
   clientId: z.string().trim().min(1).max(200).nullable().optional(),
@@ -70,6 +72,8 @@ export const deviceBody = z.strictObject({
   clientId: z.string().trim().min(1).max(200).optional(),
   clientSecret: z.string().min(1).max(500).nullable().optional(),
   scope: z.string().trim().min(1).max(500).nullable().optional(),
+  permissions: choice.optional(),
+  accountId: z.string().min(1).max(100).optional(),
   isDefault: z.boolean().default(false),
 });
 
@@ -104,7 +108,11 @@ export const hostTypeOf = (host, given) => {
  * @returns {Promise<Record<string, unknown>>} The account input
  */
 export const accountInput = async (tools, body) => {
-  const { generate, ...data } = parseInput(accountBody, body, 'git account');
+  const {
+    generate,
+    permissions: _permissions,
+    ...data
+  } = parseInput(accountBody, body, 'git account');
   const hostType = hostTypeOf(data.host, data.hostType);
   let secret = data.secret ?? null;
   let publicKey = null;

@@ -1,6 +1,9 @@
 import { h } from 'preact';
 
 import { jobReference } from '../../lib/job-references.mjs';
+import { referenceUrl } from '../../lib/references.mjs';
+import { ReferenceChip } from '../reference-chip.mjs';
+import { inlineReferences } from '../reference-inline.mjs';
 import { Tooltip } from '../tooltip.mjs';
 import { safeHref } from './urls.mjs';
 
@@ -62,6 +65,16 @@ export const anchor = (href, children, props, { chip } = {}) =>
  * @returns {import('preact').VNode | null} The resolved chip
  */
 export const resolved = (reference, props) => {
+  if (
+    !props.resolveReference &&
+    reference.kind === 'url' &&
+    referenceUrl(reference.value)
+  ) {
+    return h(ReferenceChip, {
+      refText: reference.value,
+      children: reference.value,
+    });
+  }
   const match = props.resolveReference?.(reference);
   const href = match && safeHref(match.href);
   return href
@@ -109,5 +122,9 @@ export const words = (text, props, linked) => {
     from = index + value.length;
   }
   parts.push(text.slice(from));
-  return parts;
+  return linked || props.resolveReference
+    ? parts
+    : parts.map(part =>
+        typeof part === 'string' ? inlineReferences(part) : part
+      );
 };

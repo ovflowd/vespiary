@@ -9,12 +9,17 @@ import {
   HTTPS_USERNAMES,
   REFRESH_BEFORE_MS,
 } from './constants.mjs';
-import { apiBase, webBase } from './hosts.mjs';
+import {
+  apiBase,
+  installationBase,
+  installationRepository,
+  webBase,
+} from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 import { mintInstallationToken } from './minting.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
-/** @import { GitAccountRecord, HostDeps } from './types.d.ts' */
+/** @import { GitAccountRecord, HostDeps, Transport } from './types.d.ts' */
 
 /** What an `oauth` account keeps in its secret. */
 const oauthSecretSchema = z.strictObject({
@@ -66,6 +71,16 @@ export const parseOauthSecret = value => {
 };
 
 /**
+ * Prevent an OAuth refresh from overwriting a newer credential.
+ * @param {GitAccountRecord} account - Connection snapshot
+ * @returns {{revision:number}|undefined} Expected revision
+ */
+const connectionFence = account =>
+  account.connection
+    ? { revision: account.connectionRevision ?? 0 }
+    : undefined;
+
+/**
  * Refreshes an OAuth token that is about to expire, when the host gave a
  * refresh token (GitHub Apps also need the client secret). Stores the new
  * tokens.
@@ -89,9 +104,11 @@ const refreshed = async (deps, account, secret) => {
     return secret.accessToken;
   }
 
-  const url = github
-    ? `${webBase(account)}/login/oauth/access_token`
-    : `${webBase(account)}/oauth/token`;
+  const path =
+    account.hostType === 'gitlab'
+      ? '/oauth/token'
+      : '/login/oauth/access_token';
+  const url = webBase(account) + path;
   const response = await hostRequest(deps.host.fetch, url, {
     method: 'POST',
     form: {
@@ -114,12 +131,16 @@ const refreshed = async (deps, account, secret) => {
     refreshToken: body.refresh_token ?? secret.refreshToken,
     clientSecret: secret.clientSecret,
   };
-  await deps.services.git.updateAccount(account.id, {
-    secret: JSON.stringify(next),
-    expiresAt: body.expires_in
-      ? deps.host.now() + Number(body.expires_in) * 1000
-      : null,
-  });
+  await deps.services.git.updateAccount(
+    account.id,
+    {
+      secret: JSON.stringify(next),
+      expiresAt: body.expires_in
+        ? deps.host.now() + Number(body.expires_in) * 1000
+        : null,
+    },
+    connectionFence(account)
+  );
 
   return next.accessToken;
 };
@@ -204,8 +225,10 @@ export const httpsUsername = account => {
     return account.username;
   }
 
-  if (account.lastCheck?.login && account.hostType !== 'gitlab') {
-    return account.lastCheck.login;
+  const login =
+    account.connection?.inspection.login ?? account.lastCheck?.login;
+  if (login && account.hostType !== 'gitlab') {
+    return login;
   }
 
   return HTTPS_USERNAMES[account.hostType];
@@ -225,5 +248,48 @@ export const apiCredential = async (deps, account) => {
   const secret = await accountSecret(deps.services, account);
   const token =
     account.method === 'oauth' ? parseOauthSecret(secret).accessToken : secret;
-  return { token, apiHost: deps.host };
+  const apiHost = deps.host;
+  return { token, apiHost };
+};
+
+/**
+ * Build a Git credential scoped to its installation and operation.
+ *
+ * @param {CredentialDeps} deps - Services and host access
+ * @param {GitAccountRecord} account - The account
+ * @param {{ host: string, path: string }} repo - The repository
+ * @param {boolean} [write] - Whether to probe write access
+ * @returns {Promise<{transport: Transport, minted: boolean, checkCurrent?:()=>Promise<void>}>} The credential
+ */
+export const transportFor = async (deps, account, repo, write = false) => {
+  const base = installationBase(account);
+  const path = installationRepository(base, repo);
+  const installationPath = new URL(base).pathname.replace(/\/+$/, '');
+  if (account.method === 'ssh') {
+    const privateKey = await accountSecret(deps.services, account);
+
+    return {
+      transport: { kind: 'ssh', host: repo.host, privateKey },
+      minted: false,
+    };
+  }
+
+  const token = await httpsToken(deps, account, {
+    repo: path,
+    ...(write ? {} : { permissions: { contents: 'read', metadata: 'read' } }),
+  });
+
+  return {
+    minted: token.minted,
+    checkCurrent: token.checkCurrent,
+    transport: {
+      kind: 'https',
+      host: repo.host,
+      ...(installationPath ? { installationPath } : {}),
+      username: httpsUsername(account),
+      password: token.token,
+      expiresAt: token.expiresAt,
+      ...(token.refreshDetail ? { refreshDetail: token.refreshDetail } : {}),
+    },
+  };
 };

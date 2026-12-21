@@ -11,6 +11,7 @@ import { recordInbound, replyTo } from './chat-utils.mjs';
 import { dispatchChatCommand } from './commands.mjs';
 import { WEB_CHANNEL_ID } from './constants.mjs';
 import { parseCommand } from './intent.mjs';
+import { notifyMentions } from './mentions.mjs';
 import { platformMessageSchema } from './model.mjs';
 
 /**
@@ -304,6 +305,10 @@ const handleMessage = async (deps, runtime, raw) => {
     );
 
     return undefined;
+  }
+
+  if (runtime.id !== WEB_CHANNEL_ID) {
+    await notifyMentions(deps, message.text, person.id);
   }
 
   return () => forwardToOrchestrator(deps, sent);

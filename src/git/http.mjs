@@ -10,9 +10,11 @@ import { hasRateLimitMessage } from './github-rate-limit.mjs';
 /**
  * @typedef {object} HostRequest
  * @property {boolean} [verifyEndpoint] - Refuse redirected verification
+ * @property {Record<string, string>} [headers] - Provider API headers
  * @property {string} [method] - GET by default
  * @property {string | null} [token] - Sent as a bearer token
  * @property {string} [auth] - A whole Authorization header instead
+ * @property {string} [etag] - Conditional GET validator
  * @property {unknown} [body] - Sent as JSON
  * @property {Record<string, string>} [form] - Sent form-encoded instead
  */
@@ -79,6 +81,8 @@ const diagnosticsFor = (request, credential) => {
   const secrets = [
     credential,
     form.device_code,
+    form.code,
+    form.code_verifier,
     form.client_secret,
     form.refresh_token,
   ];
@@ -106,7 +110,11 @@ export const hostRequest = async (fetchFn, url, request = {}) => {
   const headers = {
     accept: 'application/json',
     'user-agent': 'vespiary',
+    ...request.headers,
   };
+  if (request.etag) {
+    headers['if-none-match'] = request.etag;
+  }
   if (request.auth) {
     headers.authorization = request.auth;
   } else if (request.token) {

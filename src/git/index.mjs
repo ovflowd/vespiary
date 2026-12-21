@@ -61,6 +61,14 @@ export const migrateExecutorIdentity = async ctx => {
 };
 
 /** @param {ModuleContext} ctx - Daemon */
+const pollQueue = ctx =>
+  every(
+    15000,
+    () => tick(ctx),
+    err => ctx.log.warn({ err }, 'Merge queue failed')
+  );
+
+/** @param {ModuleContext} ctx - Daemon */
 const pollReviews = ctx =>
   every(
     5000,
@@ -89,6 +97,7 @@ export const createGitModule = (options = {}) => {
   let timer;
   /** @type {NodeJS.Timeout|undefined} */ let queueTimer;
   /** @type {NodeJS.Timeout|undefined} */ let ciTimer;
+  /** @type {NodeJS.Timeout|undefined} */ let issuesTimer;
   /** @type {NodeJS.Timeout|undefined} */ let reviewTimer;
 
   return {
@@ -129,11 +138,8 @@ export const createGitModule = (options = {}) => {
         };
         void resume();
         reviewTimer = pollReviews(ctx);
-        queueTimer = every(
-          15000,
-          () => tick(ctx),
-          err => ctx.log.warn({ err }, 'Merge queue failed')
-        );
+        queueTimer = pollQueue(ctx);
+        issuesTimer = pollIssues(ctx);
       }
     },
 
@@ -145,6 +151,7 @@ export const createGitModule = (options = {}) => {
     async stop() {
       clearInterval(queueTimer);
       clearInterval(ciTimer);
+      clearInterval(issuesTimer);
       clearInterval(reviewTimer);
       devices?.stop();
       clearInterval(timer);
@@ -168,3 +175,11 @@ export const createGitModule = (options = {}) => {
     },
   };
 };
+
+/** @param {ModuleContext} ctx - Daemon */
+const pollIssues = ctx =>
+  every(
+    5000,
+    () => ctx.services.issues.drain(),
+    () => ctx.log.warn('Will retry pending issue outcomes')
+  );

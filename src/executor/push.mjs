@@ -1,9 +1,11 @@
 import { matchesGlob } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
+import { authHeader, relativeRepository } from '#git/hosts.mjs';
 import { hostRequest } from '#git/http.mjs';
 import { parseRemote } from '#git/remote.mjs';
 import { assertJobBranch, protectedRefMatcher } from '#services/job-branch.mjs';
+import { guardedFetch } from '#src/githosts/network.mjs';
 
 /** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
 
@@ -140,10 +142,10 @@ const unknownProtection = branch =>
 /**
  * A branch GET cannot distinguish an absent branch from hidden access.
  * @param {import('#git/http.mjs').HostResponse} response - Rules applying to new branches
- * @param {boolean} github - GitHub already filtered by branch
+ * @param {string} type - Provider
  * @param {string} branch - Unqualified ref
  */
-const creationProtected = ({ body, headers }, github, branch) => {
+const creationProtected = ({ body, headers }, type, branch) => {
   if (
     !Array.isArray(body) ||
     body.length >= 100 ||
@@ -152,14 +154,20 @@ const creationProtected = ({ body, headers }, github, branch) => {
   ) {
     throw unknownProtection(branch);
   }
-  if (github) {
+  if (type === 'github') {
     return body.length > 0;
   }
   return body.some(rule => {
-    if (typeof rule?.name !== 'string' || !rule.name) {
+    const name =
+      type === 'gitea' ? rule?.rule_name || rule?.branch_name : rule?.name;
+    if (
+      typeof name !== 'string' ||
+      !name ||
+      (type === 'gitea' && /[^-\w./*]/.test(name))
+    ) {
       throw unknownProtection(branch);
     }
-    const pattern = String(rule.name)
+    const pattern = name
       .split('*')
       .map(part => RegExp.escape(part))
       .join('.*');
@@ -175,30 +183,40 @@ const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
   if (!repo) {
     return null;
   }
+  const path = relativeRepository(
+    protection?.baseUrl ?? `https://${repo.host}`,
+    repo
+  );
   if (
     !protection?.api ||
     !account ||
     account.host !== repo.host ||
-    !['github', 'gitlab'].includes(protection.type) ||
-    !repo.path
+    protection.type === 'generic' ||
+    !path ||
+    !path
       .split('/')
       .every(part => /^[-.\w]+$/.test(part) && !['.', '..'].includes(part))
   ) {
     throw unknownProtection(branch);
   }
-  const github = protection.type === 'github';
-  const base = github
-    ? `${protection.api}/repos/${repo.path}`
-    : `${protection.api}/projects/${encodeURIComponent(repo.path)}`;
+  const { type } = protection;
+  const gitlab = type === 'gitlab';
+  const base = gitlab
+    ? `${protection.api}/projects/${encodeURIComponent(path)}`
+    : `${protection.api}/repos/${path}`;
   const name = encodeURIComponent(branch);
-  let suffix = github
-    ? `/rules/branches/${name}`
-    : '/protected_branches?per_page=100';
+  const creation = {
+    github: `/rules/branches/${name}`,
+    gitlab: '/protected_branches?per_page=100',
+    gitea: '/branch_protections',
+  };
+  let suffix = creation[type];
   if (exists) {
-    suffix = `${github ? '' : '/repository'}/branches/${name}`;
+    suffix = `${gitlab ? '/repository' : ''}/branches/${name}`;
   }
   return {
-    github,
+    type,
+    path,
     api: base + suffix,
     token: account.kind === 'https' ? account.password : null,
   };
@@ -208,15 +226,17 @@ const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
  * GitHub's rules endpoint excludes classic protections. Fail closed on
  * partial GraphQL data and syntax outside the supported fnmatch subset.
  * @param {ProtectionTarget} target - Proposed branch
+ * @param {string} path - Provider-relative repository
  * @param {import('#git/types.d.ts').FetchLike} fetchFn - Host client
  * @param {string|null} token - Daemon credential
  */
 const classicProtection = async (
-  { url, branch, protection },
+  { branch, protection },
+  path,
   fetchFn,
   token
 ) => {
-  const parts = parseRemote(url)?.path.split('/');
+  const parts = path.split('/');
   if (!protection?.api || parts?.length !== 2 || !token) {
     throw unknownProtection(branch);
   }
@@ -289,17 +309,22 @@ const existingProtection = async (target, response) => {
 /**
  * Verify the exact remote ref even for accounts allowed to bypass protection.
  * @param {ProtectionTarget} target - Verified push destination
- * @param {import('#git/types.d.ts').FetchLike} fetchFn - Host client
+ * @param {import('#git/types.d.ts').FetchLike} [fetchFn] - Host client override
  */
-export const checkProtection = async (target, fetchFn = fetch) => {
+export const checkProtection = async (
+  target,
+  fetchFn = guardedFetch(target.protection?.allowList ?? [])
+) => {
   const { exists, branch } = target;
   const endpoint = protectionEndpoint(target);
   if (!endpoint) {
     return;
   }
-  const { github, token, api } = endpoint;
+  const { type, path, token, api } = endpoint;
   const response = await hostRequest(fetchFn, api, {
-    token,
+    auth: token
+      ? authHeader({ hostType: type, method: target.protection?.method }, token)
+      : undefined,
     verifyEndpoint: true,
   }).catch(() => null);
   let protectedBranch;
@@ -309,9 +334,9 @@ export const checkProtection = async (target, fetchFn = fetch) => {
     if (response?.status !== 200) {
       throw unknownProtection(branch);
     }
-    protectedBranch = creationProtected(response, github, branch);
-    if (github && !protectedBranch) {
-      protectedBranch = await classicProtection(target, fetchFn, token);
+    protectedBranch = creationProtected(response, type, branch);
+    if (type === 'github' && !protectedBranch) {
+      protectedBranch = await classicProtection(target, path, fetchFn, token);
     }
   }
   if (typeof protectedBranch !== 'boolean') {

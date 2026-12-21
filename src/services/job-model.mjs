@@ -84,6 +84,7 @@ const reviewOutcome = row =>
  */
 export const toJob = row => ({
   id: row.id,
+  links: fromJson(row.issue_links, { issues: [] }),
   projectId: row.project_id,
   title: row.title,
   prompt: row.prompt,

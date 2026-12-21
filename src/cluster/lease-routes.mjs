@@ -19,7 +19,7 @@ import {
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { output, ZodType } from 'zod' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
-/** @import { NodeInfo } from '#services/types.d.ts' */
+/** @import { Job, NodeInfo, Project } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { RemoteAgentAccess } from './types.d.ts' */
 
@@ -149,6 +149,21 @@ const leaseCapacity = async (ctx, node, reported) => {
   return Math.max(capacity - runners, 0);
 };
 
+/** @param {ModuleContext} ctx - Primary
+ * @param {Job} job - Leased job
+ * @param {Project} project - Job project */
+const issueContext = async (ctx, job, project) => {
+  let issueData;
+  if (job.links?.issues.length) {
+    try {
+      issueData = await ctx.services.issues.context(job, project);
+    } catch {
+      ctx.log.warn({ jobId: job.id }, 'Could not load satellite issue context');
+    }
+  }
+  return issueData;
+};
+
 /**
  * Leases the next job for a satellite, with its project and agent access.
  *
@@ -212,11 +227,12 @@ const leaseJob = async (ctx, request) => {
   }
 
   const context = await ctx.services.memories.context(job);
+  const issueData = await issueContext(ctx, job, project);
   return {
     job,
     ...reviews,
     project,
-    agent: { ...agent.access, context },
+    agent: { ...agent.access, context, issueData },
     features: [...PRIMARY_FEATURES],
   };
 };

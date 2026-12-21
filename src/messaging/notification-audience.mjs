@@ -4,6 +4,7 @@ import {
   recipientsFor,
 } from '#access/index.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
+import { readableProjects, sharesProject } from '#services/read-scope.mjs';
 
 /** @import { Person } from '#services/types.d.ts' */
 /** @import { HubDeps, OutboundMessage } from './types.d.ts' */
@@ -110,7 +111,7 @@ export const currentAudience = async (deps, input, personId) => {
       (!roles || matchesRoles(person, roles))
     );
   });
-  const people = event
+  const eligible = event
     ? recipientsFor(event, candidates)
     : candidates.flatMap(person =>
         recipientsFor(
@@ -121,5 +122,20 @@ export const currentAudience = async (deps, input, personId) => {
           [person]
         )
       );
+  if (!message.mentionSenderId) {
+    return { message, people: eligible };
+  }
+  const sender = everyone.find(person => person.id === message.mentionSenderId);
+  if (!sender) {
+    return { message, people: [] };
+  }
+  const scope = await readableProjects(deps.services.projects, sender);
+  const people = [];
+  for (const person of eligible) {
+    const recipient = await readableProjects(deps.services.projects, person);
+    if (sharesProject(scope, recipient, message.projectId)) {
+      people.push(person);
+    }
+  }
   return { message, people };
 };

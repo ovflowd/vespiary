@@ -176,6 +176,10 @@ export const SOURCE_WRITE_KIND = 'source.write';
  * cannot ask its user (no elicitation); the call is repeated once approved.
  */
 export const MCP_CONFIRM_KIND = 'mcp.confirm';
+/** Internal request attribution keyed by job id. */
+export const ISSUE_REQUESTS_NAMESPACE = 'issue.requests';
+
+export const ISSUE_WRITE_KIND = 'issue.write';
 /**
  * An approval Vespiary files for every upgrade of a node's system packages
  * through the root helper; the node runs it only once approved.
@@ -201,6 +205,7 @@ export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   NODE_FILES_PUT_KIND,
   SOURCE_WRITE_KIND,
   MCP_CONFIRM_KIND,
+  ISSUE_WRITE_KIND,
   SYSTEM_UPDATE_KIND,
 ]);
 

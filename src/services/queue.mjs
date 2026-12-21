@@ -26,13 +26,9 @@ import { bindOperations } from './utils.mjs';
 
 /**
  * @import {
- *   AccountsService,
- *   ApprovalsService,
- *   ProjectsService,
  *   QueueOptions,
  *   QueueService,
  *   ServiceDeps,
- *   SettingsService,
  * } from './types.d.ts'
  */
 
@@ -52,23 +48,16 @@ const defaultBackoffMs = attempt =>
  * node whose lease was reclaimed can never overwrite the job's new owner.
  *
  * @param {ServiceDeps} deps - The store, transactor, clock and master key
- * @param {{ settings: SettingsService, projects: ProjectsService, accounts: AccountsService, approvals: ApprovalsService }}
+ * @param {Pick<import('./types.d.ts').Services, 'settings'|'projects'|'accounts'|'issues'|'people'|'approvals'>}
  * services - The settings and projects services
  * @param {QueueOptions} [options] - The lease TTL and retry backoff
  * @returns The queue service
  */
-export const createQueueService = (
-  deps,
-  { settings, projects, accounts, approvals },
-  options = {}
-) =>
+export const createQueueService = (deps, services, options = {}) =>
   bindOperations(
     {
       ...deps,
-      settings,
-      projects,
-      accounts,
-      approvals,
+      ...services,
       leaseTtlMs: options.leaseTtlMs ?? LEASE_TTL_MS,
       backoffMs: options.backoffMs ?? defaultBackoffMs,
     },

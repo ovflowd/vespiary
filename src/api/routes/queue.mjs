@@ -34,6 +34,7 @@ import {
   assertMayChangeJob,
   mutationResult,
 } from './queue-again.mjs';
+import { enqueueActor, rerunActor } from './queue-links.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -173,11 +174,12 @@ const enqueue = async (ctx, request, reply) => {
     await assertPersonMayEnqueue(ctx, auth, body);
   }
 
+  const actor = await enqueueActor(ctx, request, auth, body);
   const { job, approvalRef } = await enqueueFor(
     ctx.services,
     auth,
     /** @type {any} */ (body),
-    auth.personId ? { by: `person:${auth.personId}` } : actorOf(request)
+    actor
   );
 
   await audit(ctx.services, request, {
@@ -187,6 +189,7 @@ const enqueue = async (ctx, request, reply) => {
       project: job.projectId,
       title: job.title,
       priority: job.priority,
+      linkedIssues: job.links?.issues.length ?? 0,
       approvalRef,
       origin: body.parent ?? body.followUpOf,
       reason: body.reason,
@@ -305,7 +308,7 @@ const rerunJob = async (ctx, request, reply) => {
     ctx.services,
     auth,
     input,
-    actorOf(request)
+    rerunActor(auth, actorOf(request))
   );
 
   await audit(ctx.services, request, {

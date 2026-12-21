@@ -259,7 +259,7 @@ export const visibleJobItems = async (services, auth, items) => {
  * Jobs as a caller may read them: a parent out of its projects is left out
  * (`parentId: null`), so its id is not told either.
  *
- * @template {{ parentId: string | null }} T
+ * @template {Job} T
  * @param {Services} services - Jobs and projects
  * @param {Auth} auth - The caller
  * @param {T[]} jobs - The jobs
@@ -271,20 +271,28 @@ export const withVisibleParents = async (services, auth, jobs) => {
     ...new Set(jobs.flatMap(job => (job.parentId ? [job.parentId] : []))),
   ];
 
-  if (scope === null || parents.length === 0) {
-    return jobs;
+  const seen = [];
+  if (scope !== null && parents.length) {
+    const matching = await services.jobs.list({
+      ids: parents,
+      projectIds: scope,
+      limit: parents.length,
+    });
+    seen.push(...matching);
   }
-
-  const seen = await services.jobs.list({
-    ids: parents,
-    projectIds: scope,
-    limit: parents.length,
-  });
   const kept = new Set(seen.map(job => job.id));
-
-  return jobs.map(job =>
-    job.parentId && !kept.has(job.parentId) ? { ...job, parentId: null } : job
-  );
+  const visible = [];
+  for (const job of jobs) {
+    const parentId =
+      scope !== null && job.parentId && !kept.has(job.parentId)
+        ? null
+        : job.parentId;
+    const issueScope =
+      auth.role === 'orchestrator' || auth.role === 'agent' ? [] : scope;
+    const projected = await services.issues.visibleJob(job, issueScope);
+    visible.push({ ...job, ...projected, parentId });
+  }
+  return visible;
 };
 
 /**

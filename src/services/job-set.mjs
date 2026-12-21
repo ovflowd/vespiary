@@ -5,10 +5,15 @@ import { z } from 'zod';
 import { conflict } from '#core/errors.mjs';
 
 import {
+  DELETE_CHUNK,
   HISTORY_STATES,
+  ISSUE_REQUESTS_NAMESPACE,
   MAX_DELETE_IDS,
   MAX_JOB_SEARCH,
 } from './constants.mjs';
+import { sqlList } from './utils.mjs';
+
+/** @import {ServiceDeps} from './types.d.ts' */
 
 export const bulkFields = {
   preview: z.literal(true).optional(),
@@ -54,5 +59,38 @@ export const jobDigest = ids => hash('sha256', JSON.stringify(ids.toSorted()));
 export const checkJobs = (ids, expected) => {
   if (expected !== undefined && jobDigest(ids) !== expected) {
     throw conflict('matching jobs changed, confirm again');
+  }
+};
+
+/**
+ * Deletes the rows of finished jobs: their stored results and samples, then
+ * the jobs, a chunk of ids at a time. Usage rows stay, so token and cost
+ * totals do not change, and events and audit entries age out as usual.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string[]} ids - The jobs, all locked and finished
+ * @returns {Promise<void>}
+ */
+export const deleteJobRows = async ({ store }, ids) => {
+  for (let start = 0; start < ids.length; start += DELETE_CHUNK) {
+    const chunk = ids.slice(start, start + DELETE_CHUNK);
+    const inChunk = sqlList(chunk);
+
+    await store.run(
+      `DELETE FROM job_results WHERE job_id IN ${inChunk}`,
+      chunk
+    );
+    await store.run(
+      `DELETE FROM samples WHERE subject_kind = 'job' AND subject_id IN ${inChunk}`,
+      chunk
+    );
+    await store.run(
+      `DELETE FROM kv WHERE namespace = ? AND key IN ${inChunk}`,
+      [ISSUE_REQUESTS_NAMESPACE, ...chunk]
+    );
+    await store.run(
+      `DELETE FROM jobs WHERE id IN ${inChunk} AND state IN ${sqlList(HISTORY_STATES)}`,
+      [...chunk, ...HISTORY_STATES]
+    );
   }
 };

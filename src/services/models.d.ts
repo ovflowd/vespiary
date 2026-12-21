@@ -29,6 +29,7 @@ export interface Job {
     failed: number;
     done: number;
   };
+  links?: import('./issues/types.d.ts').JobLinks;
   autopilot?: import('./review/autopilot.mjs').Autopilot;
   id: string;
   projectId: string;
@@ -387,3 +388,18 @@ export type JobLink = Pick<
   verdict?: string;
   resultSummary?: string | null;
 };
+/** Who did something, as events and audit entries record it. */
+export interface Actor {
+  authorizeIssueDelivery?: boolean;
+  issueRequestId?: string;
+  referenceScope?: readonly string[] | null;
+  agentOnly?: boolean;
+  principal?: string;
+  personId?: string | null;
+  by: string;
+}
+
+/** Whether a caller may queue again a job held for a remote runner's approval: its approval, or an admin. */
+export interface ReleaseOptions {
+  release?: boolean;
+}

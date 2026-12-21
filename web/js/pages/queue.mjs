@@ -141,6 +141,7 @@ export const JobsTable = ({
       'Job',
       'Project',
       'State',
+      'Issues',
       'Agent',
       active ? 'Created' : 'Finished',
       ACTIONS_COLUMN,

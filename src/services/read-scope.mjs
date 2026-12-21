@@ -40,3 +40,21 @@ export const readableProjects = async (projects, person) => {
 export const seesProject = (scope, projectId) =>
   scope === null ||
   (typeof projectId === 'string' && scope.includes(projectId));
+
+/**
+ * A directory entry or mention recipient must share a readable project.
+ * @param {readonly string[] | null} caller - Projects visible to the caller
+ * @param {readonly string[] | null} recipient - Projects visible to the recipient
+ * @param {string} [projectId] - Project of the directory query or message
+ */
+export const sharesProject = (caller, recipient, projectId) => {
+  if (projectId) {
+    return seesProject(caller, projectId) && seesProject(recipient, projectId);
+  }
+  if (caller === null) {
+    return recipient === null || recipient.length > 0;
+  }
+  return recipient === null
+    ? caller.length > 0
+    : caller.some(id => recipient.includes(id));
+};
