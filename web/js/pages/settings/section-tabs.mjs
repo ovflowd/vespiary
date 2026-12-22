@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import { SchemaForm } from '../../components/schema-form.mjs';
 import { TabBar, TabLabel } from '../../components/tab-bar.mjs';
@@ -82,7 +82,8 @@ const useOpenTab = ({ section, entries, tab, query, matches }) => {
   const redirect = useRef(
     /** @type {{ from: string, to: string } | null} */ (null)
   );
-  useEffect(() => {
+  // Finish the redirect before another input can supersede this query.
+  useLayoutEffect(() => {
     if (!open) {
       return;
     }

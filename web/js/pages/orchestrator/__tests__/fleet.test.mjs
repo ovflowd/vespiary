@@ -32,6 +32,8 @@ const {
   showTab,
 } = await import('../fleet.mjs');
 const { boardOf } = await import('../board-card.mjs');
+const { StateHistory } = await import('../state-card.mjs');
+const { status } = await import('../../../lib/status.mjs');
 
 /**
  * Every text child of a rendered tree, in order, with function components
@@ -241,4 +243,16 @@ describe("an orchestrator's board", () => {
       updatedBy: 'cli',
     });
   });
+});
+
+it('separates human approvals from answers waiting for the orchestrator', t => {
+  const previous = status.value;
+  t.after(() => {
+    status.value = previous;
+  });
+  status.value = /** @type {any} */ ({ approvals: { pending: 4 } });
+  const data = orchestrator({ pending: { approvals: 1 } });
+  const card = texts(StateHistory({ data })).join(' ');
+  assert.match(card, /Waiting for it .*1 decided approval/u);
+  assert.match(card, /Waiting for you 4 approvals/u);
 });

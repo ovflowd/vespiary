@@ -17,8 +17,10 @@ A new item starts its own clock. Updates from another orchestrator do not reset 
    and gives up. Check the session with `vespiary orchestrator attach`. A new status or removal
    of the waiting work ends the episode.
 
-The doctor waits for an idle, visibly empty prompt. A draft, a grey prompt suggestion, a dialog
-or an unreadable composer prevents typing and recovery. The existing guard handles pending
+The doctor treats an entirely dim or grey placeholder as an empty prompt. Vespiary also turns
+off prompt suggestions for new Claude Code tmux sessions. Drafts, dialogs and unreadable prompts block
+typing and recovery. Even one character in normal text keeps a draft protected. The console
+card shows the reason and an attach command. The existing guard handles pending
 submissions, sign-in screens and [usage limits](architecture.md#usage-limits). The doctor does
 not start stopped or disabled sessions and does not run in headless mode.
 

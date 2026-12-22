@@ -68,6 +68,7 @@ import * as relations from './067_job_relations.mjs';
 import * as issueLinks from './068_issue_links.mjs';
 import * as pendingDeliveries from './069_pending_deliveries.mjs';
 import * as gitHostGrants from './070_git_host_grants.mjs';
+import * as issueEndpoints from './071_issue_endpoints.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -143,4 +144,5 @@ export const MIGRATIONS = [
   issueLinks,
   pendingDeliveries,
   gitHostGrants,
+  issueEndpoints,
 ];

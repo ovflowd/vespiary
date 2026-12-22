@@ -6,7 +6,7 @@ import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip } from './tooltip.mjs';
 
-/** @param {{rows:any[],reload:()=>void}} props - All matching jobs across pages */
+/** @param {{rows:any[],reload:()=>void|Promise<void>}} props - All matching jobs across pages */
 export const ChildActions = ({ rows, reload }) => {
   if (!isAdmin()) {
     return null;
@@ -33,7 +33,7 @@ export const ChildActions = ({ rows, reload }) => {
 
 /** @param {string} action - Queue action
  * @param {any[]} selected - Eligible children
- * @param {()=>void} reload - Refresh */
+ * @param {()=>void|Promise<void>} reload - Refresh */
 async function bulk(action, selected, reload) {
   const yes = await confirmAction({
     title: `${action} ${selected.length} sub-jobs?`,
@@ -41,14 +41,17 @@ async function bulk(action, selected, reload) {
     confirmLabel: action,
   });
   if (yes) {
-    for (const r of selected) {
-      const id = encodeURIComponent(r.id);
-      if (action === 'cancel') {
-        await api.post(`/jobs/${id}/cancel`, {});
-      } else {
-        await api.post(`/jobs/${id}/retry`, {});
+    try {
+      for (const r of selected) {
+        const id = encodeURIComponent(r.id);
+        if (action === 'cancel') {
+          await api.post(`/jobs/${id}/cancel`, {});
+        } else {
+          await api.post(`/jobs/${id}/retry`, {});
+        }
       }
+    } finally {
+      await reload();
     }
-    reload();
   }
 }

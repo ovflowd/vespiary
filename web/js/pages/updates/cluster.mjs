@@ -96,6 +96,7 @@ export const ClusterCard = ({ plan, status, preview, setPreview, change }) => {
             version=${plan.version}
             change=${change}
             selectable=${plan.status === 'preview'}
+            stopped=${['cancelled', 'failed', 'complete'].includes(plan.status)}
           />`
       )}
     </ul>
@@ -150,13 +151,16 @@ const states = {
 };
 
 /**
- * @param {{row:NodeStep,version:string,selectable:boolean,change:(action:string,node:string)=>Promise<void>}} props - Node progress
+ * @param {{row:NodeStep,version:string,selectable:boolean,stopped:boolean,change:(action:string,node:string)=>Promise<void>}} props - Node progress
  */
-const ClusterRow = ({ row, version, selectable, change }) => {
+const ClusterRow = ({ row, version, selectable, stopped, change }) => {
   const missing = ['unknown', 'unavailable'].includes(row.channel);
   const [tone, reason] = states[row.state] ?? ['neutral', row.state];
   let detail = row.detail || reason;
-  if (row.state === 'waiting') {
+  const skipped = stopped && row.state === 'waiting';
+  if (skipped) {
+    detail = row.detail || 'The rollout ended before this node started.';
+  } else if (row.state === 'waiting') {
     if (row.from === version) {
       detail =
         'Already at the target version. Waiting for primary health checks only.';
@@ -173,7 +177,9 @@ const ClusterRow = ({ row, version, selectable, change }) => {
         detail=${channels[row.channel]}
         >${row.channel}<//
       >
-      <${Badge} tone=${tone} detail=${detail}>${row.state}<//>
+      <${Badge} tone=${tone} detail=${detail}
+        >${skipped ? 'not started' : row.state}<//
+      >
     </div>
     ${
       selectable &&

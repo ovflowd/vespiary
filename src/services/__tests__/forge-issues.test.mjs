@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
+import { backfill } from '#store/migrations/071_issue_endpoints.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { bindProvider } from '../issues/forge-items.mjs';
@@ -180,4 +181,80 @@ it('drops saved links when only the API endpoint of a connection changes', async
   const after = await factory(project);
   assert.ok(after);
   assert.equal(appliesTo(after.repo, saved), false);
+});
+
+it('binds only verifiable legacy links across GitLab endpoint changes', async () => {
+  for (const change of [
+    'unchanged',
+    'before upgrade',
+    'after upgrade',
+    'default',
+  ]) {
+    await using fixture = await createTestServices();
+    const { services, clock, paths, store } = fixture;
+    const account = await services.git.createAccount({
+      label: 'legacy',
+      host: 'git.example.org',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'token',
+      isDefault: true,
+      apiUrl: change === 'default' ? null : 'https://other.example.org/api/v4',
+    });
+    const project = await services.projects.create({
+      name: 'legacy',
+      sourceKind: 'git',
+      source: 'https://git.example.org/group/demo.git',
+    });
+    const job = await services.queue.enqueue(
+      { project: project.id, title: 'legacy', prompt: 'test' },
+      { by: 'test' }
+    );
+    const factory = forgeProviders({
+      services,
+      paths,
+      clock,
+      log: createLogger({ level: 'silent' }),
+    });
+    const before = await factory(project);
+    assert.ok(before?.repo.endpoint);
+    clock.advance(10);
+    const legacy = {
+      ...before.repo,
+      endpoint: undefined,
+      kind: /** @type {const} */ ('issue'),
+      key: '12',
+      url: 'https://git.example.org/group/demo/-/issues/12',
+      title: '',
+      state: null,
+      refreshedAt: clock.now(),
+    };
+    await store.run('UPDATE jobs SET issue_links = ? WHERE id = ?', [
+      JSON.stringify({ issues: [legacy] }),
+      job.id,
+    ]);
+    clock.advance(10);
+    const reset = { apiUrl: null, secret: '[REDACTED_SECRET]' };
+    if (change === 'before upgrade') {
+      await services.git.updateAccount(account.id, reset);
+    }
+    await backfill(store);
+    const upgraded = await services.jobs.get(job.id);
+    const saved = upgraded.links?.issues[0];
+    assert.ok(saved);
+    assert.equal(
+      saved.endpoint,
+      change === 'before upgrade' ? undefined : before.repo.endpoint
+    );
+    if (change === 'after upgrade') {
+      await services.git.updateAccount(account.id, reset);
+    }
+    const current = await factory(project);
+    assert.ok(current);
+    assert.equal(
+      appliesTo(current.repo, saved),
+      change === 'unchanged' || change === 'default',
+      change
+    );
+  }
 });

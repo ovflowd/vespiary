@@ -16,15 +16,22 @@ npm run gate
 ```
 
 Install Chromium as described under [Dashboard components](#dashboard-components) and keep
-the `v0.3.0-rc.3` tag available for the upgrade test. Landing and review jobs run
-`npm run gate` once on the candidate and report failures and skips. Do not run a baseline.
+the `v0.3.0-rc.3` tag available for the upgrade test. Vespiary jobs, including landing and review, run
+`npm run gate -- --changed` once on the candidate and report failures and skips. Do not run a baseline.
 In a review export set `VESPIARY_GATE_REPO` to the read-only checkout for Git history.
+
+The changed gate compares the working tree (including untracked files) with the merge base of
+HEAD and `origin/main`. Set `VESPIARY_TEST_BASE` for another base. It follows imports from Node
+tests and stories and runs affected stories in light mode at phone and desktop widths.
+Use `npm run test:changed` or `npm run test:storybook:changed` for either suite alone.
+Shared setup, config, CSS, preview dependencies, package or selector edits, missing history,
+deletions and unknown inputs run both full suites in the gate. Changelog edits include docs
+and release notes tests. An unaffected suite is reported as skipped.
 
 The gate runs `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
 `test`, `test:storybook` and `test:upgrade`. It finishes all steps and exits nonzero for
 unexpected failures. For quick feedback use `npm run gate -- --only lint,test`,
-`--skip-storybook` or `--changed` (the light desktop Storybook project only, all other
-checks unchanged). Use `npm run --silent gate -- --json` for JSON on stdout.
+`--skip-storybook`. Use `npm run --silent gate -- --json` for JSON on stdout.
 
 Keep `test/known-failures.json` empty (`[]`) when green. A temporary entry must give
 the test script in `step`, the exact reported `id`, a `reason` and either an `issue`
@@ -139,7 +146,10 @@ npx playwright install --only-shell chromium   # once, for the next command
 node --run test:storybook   # every story in Chromium, light and dark, phone and desktop, with axe
 ```
 
-The full gate covers all four layouts. Storybook defaults to two workers and a 4096 MiB
+The full gate covers all four layouts. CI splits these into four jobs and runs four Node
+shards per version. Each Node version checks coverage after merging all four raw reports.
+The aggregate checks keep their original names.
+Storybook defaults to two workers and a 4096 MiB
 Node heap. Override with `VESPIARY_STORYBOOK_WORKERS` and `VESPIARY_STORYBOOK_HEAP_MB`.
 Set `VESPIARY_CHROMIUM` to a browser executable to override Playwright. Outside CI,
 Vespiary jobs use the system Chrome at `/opt/google/chrome/chrome` if installed.

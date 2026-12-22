@@ -139,8 +139,7 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
 };
 
 /**
- * Only retain personal state for keys still present on write. Compare and
- * swap prevents a simultaneous tab from silently undoing another decision.
+ * Keep dismissals when a source temporarily drops out of the inbox.
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
@@ -264,6 +263,11 @@ const saveChanges = async (
     }
     await s.kv.transaction(async () => {
       const saved = await s.kv.compareAndSet(namespace, scope.owner, previous, {
+        ...Object.fromEntries(
+          Object.entries(previous ?? {}).filter(
+            ([, value]) => value === Number.MAX_SAFE_INTEGER
+          )
+        ),
         ...Object.fromEntries(state),
         muted: [...muted],
       });

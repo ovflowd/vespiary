@@ -121,6 +121,7 @@ for (const driver of DRIVERS) {
         '068_issue_links',
         '069_pending_deliveries',
         '070_git_host_grants',
+        '071_issue_endpoints',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -197,7 +198,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '070_git_host_grants');
+      assert.equal(applied.at(-1), '071_issue_endpoints');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -284,7 +285,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '070_git_host_grants']
+        ['030_audit_publication', '071_issue_endpoints']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -349,6 +350,7 @@ for (const driver of DRIVERS) {
         '068_issue_links',
         '069_pending_deliveries',
         '070_git_host_grants',
+        '071_issue_endpoints',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -415,7 +417,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '070_git_host_grants');
+          assert.equal(applied.at(-1), '071_issue_endpoints');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

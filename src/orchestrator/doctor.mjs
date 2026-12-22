@@ -1,20 +1,19 @@
 import { doctorAction, observeDoctor } from './doctor-policy.mjs';
-import { nudgeText } from './messages.mjs';
+import { nudgeText, workForTimeouts } from './messages.mjs';
 import { classifyPane, promptInput } from './pane.mjs';
 
 /** @import { TmuxDriver } from './tmux-driver.mjs' */
 /** @import { PendingWork, Session, DoctorState, GuardResult } from './types.d.ts' */
 
 /**
- * Check again just before replacing a session. A dim suggestion counts as
- * occupied even when the ordinary guard could replace it safely.
+ * Recheck the same styled input used for delivery before waking or restarting.
  * @param {TmuxDriver} driver - Active session
  * @param {Session} session - Running provider
  */
 const promptBlocker = async (driver, session) => {
   const { runtime } = driver;
   const hints = runtime.getProvider(session.provider).paneHints;
-  const text = await driver.captureInput(hints, true);
+  const text = await driver.captureInput(hints);
   const view = classifyPane(text, hints, runtime.clock.now());
   if (view.busy) {
     return 'agent busy';
@@ -30,7 +29,7 @@ const promptBlocker = async (driver, session) => {
   }
   const input = promptInput(text, hints);
   if (input) {
-    return 'draft or suggestion in prompt';
+    return 'draft in prompt';
   }
   return view.ready && input === '' ? undefined : 'no readable prompt';
 };
@@ -60,7 +59,6 @@ const wakeDoctor = async (driver, pending) => {
   const now = runtime.clock.now();
   const delivery = await driver.typeLine(nudgeText(pending), {
     kind: 'direct',
-    preserveSuggestions: true,
     requests: pending.requests,
   });
   if (delivery === 'uncertain') {
@@ -193,7 +191,12 @@ export const manageDoctor = async (driver, result, pending, active) => {
     sections.find(section => section.id === runtime.id)?.updatedAt ?? null;
   const now = runtime.clock.now();
   const previous = guard.doctor;
-  const state = observeDoctor(previous, pending, lastStatusAt, now);
+  const state = observeDoctor(
+    previous,
+    workForTimeouts(pending, guard),
+    lastStatusAt,
+    now
+  );
   guard.doctor = state;
   result.state.doctor = state;
   const occupied = guardBlocker(result.state);

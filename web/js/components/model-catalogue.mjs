@@ -8,16 +8,15 @@ import {
 import { ActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { MarketplaceDetail } from './marketplace.mjs';
+import { Installations, modelNodeLabel } from './model-installation.mjs';
 import { Notice } from './notice.mjs';
 import { ActionsCell } from './row-actions.mjs';
 import { Toggletip } from './tooltip.mjs';
-import { TruncatedText } from './truncated-text.mjs';
-import { ACTIONS_COLUMN, Badge, DataTable, Meter } from './ui.mjs';
+import { ACTIONS_COLUMN, Badge, DataTable } from './ui.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 
-/** @param {{name:string,id:string}} node - A display name may be shared by multiple nodes. */
-export const modelNodeLabel = node => `${node.name} (${node.id})`;
+export { modelNodeLabel, PullProgress } from './model-installation.mjs';
 
 /** How each fit reads on its badge, and its tone. */
 export const FITS =
@@ -90,21 +89,26 @@ const VariantRow = ({
   }
 
   return html`<tr>
-    <td>
-      <code>${variant.id}</code>
+    <th scope="row">
+      <code class="break-anywhere">${variant.id}</code>
       ${variant.default ? html` <span class="muted small">default</span>` : null}
+    </th>
+    <td data-label="Model details">
+      <div>
+        ${variant.parameters ?? variant.label.match(/[0-9.]+[bm]/i)?.[0] ?? DASH}
+        ·
+        ${variant.quantization ?? variant.id.match(/\b(?:[0-9]+-?bit|i?q[0-9][a-z0-9_]*|(?:mx|b)?fp[0-9]+)\b/i)?.[0] ?? DASH}
+      </div>
+      <div class="muted small">${variant.updatedAt ?? date ?? DASH}</div>
     </td>
-    <td>
-      ${variant.parameters ?? variant.label.match(/[0-9.]+[bm]/i)?.[0] ?? DASH}
+    <td data-label="Disk / memory">
+      <div>${bytes(variant.sizeBytes)} disk</div>
+      <div>${bytes(variant.requiredBytes)} memory</div>
     </td>
-    <td>
-      ${variant.quantization ?? variant.id.match(/\b(?:[0-9]+-?bit|i?q[0-9][a-z0-9_]*|(?:mx|b)?fp[0-9]+)\b/i)?.[0] ?? DASH}
+    <td data-label="Context / input">
+      <div>${variant.context ?? DASH}</div>
+      <div>${input}</div>
     </td>
-    <td>${variant.updatedAt ?? date ?? DASH}</td>
-    <td class="num">${bytes(variant.sizeBytes)}</td>
-    <td class="num">${bytes(variant.requiredBytes)}</td>
-    <td>${variant.context ?? DASH}</td>
-    <td>${input}</td>
     <td>
       <${FitSummary} variant=${variant} inventory=${inventory} />
     </td>
@@ -114,13 +118,9 @@ const VariantRow = ({
 
 const VARIANT_COLUMNS = [
   'Tag',
-  'Parameters',
-  'Quantization',
-  'Updated',
-  { label: 'Disk', class: 'num' },
-  { label: 'Memory', class: 'num' },
-  'Context',
-  'Input',
+  'Model details',
+  'Disk / memory',
+  'Context / input',
   'Fits',
   ACTIONS_COLUMN,
 ];
@@ -133,6 +133,7 @@ const VARIANT_COLUMNS = [
  * @property {string} [updated] - Catalogue date
  * @property {any[]} [inventory] - This family's installations
  * @property {(entry:any)=>(runtime:string,model:any)=>Promise<void>} [remove] - Confirm removal
+ * @property {(entry:any,variant:any)=>Promise<unknown>} [installOn] - Pulls a size onto an inventory node
  * @property {any} model - The catalogue entry
  * @property {Set<string>} [installed] - Models the target node has, by
  * `<runtime>:<name>`
@@ -142,35 +143,6 @@ const VARIANT_COLUMNS = [
  * @property {{ id: string, name: string }} [target] - The node Install puts
  * the model on
  */
-
-/**
- * @param {Pick<ModelCardProps,'inventory'|'remove'>} props - Per-node status
- * @returns {Markup} Installed variants and active pulls
- */
-const Installations = ({ inventory = [], remove }) =>
-  html`<div class="stack">
-    <h3>Installation</h3>
-    ${inventory.map(
-      entry =>
-        html`<div class="stack">
-          <strong>${modelNodeLabel(entry.node)}</strong>
-          ${entry.error ?? (entry.runtimes.some((/** @type {any} */ r) => r.models.length) ? null : 'Not installed')}
-          ${entry.runtimes.flatMap((/** @type {any} */ r) =>
-            r.models.map(
-              (/** @type {any} */ m) =>
-                html`<div class="row">
-                  <${TruncatedText} text=${m.name}><code>${m.name}</code><//
-                  >${m.detail}<${Badge} tone="ok"
-                    >${m.loaded ? 'In memory' : 'Installed'}<//
-                  >
-                  ${remove && r.runtime === 'ollama' ? html`<${ActionButton} class="small danger" label=${`Remove ${m.name} from ${modelNodeLabel(entry.node)}`} onClick=${() => remove(entry)(r.runtime, m)}>Remove<//>` : null}
-                </div>`
-            )
-          )}
-          ${entry.pulls.map((/** @type {any} */ pull) => html`<${PullProgress} pull=${pull} />`)}
-        </div>`
-    )}
-  </div>`;
 
 /** @param {ModelCardProps & {denial:(variant:any)=>string|null}} props - All tags for this runtime */
 function Variants({
@@ -185,7 +157,7 @@ function Variants({
   return html`
     <h3>Versions and sizes</h3>
     <${DataTable}
-      class="table-wrap model-variants"
+      class="model-variants stacked-table"
       caption=${`${model.family} sizes`}
       columns=${VARIANT_COLUMNS}
     >
@@ -280,6 +252,7 @@ export const ModelCard = ({
   updated,
   inventory = [],
   remove,
+  installOn,
 }) => {
   const choices = model.variants.filter(
     (/** @type {any} */ v) => !eligible || eligible.includes(v.id)
@@ -319,38 +292,9 @@ export const ModelCard = ({
     </div>`}
   >
     ${versions}
-    <${Installations} inventory=${inventory} remove=${remove} />
+    <${Installations} ...${{ inventory, remove, installOn, primary }} />
     ${!primary && 'No variant matches the current filters.'}
   <//>`;
-};
-
-/**
- * A pull's progress: a bar while Ollama reports bytes, its status otherwise,
- * and why it failed.
- *
- * @param {{ pull: any }} props - The pull
- * @returns {Markup} The progress
- */
-export const PullProgress = ({ pull }) => {
-  if (pull.state === 'failed') {
-    return html`<p class="small">
-      <${Badge} tone="danger">Failed<//> <code>${pull.model}</code>:
-      ${pull.error}
-    </p>`;
-  }
-
-  if (pull.state === 'done') {
-    return html`<p class="small">
-      <${Badge} tone="ok" icon="check">Pulled<//> <code>${pull.model}</code>
-    </p>`;
-  }
-
-  return html`<${Meter}
-    label=${`Pulling ${pull.model}`}
-    value=${pull.totalBytes ? pull.completedBytes : null}
-    max=${pull.totalBytes || 100}
-    detail=${pull.totalBytes ? `${bytes(pull.completedBytes)} of ${bytes(pull.totalBytes)}` : pull.status}
-  />`;
 };
 
 /** Describe runtime access separately from model features. */

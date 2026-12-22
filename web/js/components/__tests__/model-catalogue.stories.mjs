@@ -6,7 +6,8 @@ import { location } from '../../lib/router.mjs';
 import { TERMS } from '../../lib/terms.mjs';
 import { ModelsPanel } from '../../pages/integrations/models.mjs';
 import { ConfirmHost } from '../dialog.mjs';
-import { FitBadge, ModelCard, PullProgress } from '../model-catalogue.mjs';
+import { FitBadge, ModelCard } from '../model-catalogue.mjs';
+import { Installations, PullProgress } from '../model-installation.mjs';
 import { InstalledModels } from '../model-inventory.mjs';
 import { TermsHost } from '../terms.mjs';
 
@@ -147,7 +148,7 @@ const NODE = {
 export default {
   title: 'Data/ModelCard',
   component: ModelCard,
-  subcomponents: { FitBadge, PullProgress, InstalledModels },
+  subcomponents: { FitBadge, PullProgress, InstalledModels, Installations },
   args: {
     model: QWEN3,
     installed: new Set(['ollama:qwen3:8b']),
@@ -191,12 +192,13 @@ export const PhoneLayout = {
     if (!scroller) {
       throw new Error('Missing variants table wrapper');
     }
-    const tag = within(table).getByText(QWEN3_MLX.variants[0].id).closest('td');
-    await expect(tag?.clientWidth).toBeGreaterThanOrEqual(160);
+    const tag = within(table).getByText(QWEN3_MLX.variants[0].id).closest('th');
+    await expect(tag).toHaveAttribute('scope', 'row');
+    await expect(getComputedStyle(tag?.parentElement ?? table).display).toBe(
+      'grid'
+    );
     await expect(canvasElement.scrollWidth).toBe(canvasElement.clientWidth);
-    await expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
-    scroller.scrollLeft = scroller.scrollWidth;
-    await expect(scroller.scrollLeft).toBeGreaterThan(0);
+    await expect(scroller.scrollWidth).toBe(scroller.clientWidth);
   },
 };
 
@@ -299,6 +301,9 @@ export const States = {
     </div>`,
 };
 
+const installOn = fn(async () => {});
+const removeFrom = fn(async () => {});
+
 /** @type {StoryObj<typeof ModelCard>} */
 export const ModelDetails = {
   args: {
@@ -309,10 +314,67 @@ export const ModelDetails = {
           { ...NODE.runtimes[0], models: [NODE.runtimes[0].models[0]] },
         ],
       },
+      ...Array.from({ length: 29 }, (_, i) => ({
+        node: {
+          id: i === 28 ? 'n2' : `worker-id-${i}`,
+          name: i < 2 ? 'worker' : `worker-${i}`,
+        },
+        runtimes: [],
+        pulls: [],
+      })),
     ],
     updated: '2025-10-10',
-    remove: () => fn(),
+    installOn,
+    remove: () => removeFrom,
     selector: () => html`<span>Install on node-1</span>`,
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const panel = canvas.getByRole('tabpanel', { name: 'Overview' });
+    const table = within(panel).getByRole('table', { name: 'Qwen3 sizes' });
+    const wrapper = table.parentElement;
+    await expect(wrapper?.scrollWidth).toBe(wrapper?.clientWidth);
+    await expect(panel.scrollWidth).toBe(panel.clientWidth);
+
+    const tab = canvas.getByRole('tab', { name: 'Overview' });
+    await userEvent.click(tab);
+    await userEvent.tab();
+    await expect(panel).toHaveFocus();
+    await expect(getComputedStyle(panel).outlineStyle).toBe('solid');
+    await userEvent.click(
+      within(panel).getByRole('heading', { name: 'Installation' })
+    );
+    await expect(getComputedStyle(panel).outlineStyle).toBe('none');
+
+    const region = within(panel).getByRole('region', { name: 'Installation' });
+    const rows = within(region).getAllByRole('listitem');
+    await expect(rows).toHaveLength(30);
+    await expect(
+      within(rows[0]).getByText('node-1')
+    ).toHaveAccessibleDescription('n1');
+    await expect(within(rows[0]).getByText('In memory')).toBeVisible();
+    await userEvent.click(
+      within(rows[0]).getByRole('button', {
+        name: 'Remove qwen3:8b from node-1',
+      })
+    );
+    await expect(removeFrom).toHaveBeenCalledWith(
+      'ollama',
+      NODE.runtimes[0].models[0]
+    );
+    await expect(
+      within(rows[1]).getByText('worker (worker-id-0)')
+    ).toBeVisible();
+    await expect(within(rows[29]).getByText('Not installed')).toBeVisible();
+    await userEvent.click(
+      within(rows[29]).getByRole('button', {
+        name: 'Install qwen3:8b on worker-28',
+      })
+    );
+    await expect(installOn).toHaveBeenCalledWith(
+      args.inventory?.[29],
+      QWEN3.variants[0]
+    );
   },
 };
 
@@ -409,7 +471,9 @@ export const ConfirmInstall = {
     const target = await canvas.findByRole('combobox', { name: 'Install on' });
     await canvas.findByText('qwen3:30b');
     await expect(target).toHaveValue('');
-    await expect(canvas.queryByRole('button', { name: /^Install/ })).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: 'Install 30b' })
+    ).toBeNull();
     const options = within(target);
     const supported = options.getByRole('option', {
       name: 'node-1 · GPU + CPU',

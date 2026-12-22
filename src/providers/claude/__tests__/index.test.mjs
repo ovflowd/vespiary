@@ -199,11 +199,20 @@ describe('claude', () => {
   it("pins the orchestrator's TUI to the classic renderer, and only the TUI", () => {
     const tui = adapter.buildInteractive(orchestratorOptions('claude'));
     assert.equal(settingsOf(tui, '--settings').tui, 'default');
+    assert.equal(settingsOf(tui, '--settings').promptSuggestionEnabled, false);
     const headless = adapter.buildHeadlessTurn?.(orchestratorOptions('claude'));
     assert.ok(headless);
     assert.equal(settingsOf(headless, '--settings').tui, undefined);
+    assert.equal(
+      settingsOf(headless, '--settings').promptSuggestionEnabled,
+      undefined
+    );
     const job = adapter.buildExec(buildOptions({ settings }));
     assert.equal(settingsOf(job, '--settings').tui, undefined);
+    assert.equal(
+      settingsOf(job, '--settings').promptSuggestionEnabled,
+      undefined
+    );
   });
 
   it('signs a login account in with claude auth login', () => {

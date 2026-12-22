@@ -184,7 +184,22 @@ export const BulkActions = {
       await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
       await canvas.findByText('2 selected');
       if (action === '1h') {
-        await userEvent.selectOptions(canvas.getByLabelText('Snooze'), action);
+        const snooze = canvas.getByRole('button', { name: 'Snooze' });
+        await userEvent.click(snooze);
+        const durations = canvas.getByRole('group', {
+          name: 'Snooze duration',
+        });
+        await expect(
+          within(durations).getByRole('button', { name: '1 day' })
+        ).toBeVisible();
+        await userEvent.keyboard('{Escape}');
+        await expect(durations).not.toBeVisible();
+        await expect(snooze).toHaveFocus();
+        await userEvent.click(snooze);
+        await userEvent.click(
+          within(durations).getByRole('button', { name: '1 hour' })
+        );
+        await expect(durations).not.toBeVisible();
       } else {
         await userEvent.click(
           canvas.getByRole('button', {

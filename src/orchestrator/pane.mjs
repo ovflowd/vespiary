@@ -1,5 +1,4 @@
 import { hash } from 'node:crypto';
-import { stripVTControlCharacters } from 'node:util';
 
 import { collapseWhitespace, truncate } from '#core/text.mjs';
 import { parseResetsAt } from '#providers/limits.mjs';
@@ -607,12 +606,10 @@ export const inputReader = tmux => {
   let transcript = null;
   /**
    * @param {PaneHints} hints - Provider patterns
-   * @param {boolean} preserveSuggestions - Treat grey placeholders as occupied
    */
-  return async (hints, preserveSuggestions = false) => {
+  return async hints => {
     const positioned = await captureForInput(tmux, hints);
-    const read = preserveSuggestions ? stripVTControlCharacters : inputPane;
-    const pane = read(positioned.text, hints);
+    const pane = inputPane(positioned.text, hints);
     const lines = pane.split('\n');
     const box = inputBox(lines, hints.composer);
     if (!box || !lines[box.start].startsWith('›')) {

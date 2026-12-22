@@ -203,12 +203,24 @@ export const SectionAndTabSearch = {
     const search = await canvas.findByRole('searchbox');
     for (const tab of ['web', 'voice']) {
       await userEvent.clear(search);
-      await userEvent.type(search, `messaging ${tab}`);
+      await userEvent.type(search, `messaging ${tab}`, { skipClick: true });
+      await expect(search).toHaveFocus();
+      await expect(search).toHaveValue(`messaging ${tab}`);
       await waitFor(() =>
         expect(location.value.path).toBe(`/settings/messaging/${tab}`)
       );
       await expect(location.value.query.get('q')).toBe(`messaging ${tab}`);
     }
+    // Clear and start typing again before the browser paints the restored tab.
+    for (const value of ['', 'm']) {
+      /** @type {HTMLInputElement} */ (search).value = value;
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+      await Promise.resolve();
+    }
+    await waitFor(() =>
+      expect(location.value.path).toBe('/settings/messaging/progress')
+    );
+    await expect(search).toHaveValue('m');
     await userEvent.clear(search);
     await waitFor(() =>
       expect(location.value.path).toBe('/settings/messaging/progress')

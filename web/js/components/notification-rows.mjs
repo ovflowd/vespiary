@@ -92,6 +92,21 @@ export const Row = ({ row, project, change, check }) => {
     }
     open.value = false;
   };
+  const actions = html`<div class="inbox-row-actions">
+    <${Destination} ...${{ row, visit, expanded, expand }} />
+    ${
+      !check &&
+      !row.review &&
+      html`
+        <${More} ...${{ row, project, change, expanded, expand }} />
+        <${IconButton}
+          icon="close"
+          label="Dismiss"
+          onClick=${() => change('dismiss', row.key)}
+        />
+      `
+    }
+  </div>`;
   return html`<li
     class="inbox-row"
     data-read=${String(row.read)}
@@ -103,22 +118,11 @@ export const Row = ({ row, project, change, check }) => {
         ><${Icon} name=${icons[row.kind] ?? 'bell'}
       /></span>`
     }
-    <${RowCopy} ...${{ row, project, visit, expanded }} />
-    <div class="inbox-row-actions">
-      <${Destination} ...${{ row, visit, expanded, expand }} />
-      ${
-        !check &&
-        !row.review &&
-        html`
-          <${More} ...${{ row, project, change, expanded, expand }} />
-          <${IconButton}
-            icon="close"
-            label="Dismiss"
-            onClick=${() => change('dismiss', row.key)}
-          />
-        `
-      }
-    </div>
+    <${RowCopy}
+      ...${{ row, project, visit, expanded }}
+      actions=${row.actionable ? actions : null}
+    />
+    ${!row.actionable && actions}
     <${History} row=${row} expanded=${expanded} visit=${visit} />
   </li>`;
 };
@@ -199,9 +203,9 @@ const More = ({ row, project, change, expanded, expand }) => {
   <//>`;
 };
 
-/** @param {{row:Entry,project?:import('./project-link.mjs').Project,visit:()=>void,expanded:boolean}} props - Notification context
+/** @param {{row:Entry,project?:import('./project-link.mjs').Project,visit:()=>void,expanded:boolean,actions:Markup}} props - Notification context
  * @returns {Markup} Readable title, timestamp and detail */
-function RowCopy({ row, project, visit, expanded }) {
+function RowCopy({ row, project, visit, expanded, actions }) {
   const grouped = alertSummary(row);
   const title = row.kind === 'job' ? workTitle(row.title) : row.title;
   const heading = grouped
@@ -227,10 +231,16 @@ function RowCopy({ row, project, visit, expanded }) {
         ${inlineMarkdown(row.detail, false)}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} at=${row.at} actor=${row.requestedBy} />` : null}
       </p>`
     }
-    <div class="inbox-buttons">
-      ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectName ?? row.projectId} onClick=${visit} />`}
-      ${row.personName && row.personId && html`<a href=${href('/people')} onClick=${visit}>${row.personName}</a>`}
-      ${!grouped && (row.history?.length ? row.summary : html`<${Occurrences} row=${row} />`)}
+    <div class="inbox-row-footer">
+      <div
+        class="inbox-buttons"
+        data-project=${row.projectId ? 'true' : undefined}
+      >
+        ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectName ?? row.projectId} onClick=${visit} />`}
+        ${row.personName && row.personId && html`<a href=${href('/people')} onClick=${visit}>${row.personName}</a>`}
+        ${!grouped && (row.history?.length ? row.summary : html`<${Occurrences} row=${row} />`)}
+      </div>
+      ${actions}
     </div>
   </div>`;
 }

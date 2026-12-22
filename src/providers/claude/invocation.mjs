@@ -111,7 +111,10 @@ const settingsFile = (opts, name, tui) => {
     ...gate,
     ...permissions,
     ...statusLine,
-    ...(tui && { tui: CLAUDE_CLASSIC_RENDERER }),
+    ...(tui && {
+      tui: CLAUDE_CLASSIC_RENDERER,
+      promptSuggestionEnabled: false,
+    }),
   });
 };
 

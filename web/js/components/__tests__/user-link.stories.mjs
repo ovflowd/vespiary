@@ -1,4 +1,4 @@
-import { expect, spyOn, waitFor } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -115,10 +115,21 @@ export const Historical = {
 
 /** @type {StoryObj<typeof UserLink>} */
 export const Person = {
-  args: { personId: person.id },
+  args: { personId: person.id, at: 1700000000000 },
   play: async ({ canvas }) => {
     const author = await canvas.findByRole('link', { name: person.name });
     await expect(author).toHaveAttribute('href', path);
+    const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
+      undefined
+    );
+    try {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Copy ISO timestamp' })
+      );
+      await expect(copy).toHaveBeenCalledWith('2023-11-14T22:13:20.000Z');
+    } finally {
+      copy.mockRestore();
+    }
   },
 };
 

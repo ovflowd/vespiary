@@ -139,9 +139,8 @@ export const readForGuard = async (driver, provider, activity) => {
  * @param {TmuxDriver} driver - Interactive session
  * @param {PaneHints} hints - Provider patterns
  * @param {boolean} usageRetry - May type over a previous limit notice
- * @param {boolean} preserveSuggestions - Require a visually blank composer
  */
-const reader = (driver, hints, usageRetry, preserveSuggestions = false) => {
+const reader = (driver, hints, usageRetry) => {
   const { runtime, tmux } = driver;
   // The store check yields, as does the final capture. Fence the actual
   // keypress synchronously so neither an edit nor a new term slips through.
@@ -155,7 +154,7 @@ const reader = (driver, hints, usageRetry, preserveSuggestions = false) => {
    * @param {string} [before] - Previous display when waiting for the first echo
    */
   const capture = async before => {
-    let pane = await driver.captureInput(hints, preserveSuggestions);
+    let pane = await driver.captureInput(hints);
     // A redraw can stop at an old prompt in scrollback or repaint the old
     // empty box. Neither shows what happened to the text we just sent.
     if (before && runtime.guard.outstanding?.provisional) {
@@ -164,7 +163,7 @@ const reader = (driver, hints, usageRetry, preserveSuggestions = false) => {
           break;
         }
         await driver.sleep(driver.typeDelayMs);
-        pane = await driver.captureInput(hints, preserveSuggestions);
+        pane = await driver.captureInput(hints);
       }
       if (before.startsWith(pane.trimEnd())) {
         return pane;
@@ -402,12 +401,7 @@ export const submitLine = async (
   if (driver.pendingTurn) {
     return 'deferred';
   }
-  const pane = reader(
-    driver,
-    hints,
-    wake.kind === 'usage',
-    wake.preserveSuggestions
-  );
+  const pane = reader(driver, hints, wake.kind === 'usage');
   const { runtime, unchanged } = pane;
   const prepared = await prepare(pane, wake.recover);
   if (!prepared) {

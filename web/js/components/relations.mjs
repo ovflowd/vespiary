@@ -7,10 +7,10 @@ import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { ActionButton } from './buttons.mjs';
-import { Modal } from './dialog.mjs';
+import { confirmAction, Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
-import { Tooltip } from './tooltip.mjs';
+import { Toggletip, Tooltip } from './tooltip.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { StateBadge, Card } from './ui.mjs';
 
@@ -172,8 +172,6 @@ export function Stack({ job, close }) {
   let review = 0,
     fix = 0;
   return html`<div class="job-stack">
-    <${SpawnAction} job=${job} label="＋ Add to stack" />
-    <${StackMenu} job=${job} />
     ${job.stack?.map((/** @type {any} */ row) => {
       let step = names[row.type] ?? 'Build';
       if (row.type === 'reviewOf') {
@@ -232,8 +230,10 @@ export function StackPill({ job }) {
       title=${`Stack #${rows[0].id}`}
       open=${open}
       onClose=${() => set(false)}
-      ><${Stack} job=${job} close=${() => set(false)}
-    /><//>`;
+    >
+      <${StackActions} job=${job} />
+      <${Stack} job=${job} close=${() => set(false)} />
+    <//>`;
 }
 
 /** @param {{job:any}} props - Aggregate */
@@ -280,10 +280,14 @@ export function Relations({ job }) {
           <${SpawnAction} job=${job} /><${SpawnAction} job=${job} sub />
         </div>`
       }
-      <${StackMenu} job=${job} />
+      <${StackActions} job=${job} />
       ${
         job.stack?.length > 1 &&
-        html`<${Disclosure} label="Stack" icon="layers">
+        html`<${Disclosure}
+          label="Stack"
+          icon="layers"
+          class="stack-disclosure"
+        >
           <${Stack} job=${job} />
         <//>`
       }
@@ -310,21 +314,48 @@ export function RelationEvents({ job }) {
   </div>`;
 }
 
-/** @param {{job:any}} props - Current job */
-function StackMenu({ job }) {
+/** Show the controls for an existing stack or a detached job.
+ * @param {{job:any}} props - Current job */
+function StackActions({ job }) {
   const current = job.stack?.find((/** @type {any} */ r) => r.id === job.id);
-  if (!isAdmin() || !(current?.relatedId || current?.detached)) {
+  const canToggle = current?.relatedId || current?.detached;
+  if (!isAdmin() || !(job.stack?.length > 1 || canToggle)) {
     return null;
   }
+  const removing = !current?.detached;
   /** Only adjust the visualization, preserving provenance and budgets. */
   async function toggle() {
+    if (removing) {
+      const confirmed = await confirmAction({
+        title: 'Remove from stack?',
+        confirmLabel: 'Remove',
+        danger: true,
+      });
+      if (!confirmed) {
+        return;
+      }
+    }
     await api.post(`/jobs/${encodeURIComponent(job.id)}/stack`, {
-      detached: !current.detached,
+      detached: removing,
     });
   }
-  return html`<${Disclosure} label="Stack actions">
-    <${ActionButton} onClick=${toggle}
-      >${current.detached ? 'Rejoin stack' : 'Remove from stack'}<//
-    >
-  <//>`;
+  return html`<div class="stack-actions">
+    <${SpawnAction} job=${job} label="＋ Add to stack" />
+    ${
+      canToggle &&
+      html`<${Toggletip}
+        label="Stack actions"
+        triggerClass="icon"
+        icon=${html`<${Icon} name="more" />`}
+        closeOnSelect
+      >
+        <${ActionButton}
+          class=${removing ? 'danger' : undefined}
+          opensDialog=${removing}
+          onClick=${toggle}
+          >${removing ? 'Remove from stack' : 'Rejoin stack'}<//
+        >
+      <//>`
+    }
+  </div>`;
 }

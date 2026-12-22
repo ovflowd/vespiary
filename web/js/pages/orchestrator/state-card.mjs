@@ -76,8 +76,9 @@ const tokensToday = data => {
  * @param {{ data: any }} props - GET /orchestrator/status
  * @returns {Markup} The key-value pairs that apply
  */
-const StateHistory = ({ data }) => {
+export const StateHistory = ({ data }) => {
   const pending = data.pending;
+  const waiting = status.value?.approvals.pending ?? 0;
 
   const screen =
     SCREEN_HINTS[/** @type {keyof typeof SCREEN_HINTS} */ (data.screen)];
@@ -88,10 +89,11 @@ const StateHistory = ({ data }) => {
       ? html`<${Entry} term="Waiting for it">
           ${plural(pending.requests ?? 0, 'request')},
           ${plural(pending.jobs ?? 0, 'finished job')},
-          ${plural(pending.approvals ?? 0, 'approval')}
+          ${plural(pending.approvals ?? 0, 'decided approval')}
         <//>`
       : null
   }
+  ${waiting > 0 ? html`<${Entry} term="Waiting for you">${plural(waiting, 'approval')}<//>` : null}
   ${data.wakeReason ? html`<${Entry} term="Wake">waiting to wake: ${data.wakeReason}<//>` : null}
   ${data.lastHeartbeatAt ? html`<${Entry} term="Last heartbeat"><${Time} at=${data.lastHeartbeatAt} /><//>` : null}
   ${data.lastNudgeAt ? html`<${Entry} term="Last nudge"><${Time} at=${data.lastNudgeAt} /><//>` : null}

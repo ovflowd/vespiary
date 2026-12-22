@@ -994,6 +994,7 @@ a.stat:hover {
   background: var(--neutral-soft);
   color: var(--text);
   white-space: nowrap;
+  overflow-wrap: normal;
   /* htm drops the line break between a badge and the text after it, so the
      space comes from here. */
   margin-inline-end: 0.4rem;
@@ -1143,10 +1144,6 @@ button.badge.neutral:hover {
   list-style: none;
   padding: 0.25rem;
   margin: 0;
-}
-.model-nodes .badge {
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .cli-commands p {
   margin: 0 0 0.35rem;
@@ -6661,13 +6658,20 @@ body:has(.console-full) {
   position: sticky;
   top: 0;
   z-index: 1;
-  gap: 0.25rem;
+  flex-wrap: nowrap;
+  gap: 0;
   padding-block: 0.3rem;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
-.inbox-selection select {
-  width: auto;
+.inbox-selection > span:first-child {
+  margin-inline-end: 0.25rem;
+  white-space: nowrap;
+}
+.inbox-selection button.icon {
+  --icon-height: var(--control-lg);
+  width: 2.4rem;
+  min-width: 2.4rem;
 }
 .inbox-row > input[type='checkbox'] {
   justify-self: center;
@@ -6676,6 +6680,8 @@ body:has(.console-full) {
 .inbox-scroll {
   position: relative;
   overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  padding-inline: 0.25rem;
   overscroll-behavior: contain;
   min-height: 0;
 }
@@ -6885,6 +6891,28 @@ button.preference-switch[aria-checked='true'] {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.45rem;
+}
+.inbox-attention .inbox-row-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+.inbox-attention .inbox-row-footer > .inbox-buttons {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.inbox-row-footer > .inbox-buttons:empty {
+  display: none;
+}
+.inbox-attention .inbox-row-actions {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+}
+@container inbox (min-width: 23rem) {
+  .inbox-attention .inbox-row-footer > .inbox-buttons[data-project='true'] {
+    flex-basis: 8rem;
+  }
 }
 .inbox-row-actions:empty {
   display: none;
@@ -7792,17 +7820,40 @@ button.model-trigger.agent-label {
   white-space: normal;
 }
 
-.model-variants th,
-.model-variants td {
-  white-space: nowrap;
+.model-variants :is(th, td) {
+  padding-inline: 0.5rem;
 }
-.model-variants td:first-child {
-  min-width: 12rem;
-  white-space: normal;
+.model-variants tbody th {
+  width: 32%;
 }
-.model-variants td:nth-last-child(2) {
-  min-width: 9rem;
-  white-space: normal;
+@container (width < 54rem) {
+  .model-variants tbody th {
+    grid-column: 1 / -1;
+    width: auto;
+  }
+  .model-variants tbody .row-actions {
+    justify-content: flex-start;
+  }
+}
+.model-installations {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.model-installations > li {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.model-installation-line > :first-child {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.model-installed-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .inventory-name {
@@ -8178,12 +8229,17 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
 .finding-table {
   container: findings / inline-size;
 }
+.finding-table :is(th, td) {
+  padding-inline: 0.5rem;
+}
 .finding-summary {
-  width: 40%;
+  width: 100%;
+  min-width: 12rem;
 }
 .finding-source,
 .finding-location {
-  width: 20%;
+  width: 9rem;
+  min-width: 9rem;
 }
 .finding-table :is(.finding-summary, .finding-source, .finding-location) {
   max-width: 0;
@@ -8191,10 +8247,16 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
 .finding-table :is(.finding-summary, .finding-location) > .single-value {
   max-width: 100%;
 }
-.finding-class .badge {
-  display: inline-block;
-  white-space: normal;
-  overflow-wrap: anywhere;
+.finding-badge {
+  width: 1%;
+}
+.finding-table td > .badge,
+.finding-source .badge {
+  margin-inline-end: 0;
+}
+.finding-source .row-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
 }
 .finding-title {
   width: 100%;
@@ -8212,19 +8274,28 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
   white-space: normal;
 }
 .finding-age {
+  width: 1%;
   white-space: nowrap;
 }
-@container findings (max-width: 48rem) {
+@container findings (width < 56rem) {
   .finding-table > table,
+  .finding-table > table > thead,
+  .finding-table > table > thead > tr,
   .finding-table > table > tbody {
     display: block;
   }
-  .finding-table > table > thead {
+  .finding-table thead th:not(.select-cell) {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;
     height: 1px;
+    padding: 0;
     overflow: hidden;
+  }
+  .finding-table thead .select-cell {
+    display: block;
+    width: auto;
+    padding-inline: 0.75rem;
   }
   .finding-table > table > tbody > tr {
     display: flex;
@@ -8239,24 +8310,16 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
     padding: 0;
     min-width: 0;
     max-width: 100%;
-  }
-  .finding-table :is(.finding-summary, .finding-source, .finding-location) {
-    max-width: 100%;
+    width: auto;
   }
   .finding-table .finding-summary {
     flex-basis: 100%;
   }
   .finding-table :is(.finding-source, .finding-location) {
-    flex: 1 1 10rem;
-  }
-  .finding-table .finding-source .row-actions {
-    justify-content: flex-start;
-  }
-  .finding-table :is(.finding-age, td.actions-cell) {
-    white-space: normal;
+    flex: 1 1 9rem;
   }
   .finding-table td.actions-cell {
-    width: auto;
+    white-space: normal;
     margin-left: auto;
   }
   .finding-table td.actions-cell > .row-actions {
@@ -8367,7 +8430,8 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
   }
 }
 
-.history-export {
+.history-export,
+.inbox-snooze {
   position-area: block-end span-inline-start;
   position-try-fallbacks: flip-block, flip-inline;
   margin: 0.35rem 0;
@@ -8378,7 +8442,8 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
-.history-export button {
+.history-export button,
+.inbox-snooze button {
   display: flex;
   width: 100%;
   justify-content: flex-start;

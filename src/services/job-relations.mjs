@@ -19,8 +19,9 @@ function link(row) {
     at: Number(row.created_at ?? row.born),
     id: row.id,
     title:
-      row.original ??
-      row.title.replace(/^(?:(?:(?:Fix|Review) )+round \d+:\s*)+/u, ''),
+      row.original ||
+      row.title.replace(/^(?:(?:(?:Fix|Review) )+round \d+:\s*)+/u, '') ||
+      row.title,
     provider: row.provider,
     model: row.model,
     state: row.state,

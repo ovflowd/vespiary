@@ -296,3 +296,55 @@ for (const [source, { kind, seed }] of Object.entries(legacyOccurrences)) {
     );
   });
 }
+
+it('keeps an older development post explicitly unread across refreshes', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  const { id } = await s.people.create({ name: 'Owner', roles: ['owner'] });
+  const scope = { ...all, recipientId: id, owner: `person:${id}` };
+  await s.webChat.append({
+    personId: id,
+    kind: 'progress',
+    direction: 'out',
+    text: 'Completed build',
+    ownerOnly: true,
+  });
+  clock.advance(day + 1);
+  const now = clock.now();
+  const aged = await notifications(s, scope, now, page);
+  const [row] = aged.items;
+  assert.equal(row.read, true);
+  await notifications(s, scope, now, {
+    ...page,
+    change: { action: 'unread', key: row.key },
+  });
+  const refreshed = await notifications(s, scope, now, page);
+  assert.equal(refreshed.items[0]?.read, false);
+});
+
+it('keeps a development dismissal when a temporary archive hides it during a write', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  const { id } = await s.people.create({ name: 'Owner', roles: ['owner'] });
+  const scope = { ...all, recipientId: id, owner: `person:${id}` };
+  await s.webChat.append({
+    personId: id,
+    kind: 'progress',
+    direction: 'out',
+    text: 'Completed build',
+    ownerOnly: true,
+  });
+  const now = clock.now();
+  const before = await notifications(s, scope, now, page);
+  const dismissed = await notifications(s, scope, now, {
+    ...page,
+    change: { action: 'dismiss', key: before.items[0].key },
+  });
+  assert.deepEqual(dismissed.items, []);
+  await notifications(s, scope, now + 7 * day, {
+    ...page,
+    change: { action: 'readAll' },
+  });
+  const restored = await notifications(s, scope, now, page);
+  assert.deepEqual(restored.items, []);
+});

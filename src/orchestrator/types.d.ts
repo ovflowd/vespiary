@@ -143,7 +143,6 @@ export interface PendingWork {
 export type GuardSettings = Settings['orchestrator']['guard'];
 
 export interface Wake {
-  preserveSuggestions?: boolean;
   requests?: PendingWork['requests'];
   onReply?: () => Promise<void>;
   valid?: () => Promise<boolean>;

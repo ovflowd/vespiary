@@ -23,6 +23,8 @@ mockHookHost();
 /** @import { Spawner, Tmux } from '../../types.d.ts' */
 
 export const READY_PANE = 'Claude\n\n> \n';
+export const DRAFT_PANE = 'Claude\n\n> try this\n';
+export const SUGGESTION_PANE = 'Claude\n\n> \x1b[38;5;244mtry this\x1b[0m\n';
 export const DIALOG_PANE =
   'Bash(git push --force)\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n';
 

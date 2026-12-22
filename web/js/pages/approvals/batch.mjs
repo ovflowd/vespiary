@@ -7,6 +7,8 @@ import { api } from '../../lib/api.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import {
+  batchDraft,
+  batchDraftKey,
   partitionApprovalBatch,
   requestDraft,
 } from '../../lib/request-drafts.mjs';
@@ -116,10 +118,8 @@ async function submit(command, rows) {
   const { action, reviewChoice, option, type, label } = command;
   const passkey = action === 'approve' || type === 'land';
   const required = type === 'request_clarification';
-  const draft = `approval-batch:${option}:${rows
-    .map(row => row.id)
-    .toSorted()
-    .join()}`;
+  const ids = rows.map(row => row.id);
+  const draft = batchDraftKey(option, ids);
   const confirmed = await confirmAction({
     title: `${label} (${rows.length})?`,
     danger: true,
@@ -137,10 +137,10 @@ async function submit(command, rows) {
   if (!confirmed) {
     return null;
   }
+  const submitted = batchDraft(option, ids);
   if (passkey) {
     await signIn();
   }
-  const ids = rows.map(row => row.id);
   if (action === 'approve') {
     return api.post('/approvals/bulk-approve', { ids });
   }
@@ -149,9 +149,9 @@ async function submit(command, rows) {
     action,
     reviewChoice,
     option,
-    note: option ? requestDraft(draft).text.trim() : undefined,
+    note: submitted.note,
   });
-  requestDraft(draft).discard();
+  submitted.complete(result);
   return result;
 }
 

@@ -13,6 +13,7 @@ export const issueProvider = (project, writes = []) => {
   const repo = {
     projectId: project.id,
     connectionId: 'connection-test',
+    endpoint: 'fixture',
     domain: fixtures.hostname,
     path: fixtures.pathname.slice(1).replace(/\.git$/, ''),
     host: fixtures.hostname === 'gitlab.com' ? 'gitlab' : 'github',

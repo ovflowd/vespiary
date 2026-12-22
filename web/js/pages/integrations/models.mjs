@@ -257,6 +257,7 @@ const Catalogue = ({ nodes, reload, name }) => {
                       history=${isAdmin() ? html`<${Activity} category="models" names=${model.variants.map((/** @type {any} */ v) => v.id)} q="" receipts=${[]} />` : null}
                       updated=${model.updatedAt}
                       onInstall=${isAdmin() && node ? installer(node, model, reload) : undefined}
+                      installOn=${isAdmin() ? (/** @type {any} */ entry, /** @type {any} */ variant) => installer(entry, model, reload)(variant) : undefined}
                       inventory=${familyNodes(model, nodes)}
                       remove=${isAdmin() ? (/** @type {any} */ entry) => remover(entry, reload) : undefined}
                     />`

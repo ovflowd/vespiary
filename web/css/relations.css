@@ -157,14 +157,29 @@ a.stack-step:hover {
 .relation-actions {
   grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
 }
-.relation-actions > button {
+.relation-actions > button,
+.stack-actions > button {
   padding-inline: 0.5rem;
   font-size: 0.85rem;
   text-wrap: balance;
 }
+.stack-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.stack-actions + .job-stack {
+  margin-top: 0.5rem;
+}
 .relations-body > .disclosure {
   padding-top: 0.5rem;
   border-top: 1px solid var(--border);
+}
+.stack-disclosure > summary {
+  padding-inline-start: 0;
+}
+.stack-disclosure > .disclosure-body {
+  padding: 0;
 }
 .job-header-ancestors {
   overflow-wrap: anywhere;

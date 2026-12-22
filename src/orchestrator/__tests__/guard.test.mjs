@@ -408,6 +408,41 @@ describe('orchestrator guard policy', () => {
     assert.deepEqual(action, { type: 'heartbeat', text: HEARTBEAT_TEXT });
   });
 
+  it('never treats owner-only approvals as ignored work', () => {
+    const guard = harness({ heartbeatAfterMin: [] });
+    const pending = {
+      ...NOTHING,
+      approvals: [{ ref: 'A777', state: 'pending', summary: 'Owner only' }],
+    };
+    guard.observe({ pending, ready: true });
+    guard.advance(60 * MIN);
+    const result = guard.observe({ pending, ready: true });
+    assert.equal(result.status, 'idle');
+    assert.deepEqual(result.actions, []);
+    assert.deepEqual(result.state.waitingSince, {});
+    guard.observe({ pending: { ...pending, requests: REQUEST.requests } });
+    guard.advance(STALE_PENDING_MS);
+    assert.equal(guard.observe({ pending: REQUEST }).status, 'stale');
+  });
+
+  it('times an actionable answer only after its wake', () => {
+    const guard = harness();
+    const pending = {
+      ...NOTHING,
+      approvals: [{ ref: 'A777', state: 'approved', summary: 'Proceed' }],
+    };
+    guard.observe({ pending, dialog: true });
+    guard.advance(STALE_PENDING_MS);
+    const wake = guard.observe({ pending, ready: true });
+    assert.equal(wake.status, 'idle');
+    assert.equal(ofType(wake.actions, 'nudge').length, 1);
+    guard.observe({ pending });
+    guard.advance(STALE_PENDING_MS);
+    const stale = guard.observe({ pending });
+    assert.equal(stale.status, 'stale');
+    assert.equal(alertsOf(stale.actions, 'orchestrator.stale').length, 1);
+  });
+
   it('marks the orchestrator stale and alerts after three minutes, once per hour', () => {
     const guard = harness({
       nudgeAfterIdleSec: 86_400,

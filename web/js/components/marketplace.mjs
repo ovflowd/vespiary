@@ -267,6 +267,19 @@ export const MarketBack = ({ models }) => {
   >`;
 };
 
+/**
+ * Clear the panel's keyboard focus when a pointer clicks its content.
+ * @param {MouseEvent} event - Click inside a model panel
+ */
+const clearModelPanelFocus = event => {
+  const panel = /** @type {HTMLElement} */ (event.currentTarget).closest(
+    '[role="tabpanel"]'
+  );
+  if (event.detail > 0 && panel && document.activeElement === panel) {
+    /** @type {HTMLElement} */ (panel).blur();
+  }
+};
+
 /** @param {{item:any,action?:Markup,metadata?:Markup,children?:Markup,versions?:Markup,requirements?:Markup,permissions?:Markup,releases?:Markup,history?:Markup,review?:Markup}} props - Shared item detail and publication-specific content */
 export function MarketplaceDetail({
   item,
@@ -300,7 +313,14 @@ export function MarketplaceDetail({
           value=${tab}
           onChange=${changeFilter('tab')}
         />
-        <${TabPanel} id=${tab}><div class="stack">${panels[tab]}</div><//>
+        <${TabPanel} id=${tab}>
+          <div
+            class="stack"
+            onClick=${item.category === 'models' ? clearModelPanelFocus : undefined}
+          >
+            ${panels[tab]}
+          </div>
+        <//>
         ${review}
       </div>
       <${Card} title="About" class="market-about">

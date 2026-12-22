@@ -90,3 +90,14 @@ export const NarrowFleet = {
     await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
   },
 };
+
+/** @type {StoryObj<typeof ClusterCard>} */
+export const StoppedRollout = {
+  args: { plan: { ...plan, status: 'cancelled', nodes: [primary] } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('button', { name: 'not started' })
+    ).toHaveAccessibleDescription(/ended before this node started/);
+  },
+};

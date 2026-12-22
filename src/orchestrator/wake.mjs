@@ -5,6 +5,7 @@ import {
   HEARTBEAT_TEXT,
   nudgeText,
   validDecision,
+  workForTimeouts,
 } from './messages.mjs';
 
 /** @import { GuardAction, GuardResult, GuardSettings, GuardState, PaneObservation, PendingWork } from './types.d.ts' */
@@ -44,7 +45,9 @@ export const doctorParticipants = doctor =>
 export const workKeys = pending => [
   ...pending.requests.map(requestKey),
   ...pending.jobs.map(item => `job:${item.id}`),
-  ...pending.approvals.map(item => `approval:${item.ref}`),
+  ...pending.approvals
+    .filter(validDecision)
+    .map(item => `approval:${item.ref}`),
 ];
 
 /**
@@ -164,7 +167,10 @@ export const trackWaiting = (state, observation, pending, now) => {
     observation.busy || observation.activity
       ? {}
       : Object.fromEntries(
-          keys.map(key => [key, state.waitingSince[key] ?? now])
+          workKeys(workForTimeouts(pending, state)).map(key => [
+            key,
+            state.waitingSince[key] ?? now,
+          ])
         );
   const waits = Object.entries(state.waitingSince)
     .filter(([key]) => !state.recoveredKeys.includes(key))

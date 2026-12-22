@@ -1,7 +1,7 @@
-import { useLayoutEffect, useState } from 'preact/hooks';
+import { useId, useLayoutEffect, useState } from 'preact/hooks';
 
 import { IconButton } from '../components/buttons.mjs';
-import { exportAction, useBulk } from './bulk.mjs';
+import { useBulk } from './bulk.mjs';
 import { html } from './html.mjs';
 import { toast, toastError } from './toast.mjs';
 
@@ -20,10 +20,6 @@ export function useInboxSelection(filtered, change, noticeTitle, selecting) {
   }, [selecting]);
   const count = bulk.selected.length;
   const unread = bulk.selected.filter(row => !row.read);
-  const download = exportAction(
-    'notifications',
-    bulk.selected.map(row => ({ id: row.key, title: noticeTitle(row) }))
-  );
 
   /** @param {string} action - Apply to the selected rows */
   async function run(action) {
@@ -64,66 +60,106 @@ export function useInboxSelection(filtered, change, noticeTitle, selecting) {
         total: rows.length,
         unread: unread.length,
         run,
-        download,
         clear: bulk.clear,
         selectAll: bulk.selectAll,
       }),
   };
 }
 
-/** @param {{busy:boolean,count:number,total:number,unread:number,run:(action:string)=>Promise<void>,download:ReturnType<typeof exportAction>,clear:()=>void,selectAll:()=>Promise<void>}} options - Selection controls */
+/** @param {KeyboardEvent & {currentTarget: HTMLDivElement}} event - Key within the toolbar */
+function keepSheetOpen(event) {
+  if (event.key !== 'Escape') {
+    return;
+  }
+  const menu = event.currentTarget.querySelector('.inbox-snooze:popover-open');
+  if (menu instanceof HTMLElement) {
+    event.preventDefault();
+    event.stopPropagation();
+    menu.hidePopover();
+    const trigger = event.currentTarget.querySelector(
+      ':scope > button[popovertarget]'
+    );
+    if (trigger instanceof HTMLButtonElement) {
+      trigger.focus();
+    }
+  }
+}
+
+/** @param {{busy:boolean,count:number,total:number,unread:number,run:(action:string)=>Promise<void>,clear:()=>void,selectAll:()=>Promise<void>}} options - Selection controls */
 function selectionBar(options) {
   const { busy, count, total, unread } = options;
-  const { run, download, clear, selectAll } = options;
+  const { run, clear, selectAll } = options;
   return html`<div
     class="inbox-buttons inbox-selection"
+    onKeyDown=${keepSheetOpen}
     role="group"
     aria-label="Selection"
   >
     <span aria-live="polite">${count} selected</span>
-    <button
-      class="sm ghost"
+    <${IconButton}
+      icon="check"
+      label="Select all"
       disabled=${busy || count === total}
       onClick=${selectAll}
-    >
-      Select all
-    </button>
-    <button
-      class="sm"
+    />
+    <${IconButton}
+      icon="eye"
+      label="Mark read"
       disabled=${busy || !unread || unread > 1000}
       onClick=${() => run('readSelected')}
-    >
-      Mark read
-    </button>
-    <button
-      class="sm"
+    />
+    <${IconButton}
+      icon="archive"
+      label="Dismiss"
       disabled=${busy || !count}
       onClick=${() => run('dismiss')}
-    >
-      Dismiss
-    </button>
-    <select
-      class="button sm"
-      aria-label="Snooze"
-      disabled=${busy || !count}
-      onChange=${(/** @type {Event} */ event) => {
-        const menu = /** @type {HTMLSelectElement} */ (event.currentTarget);
-        void run(menu.value);
-        menu.value = '';
-      }}
-    >
-      <option value="" disabled selected>Snooze</option>
-      <option value="1h">1 hour</option>
-      <option value="1d">1 day</option>
-    </select>
-    <${IconButton}
-      icon="download"
-      label="Export selection"
-      disabled=${!count}
-      onClick=${download.run}
     />
-    <button class="sm ghost" disabled=${busy || !count} onClick=${clear}>
-      Clear
-    </button>
+    <${SnoozeControl} disabled=${busy || !count} run=${run} />
+    <${IconButton}
+      icon="close"
+      label="Clear"
+      disabled=${busy || !count}
+      onClick=${clear}
+    />
   </div>`;
+}
+
+/** @param {{disabled:boolean,run:(action:string)=>Promise<void>}} props - Snooze durations for the selection */
+function SnoozeControl({ disabled, run }) {
+  const snoozeId = useId();
+  return html`
+    <${IconButton}
+      icon="clock"
+      label="Snooze"
+      disabled=${disabled}
+      popovertarget=${snoozeId}
+      consumeEscape=${false}
+    />
+    <div
+      id=${snoozeId}
+      class="inbox-snooze"
+      popover="auto"
+      role="group"
+      aria-label="Snooze duration"
+    >
+      <button
+        type="button"
+        class="ghost"
+        popovertarget=${snoozeId}
+        popovertargetaction="hide"
+        onClick=${() => run('1h')}
+      >
+        1 hour
+      </button>
+      <button
+        type="button"
+        class="ghost"
+        popovertarget=${snoozeId}
+        popovertargetaction="hide"
+        onClick=${() => run('1d')}
+      >
+        1 day
+      </button>
+    </div>
+  `;
 }

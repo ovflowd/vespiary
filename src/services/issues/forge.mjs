@@ -1,10 +1,8 @@
-import { createHash } from 'node:crypto';
-
 import { httpsToken } from '#git/credentials.mjs';
 import { resolveProject } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import {
-  apiBase,
+  apiIdentity,
   authHeader,
   requireApi,
   installationBase,
@@ -48,7 +46,7 @@ export const forgeProviders = (deps, fetch) => {
     }
     const api = requireApi(account);
     const identity = {
-      ...endpointOf(account, api),
+      endpoint: apiIdentity(api),
       host: kind,
       domain: repo.host,
       path,
@@ -73,19 +71,6 @@ export const forgeProviders = (deps, fetch) => {
     return bindProvider(identity, request, () => deps.clock.now());
   };
 };
-
-/**
- * Tell a saved link apart from one made against another API installation. The
- * host's standard API needs no mark; others are kept as a digest so the
- * configured address is not exposed.
- * @param {import('#git/types.d.ts').GitAccountRecord} account - Connection
- * @param {string} api - Its API base
- * @returns {{endpoint?:string}} Identity fields
- */
-const endpointOf = (account, api) =>
-  api === apiBase({ ...account, apiUrl: null })
-    ? {}
-    : { endpoint: createHash('sha256').update(api).digest('hex') };
 
 /**
  * Bind credential acquisition and conditional requests to a configured source.

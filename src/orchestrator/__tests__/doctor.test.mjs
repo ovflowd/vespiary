@@ -8,13 +8,41 @@ import {
   RESPONSE_MS,
 } from '../doctor-policy.mjs';
 import { workKeys } from '../wake.mjs';
-import { createHarness, DIALOG_PANE, READY_PANE } from './fixtures/fakes.mjs';
+import {
+  createHarness,
+  DIALOG_PANE,
+  DRAFT_PANE,
+  READY_PANE,
+  SUGGESTION_PANE,
+} from './fixtures/fakes.mjs';
 
 const pending = {
   requests: [{ id: 'one', title: 'work' }],
   jobs: [],
   approvals: [],
 };
+
+it('does not recover for owner approvals or undelivered answers', async t => {
+  const h = await createHarness();
+  t.after(() => h.close());
+  const { orchestrator, clock, tmux } = h;
+  await orchestrator.start();
+  await orchestrator.tick();
+  t.mock.method(orchestrator.runtime, 'gatherPending', async () => ({
+    requests: [],
+    jobs: [],
+    approvals: [
+      { ref: 'A777', state: 'pending', summary: 'Owner only' },
+      { ref: 'A888', state: 'approved', summary: 'Behind a draft' },
+    ],
+  }));
+  tmux.state.pane = 'Claude\n\n> draft\n';
+  await orchestrator.tick();
+  clock.advance(STALE_MS);
+  await orchestrator.tick();
+  assert.deepEqual(orchestrator.runtime.guard.doctor?.waiting, {});
+  assert.deepEqual(tmux.typed, []);
+});
 
 it('requires a full stale interval for the same work and resets on status', () => {
   const state = observeDoctor(undefined, pending, null, 0);
@@ -44,7 +72,7 @@ it('waits after a failed wake, then recovers once and gives up once', () => {
   assert.equal(doctorAction(state, 2 * RESPONSE_MS, true), 'hold');
 });
 
-it('preserves drafts and grey suggestions across wake and recovery, then alerts only once', async t => {
+it('preserves drafts but ignores grey suggestions across wake and recovery, then alerts only once', async t => {
   const h = await createHarness();
   t.after(() => h.close());
   const { orchestrator, tmux, clock } = h;
@@ -55,26 +83,24 @@ it('preserves drafts and grey suggestions across wake and recovery, then alerts 
     source: 'mcp',
     fromLabel: 'worker',
   });
-  tmux.state.pane = 'Claude\n\n> draft\n';
+  tmux.state.pane = DRAFT_PANE;
   await orchestrator.tick();
   clock.advance(STALE_MS);
   await orchestrator.tick();
-  tmux.state.pane = 'Claude\n\n> \x1b[2mtry this\x1b[0m\n';
-  await orchestrator.tick();
   const blocked = await orchestrator.status();
-  assert.equal(blocked.doctor?.blockedReason, 'draft or suggestion in prompt');
+  assert.equal(blocked.doctor?.blockedReason, 'draft in prompt');
   assert.deepEqual(tmux.typed, []);
-  tmux.state.pane = READY_PANE;
+  tmux.state.pane = SUGGESTION_PANE;
   await orchestrator.tick();
   const woke = await orchestrator.status();
-  assert.equal(woke.doctor?.blocked, false);
+  assert.equal(woke.doctor?.blocked, false, woke.doctor?.blockedReason);
   assert.equal(woke.doctor?.blockedReason, undefined);
   assert.equal(tmux.typed.length, 2);
   clock.advance(RESPONSE_MS);
-  tmux.state.pane = 'Claude\n\n> draft\n';
+  tmux.state.pane = DRAFT_PANE;
   await orchestrator.tick();
   assert.equal(tmux.state.kills, 0);
-  tmux.state.pane = READY_PANE;
+  tmux.state.pane = SUGGESTION_PANE;
   await orchestrator.tick();
   assert.equal(tmux.state.kills, 1);
   assert.ok(tmux.sessions[1]?.argv.includes('--continue'));
@@ -119,7 +145,7 @@ it('rechecks the composer before killing tmux and resets after a board update', 
   assert.equal(tmux.typed.length, 2);
   const blocked = await orchestrator.status();
   assert.equal(blocked.doctor?.blocked, true);
-  assert.equal(blocked.doctor?.blockedReason, 'draft or suggestion in prompt');
+  assert.equal(blocked.doctor?.blockedReason, 'draft in prompt');
   await services.board.set(
     'checking work',
     { by: 'orchestrator' },

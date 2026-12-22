@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import {
+  batchDraft,
   clearRequestDrafts,
   partitionApprovalBatch,
   requestDraft,
@@ -132,4 +133,31 @@ it('clears only the submitted comment or reply', () => {
     assert.equal(requestDraft(key).text, '');
   }
   clearRequestDrafts();
+});
+
+it('preserves skipped batch notes and discards only the submitted version', () => {
+  const ids = ['b', 'a'];
+  for (const count of [0, 1, 2]) {
+    for (const edit of [false, true]) {
+      setRequestDraftOwner('author');
+      const key = batchDraft('Resume', ids).key;
+      requestDraft(key).setText(' retry ');
+      const sent = batchDraft('Resume', ids);
+      assert.equal(sent.note, 'retry');
+      if (edit) {
+        requestDraft(key).setText('new');
+      }
+      const skipped = ids.slice(count);
+      const expected = count ? '' : ' retry ';
+      sent.complete({
+        decided: ids.slice(0, count),
+        skipped: skipped.map(id => ({ id })),
+      });
+      assert.equal(requestDraft(key).text, edit ? 'new' : expected);
+      if (skipped.length && !(edit && !count)) {
+        assert.equal(batchDraft('Resume', skipped.toReversed()).note, 'retry');
+      }
+      clearRequestDrafts();
+    }
+  }
 });

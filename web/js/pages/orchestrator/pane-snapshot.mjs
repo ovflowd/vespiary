@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { IconButton } from '../../components/buttons.mjs';
+import { CopyValue, IconButton } from '../../components/buttons.mjs';
 import { LiveBadge } from '../../components/live-badge.mjs';
+import { Notice } from '../../components/notice.mjs';
 import { SkeletonText } from '../../components/skeleton.mjs';
 import { TerminalConsole } from '../../components/terminal-console.mjs';
 import { Card, ErrorNotice, Badge } from '../../components/ui.mjs';
@@ -11,6 +12,7 @@ import { html } from '../../lib/html.mjs';
 import { paneLines } from '../../lib/pane-lines.mjs';
 import { authState } from '../../lib/session.mjs';
 import { terminalColumns, terminalRows } from '../../lib/terminal.mjs';
+import { MAIN } from './fleet.mjs';
 
 /** @import { TerminalRow } from '../../lib/terminal.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
@@ -222,6 +224,24 @@ const useDisclosure = id => {
   return { open, toggle };
 };
 
+/** @param {{id:string,item:any}} props - Session and its latest doctor report */
+const RecoveryNotice = ({ id, item }) => {
+  if (!item.doctor?.blocked) {
+    return null;
+  }
+  const command =
+    id === MAIN
+      ? 'vespiary orchestrator attach'
+      : `vespiary orchestrators attach ${id}`;
+  return html`<${Notice} tone="warn" title="Automatic recovery blocked">
+    <p>
+      ${item.doctor.blockedReason ?? 'Waiting for a safe prompt'}. Attach to
+      inspect the session.
+    </p>
+    <${CopyValue} value=${command} label="Copy attach command" />
+  <//>`;
+};
+
 /** @param {{id:string,item:any}} props - Name and status */
 const ConsoleTitle = ({ id, item }) => {
   const model =
@@ -279,6 +299,7 @@ export const PaneSnapshot = ({ id, item }) => {
     <${PaneError} error=${error} retry=${refresh} />
     ${screen?.attached && html`<p class="muted small">A tmux client is attached and controls the window size.</p>`} `;
   return html`<${Card} class="console-card" title=${title} actions=${actions}>
+    <${RecoveryNotice} id=${id} item=${item} />
     ${expanded && html`<${TerminalConsole} name=${id} skeleton=${loading && html`<${SkeletonText} count=${12} />`} rows=${screen?.rows ?? []} columns=${screen?.columns} actions=${live} notice=${notice} full=${full} onFull=${setFull} report=${report} />`}
   <//>`;
 };

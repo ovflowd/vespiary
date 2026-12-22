@@ -1,8 +1,11 @@
-import { expect, userEvent, within } from 'storybook/test';
+import { useState } from 'preact/hooks';
+import { expect, spyOn, userEvent, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { ChildActions } from '../child-actions.mjs';
 import { ChildList } from '../child-list.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import {
   RelationBadge,
   StackPill,
@@ -101,8 +104,56 @@ export const Compact = {
     const follow = canvas.getByRole('button', { name: 'Create follow-up job' });
     const split = canvas.getByRole('button', { name: 'Split into sub-jobs' });
     await expect(follow.offsetWidth).toBe(split.offsetWidth);
-    await userEvent.click(canvas.getByText('Stack'));
-    await expect(canvas.getByText('＋ Add to stack')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: /Add to stack/ })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Stack actions' })
+    ).toBeNull();
+  },
+};
+export const StackControls = {
+  render: () =>
+    html`<${Relations} job=${{ ...children[0], stack: [root, children[0]] }} />
+      <${ConfirmHost} />`,
+  /** @param {{canvasElement: HTMLElement}} context - Story canvas */
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = within(canvas.getByRole('region', { name: 'Relations' }));
+    const add = card.getByRole('button', { name: /Add to stack/ });
+    const overflow = card.getByRole('button', { name: 'Stack actions' });
+    await expect(add).toBeVisible();
+    await expect(overflow).toBeVisible();
+    const addBounds = add.getBoundingClientRect();
+    const overflowBounds = overflow.getBoundingClientRect();
+    await expect(overflowBounds.top).toBeCloseTo(addBounds.top, 0);
+    await expect(overflowBounds.left).toBeGreaterThan(addBounds.right);
+    await userEvent.click(card.getByText('Stack', { exact: true }));
+    await expect(
+      card.getAllByRole('button', { name: /Add to stack/ })
+    ).toHaveLength(1);
+    await expect(
+      card.getAllByRole('button', { name: 'Stack actions' })
+    ).toHaveLength(1);
+    const first = card.getByRole('link', { name: /Save drafts/ });
+    await expect(first.getBoundingClientRect().left).toBeCloseTo(
+      addBounds.left,
+      0
+    );
+    await userEvent.click(overflow);
+    await expect(
+      card.getAllByText('Remove from stack', { exact: true })
+    ).toHaveLength(1);
+    const remove = card.getByRole('button', { name: 'Remove from stack' });
+    await expect(remove).toHaveClass('danger');
+    await userEvent.click(remove);
+    const confirm = await canvas.findByRole('dialog', {
+      name: 'Remove from stack?',
+    });
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: 'Cancel' })
+    );
+    await expect(overflow).toHaveAttribute('aria-expanded', 'false');
   },
 };
 export const SevenParts = {
@@ -250,5 +301,44 @@ export const FilteredActions = {
       'reviewOf'
     );
     await expect(canvas.queryByRole('button', menu)).toBeNull();
+  },
+};
+
+/** Drop everything that is no longer failed, as a live update would. */
+function LiveChildren() {
+  const [rows, setRows] = useState(parts(3));
+  return html`<${ChildList}
+      job=${{ ...parent, relatedJobs: rows }}
+      reload=${() => setRows(rows.filter(row => row.state === 'running'))}
+    /><${ConfirmHost} />`;
+}
+
+export const PartlyFailedRetry = {
+  render: () => html`<${LiveChildren} />`,
+  play: async (
+    /** @type {{canvasElement: HTMLElement}} */ { canvasElement }
+  ) => {
+    const post = spyOn(api, 'post')
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error('Retry failed'));
+    try {
+      const canvas = within(canvasElement);
+      const body = within(canvasElement.ownerDocument.body);
+      const state = canvas.getByRole('combobox', { name: 'State' });
+      await userEvent.selectOptions(state, 'failed');
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Sub-job actions' })
+      );
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Retry failed children' })
+      );
+      const confirm = await body.findByRole('button', { name: 'retry' });
+      await userEvent.click(confirm);
+      await canvas.findByText('No matching jobs');
+      await expect(post).toHaveBeenCalledTimes(2);
+      await expect(state).toHaveValue('failed');
+    } finally {
+      post.mockRestore();
+    }
   },
 };

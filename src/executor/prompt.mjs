@@ -24,7 +24,7 @@ import { parentReview, reviewCwd } from './review-export.mjs';
  */
 
 const GATE_RULE =
-  'For landing and review checks run npm run gate once in the writable working directory. Report failures and skips. Do not run a baseline.';
+  'For job, landing and review checks run npm run gate -- --changed once in the writable working directory. Report failures and skips. Do not run a baseline.';
 
 /**
  * @param {boolean} review - Checks run in a history-free export

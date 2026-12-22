@@ -36,7 +36,7 @@ function ChildRow({ job, row: r }) {
   </tr>`;
 }
 
-/** @param {{job:any,reload:()=>void}} props - Filterable child list */
+/** @param {{job:any,reload:()=>void|Promise<void>}} props - Filterable child list */
 export function ChildList({ job, reload }) {
   const [type, setType] = useState('');
   const [state, setState] = useState('');
@@ -62,7 +62,10 @@ export function ChildList({ job, reload }) {
       value=${value}
       options=${[
         { value: '', label: 'All' },
-        ...[...new Set(all.map(r => r[key]))].map(v => ({
+        // Keep a selection whose last job a live update just removed.
+        ...[
+          ...new Set([...all.map(r => r[key]), ...(value ? [value] : [])]),
+        ].map(v => ({
           value: v,
           label: names[v] ?? sentenceCase(v),
         })),

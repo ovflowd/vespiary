@@ -11,7 +11,7 @@ it('aggregates sub-jobs, gates dependencies and keeps follow-ups independent', a
   const data = { project: project.id, title: 'Implement', prompt: 'task' };
   const root = await queue.enqueue(data, actor);
   const child = await queue.enqueue(
-    { ...data, parent: root.id, priority: 1 },
+    { ...data, title: 'Review round 1:', parent: root.id, priority: 1 },
     actor
   );
   const next = await queue.enqueue(
@@ -34,6 +34,7 @@ it('aggregates sub-jobs, gates dependencies and keeps follow-ups independent', a
   const view = await jobs.get(root.id);
   assert.equal(view.aggregate?.succeeded, 1);
   assert.equal(view.children?.[0]?.resultSummary, 'done');
+  assert.equal(view.children?.[0]?.title, 'Review round 1:');
   assert.equal(view.followUps?.[0]?.id, next.id);
   assert.equal(view.followUps?.[0]?.findingKey, 'review:0');
   const report = await jobs.readResult(root.id, true);

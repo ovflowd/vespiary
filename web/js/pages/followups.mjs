@@ -34,8 +34,8 @@ import {
 } from './followup-filters.mjs';
 
 const columns = [
-  'Severity',
-  'Class',
+  { label: 'Severity', class: 'finding-badge' },
+  { label: 'Class', class: 'finding-badge' },
   'Finding',
   'Source',
   'Location',
@@ -110,7 +110,8 @@ export function FollowupsList({
   admin = isAdmin(),
 }) {
   const state = useFindings(items, detail, admin);
-  const { visible, selectable, checked, check, apply } = state;
+  const { visible, selectable, selected, checked, check, apply } = state;
+  const allSelected = selected.length === visible.length;
   if (!items.length && !detail) {
     return html`<${EmptyRegistry} review=${review} />`;
   }
@@ -122,12 +123,30 @@ export function FollowupsList({
           ? html`
               ${
                 selectable &&
-                html`<${Selection} state=${state} refresh=${refresh} />`
+                html`<${SelectionBar}
+                  count=${selected.length}
+                  clear=${() => check([])}
+                  ><${FindingActions} items=${selected} bulk refresh=${refresh}
+                /><//>`
               }
               <${DataTable}
                 class="card flush table-wrap finding-table"
                 caption="Review follow-ups"
-                columns=${[selectable ? 'Select' : null, ...columns]}
+                columns=${[
+                  selectable
+                    ? {
+                        class: 'select-cell',
+                        label: html`<input
+                          type="checkbox"
+                          aria-label="Select page"
+                          checked=${allSelected}
+                          indeterminate=${selected.length > 0 && !allSelected}
+                          onChange=${() => check(allSelected ? [] : visible.map(item => item.id))}
+                        />`,
+                      }
+                    : null,
+                  ...columns,
+                ]}
               >
                 ${visible.map(item => html`<${FindingRow} key=${item.id} item=${item} admin=${admin} detail=${Boolean(detail)} items=${items} refresh=${refresh} checked=${checked.includes(item.id)} toggle=${selectable ? () => check(checked.includes(item.id) ? checked.filter(id => id !== item.id) : [...checked, item.id]) : null} />`)}
               <//>
@@ -150,14 +169,14 @@ function FindingRow({ item, items, detail, admin, checked, toggle, refresh }) {
   const file = `${f.location.file}:${f.location.line}`;
   const code = html`<code>${file}</code>`;
   return html`<tr>
-      ${toggle && html`<td><input type="checkbox" aria-label=${`Select ${file}`} checked=${checked} onChange=${toggle} /></td>`}
+      ${toggle && html`<td class="select-cell"><input type="checkbox" aria-label=${`Select ${file}`} checked=${checked} onChange=${toggle} /></td>`}
       <td>
         <${Badge}
           tone=${{ critical: 'danger', high: 'danger', medium: 'warn' }[String(f.severity)] ?? 'neutral'}
           >${f.severity}<//
         >
       </td>
-      <td class="finding-class"><${Badge} plain>${f.class}<//></td>
+      <td><${Badge} plain>${f.class}<//></td>
       <td class="finding-summary">
         <${TruncatedText} text=${f.suggestion}
           ><button
@@ -342,22 +361,4 @@ function useFindings(items, detail, admin) {
     size,
     change,
   };
-}
-
-/** @param {{state:ReturnType<typeof useFindings>,refresh:()=>void}} props - Current page */
-function Selection({ state, refresh }) {
-  const { selected, visible, check } = state;
-  return html`<div class="row">
-    <label
-      ><input
-        type="checkbox"
-        checked=${selected.length === visible.length}
-        onChange=${() => check(selected.length === visible.length ? [] : visible.map(i => i.id))}
-      />
-      Select page</label
-    >
-    <${SelectionBar} count=${selected.length} clear=${() => check([])}
-      ><${FindingActions} items=${selected} bulk refresh=${refresh}
-    /><//>
-  </div>`;
 }

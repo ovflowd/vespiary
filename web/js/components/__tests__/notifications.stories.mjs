@@ -375,6 +375,7 @@ const layoutItems = [
       url: 'https://example.org/runs/1',
     },
   },
+  { ...items[1], projectId: 'p_build' },
 ];
 
 /**
@@ -385,6 +386,7 @@ const layoutItems = [
 const layoutStory = width => ({
   parameters: { layout: 'fullscreen' },
   args: { items: layoutItems },
+  beforeEach: JobProjects.beforeEach,
   render: args =>
     html`<aside class=${`inbox-panel ${styles[width]}`}>
       <${Inbox} ...${args} />
@@ -412,9 +414,30 @@ const layoutStory = width => ({
     await expect(action.getBoundingClientRect().height).toBe(
       menu.getBoundingClientRect().height
     );
-    await expect(action.getBoundingClientRect().top >= bounds.bottom).toBe(
-      width === 'narrow'
+    await expect(action.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      bounds.bottom
     );
+    const project = await canvas.findByRole('link', { name: 'build-service' });
+    const job = canvas.getByRole('link', { name: 'Open job' });
+    const projectBounds = project.getBoundingClientRect();
+    const jobBounds = job.getBoundingClientRect();
+    if (width === 'narrow') {
+      await expect(jobBounds.top).toBeGreaterThan(projectBounds.bottom);
+    } else {
+      await expect(jobBounds.top).toBeLessThan(projectBounds.bottom);
+      await expect(jobBounds.bottom).toBeGreaterThan(projectBounds.top);
+      await expect(jobBounds.left).toBeGreaterThanOrEqual(projectBounds.right);
+    }
+    for (const primary of [job, action]) {
+      const card = /** @type {HTMLElement} */ (primary.closest('li'));
+      const dismiss = within(card).getByRole('button', { name: 'Dismiss' });
+      const heading = /** @type {HTMLElement} */ (
+        card.querySelector('.inbox-title')
+      );
+      await expect(dismiss.getBoundingClientRect().right).toBe(
+        heading.getBoundingClientRect().right
+      );
+    }
     const ci = canvas.getByRole('button', {
       name: /More options for Production/,
     });
@@ -475,12 +498,28 @@ export const NormalSheet = {
 
 /** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
 export const SelectionMode = {
+  globals: { viewport: { value: 'compact' } },
   ...SmallScreen,
   play: async ({ canvasElement }) => {
     const canvas = await selectSheet(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
-    await canvas.findByText('0 selected');
-    await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
+    const bar = canvas.getByRole('group', { name: 'Selection' });
+    const buttons = within(bar).getAllByRole('button');
+    await expect(buttons).toHaveLength(5);
+    const clear = within(bar).getByRole('button', { name: 'Clear' });
+    await userEvent.click(clear);
+    const count = await within(bar).findByText('0 selected');
+    const bounds = bar.getBoundingClientRect();
+    const countBounds = count.getBoundingClientRect();
+    const buttonBounds = buttons.map(button => button.getBoundingClientRect());
+    for (const rect of buttonBounds) {
+      await expect(rect.top).toBeLessThan(countBounds.bottom);
+      await expect(rect.bottom).toBeGreaterThan(countBounds.top);
+      await expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
+      await expect(rect.right).toBeLessThanOrEqual(bounds.right);
+    }
+    await userEvent.click(
+      within(bar).getByRole('button', { name: 'Select all' })
+    );
     await canvas.findByText('3 selected');
   },
 };

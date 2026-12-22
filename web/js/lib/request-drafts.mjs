@@ -159,3 +159,42 @@ export function partitionApprovalBatch(selection) {
   }
   return { ids, skipped };
 }
+
+/** @param {string|undefined} option - Named decision
+ * @param {string[]} ids - Selected requests */
+export const batchDraftKey = (option, ids) =>
+  `approval-batch:${option}:${ids.toSorted().join()}`;
+
+/** Capture a shared decision note before sending the request.
+ * @param {string|undefined} option - Named decision
+ * @param {string[]} ids - Selected requests */
+export function batchDraft(option, ids) {
+  const key = batchDraftKey(option, ids);
+  const submitted = requestDraft(key);
+  const owner = active.value;
+  /** @param {{decided:string[],skipped:{id:string}[]}} result - Bulk response */
+  function complete({ decided, skipped }) {
+    if (
+      !option ||
+      !decided.length ||
+      !submitted.hasContent ||
+      owner !== active.value
+    ) {
+      return;
+    }
+    if (skipped.length) {
+      const retry = requestDraft(
+        batchDraftKey(
+          option,
+          skipped.map(item => item.id)
+        )
+      );
+      if (retry.hasContent) {
+        return;
+      }
+      retry.setText(submitted.text);
+    }
+    submitted.discard();
+  }
+  return { key, note: option ? submitted.text.trim() : undefined, complete };
+}

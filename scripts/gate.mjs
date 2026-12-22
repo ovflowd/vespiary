@@ -7,6 +7,8 @@ import { z } from 'zod';
 
 import { shortDirectory, tempDirectory } from '#test/temp.mjs';
 
+import { command, selection } from './affected.mjs';
+
 /** @param {unknown[]} args - Diagnostics for stderr */
 const diagnose = (...args) => process.stderr.write(`${format(...args)}\n`);
 /** @param {string} line - Summary output */
@@ -96,13 +98,25 @@ export function select(args) {
   return { chosen, ...values };
 }
 
+/** @param {string} step - Suite without affected files */
+const unaffected = step => ({
+  step,
+  status: 'skipped-with-reason',
+  failures: [],
+  skipped: [{ id: step, reason: 'No affected files' }],
+});
+
 /**
  * Keep diagnostics separate from the machine-readable summary.
  * @param {string} step - Script to run
- * @param {boolean} changed - Use the quick Storybook project
+ * @param {ReturnType<typeof selection>} selected - Affected suites
  * @param {z.infer<typeof exceptions>} known - Approved failures
  */
-async function run(step, changed, known) {
+async function run(step, selected, known) {
+  const args = command(step, selected);
+  if (!args.length) {
+    return unaffected(step);
+  }
   await using dir = await tempDirectory('gate-');
   await using resources = new AsyncDisposableStack();
   const scratch = await shortDirectory(dir.path, resources);
@@ -117,13 +131,13 @@ async function run(step, changed, known) {
     VESPIARY_GATE_REPORT: path,
   };
   const story = step === 'test:storybook';
-  const args = ['--run', story && changed ? 'test:storybook:changed' : step];
+
   if (step === 'docs:api') {
     args.push('--', '--check');
   }
   if (story) {
     args.push(
-      '--',
+      ...(selected ? [] : ['--']),
       '--reporter=default',
       '--reporter=./scripts/gate-stories.mjs'
     );
@@ -167,10 +181,14 @@ if (import.meta.main) {
   const options = select(process.argv.slice(2));
   const raw = await readFile('test/known-failures.json', 'utf8');
   const known = exceptions.parse(JSON.parse(raw));
+  const selected = options.changed ? selection() : null;
+  if (options.changed && !selected) {
+    diagnose('Running full suites for shared or uncertain changes');
+  }
   const results = [];
   for (const step of options.chosen) {
     diagnose(`Running ${step}`);
-    const result = await run(step, !!options.changed, known);
+    const result = await run(step, selected, known);
     results.push(result);
   }
   const ok = results.every(result => result.status !== 'failed');

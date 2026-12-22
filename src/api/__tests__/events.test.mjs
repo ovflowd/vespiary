@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 
 import { cli } from '#cli/__tests__/fixtures/cli.mjs';
 import { createServices } from '#services/index.mjs';
@@ -199,16 +198,15 @@ describe('SSE events', () => {
       release.resolve(undefined);
       const a = await pending;
       assert.ok(a < b);
-      await delay(2100);
-      const beforeC = [...output];
+      // --limit 2 must finish on the late publication alone, before C exists.
+      const result = await following;
+      assert.equal(result.code, 0, result.stderr);
+      assert.deepEqual(output, [b, a]);
       const c = await audit.record({ ...entry, target: 'C' });
       const reconnect = await d.adminFetch(url, {
         headers: { 'last-event-id': b },
       });
       const replay = readEvents(reconnect, 2);
-      const result = await following;
-      assert.equal(result.code, 0, result.stderr);
-      assert.deepEqual(beforeC, [b, a]);
       const [frames, resumed] = await Promise.all([live, replay]);
       assert.deepEqual(
         frames.map(frame => frame.id),

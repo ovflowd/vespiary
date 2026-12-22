@@ -10,7 +10,7 @@ import { FINISHED_STATES } from '#services/constants.mjs';
 import { MAX_LISTED, MAX_TYPED_LINE } from './constants.mjs';
 import { pasteableText, typeableLine } from './pane.mjs';
 
-/** @import { PendingWork } from './types.d.ts' */
+/** @import { GuardState, PendingWork } from './types.d.ts' */
 
 /** @param {string} id - Generated request or job identifier */
 export const wakeId = id =>
@@ -24,6 +24,19 @@ export const validRef = ref =>
 export const validDecision = approval =>
   validRef(approval.ref) &&
   ['approved', 'denied', 'expired', 'cancelled'].includes(approval.state);
+
+/**
+ * An answer can wait behind a draft or the batch limit. Only a confirmed
+ * wake gives the orchestrator a chance to act on it.
+ * @param {PendingWork} pending - Work available for delivery
+ * @param {GuardState} state - Confirmed receipts
+ */
+export const workForTimeouts = (pending, state) => ({
+  ...pending,
+  approvals: pending.approvals.filter(
+    item => state.deliveredAt[`approval:${item.ref}`] !== undefined
+  ),
+});
 
 /**
  * Lists items, naming the first few and counting the rest.
@@ -45,7 +58,7 @@ const listed = items =>
 export const hasPendingWork = pending =>
   pending.requests.length > 0 ||
   pending.jobs.length > 0 ||
-  pending.approvals.length > 0;
+  pending.approvals.some(validDecision);
 
 const requestActions =
   'Within this wake, use list_requests (waiting_on=agent) and request_reply, request_close or request_escalate with a reason for every waiting request.';

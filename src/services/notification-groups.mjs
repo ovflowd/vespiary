@@ -44,13 +44,13 @@ export const retained = (rows, now) => {
  * @param {number} now - Snapshot time
  */
 export const readState = (row, saved, now) => {
-  if (saved !== undefined && (saved < 0 || saved > now)) {
+  if (saved !== undefined && (saved <= 0 || saved > now)) {
     return saved;
   }
   if (!actionable(row) && (row.initiallyRead || row.at <= now - day)) {
     return -1;
   }
-  return saved === 0 ? 0 : undefined;
+  return undefined;
 };
 
 /** @param {Item[]} rows - Visible occurrences, newest first

@@ -33,6 +33,7 @@ export const assertIssueWrites = project => {
  */
 export const appliesTo = (repo, item) =>
   repo.connectionId === item.connectionId &&
+  repo.endpoint !== undefined &&
   repo.endpoint === item.endpoint &&
   repo.path === item.path &&
   repo.host === item.host &&

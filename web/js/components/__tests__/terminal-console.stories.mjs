@@ -256,3 +256,23 @@ export const Paused = {
     ).toHaveTextContent('Paused');
   },
 };
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
+export const Blocked = {
+  ...cards(false),
+  render: () =>
+    html`<${PaneSnapshot}
+      id="stale"
+      item=${{ state: 'stale', doctor: { blocked: true, blockedReason: 'draft in prompt' } }}
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/draft in prompt/)).toBeVisible();
+    await expect(
+      canvas.getByText('vespiary orchestrators attach stale')
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Copy attach command' })
+    ).toBeEnabled();
+  },
+};

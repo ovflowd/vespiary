@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
@@ -13,6 +15,11 @@ import { expectOk, hostError, hostRequest } from './http.mjs';
  * @property {string[] | null} scopes - The token's scopes, when the host says
  * @property {number | null} expiresAt - When the token expires, when it says
  */
+
+/** Identify even default installations without exposing the configured address.
+ * @param {string} api - Normalized API base */
+export const apiIdentity = api =>
+  createHash('sha256').update(api).digest('hex');
 
 /**
  * The API base of an account's host.

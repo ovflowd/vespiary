@@ -7,6 +7,7 @@ export const issueKey = item =>
   JSON.stringify([
     item.projectId,
     item.connectionId,
+    item.endpoint,
     item.host,
     item.domain,
     item.path,

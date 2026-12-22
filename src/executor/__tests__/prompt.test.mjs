@@ -64,7 +64,10 @@ describe('promptText', () => {
         workspace: workspace({ baseCommit: 'abc123' }),
         push: false,
       });
-      assert.match(text, /npm run gate once.*Do not run a baseline/);
+      assert.match(
+        text,
+        /npm run gate -- --changed once.*Do not run a baseline/
+      );
       assert.equal(
         text.includes('VESPIARY_GATE_REPO to /work/demo'),
         candidate.kind === 'review'

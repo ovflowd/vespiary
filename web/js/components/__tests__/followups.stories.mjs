@@ -105,7 +105,14 @@ export const Empty = { render: () => list([]) };
 /** @type {import('@storybook/preact-vite').StoryObj} */
 export const Many = {
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByLabelText('Select page'));
+    const header = canvas.getByRole('columnheader', { name: 'Select page' });
+    const selectPage = within(header).getByRole('checkbox', {
+      name: 'Select page',
+    });
+    await expect(selectPage).toBeVisible();
+    await userEvent.click(canvas.getByLabelText('Select editor.mjs:1'));
+    await expect(selectPage).toBePartiallyChecked();
+    await userEvent.click(selectPage);
     await expect(canvas.getByText('25 selected')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
     await expect(canvas.queryByText('25 selected')).toBeNull();
@@ -133,6 +140,8 @@ export const NoGitHost = {
 
 const longFinding = {
   ...item.finding,
+  class: 'failing-check',
+  severity: 'critical',
   suggestion: item.finding.suggestion.repeat(6),
   location: { file: `${'deeply-nested/'.repeat(12)}editor.mjs`, line: 12 },
 };
@@ -148,7 +157,7 @@ export const WideTableActions = {
         workTitle: 'Long work title '.repeat(12),
       },
     ]),
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, userEvent, globals }) => {
     const table = canvas.getByRole('table', { name: 'Review follow-ups' });
     const card = /** @type {HTMLElement} */ (table.parentElement);
     const title = canvas.getByRole('button', { name: longFinding.suggestion });
@@ -156,6 +165,20 @@ export const WideTableActions = {
     const actions = within(row);
     const bounds = card.getBoundingClientRect();
     await expect(card.scrollWidth).toBe(card.clientWidth);
+    for (const badge of row.querySelectorAll('.badge')) {
+      await expect(badge.getBoundingClientRect().height).toBeLessThan(24);
+    }
+    const severity = actions.getByText('critical');
+    const category = actions.getByText('failing-check');
+    await expect(severity.getBoundingClientRect().top).toBeCloseTo(
+      category.getBoundingClientRect().top,
+      0
+    );
+    const viewport = globals.viewport.value;
+    const stackedHeightLimit = viewport === 'screenshot' ? 105 : 135;
+    await expect(row.getBoundingClientRect().height).toBeLessThan(
+      viewport === 'large' ? 56 : stackedHeightLimit
+    );
     for (const name of [
       'Create job',
       'Export as issue',
@@ -258,7 +281,7 @@ export const DismissalDrafts = {
         'filter',
         async () => {
           await userEvent.type(search, 'no-match');
-          await expect(canvas.queryByText('Select page')).toBeNull();
+          await expect(canvas.queryByLabelText('Select page')).toBeNull();
           await userEvent.clear(search);
         },
       ],

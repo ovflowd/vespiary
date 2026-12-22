@@ -187,7 +187,8 @@ A guard watches the pane every 10 seconds. At a ready prompt, new or reopened re
 finished jobs (including reviews) and its own decided approvals wake the orchestrator on
 the next pass. The idle threshold and cooldown govern repeat nudges. After three minutes
 of idle waiting on the same work, the guard raises `orchestrator.stale` at most once an hour.
-The status reports `wakeReason` when a wake has to wait.
+Approvals awaiting a person do not count. The guard and doctor only time approval answers
+after a confirmed wake. The status reports `wakeReason` when a wake has to wait.
 
 The guard checks for an empty prompt twice, 500 ms apart. It reads the terminal styling
 so Claude Code's dim or grey suggestion counts as empty. Before pressing Enter, it checks
