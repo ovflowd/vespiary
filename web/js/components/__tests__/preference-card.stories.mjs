@@ -158,7 +158,7 @@ export const MemberRecords = {
     await expect(passkey).toBeVisible();
     await interact.click(canvas.getByRole('button', { name: 'Show sessions' }));
     await canvas.findByText('Desk passkey');
-    await expect(canvas.getByText('this browser')).toBeVisible();
+    await expect(canvas.getByText('This browser')).toBeVisible();
     await expect(
       canvas.queryByRole('button', {
         name: /sign out|end session|add a passkey/i,

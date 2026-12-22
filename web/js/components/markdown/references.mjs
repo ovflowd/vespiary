@@ -95,6 +95,25 @@ const referenceKind = value => {
 };
 
 /**
+ * @param {string} value - Matched text
+ * @param {MarkdownProps} props - The resolving surface
+ * @param {boolean} linked - Whether the text is already inside an anchor
+ * @returns {any} What replaces the text, or null to leave it as it is
+ */
+const wordNode = (value, props, linked) => {
+  if (value.startsWith(':')) {
+    return EMOJI.get(value.slice(1, -1)) ?? null;
+  }
+  if (linked) {
+    return null;
+  }
+  if (/^#?j_[a-z0-9]{22}$/i.test(value)) {
+    return jobReference(value, props.openRouteLinksInNewTab);
+  }
+  return resolved({ kind: referenceKind(value), value }, props);
+};
+
+/**
  * Scans visible text for shortcodes and reference candidates outside links.
  * @param {string} text - Plain text tokens
  * @param {MarkdownProps} props - The resolving surface
@@ -107,18 +126,12 @@ export const words = (text, props, linked) => {
   for (const match of text.matchAll(WORD)) {
     const value = match[0];
     const index = match.index ?? 0;
-    parts.push(text.slice(from, index));
-    if (value.startsWith(':')) {
-      parts.push(EMOJI.get(value.slice(1, -1)) ?? value);
-    } else {
-      if (!linked && /^#?j_[a-z0-9]{22}$/i.test(value)) {
-        parts.push(jobReference(value, props.openRouteLinksInNewTab));
-        from = index + value.length;
-        continue;
-      }
-      const kind = referenceKind(value);
-      parts.push((linked ? null : resolved({ kind, value }, props)) ?? value);
+    const node = wordNode(value, props, linked);
+    // Unmatched text stays whole, so `github:owner/repo#1` keeps its prefix.
+    if (node === null) {
+      continue;
     }
+    parts.push(text.slice(from, index), node);
     from = index + value.length;
   }
   parts.push(text.slice(from));

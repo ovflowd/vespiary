@@ -93,7 +93,7 @@ const useForSwarm = async (nodes, runtime, model) => {
 const remover = (entry, reload) => async (runtime, model) => {
   const sure = await confirmAction({
     title: `Remove ${model.name}?`,
-    body: `It is deleted from ${entry.node.name}. Jobs that ask for it fail until it is pulled again.`,
+    body: `It is deleted from ${modelNodeLabel(entry.node)}. Jobs that ask for it fail until it is pulled again.`,
     confirmLabel: 'Remove',
     danger: true,
   });

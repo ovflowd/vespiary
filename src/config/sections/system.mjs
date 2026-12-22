@@ -1,5 +1,3 @@
-import { isIP } from 'node:net';
-
 import { z } from 'zod';
 
 import { httpUrl, origin, positiveInt, timezone } from '../fields.mjs';
@@ -90,13 +88,27 @@ export const executorSchema = z
   .prefault({});
 
 /**
+ * `node:net`'s `isIP`, without Node: the settings stories run this schema in a
+ * browser.
+ *
+ * @param {string} address - Candidate address
+ * @returns {0 | 4 | 6} Its IP version, or 0
+ */
+const ipVersion = address => {
+  if (z.ipv4().safeParse(address).success) {
+    return 4;
+  }
+  return z.ipv6().safeParse(address).success ? 6 : 0;
+};
+
+/**
  * Validate an exact HTTPS hostname or an IP network for private git hosts.
  * @param {string} entry - Administrator allow-list entry
  * @returns {boolean} Whether the entry is usable
  */
 const gitHostRule = entry => {
   const [address = '', width, ...rest] = entry.split('/');
-  const ip = isIP(address);
+  const ip = ipVersion(address);
   return width === undefined
     ? /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(entry)
     : Boolean(

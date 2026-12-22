@@ -7,6 +7,17 @@ import { SkeletonText } from './skeleton.mjs';
 
 const sizes = [10, 25, 50, 100];
 
+const DEFAULT_SIZE = 50;
+
+/**
+ * A single page needs no pager, unless a larger page size is what hides the
+ * other pages: the size selector then has to stay.
+ *
+ * @param {number} total - Matching rows
+ * @param {number} size - Rows per page
+ */
+const onePage = (total, size) => total <= Math.min(size, DEFAULT_SIZE);
+
 /** @param {string} prefix - Distinguishes lists sharing a route */
 const storageKey = prefix => {
   const { path, query } = location.value;
@@ -36,7 +47,7 @@ export const readPage = (query, prefix = '') => {
       (sizes.includes(legacy) ? legacy : savedSize(prefix))
   );
   const page = Number(query.get(`${prefix}page`));
-  const limit = sizes.includes(size) ? size : 50;
+  const limit = sizes.includes(size) ? size : DEFAULT_SIZE;
   const current =
     Number.isInteger(page) && page > 0 && page <= 21474836 ? page : 1;
   return { page: current, size: limit, offset: (current - 1) * limit };
@@ -158,7 +169,7 @@ export const Pagination = ({
     return html`<${SkeletonText} count=${1} label=${`Loading ${label}`} />`;
   }
   const last = Math.max(1, Math.ceil(total / size));
-  if (last === 1) {
+  if (onePage(total, size)) {
     return null;
   }
   const offset = (page - 1) * size;
@@ -247,7 +258,7 @@ export const usePagination = (total, prefix = '') => {
     size,
     anchor: html`<div ref=${top} tabindex="-1"></div>`,
     footer:
-      total !== undefined && total > size
+      total !== undefined && !onePage(total, size)
         ? html`<${Pagination}
             page=${current}
             size=${size}
