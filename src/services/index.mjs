@@ -162,7 +162,7 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
     options.approvals
   );
   const queue = createQueueService(
-    deps,
+    { ...deps, paths },
     { ...services, approvals, issues, people },
     options.queue
   );

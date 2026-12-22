@@ -380,6 +380,7 @@ export interface JobsDeps extends ServiceDeps {
 }
 
 export interface QueueDeps extends ServiceDeps {
+  paths: Paths;
   issues: Services['issues'];
   people: PeopleService;
   approvals: ApprovalsService;

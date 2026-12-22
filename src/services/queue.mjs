@@ -47,7 +47,7 @@ const defaultBackoffMs = attempt =>
  * by the expected state (and, for lease holders, the lease token), so a
  * node whose lease was reclaimed can never overwrite the job's new owner.
  *
- * @param {ServiceDeps} deps - The store, transactor, clock and master key
+ * @param {ServiceDeps & Pick<import('./types.d.ts').QueueDeps, 'paths'>} deps - The store, transactor, clock and master key
  * @param {Pick<import('./types.d.ts').Services, 'settings'|'projects'|'accounts'|'issues'|'people'|'approvals'>}
  * services - The settings and projects services
  * @param {QueueOptions} [options] - The lease TTL and retry backoff

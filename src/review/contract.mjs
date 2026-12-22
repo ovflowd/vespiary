@@ -94,14 +94,17 @@ export const inspection = z.strictObject({
 export const inspectionInstructions = triage =>
   `Include inspected: {sha, files, checks}. Use the full reviewed head SHA, distinct repo-relative changed paths actually opened (${triage ? 'at least half, rounded up' : 'open and list every changed file exactly once'}), and one or more {command, result} entries describing actual checks. For compact evidence, files may instead list zero-based indices of opened paths in git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD -- order. If unavailable, mark incomplete.`;
 
-/** Compare the report with paths collected before launching the reviewer.
+/** Compare the report with the independently collected pinned diff.
  * @param {z.infer<typeof inspection>} inspected - Reported inspection
  * @param {unknown} head - Pinned commit
- * @param {unknown} paths - Executor diff
+ * @param {unknown} paths - Changed paths from the executor or leader
  * @param {boolean} [triage] - Independent triage permits sampling */
 export function inspectionFailure(inspected, head, paths, triage = false) {
   if (inspected.sha !== head) {
     return 'inspected.sha differs from the pinned head.';
+  }
+  if (paths === undefined) {
+    return 'Could not verify changed paths. Update the executor node and retry the review.';
   }
   if (!Array.isArray(paths)) {
     return 'Executor reviewFiles must be an array.';
@@ -192,7 +195,7 @@ export function readBlock(report, tag) {
 
 /** @param {string} report - Reviewer output
  * @param {unknown} head - Expected commit
- * @param {unknown} paths - Executor diff
+ * @param {unknown} paths - Changed paths from the executor or leader
  * @param {unknown} actual - Executor checkout */
 export function validateFindings(report, head, paths, actual) {
   if (!sha.safeParse(head).success) {
@@ -243,7 +246,7 @@ export function validateFindings(report, head, paths, actual) {
 
 /** @param {string} report - Reviewer output
  * @param {unknown} head - Expected commit
- * @param {unknown} paths - Executor diff */
+ * @param {unknown} paths - Changed paths from the executor or leader */
 export function parseFindings(report, head, paths) {
   return validateFindings(report, head, paths, head).findings;
 }

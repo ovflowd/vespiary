@@ -73,11 +73,12 @@ const block = (tag, data) =>
   `Completed inspection.\n\n\`\`\`${tag}\n${JSON.stringify(data)}\n\`\`\``;
 
 /** @param {string} commit - Exact head
- * @param {Finding[]} findings - Reported issues */
-const report = (commit, findings) =>
+ * @param {Finding[]} findings - Reported issues
+ * @param {string[]|number[]} [files] - Inspected paths or indices */
+const report = (commit, findings, files = paths) =>
   block('vespiary-review', {
     version: 1,
-    inspected: { ...inspected, sha: commit },
+    inspected: { ...inspected, sha: commit, files },
     head: commit,
     status: 'complete',
     findings,
@@ -116,6 +117,61 @@ it('validates version, checkout, fingerprint and unique sites in the terminal bl
     `${report(head, [])}\ntrailing`,
   ]) {
     assert.equal(parseFindings(malformed, head, paths), undefined);
+  }
+});
+
+it('recovers missing review evidence from the pinned diff on the leader', async t => {
+  const source = await createSourceRepo();
+  t.after(() => rm(source, { recursive: true, force: true, maxRetries: 3 }));
+  const baseCommit = git(source, ['rev-parse', 'HEAD']);
+  await mkdir(join(source, 'src'));
+  await writeFile(join(source, paths[0]), 'feature');
+  await writeFile(join(source, 'a b'), 'second');
+  git(source, ['add', '.']);
+  git(source, ['commit', '-m', 'two paths']);
+  const commit = git(source, ['rev-parse', 'HEAD']);
+  const files = ['a b', ...paths];
+  const complete = report(commit, [], files);
+  for (const [name, text, verdict] of [
+    ['approval', complete, 'APPROVED'],
+    ['blocker', report(commit, [finding()], [0, 1]), 'CHANGES REQUESTED'],
+    ['missing path', report(commit, []), 'review failed'],
+    ['unknown path', report(commit, [], ['other', ...paths]), 'review failed'],
+    ['wrong head', report(next, [], files), 'review failed'],
+    ['unavailable base', complete, 'review failed'],
+  ]) {
+    await t.test(name, async () => {
+      await using db = await createTestServices();
+      const { projects, reviews, queue, jobs } = db.services;
+      const root = await setup(db, { convergence: 'converge' }, 'topic', {
+        checkout: {
+          commit,
+          baseCommit: name === 'unavailable base' ? head : baseCommit,
+        },
+      });
+      await projects.update(root.projectId, { source });
+      await reviews.tick();
+      const lease = await queue.lease({ nodeId: 'node' });
+      assert.ok(lease);
+      const review = await queue.complete(lease.id, lease.leaseToken, {
+        resultText: text,
+        metadata: { baseCommit: commit },
+      });
+      assert.equal(review.metadata.verdict, verdict);
+      if (name === 'unavailable base') {
+        assert.match(
+          review.metadata.reviewFailure,
+          /update the executor node/i
+        );
+      } else {
+        assert.deepEqual(review.metadata.reviewFiles, files);
+      }
+      const saved = await jobs.latestReview(root.id);
+      assert.equal(saved?.metadata.verdict, verdict);
+      await reviews.tick();
+      const work = await jobs.get(root.id);
+      assert.equal(work.autopilot?.history?.[0].verdict, verdict);
+    });
   }
 });
 

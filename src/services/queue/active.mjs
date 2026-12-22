@@ -1,4 +1,6 @@
 import { conflict } from '#core/errors.mjs';
+import { git, gitEnvironmentFrom } from '#executor/git.mjs';
+import { reviewPaths } from '#executor/worktree.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
 import { published } from '../ci.mjs';
@@ -7,6 +9,7 @@ import { completionOutcome, toJob } from '../job-model.mjs';
 import { suggestMemories } from '../memories.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { onCompletion } from '../review/completion.mjs';
+import { sha } from '../review/verdict.mjs';
 import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { fromJson, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
@@ -115,6 +118,43 @@ export const markRunning = async (deps, id, token, info = {}) => {
 };
 
 /**
+ * Older nodes omit the diff. Read only the leased review's pinned commits,
+ * outside the write transaction, then recheck the lease at completion.
+ * @param {QueueDeps} deps - Leader storage and repositories
+ * @param {string} id - Job id
+ * @param {string} token - Lease token
+ * @param {JobResult} result - Executor evidence
+ */
+async function recoverReviewFiles({ store, paths }, id, token, result) {
+  const { reviewFiles, baseCommit } = result.metadata ?? {};
+  if (
+    (reviewFiles !== undefined && reviewFiles !== null) ||
+    !sha.safeParse(baseCommit).success ||
+    !/^```vespiary-(review|triage)\r?$/m.test(
+      result.resultText || result.resultSummary || ''
+    )
+  ) {
+    return reviewFiles;
+  }
+  const row = await store.get(
+    `SELECT j.metadata, p.source_kind, p.source, p.name
+     FROM jobs j JOIN projects p ON p.id = j.project_id
+     WHERE j.id = ? AND j.lease_token = ? AND j.kind = 'review'`,
+    [id, token]
+  );
+  if (!row) {
+    return;
+  }
+  const { reviewBase, reviewCommit } = fromJson(row.metadata, {});
+  if (reviewCommit !== baseCommit) {
+    return;
+  }
+  const cwd = row.source_kind === 'path' ? row.source : paths.repo(row.name);
+  const env = { ...gitEnvironmentFrom(process.env), GIT_NO_LAZY_FETCH: '1' };
+  return reviewPaths(reviewBase, reviewCommit, args => git(args, { cwd, env }));
+}
+
+/**
  * Marks a job succeeded and keeps its result.md.
  *
  * @param {QueueDeps} deps - The store, transactor and clock
@@ -125,6 +165,7 @@ export const markRunning = async (deps, id, token, info = {}) => {
  * @returns {Promise<Job>} The job
  */
 export const complete = async (deps, id, token, result = {}) => {
+  const reviewFiles = await recoverReviewFiles(deps, id, token, result);
   const { store, tx, clock } = deps;
 
   await tx.run(async () => {
@@ -137,7 +178,7 @@ export const complete = async (deps, id, token, result = {}) => {
     const { issueText, ...rest } = result.metadata ?? {};
     const { metadata, pushError, pushSkipped } = completionOutcome(row, {
       ...result,
-      metadata: rest,
+      metadata: { ...rest, reviewFiles },
     });
     await published(deps, row.project_id, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
