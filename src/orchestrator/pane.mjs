@@ -669,5 +669,7 @@ export const pasteChip = (input, text) => {
     return Number(chars[1]) === Array.from(text).length;
   }
   const lines = /^\[Pasted text(?: #\d+)? \+?(\d+) lines?\]$/u.exec(input);
-  return Boolean(lines && Number(lines[1]) === text.split('\n').length);
+  // Claude Code counts line breaks, one fewer than the lines of the payload.
+  const count = text.split('\n').length;
+  return Boolean(lines && [count, count - 1].includes(Number(lines[1])));
 };
