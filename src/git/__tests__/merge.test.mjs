@@ -141,8 +141,8 @@ for (const scenario of [
     const [review] = await queue.list();
     assert.equal(review.baseRef, head);
     await finish(
-      `Review complete.\n\n\`\`\`vespiary-review\n${JSON.stringify({ version: 1, head, status: 'complete', findings: [] })}\n\`\`\``,
-      { baseCommit: head }
+      `Review complete.\n\n\`\`\`vespiary-review\n${JSON.stringify({ version: 1, head, status: 'complete', inspected: { sha: head, files: ['file.txt'], checks: [{ command: 'git diff', result: 'clean' }] }, findings: [] })}\n\`\`\``,
+      { baseCommit: head, reviewFiles: ['file.txt'] }
     );
     await t.services.reviews.tick();
     await tick(ctx);
