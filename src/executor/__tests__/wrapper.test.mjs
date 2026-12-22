@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtempDisposable, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtempDisposable,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -16,7 +22,7 @@ import {
 } from '#test/executor.mjs';
 
 import { checkOutput } from '../check-output.mjs';
-import { LAUNCH_FILE } from '../constants.mjs';
+import { ACCOUNT_DIR, LAUNCH_FILE } from '../constants.mjs';
 import { clearScratch } from '../job-files.mjs';
 import { readResultFile, runExecWrapper } from '../wrapper.mjs';
 
@@ -96,6 +102,43 @@ for (const stage of ['setup', 'agent']) {
     assert.equal(code, 0);
   });
 }
+it('opens a login the agent refreshed to the daemon', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-login-'));
+  const home = dir.path;
+  const jobId = 'login';
+  const files = createPaths(home).job(jobId);
+  const account = join(files.dir, ACCOUNT_DIR);
+  await mkdir(account, { recursive: true });
+  await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+    version: 1,
+    jobId,
+    attempt: 'first',
+    provider: 'claude',
+    parser: 'claude',
+    model: null,
+    command: '/bin/sh',
+    args: [
+      '-c',
+      'umask 077; mkdir plugins; echo {} > new; mv new .credentials.json; exit 1',
+    ],
+    cwd: account,
+    stdin: 'ignore',
+    timeoutMs: 5000,
+    shared: true,
+    setup: null,
+  });
+  const umask = process.umask();
+  try {
+    await runExecWrapper({ home, jobId, env: {} });
+  } finally {
+    process.umask(umask);
+  }
+  const login = await stat(join(account, '.credentials.json'));
+  const plugins = await stat(join(account, 'plugins'));
+  assert.equal(login.mode & 0o777, 0o660);
+  assert.equal(plugins.mode & 0o770, 0o770);
+});
+
 it('runs merge checks without an agent and records failed command output', async t => {
   const h = await createExecutorHarness();
   const source = await createSourceRepo();

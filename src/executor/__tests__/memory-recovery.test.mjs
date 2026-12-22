@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { createExecutorHarness } from '#test/executor.mjs';
+import { createProject } from '#test/services.mjs';
 
 import { newTrackedJob } from '../job-files.mjs';
 import { jobLimit } from '../pool-observe.mjs';
@@ -484,35 +485,72 @@ it('takes back unused room before another program exhausts the host', async () =
   assert.equal(node.jobs.filter(job => job.frozen).length, 1);
 });
 
-it('ignores file cache that finished jobs left in the pool', async () => {
+it('leases through finished-job cache while preserving running usage', async () => {
   await using harness = await createExecutorHarness();
+  const project = await createProject(harness.services);
   const runtime = createRuntime(
     harness.ctx,
     { env: {} },
     { /** No external lease to release. */ release() {} }
   );
-  const { state, headroom } = weighMemory(
-    runtime,
-    {
-      memory: { total: NODE.total, available: 14 * gib },
-      psi: 99.6,
-      cpus: 4,
-      load: 0,
-    },
-    {
-      max: NODE.max,
-      reserve: NODE.reserve,
-      sliceUsage: NODE.max,
-      sliceCache: 11 * gib,
-      psi: 99.6,
-      now: 1,
-      threshold: THRESHOLD,
-      ceiling: 6 * gib,
-    },
-    []
-  );
-  assert.equal(state, 'ok');
-  assert.ok(headroom.growthRoom > 10.5 * gib);
+  for (const { current, cache, used, psi } of [
+    { current: 0, cache: 0, used: 1, psi: 0 },
+    { current: 0, cache: 0, used: 1, psi: 99.6 },
+    { current: 2, cache: 2, used: 3, psi: 0 },
+    { current: 4, cache: 1, used: 4, psi: 0 },
+  ]) {
+    const jobs = current
+      ? [
+          {
+            current: current * gib,
+            anonymous: (current - cache) * gib,
+            cache: cache * gib,
+            growing: false,
+            held: false,
+            estimate: gib,
+            ceiling: 6 * gib,
+          },
+        ]
+      : [];
+    const { state, headroom } = weighMemory(
+      runtime,
+      {
+        memory: { total: 16 * gib, available: 14 * gib },
+        psi,
+        cpus: 4,
+        load: 0,
+      },
+      {
+        max: 12 * gib,
+        reserve: 2 * gib,
+        sliceUsage: 12 * gib,
+        sliceCache: 11 * gib,
+        psi,
+        now: 1,
+        threshold: THRESHOLD,
+        ceiling: 6 * gib,
+      },
+      /** @type {Parameters<typeof weighMemory>[3]} */ (jobs)
+    );
+    assert.equal(state, 'ok');
+    assert.equal(headroom.used, used * gib);
+    assert.equal(headroom.poolFree, (12 - used) * gib);
+    assert.equal(headroom.free, headroom.poolFree);
+    if (!current) {
+      assert.ok(headroom.growthRoom > 10.5 * gib);
+    }
+    const title = `Cache ${current} ${psi}`;
+    await harness.services.queue.enqueue(
+      { title, project: project.id, prompt: title },
+      { by: 'test' }
+    );
+    const job = await harness.services.queue.lease({
+      nodeId: 'n1',
+      memory: { free: headroom.free, ceiling: 6 * gib, auto: false },
+    });
+    assert.equal(job?.title, title);
+    assert.ok((job?.memoryEstimate ?? 0) > 0);
+  }
 });
 
 for (const code of [0, 1]) {

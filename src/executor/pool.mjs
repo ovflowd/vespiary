@@ -104,13 +104,15 @@ export const sliceHint = (isolated, launcher) => {
  */
 export const weighMemory = (runtime, { memory: host, psi }, pool, jobs) => {
   const { max, reserve, now, threshold } = pool;
-  const headroom = poolHeadroom(host, pool, jobs);
   if (jobs.some(job => job.held)) {
     runtime.memoryHeldAt = now;
   }
   const cache = jobs.reduce((sum, job) => sum + job.cache, 0);
   const leftover = Math.max(0, (pool.sliceCache ?? 0) - cache);
-  const used = Math.max(0, headroom.used - leftover);
+  // Discount only the slice reading so measured job usage remains a floor.
+  const sliceUsage = Math.max(0, (pool.sliceUsage ?? 0) - leftover);
+  const headroom = poolHeadroom(host, { max, reserve, sliceUsage }, jobs);
+  const { used } = headroom;
   const state = assessMemory({
     psi,
     poolPsi: pool.psi,

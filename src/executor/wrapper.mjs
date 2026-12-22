@@ -26,7 +26,7 @@ import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 import { gitConfigEnv, workspaceConfig } from './git.mjs';
 import { jobEnvironment } from './job-environment.mjs';
-import { clearScratch } from './job-files.mjs';
+import { clearScratch, shareAccount } from './job-files.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
 import { stageReviewAccount } from './review-account.mjs';
@@ -453,6 +453,7 @@ export const runExecWrapper = async options => {
   // the daemon that removes it later.
   if (run.spec.shared && !run.spec.review) {
     await clearScratch(files.scratch);
+    await shareAccount(files.dir);
   }
 
   // Read as the agent's user: the daemon may not be able to open the home the

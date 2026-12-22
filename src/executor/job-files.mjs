@@ -9,7 +9,8 @@ import {
   writeFileAtomic,
 } from '#core/fs.mjs';
 
-import { LIVE_USAGE_FILE, STOP_FILE } from './constants.mjs';
+import { ACCOUNT_DIR, LIVE_USAGE_FILE, STOP_FILE } from './constants.mjs';
+import { shareTree } from './files.mjs';
 import { jobStatusSchema } from './schemas.mjs';
 
 /** @import { Clock, Paths } from '#core/types.d.ts' */
@@ -146,4 +147,13 @@ export const clearScratch = async dir => {
   if (message) {
     await writeFileAtomic(path, message, { mode: 0o660 });
   }
+};
+
+/**
+ * CLIs close a login they refreshed to everyone else. The old refresh token is
+ * spent, so the account stays signed out unless the daemon can take this one.
+ * @param {string} dir - Job directory
+ */
+export const shareAccount = async dir => {
+  await shareTree(join(dir, ACCOUNT_DIR)).catch(() => {});
 };
