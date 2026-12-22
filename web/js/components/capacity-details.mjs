@@ -124,6 +124,9 @@ const health = pool => {
   if (waitingForMemory(pool)) {
     return { label: 'Waiting for memory', tone: 'warn' };
   }
+  if (pool.jobs.some(job => job.held)) {
+    return { label: 'Job at its limit', tone: 'warn' };
+  }
   return { label: 'Healthy', tone: 'ok' };
 };
 
@@ -184,6 +187,7 @@ export const JobUsage = ({ job, index }) => {
       ${job.provider && html`<${AgentIcon} agent=${{ ...job, provider: job.provider }} />`}
     </span>
     ${job.paused ? html`<${Badge} tone="warn" title="Paused for memory">Paused<//>` : null}
+    ${job.held ? html`<${Badge} tone="warn" title="Held by its own memory limit, not by a full node">At limit<//>` : null}
     <${Tooltip} content="Current / estimated memory" toggleOnClick=${false}
       ><div tabindex="0" class="meter" data-colour=${colour(index)}>
         <span

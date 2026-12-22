@@ -187,6 +187,9 @@ const resourceRows = r => {
     if (r.waitingForMemory) {
       resources.push(['queue', 'waiting for memory']);
     }
+    if (r.heldByMemoryLimit) {
+      resources.push(['state', 'held by its own memory limit']);
+    }
     resources.push(
       ['memory', `${formatBytes(r.memoryBytes)} / ${formatBytes(r.memoryMax)}`],
       ['tasks', `${r.tasks ?? '-'} / ${r.tasksMax ?? '-'}`],

@@ -177,6 +177,11 @@ it('throttles the largest low priority unit before pausing the one with least pr
     peak: gib,
     estimate: gib,
     ceiling: 4 * gib,
+    softLimit: null,
+    unreclaimable: null,
+    growth: 0,
+    held: false,
+    stalled: false,
     ramping: false,
     paused: false,
   };
@@ -233,6 +238,11 @@ it('holds admission while throttling, freezes once and thaws after recovery', as
       priority,
       estimate: gib,
       ceiling: 4 * gib,
+      softLimit: gib,
+      unreclaimable: current / 4,
+      growth: 0,
+      held: false,
+      stalled: false,
       ramping: false,
       paused: false,
     });
@@ -240,6 +250,8 @@ it('holds admission while throttling, freezes once and thaws after recovery', as
   const snapshot = /** @type {import('../pool.mjs').PoolSnapshot} */ ({
     jobs,
     at: harness.clock.now(),
+    left: gib,
+    growthRoom: 0,
     pressure: true,
     reason: 'Memory pressure',
   });

@@ -29,6 +29,7 @@ import { Card } from './ui.mjs';
  * @property {number} estimate - Admission estimate
  * @property {number} peak - Peak memory
  * @property {boolean} paused - Whether the job is frozen
+ * @property {boolean} [held] - Whether its own soft limit slows it down
  */
 
 /**

@@ -245,8 +245,9 @@ const registerCapacity = (io, program) => {
       }
       for (const job of pool.jobs) {
         const paused = job.paused ? ' · Paused for memory' : '';
+        const held = job.held ? ' · Held by its own memory limit' : '';
         ctx.out.line(
-          `${job.id} · ${formatBytes(job.current)} current · ${formatBytes(job.estimate)} estimated · ${formatBytes(job.peak)} peak${paused}`
+          `${job.id} · ${formatBytes(job.current)} current · ${formatBytes(job.estimate)} estimated · ${formatBytes(job.peak)} peak${paused}${held}`
         );
       }
     });

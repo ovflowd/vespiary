@@ -123,6 +123,7 @@ const recordProcesses = async (ctx, result) => {
         memoryPeak: memory?.peak ?? null,
         memoryEstimate: memory?.estimate ?? null,
         pausedForMemory: memory?.paused ?? false,
+        heldByMemoryLimit: memory?.held ?? false,
       },
     });
   }

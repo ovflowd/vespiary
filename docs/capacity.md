@@ -16,25 +16,57 @@ A job that retries after OOM still keeps its larger reservation.
 Starts are spaced by 15 seconds while measured jobs launch. For the first two minutes, a job
 reserves the gap between its usage and estimate until its peak reaches the estimate. An unreadable
 job reserves its ceiling. Admission checks both the remaining pool and available host memory after
-the host reserve, growth reservations and potentially reclaimable job cache. High memory PSI or CPU
-load can also hold starts.
+the host reserve, growth reservations and potentially reclaimable job cache. Memory pressure or
+CPU load can also hold starts.
 
 **Slots by memory / CPU / limit** shows independent budgets. Memory divides remaining pool bytes
 by the candidate estimate, or the default when no candidate was evaluated. With 6.9 GiB used in a
 35 GiB pool and no reservations, nine 3 GiB estimates fit. With 25 GiB available and a 4.7 GiB
 host reserve, at most six fit on the host. Five running jobs leave three starts under
 `swarm.maxConcurrentJobs = 8`. A node's `cluster.capacity` overrides that setting and runner slots
-also consume capacity. Capacity reports zero memory slots when host or pool memory PSI reaches
-`swarm.memory.pressureAvg10`, host available memory drops below the reserve, or pool usage reaches
-its maximum. The scheduler checks all constraints again before each start.
+also consume capacity. The scheduler checks all constraints again before each start.
+
+## Memory pressure
+
+The node is under pressure, and offers no memory slots, in two cases:
+
+- Host available memory drops below the reserve or pool usage reaches its maximum. This counts at
+  once, whatever PSI says.
+- Host or pool memory PSI reaches `swarm.memory.pressureAvg10` while memory is also scarce: the
+  host has less left above its reserve than the reserve itself (at least 10% of RAM), or less than
+  10% of the pool is free.
+
+PSI alone never throttles, freezes or stops admission. A job that hits its own soft limit stalls and
+raises the PSI of the job, the pool and the host even on an idle node. While a job is held that way,
+and for 30 seconds after, scarce memory with high PSI only holds new starts, with the reason
+**Job held by its memory limit**. A breached reserve or a full pool still counts at once.
 
 On cgroup v2 with a delegated systemd user manager, jobs run under `vespiary-agents.slice` with
 `MemoryMax` equal to the pool maximum. A transient job has a soft `MemoryHigh` at its estimate
-and a hard `MemoryMax` at its configured ceiling, or half the pool when unset. Under pressure the
-daemon stops admission, lowers the soft threshold on a large low-priority unit to increase
-throttling, and can freeze the lowest-priority eligible job with the least CPU time spent if the
-pressure persists. Frozen jobs retain their slot and resident memory. They resume automatically
-after a sustained healthy reading. Job finalization and the orchestrator are outside this policy.
+and a hard `MemoryMax` at its configured ceiling, or half the pool when unset.
+
+A job that reaches its soft limit with little left to reclaim gets a higher one, up to its ceiling,
+as long as the pool and the host above its reserve have room. File cache of running jobs counts as
+used, since a job can turn it into memory it keeps, and 2% of the pool is never promised. Cache left
+behind by finished jobs counts as free. The added memory stays reserved for two minutes, so other
+jobs are not admitted into it. Without room the job stays at its limit and shows **Held by its own
+memory limit**.
+
+If such a job stalls for 15 seconds, the daemon takes back unused room and file cache from jobs that
+are not held. If two or more jobs still stall after a minute, they are waiting for each other. The
+daemon then freezes the one with the lowest priority and the least CPU time spent, and stops it after
+a minute of pause so the others can use its memory. A single stalled job waits for the running ones.
+
+Under pressure the daemon stops admission and lowers the soft limit of every job at once, to 75% of
+its usage. It never goes below the memory the kernel cannot take back (anonymous, shared and kernel
+memory, less any swap the job may use) plus a margin of 10%, at least 256 MiB. When little memory is
+left the margin shrinks, so that together the jobs can take at most half of it. This also stops a job
+from growing into a limit it was given earlier. If pressure lasts 15 seconds and no limit can go lower,
+the daemon can freeze the lowest-priority eligible job with the least CPU time spent. Frozen jobs
+retain their slot and resident memory. Lowered limits are raised and frozen jobs resume after 20
+seconds without pressure, even if PSI is still high. A restarted daemon thaws the jobs it finds
+frozen. Job finalization and the orchestrator are outside this policy.
+
 A confirmed OOM is recorded as a memory failure and receives at most one retry without consuming a
 normal attempt. The retry reserves twice the prior estimate, capped at the job ceiling.
 

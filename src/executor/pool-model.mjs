@@ -1,4 +1,5 @@
 import { memoryBytes } from './limits.mjs';
+import { growthReserve } from './memory-policy.mjs';
 
 /** @import { ExecutorRuntime } from './types.d.ts' */
 
@@ -16,18 +17,15 @@ export const resolveMemory = (value, total) =>
  * Calculate additional headroom without charging measured job memory twice.
  * @param {{total:number,available:number,creditAnonymous?:boolean}} host - Effective host reading
  * @param {{max:number,reserve:number,sliceUsage:number|null}} pool - Slice cap, reserve and measured usage
- * @param {{current:number|null,anonymous:number|null,estimate:number,ceiling:number,growing:boolean}[]} jobs - Local leases
+ * @param {{current:number|null,anonymous:number|null,estimate:number,ceiling:number,growing:boolean,granted?:number}[]} jobs - Local leases
  */
 export const poolHeadroom = (host, { max, reserve, sliceUsage }, jobs) => {
   let measured = 0;
   let reserved = 0;
   let cache = 0;
-  for (const { current, anonymous, estimate, ceiling, growing } of jobs) {
-    if (current === null) {
-      reserved += ceiling;
-    } else if (growing) {
-      reserved += Math.max(0, estimate - current);
-    }
+  for (const job of jobs) {
+    const { current, anonymous } = job;
+    reserved += growthReserve(job);
     measured += current ?? 0;
     // The slice charges all memory, but MemAvailable can include file cache.
     // A daemon's enclosing cgroup can be tighter and exclude some job units.

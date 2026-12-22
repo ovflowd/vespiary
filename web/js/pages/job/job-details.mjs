@@ -87,6 +87,7 @@ export const NodeName = ({ id, name, pid }) => {
  */
 const JobResources = ({ job }) => html`
   ${job.resources?.pausedForMemory ? html`<${Entry} term="State">Paused for memory<//>` : null}
+  ${job.resources?.heldByMemoryLimit ? html`<${Entry} term="State">Held by its own memory limit<//>` : null}
   ${job.failureKind === 'memory' ? html`<${Entry} term="Failure">Memory<//>` : null}
   ${job.resources?.waitingForMemory ? html`<${Entry} term="Queue">waiting for memory<//>` : null}
   ${

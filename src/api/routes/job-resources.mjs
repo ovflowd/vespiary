@@ -86,6 +86,7 @@ const resourceMemory = (ctx, job, last, fields) => {
     memoryPeak: Math.max(0, ...peaks) || null,
     memoryEstimate: live?.estimate ?? sample.memoryEstimate ?? null,
     pausedForMemory: live?.paused ?? sample.pausedForMemory === true,
+    heldByMemoryLimit: live?.held ?? sample.heldByMemoryLimit === true,
   };
 };
 

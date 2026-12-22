@@ -4,88 +4,23 @@ import { mem } from 'systeminformation';
 
 import { DEFAULT_JOB_MEMORY } from '#services/queue/memory.mjs';
 
+import { fileCache } from './job-memory.mjs';
 import { hostMemory, waitingForMemory } from './limits.mjs';
+import { assessMemory, explainsPsi, growthRoom } from './memory-policy.mjs';
+import { memoryCounter, memoryPressure } from './pool-cgroup.mjs';
 import {
-  anonymousMemory,
-  jobGroup,
-  memoryCounter,
-  memoryPressure,
-} from './pool-cgroup.mjs';
-import {
-  growing,
   poolSlots,
   jobCeiling,
   poolHeadroom,
-  rampingUp,
   resolveMemory,
 } from './pool-model.mjs';
+import { observeJobs, publicJob } from './pool-observe.mjs';
 import { relievePressure } from './pool-pressure.mjs';
-import { readCgroupStats, verifiedProcess } from './proc.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { HostMemory } from './limits.mjs' */
-/** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
-
-/**
- * A reused wrapper PID must not credit another job's cgroup usage.
- * @param {TrackedJob} item - Local attempt
- */
-const attemptGroup = async ({ pid, state }) => {
-  if (!pid || state.launcher === 'detached') {
-    return null;
-  }
-  const verified = await verifiedProcess(pid.pid, pid.startTime);
-  return verified ? jobGroup(pid.pid) : null;
-};
-
-/**
- * Sample a lease, leaving its ceiling reserved when the sampler fails.
- * @param {TrackedJob} item - Local attempt
- * @param {number} ceiling - Default ceiling
- * @param {number} now - Sampling time
- */
-const observeJob = async (item, ceiling, now) => {
-  const { job } = item.state;
-  const dir = await attemptGroup(item);
-  const [current, peak, cap, anonymous, stats] = await Promise.all(
-    dir
-      ? [
-          memoryCounter(dir, 'memory.current'),
-          memoryCounter(dir, 'memory.peak'),
-          memoryCounter(dir, 'memory.max'),
-          anonymousMemory(dir),
-          readCgroupStats(dir, '/'),
-        ]
-      : [null, null, null, null, null]
-  );
-  item.memoryPeak = Math.max(item.memoryPeak ?? 0, current ?? 0, peak ?? 0);
-  const max =
-    cap ?? Math.max(item.limits?.memoryMax ?? 0, job.memoryCeiling ?? ceiling);
-  const estimate = job.memoryEstimate ?? Math.min(DEFAULT_JOB_MEMORY, max);
-  return {
-    id: job.id,
-    projectId: job.projectId,
-    title: job.title,
-    provider: job.provider,
-    model: item.state.model,
-    effort: item.state.effort,
-    accountId: job.accountId,
-    leaseNode: job.leaseNode,
-    startedAt: item.state.launchedAt,
-    current,
-    anonymous: cap === null ? null : anonymous,
-    peak: item.memoryPeak,
-    estimate,
-    ramping: !item.pid || (current !== null && rampingUp(item, now)),
-    ceiling: max,
-    progress: stats?.cpuUsec ?? null,
-    priority: job.priority,
-    growing: growing(item.state.launchedAt, now, item.memoryPeak, estimate),
-    paused: item.state.memoryPausedAt !== undefined,
-  };
-};
-
-/** @typedef {Omit<Awaited<ReturnType<typeof observeJob>>, 'anonymous' | 'growing'>} PoolJob */
+/** @import { SampleContext } from './pool-observe.mjs' */
+/** @import { ExecutorRuntime } from './types.d.ts' */
 
 /**
  * Read the host independently of the job pool, including pressure and CPU load.
@@ -108,49 +43,15 @@ export const sampleCapacityHost = async () => {
 };
 
 /**
- * Account for local leases that are waiting for an earlier lease to stop.
- * @param {ExecutorRuntime} runtime - Local leases
- * @param {number} ceiling - Default ceiling
- * @param {number} now - Sampling time
- */
-const observeJobs = async (runtime, ceiling, now) => {
-  const deferred = [...runtime.deferred.values()];
-  const jobs = await Promise.all(
-    runtime.tracked.values().map(item => observeJob(item, ceiling, now))
-  );
-  for (const job of deferred) {
-    jobs.push({
-      id: job.id,
-      projectId: job.projectId,
-      title: job.title,
-      provider: job.provider,
-      model: job.model ?? null,
-      effort: job.effort,
-      accountId: job.accountId,
-      leaseNode: job.leaseNode,
-      startedAt: job.startedAt,
-      current: null,
-      anonymous: null,
-      peak: 0,
-      estimate: job.memoryEstimate ?? ceiling,
-      ceiling: job.memoryCeiling ?? ceiling,
-      progress: null,
-      priority: job.priority,
-      growing: false,
-      ramping: true,
-      paused: false,
-    });
-  }
-  return jobs;
-};
-
-/**
  * Explain the first constraint that currently holds admission.
- * @param {{pressure:boolean,slots:{cpu:number,limit:number},ramping:boolean}} snapshot - Current guards
+ * @param {{memory:ReturnType<typeof assessMemory>,slots:{cpu:number,limit:number},ramping:boolean}} snapshot - Current guards
  */
-const admissionConstraint = ({ pressure, slots, ramping }) => {
-  if (pressure) {
+const admissionConstraint = ({ memory, slots, ramping }) => {
+  if (memory === 'pressure') {
     return 'Memory pressure';
+  }
+  if (memory === 'limit') {
+    return 'Job held by its memory limit';
   }
   if (slots.cpu === 0) {
     return 'CPU load';
@@ -164,7 +65,7 @@ const admissionConstraint = ({ pressure, slots, ramping }) => {
 /**
  * Read the slice counters together so a missing slice has no measured usage.
  * @param {string|null} group - The configured slice, when reachable
- * @returns {Promise<[number|null, number|null, number|null]>} Ceiling, usage and pressure
+ * @returns {Promise<[number|null, number|null, number|null, number?]>} Ceiling, usage, pressure and file cache
  */
 export const sampleSlice = async group =>
   group
@@ -172,6 +73,7 @@ export const sampleSlice = async group =>
         memoryCounter(group, 'memory.max'),
         memoryCounter(group, 'memory.current'),
         memoryPressure(`${group}/memory.pressure`),
+        fileCache(group),
       ])
     : [null, null, null];
 
@@ -191,10 +93,47 @@ export const sliceHint = (isolated, launcher) => {
 };
 
 /**
- * Keep host accounting details out of the public job snapshot.
- * @param {Awaited<ReturnType<typeof observeJob>>} observation - Local sample
+ * Weigh the node's memory against its jobs. A job held by its own limit is
+ * remembered until the PSI averages forget it too. File cache that finished jobs
+ * left in the slice belongs to nobody, and the kernel drops it when the pool
+ * fills up, so it neither fills the pool nor takes room from running jobs.
+ * @param {ExecutorRuntime} runtime - Local executor
+ * @param {Awaited<ReturnType<typeof sampleCapacityHost>>} hostSample - Host counters
+ * @param {{max:number,reserve:number,sliceUsage:number|null,sliceCache?:number,psi:number|null} & SampleContext} pool - Pool counters and the sample they belong to
+ * @param {Awaited<ReturnType<typeof observeJobs>>} jobs - Local leases
  */
-const publicJob = ({ anonymous: _anonymous, growing: _growing, ...job }) => job;
+export const weighMemory = (runtime, { memory: host, psi }, pool, jobs) => {
+  const { max, reserve, now, threshold } = pool;
+  const headroom = poolHeadroom(host, pool, jobs);
+  if (jobs.some(job => job.held)) {
+    runtime.memoryHeldAt = now;
+  }
+  const cache = jobs.reduce((sum, job) => sum + job.cache, 0);
+  const leftover = Math.max(0, (pool.sliceCache ?? 0) - cache);
+  const used = Math.max(0, headroom.used - leftover);
+  const state = assessMemory({
+    psi,
+    poolPsi: pool.psi,
+    threshold,
+    host,
+    reserve,
+    used,
+    max,
+    selfInflicted: explainsPsi(runtime.memoryHeldAt, now),
+  });
+  return {
+    state,
+    headroom: {
+      ...headroom,
+      left: Math.max(0, Math.min(host.available, max - used)),
+      growthRoom: growthRoom(
+        host,
+        { max, reserve, used, reserved: headroom.reserved },
+        cache
+      ),
+    },
+  };
+};
 
 /**
  * A consistent snapshot for the scheduler and every presentation surface.
@@ -213,22 +152,21 @@ const poolSnapshot = async (runtime, limit) => {
   const reserve = resolveMemory(memory.reserveForHost, host.total);
   const group = await runtime.getSlice(runtime, requested, executor.launcher);
   const systemd = executor.launcher !== 'detached' && runtime.flags.systemd;
-  const [enforcedMax, sliceUsage, poolPsi] = await runtime.sampleSlice(group);
+  const [enforcedMax, sliceUsage, poolPsi, sliceCache] =
+    await runtime.sampleSlice(group);
   const max = Math.min(requested, enforcedMax ?? Infinity);
   const ceiling = jobCeiling(executor.limits.memoryMax, max);
   const now = runtime.ctx.clock.now();
-  const observations = await observeJobs(runtime, ceiling, now);
-  const headroom = poolHeadroom(
-    host,
-    { max, reserve, sliceUsage },
+  const context = { ceiling, now, threshold: memory.pressureAvg10 };
+  const observations = await observeJobs(runtime, context);
+  const { state, headroom } = weighMemory(
+    runtime,
+    hostSample,
+    { max, reserve, sliceUsage, sliceCache, psi: poolPsi, ...context },
     observations
   );
   const jobs = observations.map(publicJob);
-  const pressure =
-    (psi ?? 0) >= memory.pressureAvg10 ||
-    (poolPsi ?? 0) >= memory.pressureAvg10 ||
-    host.available < reserve ||
-    headroom.used >= max;
+  const pressure = state === 'pressure';
   const cpu = Math.max(0, Math.ceil(cpus * memory.loadPerCpu - load));
   const ramping = jobs.some(job => job.ramping);
   const slots = poolSlots(
@@ -258,7 +196,7 @@ const poolSnapshot = async (runtime, limit) => {
     auto: memory.auto,
     at: now,
     nextEstimate: /** @type {number|null} */ (null),
-    reason: admissionConstraint({ pressure, slots, ramping }),
+    reason: admissionConstraint({ memory: state, slots, ramping }),
   };
 };
 
@@ -275,6 +213,12 @@ export const liveCapacity = new WeakMap();
 export const updatePool = async (runtime, limit) => {
   const snapshot = await poolSnapshot(runtime, limit);
   await relievePressure(runtime, snapshot);
+  // A raised limit takes its room before the next lease is offered any.
+  snapshot.slots.memory = poolSlots(
+    snapshot.pressure ? 0 : snapshot.poolFree,
+    Math.min(snapshot.ceiling, DEFAULT_JOB_MEMORY),
+    { ...snapshot.slots, running: snapshot.jobs.length }
+  ).memory;
   liveCapacity.set(runtime.ctx.services, snapshot);
   setPoolReason(runtime, snapshot.reason);
   return snapshot;

@@ -8,6 +8,7 @@ import { gateHookArgv } from '#security/gate.mjs';
 import { cleanup, failPreparation, removeReview } from './cleanup.mjs';
 import { finish } from './finish.mjs';
 import { newTrackedJob, readPid, readStatus } from './job-files.mjs';
+import { releaseMemoryPause } from './pool-pressure.mjs';
 import { isProcessAlive } from './proc.mjs';
 import { watchResources } from './resource-events.mjs';
 import { bestEffort, track } from './runtime.mjs';
@@ -185,6 +186,7 @@ const adopt = async (runtime, job) => {
     return;
   }
 
+  await releaseMemoryPause(runtime, item);
   await resume(runtime, item);
   const stale = await stopIfStale(runtime, item);
   if (stale) {

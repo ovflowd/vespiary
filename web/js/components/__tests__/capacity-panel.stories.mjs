@@ -114,6 +114,25 @@ export const Paused = {
 };
 
 /** @type {StoryObj<typeof CapacityPanel>} */
+export const HeldByLimit = {
+  args: {
+    pool: {
+      ...pool,
+      reason: 'Job held by its memory limit',
+      jobs: pool.jobs.map(job => ({ ...job, held: job.id === 'j_build' })),
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Job at its limit')).toBeVisible();
+    await expect(canvas.getByText('At limit')).toBeVisible();
+    await expect(
+      canvas.getByText('Job held by its memory limit')
+    ).toBeVisible();
+    await expect(canvas.queryByText('Memory pressure')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof CapacityPanel>} */
 export const Unavailable = { args: { pool: null } };
 
 /** @type {StoryObj<typeof CapacityPanel>} */

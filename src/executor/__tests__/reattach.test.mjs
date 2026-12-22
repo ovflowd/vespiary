@@ -4,7 +4,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { pathExists, readJson } from '#core/fs.mjs';
+import { pathExists, readJson, writeJsonAtomic } from '#core/fs.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
@@ -92,6 +92,11 @@ describe('executor restart', () => {
       isAlive(/** @type {number} */ (info.agentPid)),
       'the agent outlives the executor'
     );
+    // Left by a daemon that crashed while the job was frozen. The pause limit
+    // must not stop the job before recovery had its turn.
+    const file = stateFile(h.paths, job.id);
+    const state = await readJson(file, null);
+    await writeJsonAtomic(file, { ...state, memoryPausedAt: 1 });
 
     await second.start();
     const status = await second.status();

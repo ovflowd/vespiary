@@ -83,6 +83,8 @@ export interface JobState {
   usageRecorded: boolean;
   memoryPausedAt?: number;
   memoryThrottled?: boolean;
+  /** When the soft limit was last raised: others leave that growth free for a while. */
+  memoryRaisedAt?: number;
 }
 
 /** A job this node runs, with what only lives in memory. */
@@ -208,6 +210,10 @@ export interface ExecutorRuntime {
   };
   memoryPressureSince?: number;
   memoryHealthySince?: number;
+  /** When a job was last seen stalled by its own soft limit. */
+  memoryHeldAt?: number;
+  /** Since when a job stalls at its soft limit with no room to raise it. */
+  memoryStarvedSince?: number;
   inflight: Set<Promise<unknown>>;
   flags: ExecutorFlags;
   /** Frees the job's slot and starts a lease of the same job that waited for it. */
