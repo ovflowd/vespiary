@@ -46,6 +46,9 @@ export const optimisticFeed = (data, rows, pending, filters) => {
       }
       return { ...row, read };
     });
+    if (action === 'dismiss') {
+      items = items.filter(row => row.key !== key);
+    }
   }
   if (filters.includes('&actions=1') || filters.includes('&unread=1')) {
     items = items.filter(row => !row.read);
@@ -128,35 +131,37 @@ export const useFeed = filters => {
    * @param {string|string[]} [key] - Notice, selection or kind
    * @param {boolean} [desired] - Desired read state */
   const change = (action, key, desired) => {
-    if (Array.isArray(key)) {
-      return writeSelection(queue, { action, keys: key, desired }, reload);
-    }
-    sequence.current += 1;
-    const decision = { action, key, revision: sequence.current };
-    if (['read', 'unread', 'readAll'].includes(action)) {
-      setPending(current => [...current, decision]);
+    const selection = Array.isArray(key);
+    const decisions = (selection ? key : [key]).map(id => {
+      sequence.current += 1;
+      return { action, key: id, revision: sequence.current };
+    });
+    if (['read', 'unread', 'readAll', 'dismiss'].includes(action)) {
+      setPending(current => [...current, ...decisions]);
     }
     const previous = queue.current;
-    /** Preserve click order even when the network is slow. */
+    /** Preserve click order and refresh even after a partial bulk write. */
     const write = async () => {
       await previous;
       try {
-        await api.post(
-          '/notifications',
-          action === 'mute' || action === 'unmute'
-            ? { action, kind: key }
-            : { action, key }
-        );
-        // An SSE refresh can abort this reload. Retire optimistic changes
-        // only with a snapshot that started after the write succeeded.
-        committed.current = decision.revision;
-        await reload();
+        await postChanges(action, decisions, committed, desired);
       } catch (err) {
+        /** @type {Set<Decision>} */
+        const failed = new Set(
+          decisions.filter(d => d.revision > committed.current)
+        );
+        setPending(current => current.filter(item => !failed.has(item)));
+        if (selection) {
+          throw err;
+        }
         toastError(err);
-        setPending(current => current.filter(item => item !== decision));
+      } finally {
+        await reload();
       }
     };
-    queue.current = write();
+    const result = write();
+    queue.current = Promise.allSettled([result]);
+    return result;
   };
   const view = optimisticFeed(data, items, pending, filters);
   return { ...view, error, reload, paging, change };
@@ -172,29 +177,25 @@ function useReadEvents(reload) {
   }, [reload]);
 }
 
-/** @param {{current:Promise<unknown>}} queue - Pending changes
- * @param {{action:string,keys:string[],desired?:boolean}} selection - Bulk operation
- * @param {()=>Promise<void>} reload - Refresh the feed */
-function writeSelection(queue, { action, keys, desired }, reload) {
-  const previous = queue.current;
-  /** Keep later changes running if this selection fails. */
-  async function write() {
-    await previous;
-    if (action === 'readSelected') {
-      await api.post('/notifications', { action, keys, read: desired });
-      await reload();
-      return;
-    }
-    // Dismiss and snooze accept one key per write. Refresh even on partial success.
-    try {
-      for (const key of keys) {
-        await api.post('/notifications', { action, key });
-      }
-    } finally {
-      await reload();
-    }
+/** Retire each optimistic change only with a snapshot that started after
+ * its write succeeded, even if a live refresh interrupts the final reload.
+ * @param {string} action - Personal change
+ * @param {(Decision & {revision:number})[]} decisions - Ordered changes
+ * @param {{current:number}} committed - Latest confirmed write
+ * @param {boolean} [desired] - Selected read state */
+async function postChanges(action, decisions, committed, desired) {
+  if (action === 'readSelected') {
+    const keys = decisions.map(item => item.key);
+    await api.post('/notifications', { action, keys, read: desired });
+    return;
   }
-  const result = write();
-  queue.current = Promise.allSettled([result]);
-  return result;
+  for (const { key, revision } of decisions) {
+    await api.post(
+      '/notifications',
+      action === 'mute' || action === 'unmute'
+        ? { action, kind: key }
+        : { action, key }
+    );
+    committed.current = revision;
+  }
 }

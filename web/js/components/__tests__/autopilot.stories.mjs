@@ -251,11 +251,16 @@ export const ReviewBanner = {
       const bounds = button.getBoundingClientRect();
       await expect(bounds.width).toBe(size.width);
       await expect(bounds.height).toBe(size.height);
-      const style = getComputedStyle(button);
-      await expect(style.borderTopStyle).toBe('solid');
-      await expect(Number.parseFloat(style.borderTopWidth)).toBeGreaterThan(0);
-      await expect(style.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
     }
+    const stopStyle = getComputedStyle(stop);
+    await expect(stopStyle.borderTopStyle).toBe('solid');
+    await expect(Number.parseFloat(stopStyle.borderTopWidth)).toBeGreaterThan(
+      0
+    );
+    await expect(stopStyle.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
+    await expect(getComputedStyle(flag).borderTopColor).toBe(
+      'rgba(0, 0, 0, 0)'
+    );
     await userEvent.tab();
     stop.focus();
     await expect(stop).toHaveFocus();

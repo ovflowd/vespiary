@@ -6,6 +6,7 @@ import {
   browseParams,
   detailTab,
   nodeRequirements,
+  summarizeFits,
 } from '../marketplace.mjs';
 
 const base = {
@@ -148,4 +149,27 @@ it('explains architecture, memory and disk failures without inventing missing me
     nodeRequirements(fits, { ...entry, freeDiskBytes: 2048 }).message,
     'Fits GPU'
   );
+});
+
+it('ranks usable nodes first and counts neither unsupported nor disk-blocked nodes', () => {
+  const fits = ['none', 'cpu', 'gpu', 'partial', 'gpu', 'unknown'].map(
+    (level, i) => ({
+      nodeId: String(i),
+      node: String(i),
+      level,
+      text: level,
+    })
+  );
+  const summary = summarizeFits({ fits, sizeBytes: 100 }, [
+    { node: { id: '2', name: 'full' }, freeDiskBytes: 0 },
+    { node: { id: '6', name: 'other' }, platformArch: 'arm64' },
+  ]);
+  assert.equal(summary.count, 3);
+  assert.deepEqual(
+    summary.fits.map(fit => fit.level),
+    ['gpu', 'partial', 'cpu', 'none', 'unsupported', 'unavailable', 'unknown']
+  );
+  assert.match(summary.fits[4].text, /Unsupported architecture/);
+  assert.match(summary.fits[5].text, /Insufficient disk space/);
+  assert.equal(fits[0].level, 'none');
 });

@@ -13,6 +13,7 @@ import {
   ModelCard,
   RUNTIME_LABELS,
   modelNodeLabel,
+  FITS,
 } from '../../components/model-catalogue.mjs';
 import { InstalledModels } from '../../components/model-inventory.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
@@ -26,7 +27,7 @@ import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
 import { usePoll, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { browse, nodeRequirements } from '../../lib/marketplace.mjs';
+import { browse } from '../../lib/marketplace.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location } from '../../lib/router.mjs';
 import { loadSection, patchSection } from '../../lib/settings.mjs';
@@ -172,15 +173,36 @@ const installer = (node, model, reload) => async variant => {
  * @param {{reachable:any[],node:any,variant?:any}} props - Available targets
  * @returns {Markup} Node selector
  */
-const NodeSelector = ({ reachable, node, variant }) =>
-  reachable.length
-    ? html`<${SelectField}
-        label="Install on"
-        value=${node?.node.id ?? ''}
-        onChange=${changeFilter('node')}
-        options=${[...(node ? [] : [{ value: '', label: 'Target unavailable. Choose a node' }]), ...reachable.map(entry => ({ value: entry.node.id, label: variant ? `${modelNodeLabel(entry.node)} · ${nodeRequirements(variant, entry).message}` : modelNodeLabel(entry.node) }))]}
-      />`
-    : html`<span class="muted">No reachable node</span>`;
+const NodeSelector = ({ reachable, node, variant }) => {
+  if (!reachable.length) {
+    return html`<span class="muted">No reachable node</span>`;
+  }
+  const options = node
+    ? []
+    : [{ value: '', label: 'Target unavailable. Choose a node' }];
+  for (const entry of reachable) {
+    const { id, name } = entry.node;
+    const label = reachable.some(
+      other => other !== entry && other.node.name === name
+    )
+      ? modelNodeLabel(entry.node)
+      : name;
+    const fit = variant?.fits?.find(
+      (/** @type {any} */ row) => row.nodeId === id
+    );
+    const status = fit ? (FITS[fit.level]?.text ?? 'unknown') : 'unsupported';
+    options.push({
+      value: id,
+      label: variant ? `${label} · ${status}` : label,
+    });
+  }
+  return html`<${SelectField}
+    label="Install on"
+    value=${node?.node.id ?? ''}
+    onChange=${changeFilter('node')}
+    options=${options}
+  />`;
+};
 
 /** @param {any} model - Selected model
  * @param {any[]} nodes - Inventory

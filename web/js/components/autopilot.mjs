@@ -129,6 +129,7 @@ export function ReviewActions({ job, reload }) {
       active &&
       html`<${Toggletip}
         label="Stop review"
+        triggerClass="small icon review-stop"
         icon=${html`<${Icon} name="circleStop" />`}
       >
         ${(/** @type {()=>void} */ close) =>

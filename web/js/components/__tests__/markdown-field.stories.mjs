@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, fireEvent, userEvent } from 'storybook/test';
+import { expect, fireEvent, userEvent, within } from 'storybook/test';
 
 import { formatEdit } from '../../lib/editor.mjs';
 import { html } from '../../lib/html.mjs';
@@ -124,6 +124,13 @@ export const Toolbar = {
     const more = canvas.queryByRole('button', { name: 'More formatting' });
     if (more) {
       await userEvent.click(more);
+      await userEvent.unhover(more);
+    }
+    for (const button of within(bar).getAllByRole('button')) {
+      await expect(getComputedStyle(button)).toMatchObject({
+        borderWidth: '0px',
+        backgroundColor: 'rgba(0, 0, 0, 0)',
+      });
     }
     await userEvent.click(canvas.getByRole('button', { name: 'Task list' }));
     await expect(box).toHaveValue('- [ ] One\n- [ ] Two');

@@ -120,3 +120,64 @@ a.stack-step:hover {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.child-list .job-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.child-list .job-line {
+  margin-bottom: 0.25rem;
+  gap: 0.5rem;
+}
+@container (max-width: 22rem) {
+  .child-list .job-line {
+    flex-direction: column;
+    align-items: start;
+    gap: 0.25rem;
+  }
+}
+.relations-body,
+.relation-actions,
+.related-job {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.relations-body > p {
+  margin: 0;
+}
+.related-job {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+.related-job > .badge {
+  margin-inline-end: 0;
+}
+.relation-actions {
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+}
+.relation-actions > button {
+  padding-inline: 0.5rem;
+  font-size: 0.85rem;
+  text-wrap: balance;
+}
+.relations-body > .disclosure {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.job-header-ancestors {
+  overflow-wrap: anywhere;
+}
+.job-header-relation {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.job-header-relation > :not(.single-value) {
+  flex: none;
+  white-space: nowrap;
+}
+.job-header-relation > .badge {
+  margin-inline-end: 0;
+}

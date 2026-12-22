@@ -101,10 +101,14 @@ const markRead = async (element, row) => {
   const { canvas, attention } = await start(element);
   const pending = Promise.withResolvers();
   api.post = fn(() => pending.promise);
-  const menu = canvas.getByRole('combobox', {
+  const menu = canvas.getByRole('button', {
     name: `More options for ${row.title}`,
   });
-  await userEvent.selectOptions(menu, 'read');
+  await waitFor(() =>
+    expect(menu.getBoundingClientRect().left).toBeGreaterThanOrEqual(0)
+  );
+  await userEvent.click(menu);
+  await userEvent.click(canvas.getByRole('button', { name: 'Mark read' }));
   await expect(api.post).toHaveBeenCalledWith('/notifications', {
     action: 'read',
     key: row.key,
@@ -206,6 +210,36 @@ export const BulkActions = {
     }
     await userEvent.click(toggle);
     await expect(canvas.queryByRole('group', { name: 'Selection' })).toBeNull();
-    await expect(canvas.getAllByRole('combobox')).toHaveLength(2);
+    await expect(
+      canvas.getAllByRole('button', { name: /More options/ })
+    ).toHaveLength(2);
+  },
+};
+
+/** @type {StoryObj<typeof Notifications>} */
+export const DismissRollback = {
+  play: async ({ canvasElement }) => {
+    const { canvas, attention } = await start(canvasElement);
+    const pending = Promise.withResolvers();
+    api.post = fn(() => pending.promise);
+    const row = /** @type {HTMLElement} */ (
+      canvas.getByText(group.title).closest('li')
+    );
+    await userEvent.click(within(row).getByRole('button', { name: 'Dismiss' }));
+    await expect(canvas.queryByText(group.title)).toBeNull();
+    await expect(api.post).toHaveBeenCalledWith('/notifications', {
+      action: 'dismiss',
+      key: group.key,
+    });
+    await refresh();
+    await attention(1);
+    await expect(canvas.queryByText(group.title)).toBeNull();
+    pending.reject(new Error('Dismiss failed'));
+    await canvas.findByText(group.title);
+    await attention(2);
+    await expect(toasts.value.at(-1)).toMatchObject({
+      kind: 'danger',
+      text: 'Dismiss failed',
+    });
   },
 };

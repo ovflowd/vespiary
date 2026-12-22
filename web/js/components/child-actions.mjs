@@ -1,0 +1,54 @@
+import { api } from '../lib/api.mjs';
+import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
+import { ActionButton } from './buttons.mjs';
+import { confirmAction } from './dialog.mjs';
+import { Icon } from './icons.mjs';
+import { Toggletip } from './tooltip.mjs';
+
+/** @param {{rows:any[],reload:()=>void}} props - All matching jobs across pages */
+export const ChildActions = ({ rows, reload }) => {
+  if (!isAdmin()) {
+    return null;
+  }
+  const children = rows.filter(r => r.type === 'parent');
+  const queued = children.filter(r => r.state === 'queued');
+  const failed = children.filter(r => r.state === 'failed');
+  if (!queued.length && !failed.length) {
+    return null;
+  }
+  return html` <${Toggletip}
+    label="Sub-job actions"
+    triggerClass="icon"
+    icon=${html`<${Icon} name="more" />`}
+    closeOnSelect
+    alignEnd
+  >
+    <div class="stack">
+      ${queued.length > 0 && html`<${ActionButton} opensDialog onClick=${() => bulk('cancel', queued, reload)}>Cancel queued children<//>`}
+      ${failed.length > 0 && html`<${ActionButton} opensDialog onClick=${() => bulk('retry', failed, reload)}>Retry failed children<//>`}
+    </div>
+  <//>`;
+};
+
+/** @param {string} action - Queue action
+ * @param {any[]} selected - Eligible children
+ * @param {()=>void} reload - Refresh */
+async function bulk(action, selected, reload) {
+  const yes = await confirmAction({
+    title: `${action} ${selected.length} sub-jobs?`,
+    body: selected.map(r => r.title).join(', '),
+    confirmLabel: action,
+  });
+  if (yes) {
+    for (const r of selected) {
+      const id = encodeURIComponent(r.id);
+      if (action === 'cancel') {
+        await api.post(`/jobs/${id}/cancel`, {});
+      } else {
+        await api.post(`/jobs/${id}/retry`, {});
+      }
+    }
+    reload();
+  }
+}

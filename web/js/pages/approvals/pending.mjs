@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { ApprovalCard } from '../../components/approval-card.mjs';
+import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
@@ -111,23 +112,30 @@ const SkippedApprovals = ({ items }) =>
  * @returns {Markup} The card
  */
 const PendingCard = ({ approval, check, facts, decide, finished }) =>
-  html`<div class="bulk-card">
-    ${check}${
-      approval.kind === DECISION_KIND
-        ? html`<${ChooseDecision}
-            approval=${approval}
-            onDone=${() => finished(approval.id)}
-          />`
-        : html`<${ApprovalCard}
-            approval=${approval}
-            facts=${facts}
-            onDecide=${decide}
-            denied=${deniedReason('approve', {
-              name: facts.projectName ?? undefined,
-            })}
-            withdraw=${isAdmin()}
-          />`
-    }
+  approval.kind === DECISION_KIND
+    ? html`<${ChooseDecision}
+        check=${check}
+        approval=${approval}
+        onDone=${() => finished(approval.id)}
+      />`
+    : html`<${ApprovalCard}
+        check=${check}
+        approval=${approval}
+        facts=${facts}
+        onDecide=${decide}
+        denied=${deniedReason('approve', {
+          name: facts.projectName ?? undefined,
+        })}
+        withdraw=${isAdmin()}
+      />`;
+
+/** @param {{count:number,selectAll?:()=>Promise<void>}} props - Show Select all until the bulk bar takes over. */
+const PendingToolbar = ({ count, selectAll }) =>
+  html`<div class="row">
+    <span class="muted small">
+      ${plural(count, 'approval')} shown, the soonest to expire first.
+    </span>
+    ${selectAll && html`<${ActionButton} class="small ghost" onClick=${selectAll}>Select all matching<//>`}
   </div>`;
 
 /**
@@ -184,9 +192,10 @@ export const PendingView = () => {
       fallback=${html`<${NothingPending} />`}
     >
       <h2 class="sr-only">Pending approvals</h2>
-      <p class="muted small">
-        ${plural(list.length, 'approval')} shown, the soonest to expire first.
-      </p>
+      <${PendingToolbar}
+        count=${list.length}
+        selectAll=${bulk.selected.length ? undefined : bulk.selectAll}
+      />
       ${bulk.bar(isAdmin() ? [{ label: 'Approve selected', icon: 'check', run: approveBatch }] : [])}
       <div class="grid wide approvals">
         ${list.map(

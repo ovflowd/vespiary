@@ -134,8 +134,75 @@ export default {
  * @type {StoryObj<typeof NodeUpdatesCard>}
  */
 export const Compact = {
+  args: {
+    node: row({
+      report: {
+        ...row({}).report,
+        last: {
+          ok: true,
+          at: Date.now() - 24 * 60 * MINUTE,
+          target: 'agent:claude',
+          from: '2.1.352',
+          to: '2.1.353',
+        },
+      },
+    }),
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const notice = /** @type {HTMLElement} */ (
+      canvas.getByText('Last update done').parentElement
+    );
+    await expect(notice.innerText.replaceAll(/\s+/g, ' ')).toBe(
+      'Last update done (yesterday): agent:claude 2.1.352 → 2.1.353'
+    );
+    await expect(notice.scrollWidth).toBe(notice.clientWidth);
+    if (window.innerWidth >= 768) {
+      const range = document.createRange();
+      range.selectNodeContents(notice);
+      const lineHeight = Number.parseFloat(getComputedStyle(notice).lineHeight);
+      await expect(range.getBoundingClientRect().height).toBeLessThanOrEqual(
+        lineHeight
+      );
+    }
+
+    const claude = within(canvas.getByRole('row', { name: /Claude Code/ }));
+    const info = claude.getByRole('button', {
+      name: 'Claude Code update details',
+    });
+    const versions = [
+      claude.getByText('2.1.0'),
+      claude.getByText('Update available'),
+      info,
+      claude.getByText('→ 2.1.251'),
+    ].map(element => element.getBoundingClientRect());
+    const gap = versions[1].left - versions[0].right;
+    await expect(gap).toBeGreaterThan(0);
+    for (const [index, box] of versions.slice(1).entries()) {
+      const previous = versions[index];
+      await expect(box.left - previous.right).toBeCloseTo(gap, 1);
+      await expect(box.top + box.height / 2).toBeCloseTo(
+        previous.top + previous.height / 2,
+        1
+      );
+    }
+    await expect(getComputedStyle(info).borderTopWidth).toBe('0px');
+
+    const update = claude
+      .getByRole('button', { name: 'Update' })
+      .getBoundingClientRect();
+    const release = claude
+      .getByRole('button', { name: 'Claude Code release notes' })
+      .getBoundingClientRect();
+    const manual = canvas
+      .getByRole('button', { name: 'How to update Node.js' })
+      .getBoundingClientRect();
+    await expect(manual.left).toBeCloseTo(update.left, 1);
+    await expect(release.top + release.height / 2).toBeCloseTo(
+      update.top + update.height / 2,
+      1
+    );
+
     await expect(canvas.getByText('This node')).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Check angelthesis now' })

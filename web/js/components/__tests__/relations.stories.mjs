@@ -1,4 +1,8 @@
+import { expect, userEvent, within } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
+import { ChildActions } from '../child-actions.mjs';
+import { ChildList } from '../child-list.mjs';
 import {
   RelationBadge,
   StackPill,
@@ -6,13 +10,13 @@ import {
   Relations,
   Lineage,
   RelationEvents,
-  ChildList,
 } from '../relations.mjs';
 
 export default {
   title: 'Jobs/Relations',
   component: RelationBadge,
   subcomponents: {
+    ChildActions,
     StackPill,
     Stack,
     Relations,
@@ -63,12 +67,58 @@ export const Badges = {
       ${types.map(type => html`<${RelationBadge} edge=${{ ...root, type }} />`)}
     </div>`,
 };
+const longReview = {
+  ...children[1],
+  type: 'reviewOf',
+  title:
+    'Review the recovery of unsaved drafts after a long interruption and verify that every action remains available on narrow screens '
+      .repeat(2)
+      .trim(),
+};
+export const Compact = {
+  render: () =>
+    html`<${Relations}
+      job=${{ ...root, relatedJobs: [longReview], stack: [root, longReview] }}
+    />`,
+  /** @param {{canvasElement: HTMLElement}} context - Story canvas */
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole('region', { name: 'Relations' });
+    const link = canvas.getByRole('link', { name: longReview.title });
+    const badge = within(
+      /** @type {HTMLElement} */ (card.querySelector('.related-job'))
+    ).getByText('Running');
+    await expect(canvas.queryByText(/View all/)).toBeNull();
+    await expect(link.scrollWidth).toBeGreaterThan(link.clientWidth);
+    await expect(link.getBoundingClientRect().right).toBeLessThan(
+      badge.getBoundingClientRect().left
+    );
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+    await userEvent.hover(link);
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent(longReview.title);
+    await userEvent.unhover(link);
+    const follow = canvas.getByRole('button', { name: 'Create follow-up job' });
+    const split = canvas.getByRole('button', { name: 'Split into sub-jobs' });
+    await expect(follow.offsetWidth).toBe(split.offsetWidth);
+    await userEvent.click(canvas.getByText('Stack'));
+    await expect(canvas.getByText('＋ Add to stack')).toBeVisible();
+  },
+};
 export const SevenParts = {
   render: () =>
     html`<${StackPill} job=${parent} /><${Relations}
         job=${parent}
-        view=${() => {}}
-      /><${RelationEvents} job=${parent} /> `,
+      /><${RelationEvents} job=${parent} />`,
+  /** @param {{canvasElement: HTMLElement}} context - Story canvas */
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole('region', { name: 'Relations' });
+    const all = within(card).getByRole('link', { name: 'View all 7' });
+    await expect(all.closest('header')).toBeVisible();
+    await expect(all).toHaveAttribute('href', '#/jobs/j_build?section=related');
+    await expect(card.querySelectorAll('.related-job a')).toHaveLength(5);
+  },
 };
 export const Many = {
   render: () =>
@@ -109,4 +159,96 @@ export const Single = {
   render: () =>
     html`<strong>${root.title}</strong
       ><${StackPill} job=${{ ...root, stack: [root] }} />`,
+};
+
+const review = {
+  ...root,
+  id: 'j_review',
+  title: 'Verify that saved drafts survive a browser restart and a reconnect',
+  state: 'queued',
+  type: 'reviewOf',
+  createdBy: 'review-autopilot',
+};
+export const QueuedReview = {
+  render: () =>
+    html`<${ChildList}
+      job=${{ ...root, relatedJobs: [review] }}
+      reload=${() => {}}
+    />`,
+  play: async (
+    /** @type {{canvasElement: HTMLElement}} */ { canvasElement }
+  ) => {
+    const canvas = within(canvasElement);
+    const filters = canvas.getByRole('group', { name: 'Sub-job filters' });
+    const sort = canvas
+      .getByRole('button', { name: 'Oldest first' })
+      .getBoundingClientRect();
+    for (const name of ['Type', 'State']) {
+      const field = canvas
+        .getByRole('combobox', { name })
+        .getBoundingClientRect();
+      await expect(field.height).toBe(sort.height);
+      if (field.bottom > sort.top) {
+        await expect(field.bottom).toBeCloseTo(sort.bottom, 0);
+      }
+    }
+    await expect(canvas.queryByRole('heading')).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: 'Sub-job actions' })
+    ).toBeNull();
+    const table = canvas.getByRole('table');
+    await expect(table.getBoundingClientRect().top).toBeGreaterThan(
+      filters.getBoundingClientRect().bottom
+    );
+    await expect(table.clientWidth).toBeLessThanOrEqual(filters.clientWidth);
+    const row = canvas.getByRole('row', { name: /review-autopilot/ });
+    await expect(row).toHaveTextContent('codex');
+    await expect(row.querySelector('time')).toHaveTextContent(/ago/);
+    await expect(
+      within(row).getByRole('link', { name: 'Review' })
+    ).toBeVisible();
+    const title = within(row).getByRole('link', { name: review.title });
+    const state = within(row).getByText('Queued');
+    await expect(title.getBoundingClientRect().right).toBeLessThan(
+      state.getBoundingClientRect().left
+    );
+  },
+};
+
+export const FilteredActions = {
+  render: () =>
+    html`<${ChildList}
+      job=${{ ...root, relatedJobs: [review, ...parts(2), { ...review, id: 'j_waiting', type: 'parent', title: 'Save on exit' }] }}
+      reload=${() => {}}
+    />`,
+  play: async (
+    /** @type {{canvasElement: HTMLElement}} */ { canvasElement }
+  ) => {
+    const canvas = within(canvasElement);
+    const state = canvas.getByRole('combobox', { name: 'State' });
+    const menu = { name: 'Sub-job actions' };
+    await userEvent.selectOptions(state, 'failed');
+    await userEvent.click(canvas.getByRole('button', menu));
+    await expect(
+      canvas.getByRole('button', { name: 'Retry failed children' })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Cancel queued children' })
+    ).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.selectOptions(state, 'queued');
+    await userEvent.click(canvas.getByRole('button', menu));
+    await expect(
+      canvas.getByRole('button', { name: 'Cancel queued children' })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Retry failed children' })
+    ).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'Type' }),
+      'reviewOf'
+    );
+    await expect(canvas.queryByRole('button', menu)).toBeNull();
+  },
 };

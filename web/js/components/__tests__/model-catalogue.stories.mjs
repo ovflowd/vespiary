@@ -168,12 +168,35 @@ export const Catalogue = {
     const canvas = within(canvasElement);
 
     await expect(canvas.getByText('Installed')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Fits 1 of 2 nodes' })
+    );
     await expect(
       canvas.getByRole('button', { name: 'node-1: GPU + CPU' })
     ).toHaveAccessibleDescription(/partly on node-1's CPU/);
 
     canvas.getByRole('button', { name: 'Install qwen3:30b' }).click();
     await expect(args.onInstall).toHaveBeenCalledWith(QWEN3.variants[1]);
+  },
+};
+
+/** @type {StoryObj<typeof ModelCard>} */
+export const PhoneLayout = {
+  globals: { viewport: { value: 'small', isRotated: false } },
+  args: { model: QWEN3_MLX },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = canvas.getByRole('table', { name: 'Qwen3 (MLX) sizes' });
+    const scroller = table.parentElement;
+    if (!scroller) {
+      throw new Error('Missing variants table wrapper');
+    }
+    const tag = within(table).getByText(QWEN3_MLX.variants[0].id).closest('td');
+    await expect(tag?.clientWidth).toBeGreaterThanOrEqual(160);
+    await expect(canvasElement.scrollWidth).toBe(canvasElement.clientWidth);
+    await expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+    scroller.scrollLeft = scroller.scrollWidth;
+    await expect(scroller.scrollLeft).toBeGreaterThan(0);
   },
 };
 
@@ -346,7 +369,18 @@ export const ConfirmInstall = {
     globalThis.fetch = async (input, init) => {
       const path = String(input);
       if (path.endsWith('/models')) {
-        return Response.json({ nodes: [{ ...NODE, runtimes: [], pulls: [] }] });
+        return Response.json({
+          nodes: [
+            { ...NODE, runtimes: [], pulls: [] },
+            ...['n3', 'n4'].map(id => ({
+              ...NODE,
+              node: { ...NODE.node, id, name: 'shared-name' },
+              platformArch: 'linux-x64',
+              runtimes: [],
+              pulls: [],
+            })),
+          ],
+        });
       }
       if (path.endsWith('/models/catalogue')) {
         return Response.json({ models: [QWEN3] });
@@ -376,7 +410,30 @@ export const ConfirmInstall = {
     await canvas.findByText('qwen3:30b');
     await expect(target).toHaveValue('');
     await expect(canvas.queryByRole('button', { name: /^Install/ })).toBeNull();
+    const options = within(target);
+    const supported = options.getByRole('option', {
+      name: 'node-1 · GPU + CPU',
+    });
+    await expect(supported).toHaveValue('n1');
+    const unsupported = options.getByRole('option', {
+      name: 'shared-name (n3) · unsupported',
+    });
+    await userEvent.selectOptions(target, unsupported);
+    const warning = await canvas.findByText('Not available on this node');
+    await expect(warning.parentElement).toHaveClass('notice', 'warn');
+    await expect(warning.parentElement).toHaveTextContent(
+      'Unsupported architecture (linux-x64)'
+    );
+    const denied = canvas.getByRole('button', { name: 'Install 30b' });
+    await expect(denied).toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      warning.parentElement?.previousElementSibling
+    ).toContainElement(target);
+    await expect(
+      warning.parentElement?.previousElementSibling
+    ).toContainElement(denied);
     await userEvent.selectOptions(target, 'n1');
+    await expect(warning).not.toBeInTheDocument();
     await expect(
       canvas.queryByRole('button', { name: 'Install 8b' })
     ).toBeNull();
@@ -442,7 +499,9 @@ export const ManyNodes = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getAllByRole('row')).toHaveLength(3);
-    await expect(canvas.getAllByText('6 nodes')).toHaveLength(2);
+    await expect(
+      canvas.getAllByRole('button', { name: '6 nodes' })
+    ).toHaveLength(2);
     await expect(
       canvas.getByText(/No local models on worker-6, worker-7/)
     ).toBeVisible();
@@ -516,6 +575,13 @@ export const ReviewRemoval = {
   render: () => html`<div><${ModelsPanel} /><${ConfirmHost} /></div>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const summaries = await canvas.findAllByRole('button', { name: '2 nodes' });
+    await userEvent.click(summaries[0]);
+    const nodes = within(canvas.getByRole('group', { name: '2 nodes' }));
+    await expect(
+      nodes.getByRole('button', { name: 'node-1 (n2)' })
+    ).toHaveAccessibleDescription(/Pulled/);
+    await userEvent.keyboard('{Escape}');
     for (const id of ['n1', 'n2']) {
       const more = await canvas.findByRole('button', {
         name: 'More actions for qwen3:8b',
@@ -599,5 +665,44 @@ export const RetryPullProgress = {
       { timeout: 7000 }
     );
     await expect(canvas.queryByText('Temporary connection failure')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof ModelCard>} */
+export const ThirtyNodes = {
+  args: {
+    model: {
+      ...QWEN3,
+      variants: [
+        {
+          ...QWEN3.variants[0],
+          fits: Array.from({ length: 30 }, (_, i) => ({
+            nodeId: `n${i + 1}`,
+            node: `node-${i + 1}`,
+            level: i === 29 ? 'gpu' : 'none',
+            text: i === 29 ? 'Fits in GPU memory' : 'Insufficient memory',
+          })),
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const name = 'Fits 1 of 30 nodes';
+    const trigger = canvas.getByRole('button', { name });
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    const panel = canvas.getByRole('group', { name });
+    const list = within(panel).getByRole('list');
+    await expect(list.children).toHaveLength(30);
+    await expect(list.firstElementChild).toHaveTextContent('node-30: GPU');
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    await userEvent.tab();
+    await expect(
+      within(panel).getByRole('button', { name: 'node-30: GPU' })
+    ).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await expect(trigger).toHaveFocus();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   },
 };

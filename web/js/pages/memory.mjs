@@ -184,6 +184,7 @@ const Toolbar = ({ page }) => {
         onChange=${(/** @type {string} */ search) => update({ search })}
       />
       <${TagInput}
+        filter=${true}
         groups=${page.groups}
         scope=${filters.scope}
         project=${filters.project}

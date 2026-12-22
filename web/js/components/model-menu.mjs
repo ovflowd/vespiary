@@ -217,6 +217,11 @@ const MenuActions = ({ refresh, custom }) => html`
     <button class="small" type="button" onClick=${custom}>
       Other model id…
     </button>
-    <${IconButton} label="Refresh models" onClick=${refresh} icon="refresh" />
+    <${IconButton}
+      bordered
+      label="Refresh models"
+      onClick=${refresh}
+      icon="refresh"
+    />
   </div>
 `;

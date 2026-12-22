@@ -1,0 +1,101 @@
+import { useState } from 'preact/hooks';
+
+import { sentenceCase } from '../lib/format.mjs';
+import { html } from '../lib/html.mjs';
+import { href, jobPath } from '../lib/router.mjs';
+import { ChildActions } from './child-actions.mjs';
+import { SelectField } from './fields.mjs';
+import { FilterBar } from './list-controls.mjs';
+import { Progress, RelationBadge, names } from './relations.mjs';
+import { JobTitle } from './truncated-text.mjs';
+import { StateBadge, DataTable, Time } from './ui.mjs';
+
+/** @param {{job:any,row:any}} props - Source job and related job */
+function ChildRow({ job, row: r }) {
+  return html`<tr class="job-row">
+    <td class="job-title">
+      <div class="job-line">
+        <${RelationBadge}
+          edge=${r}
+          source=${job.stack?.find((/** @type {any} */ other) => other.id === r.relatedId) ?? job}
+        />
+        <${JobTitle} job=${r} href=${href(jobPath(r.id))} />
+      </div>
+      <div class="small muted">
+        ${r.provider} ${r.model} · ${r.createdBy} ·
+        <${Time} at=${r.createdAt} />
+      </div>
+      ${r.resultSummary && html`<div>${r.resultSummary}</div>`}
+    </td>
+    <td class="nowrap">
+      <${StateBadge} state=${r.state} />
+      <div class="small muted">
+        ${r.startedAt ? `${Math.round(((r.finishedAt ?? Date.now()) - r.startedAt) / 1000)}s` : 'Pending'}
+      </div>
+    </td>
+  </tr>`;
+}
+
+/** @param {{job:any,reload:()=>void}} props - Filterable child list */
+export function ChildList({ job, reload }) {
+  const [type, setType] = useState('');
+  const [state, setState] = useState('');
+  const [oldest, sort] = useState(true);
+  const [page, move] = useState(0);
+  /** @type {any[]} */
+  const all = job.relatedJobs ?? [];
+  const rows = all.filter(
+    r => (!type || type === r.type) && (!state || state === r.state)
+  );
+  if (!oldest) {
+    rows.reverse();
+  }
+  const start =
+    Math.min(page, Math.max(0, Math.floor((rows.length - 1) / 20))) * 20;
+  const groups = Map.groupBy(rows.slice(start, start + 20), r => r.type);
+  /** @param {string} key - Filter
+   * @param {string} value - Selection
+   * @param {(v:string)=>void} set - Setter */
+  const filter = (key, value, set) =>
+    html`<${SelectField}
+      label=${sentenceCase(key)}
+      value=${value}
+      options=${[
+        { value: '', label: 'All' },
+        ...[...new Set(all.map(r => r[key]))].map(v => ({
+          value: v,
+          label: names[v] ?? sentenceCase(v),
+        })),
+      ]}
+      onChange=${(/** @type {string} */ next) => {
+        set(next);
+        move(0);
+      }}
+    />`;
+  return html`<div class="stack child-list">
+    <${Progress} job=${job} />
+    <${FilterBar} label="Sub-job filters">
+      ${filter('type', type, setType)}${filter('state', state, setState)}
+      <button type="button" onClick=${() => sort(!oldest)}>
+        ${oldest ? 'Oldest first' : 'Newest first'}
+      </button>
+      <${ChildActions} rows=${rows} reload=${reload} />
+    <//>
+    ${Array.from(
+      groups,
+      ([key, group]) =>
+        html` ${groups.size > 1 && html`<h3>${names[key]} (${rows.filter(r => r.type === key).length})</h3>`}
+          <${DataTable}
+            card
+            caption=${groups.size > 1 ? names[key] : 'Related jobs'}
+            columns=${['Job', 'State']}
+          >
+            ${group.map(
+              r => html`<${ChildRow} key=${r.id} job=${job} row=${r} />`
+            )}
+          <//>`
+    )}
+    ${!rows.length && html`<p>No matching jobs</p>`}
+    ${rows.length > 20 && html`<div class="row"><button disabled=${!start} onClick=${() => move(start / 20 - 1)}>Previous</button><button disabled=${start + 20 >= rows.length} onClick=${() => move(start / 20 + 1)}>Next</button></div>`}
+  </div>`;
+}

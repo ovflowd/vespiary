@@ -188,3 +188,33 @@ export function nodeRequirements(variant, entry) {
       .join(' · '),
   };
 }
+
+/** @typedef {{ nodeId:string, node:string, level:string, text:string }} NodeFit */
+const usable = ['gpu', 'partial', 'cpu'];
+const fitOrder = [...usable, 'none', 'unsupported', 'unavailable', 'unknown'];
+
+/**
+ * Include nodes omitted by the runtime and exclude blocked installs from the count.
+ * @param {{fits?:NodeFit[],sizeBytes:number}} variant - Catalogue size
+ * @param {any[]} inventory - Node reports
+ */
+export function summarizeFits(variant, inventory) {
+  const byId = new Map((variant.fits ?? []).map(fit => [fit.nodeId, fit]));
+  for (const entry of inventory) {
+    const { id, name } = entry.node;
+    const fit = byId.get(id);
+    const { denied } = nodeRequirements(variant, entry);
+    if (denied && fit?.level !== 'none') {
+      byId.set(id, {
+        nodeId: id,
+        node: fit?.node ?? name,
+        level: entry.error || fit ? 'unavailable' : 'unsupported',
+        text: denied,
+      });
+    }
+  }
+  const fits = [...byId.values()].toSorted(
+    (a, b) => fitOrder.indexOf(a.level) - fitOrder.indexOf(b.level)
+  );
+  return { fits, count: fits.filter(fit => usable.includes(fit.level)).length };
+}

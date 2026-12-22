@@ -17,7 +17,7 @@ import { parseChangelog, releaseOrder } from '../../lib/release-notes.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, href, jobPath } from '../../lib/router.mjs';
 import { Activity } from './activity.mjs';
-import { download, Editor, unsignedWarning } from './hubs.mjs';
+import { download, Editor, sourceLink, unsignedWarning } from './hubs.mjs';
 import { actionFor, listings, removalFor, starters } from './listings.mjs';
 import { Policies } from './policies.mjs';
 import { publicationInfo } from './publication-info.mjs';
@@ -352,7 +352,7 @@ function InstallControls({ item, initial, apply }) {
 function Facts({ item }) {
   const { hub, entry } = item;
   return html`<p>${hub || 'Local declaration'}</p>
-    ${item.sourceUrl?.startsWith('https://') ? html`<a href=${item.sourceUrl}>Source ↗</a>` : null}
+    ${sourceLink(item.sourceUrl, 'Source')}
     ${item.hubSigner && html`<p>Hub signature · ${item.hubSigner}</p>`}
     ${item.mirror && html`<p>Mirror · ${item.mirror}</p>`}
     <strong>Available in recent jobs</strong>

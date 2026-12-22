@@ -241,15 +241,8 @@ export const PanelHeader = ({ title, close }) => html`
   </header>
 `;
 
-/** @param {{row:{history?:unknown[],summary?:string,occurrences?:number,at:number,detail:string,kind:string},expanded:boolean,expand:(value:boolean)=>void}} props - Group controls
- * @returns {Markup} Activity disclosure or repeated alert count */
-export const Occurrences = ({ row, expanded, expand }) =>
-  row.history?.length
-    ? html`<${IconButton}
-        icon="clock"
-        label=${row.summary ?? (expanded ? 'Show less' : 'Show more')}
-        expanded=${expanded}
-        onClick=${() => expand(!expanded)}
-      />`
-    : (row.occurrences ?? 1) > 1 &&
-      html`<span class="count">×${row.occurrences}</span>`;
+/** @param {{row:{occurrences?:number}}} props - Notification
+ * @returns {Markup} Repeated alert count */
+export const Occurrences = ({ row }) =>
+  (row.occurrences ?? 1) > 1 &&
+  html`<span class="count">×${row.occurrences}</span>`;

@@ -66,6 +66,7 @@ const HistoryRow = ({ approval }) => {
     <td>
       <${UserLink}
         at=${approval.createdAt}
+        copyName
         actor=${approval.requestedBy}
         displayOnly=${approval.kind === 'request'}
         personId=${approval.requesterPersonId}
@@ -77,6 +78,7 @@ const HistoryRow = ({ approval }) => {
           ? html`<span class="muted">nobody</span>`
           : html`<${UserLink}
               at=${approval.decidedAt}
+              copyName
               actor=${approval.decidedBy}
               personId=${approval.deciderPersonId}
               via=${approval.decidedVia}

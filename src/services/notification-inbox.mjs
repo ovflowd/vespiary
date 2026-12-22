@@ -204,7 +204,7 @@ async function ciNotices(s, projectIds, rows) {
   const incidents = await s.ci.red(projectIds, true);
   for (const incident of incidents) {
     const { project, name, branch, since, sha, at, url, detail } = incident;
-    const notice = item('ci', project + sha, [
+    const notice = item('ci', project + since, [
       `CI red on ${branch} since ${since.slice(0, 12)}: ${detail}`,
       name,
       at,

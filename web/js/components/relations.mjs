@@ -7,13 +7,15 @@ import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { ActionButton } from './buttons.mjs';
-import { Modal, confirmAction } from './dialog.mjs';
+import { Modal } from './dialog.mjs';
+import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
+import { JobTitle } from './truncated-text.mjs';
 import { StateBadge, Card } from './ui.mjs';
 
 /** @type {Record<string,string>} */
-const names = {
+export const names = {
   parent: 'Sub-job',
   followUpOf: 'Follow-up',
   fixOf: 'Fix',
@@ -38,15 +40,32 @@ const icons = {
 const link = item =>
   html`<a href=${href(jobPath(item.id))}>${item.title}</a>
     <${StateBadge} state=${item.state} />`;
-/** @param {{edge:any,source?:any}} props - Outgoing or incoming link */
-export function RelationBadge({ edge, source }) {
+/** @param {{edge:any,source?:any,label?:string}} props - Outgoing or incoming link */
+export function RelationBadge({ edge, source, label }) {
   const parent = source ?? edge;
   const text = `Created as a ${names[edge.type]?.toLowerCase()} of ${parent.title} by ${edge.actor} on ${new Date(source ? edge.createdAt : (edge.at ?? edge.createdAt)).toLocaleString()} because ${edge.reason}`;
   return html`<${Tooltip} content=${text}
     ><a class=${`relation ${edge.type}`} href=${href(jobPath(parent.id))}
-      ><${Icon} name=${icons[edge.type]} /> ${names[edge.type]}</a
+      ><${Icon} name=${icons[edge.type]} /> ${label ?? names[edge.type]}</a
     ><//
   >`;
+}
+
+/** @type {Record<string,string>} */
+const incomingLabels = {
+  fixOf: 'Fixed by',
+  followUpOf: 'Followed up by',
+  references: 'Referenced by',
+};
+
+/** @param {{item:any,label:import('../types.d.ts').Markup,position?:string}} props - A related job in the page header */
+function HeaderRelation({ item, label, position }) {
+  return html`<div class="small job-header-relation">
+    ${label}
+    <${JobTitle} job=${item} href=${href(jobPath(item.id))} />
+    <${StateBadge} state=${item.state} />
+    ${position && html`<span>${position}</span>`}
+  </div>`;
 }
 
 /** @param {{job:any,header?:boolean}} props - Current job */
@@ -63,34 +82,42 @@ export function Lineage({ job, header }) {
       ancestors.unshift(item);
     }
   }
-  return html`${header && ancestors.length > 1 && html`<div class="small">${ancestors.map(a => html`${link(a)} › `)}${job.title}</div>`}
+  return html`${header && ancestors.length > 1 && html`<div class="small job-header-ancestors">${ancestors.map(a => html`${link(a)} › `)}${job.title}</div>`}
   ${job.relations?.map((/** @type {any} */ edge) => {
-    const siblings = rows.filter(
-      (/** @type {any} */ r) => r.relatedId === edge.id && r.type === 'parent'
-    );
+    if (header) {
+      const siblings = rows.filter(
+        (/** @type {any} */ r) => r.relatedId === edge.id && r.type === 'parent'
+      );
+      const round = job.metadata?.reviewRound;
+      const label =
+        edge.type === 'fixOf'
+          ? `Fixes${round ? ` (round ${round})` : ''}`
+          : `${names[edge.type]}${round ? ` round ${round}` : ''} of`;
+      const position =
+        edge.type === 'parent' && siblings.length > 1
+          ? `(${siblings.findIndex((/** @type {any} */ r) => r.id === job.id) + 1} of ${siblings.length})`
+          : undefined;
+      return html`<${HeaderRelation}
+        item=${edge}
+        label=${html`<${RelationBadge} edge=${edge} label=${label} />`}
+        position=${position}
+      />`;
+    }
     return html`<div class="small muted lineage">
       <${RelationBadge} edge=${edge} />
       ${job.metadata?.reviewRound && `round ${job.metadata.reviewRound}`} of
-      <a href=${href(jobPath(edge.id))}
-        >${header ? `#${edge.id} ` : ''}${edge.title}</a
-      >
-      ${header && html`<${StateBadge} state=${edge.state} /> ${edge.type === 'parent' && siblings.length > 1 ? `(${siblings.findIndex((/** @type {any} */ r) => r.id === job.id) + 1} of ${siblings.length})` : ''}`}
+      <a href=${href(jobPath(edge.id))}>${edge.title}</a>
     </div>`;
   })}
   ${
     header &&
     job.relatedJobs?.map(
       (/** @type {any} */ row) =>
-        ['fixOf', 'followUpOf', 'references'].includes(row.type) &&
-        html`<div class="small">
-          ${
-            new Map([
-              ['fixOf', 'Fixed by'],
-              ['references', 'Referenced by'],
-            ]).get(row.type) ?? 'Followed up by'
-          }
-          ${link(row)}
-        </div>`
+        Object.hasOwn(incomingLabels, row.type) &&
+        html`<${HeaderRelation}
+          item=${row}
+          label=${html`<span>${incomingLabels[row.type]}</span>`}
+        />`
     )
   }`;
 }
@@ -210,7 +237,7 @@ export function StackPill({ job }) {
 }
 
 /** @param {{job:any}} props - Aggregate */
-function Progress({ job }) {
+export function Progress({ job }) {
   const a = job.aggregate;
   return a?.total
     ? html`<p>
@@ -225,26 +252,43 @@ function Progress({ job }) {
     : null;
 }
 
-/** @param {{job:any,view:()=>void}} props - Overview */
-export function Relations({ job, view }) {
+/** @param {{job:any}} props - Overview */
+export function Relations({ job }) {
   const rows = job.relatedJobs ?? [];
-  return html`<${Card} title="Relations"
-    ><${Progress} job=${job} />
-    ${[...(job.relations ?? []), ...rows.slice(0, 5)].map(r => html`<p>${names[r.type]} · ${link(r)}</p>`)}
-    <${StackMenu} job=${job} /><button onClick=${view}>
-      View all ${rows.length}
-    </button>
-    <div class="row">
-      <${SpawnAction} job=${job} /><${SpawnAction} job=${job} sub />
+  const preview = rows.slice(0, 5);
+  const actions =
+    rows.length > preview.length &&
+    html`<a class="small" href=${href(`${jobPath(job.id)}?section=related`)}
+      >View all ${rows.length}</a
+    >`;
+  return html`<${Card} title="Relations" actions=${actions}>
+    <div class="relations-body">
+      <${Progress} job=${job} />
+      ${[...(job.relations ?? []), ...preview].map(
+        r =>
+          html` <div class="related-job">
+            <span class="small muted">${names[r.type]}</span>
+            <${Tooltip} content=${r.title} toggleOnClick=${false}>
+              <a class="truncate" href=${href(jobPath(r.id))}>${r.title}</a>
+            <//>
+            <${StateBadge} state=${r.state} />
+          </div>`
+      )}
+      ${
+        isAdmin() &&
+        html`<div class="relation-actions">
+          <${SpawnAction} job=${job} /><${SpawnAction} job=${job} sub />
+        </div>`
+      }
+      <${StackMenu} job=${job} />
+      ${
+        job.stack?.length > 1 &&
+        html`<${Disclosure} label="Stack" icon="layers">
+          <${Stack} job=${job} />
+        <//>`
+      }
     </div>
-    ${
-      job.stack?.length > 1 &&
-      html`<details>
-        <summary>Stack</summary>
-        <${Stack} job=${job} />
-      </details>`
-    }<//
-  >`;
+  <//>`;
 }
 
 /** @param {{job:any}} props - Live relations */
@@ -266,86 +310,6 @@ export function RelationEvents({ job }) {
   </div>`;
 }
 
-/** @param {{job:any,reload:()=>void}} props - Filterable child list */
-export function ChildList({ job, reload }) {
-  const [type, setType] = useState('');
-  const [state, setState] = useState('');
-  const [oldest, sort] = useState(true);
-  const [page, move] = useState(0);
-  /** @type {any[]} */
-  const all = job.relatedJobs ?? [];
-  const rows = all.filter(
-    r => (!type || type === r.type) && (!state || state === r.state)
-  );
-  if (!oldest) {
-    rows.reverse();
-  }
-  const start =
-    Math.min(page, Math.max(0, Math.floor((rows.length - 1) / 20))) * 20;
-  /** @param {string} key - Filter
-   * @param {string} value - Selection
-   * @param {(v:string)=>void} set - Setter */
-  const filter = (key, value, set) =>
-    html`<label
-      >${key}<select
-        value=${value}
-        onChange=${(/** @type {any} */ e) => {
-          set(e.target.value);
-          move(0);
-        }}
-      >
-        <option value="">All</option>
-        ${[...new Set(all.map(r => r[key]))].map(v => html`<option value=${v}>${names[v] ?? v}</option>`)}
-      </select></label
-    >`;
-  return html`<${Progress} job=${job} />
-    <div class="row">
-      ${filter('type', type, setType)}${filter('state', state, setState)}
-      <button onClick=${() => sort(!oldest)}>
-        ${oldest ? 'Oldest first' : 'Newest first'}
-      </button>
-      ${isAdmin() && html`<${ActionButton} onClick=${() => bulk('cancel', rows, reload)}>Cancel queued children<//><${ActionButton} onClick=${() => bulk('retry', rows, reload)}>Retry failed children<//>`}
-    </div>
-    ${Array.from(
-      Map.groupBy(rows.slice(start, start + 20), r => r.type),
-      ([key, group]) =>
-        html`<h3>${names[key]} (${rows.filter(r => r.type === key).length})</h3>
-          ${group.map(r => html`<p><${RelationBadge} edge=${r} source=${job.stack?.find((/** @type {any} */ other) => other.id === r.relatedId) ?? job} /> ${link(r)}<br /><small>${r.provider} ${r.model} · ${r.createdBy} · ${new Date(r.createdAt).toLocaleString()} · ${r.startedAt ? `${Math.round(((r.finishedAt ?? Date.now()) - r.startedAt) / 1000)}s` : 'Pending'}</small>${r.resultSummary && html`<br />${r.resultSummary}`}</p>`)}`
-    )}
-    ${!rows.length && html`<p>No matching jobs</p>`}
-    ${rows.length > 20 && html`<button disabled=${!start} onClick=${() => move(start / 20 - 1)}>Previous</button><button disabled=${start + 20 >= rows.length} onClick=${() => move(start / 20 + 1)}>Next</button>`} `;
-}
-
-/** @param {string} action - Queue action
- * @param {any[]} rows - Filtered jobs
- * @param {()=>void} reload - Refresh */
-async function bulk(action, rows, reload) {
-  const selected = rows.filter(
-    r =>
-      r.type === 'parent' &&
-      r.state === (action === 'cancel' ? 'queued' : 'failed')
-  );
-  if (!selected.length) {
-    return;
-  }
-  const yes = await confirmAction({
-    title: `${action} ${selected.length} sub-jobs?`,
-    body: selected.map(r => r.title).join(', '),
-    confirmLabel: action,
-  });
-  if (yes) {
-    for (const r of selected) {
-      const id = encodeURIComponent(r.id);
-      if (action === 'cancel') {
-        await api.post(`/jobs/${id}/cancel`, {});
-      } else {
-        await api.post(`/jobs/${id}/retry`, {});
-      }
-    }
-    reload();
-  }
-}
-
 /** @param {{job:any}} props - Current job */
 function StackMenu({ job }) {
   const current = job.stack?.find((/** @type {any} */ r) => r.id === job.id);
@@ -358,10 +322,9 @@ function StackMenu({ job }) {
       detached: !current.detached,
     });
   }
-  return html`<details>
-    <summary>Stack actions</summary>
+  return html`<${Disclosure} label="Stack actions">
     <${ActionButton} onClick=${toggle}
       >${current.detached ? 'Rejoin stack' : 'Remove from stack'}<//
     >
-  </details>`;
+  <//>`;
 }

@@ -255,7 +255,7 @@ export const GroupedAlerts = {
     const row = /** @type {HTMLElement} */ (link.closest('.inbox-row'));
     const title = /** @type {HTMLElement} */ (row.querySelector('strong'));
     const time = /** @type {HTMLElement} */ (row.querySelector('time'));
-    const menu = within(row).getByRole('combobox');
+    const menu = within(row).getByRole('button', { name: /More options/ });
     await expect(getComputedStyle(title).overflowWrap).toBe('anywhere');
     await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
     await expect(time.getBoundingClientRect().top).toBeGreaterThanOrEqual(
@@ -268,6 +268,9 @@ export const GroupedAlerts = {
     await userEvent.click(canvas.getByRole('button', { name: 'View alerts' }));
     const list = canvas.getByRole('list', { name: 'Alerts' });
     await expect(list.children).toHaveLength(32);
+    await userEvent.click(
+      canvas.getByRole('button', { name: /More options for 32 security/ })
+    );
     const read = canvas.getByRole('button', { name: 'Mark group read' });
     await userEvent.click(read);
     await waitFor(() =>

@@ -20,9 +20,11 @@ export default {
       (_, i) => ({
         id: `ap_${i}`,
         ref: `A${100 + i}`,
-        kind: 'deploy',
+        kind: parameters.review ? 'approval' : 'deploy',
         summary: `Deploy release ${i}`,
-        detail: {},
+        detail: parameters.review
+          ? { choices: ['another', 'three', 'sweep', 'cancel'] }
+          : {},
         state: 'pending',
         requestedBy: 'token:orch',
         createdAt: Date.now() - 60000,
@@ -132,7 +134,42 @@ export const CardSpacing = {
     await canvas.findByRole('button', { name: 'Deny A102' });
     const cards = [...canvasElement.querySelectorAll('.approvals .card')];
     await expect(cards).toHaveLength(3);
+    const first = within(/** @type {HTMLElement} */ (cards[0])).getByRole(
+      'checkbox',
+      { name: 'Select deploy A100' }
+    );
+    await expect(first).toBeVisible();
+    await expect(cards[0].scrollWidth).toBeLessThanOrEqual(
+      cards[0].clientWidth + 1
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Select all matching' })
+    );
+    await canvas.findByText('3 selected');
+    await expect(first).toBeChecked();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Clear selection' })
+    );
+    await expect(first).not.toBeChecked();
     await expectCardGaps(cards, 2);
     await expectPagePadding(cards[2]);
+  },
+};
+
+/** @type {StoryObj<typeof PendingView>} */
+export const CancelLoop = {
+  parameters: { pendingCount: 1, review: true },
+  decorators: [main],
+  play: async ({ canvas }) => {
+    const cancel = await canvas.findByRole('button', { name: 'Cancel loop' });
+    const card = canvas.getByRole('article');
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+    await userEvent.click(cancel);
+    const dialog = await canvas.findByRole('dialog', { name: 'Deny A100?' });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+    await expect(cancel).toBeEnabled();
+    await expect(canvas.queryByRole('dialog')).toBeNull();
   },
 };

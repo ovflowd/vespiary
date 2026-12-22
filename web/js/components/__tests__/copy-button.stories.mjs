@@ -36,11 +36,17 @@ export const WithName = {
 export const Compact = {
   args: { compact: true, label: 'Copy job id', name: 'Copy job id j_01ma29' },
   play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole('button', {
-        name: 'Copy job id j_01ma29',
-      })
-    ).toBeVisible();
+    const button = within(canvasElement).getByRole('button', {
+      name: 'Copy job id j_01ma29',
+    });
+    await expect(button).toBeVisible();
+    const style = getComputedStyle(button);
+    await expect(style.borderWidth).toBe('0px');
+    await expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    await expect(style.verticalAlign).toBe('middle');
+    await userEvent.tab();
+    await expect(button).toHaveFocus();
+    await expect(style.outlineStyle).toBe('solid');
   },
 };
 

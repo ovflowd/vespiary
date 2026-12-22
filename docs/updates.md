@@ -382,10 +382,10 @@ Follow the same steps if Updates shows a restart pending.
 ## Cluster update
 
 On the primary, owners and admins can open **Updates → Cluster update**. Choose **Check all now**
-to refresh the release candidate. **Dry-run preview** shows the pinned target and steps without
+to refresh the release candidate. **Dry-run preview** shows the pinned target and **Planned steps** without
 draining or installing. **Update all** applies the newest release in the primary's report, or
-brings satellites up to its running version when there is no newer candidate. **Update this node**
-limits the install to that node. A single satellite always targets the running primary.
+brings satellites up to its running version when there is no newer candidate. A node's own
+**Update** button limits the install to that node. A single satellite always targets the running primary.
 
 ```sh
 vespiary updates cluster preview

@@ -105,6 +105,80 @@ export const Header = {
   },
 };
 
+const HEADER_RELATIONS = [
+  { type: 'reviewOf', id: 'j_reviewed', label: 'Review of' },
+  { type: 'followUpOf', id: 'j_source', label: 'Follow-up of' },
+  { type: 'fixOf', id: 'j_broken', label: 'Fixes' },
+  { type: 'fixOf', id: 'j_fix', label: 'Fixed by' },
+].map(relation => ({
+  ...relation,
+  title: `${relation.label}: ${'Verify the checkout total on narrow screens '.repeat(8).trim()}`,
+  state: 'queued',
+  actor: 'operator',
+  reason: 'Check the checkout total',
+  createdAt: JOB.createdAt,
+}));
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const HeaderRelations = {
+  render: () =>
+    html`<${JobHeader}
+      job=${{
+        ...JOB,
+        relations: HEADER_RELATIONS.slice(0, 3),
+        relatedJobs: [
+          HEADER_RELATIONS[3],
+          { type: 'followUpOf', id: 'j_untitled', state: 'queued' },
+        ],
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    let previous = canvas.getByRole('heading', { name: JOB.title });
+    const gap = previous.parentElement
+      ? Number.parseFloat(getComputedStyle(previous.parentElement).rowGap)
+      : 0;
+    await expect(gap).toBeGreaterThan(0);
+    for (const relation of HEADER_RELATIONS) {
+      const link = canvas.getByRole('link', { name: relation.title });
+      const row = /** @type {HTMLElement} */ (link.parentElement);
+      const label = within(row).getByText(relation.label);
+      const badge = within(row).getByText('Queued');
+      const bounds = link.getBoundingClientRect();
+      await expect(link).toHaveAttribute('href', `#${jobPath(relation.id)}`);
+      await expect(link.scrollWidth).toBeGreaterThan(link.clientWidth);
+      await expect(getComputedStyle(link).textOverflow).toBe('ellipsis');
+      await expect(bounds.left).toBeGreaterThan(
+        label.getBoundingClientRect().right
+      );
+      await expect(badge.getBoundingClientRect().left).toBeGreaterThan(
+        bounds.right
+      );
+      await expect(badge.getBoundingClientRect().right).toBeLessThanOrEqual(
+        row.getBoundingClientRect().right
+      );
+      await expect(
+        row.getBoundingClientRect().top -
+          previous.getBoundingClientRect().bottom
+      ).toBeCloseTo(gap, 0);
+      previous = row;
+    }
+
+    const fallback = canvas.getByRole('link', { name: 'j_untitled' });
+    await expect(fallback).toHaveAttribute('href', '#/jobs/j_untitled');
+    const breadcrumb = canvas.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(
+      breadcrumb.getBoundingClientRect().top -
+        (fallback.parentElement?.getBoundingClientRect().bottom ?? 0)
+    ).toBeCloseTo(gap, 0);
+
+    const fixedBy = HEADER_RELATIONS[3];
+    canvas.getByRole('link', { name: fixedBy.title }).focus();
+    const tooltip = await canvas.findByRole('tooltip');
+    await expect(tooltip).toHaveTextContent(fixedBy.title);
+    await userEvent.keyboard('{Escape}');
+  },
+};
+
 /** @type {StoryObj<typeof JobHeader>} */
 export const HeaderRunning = {
   play: async ({ canvas }) => {

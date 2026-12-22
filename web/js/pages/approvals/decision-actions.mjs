@@ -15,6 +15,7 @@ import { toast } from '../../lib/toast.mjs';
 import { ReplaceSecret } from '../accounts/account-dialogs.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
 /** @import { DecisionOption } from '../../components/decision-card.mjs' */
 /** @typedef {{account:any,resolve:(answer:boolean)=>void}} CredentialRequest */
 
@@ -94,8 +95,8 @@ const confirmChoice = async (option, note, open) => {
   return true;
 };
 
-/** @param {{approval:any, onDone:()=>Promise<void>}} props - Decision and refresh callback */
-export const ChooseDecision = ({ approval, onDone }) => {
+/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>}} props - Decision and refresh callback */
+export const ChooseDecision = ({ approval, check, onDone }) => {
   const [dialog, setDialog] = useState(
     /** @type {CredentialRequest|null} */ (null)
   );
@@ -122,6 +123,7 @@ export const ChooseDecision = ({ approval, onDone }) => {
   };
   return html`<${DecisionCard}
       approval=${approval}
+      check=${check}
       onChoose=${choose}
       denied=${isAdmin() ? null : 'Only owners and admins can answer decisions.'}
     />

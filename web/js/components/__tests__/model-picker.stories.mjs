@@ -148,9 +148,16 @@ export const SearchAndHiddenEffort = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button'));
+    const panel = canvas.getByRole('dialog');
+    const { width, height } = panel.getBoundingClientRect();
     await userEvent.click(
       canvas.getByRole('button', { name: 'Provider default' })
     );
+    const bounds = panel.getBoundingClientRect();
+    await expect(bounds.width).toBe(width);
+    await expect(bounds.height).toBe(height);
+    await expect(bounds.left).toBeGreaterThanOrEqual(0);
+    await expect(bounds.right).toBeLessThanOrEqual(window.innerWidth);
     await expect(
       canvas.getByRole('option', { name: /Restricted/ })
     ).toBeDisabled();

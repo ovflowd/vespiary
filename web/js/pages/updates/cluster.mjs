@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
-import { Card, ErrorNotice } from '../../components/ui.mjs';
+import { Disclosure } from '../../components/disclosure.mjs';
+import { Badge, Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -49,66 +50,141 @@ export const ClusterUpdate = () => {
   />`;
 };
 
+/** @typedef {{id:string,name:string,from:string,state:string,channel:string,steps:string[],detail?:string}} NodeStep */
+
 /**
- * @param {{plan:any,status:any,preview:boolean,setPreview:(value:boolean)=>void,change:(action:string,node?:string)=>Promise<void>}} props - Loaded rollout
+ * @param {{plan:{version:string,status:string,nodes:NodeStep[]},status:any,preview:boolean,setPreview:(value:boolean)=>void,change:(action:string,node?:string)=>Promise<void>}} props - Loaded rollout
  */
-const ClusterCard = ({ plan, status, preview, setPreview, change }) => {
+export const ClusterCard = ({ plan, status, preview, setPreview, change }) => {
   const busy = ['running', 'paused', 'cancelling'].includes(plan.status);
-  const done = plan.nodes.filter((/** @type {any} */ row) =>
+  const done = plan.nodes.filter(row =>
     ['healthy', 'current'].includes(row.state)
   ).length;
-  return html`<${Card} title="Cluster update">
-    <div class="stack">
-      <${ErrorNotice} error=${status.error} retry=${status.reload} />
-      <div class="row wrap">
-        <strong>Vespiary ${plan.version} · ${plan.status}</strong>
-        <span>${done} of ${plan.nodes.length} ready</span>
-        ${
-          busy
-            ? plan.status !== 'cancelling' &&
-              html` <${ActionButton}
-                  onClick=${() => change(plan.status === 'paused' ? 'resume' : 'pause')}
-                  >${plan.status === 'paused' ? 'Resume' : 'Pause'}<//
-                >
-                <${ActionButton} onClick=${() => change('cancel')}>Cancel<//>`
-            : html` <${ActionButton} onClick=${() => setPreview(!preview)}
-                  >${preview ? 'Close preview' : 'Dry-run preview'}<//
-                >
-                ${plan.status === 'preview' && html`<${ActionButton} onClick=${() => change('start')}>Update all<//>`}`
-        }
-      </div>
-      <p class="muted small">
-        Primary first, then one satellite at a time. Updating a single satellite
-        installs the running primary version.
-      </p>
+  const actions = html`
+    ${
+      busy
+        ? plan.status !== 'cancelling' &&
+          html` <${ActionButton}
+              onClick=${() => change(plan.status === 'paused' ? 'resume' : 'pause')}
+              >${plan.status === 'paused' ? 'Resume' : 'Pause'}<//
+            >
+            <${ActionButton} onClick=${() => change('cancel')}>Cancel<//>`
+        : html` <${ActionButton} onClick=${() => setPreview(!preview)}
+              >${preview ? 'Close preview' : 'Dry-run preview'}<//
+            >
+            ${plan.status === 'preview' && html`<${ActionButton} onClick=${() => change('start')}>Update all<//>`}`
+    }
+  `;
+  return html`<${Card}
+    class="cluster-update"
+    actions=${actions}
+    title=${html`Cluster update
+      <span class="small">Vespiary ${plan.version} · ${plan.status}</span>
+      <span class="small muted">${done} of ${plan.nodes.length} ready</span>`}
+  >
+    <${ErrorNotice} error=${status.error} retry=${status.reload} />
+    <p class="muted small">
+      Primary first, then one satellite at a time. A single satellite gets the
+      running primary version.
+    </p>
+    <ul class="cluster-nodes" aria-label="Cluster nodes">
       ${plan.nodes.map(
-        (/** @type {any} */ row) =>
+        row =>
           html`<${ClusterRow}
             key=${row.id}
             row=${row}
-            preview=${preview}
+            version=${plan.version}
             change=${change}
-            selectable=${!busy && plan.status === 'preview'}
+            selectable=${plan.status === 'preview'}
           />`
       )}
-    </div><//
-  >`;
+    </ul>
+    <${PlannedSteps} nodes=${plan.nodes} />
+  <//>`;
+};
+
+/** @param {{nodes:NodeStep[]}} props - Steps in rollout order */
+const PlannedSteps = ({ nodes }) => {
+  const planned = nodes.filter(row => row.steps.length);
+  return (
+    planned.length > 0 &&
+    html`<${Disclosure} label="Planned steps">
+      ${planned.map(
+        row =>
+          html`<div key=${row.id}>
+            <strong>${row.name}</strong>
+            <ol>
+              ${row.steps.map(step => html`<li>${step}</li>`)}
+            </ol>
+          </div>`
+      )}
+    <//>`
+  );
+};
+
+/** @type {Record<string, string>} */
+const channels = {
+  unavailable:
+    'No supported installer detected. On systemd, run sudo vespiary install system-updates on this node. For Docker, use the supervised Vespiary image.',
+  unknown:
+    'The satellite has not reported its update channel. Wait for the next sync, then check its connection and rollout support.',
+  docker: 'The Docker supervisor installs releases.',
+  systemd: 'The system update helper installs releases.',
+  coder: 'The Coder workspace template controls the version.',
+};
+
+/** @type {Record<string, [import('../../types.d.ts').Tone, string]>} */
+const states = {
+  current: ['ok', 'Already running the target version.'],
+  healthy: ['ok', 'Passed the post-update checks.'],
+  waiting: ['neutral', 'Waiting for its turn in the rollout.'],
+  template: ['warn', 'Update the Coder workspace template and rebuild.'],
+  draining: ['info', 'Waiting for jobs and runners to finish.'],
+  installing: ['info', 'Installing the release and restarting the daemon.'],
+  checking: ['info', 'Verifying the version, doctor checks and transport.'],
+  blocked: ['warn', 'Resolve the blocker and preview again.'],
+  failed: ['danger', 'The update failed. Check the node logs.'],
+  timeout: ['danger', 'The node did not drain in time.'],
+  'rolled-back': ['warn', 'The previous version was restored.'],
+  cancelled: ['neutral', 'The rollout was cancelled.'],
 };
 
 /**
- * @param {{row:any,preview:boolean,selectable:boolean,change:(action:string,node:string)=>Promise<void>}} props - Node progress
+ * @param {{row:NodeStep,version:string,selectable:boolean,change:(action:string,node:string)=>Promise<void>}} props - Node progress
  */
-const ClusterRow = ({ row, preview, selectable, change }) =>
-  html` <div key=${row.id}>
-    <div class="row wrap">
-      <strong>${row.name}</strong> ${row.from} · ${row.channel} · ${row.state}
-      ${selectable && row.state === 'waiting' && html`<${ActionButton} onClick=${() => change('start', row.id)}>Update this node<//>`}
-    </div>
-    ${row.detail && html`<p role="alert">${row.detail}</p>`}
-    ${
-      (preview || row.state === 'template' || row.channel === 'unavailable') &&
-      html`<ol>
-        ${row.steps.map((/** @type {string} */ step) => html`<li>${step}</li>`)}
-      </ol>`
+const ClusterRow = ({ row, version, selectable, change }) => {
+  const missing = ['unknown', 'unavailable'].includes(row.channel);
+  const [tone, reason] = states[row.state] ?? ['neutral', row.state];
+  let detail = row.detail || reason;
+  if (row.state === 'waiting') {
+    if (row.from === version) {
+      detail =
+        'Already at the target version. Waiting for primary health checks only.';
+    } else if (missing) {
+      detail = channels[row.channel];
     }
-  </div>`;
+  }
+  return html`<li>
+    <strong>${row.name}</strong>
+    <span class="version">${row.from}</span>
+    <div class="row wrap">
+      <${Badge}
+        tone=${missing && row.from !== version ? 'warn' : 'neutral'}
+        detail=${channels[row.channel]}
+        >${row.channel}<//
+      >
+      <${Badge} tone=${tone} detail=${detail}>${row.state}<//>
+    </div>
+    ${
+      selectable &&
+      row.state === 'waiting' &&
+      html`<${ActionButton}
+        class="small"
+        label=${`Update ${row.name}`}
+        onClick=${() => change('start', row.id)}
+        >Update<//
+      >`
+    }
+    ${row.detail && html`<span role="alert" class="small">${row.detail}</span>`}
+  </li>`;
+};

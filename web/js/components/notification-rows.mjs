@@ -7,7 +7,7 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { needsSignIn } from './account-status.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton, IconButton } from './buttons.mjs';
 import { CiActions } from './ci.mjs';
 import { Icon } from './icons.mjs';
 import { JobNoticeAction } from './job-actions.mjs';
@@ -16,7 +16,7 @@ import { textOfMarkdown } from './markdown/parse.mjs';
 import { icons, Occurrences } from './notification-controls.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { reviewExisting } from './terms.mjs';
-import { Tooltip } from './tooltip.mjs';
+import { Toggletip, Tooltip } from './tooltip.mjs';
 import { workTitle } from './truncated-text.mjs';
 import { Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
@@ -84,7 +84,6 @@ export const alertSummary = row =>
  * @returns {Markup} A single destination with independent controls
  */
 export const Row = ({ row, project, change, check }) => {
-  const grouped = alertSummary(row);
   const [expanded, expand] = useState(false);
   /** Follow the target even when saving the read state fails. */
   const visit = () => {
@@ -104,36 +103,37 @@ export const Row = ({ row, project, change, check }) => {
         ><${Icon} name=${icons[row.kind] ?? 'bell'}
       /></span>`
     }
-    <${RowCopy} ...${{ row, project, visit, expanded, expand }} />
+    <${RowCopy} ...${{ row, project, visit, expanded }} />
     <div class="inbox-row-actions">
-      <${Destination}
-        row=${row}
-        change=${change}
-        visit=${visit}
-        expanded=${expanded}
-        expand=${expand}
-      />
-      ${!grouped && !!row.history?.length && html`<${Occurrences} row=${row} expanded=${expanded} expand=${expand} />`}
-      <${CiActions} target=${row.ci} />
-      ${!row.review && row.path && html`<${JobNoticeAction} ...${{ row, project, change, title: workTitle(row.title) }} />`}
-      ${!check && !row.review && html`<${More} row=${row} change=${change} />`}
+      <${Destination} ...${{ row, visit, expanded, expand }} />
+      ${
+        !check &&
+        !row.review &&
+        html`
+          <${More} ...${{ row, project, change, expanded, expand }} />
+          <${IconButton}
+            icon="close"
+            label="Dismiss"
+            onClick=${() => change('dismiss', row.key)}
+          />
+        `
+      }
     </div>
     <${History} row=${row} expanded=${expanded} visit=${visit} />
   </li>`;
 };
 
-/** @param {{row:Entry,change:Change,visit:()=>void,expanded:boolean,expand:(value:boolean)=>void}} props - Row actions
+/** @param {{row:Entry,visit:()=>void,expanded:boolean,expand:(value:boolean)=>void}} props - Row actions
  * @returns {Markup} Main destination or group controls */
-const Destination = ({ row, change, visit, expanded, expand }) => {
+const Destination = ({ row, visit, expanded, expand }) => {
   if (alertSummary(row)) {
     return html`<button
-        class="sm primary"
-        aria-expanded=${expanded}
-        onClick=${() => expand(!expanded)}
-      >
-        ${expanded ? 'Hide alerts' : 'View alerts'}
-      </button>
-      ${!row.read && html`<button class="sm" onClick=${() => change('read', row.key)}>Mark group read</button>`}`;
+      class="sm primary"
+      aria-expanded=${expanded}
+      onClick=${() => expand(!expanded)}
+    >
+      ${expanded ? 'Hide alerts' : 'View alerts'}
+    </button>`;
   }
   if (row.review) {
     return html`<${ActionButton}
@@ -145,10 +145,7 @@ const Destination = ({ row, change, visit, expanded, expand }) => {
   }
   return (
     row.path &&
-    html`<a
-      class=${row.actionable ? 'button sm primary' : 'button sm'}
-      href=${href(row.path)}
-      onClick=${visit}
+    html`<a class="button sm primary" href=${href(row.path)} onClick=${visit}
       >${actionLabel(row)}</a
     >`
   );
@@ -177,27 +174,34 @@ const History = ({ row, expanded, visit }) =>
     )}
   </ul>`;
 
-/** @param {{row:Entry,change:Change}} props - Personal controls
- * @returns {Markup} Native action menu */
-const More = ({ row, change }) => html`
-  <select
-    class="button icon sm inbox-more"
-    aria-label=${`More options for ${alertSummary(row) ?? row.title}`}
-    onChange=${(/** @type {Event} */ event) => {
-      const menu = /** @type {HTMLSelectElement} */ (event.currentTarget);
-      change(menu.value, row.key);
-      menu.value = '';
-    }}
+/** @param {{row:Entry,project?:import('./project-link.mjs').Project,change:Change,expanded:boolean,expand:(value:boolean)=>void}} props - Secondary actions
+ * @returns {Markup} Overflow controls */
+const More = ({ row, project, change, expanded, expand }) => {
+  const grouped = alertSummary(row);
+  const markRead = grouped ? 'Mark group read' : 'Mark read';
+  return html`<${Toggletip}
+    label=${`More options for ${grouped ?? row.title}`}
+    icon=${html`<${Icon} name="more" />`}
+    closeOnSelect
+    alignEnd
   >
-    <option value="" disabled selected>•••</option>
-    ${!row.read && !alertSummary(row) && html`<option value="read">Mark read</option>`}
-    <option value="dismiss">Dismiss</option>
-  </select>
-`;
+    <div class="stack">
+      <${CiActions} target=${row.ci} />
+      ${row.path && html`<${JobNoticeAction} ...${{ row, project, change, title: workTitle(row.title) }} />`}
+      ${!grouped && !!row.history?.length && html`<button class="sm" aria-expanded=${expanded} onClick=${() => expand(!expanded)}>${expanded ? 'Hide earlier activity' : 'Show earlier activity'}</button>`}
+      <button
+        class="sm"
+        onClick=${() => change(row.read ? 'unread' : 'read', row.key)}
+      >
+        ${row.read ? 'Mark unread' : markRead}
+      </button>
+    </div>
+  <//>`;
+};
 
-/** @param {{row:Entry,project?:import('./project-link.mjs').Project,visit:()=>void,expanded:boolean,expand:(value:boolean)=>void}} props - Notification context
+/** @param {{row:Entry,project?:import('./project-link.mjs').Project,visit:()=>void,expanded:boolean}} props - Notification context
  * @returns {Markup} Readable title, timestamp and detail */
-function RowCopy({ row, project, visit, expanded, expand }) {
+function RowCopy({ row, project, visit, expanded }) {
   const grouped = alertSummary(row);
   const title = row.kind === 'job' ? workTitle(row.title) : row.title;
   const heading = grouped
@@ -226,7 +230,7 @@ function RowCopy({ row, project, visit, expanded, expand }) {
     <div class="inbox-buttons">
       ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectName ?? row.projectId} onClick=${visit} />`}
       ${row.personName && row.personId && html`<a href=${href('/people')} onClick=${visit}>${row.personName}</a>`}
-      ${!grouped && (row.history?.length ? row.summary : html`<${Occurrences} row=${row} expanded=${expanded} expand=${expand} />`)}
+      ${!grouped && (row.history?.length ? row.summary : html`<${Occurrences} row=${row} />`)}
     </div>
   </div>`;
 }

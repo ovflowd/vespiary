@@ -456,8 +456,9 @@ a.md-help:hover {
   gap: 0;
 }
 .chat-input .md-editor textarea {
-  min-height: 2.4rem;
+  min-height: calc(var(--chat-input-height) - 2px);
   max-height: 12rem;
+  padding-block: max(0px, calc((var(--chat-input-height) - 1lh - 4px) / 2));
 }
 .chat-input .md-preview {
   max-height: 12rem;
@@ -482,6 +483,16 @@ a.md-help:hover {
 .md-group + .md-group {
   border-left: 1px solid var(--border);
   padding-left: 0.2rem;
+}
+.md-bar button.icon {
+  border-width: 0;
+  background: transparent;
+}
+.md-bar button.icon:hover {
+  background: var(--surface-2);
+}
+.md-bar button.icon:is(:active:not(:disabled), [aria-pressed='true']) {
+  background: var(--accent-soft);
 }
 .md-options {
   position: absolute;

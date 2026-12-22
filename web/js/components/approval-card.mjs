@@ -19,7 +19,6 @@ import { ReviewDetails } from './approval-review.mjs';
 import { ActionButton, CopyButton } from './buttons.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
 import { Modal } from './dialog.mjs';
-import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { LogBox } from './log-box.mjs';
@@ -52,6 +51,7 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
 /**
  * @typedef {object} ApprovalCardProps
  * @property {any} approval - The approval as the API returns it
+ * @property {Markup} [check] - Pending list selection
  * @property {ApprovalFacts} [facts] - What else is known about it
  * @property {(decision: Decision) => Promise<unknown>} [onDecide] - Decides
  * it; without it the card has no buttons
@@ -191,17 +191,20 @@ const Decisions = ({
   const disabled = a.kind === 'land';
   /** @param {Decision} decision - Command
    * @param {string} label - Button label
-   * @param {string} help - Effect */
-  const action = (decision, label, help) =>
-    html`<${ActionButton}
-      class=${classes('small', { three: '', sweep: '', approve: 'primary', deny: 'danger', land: 'danger', cancel: 'ghost' }[decision])}
-      denied=${decision === 'cancel' ? undefined : denied}
+   * @param {string} help - Effect
+   * @param {string} [icon] - Compact review action */
+  const action = (decision, label, help, icon) => {
+    const reason = decision === 'cancel' ? undefined : denied;
+    return html`<${ActionButton}
+      class=${classes('small', icon && 'icon', { three: '', sweep: '', approve: 'primary', deny: 'danger', land: 'danger', cancel: 'ghost' }[decision])}
+      denied=${icon && reason ? `${label} · ${reason}` : reason}
       label=${review ? label : `${label} ${a.ref}`}
       opensDialog
-      title=${help}
+      title=${icon ? `${label} · ${help}` : help}
       onClick=${() => onDecide?.(decision)}
-      >${label}<//
+      >${icon ? html`<${Icon} name=${icon} />` : label}<//
     >`;
+  };
   const lock =
     denied &&
     html`<${Badge} icon="lock" title=${denied}
@@ -211,9 +214,9 @@ const Decisions = ({
     return html`<div class="row approval-actions">
       ${lock}
       ${choices.includes('another') && action('approve', 'Another round', 'Queue one more review round for this commit')}
-      ${choices.includes('three') && action('three', 'Three more rounds', 'Allow three additional rounds')}
-      ${choices.includes('sweep') && action('sweep', 'Class sweep', 'Authorize a class sweep')}
-      ${action('deny', 'Cancel loop', 'Stop the review loop without landing')}
+      ${choices.includes('three') && action('three', 'Three more rounds', 'Allow three additional rounds', 'rerun')}
+      ${choices.includes('sweep') && action('sweep', 'Class sweep', 'Authorize a class sweep', 'layers')}
+      ${action('deny', 'Cancel loop', 'Stop the review loop without landing', 'circleStop')}
       ${choices.includes('land') && action('land', 'Land as is with follow-ups', 'Accept outstanding findings and record minor follow-ups for this commit')}
     </div>`;
   }
@@ -239,9 +242,17 @@ const RawDetail = ({ approval }) => {
     ${open && html`<${Modal} open title=${`Raw details · ${approval.ref}`} onClose=${() => setOpen(false)} actions=${html`<${CopyButton} text=${text} label="Copy JSON" />`}><${LogBox} label="Approval JSON" text=${text} /><//>`}`;
 };
 
-/** @param {{approval:any,title:string,actions:Markup,children:Markup,tone?:string}} props - Request and evidence */
-export function ApprovalRow({ approval: a, title, actions, children, tone }) {
+/** @param {{approval:any,check?:Markup,title:string,actions:Markup,children:Markup,tone?:string}} props - Request and evidence */
+export function ApprovalRow({
+  approval: a,
+  check,
+  title,
+  actions,
+  children,
+  tone,
+}) {
   const id = usePrefixedId('approval');
+  const [expanded, setExpanded] = useState(false);
   const pending = a.state === 'pending';
   return html`<article
     class=${classes('card', 'approval', tone && `risk-${tone}`)}
@@ -250,26 +261,40 @@ export function ApprovalRow({ approval: a, title, actions, children, tone }) {
   >
     <div class="approval-header">
       <div class="approval-heading">
-        <div class="approval-line">
-          <h3 id=${id}>
-            <${TruncatedText} text=${title}><span>${title}</span><//>
-          </h3>
-          <code class="ref">${a.ref}</code>
-        </div>
-        <div class="approval-line muted small">
-          <${Badge}
-            ><span class="approval-cut"
-              >${title === kindLabel(a.kind) ? a.kind : html`<${ApprovalKind} kind=${a.kind} />`}</span
-            ><//
-          >
-          ${a.requestedBy && html`<${UserLink} personId=${a.requesterPersonId} actor=${a.requestedBy} displayOnly=${a.kind === 'request'} at=${a.createdAt} />`}
-          <${Time} at=${a.createdAt} />
-          ${(pending || a.state === 'expired') && html`<${Expiry} approval=${a} />`}
+        ${check && html`<label class="approval-select">${check}</label>`}
+        <div class="approval-info">
+          <div class="approval-line">
+            <h3 id=${id}>
+              <${TruncatedText} text=${title}><span>${title}</span><//>
+            </h3>
+            <code class="ref">${a.ref}</code>
+          </div>
+          <div class="approval-line muted small">
+            <${Badge}
+              ><span class="approval-cut"
+                >${title === kindLabel(a.kind) ? a.kind : html`<${ApprovalKind} kind=${a.kind} />`}</span
+              ><//
+            >
+            ${a.requestedBy && html`<${UserLink} personId=${a.requesterPersonId} actor=${a.requestedBy} displayOnly=${a.kind === 'request'} at=${a.createdAt} />`}
+            <${Time} at=${a.createdAt} />
+            ${(pending || a.state === 'expired') && html`<${Expiry} approval=${a} />`}
+          </div>
         </div>
       </div>
       ${actions}
+      <button
+        type="button"
+        class="small ghost approval-details"
+        aria-expanded=${expanded}
+        aria-controls=${`${id}-details`}
+        onClick=${() => setExpanded(!expanded)}
+      >
+        Details <${Icon} name=${expanded ? 'up' : 'down'} />
+      </button>
     </div>
-    <${Disclosure} label="Details"><div class="stack">${children}</div><//>
+    <div id=${`${id}-details`} hidden=${!expanded} class="disclosure-body">
+      <div class="stack">${children}</div>
+    </div>
   </article>`;
 }
 
@@ -337,6 +362,7 @@ function hasApprovalAction(approval) {
 /** @param {ApprovalCardProps} props - Request, facts and commands */
 export const ApprovalCard = ({
   approval: a,
+  check,
   facts = {},
   onDecide,
   denied,
@@ -350,6 +376,7 @@ export const ApprovalCard = ({
   const title = a.title || facts.job?.title || fallbackTitle(a);
   return html`<${ApprovalRow}
     approval=${a}
+    check=${check}
     title=${title}
     tone=${open ? effect.tone : undefined}
     actions=${html`<${Actions} approval=${a} effect=${effect.text} open=${open} onDecide=${onDecide} denied=${denied} withdraw=${withdraw} />`}

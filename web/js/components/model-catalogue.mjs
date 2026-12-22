@@ -1,10 +1,16 @@
 import { bytes, DASH, plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { variantTags, nodeRequirements } from '../lib/marketplace.mjs';
+import {
+  variantTags,
+  nodeRequirements,
+  summarizeFits,
+} from '../lib/marketplace.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { MarketplaceDetail } from './marketplace.mjs';
+import { Notice } from './notice.mjs';
 import { ActionsCell } from './row-actions.mjs';
+import { Toggletip } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 import { ACTIONS_COLUMN, Badge, DataTable, Meter } from './ui.mjs';
 
@@ -14,13 +20,16 @@ import { ACTIONS_COLUMN, Badge, DataTable, Meter } from './ui.mjs';
 export const modelNodeLabel = node => `${node.name} (${node.id})`;
 
 /** How each fit reads on its badge, and its tone. */
-const FITS = /** @type {Record<string, { text: string, tone: Tone }>} */ ({
-  gpu: { text: 'GPU', tone: 'ok' },
-  partial: { text: 'GPU + CPU', tone: 'warn' },
-  cpu: { text: 'CPU only', tone: 'warn' },
-  none: { text: 'too big', tone: 'danger' },
-  unknown: { text: 'unknown', tone: 'neutral' },
-});
+export const FITS =
+  /** @type {Record<string, { text: string, tone: Tone }>} */ ({
+    gpu: { text: 'GPU', tone: 'ok' },
+    partial: { text: 'GPU + CPU', tone: 'warn' },
+    cpu: { text: 'CPU only', tone: 'warn' },
+    none: { text: 'too big', tone: 'danger' },
+    unsupported: { text: 'unsupported', tone: 'danger' },
+    unavailable: { text: 'unavailable', tone: 'danger' },
+    unknown: { text: 'unknown', tone: 'neutral' },
+  });
 
 /** The runtimes' names. */
 export const RUNTIME_LABELS = /** @type {Record<string, string>} */ ({
@@ -97,9 +106,7 @@ const VariantRow = ({
     <td>${variant.context ?? DASH}</td>
     <td>${input}</td>
     <td>
-      <div class="row">
-        ${(variant.fits ?? []).map((/** @type {any} */ fit) => html`<${VariantFit} ...${{ fit, inventory, variant }} />`)}
-      </div>
+      <${FitSummary} variant=${variant} inventory=${inventory} />
     </td>
     <${ActionsCell}>${action}<//>
   </tr>`;
@@ -177,7 +184,11 @@ function Variants({
 }) {
   return html`
     <h3>Versions and sizes</h3>
-    <${DataTable} caption=${`${model.family} sizes`} columns=${VARIANT_COLUMNS}>
+    <${DataTable}
+      class="table-wrap model-variants"
+      caption=${`${model.family} sizes`}
+      columns=${VARIANT_COLUMNS}
+    >
       ${model.variants.map(
         (/** @type {any} */ variant) =>
           html`<${VariantRow}
@@ -195,7 +206,17 @@ function Variants({
   `;
 }
 
-/** @param {ModelCardProps & {primary:any,unavailable:string|null}} props - Selected tag and target */
+/** @param {{unavailable:string|null,message?:string}} props - Why the target cannot install, or how the model fits it */
+function InstallNote({ unavailable, message }) {
+  if (unavailable) {
+    return html`<${Notice} tone="warn" title="Not available on this node"
+      >${unavailable}<//
+    >`;
+  }
+  return message ? html`<small class="muted">${message}</small>` : null;
+}
+
+/** @param {ModelCardProps & {primary:any,unavailable:string|null,message?:string}} props - Selected tag and target */
 function ModelAction({
   model,
   primary,
@@ -205,16 +226,39 @@ function ModelAction({
   onInstall,
   selector,
   unavailable,
+  message,
 }) {
   const key = `${model.runtime}:${primary?.id}`;
   const count = inventory.filter(row =>
     row.runtimes.some((/** @type {any} */ runtime) => runtime.models.length)
   ).length;
-  return html`${selector?.(primary)}
-  ${count ? html`<${Badge} tone="ok">Installed on ${plural(count, 'node')}<//>` : null}
-  ${unavailable ? html`<strong>Not available on this node · ${unavailable}</strong>` : null}
-  ${primary && onInstall && !installed?.has(key) && !pulling?.has(key) ? html`<${ActionButton} class="primary" denied=${unavailable} onClick=${() => onInstall(primary)}>Install ${primary.label}<//>` : null}`;
+  return html`<div class="model-install stack">
+    <div class="row control-row">
+      ${selector?.(primary)}
+      ${count ? html`<${Badge} tone="ok">Installed on ${plural(count, 'node')}<//>` : null}
+      ${primary && onInstall && !installed?.has(key) && !pulling?.has(key) ? html`<${ActionButton} class="primary" denied=${unavailable} onClick=${() => onInstall(primary)}>Install ${primary.label}<//>` : null}
+    </div>
+    <${InstallNote} unavailable=${unavailable} message=${message} />
+  </div>`;
 }
+
+/**
+ * Why the chosen node cannot install the tag, or how the model fits it.
+ *
+ * @param {any} primary - Tag the card offers
+ * @param {boolean|undefined} installed - The node already has it
+ * @param {boolean} chooses - The card shows a node selector
+ * @param {{denial:(variant:any)=>string|null|undefined,entry:any}} node - The
+ * node's report and why it refuses a tag
+ */
+const targetState = (primary, installed, chooses, { denial, entry }) => {
+  const unavailable = primary && !installed ? denial(primary) : null;
+  const message =
+    chooses && !unavailable && primary
+      ? nodeRequirements(primary, entry).message
+      : undefined;
+  return { unavailable: unavailable ?? null, message };
+};
 
 /**
  * A model of the catalogue: its family, license and capabilities, and each
@@ -252,14 +296,16 @@ export const ModelCard = ({
   const versions = html`<${Variants}
     ...${{ model, inventory, installed, pulling, onInstall, updated, denial }}
   />`;
-  const unavailable =
-    primary && !installed?.has(`${model.runtime}:${primary.id}`)
-      ? denial(primary)
-      : null;
+  const { unavailable, message } = targetState(
+    primary,
+    installed?.has(`${model.runtime}:${primary?.id}`),
+    Boolean(target && selector),
+    { denial, entry }
+  );
 
   return html`<${MarketplaceDetail}
     item=${{ category: 'models', version: primary?.label, size: primary ? bytes(primary.sizeBytes) : null, kindLabel: 'Model', source: RUNTIME_LABELS[model.runtime], license: model.license, updatedAt: model.updatedAt, name: model.family, icon: model.runtime, tags: [RUNTIME_LABELS[model.runtime], ...model.tags], description: model.description }}
-    action=${html`<${ModelAction} ...${{ model, primary, installed, pulling, inventory, onInstall, selector, unavailable }} />`}
+    action=${html`<${ModelAction} ...${{ model, primary, installed, pulling, inventory, onInstall, selector, unavailable, message }} />`}
     versions=${versions}
     history=${history}
     permissions=${html`<${ModelAccess} />`}
@@ -333,14 +379,28 @@ function Requirements({ primary, inventory, versions }) {
     }${versions}`;
 }
 
-/** @param {{variant:any,fit:any,inventory:any[]}} props - Qualify the memory estimate with node availability and disk space */
-function VariantFit({ variant, fit, inventory }) {
-  const entry = inventory.find(row => row.node.id === fit.nodeId);
-  const denied = entry && nodeRequirements(variant, entry).denied;
-  if (denied && fit.level !== 'none') {
-    return html`<${Badge} tone="danger" detail=${denied}
-      >${fit.node}: unavailable<//
-    >`;
+/** @param {{variant:any,inventory:any[]}} props - Catalogue size and node reports */
+function FitSummary({ variant, inventory }) {
+  const { fits, count } = summarizeFits(variant, inventory);
+  if (!fits.length) {
+    return DASH;
   }
-  return html`<${FitBadge} fit=${fit} />`;
+  const label = `Fits ${count} of ${plural(fits.length, 'node')}`;
+  const best = FITS[fits[0].level] ?? FITS.unknown;
+  return html`<${NodeSummary} label=${label} tone=${best.tone}>
+    ${fits.map(fit => html`<li key=${fit.nodeId}><${FitBadge} fit=${fit} /></li>`)}
+  <//>`;
+}
+
+/** @param {{label:string,tone?:Tone,children:Markup}} props - Summary and per-node list items */
+export function NodeSummary({ label, tone = 'neutral', children }) {
+  return html`<${Toggletip}
+    label=${label}
+    triggerClass=${`badge ${tone}`}
+    icon=${html`${label} <${Icon} name="down" />`}
+  >
+    <ul class="model-nodes">
+      ${children}
+    </ul>
+  <//>`;
 }

@@ -5,6 +5,7 @@ import { FilterChips } from './filter-chips.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import {
+  NodeSummary,
   PullProgress,
   modelNodeLabel,
   RUNTIME_LABELS,
@@ -99,10 +100,11 @@ const ModelRow = ({ row, admin, choose }) => {
     <td>${RUNTIME_LABELS[runtime] ?? runtime}</td>
     <td class="num">${sizes.length === 1 ? sizes[0] : 'Varies'}</td>
     <td>
-      <div class="model-nodes">
-        ${copies.length > 1 && html`<strong>${plural(copies.length, 'node')}</strong>`}
-        ${copies.map(({ entry, model }) => html`<${Badge} plain detail=${`${bytes(model.sizeBytes)} · Pulled ${ago(model.modifiedAt)}`}>${modelNodeLabel(entry.node)}<//>`)}
-      </div>
+      <${NodeSummary}
+        label=${copies.length === 1 ? modelNodeLabel(copies[0].entry.node) : plural(copies.length, 'node')}
+      >
+        ${copies.map(({ entry, model }) => html`<li key=${entry.node.id}><${Badge} plain detail=${`${bytes(model.sizeBytes)} · Pulled ${ago(model.modifiedAt)}`}>${modelNodeLabel(entry.node)}<//></li>`)}
+      <//>
     </td>
     <td>${last ? ago(last) : 'never'}</td>
     <${ModelActions} ...${{ row, admin, choose }} />

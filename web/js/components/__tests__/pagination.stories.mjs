@@ -9,10 +9,10 @@ export default {
   component: Pagination,
 };
 
-/** @param {{initial:number,total:number,loading:boolean}} props - Starting page and result set */
-const Demo = ({ initial, total, loading }) => {
+/** @param {{initial:number,total:number,loading:boolean,initialSize?:number}} props - Starting page and result set */
+const Demo = ({ initial, total, loading, initialSize = 50 }) => {
   const [page, setPage] = useState(initial);
-  const [size, setSize] = useState(50);
+  const [size, setSize] = useState(initialSize);
   return html`<${Pagination}
     page=${page}
     size=${size}
@@ -82,16 +82,30 @@ export const SmallScreen = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Demo>} */
-export const ResizeSinglePage = {
-  ...example(1, 70),
+/**
+ * @param {number} total - Matching rows
+ * @param {number} initialSize - Starting page size
+ * @param {number} larger - Size that fits every row
+ * @returns {import('@storybook/preact-vite').StoryObj<typeof Demo>} Resize and restore the page size
+ */
+const resize = (total, initialSize, larger) => ({
+  render: () =>
+    html`<${Demo}
+      initial=${1}
+      total=${total}
+      initialSize=${initialSize}
+      loading=${false}
+    />`,
   play: async ({ canvas }) => {
-    const rows = canvas.getByRole('combobox', { name: 'Rows per page' });
-    await userEvent.selectOptions(rows, '100');
-    await canvas.findByText('1–70 of 70');
+    const rows = () => canvas.getByRole('combobox', { name: 'Rows per page' });
+    await userEvent.selectOptions(rows(), String(larger));
+    await canvas.findByText(`1–${total} of ${total}`);
     await expect(canvas.queryByRole('button', { name: 'Next' })).toBeNull();
-    await userEvent.selectOptions(rows, '25');
-    await canvas.findByText('1–25 of 70');
+    await userEvent.selectOptions(rows(), String(initialSize));
+    await canvas.findByText(`1–${initialSize} of ${total}`);
     await expect(canvas.getByRole('button', { name: 'Next' })).toBeEnabled();
   },
-};
+});
+export const ResizeSinglePage = resize(70, 50, 100);
+export const ResizeFromTen = resize(20, 10, 25);
+export const ResizeFromTwentyFive = resize(40, 25, 50);

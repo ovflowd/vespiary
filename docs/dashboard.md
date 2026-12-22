@@ -333,11 +333,11 @@ progress and final status. The verified installation history preserves older hub
 independently of audit retention.
 
 **Marketplace** shows source and publisher information on each detail page. Review licenses,
-permissions and versions before installing. Use **Add hub** for a custom index and **Manage hubs**
-for the default sources and [signature settings](skills.md). The default model list uses the
-bundled [Ollama Library](https://ollama.com/library) snapshot with each node's
-[Ollama API](https://docs.ollama.com/api/tags) inventory. Disabling a default hides its
-offers in Marketplace. Existing installations remain available.
+permissions and versions before installing. Use **Add hub** for a custom index. Open **Manage hubs**
+to see installed hubs, follow their web links and review [signature settings](skills.md).
+The default model list uses the bundled [Ollama Library](https://ollama.com/library) snapshot
+with each node's [Ollama API](https://docs.ollama.com/api/tags) inventory. Disabling a default
+hides its offers in Marketplace. Existing installations remain available.
 
 The management pages cover these groups.
 

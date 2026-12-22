@@ -208,6 +208,7 @@ const InputRow = ({
     ${
       canAttach
         ? html`<${IconButton}
+              bordered
               label="Attach files"
               onClick=${() => fileInput.current?.click()}
               icon="attach"
@@ -242,6 +243,7 @@ const InputRow = ({
     <${IconButton}
       type="submit"
       class="primary"
+      bordered
       label="Send"
       disabled=${sending.busy || sending.uploading || sending.empty}
       icon="send"

@@ -113,6 +113,7 @@ export const MarkdownToolbar = ({ editor }) => {
   /** @param {string[]} item - Action, icon and shortcut */
   const button = ([name, icon, key]) =>
     html`<${IconButton}
+      bordered
       label=${name}
       icon=${icon}
       tooltip=${key ? `${name} (Ctrl/⌘+${key})` : name}

@@ -98,7 +98,9 @@ const ipVersion = address => {
   if (z.ipv4().safeParse(address).success) {
     return 4;
   }
-  return z.ipv6().safeParse(address).success ? 6 : 0;
+  // Node accepts a zone suffix on IPv6 only. Keep it in the stored rule.
+  const unscoped = address.replace(/%[0-9a-z.:-]+$/i, '');
+  return z.ipv6().safeParse(unscoped).success ? 6 : 0;
 };
 
 /**

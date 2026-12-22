@@ -78,6 +78,29 @@ for (const driver of DRIVERS) {
       }
     });
 
+    for (const network of [
+      'fd00::%2/64',
+      'fe80::%eth0.1/128',
+      'fe80::%en-1:2/64',
+    ]) {
+      it(`preserves stored security rules with IPv6 zone identifiers (${network})`, async () => {
+        const stored = {
+          gitHostAllowList: [network, 'git.example.internal'],
+          gate: {
+            enabled: true,
+            extraAsk: ['confirm'],
+            extraDeny: ['example'],
+          },
+        };
+        await t.store.run(
+          'INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, 3, ?)',
+          ['security', JSON.stringify(stored), t.clock.now()]
+        );
+        const entry = await t.services.settings.entry('security');
+        assert.deepEqual(entry.value, stored);
+      });
+    }
+
     for (const maxTotal of ['80%', '4G']) {
       it(`preserves read-only mode and paused review with a ${maxTotal} memory pool`, async () => {
         const { settings } = t.services;

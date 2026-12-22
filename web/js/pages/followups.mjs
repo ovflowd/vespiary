@@ -148,7 +148,7 @@ function FindingRow({ item, items, detail, admin, checked, toggle, refresh }) {
   const [expanded, expand] = useState(detail);
   const f = item.finding;
   const file = `${f.location.file}:${f.location.line}`;
-  const code = html`<code class="truncate finding-ref">${file}</code>`;
+  const code = html`<code>${file}</code>`;
   return html`<tr>
       ${toggle && html`<td><input type="checkbox" aria-label=${`Select ${file}`} checked=${checked} onChange=${toggle} /></td>`}
       <td>
@@ -157,7 +157,7 @@ function FindingRow({ item, items, detail, admin, checked, toggle, refresh }) {
           >${f.severity}<//
         >
       </td>
-      <td><${Badge} plain>${f.class}<//></td>
+      <td class="finding-class"><${Badge} plain>${f.class}<//></td>
       <td class="finding-summary">
         <${TruncatedText} text=${f.suggestion}
           ><button
@@ -170,20 +170,22 @@ function FindingRow({ item, items, detail, admin, checked, toggle, refresh }) {
           </button><//
         >
       </td>
-      <td>
+      <td class="finding-source">
         <div class="row-actions">
           <${JobTitle}
             job=${{ title: item.workTitle || 'Work item' }}
             href=${href(jobPath(item.workId))}
-            class="badge truncate finding-ref"
+            class="badge"
           />
           <a href=${href(jobPath(item.reviewId))} aria-label="Review report"
             ><${Badge} plain>Review<//></a
           >
         </div>
       </td>
-      <td>
-        ${item.fileUrl ? html`<a href=${item.fileUrl}>${code}</a>` : code}
+      <td class="finding-location">
+        <${TruncatedText} text=${file}>
+          ${item.fileUrl ? html`<a href=${item.fileUrl}>${code}</a>` : code}
+        <//>
       </td>
       <td class="finding-age"><${Time} at=${item.createdAt} /></td>
       <${ActionsCell}>

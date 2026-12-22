@@ -251,6 +251,38 @@ export const Empty = {
 };
 
 /** @type {StoryObj<typeof ChatPanel>} */
+export const ComposerAlignment = {
+  play: async ({ canvas }) => {
+    const box = canvas.getByRole('textbox', { name: 'Message' });
+    const editor = box.closest('.md-editor');
+    if (!editor) {
+      throw new Error('Expected the message field border');
+    }
+    const attach = canvas.getByRole('button', { name: 'Attach files' });
+    const send = canvas.getByRole('button', { name: 'Send' });
+    const single = editor.getBoundingClientRect();
+    for (const button of [attach, send]) {
+      const bounds = button.getBoundingClientRect();
+      await expect(bounds.height).toBeCloseTo(single.height, 1);
+      await expect(bounds.bottom).toBeCloseTo(single.bottom, 1);
+      if (matchMedia('(pointer: coarse)').matches) {
+        await expect(bounds.height).toBeGreaterThanOrEqual(44);
+        await expect(bounds.width).toBeGreaterThanOrEqual(44);
+      }
+    }
+
+    await userEvent.type(box, 'First{Shift>}{Enter}{/Shift}Second');
+    const multiline = editor.getBoundingClientRect();
+    await expect(multiline.height).toBeGreaterThan(single.height);
+    for (const button of [attach, send]) {
+      const bounds = button.getBoundingClientRect();
+      await expect(bounds.height).toBeCloseTo(single.height, 1);
+      await expect(bounds.bottom).toBeCloseTo(multiline.bottom, 1);
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
 export const Conversation = { args: { messages: CONVERSATION } };
 
 /** @type {StoryObj<typeof ChatPanel>} */

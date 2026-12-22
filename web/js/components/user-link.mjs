@@ -50,7 +50,7 @@ const usePerson = id => {
   return id ? people?.get(id) : undefined;
 };
 
-/** @typedef {{personId?:string|null,detail?:string, actor?:string|null, displayOnly?:boolean, name?:string, via?:string|null, onClick?:()=>void, at?:number|null, ip?:string|null, location?:string|null, jobHref?:string}} IdentityProps */
+/** @typedef {{personId?:string|null,detail?:string, actor?:string|null, displayOnly?:boolean, copyName?:boolean, name?:string, via?:string|null, onClick?:()=>void, at?:number|null, ip?:string|null, location?:string|null, jobHref?:string}} IdentityProps */
 
 /**
  * Chat decisions record a display name. Request labels can also contain
@@ -229,6 +229,10 @@ export const UserLink = props => {
     (principal && actorOf(principal).name) ||
     'Unknown person';
   const date = eventDate(props.at);
+  const copyText = props.copyName ? label : date?.toISOString();
+  const copyLabel = props.copyName
+    ? `Copy name: ${label}`
+    : 'Copy ISO timestamp';
   const [labelRef, clipped] = useTruncated(label);
   return html`<${IdentityChip}
       ...${props}
@@ -236,7 +240,7 @@ export const UserLink = props => {
       person=${person}
       labelRef=${labelRef}
       clipped=${clipped}
-    />${date ? html`<${CopyButton} compact text=${date.toISOString()} label="Copy ISO timestamp" />` : null}`;
+    />${copyText ? html`<${CopyButton} compact text=${copyText} label=${copyLabel} />` : null}`;
 };
 
 /**

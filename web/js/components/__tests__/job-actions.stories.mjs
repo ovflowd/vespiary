@@ -57,8 +57,20 @@ export const ActiveQueue = {
     const actions = canvas.getAllByRole('button');
     await expect(actions.at(-1)).toBe(cancel);
     const priority = canvas.getByRole('button', { description: 'Priority' });
+    const reorder = canvas.getByRole('group', { name: 'Reorder' });
+    const moves = within(reorder).getAllByRole('button');
+    await expect(moves).toHaveLength(4);
     await expect(actions.indexOf(priority)).toBeLessThan(
-      actions.indexOf(canvas.getByRole('button', { name: /^Move to top/ }))
+      actions.indexOf(moves[0])
+    );
+    for (const button of [priority, cancel, ...moves]) {
+      await expect(getComputedStyle(button).borderTopColor).toBe(
+        'rgba(0, 0, 0, 0)'
+      );
+    }
+    await expect(getComputedStyle(reorder).boxShadow).toContain('inset');
+    await expect(getComputedStyle(moves[1]).borderInlineStartColor).not.toBe(
+      'rgba(0, 0, 0, 0)'
     );
     await userEvent.keyboard('{Enter}');
     const dialog = await within(document.body).findByRole('dialog', {

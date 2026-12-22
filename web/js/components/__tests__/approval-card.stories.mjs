@@ -478,6 +478,29 @@ export const LongReview = {
     await expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(120);
     await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
     await expect(canvas.getByText('Verdict')).not.toBeVisible();
+    const primary = canvas.getByRole('button', { name: 'Another round' });
+    await expect(primary).toHaveClass('primary');
+    await expect(primary).toHaveTextContent('Another round');
+    const details = canvas.getByRole('button', { name: 'Details' });
+    if (row.clientWidth > 800) {
+      await expectHeaderAlignment(primary, details);
+    }
+    await expect(
+      canvas.getByRole('button', { name: 'Cancel loop' })
+    ).toHaveClass('danger');
+    for (const name of ['Three more rounds', 'Class sweep', 'Cancel loop']) {
+      const button = canvas.getByRole('button', { name });
+      await expect(button.querySelector('svg')).toBeVisible();
+      await expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+        32
+      );
+      await userEvent.hover(button);
+      const tooltip = await canvas.findByRole('tooltip', {
+        name: new RegExp(name),
+      });
+      await expect(tooltip).toHaveTextContent(name);
+      await userEvent.unhover(button);
+    }
     for (const name of [
       'Another round',
       'Three more rounds',

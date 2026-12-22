@@ -307,7 +307,7 @@ const ItemStatus = ({ item, guidance }) => {
     .filter(Boolean)
     .join(' ');
 
-  return html`<${Badge} tone=${tone}>${sentenceCase(text)}<//> ${
+  return html`<${Badge} tone=${tone}>${sentenceCase(text)}<//>${
       description || guidance.command
         ? html`<${Toggletip}
             label=${`${item.label} update details`}
@@ -346,23 +346,27 @@ export const UpdateRow = ({
         onToggle=${() => setOpen(!open)}
       />
       <td class="version-cell">
-        <span class="version">${item.installed ?? DASH}</span>
-        <${ItemStatus} item=${item} guidance=${guidance} />
-        ${
-          item.latest && item.latest !== item.installed
-            ? html`<span class="version">→ ${item.latest}</span>`
-            : null
-        }
+        <div class="update-versions">
+          <span class="version">${item.installed ?? DASH}</span>
+          <${ItemStatus} item=${item} guidance=${guidance} />
+          ${
+            item.latest && item.latest !== item.installed
+              ? html`<span class="version">→ ${item.latest}</span>`
+              : null
+          }
+        </div>
       </td>
       <td>
-        <${ItemAction}
-          node=${node}
-          item=${item}
-          busy=${busy}
-          reload=${reload}
-          guidance=${guidance}
-        />
-        <${ReleaseButton} item=${item} />
+        <div class="update-actions">
+          <${ItemAction}
+            node=${node}
+            item=${item}
+            busy=${busy}
+            reload=${reload}
+            guidance=${guidance}
+          />
+          <${ReleaseButton} item=${item} />
+        </div>
       </td>
     </tr>
     ${open ? html`<${AdvisoryRow} item=${item} id=${id} columns=${3} />` : null}`;

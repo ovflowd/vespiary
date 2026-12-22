@@ -117,7 +117,7 @@ const Quantity = ({ name, label, value, schema, onChange }) => {
     onChange(target.value ? target.valueAsNumber : null);
   };
   return html`<div class="settings-line policy-quantity">
-    ${stepper && html`<${IconButton} icon="minus" label=${`Decrease ${label}`} disabled=${value <= minimum} onClick=${() => onChange(value - 1)} />`}
+    ${stepper && html`<${IconButton} bordered icon="minus" label=${`Decrease ${label}`} disabled=${value <= minimum} onClick=${() => onChange(value - 1)} />`}
     <input
       type="number"
       aria-label=${label}
@@ -126,7 +126,7 @@ const Quantity = ({ name, label, value, schema, onChange }) => {
       value=${value ?? ''}
       onInput=${input}
     />
-    ${stepper && html`<${IconButton} icon="plus" label=${`Increase ${label}`} disabled=${value >= maximum} onClick=${() => onChange(value + 1)} />`}
+    ${stepper && html`<${IconButton} bordered icon="plus" label=${`Increase ${label}`} disabled=${value >= maximum} onClick=${() => onChange(value + 1)} />`}
     ${units[name]}
   </div>`;
 };

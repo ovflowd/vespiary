@@ -100,7 +100,10 @@ export const ActionButton = ({
 /** An icon action with a matching tooltip and accessible name.
  * @param {{icon:string,label:string,onClick:()=>unknown}} props - Action and label */
 export const IconActionButton = ({ icon, label, onClick }) =>
-  html`<${ActionButton} class="small icon" label=${label} onClick=${onClick}
+  html`<${ActionButton}
+    class="small icon ghost"
+    label=${label}
+    onClick=${onClick}
     ><${Icon} name=${icon}
   /><//>`;
 
@@ -206,6 +209,7 @@ export const CopyCommand = ({ command, name }) => {
 
   return html`<${IconButton}
     label=${copied ? 'Copied' : name}
+    class="copy-compact"
     description=${command}
     tooltip=${html`${copied ? 'Copied' : name}<br /><code>${command}</code>`}
     aria-live="polite"
@@ -267,12 +271,13 @@ export const SecretOnce = ({
 
 /**
  * A square control with a tooltip that defaults to its accessible name.
- * @param {Omit<import('preact').ComponentProps<'button'>, 'class'> & {class?:string,label:string,icon?:string,children?:Markup,tooltip?:Markup,description?:Markup,consumeEscape?:boolean,expanded?:boolean}} props - Icon and native button attributes
+ * @param {Omit<import('preact').ComponentProps<'button'>, 'class'> & {class?:string,label:string,icon?:string,bordered?:boolean,children?:Markup,tooltip?:Markup,description?:Markup,consumeEscape?:boolean,expanded?:boolean}} props - Icon and native button attributes
  * @returns {Markup} The button and its tooltip
  */
 export const IconButton = ({
   label,
   icon,
+  bordered,
   children,
   tooltip = label,
   description,
@@ -290,7 +295,7 @@ export const IconButton = ({
     <button
       type="button"
       ...${button}
-      class=${classes('small icon', extra)}
+      class=${classes('small icon', !bordered && 'ghost', extra)}
       aria-label=${label}
       aria-expanded=${expanded ?? button['aria-expanded']}
     >

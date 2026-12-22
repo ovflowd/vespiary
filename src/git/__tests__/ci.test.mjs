@@ -212,6 +212,32 @@ it('tracks a force push, keeps one scoped notice until recovery and records fail
   assert.equal(green?.history?.length, 2);
 });
 
+it('keeps a dismissed CI incident hidden when the next commit also fails', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  const p = await setup(s);
+  const { fetch, state } = fake();
+  const ctx = { services: s, host: hostDeps(t, { fetch }) };
+  Object.assign(state, { status: 'completed', conclusion: 'failure' });
+  await poll(ctx, true);
+  const [notice] = await inbox(s);
+  const scope = { admin: false, owner: 'member', projectIds: [p.id] };
+  await notifications(s, scope, clock.now(), {
+    cursor: 0,
+    limit: 100,
+    change: { action: 'dismiss', key: notice.key },
+  });
+  const dismissed = await inbox(s);
+  assert.deepEqual(dismissed, []);
+  state.sha = b;
+  clock.advance(300000);
+  await poll(ctx);
+  const current = await main(s, p.id);
+  assert.equal(current?.red?.sha, b);
+  const refreshed = await inbox(s);
+  assert.deepEqual(refreshed, []);
+});
+
 const appKey = generateKeyPairSync('rsa', { modulusLength: 2048 })
   .privateKey.export({ type: 'pkcs8', format: 'pem' })
   .toString();

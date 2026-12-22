@@ -105,16 +105,18 @@ const LastResult = ({ last }) => {
   const text =
     last.target === SYSTEM_PACKAGES_TARGET
       ? `system packages: ${last.note ?? 'no change'}`
-      : `${last.target}: ${last.from ?? '?'} → ${last.to ?? '?'}`;
+      : `${last.target} ${last.from ?? '?'} → ${last.to ?? '?'}`;
   const note = last.target === SYSTEM_PACKAGES_TARGET ? null : last.note;
 
   // Not a live region: its relative time changes on every reload, and screen
   // readers would read it out again each time.
   return html`<${Notice}
     tone=${last.ok ? 'ok' : 'danger'}
-    title=${`Last update ${last.ok ? 'done' : 'failed'}`}
+    class="last-update-notice"
   >
-    (<${Time} at=${last.at} />):
+    <strong>Last update ${last.ok ? 'done' : 'failed'}</strong> (<${Time}
+      at=${last.at}
+    />):
     ${text}${last.error ? html`<p class="small">${last.error}</p>` : null}${note ? html`<p class="small">${note}</p>` : null}
   <//>`;
 };

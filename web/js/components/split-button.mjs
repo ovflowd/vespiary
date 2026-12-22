@@ -25,6 +25,7 @@ export const SplitButton = ({
 }) => {
   const appearance = classes(
     variant !== 'secondary' && variant,
+    iconOnly && variant === 'secondary' && 'ghost',
     small && 'small'
   );
   return html`<div class="split-button" role="group" aria-label=${label}>

@@ -16,6 +16,7 @@
     ) minmax(12rem, 1.2fr);
 }
 .memory-toolbar .row.filters > .field {
+  align-self: start;
   max-width: none;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -272,8 +273,7 @@
   overflow-wrap: anywhere;
   max-width: 100%;
 }
-.tag-input input,
-.row.filters .tag-input input {
+.tag-input > input {
   flex: 1 1 7rem;
   min-width: 0;
   border: 0;

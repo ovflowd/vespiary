@@ -167,17 +167,24 @@ export const Identities = {
     await expect(link).toHaveAccessibleDescription(
       `owner · Passkey: Linux PC · via dashboard · ${dateTime(ALL[0].decidedAt)}`
     );
-    const cell = within(/** @type {HTMLElement} */ (link.parentElement));
+    const row = within(/** @type {HTMLElement} */ (link.closest('tr')));
+    const requester = row.getByText('review-autopilot');
+    const askedBy = within(
+      /** @type {HTMLElement} */ (requester.closest('td'))
+    );
+    const decidedBy = within(/** @type {HTMLElement} */ (link.closest('td')));
     const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
       undefined
     );
     try {
       await userEvent.click(
-        cell.getByRole('button', { name: 'Copy ISO timestamp' })
+        askedBy.getByRole('button', { name: 'Copy name: review-autopilot' })
       );
-      await expect(copy).toHaveBeenCalledWith(
-        new Date(ALL[0].decidedAt).toISOString()
+      await expect(copy).toHaveBeenNthCalledWith(1, 'review-autopilot');
+      await userEvent.click(
+        decidedBy.getByRole('button', { name: 'Copy name: Claudio' })
       );
+      await expect(copy).toHaveBeenNthCalledWith(2, 'Claudio');
     } finally {
       copy.mockRestore();
     }

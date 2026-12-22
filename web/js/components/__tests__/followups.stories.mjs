@@ -130,6 +130,87 @@ export const Many = {
 export const NoGitHost = {
   render: () => list([{ ...item, canExport: false }]),
 };
+
+const longFinding = {
+  ...item.finding,
+  suggestion: item.finding.suggestion.repeat(6),
+  location: { file: `${'deeply-nested/'.repeat(12)}editor.mjs`, line: 12 },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const WideTableActions = {
+  globals: { viewport: { value: 'large' } },
+  render: () =>
+    list([
+      {
+        ...item,
+        finding: longFinding,
+        workTitle: 'Long work title '.repeat(12),
+      },
+    ]),
+  play: async ({ canvas, userEvent }) => {
+    const table = canvas.getByRole('table', { name: 'Review follow-ups' });
+    const card = /** @type {HTMLElement} */ (table.parentElement);
+    const title = canvas.getByRole('button', { name: longFinding.suggestion });
+    const row = /** @type {HTMLElement} */ (title.closest('tr'));
+    const actions = within(row);
+    const bounds = card.getBoundingClientRect();
+    await expect(card.scrollWidth).toBe(card.clientWidth);
+    for (const name of [
+      'Create job',
+      'Export as issue',
+      'Dismiss',
+      'More actions',
+    ]) {
+      const button = actions.getByRole('button', { name });
+      await expect(button).toBeVisible();
+      const rect = button.getBoundingClientRect();
+      await expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
+      await expect(rect.right).toBeLessThanOrEqual(bounds.right);
+    }
+
+    const path = `${longFinding.location.file}:12`;
+    const location = actions.getByRole('link', { name: path });
+    for (const [trigger, value] of /** @type {const} */ ([
+      [title, longFinding.suggestion],
+      [location, path],
+    ])) {
+      await expect(trigger.scrollWidth).toBeGreaterThan(trigger.clientWidth);
+      await userEvent.hover(trigger);
+      const tooltip = await canvas.findByRole('tooltip');
+      await expect(tooltip).toHaveTextContent(value);
+      await userEvent.unhover(trigger);
+    }
+    await userEvent.click(
+      actions.getByRole('button', { name: 'More actions' })
+    );
+    await expect(
+      actions.getByRole('link', { name: 'Open follow-up' })
+    ).toBeVisible();
+  },
+};
+
+export const ScreenshotWidthActions = {
+  ...WideTableActions,
+  parameters: {
+    viewport: {
+      options: {
+        screenshot: {
+          name: 'Screenshot (645 × 502)',
+          styles: { width: '645px', height: '502px' },
+          type: 'desktop',
+        },
+      },
+    },
+  },
+  globals: { viewport: { value: 'screenshot' } },
+};
+
+export const PhoneWidthActions = {
+  ...WideTableActions,
+  globals: { viewport: { value: 'compact' } },
+};
+
 /** @type {import('@storybook/preact-vite').StoryObj} */
 export const Dismissed = {
   render: () =>

@@ -71,3 +71,16 @@ it('rolls back only the failed decision while other reads stay pending', () => {
     activityUnread: false,
   });
 });
+
+it('hides dismissed cards across refreshes even in All and rolls back independently', () => {
+  const read = { ...info, read: true };
+  const pending = [group, read].map(({ key }) => ({ action: 'dismiss', key }));
+  const rows = [{ ...group }, read];
+  const view = optimisticFeed(totals, rows, pending, '');
+  assert.deepEqual(view.items, []);
+  assert.equal(view.data.critical, 1);
+  assert.equal(view.data.unread, 19);
+  const rollback = optimisticFeed(totals, rows, pending.slice(1), '');
+  assert.deepEqual(rollback.items, [group]);
+  assert.equal(rollback.data.count, totals.count);
+});

@@ -3,10 +3,11 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../lib/html.mjs';
 import { IconButton } from './buttons.mjs';
 import { Field } from './fields.mjs';
+import { Tooltip } from './tooltip.mjs';
 import { usePrefixedId } from './ui.mjs';
 
 /** @typedef {{scope:string,projectId?:string,tagCounts?:{tag:string,count:number}[]}} TagGroup */
-/** @typedef {{values:string[],onChange:(tags:string[])=>void,suggestions?:string[],groups?:TagGroup[],scope?:string,project?:string,draftState?:[string,(text:string)=>void]}} TagProps */
+/** @typedef {{values:string[],onChange:(tags:string[])=>void,suggestions?:string[],groups?:TagGroup[],scope?:string,project?:string,filter?:boolean,draftState?:[string,(text:string)=>void]}} TagProps */
 
 /** @param {string[]} tags - Current chips
  * @param {string} tag - Trimmed candidate */
@@ -219,9 +220,10 @@ export const TagInput = props => {
   const state = useTags(props);
   const { values, draft, query, error, update } = state;
   const { keydown, paste } = handlers(state);
+  const counter = `${values.length}/20 tags · ${draft.length}/48 characters`;
   return html`<${Field}
     label="Tags"
-    hint=${`${values.length}/20 tags · ${draft.length}/48 characters`}
+    hint=${props.filter ? undefined : counter}
     error=${error || (query && tagError(values, query))}
   >
     ${(/** @type {Record<string,unknown>} */ wiring) =>
@@ -235,34 +237,37 @@ export const TagInput = props => {
                 icon="close"
             /></span>`
         )}
-        <input
-          ...${wiring}
-          ref=${state.input}
-          role="combobox"
-          autocomplete="off"
-          aria-autocomplete="list"
-          aria-controls=${state.id}
-          aria-expanded=${state.visible}
-          aria-activedescendant=${state.active ? state.id + state.index : undefined}
-          value=${draft}
-          placeholder="Type a tag"
-          onInput=${(/** @type {Event} */ event) => {
-            state.setDraft(
-              /** @type {HTMLInputElement} */ (event.currentTarget).value
-            );
-            state.setError('');
-            state.setIndex(-1);
-            state.setOpen(true);
-          }}
-          onFocus=${() => state.setOpen(true)}
-          onClick=${() => state.setOpen(true)}
-          onBlur=${() => {
-            state.setOpen(false);
-            state.setIndex(-1);
-          }}
-          onKeyDown=${keydown}
-          onPaste=${paste}
-        />
+        <${Tooltip}
+          content=${props.filter ? counter : undefined}
+          toggleOnClick=${false}
+          ><input
+            ...${wiring}
+            ref=${state.input}
+            role="combobox"
+            autocomplete="off"
+            aria-autocomplete="list"
+            aria-controls=${state.id}
+            aria-expanded=${state.visible}
+            aria-activedescendant=${state.active ? state.id + state.index : undefined}
+            value=${draft}
+            placeholder="Type a tag"
+            onInput=${(/** @type {Event} */ event) => {
+              state.setDraft(
+                /** @type {HTMLInputElement} */ (event.currentTarget).value
+              );
+              state.setError('');
+              state.setIndex(-1);
+              state.setOpen(true);
+            }}
+            onFocus=${() => state.setOpen(true)}
+            onClick=${() => state.setOpen(true)}
+            onBlur=${() => {
+              state.setOpen(false);
+              state.setIndex(-1);
+            }}
+            onKeyDown=${keydown}
+            onPaste=${paste}
+        /><//>
         ${suggestionsList(state)}
       </div>`}
   <//>`;

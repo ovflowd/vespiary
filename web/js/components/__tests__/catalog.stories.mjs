@@ -531,7 +531,10 @@ export const PreserveServerUpdateDraft = {
             servers: { manuals: entry },
             hubs: {
               manuals: {
-                source: { name: 'manuals', url: 'offline' },
+                source: {
+                  name: 'manuals',
+                  url: 'https://manuals.example/index.json',
+                },
                 items: [
                   { name: 'manuals', server: publication, checksum: 'v2' },
                 ],
@@ -569,6 +572,10 @@ export const PreserveServerUpdateDraft = {
     await fireEvent.input(editor, {
       target: { value: JSON.stringify(action) },
     });
+    await followSource(
+      canvas.getByRole('link', { name: /^Source ↗$/ }),
+      editor
+    );
     await userEvent.click(
       canvas.getByRole('button', {
         name: 'Install version with current settings',
@@ -683,7 +690,10 @@ export const PreserveSkillScopeDraft = {
 };
 
 const hubData = {
-  archive: { source: { name: 'archive', url: 'offline' }, items: [] },
+  archive: {
+    source: { name: 'archive', url: 'HTTPS://archive.example/index.json' },
+    items: [],
+  },
   manuals: {
     source: { name: 'manuals', url: 'offline' },
     items: [],
@@ -733,6 +743,80 @@ async function draftHubUrl(canvas) {
   await fireEvent.input(editor, { target: { value: JSON.stringify(draft) } });
   return { hub, editor, draft };
 }
+
+/**
+ * Exercise native navigation without contacting a live publisher.
+ * @param {HTMLElement} link - Source anchor
+ * @param {HTMLTextAreaElement} editor - Unsaved editor
+ */
+async function followSource(link, editor) {
+  const draft = editor.value;
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  const anchor = /** @type {HTMLAnchorElement} */ (link);
+  const href = anchor.href;
+  try {
+    anchor.href = 'about:blank';
+    await userEvent.click(anchor);
+  } finally {
+    anchor.href = href;
+  }
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue(draft);
+}
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const PreserveHubDraftOnSourceLink = {
+  ...editableHubs,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { editor, draft } = await draftHubUrl(canvas);
+    await expect(editor).toHaveValue(JSON.stringify(draft));
+    for (const name of [
+      /Open archive source/,
+      /Ollama Library/,
+      /Vespiary signed collection/,
+      /Official MCP Registry/,
+    ]) {
+      await followSource(canvas.getByRole('link', { name }), editor);
+    }
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const HubLinksInManageHubs = {
+  ...editableHubs,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole('link')).toBeNull();
+    const manage = canvas.getByRole('button', { name: 'Manage hubs' });
+    await userEvent.tab();
+    await expect(manage).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    const modal = canvas.getByRole('dialog', { name: 'Manage hubs' });
+    const dialog = within(modal);
+    await expect(dialog.getByRole('button', { name: 'Close' })).toHaveFocus();
+    await userEvent.tab();
+    const ollama = dialog.getByRole('link', { name: /Ollama Library/ });
+    await expect(ollama).toHaveFocus();
+    await expect(ollama).toHaveAttribute('href', 'https://ollama.com/library');
+    await expect(
+      dialog.getByRole('link', { name: /Vespiary signed collection/ })
+    ).toHaveAttribute('href', 'https://github.com/ovflowd/vespiary');
+    await expect(
+      dialog.getByRole('link', { name: /Official MCP Registry/ })
+    ).toHaveAttribute('href', 'https://registry.modelcontextprotocol.io/');
+    await expect(
+      dialog.getByRole('link', { name: /Open archive source/ })
+    ).toHaveAttribute('href', 'https://archive.example/index.json');
+    await expect(
+      dialog.queryByRole('link', { name: /Open manuals source/ })
+    ).toBeNull();
+    await fireEvent(modal, new Event('cancel', { cancelable: true }));
+    await expect(manage).toHaveFocus();
+    await expect(canvas.queryByRole('link')).toBeNull();
+  },
+};
 
 /** @type {StoryObj<typeof Marketplace>} */
 export const PreserveHubDraftOnReopen = {

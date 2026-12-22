@@ -2,13 +2,14 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { ReviewActions, ReviewHistory } from '../components/autopilot.mjs';
 import { ActionButton } from '../components/buttons.mjs';
+import { ChildList } from '../components/child-list.mjs';
 import { SelectField } from '../components/fields.mjs';
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { headingTarget } from '../components/markdown/heading-links.mjs';
 import { Notice } from '../components/notice.mjs';
 import { IssueLinks } from '../components/reference-chip.mjs';
-import { Relations, ChildList } from '../components/relations.mjs';
+import { Relations } from '../components/relations.mjs';
 import { SkeletonCard, SkeletonText } from '../components/skeleton.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
 import { StartFailure } from '../components/terms.mjs';
@@ -19,7 +20,7 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { jobPath, location, navigate } from '../lib/router.mjs';
+import { jobPath, location, navigate, setQuery } from '../lib/router.mjs';
 import { usePending } from './approvals/use-pending.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
 import { JobComments } from './job/comments.mjs';
@@ -160,10 +161,10 @@ const JobFiles = ({ job, tab, setTab }) => {
 };
 
 /**
- * @param {{job:any,reload:()=>void,tab:string,setTab:(tab:string)=>void,select:(value:string)=>void}} props - Job, tab state and section switch
+ * @param {{job:any,reload:()=>void,tab:string,setTab:(tab:string)=>void}} props - Job and tab state
  * @returns {Markup} The overview section
  */
-const Overview = ({ job, reload, tab, setTab, select }) => {
+const Overview = ({ job, reload, tab, setTab }) => {
   const pending = usePending(job.id);
   const approval = pending.items.find(
     item => item.kind === 'approval' && item.id === job.autopilot?.approvalId
@@ -197,7 +198,7 @@ const Overview = ({ job, reload, tab, setTab, select }) => {
       <${JobComments} key=${job.id} job=${job} />
     </div>
     <aside>
-      <${Relations} job=${job} view=${() => select('related')} />
+      <${Relations} job=${job} />
     </aside>
   </div>`;
 };
@@ -211,7 +212,8 @@ const Overview = ({ job, reload, tab, setTab, select }) => {
  * @returns {Markup} The page content
  */
 const JobView = ({ job, reload, tab, setTab }) => {
-  const [section, select] = useState('overview');
+  const section =
+    location.value.query.get('section') === 'related' ? 'related' : 'overview';
   return html`<${JobHeader} job=${job} reload=${reload}>
       <${ReviewActions} key=${`review-${job.id}`} job=${job} reload=${reload} />
       <${MergeAction} key=${job.id} job=${job} />
@@ -223,7 +225,7 @@ const JobView = ({ job, reload, tab, setTab }) => {
         onDeleted=${() => navigate('/queue?view=history')}
       />
     <//>
-    <${JobTabs} job=${job} section=${section} select=${select} />
+    <${JobTabs} job=${job} section=${section} />
     <${TabPanel} id=${section}
       >${
         section === 'related'
@@ -233,7 +235,6 @@ const JobView = ({ job, reload, tab, setTab }) => {
               reload=${reload}
               tab=${tab}
               setTab=${setTab}
-              select=${select}
             />`
       }<//
     > `;
@@ -338,13 +339,17 @@ export const JobCatalog = ({ catalog }) =>
     }
   <//>`;
 
-/** @param {{job:any,section:string,select:(value:string)=>void}} props - Current job section */
-function JobTabs({ job, section, select }) {
+/** @param {string} value - Selected job section */
+const selectSection = value =>
+  setQuery({ section: value === 'overview' ? null : value });
+
+/** @param {{job:any,section:string}} props - Current job section */
+function JobTabs({ job, section }) {
   return html`
     <${Tabs}
       label="Job sections"
       value=${section}
-      onChange=${select}
+      onChange=${selectSection}
       tabs=${[
         { id: 'overview', label: 'Overview' },
         {

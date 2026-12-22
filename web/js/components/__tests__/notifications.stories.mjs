@@ -68,12 +68,18 @@ export default {
 export const Mixed = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    const more = canvas.getByRole('combobox', {
+    const more = canvas.getByRole('button', {
       name: 'More options for Job failed',
     });
-    await userEvent.selectOptions(more, 'read');
+    await userEvent.click(more);
+    await userEvent.click(canvas.getByRole('button', { name: 'Mark read' }));
     await expect(args.change).toHaveBeenCalledWith('read', '1');
-    await userEvent.selectOptions(more, 'dismiss');
+    await userEvent.click(
+      within(/** @type {HTMLElement} */ (more.closest('li'))).getByRole(
+        'button',
+        { name: 'Dismiss' }
+      )
+    );
     await expect(args.change).toHaveBeenCalledWith('dismiss', '1');
   },
 };
@@ -250,19 +256,19 @@ export const GroupedActivity = {
     await expect(canvas.getByText('j_214').tagName).toBe('CODE');
     await expect(canvas.getByText('main').tagName).toBe('EM');
     await expect(canvas.queryByText('Open')).toBeNull();
-    const group = canvas.getByRole('button', { name: activity.summary });
-    const link = canvas.getByRole('link', { name: 'View details' });
-    await expect(group.getBoundingClientRect().height).toBe(
-      link.getBoundingClientRect().height
+    const more = canvas.getByRole('button', { name: /More options/ });
+    await userEvent.click(more);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Show earlier activity' })
     );
-    await userEvent.click(group);
     await expect(canvas.getByText('Earlier build')).toBeVisible();
-    await expect(group).toHaveFocus();
-    await expect(group).toHaveAttribute('aria-expanded', 'true');
-    await userEvent.click(group);
+    await expect(more).toHaveFocus();
+    await userEvent.click(more);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Hide earlier activity' })
+    );
     await expect(canvas.queryByText('Earlier build')).toBeNull();
-    await expect(group).toHaveFocus();
-    await expect(group).toHaveAttribute('aria-expanded', 'false');
+    await expect(more).toHaveFocus();
   },
 };
 export const ActionItems = {
@@ -396,7 +402,7 @@ const layoutStory = width => ({
     const lines = new Set([...range.getClientRects()].map(rect => rect.top));
     const bounds = title.getBoundingClientRect();
     const action = canvas.getByRole('link', { name: 'View security alert' });
-    const menu = canvas.getByRole('combobox', {
+    const menu = canvas.getByRole('button', {
       name: `More options for ${advisory}`,
     });
     const longTitle = canvas.getByText(layoutItems[1].title);
@@ -409,7 +415,16 @@ const layoutStory = width => ({
     await expect(action.getBoundingClientRect().top >= bounds.bottom).toBe(
       width === 'narrow'
     );
+    const ci = canvas.getByRole('button', {
+      name: /More options for Production/,
+    });
+    await expect(
+      canvas.getByRole('link', { name: 'View CI failure' })
+    ).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: 'Open run' })).toBeNull();
+    await userEvent.click(ci);
     await expect(canvas.getByRole('link', { name: 'Open run' })).toBeVisible();
+    await userEvent.click(ci);
     longTitle.focus();
     const tooltip = await canvas.findByRole('tooltip');
     await expect(tooltip).toHaveTextContent(layoutItems[1].title);
@@ -429,7 +444,7 @@ async function openSheet(element) {
   await canvas.findByText('Job failed');
   await expect(canvas.queryByRole('checkbox', { name: /^Select / })).toBeNull();
   await expect(
-    canvas.getAllByRole('combobox', { name: /More options/ })
+    canvas.getAllByRole('button', { name: /More options/ })
   ).toHaveLength(3);
   return canvas;
 }
@@ -439,7 +454,7 @@ async function selectSheet(element) {
   const canvas = await openSheet(element);
   await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
   await expect(
-    canvas.queryByRole('combobox', { name: /More options/ })
+    canvas.queryByRole('button', { name: /More options/ })
   ).toBeNull();
   await userEvent.click(
     canvas.getByRole('checkbox', { name: 'Select Job failed' })

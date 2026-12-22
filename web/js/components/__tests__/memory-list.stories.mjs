@@ -447,6 +447,39 @@ export const NoMatches = {
 };
 
 /** @type {StoryObj<typeof MemoryPage>} */
+export const ToolbarAlignment = {
+  ...page([note]),
+  play: async ({ canvas }) => {
+    await canvas.findByText(note.title);
+    const input = canvas.getByRole('combobox', { name: 'Tags' });
+    const tags = input.parentElement;
+    const toolbar = canvas.getByRole('group', { name: 'Memory filters' });
+    const toolbarHeight = toolbar.getBoundingClientRect().height;
+    const search = canvas.getByRole('searchbox');
+    const searchBox = search.getBoundingClientRect();
+    const tagBox = tags?.getBoundingClientRect();
+    for (const control of [
+      canvas.getByRole('group', { name: 'Memory scope' }),
+      canvas.getByRole('group', { name: 'Memory status' }),
+      tags,
+    ]) {
+      await expect(control?.getBoundingClientRect().height).toBe(
+        searchBox.height
+      );
+    }
+    if (searchBox.right <= (tagBox?.left ?? 0)) {
+      await expect(tagBox?.top).toBe(searchBox.top);
+    }
+    await expect(input).not.toHaveAttribute('title');
+    await expect(input).toHaveAccessibleDescription(
+      '0/20 tags · 0/48 characters'
+    );
+    await userEvent.click(input);
+    await expect(toolbar.getBoundingClientRect().height).toBe(toolbarHeight);
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
 export const Narrow = {
   ...page([note, suggestion, shared]),
   globals: { viewport: { value: 'small' } },

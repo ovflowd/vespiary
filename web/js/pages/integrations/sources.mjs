@@ -4,7 +4,7 @@ import { Modal } from '../../components/dialog.mjs';
 import { SelectField } from '../../components/fields.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { Mirror, download } from './hubs.mjs';
+import { Mirror, download, sourceLink } from './hubs.mjs';
 
 const defaults = [
   ['ollama', 'Models · Ollama Library', 'https://ollama.com/library'],
@@ -105,7 +105,6 @@ export const Sources = ({ data, reload, visible = true }) => {
   return html` ${
       visible
         ? html`<div class="row">
-            <${DefaultLinks} data=${data} />
             <button onClick=${() => set('manage')}>Manage hubs</button>
             <button onClick=${() => set('add')}>Add hub</button>
           </div>`
@@ -127,6 +126,7 @@ export const Sources = ({ data, reload, visible = true }) => {
       open=${visible && open === 'manage'}
       title="Manage hubs"
       onClose=${close}
+      focusClose
       keepMounted
     >
       <div role="status">${message}</div>
@@ -141,7 +141,7 @@ const HubSettings = ({ data, apply }) =>
     ${defaults.map(([name, label, url]) => {
       const enabled = data.sources?.[name] !== false;
       return html`<div class="row between">
-        <a href=${url}>${label} ↗</a>
+        ${sourceLink(url, label)}
         <button
           onClick=${() => apply({ action: 'source', name, enabled: !enabled })}
         >
@@ -156,9 +156,3 @@ const HubSettings = ({ data, apply }) =>
     </p>
     ${Object.values(data.hubs ?? {}).map(hub => html`<${Mirror} key=${hub.source.name} hub=${hub} apply=${apply} />`)}
   </div>`;
-
-/** @param {{data:any}} props - Enabled sources */
-const DefaultLinks = ({ data }) => html`
-  <strong>Hubs</strong>
-  ${defaults.filter(([name]) => data.sources?.[name] !== false).map(([, label, url]) => html`<a class="small" href=${url}>${label} ↗</a>`)}
-`;

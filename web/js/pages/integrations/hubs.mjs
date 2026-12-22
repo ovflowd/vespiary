@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { safeHref } from '../../components/markdown/urls.mjs';
 import { Card } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { useCatalogDraft } from './catalog-draft.mjs';
@@ -64,6 +65,20 @@ export const Editor = ({ initial, apply, entityId }) => {
 export const unsignedWarning =
   'Skills are instructions agents will follow. No trusted publisher vouches for these instructions.';
 
+/**
+ * Keep the current editor open while inspecting a source.
+ * @param {string | undefined} url - Published source
+ * @param {string} label - Link text
+ */
+export function sourceLink(url, label) {
+  const href = url && safeHref(url);
+  return href?.startsWith('https://')
+    ? html`<a href=${href} target="_blank" rel="noopener noreferrer"
+        >${label} ↗</a
+      >`
+    : null;
+}
+
 /** @param {{hub:any,apply:(input:any)=>void}} props - Owner-selected source */
 export const Mirror = ({ hub, apply }) => {
   const { name, url } = hub.source;
@@ -92,6 +107,7 @@ export const Mirror = ({ hub, apply }) => {
   };
   return html`<section class="stack">
     <h3>${name}</h3>
+    ${sourceLink(url, `Open ${name} source`)}
     ${hub.signer && hub.signer !== 'unsigned' ? html`<pre>Verified ${hub.signer}</pre>` : html`<strong>${hub.source.keys || hub.source.key ? 'Awaiting signed index' : 'Unsigned hub — publisher identity is unverified.'}</strong>`}
     ${
       !hub.source.keys && !hub.source.key

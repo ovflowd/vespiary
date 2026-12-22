@@ -15,8 +15,11 @@ const DEFAULT_SIZE = 50;
  *
  * @param {number} total - Matching rows
  * @param {number} size - Rows per page
+ * @param {boolean} resized - Whether the user chose a page size
  */
-const onePage = (total, size) => total <= Math.min(size, DEFAULT_SIZE);
+const onePage = (total, size, resized) =>
+  total <= size &&
+  (resized ? !sizes.some(n => n < total) : total <= DEFAULT_SIZE);
 
 /** @param {string} prefix - Distinguishes lists sharing a route */
 const storageKey = prefix => {
@@ -133,6 +136,7 @@ const pageButton = ({ target, page, last, icon, name, onClick }) => {
   if (icon && name) {
     const disabled = target < 1 || target > last || target === page;
     return html`<${IconButton}
+      bordered
       label=${name}
       disabled=${disabled}
       aria-disabled=${disabled}
@@ -155,7 +159,7 @@ const pageButton = ({ target, page, last, icon, name, onClick }) => {
 };
 
 /**
- * @param {{page:number,size:number,total:number,change:(page:number,size:number)=>void,loading?:boolean,label?:string}} props - Page state and navigation
+ * @param {{page:number,size:number,total:number,change:(page:number,size:number)=>void,loading?:boolean,label?:string,resized?:boolean}} props - Page state and navigation
  */
 export const Pagination = ({
   page,
@@ -164,12 +168,14 @@ export const Pagination = ({
   change,
   loading,
   label = 'Pagination',
+  resized = false,
 }) => {
+  const changedSize = useRef(false);
   if (loading) {
     return html`<${SkeletonText} count=${1} label=${`Loading ${label}`} />`;
   }
   const last = Math.max(1, Math.ceil(total / size));
-  if (onePage(total, size)) {
+  if (onePage(total, size, resized || changedSize.current)) {
     return null;
   }
   const offset = (page - 1) * size;
@@ -199,19 +205,22 @@ export const Pagination = ({
         ${button(page + 1, '›', 'Next')}${button(last, '»', 'Last')}
       </div>`
     }
-    ${
-      (last > 1 || sizes.some(n => n < size && n < total)) &&
-      html`<label
-        ><span>Rows</span>
-        <select
-          aria-label="Rows per page"
-          value=${size}
-          onChange=${(/** @type {Event} */ event) => change(1, Number(/** @type {HTMLSelectElement} */ (event.currentTarget).value))}
-        >
-          ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
-        </select></label
-      >`
-    }
+    <label
+      ><span>Rows</span>
+      <select
+        aria-label="Rows per page"
+        value=${size}
+        onChange=${(/** @type {Event} */ event) => {
+          changedSize.current = true;
+          change(
+            1,
+            Number(/** @type {HTMLSelectElement} */ (event.currentTarget).value)
+          );
+        }}
+      >
+        ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
+      </select></label
+    >
   </nav>`;
 };
 
@@ -222,6 +231,7 @@ export const Pagination = ({
 export const usePagination = (total, prefix = '') => {
   const { path, query } = location.value;
   const { page, size } = readPage(query, prefix);
+  const resized = query.has(`${prefix}rows`);
   const current =
     total === undefined
       ? page
@@ -258,8 +268,9 @@ export const usePagination = (total, prefix = '') => {
     size,
     anchor: html`<div ref=${top} tabindex="-1"></div>`,
     footer:
-      total !== undefined && !onePage(total, size)
+      total !== undefined && !onePage(total, size, resized)
         ? html`<${Pagination}
+            resized=${resized}
             page=${current}
             size=${size}
             total=${total}

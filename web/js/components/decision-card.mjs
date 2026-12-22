@@ -103,10 +103,10 @@ const Consequences = ({ detail }) =>
     )}
   </ul>`;
 
-/** @param {{approval: any, onChoose?: ChooseOption, denied?:string|null}} props - Decision and answer controls
+/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null}} props - Decision and answer controls
  * @returns {Markup} Approval card with consequences and an optional note
  */
-export const DecisionCard = ({ approval, onChoose, denied }) => {
+export const DecisionCard = ({ approval, check, onChoose, denied }) => {
   useTick(DEADLINE_TICK_MS);
   const { text: note, setText: edit, discard } = decisionDraft(approval.ref);
   const [busy, setBusy] = useState(false);
@@ -140,6 +140,7 @@ export const DecisionCard = ({ approval, onChoose, denied }) => {
         html`<${Badge} plain>${stateLabels.get(approval.state)}<//>`;
   return html`<${ApprovalRow}
     approval=${approval}
+    check=${check}
     title=${approval.summary}
     actions=${actions}
   >

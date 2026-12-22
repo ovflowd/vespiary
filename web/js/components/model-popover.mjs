@@ -392,6 +392,7 @@ const modelControls = (props, picker) => {
       html`<div class="model-heading">
           <strong>Model</strong>
           <${IconButton}
+            bordered
             label="Reset to provider default"
             disabled=${busy || pending}
             onClick=${() => change('', '')}
