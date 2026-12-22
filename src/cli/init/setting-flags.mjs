@@ -85,7 +85,9 @@ const channelSettings = (channel, previous) => ({
 
 /**
  * Adds the flags' channels whose id is new (or replaces them with `force`),
- * so other channels and stored secret refs survive.
+ * so other channels and stored secret refs survive. Channels a newer version
+ * saved are kept whole, even with `force`: init runs at every start of a
+ * container or VM, which must come up after going back a version.
  *
  * @param {ApiServices} services - The services
  * @param {InitInput} input - The init input
@@ -93,7 +95,16 @@ const channelSettings = (channel, previous) => ({
  * The messaging patch, if anything changed, and the channels left as they were
  */
 const channelsPatch = async (services, input) => {
-  const messaging = await services.settings.get('messaging');
+  const { value: messaging, unreadable } =
+    await services.settings.entry('messaging');
+
+  if (unreadable) {
+    return {
+      patch: null,
+      kept: ['messaging (saved by a newer Vespiary: update this node first)'],
+    };
+  }
+
   const channels = structuredClone(messaging.channels);
   /** @type {string[]} */
   const kept = [];

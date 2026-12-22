@@ -1,8 +1,6 @@
 import { notFound } from '#core/errors.mjs';
 
 import {
-  cliSnapshot,
-  oauthSnapshot,
   createAccount,
   defaultAccount,
   getAccount,
@@ -12,6 +10,7 @@ import {
   removeAccount,
   updateAccount,
 } from './git-accounts.mjs';
+import { oauthSnapshot, secretSnapshot } from './git-credential.mjs';
 import {
   accountRef,
   createProfile,
@@ -134,7 +133,7 @@ export const createGitService = (deps, { secrets }) =>
       listAccounts,
       getAccount,
       defaultAccount,
-      cliSnapshot,
+      secretSnapshot,
       oauthSnapshot,
       createAccount,
       updateAccount,

@@ -139,6 +139,7 @@ export const writeLaunchSpec = async (runtime, item, input) => {
       ? { checks: [], queueIntegration: true }
       : {}),
     gate: input.gate,
+    pendingMerge: workspace.pendingMerge,
     workspaceRoot: workspace.isGit && !review ? workspace.root : undefined,
     ...(job.createdBy === 'merge-queue' &&
     (job.mode === 'ro' || job.metadata.generateFrom)

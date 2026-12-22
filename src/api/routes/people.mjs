@@ -123,9 +123,9 @@ const updatePerson = async (ctx, request) => {
 };
 
 /**
- * Deletes a person (admin only) with their passkeys and invites, and audits it
- * under their name. From the dashboard, a person holding the last passkeys
- * stays: removing them would lock everybody out.
+ * Deletes a person (admin only) with their passkeys, invites and API tokens,
+ * and audits it under their name. From the dashboard, a person holding the
+ * last passkeys stays: removing them would lock everybody out.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -135,14 +135,15 @@ const updatePerson = async (ctx, request) => {
 const deletePerson = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
   const auth = authOf(request);
-  const { person, passkeys } = await ctx.services.people.remove(id, {
+  const { person, passkeys, tokens } = await ctx.services.people.remove(id, {
     keepLastPasskey: auth.via === 'web',
   });
 
   await audit(ctx.services, request, {
     action: 'person.delete',
     target: person.id,
-    data: { name: person.name, passkeys },
+    // The audit log masks any value whose key contains "token".
+    data: { name: person.name, passkeys, accessRevoked: tokens },
   });
 
   reply.status(204);

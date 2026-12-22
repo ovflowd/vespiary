@@ -37,6 +37,9 @@ const labels = {
   requeueOnMovedBase: 'Requeue when the base moves',
   maxRetries: 'Maximum retries',
   preparationConcurrency: 'Concurrent merge candidates',
+  batchSize: 'Batch size',
+  batchWaitSeconds: 'Wait to fill a batch',
+  gateRepairAttempts: 'Repair attempts for failed checks',
   staleDays: 'Retire approvals after (days)',
   queueFixOnFailure: 'Queue a fix on failure',
   delivery: 'Delivery method',
@@ -76,6 +79,7 @@ const help = {
 /** @type {Record<string,string>} */
 const units = {
   approvalHours: 'hours',
+  batchWaitSeconds: 'seconds',
   retentionDays: 'days',
   ownershipMaxAgeMinutes: 'minutes',
 };

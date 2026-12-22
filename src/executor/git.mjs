@@ -139,7 +139,21 @@ function refusal(stdout, stderr, password) {
 }
 
 /** A merge-tree conflict is distinct from a Git invocation failure. */
-export class MergeConflictError extends VespiaryError {}
+export class MergeConflictError extends VespiaryError {
+  /** @param {string} tree - Git's merge result including conflict markers
+   * @param {string[]} entries - Unmerged index records */
+  constructor(tree, entries = []) {
+    super('E_INTERNAL', 'Reviewed changes conflict with target');
+    this.tree = tree;
+    this.entries = entries;
+  }
+}
+
+/** A grep with no matches exits 1. Inspection errors must still propagate.
+ * @param {number|null} code - Git exit status
+ * @param {GitOptions} options - Command options */
+const succeeded = (code, options) =>
+  code === 0 || (options.allowNoMatch && code === 1);
 
 /**
  * Runs git with an argument array.
@@ -152,10 +166,16 @@ export class MergeConflictError extends VespiaryError {}
 export const git = async (args, options) => {
   const result = await runCommand('git', args, {
     cwd: options.cwd,
+    input: options.input,
     env: options.env,
     timeoutMs: options.timeoutMs ?? GIT_TIMEOUTS.default,
   });
-  if (result.code === 0) {
+  if (succeeded(result.code, options)) {
+    return result.stdout;
+  }
+
+  // diff --check reports diagnostics on stdout with exit status 2.
+  if (result.code === 2 && args.includes('diff') && args.includes('--check')) {
     return result.stdout;
   }
 
@@ -166,12 +186,12 @@ export const git = async (args, options) => {
     args.some(
       (arg, i) => arg === 'merge-tree' && args[i + 1] === '--write-tree'
     ) &&
-    /^(?:[a-f0-9]{40}|[a-f0-9]{64})\n/.test(result.stdout)
+    /^(?:[a-f0-9]{40}|[a-f0-9]{64})[\n\0]/.test(result.stdout)
   ) {
-    throw new MergeConflictError(
-      'E_INTERNAL',
-      'Reviewed changes conflict with target'
+    const [tree, ...entries] = result.stdout.split(
+      args.includes('-z') ? '\0' : '\n'
     );
+    throw new MergeConflictError(tree, entries.filter(Boolean));
   }
 
   const password = options.env[ASKPASS_PASSWORD_ENV];

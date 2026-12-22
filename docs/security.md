@@ -52,6 +52,27 @@ you paste it into, and it stays that node's credential: start the command with a
 shell skips such lines (bash with `ignorespace`, zsh with `HIST_IGNORE_SPACE`), clear the line
 from the history after, or join with `--token -` and paste the token at the prompt instead.
 
+**An API token ends with the person who made it.** Only owners can make them. Once one is no longer
+an owner, or is removed from People, every token they made is revoked at once, and so is every
+token made with one of those. The audit log has a `token.revoke` entry for each. Making the person
+an owner again does not bring them back. Every node also looks for such tokens when it starts and
+once an hour, in case an older cluster member changed the person. These stay until an owner revokes
+them:
+
+- Tokens made with the CLI on the server, which belong to no person.
+- The `node` token of a machine that has joined, as revoking it would take the machine offline. A
+  machine joins when its daemon first starts, not when `init` runs. If the token ended in between,
+  add the node again. A token made with the scope `node:<id>` counts as joined once it was used,
+  and the check `init` makes is a use.
+- Tokens made before 0.3.0-rc.4, which did not record who made them. A token made with one of these
+  has no known maker, whenever it was made. **Security → Tokens** marks both **Unknown**, and
+  `vespiary tokens ls` shows `-` under `by`. Revoke the ones nobody needs.
+- `node` tokens from **Add node** or `vespiary nodes add` made before 0.3.0, which did not record it
+  either. They show no maker and no **Unknown** mark, because a machine may use them.
+
+Tokens of MCP clients that signed in through OAuth follow the person by
+[rules of their own](#the-dashboard).
+
 ### MCP clients
 
 People's own MCP clients ([mcp.md](mcp.md)) are models acting for a person, so what they may do is
@@ -104,7 +125,8 @@ once the first passkey exists. A right code also tells the browser the owners' n
 platforms that have a chat channel, so the wizard can ask who you are.
 
 Each passkey belongs to a person, and goes with them: removing a person removes their passkeys, the
-sessions those started and their open invites. The first passkey is the owner's: an owner
+sessions those started and their open invites, and ends the
+[API tokens they made](#who-can-do-what). The first passkey is the owner's: an owner
 `vespiary init` added, or one the wizard adds with the name you give, in the same step as the
 passkey. More passkeys come from a signed-in session, for yourself or a person you name, or from an
 invite link for a person, who is added first when they are new. An invite works once, is valid for
@@ -190,7 +212,8 @@ When someone who is not an owner signs an MCP client in through [OAuth](mcp.md#o
 more than `observer` only while whoever authorized it is an owner: once they no longer are, its
 access token is revoked at once and it refreshes into `observer`, and it is signed out at once when
 they are removed from People or limited to some projects, whether that is done from the dashboard,
-chat or the CLI. A client authorized before 0.3.0 keeps its role: remove it to end it.
+chat or the CLI. A client authorized before 0.3.0 keeps its role: remove it to end it. The API
+tokens the person made end as soon as they are no longer an owner ([above](#who-can-do-what)).
 
 Whose passkey it is is what an owner said, not something the passkey proves: an owner can add a
 passkey for any person, or move one to another person, and that person's roles then decide what it
@@ -430,6 +453,9 @@ Samba share. What holds:
   authentication file to a fresh 0600 file under `$VESPIARY_HOME/sources/run/` and removes it when
   the operation ends, or at the next start after a crash; no password is ever in argv or an environment variable. Satellites hold no
   secrets, so jobs of file projects run only on standalone and member nodes.
+- **A stored credential stays with its server.** A new host or port is refused, in the API and the
+  CLI, unless the same request gives the key or password again. A new user, root, share or label
+  needs none.
 - **Remote content is untrusted.** Names with `..`, absolute paths, control characters, line or
   paragraph separators, bidi controls, quotes, backslashes or a `.git` component are dropped, as are
   links, devices and names that collide by case or Unicode form. Samba's tar stream is read by
@@ -560,6 +586,11 @@ AES-256-GCM under the master key before they reach the store. Settings and expor
 value. The fingerprint is an HMAC keyed from the master key, so it can't be used to test guesses.
 Logs redact token-shaped values, and events carry ids, never secrets.
 
+A setting or a provider account can refer to a secret you added with `vespiary secrets add`, never to
+one another record keeps for itself, such as a Git account's token. A stored transcription key or
+Telegram bot token stays with the address it was entered for: a new `baseUrl` or `apiRoot` is refused
+unless the same request gives the credential again.
+
 A job gets its own provider credential and `agent` token in its environment, plus its account's CLI
 login. The orchestrator gets its account and its token. Neither is handed the master key, chat
 tokens or other accounts, but the orchestrator can always read them from disk, and jobs can too
@@ -637,7 +668,15 @@ The gate checks each Bash, Monitor and PowerShell command, file read and file ed
     `replace`, and global git config
   - `sudo` admin commands, `systemctl` stopping Vespiary, Docker, Tailscale or SSH, bulk Docker
     prunes, disk wipes, and recursive deletes of `/`, a home directory or `/var/lib/vespiary`
-  - Vespiary administration
+  - Vespiary administration, such as:
+    - adding, changing or removing an integration, through its group's own command or
+      `vespiary integrations`: provider and git accounts, file remotes, runner pools, chat channels
+      and MCP servers
+    - settings, stored secrets, tokens, people, sign-ins, signing keys, orchestrators, projects and
+      the git account each project uses
+    - `vespiary backup`, which copies the database out of its protected place
+    - what lets something in or loosens a rule: a new node, the setup code, how chat answers
+      approvals, standing approvals, the Git policy, and what a node does and its shared files allow
   - edits of agent, SSH, sudo, systemd or git configuration files, and of the orchestrator's
     `CLAUDE.md` and `AGENTS.md`
 - **Your own rules**: `security.gate.extraDeny` and `extraAsk` add regular expressions.
@@ -1146,6 +1185,11 @@ for those kinds) replaces them.
 [Git accounts](cli.md#git) hold the credentials Vespiary clones and pushes with, and profiles hold
 commit identities and signing keys. Both are [secrets](#secrets): encrypted in the store, never in
 an API response, a log, argv or an event, and every change is in the audit log.
+
+A stored token or App key stays with the API URL it was entered for: a new URL is refused, in the
+API and the CLI, unless the same request gives the credential again. The last test's result is
+cleared with a new URL, username or credential; a managed connection keeps it with a new username.
+An account's host cannot be changed, and an SSH key never goes to the API URL.
 
 Who sees what:
 

@@ -643,3 +643,131 @@ describe('dashboard sessions by role', () => {
     }
   });
 });
+
+/**
+ * The status the token list, an admin's read, answers a token with.
+ *
+ * @param {string} token - The token
+ * @returns {Promise<number>} The status
+ */
+const statusOf = async token => {
+  const response = await d.daemon.server.app.inject({
+    url: '/api/v1/tokens',
+    headers: { authorization: `Bearer ${token}` },
+    remoteAddress: `203.0.113.${++host}`,
+  });
+
+  return response.statusCode;
+};
+
+/**
+ * Creates an admin token over REST.
+ *
+ * @param {Record<string, string>} headers - Who creates it
+ * @returns {Promise<string>} The token
+ */
+const mint = async headers => {
+  const response = await d.daemon.server.app.inject({
+    method: 'POST',
+    url: '/api/v1/tokens',
+    headers,
+    payload: { label: 'script', role: 'admin' },
+  });
+  assert.equal(response.statusCode, 201, response.body);
+
+  return response.json().token;
+};
+
+describe('the API tokens of someone who is no longer an owner', () => {
+  before(() => d.services.settings.update('dashboard', { origins: [ORIGIN] }));
+
+  it('stop working, with those made through them, when the person is demoted or removed', async () => {
+    await d.services.people.create({ name: 'token-stays', roles: ['owner'] });
+    /** @type {[string, { method: string, body?: unknown }][]} */
+    const changes = [
+      ['demoted', { method: 'PATCH', body: { roles: ['member'] } }],
+      ['removed', { method: 'DELETE' }],
+    ];
+
+    for (const [name, change] of changes) {
+      const session = await sessionOf(`token-${name}`, { roles: ['owner'] });
+      const own = await mint(session);
+      const through = await mint({ authorization: `Bearer ${own}` });
+
+      for (const token of [own, through]) {
+        const status = await statusOf(token);
+        assert.equal(status, 200, name);
+      }
+
+      const person = await d.services.people.get(`token-${name}`);
+      const changed = await d.adminFetch(`/api/v1/people/${person.id}`, change);
+      assert.ok(changed.ok, name);
+      await changed.body?.cancel();
+
+      for (const token of [own, through]) {
+        const status = await statusOf(token);
+        assert.equal(status, 401, name);
+      }
+    }
+
+    const [removal] = await d.services.audit.list({ action: 'person.delete' });
+    assert.deepEqual(removal?.data, {
+      name: 'token-removed',
+      passkeys: 1,
+      accessRevoked: 2,
+    });
+  });
+
+  it('are not made by a request the demotion overtakes, nor posing as an MCP client', async t => {
+    const { people, tokens } = d.services;
+    const session = await sessionOf('token-racer', { roles: ['owner'] });
+    const person = await people.get('token-racer');
+    /**
+     * Posts as the owner, whose session is still good when it arrives.
+     *
+     * @param {string} url - The route
+     * @param {Record<string, unknown>} payload - The body
+     * @returns {Promise<import('fastify').LightMyRequestResponse>} The answer
+     */
+    const post = (url, payload) =>
+      d.daemon.server.app.inject({
+        method: 'POST',
+        url,
+        headers: session,
+        payload,
+      });
+
+    const posing = await post('/api/v1/tokens', {
+      label: 'posing',
+      role: 'admin',
+      scope: 'oauth:oc_1',
+    });
+    assert.equal(posing.statusCode, 400);
+    assert.match(posing.json().error.message, /sign in/);
+
+    const { create } = tokens;
+    t.mock.method(
+      tokens,
+      'create',
+      /** @type {typeof create} */ (
+        async input => {
+          await people.update(person.id, { roles: ['member'] });
+
+          return create(input);
+        }
+      )
+    );
+
+    for (const [url, payload] of /** @type {const} */ ([
+      ['/api/v1/tokens', { label: 'late', role: 'admin' }],
+      ['/api/v1/nodes/join-tokens', { name: 'late' }],
+    ])) {
+      await people.update(person.id, { roles: ['owner'] });
+      const late = await post(url, payload);
+      assert.equal(late.statusCode, 403, `${url}: ${late.body}`);
+    }
+
+    const stored = await tokens.list();
+    assert.ok(!stored.some(token => token.label === 'late'));
+  });
+});

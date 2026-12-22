@@ -268,6 +268,8 @@ export type TokenRole = (typeof TOKEN_ROLES)[number];
 export interface ApiToken {
   /** Included when listing tokens scoped to an existing job. */
   job?: Pick<Job, 'id' | 'title' | 'state'>;
+  /** Included when listing: the person's name, `cli`, or null when unknown. */
+  createdBy?: string | null;
   id: string;
   label: string;
   role: TokenRole;

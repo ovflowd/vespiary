@@ -1,14 +1,9 @@
 import { conflict } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 import { git, gitTry } from '#executor/git.mjs';
-import {
-  approvedPatch,
-  assertReverts,
-  patch,
-  patchKey,
-} from '#executor/replay-compare.mjs';
+import { assertReverts, sameCommit } from '#executor/landing-rule.mjs';
 /** @import {GitOptions} from '#executor/types.d.ts' */
-/** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:boolean}} Candidate */
+/** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:boolean|string[]}} Candidate */
 
 export const unreviewedParents =
   'Keeping both parents would add commits outside the reviewed range to the target';
@@ -42,6 +37,53 @@ export async function includesCommit(options, tip, candidate) {
     throw conflict('Cannot verify remote ancestry');
   }
   return ancestry.code === 0;
+}
+
+/** @param {{base?:string,candidate?:string,head:string,reviewedBase?:string,direct?:boolean,reworked?:boolean,repair?:{report:{equivalent?:boolean,files:string[]}}}} entry - Prepared work
+ * @param {string} method - Configured history policy
+ * @returns {Candidate} What its own part of a push may contain */
+export const candidateOf = (entry, method) => ({
+  expected: entry.base ?? '',
+  head: entry.candidate ?? '',
+  method: landingMethod(entry, method),
+  reviewed: entry.head,
+  reviewedBase: entry.reviewedBase,
+  // Only the files a verified repair changed may differ from Git's own merge.
+  repaired:
+    entry.repair && !entry.repair.report.equivalent
+      ? entry.repair.report.files
+      : undefined,
+});
+
+/** Every member of a push must add its complete reviewed change on top of the
+ * member below it. Checking the whole push at once would not tell which
+ * member is missing.
+ * @param {GitOptions} options - Private repository
+ * @param {string} source - Remote with the reviewed heads
+ * @param {{expected:string,head:string}} push - Tested base and pushed commit
+ * @param {Candidate[]} parts - Members in order */
+export async function assertParts(options, source, push, parts) {
+  let below = push.expected;
+  for (const part of parts) {
+    const { expected, head } = part;
+    if (expected !== below) {
+      throw conflict('Batch candidates do not follow each other');
+    }
+    if (expected === head) {
+      throw conflict('Job head changed or already landed');
+    }
+    below = head;
+  }
+  if (below !== push.head) {
+    throw conflict('Batch candidates do not add up to the tested commit');
+  }
+  for (const part of parts) {
+    const { head, reviewed } = part;
+    if (reviewed && reviewed !== head) {
+      await git(['fetch', '--no-tags', '--', source, reviewed], options);
+    }
+    await assertCandidate(options, part);
+  }
 }
 
 /** A fix is approved for the change that remains. The commits below it can hold
@@ -113,56 +155,54 @@ export async function assertCandidate(options, target) {
   );
   if (method === 'rebase') {
     await assertCommits(options, target);
-  } else if (method !== 'direct') {
-    if (!target.repaired) {
-      const changed = await differs(options, target);
-      if (changed) {
-        throw conflict('Candidate differs from the reviewed change');
-      }
-    }
-    // An executor from before the upgrade does not check this.
-    await assertReverts(
-      args => git(['--literal-pathspecs', ...args], options),
-      {
-        base: expected,
-        head: String(reviewed),
-        fork: String(reviewedBase),
-        result: head,
-      }
-    );
   }
+  await assertReverts(args => git(['--literal-pathspecs', ...args], options), {
+    base: expected,
+    head: String(reviewed),
+    fork: String(reviewedBase),
+    result: head,
+    repaired: target.repaired,
+  });
+}
+
+/** @param {GitOptions} options - Private repository
+ * @param {string} range - Commits to identify, oldest first */
+async function identities(options, range) {
+  const log = await git(
+    [
+      'log',
+      '--no-show-signature',
+      '--topo-order',
+      '--reverse',
+      '--format=%H%x00%an%x00%ae%x00%at%x00%s',
+      range,
+    ],
+    options
+  );
+  return log
+    .split('\n')
+    .filter(Boolean)
+    .map(line => ({ sha: line.slice(0, 40), identity: line.slice(41) }));
 }
 
 /** Replays keep the author, date and subject, even after a conflict repair.
  * Without one, each commit must also match its original, because the net
- * change can hide what an earlier commit adds.
+ * change can hide what an earlier commit adds. A commit may be absent only if
+ * the target contains it, or if it changes nothing in its place.
  * @param {GitOptions} options - Private repository
  * @param {Candidate} target - Linear candidate */
 async function assertCommits(
   options,
   { expected, head, reviewed, reviewedBase, repaired }
 ) {
-  /** @param {string} range - Commits to identify, oldest first */
-  const identities = async range => {
-    const log = await git(
-      [
-        'log',
-        '--no-show-signature',
-        '--topo-order',
-        '--reverse',
-        '--format=%H%x00%an%x00%ae%x00%at%x00%s',
-        range,
-      ],
-      options
-    );
-    return log
-      .split('\n')
-      .filter(Boolean)
-      .map(line => ({ sha: line.slice(0, 40), identity: line.slice(41) }));
-  };
-  const approved = await identities(`${reviewedBase}..${reviewed}`);
-  const actual = await identities(`${expected}..${head}`);
+  const approved = await identities(options, `${reviewedBase}..${reviewed}`);
+  const actual = await identities(options, `${expected}..${head}`);
+  /** @type {import('#executor/conflict-hunks.mjs').Run} */
+  const run = args => git(args, options);
+  /** @type {{original:string,at:string}[]} */
+  const absent = [];
   let next = 0;
+  let below = expected;
   for (const { sha, identity } of actual) {
     let known = false;
     let matched = false;
@@ -172,14 +212,11 @@ async function assertCommits(
         known = true;
         matched = Boolean(repaired);
         if (!matched) {
-          const changed = await differs(options, {
-            expected: `${sha}^`,
-            head: sha,
-            reviewed: original.sha,
-            reviewedBase: `${original.sha}^`,
-          });
-          matched = !changed;
+          matched = await sameCommit(run, original.sha, sha);
         }
+      }
+      if (!matched) {
+        absent.push({ original: original.sha, at: below });
       }
     }
     if (!matched) {
@@ -189,38 +226,18 @@ async function assertCommits(
           : 'Candidate contains commits outside the reviewed range'
       );
     }
+    below = sha;
   }
-}
-
-/** Without a verified repair, only a clean application of the range may land.
- * @param {GitOptions} options - Private repository
- * @param {Candidate} target - Squash, merge or one replayed commit */
-async function differs(
-  options,
-  { expected, head, reviewed = '', reviewedBase = '' }
-) {
-  const merged = await gitTry(
-    [
-      // The executor's checkout honors merge attributes. Without this option a
-      // bare repository would report a conflict for a union merge.
-      `--attr-source=${expected}`,
-      'merge-tree',
-      '--write-tree',
-      `--merge-base=${reviewedBase}`,
-      expected,
-      reviewed,
-    ],
-    options
-  );
-  const tree = await git(['rev-parse', `${head}^{tree}`], options);
-  if (merged?.trim() === tree.trim()) {
-    return false;
+  for (const { sha } of approved.slice(next)) {
+    absent.push({ original: sha, at: head });
   }
-  // Merge drivers configured in a checkout do not apply to a bare repository.
-  /** @param {string[]} args - Git arguments */
-  const run = args => git(args, options);
-  const actual = await patch(run, expected, head);
-  const range = { base: expected, head: reviewed, fork: reviewedBase };
-  const approved = await approvedPatch(run, range, actual);
-  return patchKey(approved) !== patchKey(actual);
+  for (const { original, at } of repaired ? [] : absent) {
+    let present = await includesCommit(options, expected, original);
+    if (!present) {
+      present = await sameCommit(run, original, at, at);
+    }
+    if (!present) {
+      throw conflict('Candidate omits a reviewed commit');
+    }
+  }
 }

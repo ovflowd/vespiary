@@ -1,7 +1,8 @@
 # Merge queue
 
 Use **Queue → Merge queue** for reviewed Git jobs. Each project and base has a queue. The
-leader lands one eligible entry at a time in arrival order within each priority.
+leader lands one eligible entry, or one [batch](#land-entries-in-batches), at a time in
+arrival order within each priority.
 The integration and check jobs run on the executor fleet.
 
 ## Configure a project
@@ -50,7 +51,8 @@ vespiary merge-queue pause demo
 vespiary merge-queue resume demo
 ```
 
-The default list shows next up, work in progress and blocked jobs with reasons.
+The default list shows next up, work in progress and blocked jobs with reasons, the other
+members of a batch, and used retry and repair attempts.
 Use `--json` for complete records including history.
 
 In the dashboard, choose Active, Waiting, Landing, Failed or Retired. Tabs with more than
@@ -89,9 +91,91 @@ spending retries. If a follower fails to prepare, the queue tries it again only
 when the first job lands or its candidate changes. Set the limit to 1 to disable parallel preparation.
 
 Check jobs record results for the exact base and
-candidate. With baseline failures allowed, a failing check needs the same exit code and
-output fingerprint on both commits. Variable output may prevent a match. Inspect both
-logs. Set `waitForRequiredCI` for GitHub.com protected status checks.
+candidate. Jobs the queue starts do not count against the project's job spawning limits.
+The queue has its own limits for retries, repairs and batches. With baseline failures allowed,
+a failing check needs the same exit code and output fingerprint on both commits. Variable
+output may prevent a match. Inspect both logs. Set `waitForRequiredCI` for GitHub.com
+protected status checks.
+
+## Land entries in batches
+
+Set `batchSize` from 2 to 16 to test and land several entries together. The default is 1,
+which turns batches off. The first entry waits up to `batchWaitSeconds` (0 to 3600,
+default 60) for more work to arrive. Work that is already waiting joins one entry at a
+time, each with its own integration job, even if that takes longer. The checks start once
+the batch is full, nothing else is waiting, or as many entries as the batch size could not
+join.
+
+```sh
+vespiary merge-queue settings --project demo '{"batchSize":4,"batchWaitSeconds":120}'
+```
+
+An entry can join if its dependencies landed and its change applies cleanly on top of the
+members before it. Work that conflicts with a member, needed a repair or was returned
+from an earlier batch lands on its own. If a standing grant covers the first entry, only
+work the same grant covers can join.
+
+Every member keeps its own candidate, built on the member before it. The checks run once
+on the base and once on the last candidate, which contains all members. One push then
+lands all of them, so each member adds its own commits, with its message, author and job
+trailer. Before the push the leader repeats the review, approval, range and signature
+checks for every member, and compares what each one adds with its reviewed change. With
+per-entry approval, the batch waits until each member is approved. One decision never
+covers another member.
+
+If the checks fail, or cannot run on the tested commit at all, the queue tests shorter parts
+of the batch until it finds the first member that breaks them. The members before it land.
+That member returns to the end of the queue with the reason and runs alone, where it lands,
+gets repaired, uses its own retries or fails with its own result. The members after it start
+over without spending retries.
+
+With `pauseOnRedBase`, a failing base pauses the queue with all members still waiting. The
+queue shows the reason and sends one alert. Fix the branch, then select **Resume**. Without
+it, a failure that the base has too only counts if `allowBaselineFailures` is false. Each
+entry then fails with a reason that names the target.
+
+If a member is removed, replaced or loses its approval, the members before it are tested
+again and the ones after it start over. If something else fails before the push, only the
+member at fault runs alone, or every member does if the queue cannot tell.
+
+## Repair failed checks
+
+Set `gateRepairAttempts` from 1 to 5 to let an agent repair work that fails the project
+checks. The default is 0, which parks the entry. Only new failures that the check jobs
+report start a repair. If `allowBaselineFailures` is false and the target fails one of the
+checks too, the entry parks, because no repair of it could pass. Entries that needed a
+conflict repair use `maxRepairAttempts` instead.
+
+```sh
+vespiary merge-queue settings --project demo '{"gateRepairAttempts":2}'
+```
+
+The agent starts from the failing commit and receives the failed commands and the end of
+their output. It uses the fix model of the project's review settings, or else the model of
+the original job. Other entries keep landing in the meantime. The executor folds the repair
+into a single commit on the tested base with the approved message and author, so the
+failing commit never reaches the target.
+
+A separate read-only reviewer then checks the whole change in that exact commit, including
+that nothing approved is missing and no test was weakened. `requireLightweightReview` does
+not waive this review. An approved repair replaces the original entry and goes through the
+queue like any reviewed work. If the target did not move, the reviewed commit itself lands.
+Set `autoLandAfterRepair` to false to require a decision for each repair.
+
+The repair keeps the author, requester and age of the original approval, so a standing grant
+or `staleDays` covers it only if it covers the original too. Until the push, the queue also
+checks the original again. If its review is revoked, another fix round starts or its branch
+moves, the repair leaves the queue. If only the repair is revoked, the original returns to
+the queue with the attempts it already used. Issue comments and the approval alert of the
+original follow the commit that lands. Only the queue can add a repair.
+
+A rejected repair counts as an attempt, and the next one starts again from the approved
+change. A reviewer that stops without a verdict is replaced once. When no attempts are left,
+the entry fails with the last reason and the queue asks the owner to inspect it. **Retry**
+starts with a full number of attempts. Removing an entry stops its repair.
+
+Update every node before you turn repairs on. An older one cannot make the single commit, and
+the entry then fails with the name of that node.
 
 ## Automatic replay and conflict repair
 
@@ -103,15 +187,38 @@ because the merge would add unreviewed commits to its history. Land that commit 
 or use squash or rebase.
 If the reviewed range changes after a candidate was built, the queue refuses to land it.
 Select **Retry** to build a new one. This also applies to candidates an agent wrote
-before the upgrade.
-If the work's own commits landed and were later reverted, the range applies them again.
-If the work merged the target and the target has since removed one of those merged changes,
-the queue parks the entry, because landing it would bring that change back. Commits the work
-took from the target by fast-forward, without a merge commit, count as its own.
+before the upgrade. The leader and the nodes that run integrations need Git 2.43 or later.
 
 Set `conflicts` to false to park conflicting work instead of repairing it. The executor
 still applies only the reviewed range, whatever the merge method. **Queue fix** starts a
 job that resolves the conflict and needs its own review.
+
+### When the queue asks
+
+The queue merges the work from the last version that it has in common with the target, so
+whatever the target changed later always stays. If it cannot tell whether a change should
+land, it does not guess. It parks the entry with **The queue cannot tell which is right** and
+names the files. This happens when:
+
+- The target reverted a commit that the work had merged, or took back any part of this work
+  that already landed.
+- The work holds its own copy of a change that the target took back, for example after a
+  cherry-pick or a squash.
+- A conflict repair brings back a line that the target removed after the work last merged it.
+
+A file that either side renamed since then counts as the same file, as in Git's own merge.
+
+To continue, review the exact result. Choose **Queue fix**, or submit the change on the
+current target. The new review then shows everything that lands. **Retry** gives the same
+answer until the target or the work changes.
+
+Work that merged the target can also change lines that arrived there after its review
+started. The review did not show those lines, so the exact result gets a lightweight review
+before it lands. If **Conflicts** is off, the queue asks instead.
+
+Ordinary work lands without a question. This includes work that never merged the target,
+work that merged it any number of times, the next part of work that already landed, and
+targets that changed other files or other lines of the same file.
 
 ### Work without a known range
 
@@ -127,10 +234,13 @@ This covers later rounds of a review loop and separately reviewed fixes, includi
 **Queue fix**. If you merge a separately reviewed fix on the Git host yourself, remove its
 entry. The queue cannot confirm that it landed.
 
-Before each push the leader checks the candidate itself. A rebase may contain only
-commits with the author, date and subject of a reviewed commit, in the same order.
-Unless a verified repair changed the patch, each of those commits, or the whole squash
-or merge, must also match the reviewed change.
+Before each push the leader repeats the executor's check on the candidate, including one
+that only fast-forwards the target. The complete candidate must equal what Git makes of the
+reviewed change and the target. Only files that a verified repair changed may differ. Where
+Git reports a conflict, a result that adds exactly the reviewed lines and removes nothing
+also passes. A rebase may contain only commits with the author, date and subject of a
+reviewed commit, in the same order, and without a repair each one must match its original.
+It may leave out only commits that the target already contains or that change nothing there.
 
 Configure at least one check and choose providers allowed to see the project's code.
 For example, set these fields in the project's `mergeQueue` override.
@@ -166,11 +276,10 @@ only inside conflict boundaries. It rejects a replacement that restores a line t
 target removed or that belongs to an unlanded parent. Each worker has up to three minutes. Replies over
 16,000 characters or 4,096 reported output tokens fail verification.
 
-The queue compares patches without context or line numbers. For a rebase it compares every
-commit, because each one lands. Unless lightweight
-review is disabled, a changed patch needs an exact `APPROVED` verdict from a read-only
-worker that receives the original and resulting patches. Repairs still need checks on
-the target and candidate. The audit links the original review to the tested SHA.
+For a rebase the queue compares every commit as well as the complete result, because each
+commit lands. Unless lightweight review is disabled, a changed patch needs an exact
+`APPROVED` verdict from a read-only worker that receives the original and resulting patches.
+Repairs still need checks on the target and candidate. The audit links the original review to the tested SHA.
 `autoLandAfterRepair` allows an existing standing grant to apply by default to
 equivalent patches and to the exact commit the lightweight review approved. With that
 review disabled, other repairs need a decision. Set `autoLandAfterRepair` to false to
@@ -262,13 +371,22 @@ or exhausted retries, open the job, correct the problem and review the fix or
 use `vespiary merge-queue retry j_first`. Landing, removal or replacement
 clears the entry alert.
 
+### Restarts
+
+The queue saves its state after every step. After a restart it continues with the same
+integration, check and repair jobs. If the process stopped during a push, the next leader
+reads the target. When the target contains the tested commit with every reviewed change,
+the queue records the landing and continues. If the remote is unreachable, it asks again on
+the next pass. A push that failed because of the network is retried.
+
 ### Uncertain updates
 
 Every other mismatch pauses the queue for that base with **unknown: verify**.
 This includes an unchanged tip, a later commit that contains the candidate,
 and an unreadable base. The alert gives the observed tip or read error, candidate,
 old base and Git exit status or host response when available. An interrupted
-landing also pauses the queue. No automatic retry follows. Check the host's ref
+landing whose commit the target does not contain also pauses the queue. No automatic
+retry follows. Check the host's ref
 history and audit log for the candidate and confirm no write is still in flight.
 In **Queue**, choose **Check remote history**. Review the observed tip and the
 available outcome, then confirm with a fresh owner passkey. The server checks
@@ -284,6 +402,10 @@ the remote again before recording the decision.
   prevents the queue from replaying the entry.
 - **Requeue** (`not-landed`) verifies that the candidate is absent and requeues the
   work for fresh integration, checks and approval.
+
+A batch has one outcome. Reconciling any member settles all of them. If the remote history
+holds the batch but lacks part of a reviewed change, the outcome is `not-landed`, and the
+next pass compares each entry with the target again.
 
 If the host is unavailable or contradicts the selected outcome, the entry stays
 unresolved. Until an owner reconciles it, edits, removal and resume are blocked.

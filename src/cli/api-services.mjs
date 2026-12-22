@@ -35,6 +35,13 @@ const orNull = async promise => {
  */
 const settingsOver = client => ({
   /**
+   * A section with its version.
+   *
+   * @param {string} section - The section name
+   * @returns {Promise<any>} Its entry
+   */
+  entry: section => client.get(`/settings/${enc(section)}`),
+  /**
    * The current value of a section.
    *
    * @param {string} section - The section name

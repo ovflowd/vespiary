@@ -153,6 +153,7 @@ export const CHAT_LIST_LIMIT = 10;
 export const RECENT_JOBS_SCANNED = 1000;
 export const MIN_JOB_ID_CHARS = 4;
 
+export const TELEGRAM_API_ROOT = 'https://api.telegram.org';
 export const VOICE_OPENAI_BASE = 'https://api.openai.com/v1';
 export const VOICE_OPENAI_TIMEOUT_MS = 2 * MINUTE_MS;
 export const VOICE_WHISPER_TIMEOUT_MS = 5 * MINUTE_MS;

@@ -1040,6 +1040,56 @@ describe('messaging', () => {
     assert.equal(messaging.approvals.inDm, true);
     assert.equal(messaging.voice.transcriber, 'openai');
     assert.match(messaging.voice.openai.apiKey, /^secret:/);
+    const baseUrl = 'https://stt.example/v1';
+    const voice = ['messaging', 'voice', 'openai', '--base-url', baseUrl];
+    const sameKey = await fails(voice);
+    assert.match(sameKey, /enter its API key again .*--api-key -/);
+    await ok([...voice, '--api-key', '-'], { stdin: 'sk-stt\n' });
+    const moved = await setting('messaging.voice.openai.baseUrl');
+    assert.equal(moved, baseUrl);
+    const clear = 'vespiary config set messaging.voice.openai.apiKey null';
+    assert.ok(sameKey.includes(clear), sameKey);
+    await ok(clear.split(' ').slice(1));
+    const keyless = 'http://stt.lan/v1';
+    await ok([...voice.slice(0, -1), keyless]);
+    const local = await setting('messaging.voice.openai');
+    assert.equal(local.baseUrl, keyless);
+    assert.equal(local.apiKey, null);
+
+    const apiRoot = 'https://bots.example';
+    const setRoot = ['messaging', 'set', 'telegram', 'option.apiRoot', apiRoot];
+    const sameToken = await fails(setRoot);
+    assert.match(
+      sameToken,
+      /enter its botToken again .*vespiary config edit messaging/
+    );
+    const editor = join(d.home, 'editor.mjs');
+    await writeFile(
+      editor,
+      `import { readFileSync, writeFileSync } from 'node:fs';
+const file = process.argv[2];
+const text = readFileSync(file, 'utf8')
+  .replace(/botToken: secret:\\S+/, 'botToken: 123:new')
+  .replace('options: {}', 'options: { apiRoot: "${apiRoot}" }');
+writeFileSync(file, text);
+`
+    );
+    const edited = await cli(['config', 'edit', 'messaging'], {
+      env: { ...env, EDITOR: `${process.execPath} ${editor}` },
+      cwd: d.home,
+      interactive: true,
+    });
+    assert.equal(edited.code, 0, edited.stderr);
+    const root = await setting('messaging.channels.telegram.options.apiRoot');
+    assert.equal(root, apiRoot);
+
+    const exported = await json(['config', 'export', '--with-secret-refs']);
+    const { messaging: saved } = exported.settings;
+    const file = join(d.home, 'messaging.yaml');
+    await writeFile(file, JSON.stringify({ settings: { messaging: saved } }));
+    await ok(['config', 'import', file, '--force', '--accept-terms']);
+    const imported = await setting('messaging');
+    assert.deepEqual(imported, saved, 'its own references import again');
     await ok(['messaging', 'rm', 'telegram', '--yes']);
     const remaining = await json(['messaging', 'ls']);
     assert.equal(remaining.channels.length, 1);
@@ -1166,11 +1216,23 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     assert.match(created.stderr, /not shown again/);
     const list = await json(['tokens', 'ls']);
     const ci = list.tokens.find((/** @type {any} */ t) => t.label === 'ci');
-    assert.ok(ci);
+    assert.equal(ci?.createdBy, 'cli');
     assert.doesNotMatch(JSON.stringify(list), new RegExp(token));
+    const table = await ok(['tokens', 'ls']);
+    assert.match(table.stdout, /created +by +last used/i);
+    assert.match(table.stdout, / ci .* cli /);
     await ok(['tokens', 'revoke', ci.id]);
     const badRole = await fails(['tokens', 'create', '--role', 'god']);
     assert.match(badRole, /role/);
+    const posing = await fails([
+      'tokens',
+      'create',
+      '--role',
+      'admin',
+      '--scope',
+      'oauth:oc_1',
+    ]);
+    assert.match(posing, /only for MCP clients that sign in/);
   });
 
   it('stores and rotates secrets from stdin', async () => {

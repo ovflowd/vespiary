@@ -1,6 +1,6 @@
 import { forbidden, invalid, unavailable } from '#core/errors.mjs';
 
-import { SUBMISSION_TIMEOUT_MS } from '../constants.mjs';
+import { SUBMISSION_TIMEOUT_MS, TELEGRAM_API_ROOT } from '../constants.mjs';
 import { runDetached } from '../utils.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import {
@@ -40,7 +40,6 @@ import {
  */
 /** @import { BotAccount, FileSource } from './telegram-events.mjs' */
 
-const API_ROOT = 'https://api.telegram.org';
 const ALLOWED_UPDATES = /** @type {const} */ ([
   'message',
   'message_reaction',
@@ -99,7 +98,7 @@ export class TelegramPlatform extends PlatformBase {
        */
       bot: () => this.#bot,
       token: secrets.botToken ?? '',
-      apiRoot: String(channel.options?.apiRoot ?? API_ROOT),
+      apiRoot: String(channel.options?.apiRoot ?? TELEGRAM_API_ROOT),
     };
   }
 

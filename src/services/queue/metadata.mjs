@@ -16,6 +16,7 @@ export const initialMetadata = input => {
   delete metadata.providerCooldowns;
   delete metadata.attemptedTargets;
   delete metadata.usageLimitUntil;
+  delete metadata.baseRequeues;
   delete metadata.usageLimitRequeues;
   delete metadata.fallback;
   delete metadata.model;
@@ -62,6 +63,12 @@ export const schedulingMetadata = row => {
   }
   if (!Number.isFinite(metadata.usageLimitUntil)) {
     delete metadata.usageLimitUntil;
+  }
+  if (
+    !Number.isSafeInteger(metadata.baseRequeues) ||
+    metadata.baseRequeues < 0
+  ) {
+    delete metadata.baseRequeues;
   }
   const count = metadata.usageLimitRequeues;
   if (!Number.isSafeInteger(count) || count < 0) {

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { integrationKinds } from '#integrations/catalog.mjs';
+
 import {
   classifyBash,
   classifyTool,
@@ -171,6 +173,28 @@ const NEW_CASES = [
     'deny',
   ],
   ['Bash', { command: 'vespiary approvals approve K7Q2' }, 'deny'],
+  ['Bash', { command: 'vespiary approvals bulk-approve K7Q2' }, 'deny'],
+  ['Bash', { command: 'vespiary approvals bulk-decide review K7Q2' }, 'deny'],
+  ['Bash', { command: 'vespiary approvals choose K7Q2 Yes' }, 'deny'],
+  ['Bash', { command: 'vespiary approvals -- approve K7Q2' }, 'deny'],
+  ['Bash', { command: 'vespiary approvals -- bulk-approve K7Q2' }, 'deny'],
+  ['Bash', { command: 'vespiary approvals -- choose K7Q2 Yes' }, 'deny'],
+  ['Bash', { command: 'vespiary mcp -- serve' }, 'deny'],
+  ['Bash', { command: 'gh auth \\\n  token' }, 'deny'],
+  ['Bash', { command: 'gh pr \\\n  merge 12' }, 'ask'],
+  // The backslash ends a comment here, so the next line is a command.
+  ['Bash', { command: 'echo done # note \\\ngh pr merge 12' }, 'ask'],
+  ['Bash', { command: 'vespiary approvals cancel K7Q2' }, null],
+  [
+    'Bash',
+    { command: 'curl -X POST https://x/api/v1/approvals/bulk-approve' },
+    'deny',
+  ],
+  [
+    'Bash',
+    { command: 'curl -X POST https://x/api/v1/approvals/K7Q2/choose' },
+    'deny',
+  ],
   [
     'Bash',
     {
@@ -397,6 +421,173 @@ const CWD_CASES =
     ],
   ]);
 
+/**
+ * The commands the gate does not ask about as Vespiary administration.
+ *
+ * @param {string[]} commands - The commands
+ * @returns {string[]} Those among them
+ */
+const notAsked = commands =>
+  commands.filter(command => {
+    const verdict = classifyBash(command, RULES);
+
+    return (
+      verdict?.decision !== 'ask' || verdict.why !== 'Vespiary administration'
+    );
+  });
+
+const ADMIN_COMMANDS = [
+  'accounts add claude --api-key -',
+  'approvals standing create --owner p_1',
+  'approvals standing edit r_1 --owner p_1',
+  'auth invite p_1',
+  'backup /tmp/copy.db',
+  'backup --force /tmp/copy.db',
+  'config add dashboard.origins https://evil.example',
+  'config edit messaging',
+  'config import seed.yaml --force',
+  'config remove security.gate.extraAsk terraform',
+  'config reset messaging',
+  'config set swarm.maxConcurrentJobs 4',
+  'config unset messaging.channels.telegram',
+  'git accounts add work --secret -',
+  'git accounts login work --host github.com',
+  'git accounts remove work',
+  'git accounts rm work',
+  'git accounts set work --secret -',
+  'git hosts connect github.com --secret -',
+  'git hosts oauth-finish',
+  'git hosts replace work --secret -',
+  'git map remove site',
+  'git map rm site',
+  'git map set site --account work',
+  'git profiles add work --key @id_ed25519',
+  'git profiles remove work',
+  'git profiles rm work',
+  'git profiles set work --generate',
+  'init --yes',
+  'install service',
+  'integrations accept git:work --accept-terms',
+  'integrations add telegram',
+  'integrations login git:work',
+  'integrations pin file:web',
+  'integrations remove git:work',
+  'integrations rm git:work --force',
+  'mcp clients remove oc_1',
+  'mcp clients rm oc_1',
+  'mcp-servers apply action.json',
+  'mcp-servers import hub hub.tar',
+  'messaging add telegram',
+  'messaging approvals --in-dm on',
+  'messaging disable telegram',
+  'messaging enable telegram',
+  'messaging logout wa',
+  'messaging pair wa',
+  'messaging remove telegram',
+  'messaging rm telegram',
+  'messaging set telegram option.apiRoot https://bots.example',
+  'messaging set telegram secret.botToken -',
+  'messaging use-group telegram g_1',
+  'messaging voice openai --api-key -',
+  'nodes add gpu-box',
+  'nodes capabilities n_1 --enable files',
+  'nodes capabilities n_1 --disable=agents',
+  'nodes caps n_1 --enable files',
+  'nodes drain n_1',
+  'nodes files accept h_1',
+  'nodes files policy laptop --disabled-roots none',
+  'nodes files policy laptop --outbox-fetch auto',
+  'nodes files policy laptop --queue-while-asleep on',
+  'nodes files policy laptop --read-fetch ask',
+  'nodes files policy laptop --writes ask',
+  'nodes remove n_1',
+  'nodes rm n_1',
+  'orchestrator restart',
+  'orchestrator stop',
+  'orchestrator use codex',
+  'orchestrators add second --provider codex',
+  'orchestrators remove second',
+  'orchestrators restart second',
+  'orchestrators rm second',
+  'orchestrators set second --account work',
+  'orchestrators stop second',
+  'people link p_1 telegram:1',
+  'projects add site --path /srv/site',
+  'projects import git:work ovflowd/site',
+  'projects policy site --confirm abc',
+  `projects policy --set '{"push":"allow"}'`,
+  'projects remove site',
+  'projects rm site',
+  'projects set site pushBranches on',
+  'projects sources add nas --kind smb',
+  'projects sources pin nas',
+  'projects sources remove nas',
+  'projects sources rm nas',
+  'projects sources update nas --password -',
+  'queue clear',
+  'runners add github --account work',
+  'runners login codex-1',
+  'runners pair codex-1',
+  'runners remove ci',
+  'runners rm ci',
+  'runners set ci --secret -',
+  'secrets add --value -',
+  'setup-code',
+  'signer setup',
+  'swarm use codex',
+  'tokens create --role admin',
+];
+
+const READ_COMMANDS = [
+  'integrations ls --group git',
+  'integrations list',
+  'integrations kinds',
+  'integrations show git:work',
+  'integrations test git:work',
+  'integrations repos git:work --search add',
+  'messaging ls',
+  'messaging show telegram',
+  'messaging status telegram',
+  'messaging platforms',
+  'messaging groups telegram',
+  'messaging test telegram',
+  'messaging notify done',
+  'git show',
+  'git doctor',
+  'git accounts ls',
+  'git accounts test work',
+  'git hosts discover git.example.com',
+  'git map ls',
+  'git profiles ls',
+  'git profiles key work',
+  'projects ls',
+  'projects policy site',
+  'projects sources ls',
+  'projects sources test nas',
+  'projects sources browse nas /',
+  'runners ls',
+  'runners show ci',
+  'mcp-servers ls',
+  'config get messaging',
+  'config schema',
+  'config export',
+  'nodes ls',
+  'nodes capabilities n_1',
+  'nodes caps n_1',
+  'nodes files policy laptop',
+  'nodes files held',
+  'approvals ls',
+  'approvals standing list',
+  'orchestrator status',
+  'orchestrators ls',
+  'orchestrators status second',
+  'projects repos git:work',
+  'projects writes',
+  'queue add site "Fix install"',
+  'status --json',
+  'swarm show',
+];
+
 describe('gate rules', () => {
   for (const [tool, input, want] of [
     ...BASE_CASES,
@@ -415,6 +606,59 @@ describe('gate rules', () => {
       assert.equal(verdict?.decision ?? null, want, verdict?.why);
     });
   }
+
+  for (const { kind, add } of integrationKinds()) {
+    it(`asks before an integration of kind ${kind} is added, in both spellings`, () => {
+      const umbrella = `vespiary integrations add ${kind} work`;
+      assert.deepEqual(notAsked([add, umbrella]), []);
+    });
+  }
+
+  it('asks before a command that changes an integration, a credential or a rule', () => {
+    const commands = ADMIN_COMMANDS.map(command => `vespiary ${command}`);
+    assert.deepEqual(notAsked(commands), []);
+  });
+
+  it('lets commands that only read integrations through', () => {
+    for (const command of READ_COMMANDS) {
+      assert.equal(classifyBash(`vespiary ${command}`, RULES), null, command);
+    }
+  });
+
+  it('asks however the vespiary command is started', () => {
+    const started = [
+      'vespiary -- integrations remove git:work',
+      'vespiary integrations -- remove git:work',
+      'vespiary git accounts \\\n  add work --secret -',
+      'vespiary \\\n  integrations rm git:work',
+      'vespiary messaging approvals --json --in-dm=on',
+      'env LANG=C vespiary integrations rm git:work',
+      'command vespiary integrations rm git:work',
+      'cd /srv && /usr/local/bin/vespiary integrations rm git:work',
+      '"/srv/my home/bin/vespiary" integrations rm git:work',
+      'node /srv/vespiary/bin/vespiary.mjs integrations rm git:work',
+      "bash -c 'vespiary integrations rm git:work'",
+      'echo $(vespiary integrations rm git:work)',
+    ];
+    assert.deepEqual(notAsked(started), []);
+  });
+
+  it('lets everyday commands that only name vespiary through', () => {
+    const passed = [
+      'gh pr create -R ovflowd/vespiary --title "Fix install script" --body x',
+      'gh pr list --repo ovflowd/vespiary --search auth',
+      'find ~/GitHub/vespiary -name auth.mjs',
+      'journalctl -u vespiary -g auth',
+      'cp -r vespiary backup && ls backup',
+      'vespiary integrations \\\n  ls --group git',
+      'npm --prefix /var/lib/vespiary/worktrees/p/j1 install',
+      "grep 'vespiary integrations add' docs/cli.md",
+    ];
+    assert.deepEqual(
+      passed.filter(command => classifyBash(command, RULES)),
+      []
+    );
+  });
 
   it('names every ask rule a command matches, not only the first', () => {
     const verdict = classifyBash(

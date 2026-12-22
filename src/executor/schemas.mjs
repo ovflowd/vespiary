@@ -27,6 +27,10 @@ export const launchSpecSchema = z.strictObject({
       env: z.array(z.string()),
     })
     .optional(),
+  pendingMerge: z
+    .string()
+    .regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
+    .optional(),
   workspaceRoot: z.string().min(1).optional(),
   checksEnv: z.array(z.string()).optional(),
   jobId: z.string().min(1),

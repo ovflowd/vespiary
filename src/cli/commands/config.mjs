@@ -316,6 +316,7 @@ const exportConfig = async ctx => {
   const client = await ctx.client();
   const seed = await exportSeed(client, {
     withSecretRefs: ctx.opts.withSecretRefs,
+    warn: ctx.out.warn,
   });
   const text = ctx.opts.json
     ? `${JSON.stringify(seed, null, 2)}\n`

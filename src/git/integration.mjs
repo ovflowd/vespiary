@@ -1,7 +1,9 @@
 /** @import {Project} from '#services/types.d.ts' */
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { git } from '#executor/git.mjs';
+import { mergeReviewed } from '#executor/landing-rule.mjs';
 
+import { opensBatch } from './batch.mjs';
 import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
 import { verifyRange } from './fast-forward.mjs';
@@ -17,12 +19,14 @@ import { policyFor } from './queue-policy.mjs';
 import { requeue } from './queue-retry.mjs';
 import { inspectReplay, response } from './repair.mjs';
 import {
+  assertCandidate,
   assertRange,
   includesCommit,
   landingMethod,
 } from './reviewed-range.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
+/** @import {Policy} from './queue-retry.mjs' */
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
@@ -49,7 +53,15 @@ export async function integrate(ctx, p, work, source) {
   let direct = await coversRange(options, e, base);
   if (direct && policy.requireSignature) {
     const publicKey = await signer(ctx, grant);
-    direct = await signed(options, `${base}..${e.head}`, publicKey);
+    const range = `${base}..${e.head}`;
+    direct = await passes(() => verifyRange(options, range, publicKey));
+  }
+  if (direct) {
+    const { head, reviewedBase } = e;
+    const target = { expected: base, head, reviewed: head, reviewedBase };
+    direct = await passes(() =>
+      assertCandidate(options, { ...target, method: 'direct' })
+    );
   }
   if (direct) {
     const { branch, tip } = await reviewedTip(p.source, source, options);
@@ -57,37 +69,53 @@ export async function integrate(ctx, p, work, source) {
       throw conflict('Reviewed branch moved');
     }
     Object.assign(e, { direct: true, branch, candidate: e.head });
-    return enqueueChecks(ctx, p, e, policy.checks);
+    return enqueueChecks(ctx, p, work, policy);
   }
   const method = landingMethod(e, policy.mergeMethod);
   await assertRange(options, e, base, method);
-  if (e.reviewedBase && e.reviewedBase !== base) {
-    const changed = await git(
-      ['diff', '--no-renames', '--name-only', '-z', e.reviewedBase, base],
-      options
-    );
-    const files = await git(
-      ['diff', '--no-renames', '--name-only', '-z', e.reviewedBase, e.head],
-      options
-    );
-    const paths = new Set(changed.split('\0'));
-    if (!files.split('\0').some(file => file && paths.has(file))) {
-      e.history = [
-        ...(e.history ?? []),
-        `No overlapping files at ${base}. Preparing a fresh candidate.`,
-      ].slice(-20);
-    }
+  if (e.leader) {
+    // Finding a conflict here saves the batch a job that ends the same way.
+    await mergeReviewed(args => git(args, options), {
+      base,
+      head: e.head,
+      fork: String(e.reviewedBase),
+    });
   }
+  await noteOverlap(options, e, base);
   await enqueueIntegration(ctx, work, policy, { source });
 }
 
-/** Landing would refuse these commits, while a fresh integration gets signed.
- * @param {import('#executor/types.d.ts').GitOptions & {cwd:string}} options - Private repo
- * @param {string} range - Incoming commits
- * @param {string|null|undefined} publicKey - Accepted signer */
-async function signed(options, range, publicKey) {
+/** @param {import('#executor/types.d.ts').GitOptions} options - Private repo
+ * @param {import('./merge.mjs').Entry} e - Reviewed work
+ * @param {string} base - Target tip */
+async function noteOverlap(options, e, base) {
+  if (!e.reviewedBase || e.reviewedBase === base) {
+    return;
+  }
+  const changed = await git(
+    ['diff', '--no-renames', '--name-only', '-z', e.reviewedBase, base],
+    options
+  );
+  const files = await git(
+    ['diff', '--no-renames', '--name-only', '-z', e.reviewedBase, e.head],
+    options
+  );
+  const paths = new Set(changed.split('\0'));
+  if (!files.split('\0').some(file => file && paths.has(file))) {
+    e.history = [
+      ...(e.history ?? []),
+      `No overlapping files at ${base}. Preparing a fresh candidate.`,
+    ].slice(-20);
+  }
+}
+
+/** Landing would refuse these commits, while a fresh integration can still
+ * sign them, ask for another review or explain the problem.
+ * @param {()=>Promise<void>} assertion - Check that landing repeats
+ * @returns {Promise<boolean>} Whether it passes */
+async function passes(assertion) {
   try {
-    await verifyRange(options, range, publicKey);
+    await assertion();
     return true;
   } catch (error) {
     if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
@@ -230,7 +258,6 @@ function pinCheckout(e, job, current) {
  * @param {{options:import('#executor/types.d.ts').GitOptions,p:Project}} remote - Remote access */
 async function schedule(request, job, work, { options, p }) {
   const { ctx, source, e, policy } = request;
-  const { checks } = policy;
   const mergeMethod = landingMethod(e, policy.mergeMethod);
   const current = e.base ?? '';
   if (
@@ -259,39 +286,63 @@ async function schedule(request, job, work, { options, p }) {
       'Applying the reviewed range changes nothing, but the queue cannot confirm that the target contains it. Inspect the target'
     );
   }
+  // Conflicts between members get repaired on the real base, one at a time.
+  const { replay } = job.metadata;
+  if (e.leader && replay && (!replay.equivalent || replay.files.length)) {
+    throw conflict('Reviewed changes conflict with the batch');
+  }
   const pending = await inspectReplay(request, job);
   if (pending) {
     return;
   }
   validateIntegration(job, e, source.metadata.mergeSource, mergeMethod);
-  await enqueueChecks(ctx, p, e, checks);
+  await enqueueChecks(ctx, p, work, policy);
 }
-/** @param {ModuleContext} ctx - Leader
+/** Batches run their checks once for all members, so a member only waits.
+ * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {import('./merge.mjs').Entry} e - Candidate
- * @param {string[][]} checks - Project checks */
-async function enqueueChecks(ctx, p, e, checks) {
-  const { queue } = ctx.services;
-  const actor = { by: 'merge-queue' };
-  const common = { project: p.id, parentId: e.id, maxAttempts: 1 };
+ * @param {QueueWork & {alone?:boolean}} work - Entry with a candidate, alone if nothing joined its batch
+ * @param {Policy} policy - Checks and batch limits */
+export async function enqueueChecks(ctx, p, work, policy) {
+  const { lane, entry: e, alone } = work;
+  const { checks } = policy;
+  e.state = 'checking';
   e.checks = [];
+  if (e.leader) {
+    return;
+  }
+  if (!alone && opensBatch(lane, e, policy)) {
+    e.batch = { ids: [e.id], opened: ctx.clock.now() };
+    return;
+  }
   if (checks.length) {
-    for (const baseRef of [e.base, e.candidate]) {
-      const run = await queue.enqueue(
-        {
-          ...common,
-          title: `Check ${baseRef}`,
-          mode: 'ro',
-          baseRef,
-          prompt: 'Run project merge checks',
-          metadata: { checks },
-        },
-        actor
-      );
-      e.checks.push(run.id);
+    for (const ref of [e.base, e.candidate]) {
+      const id = await enqueueCheck(ctx, p, e, { ref, checks });
+      e.checks.push(id);
     }
   }
-  e.state = 'checking';
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {import('./merge.mjs').Entry} e - Work the checks belong to
+ * @param {{ref:string|undefined,checks:string[][]}} target - Commit and project checks
+ * @returns {Promise<string>} Check job */
+export async function enqueueCheck(ctx, p, e, { ref, checks }) {
+  const run = await ctx.services.queue.enqueue(
+    {
+      project: p.id,
+      parentId: e.id,
+      maxAttempts: 1,
+      title: `Check ${ref}`,
+      mode: 'ro',
+      baseRef: ref,
+      prompt: 'Run project merge checks',
+      metadata: { checks },
+    },
+    { by: 'merge-queue' }
+  );
+  return run.id;
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {import('#services/types.d.ts').Job} job - Waiting worker */

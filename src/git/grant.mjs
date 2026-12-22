@@ -327,7 +327,7 @@ export const releaseGrants = async (deps, jobId) => {
         await revokeInstallationToken(deps.host, record.apiUrl, record.token);
       } else {
         const account = await deps.services.git.getAccount(record.accountId);
-        if (account.method === 'cli' && apiBase(account) !== record.apiUrl) {
+        if (apiBase(account) !== record.apiUrl) {
           throw conflict('the GitLab API endpoint changed since minting');
         }
         const { token, apiHost } = await apiCredential(deps, account);

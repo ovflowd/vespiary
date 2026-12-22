@@ -24,6 +24,7 @@ const TOKEN_COLUMNS = [
   { key: 'role' },
   { key: 'scope' },
   { key: 'created', from: 'createdAt', format: 'time' },
+  { key: 'by', from: 'createdBy' },
   { key: 'lastUsed', label: 'last used', from: 'lastUsedAt', format: 'time' },
   { key: 'expires', get: expiresCell },
   { key: 'revoked', format: 'flag' },

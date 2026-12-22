@@ -6041,7 +6041,7 @@
           "Settings"
         ],
         "summary": "Read every settings section",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach section with its version.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach section with its version. `unreadable: true` marks chat settings that a newer Vespiary saved and this version cannot read: `value` then holds the defaults, and changes are refused.",
         "responses": {
           "200": {
             "description": "OK",
@@ -6159,7 +6159,7 @@
           "Settings"
         ],
         "summary": "Read a settings section",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe section with its version, which the `ETag` header carries too. An unknown section is a 400.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe section with its version, which the `ETag` header carries too. An unknown section is a 400. `unreadable: true` marks chat settings that a newer Vespiary saved and this version cannot read: `value` then holds the defaults, and changes are refused.",
         "parameters": [
           {
             "name": "section",
@@ -6268,7 +6268,7 @@
           "Settings"
         ],
         "summary": "Replace a section",
-        "description": "Roles: `admin`.\n\nThe body is the whole section, in its shape below, which `GET /settings/schema` gives too. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`.",
+        "description": "Roles: `admin`.\n\nThe body is the whole section, in its shape below, which `GET /settings/schema` gives too. Unreadable chat settings are only replaced without `If-Match`, or by `{}`. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`.",
         "parameters": [
           {
             "name": "section",
@@ -8443,6 +8443,18 @@
                         "minimum": 1,
                         "maximum": 16
                       },
+                      "batchSize": {
+                        "default": 1,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 16
+                      },
+                      "batchWaitSeconds": {
+                        "default": 60,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 3600
+                      },
                       "speculativeGroupSize": {
                         "default": 1,
                         "type": "integer",
@@ -8490,6 +8502,12 @@
                       "requireLightweightReview": {
                         "default": true,
                         "type": "boolean"
+                      },
+                      "gateRepairAttempts": {
+                        "default": 0,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 5
                       },
                       "autoLandAfterRepair": {
                         "default": true,
@@ -10687,7 +10705,7 @@
           "People"
         ],
         "summary": "Remove a person",
-        "description": "Roles: `admin`.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions and their open invites. A passkey session cannot remove the person who holds the last passkeys (409).",
+        "description": "Roles: `admin`.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites and the API tokens they made. A passkey session cannot remove the person who holds the last passkeys (409).",
         "parameters": [
           {
             "name": "id",
@@ -10906,7 +10924,7 @@
           "Tokens"
         ],
         "summary": "List API tokens",
-        "description": "Roles: `admin`.\n\nNever their values. `all=1` lists revoked ones too.",
+        "description": "Roles: `admin`.\n\nNever their values. `all=1` lists revoked ones too. `createdBy` is the name of the person who made the token, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they stop being an owner or are removed, except a `node` token a machine has joined with.",
         "parameters": [
           {
             "name": "all",
@@ -10943,7 +10961,7 @@
           "Tokens"
         ],
         "summary": "Create an API token",
-        "description": "Roles: `admin`.\n\nThe answer has the token, once.",
+        "description": "Roles: `admin`.\n\nThe answer has the token, once. A scope starting with `oauth:` is refused: only MCP clients that sign in have one.",
         "requestBody": {
           "required": true,
           "content": {
@@ -21207,6 +21225,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4000
+                  },
+                  "baseMoved": {
+                    "type": "boolean"
                   },
                   "modelRejected": {
                     "type": "boolean"

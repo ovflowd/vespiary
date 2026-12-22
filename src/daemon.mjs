@@ -209,6 +209,7 @@ const startTimers = (ctx, core) => {
   );
   periodic('housekeeping', intervals.housekeepingMs, async () => {
     await services.webSessions.pruneExpired();
+    await services.tokens.revokeOrphans();
     await services.tokens.prune();
   });
   periodic('request-maintenance', 60_000, async () => {
@@ -495,6 +496,8 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
   });
 
   await seedAndRegister(services, { config, env, nodeId, log });
+  // Before the API listens, so no leftover token is answered even once.
+  await services.tokens.revokeOrphans();
   attachLogSink(node.sink, services, shutdown);
 
   const elector = createLeaderElector({ config, services, log, nodeId, clock });

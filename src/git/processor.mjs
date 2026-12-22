@@ -1,15 +1,21 @@
-import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+import { advanceBatch, failBatch } from './batch-run.mjs';
+import { landingTip, landingUnits } from './batch.mjs';
+import { discover } from './enrollment.mjs';
 import { sweep } from './equivalence.mjs';
-import { compare, validateIntegration } from './evidence.mjs';
+import { compare, failedGate, validateIntegration } from './evidence.mjs';
+import { advanceRepairs, repairable, startRepair } from './gate-repair.mjs';
+import { confirmLanding } from './inspect-landing.mjs';
 import { check, integrate } from './integration.mjs';
 import { UnknownSwap, approver, remote, ciReady } from './land.mjs';
 import { requestLanding } from './landing-decision.mjs';
-import { control, nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
+import { nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
 import { saveOutcome, deliver } from './queue-audit.mjs';
 import { leaseKey, leased } from './queue-lease.mjs';
-import { policyFor } from './queue-policy.mjs';
+import { announce, notify } from './queue-notify.mjs';
+import { digest, policyFor } from './queue-policy.mjs';
 import { requeue, retryTransient } from './queue-retry.mjs';
 import { allowGrant } from './repair-policy.mjs';
 import { assertPolicy, retryRepair, verifyRepair } from './repair.mjs';
@@ -18,59 +24,76 @@ import { restack, prepareFollowers } from './train.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
-/** @import {Lane,Entry,Enrollment} from './merge.mjs' */
+/** @import {Lane,Entry} from './merge.mjs' */
 
-/** @param {ModuleContext} ctx - Leader
+/** Repeat every check of the evidence for one entry before its commit lands.
+ * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {QueueWork} work - Current entry and resources held until persistence */
-async function land(ctx, p, work) {
-  const { lane, entry: e } = work;
+ * @param {Entry} e - Entry that is about to land
+ * @param {string} mergeMethod - History policy
+ * @returns {Promise<boolean>} False if its candidate changed */
+async function current(ctx, p, e, mergeMethod) {
   const { jobs } = ctx.services;
-  const policy = await policyFor(ctx, p);
-  const source = await jobs.get(e.id);
-  if (e.checkedHead !== e.candidate || e.checkedBase !== e.base) {
-    return requeue(
-      work,
-      policy,
-      ctx.clock.now(),
-      e.checkedHead !== e.candidate
-    );
-  }
-  const fresh = { ...e };
   if (e.direct) {
     // Entries from before the upgrade can hold a rejected commit.
     if (e.head !== e.candidate || e.reworked) {
       throw conflict('Reviewed candidate changed. Retry to build a new one');
     }
-  } else {
-    const integration = await jobs.get(e.integration ?? '');
-    validateIntegration(
-      integration,
-      fresh,
-      source.metadata.mergeSource,
-      landingMethod(e, policy.mergeMethod)
-    );
-    if (fresh.candidate !== e.candidate || fresh.branch !== e.branch) {
-      return requeue(work, policy, ctx.clock.now(), true);
+    return true;
+  }
+  const integration = await jobs.get(e.integration ?? '');
+  const fresh = { ...e };
+  validateIntegration(
+    integration,
+    fresh,
+    digest(p.source),
+    landingMethod(e, mergeMethod)
+  );
+  return fresh.candidate === e.candidate && fresh.branch === e.branch;
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {QueueWork} work - Entry or batch, and resources held until persistence
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - Requirements
+ * @returns {Promise<{candidate:boolean}|undefined>} Set if the work must start over */
+async function land(ctx, p, work, policy) {
+  const { lane, entry: e } = work;
+  const units = landingUnits(lane, e);
+  const tip = landingTip(lane, e);
+  const covered = e.batch
+    ? e.batch.passed?.base === e.base && e.batch.passed?.head === tip.candidate
+    : e.checkedHead === e.candidate && e.checkedBase === e.base;
+  if (!covered) {
+    return { candidate: e.checkedHead !== e.candidate };
+  }
+  for (const item of units) {
+    const same = await current(ctx, p, item, policy.mergeMethod);
+    if (!same) {
+      return { candidate: true };
     }
   }
-  await compare(ctx, fresh, policy, source.metadata.mergeSource);
+  const fresh = { ...e, candidate: tip.candidate };
+  await compare(ctx, fresh, policy, digest(p.source));
   if (fresh.state !== 'needs decision') {
     throw conflict('Missing checks');
   }
   if (policy.waitForRequiredCI) {
-    const ready = await ciReady(ctx, p, lane, e);
+    const ready = await ciReady(ctx, p, lane, fresh);
     if (!ready) {
       throw conflict('Required checks no longer pass');
     }
   }
-  delete e.reason;
-  const sha = await remote(ctx, p, work);
-  if (sha !== e.candidate) {
-    return requeue(work, policy, ctx.clock.now(), sha === e.base);
+  for (const item of units) {
+    delete item.reason;
   }
-
-  e.state = 'landed';
+  const sha = await remote(ctx, p, work);
+  if (sha !== tip.candidate) {
+    return { candidate: sha === e.base };
+  }
+  for (const item of units) {
+    item.state = 'landed';
+  }
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
@@ -90,7 +113,19 @@ async function advance(ctx, p, work) {
   }
   await assertPolicy(ctx, e, policy, e.state === 'landing');
   if (e.state === 'landing') {
-    return land(ctx, p, work);
+    let stale;
+    try {
+      stale = await land(ctx, p, work, policy);
+    } catch (error) {
+      if (!e.batch) {
+        throw error;
+      }
+      failBatch(work, policy, error);
+    }
+    if (stale) {
+      requeue(work, policy, ctx.clock.now(), stale.candidate);
+    }
+    return;
   }
   if (e.state === 'waiting') {
     await integrate(ctx, p, work, source);
@@ -99,9 +134,14 @@ async function advance(ctx, p, work) {
   if (e.state === 'rebasing') {
     return check(ctx, p, source, work);
   }
-  const current = await remote(ctx, p, work);
-  if (current !== e.base) {
+  const tip = await remote(ctx, p, work);
+  if (tip !== e.base) {
     return requeue(work, policy, ctx.clock.now());
+  }
+  const sourceHash = source.metadata.mergeSource;
+  const together = await advanceBatch(ctx, p, work, { policy, sourceHash });
+  if (together) {
+    return;
   }
 
   return decide(ctx, p, work, { source, policy });
@@ -128,12 +168,29 @@ function park({ lane, entry }, policy, error, reason) {
   ) {
     lane.paused = true;
   }
-  entry.state = unknown ? 'unknown: verify' : 'failed';
+  if (unknown) {
+    doubt(lane, entry, reason);
+    return;
+  }
+  entry.state = 'failed';
   if (entry.repair) {
     entry.repair.stage = 'parked';
   }
   delete entry.approved;
   entry.reason = reason;
+}
+
+/** One push carries a whole batch, so its outcome is unknown for every member.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Leader or single entry
+ * @param {string} reason - What was observed */
+function doubt(lane, entry, reason) {
+  lane.paused = true;
+  for (const item of landingUnits(lane, entry)) {
+    item.state = 'unknown: verify';
+    item.reason = reason;
+    delete item.approved;
+  }
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
@@ -146,20 +203,26 @@ async function processLane(ctx, p, { base, id }) {
 
   await sweep(ctx, p, lane, policy.staleDays);
   restack(lane);
+  const stopped = await advanceRepairs(ctx, p, lane, policy);
   const entry = nextEntry(lane);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
     if (JSON.stringify(old) !== JSON.stringify(lane)) {
       await saveLane(ctx, old, lane);
     }
+    await announce(ctx, p, lane, stopped);
     return;
+  }
+  if (entry.inFlight) {
+    await recover(ctx, p, { lane, entry, cleanup }, old);
+    return;
+  }
+  if (entry.state === 'landing') {
+    entry.inFlight = id;
+    await saveLane(ctx, old, lane);
+    old = structuredClone(lane);
   }
   try {
     assertReady(entry);
-    if (entry.state === 'landing') {
-      entry.inFlight = id;
-      await saveLane(ctx, old, lane);
-      old = structuredClone(lane);
-    }
     await advance(ctx, p, { lane, entry, cleanup });
   } catch (error) {
     const reason = scrubText(String(error)).slice(0, 500);
@@ -169,12 +232,14 @@ async function processLane(ctx, p, { base, id }) {
     ) {
       restack(lane);
       await saveLane(ctx, old, lane);
+      await announce(ctx, p, lane, stopped);
       return;
     }
     park({ lane, entry }, policy, error, reason);
   }
   restack(lane);
-  if (nextEntry(lane) === entry) {
+  // A batch prepares its own followers.
+  if (nextEntry(lane) === entry && !entry.batch) {
     await prepareFollowers(
       ctx,
       p,
@@ -184,6 +249,30 @@ async function processLane(ctx, p, { base, id }) {
   }
   delete entry.inFlight;
   await persist(ctx, p, old, { lane, entry, cleanup });
+  await announce(ctx, p, lane, stopped);
+}
+/** The process stopped between the marker and the saved outcome. A commit that
+ * the target already contains needs no owner. Everything else does, because an
+ * earlier push could still arrive.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {QueueWork} work - Interrupted landing
+ * @param {Lane} old - Snapshot */
+async function recover(ctx, p, work, old) {
+  const { lane, entry } = work;
+  const observedBase = await confirmLanding(ctx, p, lane, entry);
+  if (!observedBase) {
+    doubt(lane, entry, new UnknownSwap().message);
+  }
+  for (const item of observedBase ? landingUnits(lane, entry) : []) {
+    Object.assign(item, {
+      state: 'landed',
+      observedBase,
+      reason: 'landed (confirmed after an interruption)',
+    });
+  }
+  delete entry.inFlight;
+  await persist(ctx, p, old, work);
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
@@ -194,59 +283,23 @@ async function persist(ctx, p, old, { lane, entry }) {
     return;
   }
   if (entry.state === 'landed') {
-    let key;
+    let keys;
     try {
-      key = await saveOutcome(ctx, old, lane, { entry });
+      const entries = landingUnits(lane, entry);
+      keys = await saveOutcome(ctx, old, lane, { entries });
     } catch (error) {
       // A lost commit acknowledgement must never overwrite a committed landing.
       ctx.log.warn({ err: error }, 'Uncertain landing commit');
-      entry.state = 'unknown: verify';
-      delete entry.approved;
-      entry.reason = new UnknownSwap().message;
-      lane.paused = true;
+      doubt(lane, entry, new UnknownSwap().message);
       await saveLane(ctx, old, lane);
     }
-    if (key) {
-      await deliver(ctx, key);
+    if (keys) {
+      await deliver(ctx, keys);
     }
   } else {
     await saveLane(ctx, old, lane);
   }
   await notify(ctx, p, lane, entry);
-}
-/** @param {ModuleContext} ctx - Daemon
- * @param {Project} p - Git project
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Processed work */
-async function notify(ctx, p, lane, entry) {
-  const policy = await policyFor(ctx, p);
-  if (entry.state === 'failed' && entry.repair) {
-    await ctx.services.requests.post({
-      source: 'web',
-      kind: 'approval',
-      fromLabel: 'Merge queue',
-      title: 'Review a parked conflict repair',
-      options: ['Inspect and retry', 'Leave parked'],
-      text: `${p.name} on ${lane.base} could not integrate ${entry.id}. ${entry.reason}. Use View repair in the merge queue before retrying.`,
-    });
-    return;
-  }
-  if (
-    entry.state === 'failed' &&
-    entry.credentials !== 3 &&
-    entry.cause !== 'superseded' &&
-    !entry.fix &&
-    (policy.queueFixOnFailure ||
-      (entry.rebases &&
-        entry.reason?.includes('Reviewed changes conflict with target')))
-  ) {
-    await control(
-      ctx,
-      { action: 'fix', id: entry.id, base: lane.base },
-      'merge-queue',
-      true
-    );
-  }
 }
 /** @param {ModuleContext} ctx - Daemon */
 export async function tick(ctx) {
@@ -276,84 +329,10 @@ async function drain(ctx) {
     }
   }
 }
-/** Drain review completions in finish order, including ones from a previous leader.
- * @param {ModuleContext} ctx - Leader */
-async function discover(ctx) {
-  const { kv } = ctx.services;
-  const keys = await kv.keys('merge.reviews');
-  for (const key of keys) {
-    const item = await kv.get('merge.reviews', key);
-    if (!item) {
-      continue;
-    }
-    const legacy = !item.head || !item.review;
-    try {
-      let request = item;
-      if (legacy) {
-        request = await recoverEnrollment(ctx, key, item);
-      }
-      await control(
-        ctx,
-        { action: 'add', id: request.id, enrollment: request },
-        'merge-queue',
-        false
-      );
-    } catch (error) {
-      if (
-        !isVespiaryError(error) ||
-        !['E_CONFLICT', 'E_NOT_FOUND'].includes(error.code) ||
-        error.message.includes('Queue changed')
-      ) {
-        ctx.log.warn({ err: error }, 'Retrying reviewed work');
-        continue;
-      }
-      if (legacy) {
-        await ctx.services.eventsLog.append('alert', {
-          subject: { kind: 'job', id: item.id },
-          data: {
-            level: 'warn',
-            kind: 'job',
-            jobId: item.id,
-            text: `Cannot restore merge request ${key} for ${item.id}. ${error.message}. Request a new review.`,
-          },
-        });
-      }
-    }
-    await kv.delete('merge.reviews', key);
-  }
-}
-
-/**
- * Old requests identified the approving attempt only in the key. Use its
- * checkout as the expected head, then run all current enrollment checks.
- * @param {ModuleContext} ctx - Leader
- * @param {string} key - Completion time and review id
- * @param {Pick<Enrollment,'id'|'project'> & Partial<Enrollment>} item - Incomplete request
- */
-async function recoverEnrollment(ctx, key, item) {
-  const review = await ctx.services.jobs.latestReview(item.id);
-  const head = review?.metadata.baseCommit;
-  if (
-    !review ||
-    review.projectId !== item.project ||
-    (key !== `${review.finishedAt}-${review.id}` &&
-      !(key === review.id && item.review === review.id)) ||
-    typeof head !== 'string' ||
-    (item.head !== undefined && item.head !== head) ||
-    (item.review !== undefined && item.review !== review.id)
-  ) {
-    throw conflict('Missing checkout or superseded review');
-  }
-  return { ...item, head, review: review.id };
-}
-
 /** @param {Entry} entry - Next work
  */
 function assertReady(entry) {
   delete entry.retryAt;
-  if (entry.inFlight) {
-    throw new UnknownSwap();
-  }
   if (entry.unverified) {
     throw conflict(entry.unverified);
   }
@@ -370,13 +349,16 @@ async function decide(ctx, p, work, { source, policy }) {
     try {
       await compare(ctx, e, policy, source.metadata.mergeSource);
     } catch (error) {
-      if (
-        !e.repair?.pending ||
-        !String(error).includes('New failures in checks')
-      ) {
+      if (failedGate(error) !== 'regression') {
         throw error;
       }
-      return retryRepair({ ctx, e, source, policy }, String(error));
+      if (e.repair?.pending) {
+        return retryRepair({ ctx, e, source, policy }, String(error));
+      }
+      if (!repairable(e, policy)) {
+        throw error;
+      }
+      return startRepair({ ctx, p, policy }, e, String(error));
     }
     if (e.state === 'checking') {
       return;

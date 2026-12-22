@@ -58,6 +58,90 @@ for (const driver of DRIVERS) {
       assert.equal(cleared.permissions, null);
       assert.equal(cleared.description, bo.description);
     });
+
+    it('ends the API tokens of whoever stops being an owner, for good', async () => {
+      const { people, tokens } = t.services;
+      /** @type {string[]} */
+      const ended = [];
+      t.events.onRevocation(key => ended.push(key));
+      const ana = await people.create({ name: 'Ana', roles: ['owner'] });
+      const first = await tokens.create({
+        label: 'first',
+        role: 'admin',
+        ownerId: ana.id,
+      });
+
+      await assert.rejects(people.update(ana.id, { roles: ['member'] }), {
+        code: 'E_CONFLICT',
+        message: /last owner/,
+      });
+      await assert.rejects(people.remove(ana.id), { code: 'E_CONFLICT' });
+      await people.create({ name: 'Bo', roles: ['owner'] });
+      await people.update(ana.id, {
+        name: 'Anna',
+        roles: ['approver', 'owner'],
+      });
+      const kept = await tokens.verify(first.token);
+      assert.equal(kept?.id, first.id);
+      assert.deepEqual(ended, []);
+
+      await people.update(ana.id, { roles: ['approver'] });
+      await people.update(ana.id, { roles: ['owner'] });
+      const revived = await tokens.verify(first.token);
+      assert.equal(revived, null);
+
+      await tokens.create({ label: 'second', role: 'agent', ownerId: ana.id });
+      await tokens.create({ label: 'third', role: 'agent', ownerId: ana.id });
+      const removed = await people.remove(ana.id);
+      assert.equal(removed.tokens, 2);
+    });
+
+    it('ends no token when the change is rolled back after them', async () => {
+      const { people, tokens } = t.services;
+      /** @type {string[]} */
+      const ended = [];
+      t.events.onRevocation(key => ended.push(key));
+      await people.create({ name: 'Bo', roles: ['owner'] });
+      const ana = await people.create({ name: 'Ana', roles: ['owner'] });
+      const input = { role: /** @type {const} */ ('admin'), ownerId: ana.id };
+      const first = await tokens.create({ ...input, label: 'first' });
+      const second = await tokens.create({ ...input, label: 'second' });
+      const { run } = t.store;
+      /** @type {string[]} */
+      const statements = [];
+      // The second audit row is the last statement: all else has run by then.
+      t.store.run = async (sql, params) => {
+        statements.push(sql.split(' ').slice(0, 3).join(' '));
+
+        if (statements.slice(-2).every(text => text === 'INSERT INTO audit')) {
+          throw new Error('disk full');
+        }
+
+        return run.call(t.store, sql, params);
+      };
+      await assert.rejects(people.remove(ana.id), /disk full/);
+      t.store.run = run;
+
+      // In this order, or postgres can deadlock with a decision on a job.
+      assert.deepEqual(statements.slice(-5), [
+        'DELETE FROM people',
+        'UPDATE api_tokens SET',
+        'UPDATE api_tokens SET',
+        'INSERT INTO audit',
+        'INSERT INTO audit',
+      ]);
+      const still = await people.get(ana.id);
+      assert.deepEqual(still.roles, ['owner']);
+
+      for (const { id, token } of [first, second]) {
+        const kept = await tokens.verify(token);
+        assert.equal(kept?.id, id);
+      }
+
+      assert.deepEqual(ended, []);
+      const audit = await t.services.audit.list({ action: 'token.revoke' });
+      assert.deepEqual(audit, []);
+    });
   });
 }
 

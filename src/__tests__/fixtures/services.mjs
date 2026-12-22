@@ -20,7 +20,7 @@ export { TEST_KEY };
 
 /**
  * Creates the services over a fresh store with a manual clock, a silent logger
- * and a recorder of every event.
+ * unless one is given, and a recorder of every event.
  *
  * @param {TestServicesOptions} [options] - Store, node and service options
  * @returns {Promise<TestServices>} The services and their collaborators,
@@ -43,7 +43,7 @@ export const createTestServices = async (options = {}) => {
   const services = createServices({
     store,
     events,
-    log: createLogger({ level: 'silent' }),
+    log: options.log ?? createLogger({ level: 'silent' }),
     clock,
     secrets: createSecrets(TEST_KEY),
     paths,

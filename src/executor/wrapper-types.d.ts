@@ -127,7 +127,11 @@ export interface CollectedText {
   resultText: string | null;
   /** Text since the last tool call. */
   streamText: string;
+  /** From the agent or the wrapper, so it does not mean that the run failed. */
   lastError: string | null;
+  /** The agent's last word on the run was an error event. */
+  errored: boolean;
+  /** A result event reported a failed run. */
   isError: boolean;
 }
 

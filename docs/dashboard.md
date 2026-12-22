@@ -636,7 +636,7 @@ owners open this page.
   days. It is shown once. `vespiary people invite <name>` does the same, `--role` adds them first.
 - **Edit** renames a passkey or moves it to another person, whose roles then decide what it may do;
   the trash button removes it and ends its sessions. Removing a person removes their passkeys and
-  open invites too.
+  open invites too, and ends the [API tokens they made](security.md#who-can-do-what).
 
 Each person's chat identities show with their platform's mark: a WhatsApp number formatted for
 dialling from abroad, such as +49 1511 2345678, though it is stored as its digits; a username

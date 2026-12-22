@@ -118,7 +118,9 @@ export function RetiredTable(props) {
 /** @param {RowProps} props - Work and ordering controls */
 function MergeRow(props) {
   const { e, history, selection } = props;
-  const active = ['rebasing', 'checking', 'landing'].includes(e.state);
+  const active = ['rebasing', 'checking', 'landing', 'repairing'].includes(
+    e.state
+  );
   return html`<tr
     class=${active ? 'merge-active' : ''}
     data-row=${history ? undefined : e.id}

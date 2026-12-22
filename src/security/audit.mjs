@@ -97,7 +97,7 @@ export const appendAuditLine = async (file, line) => {
 const reportAudit = async ({ url, token, entry, fetch: fetchImpl = fetch }) => {
   try {
     const response = await fetchImpl(
-      new URL('/api/v1/security/gate/audit', url),
+      `${url.replace(/\/+$/, '')}/api/v1/security/gate/audit`,
       {
         redirect: 'error',
         method: 'POST',

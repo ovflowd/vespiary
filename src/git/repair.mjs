@@ -295,13 +295,16 @@ async function replacements(request, job, r, { valid, usage, text }) {
  * @param {Job} job - Result */
 function validateReplay({ policy, source, e }, job) {
   const m = job.metadata;
+  if (m.gitError) {
+    // A network failure while publishing the candidate can be retried.
+    throw conflict(m.gitError);
+  }
   if (
     !m.replayChange ||
     !policy.conflicts ||
     job.createdBy !== actor.by ||
     job.parentId !== e.id ||
     job.state !== 'succeeded' ||
-    m.gitError ||
     m.mergeSource !== source.metadata.mergeSource ||
     m.mergeHead !== e.head ||
     m.reviewedBase !== e.reviewedBase ||

@@ -200,11 +200,19 @@ export interface SettingsEntry {
   version: number;
   updatedAt: number | null;
   updatedBy: string | null;
+  /** Set when a newer version stored it: `value` holds the defaults. */
+  unreadable?: true;
+}
+
+export interface ExportOptions {
+  /** Keep `secret:<id>` refs, which only this instance can resolve. */
+  withSecretRefs?: boolean;
+  warn?: (text: string) => void;
 }
 
 /** The subset of `Services` that `applySeed` uses, implemented over the REST API. */
 export type ApiServices = SeedServices & {
-  settings: Pick<Services['settings'], 'get'>;
+  settings: Pick<Services['settings'], 'entry' | 'get'>;
 };
 
 export type AgentName = keyof typeof AGENTS;

@@ -100,15 +100,17 @@ const recordReview = (data, source) => {
  * @param {QueueDeps} deps - The store
  * @param {string} projectId - The resolved project
  * @param {z.output<typeof enqueueSchema>} data - Validated job options
+ * @param {boolean} [integration] - A merge queue job starts at the commit it
+ * names, never at the reviewed head
  */
-const resolveWork = async (deps, projectId, data) => {
+const resolveWork = async (deps, projectId, data, integration = false) => {
   const { store } = deps;
   let source = await parentWork(deps, projectId, data.parentId);
   if (data.kind === 'review') {
     recordReview(data, source);
     return;
   }
-  if (data.mode === 'ro') {
+  if (data.mode === 'ro' || integration) {
     return;
   }
   for (const requested of data.parentId ? [] : [data.branch, data.baseRef]) {
@@ -196,14 +198,20 @@ async function seriesOf(deps, projectId, data, rerunId) {
  * @param {QueueDeps} deps - Services
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
- * @param {{managed:boolean, rerunId?:string}} origin - Managed continuation and verified rerun source
+ * @param {{managed:boolean, rerunId?:string, by?:string}} origin - Managed continuation, verified rerun source and creator
  */
-export const linkWork = async (deps, projectId, data, { managed, rerunId }) => {
+export const linkWork = async (
+  deps,
+  projectId,
+  data,
+  { managed, rerunId, by }
+) => {
   const requested = data.parentId;
+  const integration = by === 'merge-queue' && Boolean(data.metadata.mergeHead);
   if (requested) {
     delete data.metadata.fixOf;
   }
-  await resolveWork(deps, projectId, data);
+  await resolveWork(deps, projectId, data, integration);
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
     await assertFixSlot(deps, data.parentId, managed);
   }

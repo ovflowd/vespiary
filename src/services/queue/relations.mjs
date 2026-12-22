@@ -8,6 +8,9 @@ import { lockJob } from './rows.mjs';
 /** @import {QueueDeps,Project} from '../types.d.ts' */
 /** @typedef {import('zod').output<typeof import('./manage.mjs').enqueueSchema>} Input */
 
+/** Creator of every job the merge queue starts. */
+const MERGE_QUEUE = 'merge-queue';
+
 /** @param {Project} project - Project policy
  * @param {import('zod').output<typeof spawnPolicy>} defaults - Global limits */
 export function policy(project, defaults) {
@@ -40,11 +43,13 @@ function validateOrigin(data) {
   }
 }
 
-/** Serialize budgets on the project row.
+/** Serialize budgets on the project row. The merge queue has its own retry,
+ * repair and batch limits, so its jobs neither need nor use up this budget.
  * @param {QueueDeps} deps - Transaction
  * @param {Project} project - Project
- * @param {Input} data - New job */
-export async function prepareSpawn(deps, project, data) {
+ * @param {Input} data - New job
+ * @param {string} by - Who queues it */
+export async function prepareSpawn(deps, project, data, by) {
   const { store } = deps;
   const legacy = parentType(data) === 'parent' ? data.parentId : null;
   const origin = data.parent ?? data.followUpOf ?? legacy;
@@ -63,16 +68,18 @@ export async function prepareSpawn(deps, project, data) {
     }
     throw invalid('Origin must belong to this project');
   }
-  const swarm = await deps.settings.get('swarm');
-  const limits = policy(project, swarm.spawn);
-  if (!limits.enabled) {
-    throw conflict('Job spawning disabled');
-  }
-  await store.get(`SELECT id FROM projects WHERE id=?${forUpdate(store)}`, [
-    project.id,
-  ]);
   const job = toJob(row);
-  await checkLimits(deps, project.id, origin, limits);
+  if (by !== MERGE_QUEUE) {
+    const swarm = await deps.settings.get('swarm');
+    const limits = policy(project, swarm.spawn);
+    if (!limits.enabled) {
+      throw conflict('Job spawning disabled');
+    }
+    await store.get(`SELECT id FROM projects WHERE id=?${forUpdate(store)}`, [
+      project.id,
+    ]);
+    await checkLimits(deps, project.id, origin, limits);
+  }
   data.labels = [...new Set([...job.labels, ...data.labels])];
   if (legacy) {
     return;
@@ -98,8 +105,8 @@ export async function prepareSpawn(deps, project, data) {
 async function checkLimits({ store, clock }, project, origin, limits) {
   const now = clock.now();
   const rows = await store.all(
-    `SELECT r.related_id,r.created_at FROM job_relations r JOIN jobs j ON j.id=r.job_id WHERE j.project_id=? AND r.relation IN ('parent','followUpOf') AND (r.related_id=? OR r.created_at>=?)`,
-    [project, origin, now - 86400000]
+    `SELECT r.related_id,r.created_at FROM job_relations r JOIN jobs j ON j.id=r.job_id WHERE j.project_id=? AND j.created_by<>? AND r.relation IN ('parent','followUpOf') AND (r.related_id=? OR r.created_at>=?)`,
+    [project, MERGE_QUEUE, origin, now - 86400000]
   );
   if (
     rows.filter(r => r.related_id === origin).length >= limits.maxPerJob ||

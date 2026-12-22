@@ -36,7 +36,7 @@ const failed = (state, detail) => ({
  * @returns {Promise<Response>} The server's response
  */
 const postApproval = ({ url, token, approval, fetch: fetchImpl }) => {
-  const endpoint = new URL('/api/v1/approvals', url);
+  const endpoint = new URL(`${url.replace(/\/+$/, '')}/api/v1/approvals`);
   endpoint.searchParams.set('wait', String(approval.timeoutSec));
 
   return fetchImpl(endpoint, {

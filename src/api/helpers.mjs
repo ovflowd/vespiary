@@ -63,6 +63,19 @@ export const actorOf = request => {
 };
 
 /**
+ * Who a token the caller creates belongs to, so it ends with them. One made
+ * through another token belongs to that token's owner, else to the token.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {string} The person's id, `cli`, or the calling token's id
+ */
+export const tokenOwnerOf = request => {
+  const auth = authOf(request);
+
+  return auth.personId ?? auth.ownerId ?? auth.principal ?? auth.actor;
+};
+
+/**
  * Records an audit row for a mutation made through the API.
  *
  * @param {Services} services - The service layer

@@ -90,6 +90,8 @@ export function rowActions(props) {
       ${jobLink(e.review, 'search', 'View review')}
       ${e.integration && jobLink(e.integration, 'logs', 'Integration log')}
       ${e.checks?.map((/** @type {string} */ id, /** @type {number} */ i) => jobLink(id, 'terminal', i ? 'Candidate log' : 'Baseline log'))}
+      ${e.gate?.job && jobLink(e.gate.job, 'wrench', 'Check repair')}
+      ${e.gate?.review && jobLink(e.gate.review, 'search', 'Repair review')}
     <//>
   <//>`;
 }

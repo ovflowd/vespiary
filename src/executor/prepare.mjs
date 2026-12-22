@@ -12,13 +12,13 @@ import { isFileProject } from '#services/projects.mjs';
 
 import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
-import { isIntegration } from './base-freshness.mjs';
 import { deliver } from './catalog.mjs';
 import { gateSpec } from './completion-gate.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { agentGit, grantSigningConfig } from './git-access.mjs';
 import { gpuEnv, gpuGrant, wantsGpu } from './gpu.mjs';
+import { isIntegration } from './integration-job.mjs';
 import { resetAttempt } from './job-files.mjs';
 import {
   agentEnv,

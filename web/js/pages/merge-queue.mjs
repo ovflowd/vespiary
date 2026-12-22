@@ -266,7 +266,7 @@ function Toolbar({
     </h2>
     <${Badge}
       tone=${paused ? 'warn' : tone}
-      detail=${blocked ? 'Needs owner reconciliation' : undefined}
+      detail=${blocked ? 'Needs owner reconciliation' : lane.pauseReason}
       >${paused ? 'Paused' : status}<//
     >
     ${policies(lane)}

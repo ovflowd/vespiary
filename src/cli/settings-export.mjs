@@ -5,7 +5,7 @@ import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 import { isSecretRef } from '#services/secrets.mjs';
 
-/** @import { Client } from './types.d.ts' */
+/** @import { Client, ExportOptions } from './types.d.ts' */
 
 /**
  * An environment-variable placeholder for a secret that an export cannot
@@ -54,13 +54,15 @@ const secretName = (section, value, path) => {
 
 /**
  * Every written settings section, with stored secrets replaced by `env:`
- * placeholders unless `withSecretRefs`.
+ * placeholders unless `withSecretRefs`. An unreadable section is left out:
+ * its defaults, imported later, would delete what is stored.
  *
  * @param {Client} client - The daemon
- * @param {boolean} withSecretRefs - Keeps `secret:<id>` refs
+ * @param {ExportOptions} options - Whether to keep secret refs, and who hears
+ * of a section left out
  * @returns {Promise<Record<string, unknown>>} Section name → value
  */
-const exportSettings = async (client, withSecretRefs) => {
+const exportSettings = async (client, { withSecretRefs, warn }) => {
   const body = await client.get('/settings');
   /** @type {Record<string, unknown>} */
   const settings = {};
@@ -69,6 +71,13 @@ const exportSettings = async (client, withSecretRefs) => {
     const entry = body.sections?.[section];
 
     if (!entry || entry.version === 0) {
+      continue;
+    }
+
+    if (entry.unreadable) {
+      warn?.(
+        `${section} settings left out: they come from a newer Vespiary. Update this node to export them`
+      );
       continue;
     }
 
@@ -148,14 +157,12 @@ const accountSeed = account => ({
  * `withSecretRefs`.
  *
  * @param {Client} client - The daemon
- * @param {{ withSecretRefs?: boolean }} options - Whether to keep secret refs
+ * @param {ExportOptions} options - Whether to keep secret refs, and who hears
+ * of a section left out
  * @returns {Promise<Record<string, unknown>>} The seed document
  */
 export const exportSeed = async (client, options) => {
-  const settings = await exportSettings(
-    client,
-    Boolean(options.withSecretRefs)
-  );
+  const settings = await exportSettings(client, options);
   const projects = await client.get('/projects', { includeLegacyCi: true });
   const people = await client.get('/people');
   const accounts = await client.get('/accounts');

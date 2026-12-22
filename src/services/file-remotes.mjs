@@ -6,7 +6,13 @@ import { newId } from '#core/ids.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
 import { refToId } from './secrets.mjs';
-import { bindOperations, fromJson, parseInput, toJson } from './utils.mjs';
+import {
+  bindOperations,
+  forUpdate,
+  fromJson,
+  parseInput,
+  toJson,
+} from './utils.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { FileRemote, HostKey, RemoteCredentials } from '#sources/types.d.ts' */
@@ -208,11 +214,12 @@ const list = async ({ store }) => {
  *
  * @param {FileRemotesDeps} deps - The store
  * @param {string} idOrName - The id or name
+ * @param {string} [lock] - What `forUpdate` gives, inside a transaction
  * @returns {Promise<Row>} The row
  */
-const getRow = async ({ store }, idOrName) => {
+const getRow = async ({ store }, idOrName, lock = '') => {
   const row = await store.get(
-    'SELECT * FROM file_remotes WHERE id = ? OR name = ?',
+    `SELECT * FROM file_remotes WHERE id = ? OR name = ?${lock}`,
     [idOrName, idOrName]
   );
 
@@ -296,6 +303,23 @@ const create = async (deps, input) => {
 };
 
 /**
+ * Whether an update points a remote at another server. The default port
+ * written out is still the same one.
+ *
+ * @param {z.output<typeof updateSchema>} data - The validated update
+ * @param {FileRemote} current - The remote before
+ * @returns {boolean} True for a new host or port
+ */
+const movesServer = (data, current) => {
+  const { host: to = current.host, port = current.port } = data;
+  const standard = current.kind === 'smb' ? 445 : 22;
+
+  return (
+    to !== current.host || (port ?? standard) !== (current.port ?? standard)
+  );
+};
+
+/**
  * The columns an update writes. A new host or port drops the pinned key,
  * which belonged to the old server.
  *
@@ -304,9 +328,6 @@ const create = async (deps, input) => {
  * @returns {[string, SqlValue][]} Column and value pairs
  */
 const changedColumns = (data, current) => {
-  const moved =
-    (data.host !== undefined && data.host !== current.host) ||
-    (data.port !== undefined && data.port !== current.port);
   /** @type {Record<string, SqlValue | undefined>} */
   const columns = {
     host: data.host,
@@ -317,7 +338,7 @@ const changedColumns = (data, current) => {
     domain: current.kind === 'smb' ? data.domain : undefined,
     protection: current.kind === 'smb' ? data.protection : undefined,
     labels: data.labels === undefined ? undefined : toJson(data.labels),
-    host_key: moved ? null : undefined,
+    host_key: movesServer(data, current) ? null : undefined,
   };
 
   return /** @type {[string, SqlValue][]} */ (
@@ -335,28 +356,43 @@ const changedColumns = (data, current) => {
  */
 const update = async (deps, idOrName, patch) => {
   const data = parseInput(updateSchema, patch, 'file remote update');
-  const row = await getRow(deps, idOrName);
-  const current = toRemote(row);
-  const credentials = credentialsOf(current.kind, data, false);
-  const columns = changedColumns(data, current);
+  const id = await deps.tx.run(async () => {
+    const row = await getRow(deps, idOrName, forUpdate(deps.store));
+    const current = toRemote(row);
+    const credentials = credentialsOf(current.kind, data, false);
 
-  if (credentials) {
-    await deps.secretsService.update(
-      refToId(String(row.secret_ref)),
-      credentials.value
-    );
-    columns.push(['auth', credentials.auth]);
-  }
+    // The stored credential must never reach a server it was not entered for.
+    if (!credentials && movesServer(data, current)) {
+      const needed =
+        current.kind === 'smb'
+          ? 'password again (API: password, CLI: --password -)'
+          : 'private key or password again (API: privateKey or password, CLI: --key @file or --password -)';
 
-  await deps.tx.run(async () => {
+      throw invalid(
+        `file remote ${current.name}: enter its ${needed} to use it with a new host or port`
+      );
+    }
+
+    const columns = changedColumns(data, current);
+
+    if (credentials) {
+      await deps.secretsService.update(
+        refToId(String(row.secret_ref)),
+        credentials.value
+      );
+      columns.push(['auth', credentials.auth]);
+    }
+
     await deps.store.run(
       `UPDATE file_remotes SET ${[...columns.map(([column]) => `${column} = ?`), 'updated_at = ?'].join(', ')} WHERE id = ?`,
       [...columns.map(([, value]) => value), deps.clock.now(), current.id]
     );
     await changed(deps, current.id, 'updated');
+
+    return current.id;
   });
 
-  return get(deps, current.id);
+  return get(deps, id);
 };
 
 /**

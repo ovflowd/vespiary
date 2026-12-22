@@ -9,7 +9,12 @@ import { Badge, Time } from '../../components/ui.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import * as format from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { approval, entryLink } from '../../lib/merge-queue.mjs';
+import {
+  approval,
+  entryLink,
+  progress,
+  queued,
+} from '../../lib/merge-queue.mjs';
 import {
   bareReason,
   plainReason,
@@ -97,6 +102,9 @@ function details(e) {
   const lines = [
     ...failureLines(e),
     ...(e.history ?? []),
+    e.batchWith?.length && `Batch with ${e.batchWith.join(', ')}`,
+    e.gate?.of && `Repairs ${e.gate.of}`,
+    e.gate?.reason,
     e.depends?.length && `After ${e.depends.join(', ')}`,
     e.candidate && `Candidate ${e.candidate}`,
     e.observedBase && `Verified tip ${e.observedBase}`,
@@ -155,10 +163,10 @@ export function statusCell({ e, active, byId }) {
     needsReconciliation(e) ||
     e.state === 'needs decision' ||
     (e.state === 'waiting' && e.status?.startsWith('Blocked'));
-  const visible = e.stackedOn ? 'waiting' : e.state;
+  const visible = queued(e) ? 'waiting' : e.state;
   const status = blocked ? 'blocked' : visible;
   const reason = statusReason(e, byId);
-  const attempt = attempts(e);
+  const notes = [...progress(e), attempts(e)].filter(Boolean);
   return html`<td class="merge-state">
     <${Badge}
       detail=${details(e)}
@@ -166,7 +174,7 @@ export function statusCell({ e, active, byId }) {
       >${format.sentenceCase(status)}<//
     >
     ${reason && html`<${Reason} text=${reason} />`}
-    ${attempt && html`<div class="small muted">${attempt}</div>`}
+    ${notes.map(note => html`<div class="small muted">${note}</div>`)}
   </td>`;
 }
 

@@ -308,7 +308,7 @@ for (const scenario of [
       await writeFile(join(source, 'reviewed'), 'target');
       git(source, ['add', 'reviewed']);
     }
-    if (scenario === 'reverted prefix' || scenario === 'automatic replay') {
+    if (scenario === 'reverted prefix') {
       git(source, ['revert', '--no-edit', 'HEAD']);
     }
     git(source, ['commit', '--allow-empty', '-qm', 'moved']);
@@ -351,6 +351,14 @@ for (const scenario of [
       assert.match(
         done.resultSummary ?? '',
         /Reviewed changes conflict with target/
+      );
+      assert.equal(done.metadata.pushed, false);
+      return;
+    }
+    if (scenario === 'reverted prefix') {
+      assert.match(
+        String(done.metadata.gitError),
+        /restore a change the target removed.* in first\./
       );
       assert.equal(done.metadata.pushed, false);
       return;

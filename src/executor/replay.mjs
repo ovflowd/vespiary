@@ -5,7 +5,14 @@ import { conflict } from '#core/errors.mjs';
 
 import { renumber, resolveHunks, rewrite } from './conflict-hunks.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
-import { assertReverts, compare } from './replay-compare.mjs';
+import {
+  assertReverts,
+  mergeReviewed,
+  prepareLanding,
+} from './landing-rule.mjs';
+import { protectIgnored } from './merge-work.mjs';
+import { compare } from './replay-compare.mjs';
+import { sharedVersion } from './shared-version.mjs';
 
 /** @import {FinalizeInput,GitOptions,WorkspaceContext} from './types.d.ts' */
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
@@ -64,11 +71,11 @@ async function conflicts({ run, root, report, generated, answers }) {
 }
 
 /** @param {Session} session - Executor checkout
- * @param {{base:string,head:string,fork:string,method:string}} range - Original boundary and current destination */
-async function applyRange(session, { base, head, fork, method }) {
+ * @param {{base:string,head:string,shared:string,method:string}} range - Last version both sides know and current destination */
+async function applyRange(session, { base, head, shared, method }) {
   const { run, answers, report, root } = session;
   const linear = method === 'rebase';
-  const commits = await replayCommits(run, linear, head, fork);
+  const commits = await replayCommits(run, linear, head, shared);
   for (const commit of commits) {
     try {
       await run(['cherry-pick', '--no-commit', commit]);
@@ -130,6 +137,7 @@ async function generatedOutputs({ run, generated, report }, start) {
   }
   await run(['add', '--', ...paths]);
   await run(['commit', '--amend', '--no-edit']);
+  report.files = [...new Set([...report.files, ...paths])];
   delete report.generate;
 }
 
@@ -181,8 +189,16 @@ export async function replay(context, input, options) {
   if (m.generateFrom) {
     await generatedOutputs(session, start);
   } else {
+    // An entry that needs the owner must not reach a repair model first.
+    const { shared } = await prepareLanding(run, { base, head, fork });
+    await protect(context, input, options, [base, head, `${shared}..${head}`]);
     await run(['reset', '--hard', base]);
-    await applyRange(session, { base, head, fork, method: policy.mergeMethod });
+    await applyRange(session, {
+      base,
+      head,
+      shared,
+      method: policy.mergeMethod,
+    });
     if (report.hunks.some(h => h.resolution === undefined)) {
       return report;
     }
@@ -202,9 +218,12 @@ export async function applyApproved(context, input, options) {
   const run = runner(context, input, options);
   const start = await run(['rev-parse', 'HEAD']);
   const base = start.trim();
+  const range = { base, head, fork };
   await run(['merge-base', '--is-ancestor', fork, head]);
   if (m.mergeMethod === 'rebase') {
-    const commits = await replayCommits(run, true, head, fork);
+    const { shared } = await sharedVersion(run, range);
+    await protect(context, input, options, [`${shared}..${head}`]);
+    const commits = await replayCommits(run, true, head, shared);
     for (const commit of commits) {
       await run(['cherry-pick', '--no-commit', commit]);
       const staged = await run(['diff', '--cached', '--raw']);
@@ -212,17 +231,13 @@ export async function applyApproved(context, input, options) {
         await run(['commit', '-C', commit]);
       }
     }
+    await assertReverts(run, { ...range, result: 'HEAD' });
   } else {
-    const tree = await run([
-      'merge-tree',
-      '--write-tree',
-      `--merge-base=${fork}`,
-      base,
-      head,
-    ]);
-    await assertReverts(run, { base, head, fork, result: tree.trim() });
+    const tree = await mergeReviewed(run, range);
+    await assertReverts(run, { ...range, result: tree });
     const current = await run(['rev-parse', `${base}^{tree}`]);
-    if (tree.trim() !== current.trim()) {
+    if (tree !== current.trim()) {
+      await protect(context, input, options, [tree]);
       await commitMerge(run, { base, head, tree });
     }
   }
@@ -230,27 +245,22 @@ export async function applyApproved(context, input, options) {
   return end.trim() !== base;
 }
 
-/** Merge from the original boundary even if the target reverted a prefix.
+/** Merge from the last version both sides know.
  * @param {WorkspaceContext} context - Worktree Git access
  * @param {FinalizeInput} input - Commit identity and job
  * @param {GitOptions} options - Worktree options
  * @param {(ctx:WorkspaceContext,input:FinalizeInput,options:GitOptions)=>Promise<boolean>} commitLeftovers - Signed commit */
 export async function squash(context, input, options, commitLeftovers) {
   const head = sha.parse(input.job.metadata.mergeHead);
-  const base = sha.parse(input.job.metadata.reviewedBase);
-  await context.run(['merge-base', '--is-ancestor', base, head], options);
-  const merged = await context.run(
-    ['merge-tree', '--write-tree', `--merge-base=${base}`, 'HEAD', head],
-    options
-  );
-  const tree = sha.parse(merged.trim());
-  const start = await context.run(['rev-parse', 'HEAD'], options);
-  await assertReverts(args => context.run(args, options), {
-    base: start.trim(),
-    head,
-    fork: base,
-    result: tree,
-  });
+  const fork = sha.parse(input.job.metadata.reviewedBase);
+  /** @type {Run} */
+  const run = args => context.run(args, options);
+  await run(['merge-base', '--is-ancestor', fork, head]);
+  const start = await run(['rev-parse', 'HEAD']);
+  const range = { base: start.trim(), head, fork };
+  const tree = await mergeReviewed(run, range);
+  await assertReverts(run, { ...range, result: tree });
+  await protect(context, input, options, [tree]);
   await context.run(['read-tree', '-m', '-u', 'HEAD', tree], options);
   const committed = await commitLeftovers(context, input, options);
   const actual = await context.run(['rev-parse', 'HEAD^{tree}'], options);
@@ -258,6 +268,40 @@ export async function squash(context, input, options, commitLeftovers) {
     throw new Error('Integration differs from reviewed merge');
   }
   return committed;
+}
+
+/** Refuse to overwrite ignored files with incoming ones.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {FinalizeInput} input - Checkout to protect
+ * @param {GitOptions} options - Checkout
+ * @param {string[]} incoming - Trees and ranges */
+async function protect(context, input, options, incoming) {
+  for (const tree of incoming) {
+    await protectIgnored(context, options, tree, input.workspace.gitDir);
+  }
+}
+
+/** Fold a gate repair into the change it repairs. The target then gets one
+ * commit with the approved message, author and job trailer, and the failing
+ * candidate below the repair never enters its history.
+ * @param {WorkspaceContext} context - Worktree Git access
+ * @param {FinalizeInput} input - Commit identity and job
+ * @param {GitOptions} options - Worktree options */
+export async function repairCommit(context, input, options) {
+  const { metadata: m } = input.job;
+  const base = sha.parse(m.repairFrom);
+  const head = sha.parse(m.mergeHead);
+  const start = sha.parse(input.workspace.baseCommit);
+  const run = runner(context, input, options);
+  await run(['merge-base', '--is-ancestor', base, start]);
+  await run(['merge-base', '--is-ancestor', start, 'HEAD']);
+  const trees = await run(['rev-parse', `${start}^{tree}`, 'HEAD^{tree}']);
+  const [before, after] = trees.trim().split('\n');
+  if (before === after) {
+    throw conflict('The repair changed nothing');
+  }
+  await run(['reset', '--soft', base]);
+  await run(['commit', '-C', head]);
 }
 
 /** @param {WorkspaceContext} context - Git runner
@@ -291,13 +335,13 @@ function runner(context, input, options) {
 /** @param {Run} run - Protected Git
  * @param {boolean} linear - Keep individual commits
  * @param {string} head - Approved head
- * @param {string} fork - Original base */
-async function replayCommits(run, linear, head, fork) {
+ * @param {string} shared - Last version both sides know */
+async function replayCommits(run, linear, head, shared) {
   const history = await run([
     'rev-list',
     '--reverse',
     '--parents',
-    `${fork}..${head}`,
+    `${shared}..${head}`,
   ]);
   if (
     linear &&
@@ -308,14 +352,14 @@ async function replayCommits(run, linear, head, fork) {
   ) {
     throw conflict('Rebase requires linear history');
   }
-  // A single synthetic parent preserves even a reviewed prefix reverted on main.
+  // A single synthetic parent makes Git merge from the shared version.
   let aggregate = '';
   if (!linear) {
     aggregate = await run([
       'commit-tree',
       `${head}^{tree}`,
       '-p',
-      fork,
+      shared,
       '-m',
       'Reviewed range',
     ]);

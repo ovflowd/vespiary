@@ -25,13 +25,15 @@ let d;
  * Runs a command against the test daemon.
  *
  * @param {string[]} args - The arguments
- * @param {{ code?: number }} [options] - The exit code it must end with (0)
+ * @param {{ code?: number, stdin?: string }} [options] - The exit code it must
+ * end with (0), and what it reads
  * @returns {Promise<import('./fixtures/cli.mjs').CliResult>} The result
  */
 const run = async (args, options = {}) => {
   const result = await cli(args, {
     env: { VESPIARY_SOCKET: d.socket },
     cwd: d.home,
+    stdin: options.stdin,
   });
   assert.equal(
     result.code,
@@ -243,5 +245,49 @@ describe('--tools in the CLI', () => {
     const accounts = await run(['git', 'accounts', 'ls']);
     assert.match(accounts.stdout, /\bmine\s+github\.com\s+cli\s/);
     await run(['git', 'accounts', 'rm', 'mine', '--yes']);
+  });
+});
+
+describe('a new host in the CLI', () => {
+  it('needs the token again for a new API URL', async () => {
+    const { git } = d.services;
+    const apiUrl = 'https://new.example.net/api/v4';
+    const move = ['git', 'accounts', 'set', 'lab', '--api-url', apiUrl];
+    const refused = await run(move, { code: 1 });
+    assert.match(refused.stderr, /enter its token or key again .*--secret -/);
+    const kept = await git.getAccount('lab');
+    assert.equal(kept.apiUrl, null);
+
+    await run([...move, '--secret', '-'], { stdin: 'glpat-new\n' });
+    const moved = await git.getAccount('lab');
+    assert.equal(moved.apiUrl, apiUrl);
+  });
+
+  it('needs the password again for a new server', async () => {
+    const { fileRemotes } = d.services;
+    await fileRemotes.create({
+      name: 'nas',
+      kind: 'smb',
+      host: 'nas.example',
+      user: 'me',
+      share: 'docs',
+      password: 'old',
+    });
+    const update = ['projects', 'sources', 'update', 'nas'];
+    const refused = await run([...update, '--host', 'new.example'], {
+      code: 1,
+    });
+    assert.match(refused.stderr, /enter its password again .*--password -/);
+    const kept = await fileRemotes.get('nas');
+    assert.equal(kept.host, 'nas.example');
+
+    await run([...update, '--share', 'music']);
+    await run([...update, '--host', 'new.example', '--password', '-'], {
+      stdin: 'new\n',
+    });
+    const moved = await fileRemotes.get('nas');
+    assert.equal(moved.host, 'new.example');
+    const credentials = await fileRemotes.revealCredentials('nas');
+    assert.deepEqual(credentials, { password: 'new' });
   });
 });

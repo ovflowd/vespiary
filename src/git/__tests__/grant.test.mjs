@@ -316,6 +316,47 @@ describe('git grants', () => {
     assert.equal(revoked2, 0);
   });
 
+  it('releases an old GitLab job token only where it was minted', async () => {
+    await using t = await createTestServices();
+    const { git, kv } = t.services;
+    const { id } = await git.createAccount({
+      label: 'lab',
+      host: 'gitlab.example.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'glpat-old',
+    });
+    const record = {
+      kind: 'gitlab',
+      apiUrl: 'https://gitlab.example.com/api/v4',
+      accountId: id,
+      project: 'acme/web',
+      tokenId: 7,
+    };
+    const release =
+      'https://gitlab.example.com/api/v4/projects/acme%2Fweb/access_tokens/7';
+    const host = createFakeHost({ [`DELETE ${release}`]: { status: 204 } });
+    const deps = {
+      services: t.services,
+      host: { fetch: host.fetch, now: Date.now },
+      log: silent,
+      home: t.paths.home,
+    };
+    await kv.set(MINTED_NAMESPACE, 'j_same', [record]);
+    const same = await releaseGrants(deps, 'j_same');
+    assert.equal(same, 1);
+    assert.equal(host.calls.length, 1);
+
+    await kv.set(MINTED_NAMESPACE, 'j_moved', [record]);
+    await git.updateAccount(id, {
+      apiUrl: 'https://new.example.net/api/v4',
+      secret: 'glpat-new',
+    });
+    const moved = await releaseGrants(deps, 'j_moved');
+    assert.equal(host.calls.length, 1, 'the new token stays with its URL');
+    assert.equal(moved, 0);
+  });
+
   it('gives a read-only job no gh token even with tools on', async () => {
     await using t = await withProject();
     const host = createFakeHost({

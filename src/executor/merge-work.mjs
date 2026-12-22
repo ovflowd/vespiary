@@ -1,0 +1,244 @@
+import { join } from 'node:path';
+
+import { conflict, VespiaryError } from '#core/errors.mjs';
+import { lstatOrNull, readJson, writeFileAtomic } from '#core/fs.mjs';
+/** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
+
+/** Pending work that needs another agent pass. */
+export class UnresolvedMerge extends VespiaryError {
+  /** @param {string} message - Resolution instructions */
+  constructor(message) {
+    super('E_CONFLICT', message);
+  }
+}
+
+/** @param {string|null} [gitDir] - Private Git directory */
+async function protectedPaths(gitDir) {
+  if (!gitDir) {
+    return new Set(/** @type {string[]} */ ([]));
+  }
+  /** @type {string[]} */
+  const paths = await readJson(join(gitDir, 'vespiary-ignored.json'), []);
+  return new Set(paths);
+}
+
+/** Only an explicit addition may promote previously ignored work.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {GitOptions} options - Checkout
+ * @param {string|null} gitDir - Private Git directory */
+export async function addWork(context, options, gitDir) {
+  const paths = await protectedPaths(gitDir);
+  if (!paths.size) {
+    return context.run(['add', '-A'], options);
+  }
+  const others = await context.run(
+    ['ls-files', '--others', '--exclude-standard', '-z'],
+    options
+  );
+  const files = others.split('\0').filter(path => path && !paths.has(path));
+  await context.run(['add', '-u'], options);
+  if (files.length) {
+    await context.run(
+      [
+        '--literal-pathspecs',
+        'add',
+        '--pathspec-from-file=-',
+        '--pathspec-file-nul',
+      ],
+      { ...options, input: [...files, ''].join('\0') }
+    );
+  }
+}
+
+/** Include file/directory replacements in both directions.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {GitOptions} options - Job worktree
+ * @param {string} tree - Incoming tree or range
+ * @param {string|null} [gitDir] - Retained worktree metadata */
+export async function protectIgnored(context, options, tree, gitDir) {
+  const ignored = await context.run(
+    ['ls-files', '-z', '--others', '--ignored', '--exclude-standard'],
+    options
+  );
+  const paths = await protectedPaths(gitDir);
+  if (paths.size) {
+    const list = await context.run(['ls-files', '--others', '-z'], options);
+    const others = new Set(list.split('\0'));
+    for (const path of paths) {
+      if (!others.has(path)) {
+        paths.delete(path);
+      }
+    }
+  }
+  for (const path of ignored.split('\0').filter(Boolean)) {
+    paths.add(path);
+  }
+  if (!paths.size) {
+    return;
+  }
+  if (gitDir && ignored) {
+    await writeFileAtomic(
+      join(gitDir, 'vespiary-ignored.json'),
+      JSON.stringify([...paths])
+    );
+  }
+  const incoming = await context.run(
+    tree.includes('..')
+      ? ['log', '--format=', '--name-only', '--no-renames', '-z', tree, '--']
+      : ['ls-tree', '-rz', '--name-only', tree],
+    options
+  );
+  const files = new Set(incoming.split('\0'));
+  const directories = new Set();
+  for (const path of files) {
+    for (let i = path.indexOf('/'); i >= 0; i = path.indexOf('/', i + 1)) {
+      directories.add(path.slice(0, i));
+    }
+  }
+  for (const path of paths) {
+    const parts = path.split('/');
+    if (
+      directories.has(path) ||
+      parts.some((_, i) => files.has(parts.slice(0, i + 1).join('/')))
+    ) {
+      throw conflict('Base update would overwrite ignored work');
+    }
+  }
+}
+
+/** @param {string} base - Incoming commit */
+export const confirmationFile = base => `merge-resolved-${base}`;
+
+/** Return only marker fragments, even for blobs larger than the command output limit.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {GitOptions} options - Checkout
+ * @param {{tree?:string,path:string,pattern:string,textOnly?:boolean}} search - Marker search */
+function markers(context, options, { tree, path, pattern, textOnly }) {
+  return context.run(
+    [
+      'grep',
+      textOnly ? '-I' : '-a',
+      '-h',
+      '-o',
+      '--no-color',
+      '--no-line-number',
+      ...(tree ? [] : ['--cached']),
+      '-E',
+      pattern,
+      ...(tree ? [tree] : []),
+      '--',
+      `:(literal)${path}`,
+    ],
+    { ...options, allowNoMatch: true }
+  );
+}
+
+/** @param {string} base - Incoming commit */
+const closing = base => `^>+ ${base}(:|\r?$)`;
+
+/** Stage text resolutions and explicitly confirmed marker-free conflicts.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {GitOptions} options - Job worktree
+ * @param {string|null} gitDir - Private Git directory
+ * @param {{jobId:string,pending?:string}} merge - Scratch owner and pending parent */
+export async function stageWork(context, options, gitDir, { jobId, pending }) {
+  const unmerged = await context.run(
+    ['diff', '--name-only', '--diff-filter=U', '-z'],
+    options
+  );
+  if (unmerged) {
+    if (!pending) {
+      throw new UnresolvedMerge('Missing pending merge parent');
+    }
+    const confirmation = await lstatOrNull(
+      join(context.paths.job(jobId).scratch, confirmationFile(pending))
+    );
+    for (const path of unmerged.split('\0').filter(Boolean)) {
+      if (confirmation?.isFile()) {
+        break;
+      }
+      const found = await markers(context, options, {
+        tree: 'AUTO_MERGE',
+        path,
+        pattern: closing(pending),
+        textOnly: true,
+      });
+      if (!found) {
+        throw new UnresolvedMerge(
+          `After resolving all marker-free conflicts, explicitly confirm with touch "$TMPDIR/${confirmationFile(pending)}" or stage the resolutions with git add or git rm`
+        );
+      }
+    }
+    await context.run(
+      [
+        '--literal-pathspecs',
+        'add',
+        '-A',
+        '--pathspec-from-file=-',
+        '--pathspec-file-nul',
+      ],
+      { ...options, input: unmerged }
+    );
+  }
+  const tree = await context.run(['write-tree'], options);
+  const index = tree.trim();
+  await context.run(
+    ['update-ref', `refs/worktree/vespiary-index/${index}`, index],
+    options
+  );
+  await addWork(context, options, gitDir);
+  if (pending) {
+    await checkMarkers(context, options, gitDir, pending);
+  }
+}
+
+/** Inspect the staged blobs directly, including files marked -diff.
+ * Git's opening and closing lines carry labels, unlike a Setext underline.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {GitOptions} options - Checkout
+ * @param {string|null} gitDir - Private Git directory
+ * @param {string} pending - Incoming parent
+ */
+async function checkMarkers(context, options, gitDir, pending) {
+  /** @type {{base:string,tree:string,entries:string[]}|null} */
+  let state = null;
+  if (gitDir) {
+    state = await readJson(join(gitDir, 'vespiary-merge.json'), null);
+  }
+  let entries = state?.entries ?? [];
+  if (state?.base !== pending) {
+    const undo = await context.run(
+      ['ls-files', '--resolve-undo', '-z'],
+      options
+    );
+    entries = undo.split('\0');
+  }
+  const tree = state?.base === pending ? state.tree : 'AUTO_MERGE';
+  const paths = new Set(
+    entries.map(entry => entry.slice(entry.indexOf('\t') + 1))
+  );
+  for (const path of paths) {
+    if (!path) {
+      continue;
+    }
+    const original = await markers(context, options, {
+      tree,
+      path,
+      pattern: closing(pending),
+    });
+    const size = original.indexOf(' ');
+    if (size < 1) {
+      continue;
+    }
+    const pattern = `^(<{${size}}|>{${size}})( |\r?$)`;
+    const staged = await markers(context, options, {
+      path,
+      pattern,
+    });
+    if (staged) {
+      throw new UnresolvedMerge(
+        'Check merged files for unresolved conflict markers'
+      );
+    }
+  }
+}

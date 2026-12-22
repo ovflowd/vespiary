@@ -379,10 +379,11 @@ export const testAccount = async (deps, idOrLabel) => {
     };
   }
 
-  return deps.services.git.recordAccountCheck(
-    account.id,
-    expiresAt === undefined ? { check } : { check, expiresAt }
-  );
+  return deps.services.git.recordAccountCheck(account.id, {
+    check,
+    expiresAt,
+    tested: account,
+  });
 };
 
 /**

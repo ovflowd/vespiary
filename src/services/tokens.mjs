@@ -2,10 +2,15 @@ import { hash, timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
+import {
+  KV as OAUTH_KV,
+  OAUTH_SCOPE_PREFIX,
+} from '#api/auth/oauth/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
-import { notFound } from '#core/errors.mjs';
+import { forbidden, notFound } from '#core/errors.mjs';
 import { newId, randomToken } from '#core/ids.mjs';
 
+import { personPrincipal, record } from './audit.mjs';
 import {
   LAST_USED_RESOLUTION_MS,
   TOKEN_BINDINGS,
@@ -15,7 +20,14 @@ import {
   TOKEN_ROLES,
   TOKEN_SECRET_BYTES,
 } from './constants.mjs';
-import { bindOperations, fromFlag, num, parseInput } from './utils.mjs';
+import { lockPeople } from './people-checks.mjs';
+import {
+  bindOperations,
+  fromFlag,
+  fromJson,
+  num,
+  parseInput,
+} from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
@@ -66,35 +78,68 @@ const toToken = row => ({
 });
 
 /**
- * Creates a token; the token itself is returned only here.
+ * Refuses a token for someone who is not an owner, inside the transaction
+ * that stores it: the request may have been let in just before they lost the
+ * role, and `lockPeople` makes the two wait for each other.
  *
- * @param {ServiceDeps} deps - The store and clock
+ * @param {ServiceDeps} deps - The store
+ * @param {string} personId - Who the token would belong to
+ * @returns {Promise<void>}
+ */
+const assertMayOwn = async (deps, personId) => {
+  await lockPeople(deps);
+
+  const person = await deps.store.get('SELECT roles FROM people WHERE id = ?', [
+    personId,
+  ]);
+
+  if (!fromJson(person?.roles, []).includes('owner')) {
+    throw forbidden('only an owner can create API tokens');
+  }
+};
+
+/**
+ * Creates a token; the token itself is returned only here. One for a person
+ * needs them to be an owner, unless it is an OAuth one: anyone may sign in a
+ * client that only reads.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {z.input<typeof createSchema>} input - Label, role, scope, and the
  * ttl in ms (null: never expires)
  * @returns {Promise<{ id: string, token: string, role: TokenRole,
  * label: string, expiresAt: number | null }>} The token and its metadata
  */
-const create = async ({ store, clock }, input) => {
+const create = async (deps, input) => {
+  const { store, tx, clock } = deps;
   const data = parseInput(createSchema, input, 'token');
   const id = newId(ID_PREFIX.token);
   const secret = randomToken(TOKEN_SECRET_BYTES);
   const now = clock.now();
   const expiresAt = data.ttl ? now + data.ttl : null;
+  const personId = data.scope?.startsWith(OAUTH_SCOPE_PREFIX)
+    ? null
+    : personPrincipal(data.ownerId);
 
-  await store.run(
-    `INSERT INTO api_tokens (id, label, role, token_hash, scope, created_at, expires_at, owner_id, revoked)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-    [
-      id,
-      data.label,
-      data.role,
-      hashSecret(secret),
-      data.scope ?? null,
-      now,
-      expiresAt,
-      data.ownerId ?? null,
-    ]
-  );
+  await tx.run(async () => {
+    if (personId) {
+      await assertMayOwn(deps, personId);
+    }
+
+    await store.run(
+      `INSERT INTO api_tokens (id, label, role, token_hash, scope, created_at, expires_at, owner_id, revoked)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      [
+        id,
+        data.label,
+        data.role,
+        hashSecret(secret),
+        data.scope ?? null,
+        now,
+        expiresAt,
+        data.ownerId ?? null,
+      ]
+    );
+  });
 
   return {
     id,
@@ -160,6 +205,16 @@ const verify = async ({ store, clock }, token) => {
 };
 
 /**
+ * Who a listed token was made by. Tokens from before that was recorded, and
+ * those made with one of them, name nobody.
+ *
+ * @param {Row} row - The row, with its owner's name
+ * @returns {string | null} The person's name, `cli`, or null when unknown
+ */
+const creatorOf = row =>
+  row.owner_name ?? (row.owner_id === 'cli' ? 'cli' : null);
+
+/**
  * Lists tokens, newest first.
  *
  * @param {ServiceDeps} deps - The store
@@ -170,15 +225,16 @@ const verify = async ({ store, clock }, token) => {
 const list = async ({ store }, query = {}) => {
   const rows = await store.all(
     `SELECT t.id, t.label, t.role, t.scope, t.created_at, t.last_used_at,
-            t.expires_at, t.revoked, j.id AS job_id, j.title AS job_title,
-            j.state AS job_state
+            t.expires_at, t.revoked, t.owner_id, p.name AS owner_name,
+            j.id AS job_id, j.title AS job_title, j.state AS job_state
        FROM api_tokens t
+       LEFT JOIN people p ON p.id = t.owner_id
        LEFT JOIN jobs j ON j.id = substr(t.scope, 5) AND t.scope = 'job:' || j.id
        ${query.includeRevoked ? '' : 'WHERE t.revoked = 0'}
        ORDER BY t.created_at DESC`
   );
 
-  return rows.map(toToken);
+  return rows.map(row => ({ ...toToken(row), createdBy: creatorOf(row) }));
 };
 
 /**
@@ -235,6 +291,121 @@ const revokeScope = async ({ store, events }, scope) => {
 };
 
 /**
+ * The access tokens MCP clients hold through a grant. These follow whoever
+ * approved the grant by its own rules (`followApprover`). The grant names its
+ * token, which a scope anyone could once pick does not prove.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<Set<string>>} The token ids
+ */
+const grantedTokens = async ({ store }) => {
+  const rows = await store.all('SELECT value FROM kv WHERE namespace = ?', [
+    OAUTH_KV.refresh,
+  ]);
+
+  return new Set(rows.map(row => fromJson(row.value, {}).accessTokenId));
+};
+
+/**
+ * Whether a machine joined with a token: revoking it would take that machine
+ * offline. A `node:<id>` scope is set before any machine joins, so there only
+ * a used token counts.
+ *
+ * @param {Row} row - The token, with the node it is bound to
+ * @returns {boolean} True when one did
+ */
+const isJoined = row =>
+  row.role === 'node' &&
+  (row.bound_node !== null ||
+    (row.scope?.startsWith('node:') && row.last_used_at !== null));
+
+/**
+ * Revokes and audits the live tokens of some owners, inside a transaction.
+ * Call it last there: on postgres an audit row locks the audit counter until
+ * commit, and other transactions take that lock after those on jobs.
+ *
+ * @param {ServiceDeps} deps - The store, transactor, clock and event bus
+ * @param {(ownerId: string) => boolean} isGone - Whether an owner's tokens end
+ * @returns {Promise<number>} How many tokens were revoked
+ */
+const revokeOwned = async (deps, isGone) => {
+  const { store, tx, clock, events } = deps;
+  const rows = await store.all(
+    `SELECT t.id, t.label, t.role, t.scope, t.owner_id, t.last_used_at,
+            b.value AS bound_node
+       FROM api_tokens t
+       LEFT JOIN kv b ON b.namespace = ? AND b.key = t.id
+      WHERE t.revoked = 0 AND t.owner_id IS NOT NULL
+        AND (t.expires_at IS NULL OR t.expires_at > ?)`,
+    [TOKEN_BINDINGS, clock.now()]
+  );
+  const granted = await grantedTokens(deps);
+  const ending = rows.filter(
+    row => isGone(row.owner_id) && !granted.has(row.id) && !isJoined(row)
+  );
+
+  // One by one: a list of ids could pass sqlite's limit of bound values.
+  for (const row of ending) {
+    await store.run('UPDATE api_tokens SET revoked = 1 WHERE id = ?', [row.id]);
+  }
+
+  for (const row of ending) {
+    await record(deps, {
+      actor: 'vespiary',
+      via: 'daemon',
+      action: 'token.revoke',
+      target: row.id,
+      data: {
+        label: row.label,
+        role: row.role,
+        personId: row.owner_id,
+        reason: 'the person who made it is no longer an owner',
+      },
+    });
+    tx.onCommit(() => events.revoke(`token:${row.id}`));
+  }
+
+  return ending.length;
+};
+
+/**
+ * Revokes the tokens a person made, inside the transaction that removes them
+ * or takes their owner role, after `lockPeople`: only owners may make tokens,
+ * so none may outlast that role.
+ *
+ * @param {ServiceDeps} deps - The store, transactor, clock and event bus
+ * @param {string} personId - The person
+ * @returns {Promise<number>} How many tokens were revoked
+ */
+export const revokeOwnedBy = (deps, personId) =>
+  revokeOwned(deps, ownerId => ownerId === personId);
+
+/**
+ * Revokes the tokens of people who are gone or no longer owners. It ends what
+ * `revokeOwnedBy` could not: tokens left from before it existed, and those of
+ * people an older cluster member changed.
+ *
+ * @param {ServiceDeps} deps - The store, transactor, clock and event bus
+ * @returns {Promise<number>} How many tokens were revoked
+ */
+const revokeOrphans = deps =>
+  deps.tx.run(async () => {
+    await lockPeople(deps);
+
+    const people = await deps.store.all('SELECT id, roles FROM people');
+    const owners = new Set(
+      people
+        .filter(row => fromJson(row.roles, []).includes('owner'))
+        .map(row => row.id)
+    );
+
+    return revokeOwned(
+      deps,
+      ownerId => personPrincipal(ownerId) !== null && !owners.has(ownerId)
+    );
+  });
+
+/**
  * Deletes revoked and long-expired tokens, and the node bindings and
  * platforms of tokens that are gone.
  *
@@ -272,5 +443,6 @@ export const createTokensService = deps =>
     get,
     revoke,
     revokeScope,
+    revokeOrphans,
     prune,
   });

@@ -1,4 +1,5 @@
 import { hasErrorCode, notFound } from '#core/errors.mjs';
+import { assertReadable } from '#services/settings-guard.mjs';
 
 import {
   CHANNEL_KV_PREFIX,
@@ -70,6 +71,7 @@ export const findChannel = async ({ services }, id) => {
 export const updateChannels = async ({ services }, change, by) => {
   for (let attempt = 1; ; attempt++) {
     const entry = await services.settings.entry('messaging');
+    assertReadable(entry);
     const current = /** @type {MessagingSettings} */ (entry.value);
     const channels = change(structuredClone(current.channels));
 

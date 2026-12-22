@@ -633,6 +633,59 @@ describe('git routes', () => {
     });
   }
 
+  it('never sends a stored token to a new API URL', async () => {
+    const account = await d.services.git.createAccount({
+      label: 'moving',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'glpat-stored',
+    });
+    const path = `/git/accounts/${account.id}`;
+    const apiUrl = 'https://new.example.net/api/v4';
+
+    /**
+     * Tests the account with its stored token.
+     *
+     * @returns {Promise<Set<string>>} Where the token went, by origin
+     */
+    const tokenSentTo = async () => {
+      const seen = host.calls.length;
+      const tested = await call(`${path}/test`, { method: 'POST' });
+      assert.equal(tested.status, 200);
+      return new Set(
+        host.calls
+          .slice(seen)
+          .map(
+            ({ url, headers }) =>
+              `${new URL(url).origin} ${headers.authorization}`
+          )
+      );
+    };
+
+    const moving = await call(path, { method: 'PATCH', body: { apiUrl } });
+    const afterRefusal = await tokenSentTo();
+    assert.deepEqual(
+      [...afterRefusal],
+      ['https://gitlab.com Bearer glpat-stored']
+    );
+    assert.equal(moving.status, 400);
+    assert.match(moving.body.error.message, /enter its token or key again/);
+
+    const moved = await call(path, {
+      method: 'PATCH',
+      body: { apiUrl, secret: 'glpat-entered' },
+    });
+    assert.equal(moved.status, 200);
+    assert.equal(moved.body.lastCheck, null);
+    const afterMove = await tokenSentTo();
+    assert.deepEqual(
+      [...afterMove],
+      ['https://new.example.net Bearer glpat-entered']
+    );
+    await d.services.git.removeAccount(account.id);
+  });
+
   it("refuses gh/glab where the account isn't used, or is another host's", async () => {
     const elsewhere = await call('/git/mappings/web', {
       method: 'PUT',

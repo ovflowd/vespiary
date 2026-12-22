@@ -180,15 +180,30 @@ function registerReconcile(io, merge) {
     });
   });
 }
-/** @param {Array<{name:string,base:string,paused:boolean,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string}>}>} lanes - Dashboard response */
+/** @typedef {{batchWith?:string[],attempt?:number,limit?:number,gate?:{attempts:number,limit?:number}}} Progress */
+/** @param {string} label - What repeats
+ * @param {number} count - Used attempts
+ * @param {number|undefined} max - Budget */
+const used = (label, count, max) =>
+  `[${label} ${count}${max ? ` of ${max}` : ''}]`;
+/** @param {Progress} entry - Queue entry
+ * @returns {string[]} Other members of its batch and used attempts */
+function notes({ batchWith, attempt, limit, gate }) {
+  return [
+    batchWith?.length ? `[batch with ${batchWith.join(', ')}]` : '',
+    attempt ? used('attempt', attempt, limit) : '',
+    gate?.attempts ? used('check repair', gate.attempts, gate.limit) : '',
+  ].filter(Boolean);
+}
+/** @param {Array<{name:string,base:string,paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string} & Progress>}>} lanes - Dashboard response */
 export function compact(lanes) {
   if (!lanes.length) {
     return ['No merge queues'];
   }
   return lanes.flatMap(lane => {
     const live = lane.entries.filter(e => e.category !== 'Retired');
-    const lines = live.map(e =>
-      [
+    const lines = live.map(e => {
+      const line = [
         e.status || e.state,
         e.state === 'landing' ? lane.landingLock?.owner : e.id,
         e.title,
@@ -196,10 +211,13 @@ export function compact(lanes) {
         .filter(Boolean)
         .join('  ')
         .replaceAll(/\s+/g, ' ')
-        .slice(0, 160)
-    );
+        .slice(0, 160);
+      return [line, ...notes(e)].join('  ');
+    });
+    const reason = lane.pauseReason ? `: ${lane.pauseReason}` : '';
+    const paused = lane.paused ? ` (paused${reason})` : '';
     return [
-      `${lane.name} → ${lane.base}${lane.paused ? ' (paused)' : ''} · ${live.length} active · ${lane.entries.length - live.length} retired`,
+      `${lane.name} → ${lane.base}${paused} · ${live.length} active · ${lane.entries.length - live.length} retired`,
       ...lines,
     ];
   });

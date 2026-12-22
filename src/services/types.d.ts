@@ -316,6 +316,8 @@ export interface SettingsEntry {
   version: number;
   updatedAt: number | null;
   updatedBy: string | null;
+  /** Set when a newer version stored it: `value` holds the defaults. */
+  unreadable?: true;
 }
 
 /** Cross-slice validation hook, e.g. providers refusing a role they cannot fill. Return a message (or throw) to reject. */
@@ -360,6 +362,8 @@ export interface SettingsDeps extends ServiceDeps {
   secretsService: SecretsService;
   cache: Map<SettingsSection, SettingsEntry>;
   validators: Set<SettingsValidator>;
+  /** Unreadable sections already in the log. */
+  warned: Set<SettingsSection>;
 }
 
 export interface AccountsDeps extends ServiceDeps {

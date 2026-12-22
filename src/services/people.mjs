@@ -27,6 +27,7 @@ import {
   permissionsSchema,
 } from './permissions.mjs';
 import { linkCodes, forgetRemoved, verifiedDm } from './private-chats.mjs';
+import { revokeOwnedBy } from './tokens.mjs';
 import {
   bindOperations,
   forUpdate,
@@ -363,8 +364,9 @@ const writeUpdate = async (deps, person, data) => {
 /**
  * Changes a person. `identities` and `aliases` replace the whole list; `link`
  * and `unlink` change single identities. `permissions: null` gives the person
- * back what their roles give. The last owner keeps the role; with
- * `keepLastPasskey`, so does the last owner holding a passkey.
+ * back what their roles give. Whoever stops being an owner loses the API
+ * tokens they made. The last owner keeps the role; with `keepLastPasskey`, so
+ * does the last owner holding a passkey.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} idOrName - The person's id or name
@@ -378,8 +380,9 @@ const update = async (deps, idOrName, patch, options = {}) => {
   const id = await deps.tx.run(async () => {
     await lockPeople(deps);
     const person = await get(deps, idOrName, { lock: true });
+    const roles = data.roles ?? person.roles;
 
-    await assertOwnerLeft(deps, person, data.roles ?? person.roles);
+    await assertOwnerLeft(deps, person, roles);
 
     const guarded =
       options.keepLastPasskey && data.roles
@@ -390,6 +393,10 @@ const update = async (deps, idOrName, patch, options = {}) => {
       writeUpdate(deps, person, data)
     );
 
+    if (person.roles.includes('owner') && !roles.includes('owner')) {
+      await revokeOwnedBy(deps, person.id);
+    }
+
     return person.id;
   });
 
@@ -398,16 +405,17 @@ const update = async (deps, idOrName, patch, options = {}) => {
 
 /**
  * Removes a person, looked up by id or name, with their passkeys, the
- * sessions those started and their open invites: whoever is gone from People
- * can no longer sign in. The last owner stays; with `keepLastPasskey`, so
- * does whoever holds every passkey left, or the owners' last ones.
+ * sessions those started, their open invites and the API tokens they made:
+ * whoever is gone from People can no longer sign in. The last owner stays;
+ * with `keepLastPasskey`, so does whoever holds every passkey left, or the
+ * owners' last ones.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} personId - The person's id
  * @param {{ keepLastPasskey?: boolean }} [options] - Refuse to remove the
  * last passkeys
- * @returns {Promise<{ person: Person, passkeys: number }>} Who was removed,
- * and how many passkeys went with them
+ * @returns {Promise<{ person: Person, passkeys: number, tokens: number }>} Who
+ * was removed, and how many passkeys and API tokens went with them
  */
 const remove = (deps, personId, options = {}) =>
   deps.tx.run(async () => {
@@ -425,7 +433,9 @@ const remove = (deps, personId, options = {}) =>
     await forgetRemoved(deps, person, {});
     await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
 
-    return { person, passkeys };
+    const tokens = await revokeOwnedBy(deps, person.id);
+
+    return { person, passkeys, tokens };
   });
 
 /**

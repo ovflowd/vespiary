@@ -11,6 +11,12 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Leave empty for the project default. Automatic enrollment uses the first branch.',
   'mergeQueue.approvalMode':
     'Standing approval still requires an owner grant on Approvals.',
+  'mergeQueue.batchSize':
+    'Entries that share one run of the checks and land together. 1 turns batches off.',
+  'mergeQueue.batchWaitSeconds':
+    'How long the first entry waits for others before its checks start.',
+  'mergeQueue.gateRepairAttempts':
+    'If checks fail, an agent repairs the change and a reviewer has to approve the new commit. 0 turns this off.',
   'mergeQueue.speculativeGroupSize': 'Only 1 is supported in 0.3.0.',
   'mergeQueue.mergeMethod':
     'Rebase for a fast-forward, squash into one commit or keep the job’s commits.',

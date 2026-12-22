@@ -32,7 +32,7 @@ async function fixture(t) {
   await run('branch', 'reviewed', c);
   let attempts = 0;
   /** @param {string} head - Candidate
-   * @param {{expected?:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:boolean}} target - Method, target tip and reviewed range */
+   * @param {{expected?:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:boolean|string[],parts?:import('../reviewed-range.mjs').Candidate[]}} target - Method, target tip and reviewed range */
   async function land(head, { expected = moved, ...target }) {
     const cwd = join(t.paths.home, `landing-${attempts++}`);
     await mkdir(cwd);
@@ -105,8 +105,13 @@ it('accepts a verified repair that changes the approved patch', async () => {
   await using t = await createTestServices();
   const { land, commit, moved } = await fixture(t);
   const combined = await commit(moved, ['combined', 'c']);
-  await assert.rejects(land(combined, {}), /differs from the reviewed/);
-  const result = await land(combined, { repaired: true });
+  for (const repaired of [undefined, [], ['c']]) {
+    await assert.rejects(
+      land(combined, { repaired }),
+      /differs from the reviewed change in combined$/
+    );
+  }
+  const result = await land(combined, { repaired: ['combined'] });
   assert.equal(result?.confirmed, true);
 });
 
@@ -157,6 +162,138 @@ it('refuses a rebase whose commits differ from the reviewed ones', async () => {
   await assert.rejects(land(hidden, range), /differs from the reviewed commit/);
   const result = await land(clean, range);
   assert.equal(result?.confirmed, true);
+});
+
+it('refuses a rebase that leaves out a reviewed commit', async () => {
+  await using t = await createTestServices();
+  const { land, commit, run, moved, b, c } = await fixture(t);
+  const reviewed = await commit(c, ['d']);
+  await run('branch', '-f', 'reviewed', reviewed);
+  const range = { method: 'rebase', reviewedBase: b, reviewed };
+  const partial = await commit(moved, ['c']);
+  await assert.rejects(land(partial, range), /omits a reviewed commit/);
+  // The target may already have the change that is missing.
+  const expected = await commit(moved, ['d']);
+  const rest = await commit(expected, ['c']);
+  const result = await land(rest, { ...range, expected });
+  assert.equal(result?.confirmed, true);
+});
+
+it('accepts a rebase without a commit that the target contains', async () => {
+  await using t = await createTestServices();
+  const { land, commit, run, moved, b, c } = await fixture(t);
+  const reviewed = await commit(c, ['d']);
+  await run('branch', '-f', 'reviewed', reviewed);
+  const range = { method: 'rebase', reviewedBase: b, reviewed };
+  // The target took c and changed it later, so applying c again conflicts.
+  const merged = await commit(moved, ['b', 'c'], [moved, c]);
+  await run('read-tree', merged);
+  const file = join(t.paths.home, 'later');
+  await writeFile(file, 'later\n');
+  const blob = await run('hash-object', '-w', file);
+  await run('update-index', '--cacheinfo', '100644', blob, 'c');
+  const tree = await run('write-tree');
+  const expected = await run('commit-tree', tree, '-p', merged, '-m', 'later');
+  const head = await commit(expected, ['d']);
+  const result = await land(head, { ...range, expected });
+  assert.equal(result?.confirmed, true);
+});
+
+it('refuses a rebase that leaves out commits which cancel each other', async () => {
+  await using t = await createTestServices();
+  const { land, commit, run, moved, b, c } = await fixture(t);
+  const added = await commit(c, ['notes']);
+  const dropped = await run(
+    'commit-tree',
+    `${c}^{tree}`,
+    '-p',
+    added,
+    '-m',
+    'drop'
+  );
+  const reviewed = await commit(dropped, ['d']);
+  await run('branch', '-f', 'reviewed', reviewed);
+  const range = { method: 'rebase', reviewedBase: b, reviewed };
+  const first = await commit(moved, ['c']);
+  const short = await commit(first, ['d']);
+  await assert.rejects(land(short, range), /omits a reviewed commit/);
+});
+
+it('checks every part of a push against its own approval', async () => {
+  await using t = await createTestServices();
+  const { land, commit, run, base, moved, b, c } = await fixture(t);
+  const other = await commit(base, ['z']);
+  await run('branch', 'other', other);
+  const first = await commit(moved, ['c']);
+  const second = await commit(first, ['z']);
+  const c1 = { expected: moved, head: first, reviewed: c, reviewedBase: b };
+  const z1 = {
+    expected: first,
+    head: second,
+    reviewed: other,
+    reviewedBase: base,
+  };
+  const mixed = await commit(first, ['z', 'unapproved']);
+  const empty = await run(
+    'commit-tree',
+    `${first}^{tree}`,
+    '-p',
+    first,
+    '-m',
+    'z'
+  );
+  for (const method of ['squash', 'rebase']) {
+    for (const [head, parts, refusal] of /** @type {const} */ ([
+      [first, [c1, { ...z1, head: first }], /already landed/],
+      [first, [c1, z1], /do not add up/],
+      [second, [c1], /do not add up/],
+      [second, [z1, c1], /do not follow/],
+      [mixed, [c1, { ...z1, head: mixed }], /differs|outside the reviewed/],
+      [empty, [c1, { ...z1, head: empty }], /differs/],
+    ])) {
+      const list = parts.map(part => ({ ...part, method }));
+      await assert.rejects(land(head, { parts: list }), refusal);
+    }
+    const parts = [c1, z1].map(part => ({ ...part, method }));
+    const result = await land(second, { parts });
+    assert.equal(result?.confirmed, true);
+  }
+});
+
+it('refuses a batch with a change the target reverted', async () => {
+  await using t = await createTestServices();
+  const { land, commit, run, base } = await fixture(t);
+  // The target took x from the first branch and reverted it. Git's own merge
+  // base would now start above x.
+  const prefix = await commit(base, ['x']);
+  const one = await commit(prefix, ['y']);
+  const two = await commit(base, ['z']);
+  await run('branch', 'one', one);
+  await run('branch', 'two', two);
+  const empty = await run('rev-parse', `${base}^{tree}`);
+  const expected = await run(
+    'commit-tree',
+    empty,
+    '-p',
+    prefix,
+    '-m',
+    'revert x'
+  );
+  /** @param {string[]} files - What the first member adds */
+  async function batch(files) {
+    const first = await commit(expected, files);
+    const second = await commit(first, ['z']);
+    const range = { reviewedBase: base, method: 'squash' };
+    const parts = [
+      { ...range, expected, head: first, reviewed: one },
+      { ...range, expected: first, head: second, reviewed: two },
+    ];
+    return land(second, { expected, parts });
+  }
+  // Only the owner knows whether x should land again.
+  for (const files of [['y'], ['x', 'y']]) {
+    await assert.rejects(batch(files), /cannot tell which is right/);
+  }
 });
 
 it('accepts a union merge the target attributes ask for', async () => {

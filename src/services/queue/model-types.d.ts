@@ -36,6 +36,7 @@ export interface JobFailure {
   /** The satellite wrapper whose final usage may still be in flight. */
   attempt?: string;
   memory?: JobResult['memory'];
+  baseMoved?: boolean;
   modelRejected?: boolean;
   error: string;
   retryable?: boolean;

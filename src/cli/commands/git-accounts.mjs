@@ -304,7 +304,7 @@ const registerChanges = (io, accounts) => {
     .argument('<account>', 'id or label')
     .option('--label <label>', 'rename it')
     .option('--username <name>', 'HTTPS username')
-    .option('--api-url <url>', "the host's API")
+    .option('--api-url <url>', "the host's API (a new one needs --secret too)")
     .option('--secret <value>', 'a new token or key: -, @file or env:NAME')
     .option('--default', "make it the host's default")
     .option('--no-default', 'stop it being the default')

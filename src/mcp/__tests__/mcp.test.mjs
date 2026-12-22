@@ -1134,6 +1134,115 @@ describe('MCP server', () => {
     await d.services.people.remove(asker.id);
   });
 
+  /**
+   * Queues work as the orchestrator.
+   *
+   * @param {{ project: string, request_id?: string }} args - Where, and for
+   * which request
+   */
+  const enqueue = args =>
+    call(clients.orchestrator, 'queue_enqueue', {
+      title: 'more',
+      prompt: 'more',
+      ...args,
+    });
+
+  it("holds a request from a job's agent to what the person behind the job may request", async t => {
+    const { services } = d;
+    await createProject(services, 'alpha');
+    const owner = await services.people.create({
+      name: 'Olga',
+      roles: ['owner'],
+    });
+    const limited = await services.people.create({
+      name: 'Bob',
+      roles: ['member'],
+      permissions: { actions: ['ask', 'request'], projects: ['alpha'] },
+    });
+    /**
+     * Lets the agent of a job in alpha ask the orchestrator for work.
+     *
+     * @param {import('#services/types.d.ts').Actor} actor - Who queued the job
+     * @returns {Promise<string>} The id of the request
+     */
+    const askFromJob = async actor => {
+      const job = await services.queue.enqueue(
+        { project: 'alpha', title: 'work', prompt: 'work' },
+        actor
+      );
+      const { token } = await services.tokens.create({
+        label: 'agent',
+        role: 'agent',
+        scope: `job:${job.id}`,
+      });
+      const agent = await connect(d.url, token);
+      t.after(() => agent.close());
+      const posted = await ok(agent, 'post_request', {
+        title: 'More work',
+        text: 'Please do this in demo',
+      });
+
+      return posted.data.id;
+    };
+    /**
+     * Expects a request to be good for work in alpha, but not in demo.
+     *
+     * @param {string} id - The request
+     * @param {RegExp} reason - Why not in demo
+     */
+    const onlyInAlpha = async (id, reason) => {
+      const elsewhere = await enqueue({ project: 'demo', request_id: id });
+      assert.match(elsewhere.text, reason);
+      const unattributed = await enqueue({ project: 'demo' });
+      assert.equal(unattributed.isError, true);
+      assert.match(unattributed.text, new RegExp(id));
+      const allowed = await enqueue({ project: 'alpha', request_id: id });
+      assert.match(allowed.text, /Queued/);
+      await services.requests.close(id, { by: 'test' });
+    };
+
+    const fromChat = await askFromJob({ by: 'cli', personId: limited.id });
+    await onlyInAlpha(fromChat, /Bob may not request in demo/);
+    const fromDashboard = await askFromJob({ by: `person:${limited.id}` });
+    await onlyInAlpha(fromDashboard, /Bob may not request in demo/);
+    const fromReview = await askFromJob({ by: 'review-autopilot' });
+    await onlyInAlpha(fromReview, /nobody knows for whom its job runs/);
+
+    for (const actor of [
+      { by: 'cli', personId: owner.id },
+      { by: `person:${owner.id}` },
+      { by: 'cli' },
+    ]) {
+      const id = await askFromJob(actor);
+      const done = await enqueue({ project: 'demo', request_id: id });
+      assert.match(done.text, /Queued/);
+      await services.requests.close(id, { by: 'test' });
+    }
+
+    const late = await askFromJob({ by: `person:${limited.id}` });
+    const unknown = await askFromJob({ by: 'review-autopilot' });
+    const deleted = await askFromJob({ by: 'cli' });
+    const { jobId } = await services.requests.get(deleted);
+    await services.queue.cancel(String(jobId), { by: 'test' });
+    await services.jobs.removeOne(String(jobId), { by: 'test' });
+    const orphaned = await enqueue({ project: 'demo', request_id: deleted });
+    assert.match(orphaned.text, /nobody knows for whom its job runs/);
+
+    await services.people.remove(limited.id);
+    await services.people.create({ name: 'Vera', roles: ['observer'] });
+    const gone = await enqueue({ project: 'demo', request_id: late });
+    assert.match(gone.text, /no longer a known person/);
+    await services.requests.close(late, { by: 'test' });
+    const nobodyLimited = await enqueue({
+      project: 'demo',
+      request_id: unknown,
+    });
+    assert.match(nobodyLimited.text, /Queued/);
+    await services.requests.close(unknown, { by: 'test' });
+
+    await services.queue.clear({}, { by: 'test' });
+  });
+
   it('reports projects without embedded credentials, usage and nodes', async () => {
     const project = {
       name: 'secret-repo',

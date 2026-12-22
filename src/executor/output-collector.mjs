@@ -14,7 +14,8 @@ import { createUsageAccumulator } from '#providers/usage.mjs';
 
 /**
  * Applies one parsed event to the text collected so far: a tool call starts a
- * new stream of text, a result replaces it.
+ * new stream of text, a result replaces it. An error counts until the agent
+ * reports that it finished normally after all.
  *
  * @param {CollectedText} collected - What has been collected, changed in place
  * @param {ProviderEvent} event - The event
@@ -29,8 +30,12 @@ const applyEvent = (collected, event) => {
   } else if (event.type === 'result') {
     collected.resultText = event.text || collected.resultText;
     collected.isError ||= Boolean(event.isError);
+    collected.errored = false;
   } else if (event.type === 'error') {
     collected.lastError = event.message ?? 'error';
+    collected.errored = true;
+  } else if (event.turnCompleted) {
+    collected.errored = false;
   }
 };
 
@@ -40,6 +45,7 @@ const newTurn = () => ({
   resultText: null,
   streamText: '',
   lastError: null,
+  errored: false,
   isError: false,
 });
 /**
@@ -123,7 +129,7 @@ export const createOutputCollector = parseOutputLine => {
         sessionId: collected.sessionId,
         finalText: (collected.resultText ?? collected.streamText).trim(),
         lastError: collected.lastError,
-        isError: collected.isError,
+        isError: collected.isError || collected.errored,
         usage: usage.result(),
         windows,
       };

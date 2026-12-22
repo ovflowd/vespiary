@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { conflict } from '#core/errors.mjs';
+import { VespiaryError, conflict, isVespiaryError } from '#core/errors.mjs';
 import { git, gitEnvironmentFrom } from '#executor/git.mjs';
 import {
   DEFAULT_BRANCH_PREFIX,
@@ -9,6 +9,7 @@ import {
 } from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 
+import { landingTip, landingUnits } from './batch.mjs';
 import { fastForward } from './fast-forward.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
 import { hostDeps } from './host-deps.mjs';
@@ -16,10 +17,11 @@ import { assertLease, leaseKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { readLane, reviewed } from './queue-state.mjs';
 import { assertApprovals } from './range-approval.mjs';
+import { assertOrigins, origins } from './repair-origin.mjs';
 import { allowGrant } from './repair-policy.mjs';
 import { assertPolicy } from './repair.mjs';
 import { requiredCheckReader } from './required-reader.mjs';
-import { includesCommit, landingMethod } from './reviewed-range.mjs';
+import { candidateOf, landingMethod } from './reviewed-range.mjs';
 import { prepareTransport } from './transport.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -46,25 +48,18 @@ export function approver(lane, entry, now, standing = true) {
       : undefined)
   );
 }
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} project - Pinned remote
- * @param {Lane} lane - Target
- * @param {{entry:Entry,options:import('#executor/types.d.ts').GitOptions}} target - Leader transport
- */
-async function authorize(ctx, project, lane, { entry, options }) {
+/** @typedef {{ctx:ModuleContext,project:Project,state:Lane,policy:Awaited<ReturnType<typeof policyFor>>,options:import('#executor/types.d.ts').GitOptions}} Authority */
+
+/** Every member of a batch needs its own current review and approval.
+ * @param {Authority} authority - Current settings and queue
+ * @param {Entry} entry - Entry as it was tested */
+async function authorizeEntry(authority, entry) {
+  const { ctx, project, state, policy, options } = authority;
   const { services } = ctx;
-  const fresh = await services.projects.get(project.id);
-  const state = await readLane(ctx, fresh, lane.base);
-  const policy = await policyFor(ctx, fresh);
   const active = state.entries.find(e => e.id === entry.id);
   const job = await services.jobs.get(entry.id);
-  const review = await reviewed(ctx, fresh, job);
-  await assertLease(ctx, leaseKey(project.source, lane.base), entry.inFlight);
-  const leader = await ctx.verifyLeader();
+  const review = await reviewed(ctx, project, job);
   if (
-    !leader ||
-    state.paused ||
-    state.key !== lane.key ||
     active?.state !== 'landing' ||
     active.inFlight !== entry.inFlight ||
     active.candidate !== entry.candidate ||
@@ -78,12 +73,52 @@ async function authorize(ctx, project, lane, { entry, options }) {
   ) {
     throw conflict('Landing authorization changed');
   }
-  await assertApprovals(ctx, fresh, state, active);
+  await assertApprovals(ctx, project, state, active);
   await assertPolicy(ctx, active, policy, true);
-  const { branch, tip } = await reviewedTip(fresh.source, job, options);
-  if (tip !== entry.head) {
-    await services.reviews.observe(project.id, branch, tip);
-    throw conflict('Reviewed branch moved');
+  await assertOrigins(ctx, project, state, active);
+  for (const { id, head } of [entry, ...origins(state, active)]) {
+    const work = await services.jobs.get(id);
+    const { branch, tip } = await reviewedTip(project.source, work, options);
+    if (tip !== head) {
+      await services.reviews.observe(project.id, branch, tip);
+      throw conflict('Reviewed branch moved');
+    }
+  }
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Pinned remote
+ * @param {Lane} lane - Target
+ * @param {{entry:Entry,options:import('#executor/types.d.ts').GitOptions}} target - Leader transport
+ */
+async function authorize(ctx, project, lane, { entry, options }) {
+  const fresh = await ctx.services.projects.get(project.id);
+  const state = await readLane(ctx, fresh, lane.base);
+  const policy = await policyFor(ctx, fresh);
+  await assertLease(ctx, leaseKey(project.source, lane.base), entry.inFlight);
+  const leader = await ctx.verifyLeader();
+  const saved = state.entries.find(e => e.id === entry.id);
+  if (
+    !leader ||
+    state.paused ||
+    state.key !== lane.key ||
+    JSON.stringify(saved?.batch) !== JSON.stringify(entry.batch)
+  ) {
+    throw conflict('Landing authorization changed');
+  }
+  const authority = { ctx, project: fresh, state, policy, options };
+  for (const item of landingUnits(lane, entry)) {
+    try {
+      await authorizeEntry(authority, item);
+    } catch (error) {
+      if (entry.batch && isVespiaryError(error)) {
+        throw new VespiaryError(error.code, error.message, {
+          cause: error,
+          details: { member: item.id },
+        });
+      }
+      throw error;
+    }
   }
 }
 /** The reviewed work branch: the job's own, else the name the executor chose.
@@ -164,7 +199,9 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
   if (entry.state !== 'landing' || before !== entry.base) {
     return before;
   }
-  const { candidate: head, branch, base: expected } = entry;
+  const units = landingUnits(lane, entry);
+  const { candidate: head, branch } = landingTip(lane, entry);
+  const expected = entry.base;
   if (!head || !branch || !entry.actor) {
     throw conflict('Missing candidate');
   }
@@ -177,10 +214,10 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
       ...target,
       transport: grant.transport,
       branch,
-      method: landingMethod(entry, policy.mergeMethod),
-      reviewed: entry.head,
-      reviewedBase: entry.reviewedBase,
-      repaired: Boolean(entry.repair && !entry.repair.report.equivalent),
+      // Only a single commit can use a host API that cannot pin the old tip.
+      method:
+        units.length > 1 ? 'batch' : landingMethod(entry, policy.mergeMethod),
+      parts: units.map(item => candidateOf(item, policy.mergeMethod)),
       verify: policy.requireSignature,
       publicKey,
     },
@@ -193,20 +230,21 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
   if (tip !== head) {
     return tip;
   }
-  if (!result.confirmed) {
-    entry.reason = `landed (read-back), ${result.status}`;
-  }
-  if (entry.direct) {
-    return head;
-  }
-  cleanup.defer(() =>
-    cleanupBranch(ctx, { grant, options }, lane, {
+  for (const item of units) {
+    if (!result.confirmed) {
+      item.reason = `landed (read-back), ${result.status}`;
+    }
+    if (item.direct || !item.branch || !item.candidate) {
+      continue;
+    }
+    const landed = {
       source,
-      branch,
-      head,
-      id: entry.integration ?? entry.id,
-    })
-  );
+      branch: item.branch,
+      head: item.candidate,
+      id: item.integration ?? item.id,
+    };
+    cleanup.defer(() => cleanupBranch(ctx, { grant, options }, lane, landed));
+  }
   return head;
 }
 
@@ -324,53 +362,6 @@ export async function reconcile(current, { head, expected }, result) {
  * @param {string} id - Executor job */
 function isIntegrationBranch(branch, id) {
   return branch === `vespiary/${id}` || branch === `vespiary-${id}`;
-}
-
-/** Read only the protected branch. The integration branch may already be gone.
- * @param {ModuleContext} ctx - Daemon
- * @param {Project} project - Pinned remote
- * @param {Lane} lane - Protected branch
- * @param {Entry} entry - Ambiguous landing */
-export async function inspectCandidate(ctx, project, lane, entry) {
-  await using cleanup = new AsyncDisposableStack();
-  const { options } = await access(ctx, project, cleanup, entry);
-  const { source } = project;
-  const candidate = entry.candidate;
-  if (!candidate) {
-    throw conflict('Missing candidate');
-  }
-  const tip = await readBase(source, lane.base, options);
-  if (tip === candidate) {
-    return {
-      tip,
-      outcome: 'landed',
-      explanation: 'The remote tip matches the candidate exactly.',
-    };
-  }
-  await git(['init', '--bare', '--quiet'], options);
-  await fetchHistory(options, source, lane.base, tip);
-  const included = await includesCommit(options, tip, candidate);
-  if (!included) {
-    return {
-      tip,
-      outcome: 'not-landed',
-      explanation:
-        'The remote history excludes the candidate. Confirm no push is still in flight before requeuing.',
-    };
-  }
-  if (entry.state !== 'unknown: verify' || !entry.base || tip === entry.base) {
-    throw conflict('Cannot confirm a descendant for this entry');
-  }
-  const advanced = await includesCommit(options, tip, entry.base);
-  if (!advanced) {
-    throw conflict('Remote history does not contain the recorded base');
-  }
-  return {
-    tip,
-    outcome: 'landed-descendant',
-    explanation:
-      'The branch advanced beyond the candidate. The tip descends from both the candidate and the recorded base. Marking it landed keeps later commits and prevents replay.',
-  };
 }
 
 /** @param {import('#executor/types.d.ts').GitOptions} options - Private repository

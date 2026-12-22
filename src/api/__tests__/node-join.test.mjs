@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { createClusterModule } from '#cluster/index.mjs';
+import { prepareJoin } from '#cluster/join.mjs';
 import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
 import { VERSION } from '#core/version.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
+import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 
 import { joinCommand } from '../routes/node-join.mjs';
 
@@ -93,6 +94,57 @@ describe('tokens for new nodes', () => {
       version: VERSION,
     });
     assert.equal(joined.node.id, 'n_gpubox', 'the token joins a node');
+  });
+
+  it('ends with the owner who made it, unless a machine has joined with it', async () => {
+    const { people, tokens } = d.services;
+    await people.create({ name: 'Stays', roles: ['owner'] });
+    const maker = await people.create({ name: 'Maker', roles: ['owner'] });
+    const post = await ownerPost(d, maker.id);
+    /** @type {Record<string, { id: string, token: string }>} */
+    const made = {};
+
+    for (const name of ['unused', 'checked', 'joined']) {
+      const { status, body } = await post('/nodes/join-tokens', { name });
+      assert.equal(status, 201);
+      made[name] = body.token;
+    }
+
+    // `init --join` only checks the primary; the daemon's first start joins.
+    await prepareJoin({ url: d.url, token: made.checked.token });
+    const machine = {
+      nodeId: 'n_joined',
+      name: 'joined',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    };
+    const client = createRemoteQueueClient({
+      primaryUrl: d.url,
+      token: made.joined.token,
+    });
+    await client.join(machine);
+
+    await people.update(maker.id, { roles: ['member'] });
+
+    for (const name of ['unused', 'checked']) {
+      await assert.rejects(
+        createRemoteQueueClient({
+          primaryUrl: d.url,
+          token: made[name].token,
+        }).join({ ...machine, nodeId: `n_${name}`, name }),
+        { code: 'E_UNAUTHENTICATED' },
+        name
+      );
+    }
+
+    await people.remove(maker.id);
+    await tokens.revokeOrphans();
+    const beat = await client.nodeHeartbeat();
+    assert.equal(beat.draining, false);
+    await client.smokeLease();
+    const again = await client.join(machine);
+    assert.equal(again.node.id, 'n_joined');
   });
 
   it('warns when other machines could not use the address', async () => {

@@ -380,13 +380,15 @@ export const registerPeopleCommands = (io, program) => {
     .command('rm')
     .alias('remove')
     .argument('<name>', PERSON_NAME)
-    .description('remove a person, with their passkeys and invites');
+    .description(
+      'remove a person, with their passkeys, invites and API tokens'
+    );
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, name) => {
     const client = await ctx.client();
     const current = await client.get(`/people/${enc(name)}`);
     await ctx.confirm(
-      `Remove ${current.name} (${current.id})? Their dashboard passkeys and open invites go too.`
+      `Remove ${current.name} (${current.id})? Their dashboard passkeys, open invites and the API tokens they made go too.`
     );
 
     await client.delete(`/people/${enc(current.id)}`);

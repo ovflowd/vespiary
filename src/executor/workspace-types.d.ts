@@ -26,6 +26,7 @@ export interface Workspace {
   reviewFiles?: string[];
   baseCommit: string | null;
   baseUpdate?: string;
+  pendingMerge?: string;
   integratedTree?: string;
   /** False when an earlier attempt's worktree was reused. */
   created: boolean;
@@ -133,6 +134,8 @@ export interface WorkspaceManager {
 }
 
 export interface GitOptions {
+  allowNoMatch?: boolean;
+  input?: string;
   cwd?: string;
   env: Record<string, string>;
   timeoutMs?: number;

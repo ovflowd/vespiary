@@ -376,7 +376,9 @@ Set them with `--option key=value` at `messaging add`, or later with
 `vespiary messaging set <id> option.<key> <value>`.
 
 - `issueBase`: the URL that `#123` in this channel links to, instead of `instance.issueBase`.
-- `apiRoot` (Telegram): a self-hosted Bot API server instead of `https://api.telegram.org`.
+- `apiRoot` (Telegram): a self-hosted Bot API server instead of `https://api.telegram.org`. The stored
+  bot token is never sent to a new one, so change both at once with `vespiary config edit messaging`:
+  set `apiRoot` and replace the `secret:` reference with the token.
 - `phone` (WhatsApp): the number `pair` uses for a pairing code when `--phone` is not given.
 
 ## Voice notes
@@ -390,7 +392,9 @@ vespiary messaging voice none
 
 `whisper-cpp` runs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) locally, so audio never
 leaves the machine. It needs `ffmpeg` on the `PATH` to read the Opus files WhatsApp and Telegram
-send. The choice is stored in `messaging.voice.transcriber`.
+send. The choice is stored in `messaging.voice.transcriber`. A new `--base-url` needs `--api-key` again,
+since a stored key is never sent to another endpoint. If the new one needs no key, clear the stored key
+first with `vespiary config set messaging.voice.openai.apiKey null`.
 
 From an `owner` or `approver`, the orchestrator gets the transcript and the audio file. From anyone
 else it gets only the transcript, and the file is deleted.

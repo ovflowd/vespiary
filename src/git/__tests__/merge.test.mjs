@@ -1264,7 +1264,7 @@ it('retires approved reviews on every confirmed landing', async () => {
       ctx,
       old,
       { ...old, entries: [entry] },
-      { entry, outcome }
+      { entries: [entry], outcome }
     );
     const recoveries = t
       .eventsOf('alert')

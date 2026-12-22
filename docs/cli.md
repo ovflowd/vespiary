@@ -6,8 +6,9 @@ does, the CLI does too. `vespiary <command> --help` lists every subcommand and f
 ## Merge queue
 
 Run `vespiary merge-queue ls` to see which job is landing, how many jobs are ahead of
-each waiting entry and why work is blocked. Add `--json` for lock details and retired
-entries. See the [merge queue guide](merge-queue.md) for retry and approval commands.
+each waiting entry and why work is blocked. It also shows which entries land together and
+how many retries and repairs they used. Add `--json` for lock details and retired entries.
+See the [merge queue guide](merge-queue.md) for retry and approval commands.
 
 ## Local and remote
 
@@ -154,7 +155,7 @@ The rest are groups of subcommands:
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
   `link`, `unlink`, `link-code`, `names` (looks up the names behind chat identities with the
-  connected bots), `rm` (their passkeys and invites go too), and their dashboard
+  connected bots), `rm` (their passkeys, invites and API tokens go too), and their dashboard
   passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's and their
   open invites, `invite <name>` makes a one-time link that adds a passkey for them (`--role` adds
   them first, `--ttl`, `--label`)
@@ -184,7 +185,9 @@ The rest are groups of subcommands:
 - `models`, local models ([providers.md](providers.md#local-models-ollama-and-mlx)): `search` the
   catalogue (`--runtime`, `--tag`), `ls` what each node has, `pull <model>` and `rm <model>` on a
   node (`--node`, `--runtime mlx`), admin only; `pull` follows the download unless `--no-wait`
-- `tokens`, API tokens: `ls`, `create`, `revoke`
+- `tokens`, API tokens: `ls` (`by` is who made it: a person, `cli` for the CLI on the server, or
+  `-` when unknown), `create`, `revoke`. A person's tokens end when they are no longer an owner
+  ([security.md](security.md#who-can-do-what))
 - `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another
   person), `revoke`, `invite --person <name>` (as `people invite`), `invites`, `uninvite`,
   `sessions`, `logout`, `logout-all`

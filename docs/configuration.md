@@ -178,7 +178,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | Key                  | Default    | Meaning                                                                                                                             |
 | -------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `instance.name`      | `vespiary` | Shown in the dashboard and in passkey names, and given to the orchestrator                                                          |
-| `instance.publicUrl` | `null`     | The URL people and agents reach this instance at, used for invite links and the agents' MCP URL                                     |
+| `instance.publicUrl` | `null`     | The URL people reach this instance at, used for invite links and to add nodes. Jobs on a satellite use the address it joined with   |
 | `instance.timezone`  | `UTC`      | IANA time zone for the daily brief and times in chat                                                                                |
 | `instance.issueBase` | `null`     | `https` URL that `#123` in chat links to, like `https://github.com/org/repo/issues/`. A channel's `options.issueBase` overrides it. |
 
@@ -305,7 +305,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `messaging.attachments.types`       | `pdf, png, jpg, webp, txt, md, csv, json, docx, xlsx, ogg, opus, mp3, m4a, wav` | Accepted file types, checked by content, not by name                                     |
 | `messaging.voice.transcriber`       | `none`                                                                          | `none`, `openai` (any OpenAI-compatible `/audio/transcriptions`) or `whisperCpp` (local) |
 | `messaging.voice.openai.model`      | `whisper-1`                                                                     | Transcription model                                                                      |
-| `messaging.voice.openai.baseUrl`    | `null`                                                                          | Another OpenAI-compatible endpoint; `null` is OpenAI                                     |
+| `messaging.voice.openai.baseUrl`    | `null`                                                                          | Another OpenAI-compatible endpoint; `null` is OpenAI. A new one needs `apiKey` again     |
 | `messaging.voice.openai.apiKey`     | `null`                                                                          | Secret                                                                                   |
 | `messaging.voice.whisperCpp.binary` | `whisper-cli`                                                                   | whisper.cpp binary                                                                       |
 | `messaging.voice.whisperCpp.model`  | `null`                                                                          | whisper.cpp model file                                                                   |
@@ -393,7 +393,8 @@ See [issue settings](issues.md#issue-writes) for per-project forge writes and li
 
 The [merge queue](merge-queue.md) is off by default. Override defaults with
 `providerOverrides.mergeQueue` on a Git project. Configured `mergeQueue.baseBranches`
-remain protected from executor pushes. The queue lands one candidate at a time per base.
+remain protected from executor pushes. The queue lands one candidate or batch at a time per
+base.
 Set `mergeQueue.preparationConcurrency` from 1 to 16 (default 2) to control how many
 candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 
@@ -402,6 +403,10 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 - Integration and checks include `mergeQueue.mergeMethod`, `mergeQueue.speculativeGroupSize`,
   `mergeQueue.checks`, `mergeQueue.allowBaselineFailures`, `mergeQueue.waitForRequiredCI`
   and `mergeQueue.pauseOnRedBase`.
+- Batches use `mergeQueue.batchSize` (1 to 16, default 1, which turns them off) and
+  `mergeQueue.batchWaitSeconds` (0 to 3600, default 60).
+- Repair of failed checks uses `mergeQueue.gateRepairAttempts` (0 to 5, default 0, which
+  turns it off). It always needs a separate review of the repaired commit.
 - Recovery includes `mergeQueue.requeueOnMovedBase`, `mergeQueue.maxRetries` and
   `mergeQueue.queueFixOnFailure`. Set `mergeQueue.staleDays` to retire approvals after
   1 to 3650 days (default 30).

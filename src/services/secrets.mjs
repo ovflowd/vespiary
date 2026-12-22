@@ -15,6 +15,10 @@ import { bindOperations, parseInput, toBuffer } from './utils.mjs';
 
 const REF_PREFIX = 'secret:';
 
+/** Kinds of the secrets records keep for themselves. */
+const OWNED_KIND =
+  /^(?:git-.*|file-remote|runner-environment|account\..*|settings\..*)$/;
+
 const secretValueSchema = z.string().min(1).max(SECRET_MAX_BYTES);
 
 const createSchema = z.strictObject({
@@ -47,6 +51,29 @@ export const isSecretRef = value =>
  * @returns {string} The id
  */
 export const refToId = ref => ref.slice(REF_PREFIX.length);
+
+/**
+ * Whether a record made a secret of this kind for itself.
+ *
+ * @param {string} kind - The secret's kind
+ * @returns {boolean} False for one a person added
+ */
+export const isOwned = kind => OWNED_KIND.test(kind);
+
+/**
+ * Refuses a reference to a secret a record keeps for itself: it would be sent
+ * to another host than it was entered for, and deleted with its new user.
+ *
+ * @param {SecretMeta} meta - The secret a setting or an account refers to
+ * @returns {void}
+ */
+export const assertUnowned = ({ ref, kind, label }) => {
+  if (isOwned(kind)) {
+    throw invalid(
+      `${ref} belongs to ${label || kind}: enter the credential itself, or store it again with vespiary secrets add`
+    );
+  }
+};
 
 /**
  * Opens a `secrets` row; the AAD binds the ciphertext to its id.
@@ -142,7 +169,7 @@ const get = async (deps, id) => {
 
 /**
  * Stores a plaintext value and returns its ref, or passes an existing ref
- * through after checking it exists.
+ * through after checking it exists and no other record owns it.
  *
  * @param {ServiceDeps} deps - The store, master key and clock
  * @param {string} value - A plaintext or a `secret:<id>` ref
@@ -152,7 +179,9 @@ const get = async (deps, id) => {
  */
 const toRef = async (deps, value, meta = {}) => {
   if (isSecretRef(value)) {
-    await get(deps, refToId(value));
+    const secret = await get(deps, refToId(value));
+
+    assertUnowned(secret);
 
     return value;
   }

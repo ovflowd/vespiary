@@ -6,8 +6,10 @@ import {
   mergeEntries,
   mergeBadge,
   pending,
+  progress,
   queueCounts,
   queueViews,
+  queued,
 } from '../merge-queue.mjs';
 
 it('counts active entries per base, dropping removals and retaining history', () => {
@@ -106,4 +108,26 @@ it('offers the merge view and its count to admins only', () => {
     queueViews(undefined, undefined, false).map(tab => tab.id),
     ['active', 'history']
   );
+});
+
+it('describes batches and check repairs', () => {
+  const member = { state: 'checking', stackedOn: 'a', leader: 'a' };
+  assert.equal(queued(member), false);
+  assert.equal(queued({ state: 'checking', stackedOn: 'a' }), true);
+  assert.deepEqual(progress({ batchWith: ['a'] }), ['Lands with 1 other']);
+  assert.deepEqual(progress({ batchWith: ['a', 'b'] }), [
+    'Lands with 2 others',
+  ]);
+  assert.deepEqual(progress({ gate: { attempts: 1, limit: 2 } }), [
+    'Check repair 1 of 2',
+  ]);
+  assert.deepEqual(progress({ gate: { attempts: 1 } }), ['Check repair 1']);
+  assert.deepEqual(progress({ batchWith: [], gate: { attempts: 0 } }), []);
+  const badge = mergeBadge({
+    id: 'j',
+    target: 'main',
+    position: 1,
+    state: 'repairing',
+  });
+  assert.match(String(badge?.title), /Repairing failed checks/);
 });

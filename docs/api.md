@@ -9,8 +9,11 @@ to reach it, sign in and follow its conventions, and lists every route; the
 `GET /api/v1/merge-queue` returns the active `landingLock` with its `owner` and
 `started`, `heartbeat` and `until` timestamps in epoch milliseconds. Each entry has
 a `status` and a `queuedBehind` count. During parallel preparation, `stackedOn`
-identifies the previous job. A `direct` candidate keeps the reviewed SHA. Optional
-`history` records preparation details. See [merge queue](merge-queue.md).
+identifies the previous job. A `direct` candidate keeps the reviewed SHA. A queue that paused
+itself because the base fails has a `pauseReason`. Optional
+`history` records preparation details. `batchWith` lists the other members of a batch, and
+`gate` holds the attempts, jobs and last result of a check repair. See
+[merge queue](merge-queue.md).
 
 ## Notifications
 

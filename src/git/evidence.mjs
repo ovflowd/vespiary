@@ -1,9 +1,22 @@
 import { z } from 'zod';
 
-import { conflict } from '#core/errors.mjs';
+import { VespiaryError, conflict, isVespiaryError } from '#core/errors.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry} from './merge.mjs' */
 /** @import {policyFor} from './queue-policy.mjs' */
+/** Failures of the tested commit, unlike those of the base below it. The gate
+ * is `job` if the checks reported no result, and `baseline` if the target
+ * fails them too.
+ * @param {string} message - Failed checks
+ * @param {'regression'|'baseline'|'job'} gate - How the checks failed */
+const gateFailure = (message, gate) =>
+  new VespiaryError('E_CONFLICT', message, { details: { gate } });
+
+/** @param {unknown} error - Failure while comparing checks
+ * @returns {'regression'|'baseline'|'job'|undefined} How the tested commit failed */
+export const failedGate = error =>
+  isVespiaryError(error) ? /** @type {any} */ (error.details)?.gate : undefined;
+
 /** @param {string[]} baseline - One fingerprint per check
  * @param {string[]} result - Same commands on the proposed commit */
 export const regressions = (baseline, result) =>
@@ -67,7 +80,10 @@ export async function compare(ctx, e, policy, sourceHash) {
       job.metadata.baseCommit !== [e.base, e.candidate][reports.length] ||
       job.metadata.mergeSource !== sourceHash
     ) {
-      throw conflict(job.error ?? 'Missing check results');
+      const reason = job.error ?? 'Missing check results';
+      // A setup error parks the job just like a lost node does, so the job
+      // state cannot tell whether the commit is at fault.
+      throw reports.length ? gateFailure(reason, 'job') : conflict(reason);
     }
     reports.push(report.data);
   }
@@ -84,12 +100,23 @@ function evaluate(e, reports, policy) {
   if (policy.pauseOnRedBase && e.baseline.some(v => v !== 'ok')) {
     throw conflict('Base checks failed');
   }
-  const failures = regressions(
-    policy.allowBaselineFailures ? e.baseline : [],
-    reports[1] ?? []
+  const { baseline, results } = e;
+  const inherited = policy.allowBaselineFailures
+    ? []
+    : regressions([], results).filter(i => baseline[i - 1] !== 'ok');
+  const failures = regressions(baseline, results).filter(
+    i => !inherited.includes(i)
   );
-  if (failures.length) {
-    throw conflict(`New failures in checks ${failures.join(', ')}`);
+  const reasons = [
+    failures.length && `New failures in checks ${failures.join(', ')}`,
+    inherited.length &&
+      `The target itself fails checks ${inherited.join(', ')}, which this queue does not allow. Fix the target first`,
+  ].filter(Boolean);
+  if (reasons.length) {
+    throw gateFailure(
+      reasons.join('. '),
+      inherited.length ? 'baseline' : 'regression'
+    );
   }
   e.state = 'needs decision';
 }

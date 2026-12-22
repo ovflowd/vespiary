@@ -54,6 +54,59 @@ for (const driver of DRIVERS) {
       assert.ok(t.eventsOf('source.updated').length >= 3);
     });
 
+    it('keeps a stored credential with the server it was entered for', async () => {
+      const { fileRemotes } = t.services;
+      await fileRemotes.create({
+        name: 'web',
+        kind: 'sftp',
+        host: 'files.example',
+        user: 'deploy',
+        privateKey: FAKE_PRIVATE_KEY,
+      });
+      await fileRemotes.pin('web', { key: KEY, by: 'admin' });
+      const before = await fileRemotes.get('web');
+      for (const patch of [{ host: 'other.example' }, { port: 2222 }]) {
+        await assert.rejects(fileRemotes.update('web', patch), {
+          code: 'E_INVALID',
+          message: /enter its private key or password again .*--key/,
+        });
+      }
+      const after = await fileRemotes.get('web');
+      assert.deepEqual(after, before);
+
+      const same = await fileRemotes.update('web', {
+        host: 'files.example',
+        port: 22,
+        user: 'other',
+        root: '/srv',
+        labels: ['nas'],
+      });
+      assert.equal(same.user, 'other');
+      assert.equal(same.hostKey?.fingerprint, KEY.fingerprint);
+
+      await fileRemotes.create({
+        name: 'nas',
+        kind: 'smb',
+        host: 'nas.example',
+        user: 'me',
+        share: 'docs',
+        password: 'p',
+      });
+      await assert.rejects(
+        fileRemotes.update('nas', { host: 'other.example' }),
+        /enter its password again .*--password -/
+      );
+      await assert.rejects(
+        fileRemotes.update('nas', { port: 22 }),
+        /enter its password again/
+      );
+      const share = await fileRemotes.update('nas', {
+        port: 445,
+        share: 'music',
+      });
+      assert.equal(share.share, 'music');
+    });
+
     it('validates kinds, hosts, credentials and names', async () => {
       await assert.rejects(
         t.services.fileRemotes.create({

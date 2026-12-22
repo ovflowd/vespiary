@@ -8,6 +8,7 @@ import {
 } from './constants.mjs';
 import {
   ASK,
+  CONTINUATION,
   DENY,
   EDIT_ASK,
   EDIT_ASK_IN_COMMAND,
@@ -167,27 +168,37 @@ const askReasons = (command, rules) => {
 };
 
 /**
- * Classifies a shell command.
+ * Splits a command for the rules.
+ *
+ * @param {string} cmd - The command text
+ * @returns {SplitCommand} The split command
+ */
+const splitCommand = cmd => {
+  const parts = splitSegments(cmd);
+
+  return { cmd, flat: squash(cmd), parts, segments: commandSegments(parts) };
+};
+
+/**
+ * Classifies a shell command: with continued lines joined, as a shell runs
+ * it, and as written, since a backslash that ends a comment or a PowerShell
+ * line joins nothing.
  *
  * @param {string} cmd - The command text
  * @param {GateRules} rules - The gate's rules
  * @returns {GateVerdict} Deny, ask with every reason, or null
  */
 export const classifyBash = (cmd, rules) => {
-  const parts = splitSegments(cmd);
-  /** @type {SplitCommand} */
-  const command = {
-    cmd,
-    flat: squash(cmd),
-    parts,
-    segments: commandSegments(parts),
-  };
-  const denied = denyCommand(command, rules);
+  const texts = new Set([cmd, cmd.replaceAll(CONTINUATION, '')]);
+  const commands = [...texts].map(splitCommand);
+  const denied = commands
+    .map(command => denyCommand(command, rules))
+    .find(verdict => verdict !== null);
   if (denied) {
     return denied;
   }
 
-  const reasons = askReasons(command, rules);
+  const reasons = commands.flatMap(command => askReasons(command, rules));
 
   return reasons.length > 0
     ? { decision: 'ask', why: [...new Set(reasons)].join('; ') }

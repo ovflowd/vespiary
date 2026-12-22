@@ -674,17 +674,23 @@ export class Hub {
 
   /**
    * Forgets which chat message started a request or announced an approval, once
-   * it is a month old, and the dashboard chat past its retention.
+   * it is a month old, and the dashboard chat past its retention, unless that
+   * was set by a newer version and cannot be read here.
    *
    * @returns {Promise<void>}
    */
   async #pruneMessageMaps() {
     const before = this.#ctx.clock.now() - MESSAGE_MAP_TTL_MS;
-    const { kv } = this.#ctx.services;
+    const { kv, settings } = this.#ctx.services;
 
     await kv.prune(REQUEST_MESSAGE_NAMESPACE, before);
     await kv.prune(APPROVAL_MESSAGES_NAMESPACE, before);
-    await pruneWebChat({ ...this.#ctx, log: this.#log }, this.#messaging);
+
+    const { value, unreadable } = await settings.entry('messaging');
+
+    if (!unreadable) {
+      await pruneWebChat({ ...this.#ctx, log: this.#log }, value);
+    }
   }
 }
 

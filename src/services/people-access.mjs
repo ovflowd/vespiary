@@ -68,8 +68,8 @@ export const withAccessFeed = (log, events, people) => {
      *
      * @param {Parameters<PeopleOperations['remove']>} args - As the people
      * service takes them
-     * @returns {Promise<{ person: Person, passkeys: number }>} Who was
-     * removed, and how many passkeys went with them
+     * @returns {Promise<{ person: Person, passkeys: number, tokens: number }>}
+     * Who was removed, and how many passkeys and API tokens went with them
      */
     remove: async (...args) => {
       const removed = await people.remove(...args);

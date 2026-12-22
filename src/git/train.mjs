@@ -1,6 +1,7 @@
 import { scrubText } from '#core/scrub.mjs';
 
-import { waitingEntry } from './edit-entry.mjs';
+import { settleBatches } from './batch.mjs';
+import { resetEntry } from './edit-entry.mjs';
 import { check, integrate } from './integration.mjs';
 import { transient } from './queue-retry.mjs';
 
@@ -12,9 +13,10 @@ import { transient } from './queue-retry.mjs';
 /** Promote a follower only on the exact commit it prepared against.
  * @param {Lane} lane - Current queue */
 export function restack(lane) {
+  settleBatches(lane);
   const byId = new Map(lane.entries.map(e => [e.id, e]));
   for (const [index, e] of lane.entries.entries()) {
-    if (!e.stackedOn) {
+    if (!e.stackedOn || e.leader) {
       continue;
     }
     const previous = byId.get(e.stackedOn);
@@ -35,14 +37,7 @@ export function restack(lane) {
     ) {
       continue;
     }
-    const { rebases, retries, credentials, transportRetries } = e;
-    const reset = {
-      ...waitingEntry(e),
-      rebases,
-      retries,
-      credentials,
-      transportRetries,
-    };
+    const reset = resetEntry(e);
     lane.entries[index] = reset;
     byId.set(e.id, reset);
   }
@@ -100,14 +95,20 @@ export async function prepareFollowers(
 /** Commit speculative state only on success, including nested repair records.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {QueueWork} work - Follower
+ * @param {QueueWork & {leader?:string}} work - Follower, and the batch it joins
  * @param {import('./merge.mjs').Entry} parent - Predecessor with a candidate
  * @returns {Promise<boolean>} Whether the follower advanced */
-async function prepare(ctx, p, { lane, entry: e, cleanup }, parent) {
+export async function prepare(
+  ctx,
+  p,
+  { lane, entry: e, cleanup, leader },
+  parent
+) {
   const prepared = {
     ...structuredClone(e),
     stackedOn: parent.id,
     base: parent.candidate,
+    leader,
   };
   const work = { lane, entry: prepared, cleanup };
   try {
@@ -116,6 +117,10 @@ async function prepare(ctx, p, { lane, entry: e, cleanup }, parent) {
       await integrate(ctx, p, work, source);
     } else {
       await check(ctx, p, source, work);
+    }
+    if (leader && prepared.state === 'waiting') {
+      // An earlier integration still runs, so there is nothing to wait for.
+      return false;
     }
     Object.assign(e, prepared);
     delete e.deferred;

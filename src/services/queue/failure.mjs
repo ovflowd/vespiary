@@ -20,6 +20,7 @@ import { jobSubject } from './rows.mjs';
 /**
  * @typedef {object} Failure
  * @property {string} error - What went wrong
+ * @property {boolean} [baseMoved] - Checks ran on an earlier target
  * @property {boolean} [modelRejected] - Confirmed by the agent
  * @property {boolean} [memoryRetry] - A free retry after OOM
  * @property {boolean} [memoryFailure] - A confirmed OOM
@@ -90,7 +91,7 @@ const requeueReason = reason => {
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
  * @param
- * {{ outcome: FailureOutcome, common: SqlValue[], modelRejected:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
+ * {{ outcome: FailureOutcome, common: SqlValue[], baseRetry:boolean, modelRejected:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
  * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
@@ -126,11 +127,45 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
 
   const availableAt =
     usageLimited?.availableAt ??
-    (failure.modelRejected || failure.memoryRetry
+    (failure.baseRetry || failure.modelRejected || failure.memoryRetry
       ? now
       : now + backoffMs(attempts));
+  const metadata = retryMetadata(row, failure.baseRetry, usageLimited, {
+    availableAt,
+    now,
+  });
+
+  return {
+    set: `state = 'queued', node_affinity = CASE WHEN ? = 1 THEN lease_node ELSE node_affinity END, attempts = ?, error = ?, exit_code = ?, available_at = ?, updated_at = ?,
+      lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, started_at = NULL, metadata = ?`,
+    params: [
+      Number(failure.baseRetry),
+      ...common,
+      availableAt,
+      now,
+      toJson(metadata),
+    ],
+    event: 'job.requeued',
+    extra: {
+      reason: failure.baseRetry ? 'base_moved' : requeueReason(failure),
+      availableAt,
+    },
+  };
+};
+
+/**
+ * Record retry budgets separately from ordinary failed attempts.
+ * @param {Row} row - Current job
+ * @param {boolean} baseRetry - Rechecking retained work
+ * @param {JobFailure['usageLimited']} usageLimited - Provider cooldown
+ * @param {{availableAt:number,now:number}} timing - Next lease and current time
+ */
+function retryMetadata(row, baseRetry, usageLimited, { availableAt, now }) {
   const metadata = schedulingMetadata(row);
   delete metadata.usageLimitUntil;
+  if (baseRetry) {
+    metadata.baseRequeues = (metadata.baseRequeues ?? 0) + 1;
+  }
   if (usageLimited) {
     if (availableAt > now) {
       metadata.providerCooldowns = {
@@ -146,17 +181,8 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
     metadata.usageLimitRequeues = (metadata.usageLimitRequeues ?? 0) + 1;
   }
 
-  return {
-    set: `state = 'queued', attempts = ?, error = ?, exit_code = ?, available_at = ?, updated_at = ?,
-      lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, started_at = NULL, metadata = ?`,
-    params: [...common, availableAt, now, toJson(metadata)],
-    event: 'job.requeued',
-    extra: {
-      reason: requeueReason(failure),
-      availableAt,
-    },
-  };
-};
+  return metadata;
+}
 
 /**
  * Park only the snapshot we evaluated, leaving concurrent edits alone.
@@ -203,6 +229,27 @@ const spendsAttempt = (failure, usageLimited) =>
   !usageLimited && !failure.memoryRetry;
 
 /**
+ * Bound automatic base refreshes even on a continuously moving branch.
+ * @param {Row} row - Current job
+ * @param {Failure} failure - Runner outcome
+ */
+function retryBudget(row, failure) {
+  const metadata = schedulingMetadata(row);
+  // Only the node holding the retained worktree can recheck these edits.
+  const baseRetry = Boolean(failure.baseMoved && failure.retryable);
+  const retryable = baseRetry
+    ? (metadata.baseRequeues ?? 0) < 3
+    : failure.retryable;
+  const requeues = metadata.usageLimitRequeues ?? 0;
+  const usageLimited =
+    requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
+  const attempts =
+    Number(row.attempts) +
+    Number(!baseRetry && spendsAttempt(failure, usageLimited));
+  return { attempts, baseRetry, usageLimited, retryable };
+}
+
+/**
  * Shared by `fail` and `reclaimExpired`: back to queued with backoff, or
  * parked once attempts run out, or failed when not retryable.
  *
@@ -212,17 +259,16 @@ const spendsAttempt = (failure, usageLimited) =>
  * @returns {Promise<FailureOutcome>} What happened to the job
  */
 export const applyFailure = async (deps, row, failure) => {
-  const requeues = schedulingMetadata(row).usageLimitRequeues ?? 0;
-  const usageLimited =
-    requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
-  const attempts =
-    Number(row.attempts) + Number(spendsAttempt(failure, usageLimited));
+  const { attempts, baseRetry, usageLimited, retryable } = retryBudget(
+    row,
+    failure
+  );
   let error = scrubText(failure.error, JOB_ERROR_MAX, failure.guardToken);
   const modelRejected = rejectedModel(failure, usageLimited);
   const stopped = await reviewStopped(deps, row.kind, row.id);
   let outcome = failureOutcome(
     row,
-    { ...failure, usageLimited },
+    { ...failure, usageLimited, retryable },
     attempts,
     stopped
   );
@@ -240,6 +286,7 @@ export const applyFailure = async (deps, row, failure) => {
   const change = failureChange(deps, row, {
     outcome,
     modelRejected,
+    baseRetry,
     memoryRetry: failure.memoryRetry,
     parkReason,
     common: [attempts, error, failure.exitCode ?? null],

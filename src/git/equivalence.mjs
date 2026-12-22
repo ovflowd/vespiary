@@ -1,12 +1,14 @@
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { git, gitTry } from '#executor/git.mjs';
+import { mergeReviewed } from '#executor/landing-rule.mjs';
 
 import { access, fetchHistory } from './land.mjs';
-import { live, prune, retire, supersede } from './queue-hygiene.mjs';
+import { live, prune, retire, supersede, withdraw } from './queue-hygiene.mjs';
 import { sourceBranch } from './queue-state.mjs';
 import { group } from './queue-summary.mjs';
 import { contiguous, replaced } from './range-approval.mjs';
+import { origins } from './repair-origin.mjs';
 import { includesCommit } from './reviewed-range.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project, Job} from '#services/types.d.ts' */
@@ -86,7 +88,16 @@ export async function contains(options, { source, tip }, entry) {
     options
   );
   const target = await git(['rev-parse', `${tip}^{tree}`], options);
-  return merged?.trim() === target.trim();
+  if (merged?.trim() !== target.trim()) {
+    return false;
+  }
+  // Integration reports what is in doubt.
+  const lands = await mergeReviewed(args => git(args, options), {
+    base: tip,
+    head,
+    fork: reviewedBase,
+  }).catch(() => null);
+  return lands === target.trim();
 }
 
 /** Derive ranges from jobs and trust a combined range only with the
@@ -288,11 +299,25 @@ export async function sweep(ctx, p, lane, staleDays) {
   for (const e of entries.filter(live)) {
     if (ctx.clock.now() - e.reviewedAt > staleDays * 86400000) {
       retire(e, `Review older than ${staleDays} days`);
-    } else if (refs && e.sourceBranch) {
-      const tip = refs.get(`refs/heads/${e.sourceBranch}`);
-      if (tip !== e.head) {
-        retire(e, tip ? 'Reviewed branch moved' : 'Source branch deleted');
-      }
+      continue;
+    }
+    const reason = refs && movedBranch(refs, lane, e);
+    if (reason) {
+      await withdraw(ctx, p, { lane, entry: e }, reason);
+    }
+  }
+}
+
+/** @param {Map<string,string>} refs - Branches of the remote
+ * @param {Lane} lane - Leased queue
+ * @param {Entry} e - Queue entry
+ * @returns {string|undefined} Whether a branch behind this approval moved */
+function movedBranch(refs, lane, e) {
+  for (const row of [e, ...origins(lane, e)]) {
+    const tip = refs.get(`refs/heads/${row.sourceBranch}`);
+    if (row.sourceBranch && tip !== row.head) {
+      const reason = tip ? 'Reviewed branch moved' : 'Source branch deleted';
+      return row === e ? reason : `${reason} for ${row.id}`;
     }
   }
 }

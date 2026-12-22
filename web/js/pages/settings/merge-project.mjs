@@ -40,6 +40,8 @@ const queueGroups = {
   Landing: [
     'mergeMethod',
     'preparationConcurrency',
+    'batchSize',
+    'batchWaitSeconds',
     'speculativeGroupSize',
     'requeueOnMovedBase',
     'maxRetries',
@@ -53,7 +55,7 @@ const queueGroups = {
     'requireLightweightReview',
     'autoLandAfterRepair',
   ],
-  Checks: ['checks'],
+  Checks: ['checks', 'gateRepairAttempts'],
 };
 
 /** @typedef {{project:any,patch:Patch,edit:(patch:Patch)=>void,onInvalid:(invalid:boolean)=>void,draftForm?:DraftForm}} QueueProps */

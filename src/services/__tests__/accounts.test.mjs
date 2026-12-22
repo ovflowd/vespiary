@@ -436,6 +436,42 @@ describe('accounts service', () => {
     assert.equal(secrets.length, 0);
   });
 
+  it("takes a reference to an added secret, never to another record's", async () => {
+    const { accounts, git, secrets, settings } = t.services;
+    await git.createAccount({
+      label: 'lab',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'glpat-stored',
+    });
+    await settings.update('messaging', {
+      voice: { openai: { apiKey: 'sk-voice' } },
+    });
+    const owned = await secrets.list();
+    assert.equal(owned.length, 2);
+    for (const { ref } of owned) {
+      await assert.rejects(
+        accounts.create({
+          provider: 'codex',
+          label: 'borrowed',
+          authKind: 'api_key',
+          secret: ref,
+        }),
+        { code: 'E_INVALID', message: /belongs to .*vespiary secrets add/ }
+      );
+    }
+    const added = await secrets.create({ kind: 'manual', value: 'sk-added' });
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'added',
+      authKind: 'api_key',
+      secret: added.ref,
+    });
+    const credential = await accounts.credential(id);
+    assert.equal(credential, 'sk-added');
+  });
+
   it('orders candidates by weight and least recent use, skipping recent errors', async () => {
     const a = await t.services.accounts.create({
       provider: 'codex',

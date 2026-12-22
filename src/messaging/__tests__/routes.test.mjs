@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { openStore } from '#store/index.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -237,6 +238,28 @@ describe('messaging routes', () => {
     );
     assert.deepEqual(entry?.data.replacedKeys, ['botToken']);
     assert.doesNotMatch(JSON.stringify(entry), /456:new/);
+  });
+
+  it('needs the bot token again for a new Telegram apiRoot', async () => {
+    const apiRoot = 'https://bots.example';
+    const refused = await call('/channels/telegram', {
+      method: 'PATCH',
+      body: { options: { apiRoot } },
+    });
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.error.message, /enter its botToken again/);
+    const kept = await call('/channels/telegram');
+    assert.deepEqual(kept.body.options, {});
+
+    const previous = platforms.get('telegram');
+    const moved = await call('/channels/telegram', {
+      method: 'PATCH',
+      body: { options: { apiRoot }, secrets: { botToken: '789:moved' } },
+    });
+    assert.equal(moved.status, 200);
+    assert.equal(moved.body.options.apiRoot, apiRoot);
+    await waitUntil(() => platforms.get('telegram') !== previous);
+    await statusIs('telegram', 'connected');
   });
 
   it('disconnects and reconnects a channel on request', async () => {
@@ -488,5 +511,75 @@ describe('a channel as a node that does not lead sees it', () => {
       config
     );
     assert.deepEqual([odd.reason, odd.linked], [null, null]);
+  });
+});
+
+describe('messaging routes with channels of a newer version', () => {
+  it('refuses to add, change or remove a channel, and keeps what is stored', async () => {
+    await using d = await startTestDaemon({
+      modules: [createMessagingModule()],
+    });
+    const { settings } = d.services;
+    /** @param {string} method @param {string} path @param {unknown} [body] */
+    const send = async (method, path, body) => {
+      const entry = await settings.entry('messaging');
+      const response = await d.adminFetch(`/api/v1${path}`, {
+        method,
+        body,
+        headers: path.startsWith('/settings')
+          ? { 'if-match': `"${entry.version}"` }
+          : {},
+      });
+      const text = await response.text();
+      return { status: response.status, body: text ? JSON.parse(text) : null };
+    };
+    const store = openStore({
+      driver: 'sqlite',
+      url: d.daemon.config.store.url,
+    });
+    await using resources = new AsyncDisposableStack();
+    resources.defer(() => store.close());
+    const readRow = () =>
+      store.get("SELECT * FROM settings WHERE key = 'messaging'");
+    await settings.update('messaging', { progress: { level: 'quiet' } });
+    await store.run("UPDATE settings SET value = ? WHERE key = 'messaging'", [
+      JSON.stringify({
+        channels: [{ id: 'phone', platform: 'carrier-pigeon' }],
+      }),
+    ]);
+    settings.invalidate();
+    const stored = await readRow();
+
+    const listed = await send('GET', '/messaging/channels');
+    assert.deepEqual(
+      listed.body.channels.map((/** @type {any} */ item) => item.platform),
+      ['web']
+    );
+    const review = await acknowledge(d, 'telegram');
+    const { value } = await settings.entry('messaging');
+    for (const [method, path, body] of /** @type {const} */ ([
+      [
+        'POST',
+        '/messaging/channels',
+        { ...review, platform: 'telegram', secrets: { botToken: '1:plain' } },
+      ],
+      ['PATCH', '/messaging/channels/phone', { enabled: false }],
+      ['POST', '/messaging/channels/phone/group', { group: 'g' }],
+      ['DELETE', '/messaging/channels/phone', undefined],
+      ['PATCH', '/settings/messaging', { approvals: { inDm: true } }],
+      ['PUT', '/settings/messaging', value],
+    ])) {
+      const refused = await send(method, path, body);
+      assert.equal(refused.status, 400, `${method} ${path}`);
+      assert.equal(
+        refused.body.error.message,
+        'These settings come from a newer Vespiary. Update this node first'
+      );
+    }
+    const kept = await readRow();
+    assert.deepEqual(kept, stored);
+
+    const reset = await send('PUT', '/settings/messaging', {});
+    assert.equal(reset.status, 200);
   });
 });

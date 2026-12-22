@@ -124,13 +124,18 @@ export const queuedOrder = ({ store }) =>
   );
 
 /**
- * A job's metadata without its park reason, for a job leaving `parked`.
+ * A job's metadata when someone queues it again: no park reason, and base
+ * rechecks count from zero like its attempts.
  *
  * @param {Row} row - The job's row
  * @returns {Record<string, unknown>} The metadata
  */
 export const unparkedMetadata = row => {
-  const { parkReason: _parkReason, ...metadata } = fromJson(row.metadata, {});
+  const {
+    parkReason: _parkReason,
+    baseRequeues: _baseRequeues,
+    ...metadata
+  } = fromJson(row.metadata, {});
 
   return metadata;
 };

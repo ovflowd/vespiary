@@ -298,6 +298,52 @@ export const CompleteIds = {
 };
 
 /** @type {StoryObj<typeof AuditTable>} */
+export const TokenCreators = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => {
+    const token = { role: 'admin', scope: null, createdAt: entry.at };
+    const get = spyOn(api, 'get').mockResolvedValue({
+      tokens: [
+        { ...token, id: 't_1', label: 'deploys', createdBy: 'Ana Pereira' },
+        { ...token, id: 't_2', label: 'laptop', createdBy: 'cli' },
+        {
+          ...token,
+          id: 't_3',
+          label: 'runner arm/1',
+          role: 'runner',
+          scope: 'runner:rn_1/1',
+          createdBy: null,
+        },
+        { ...token, id: 't_4', label: 'gpu', role: 'node', createdBy: null },
+        { ...token, id: 't_5', label: 'grafana', createdBy: null },
+        {
+          ...token,
+          id: 't_6',
+          label: 'old',
+          revoked: true,
+          createdBy: null,
+        },
+      ],
+    });
+    return () => get.mockRestore();
+  },
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() => expect(root).toHaveTextContent('by Ana Pereira'));
+    await fits({ canvasElement: root });
+    const cells = [...root.querySelectorAll('[data-label="Created"]')];
+    await expect(cells[1]).toHaveTextContent('by the CLI');
+    await expect(
+      cells.map(cell => cell.textContent?.includes('Unknown'))
+    ).toEqual([false, false, false, false, true, false]);
+    await expect(
+      within(root).getByRole('button', { name: 'Unknown' })
+    ).toHaveAccessibleDescription(
+      'Made before Vespiary recorded who creates tokens. Revoke it if nobody needs it.'
+    );
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
 export const ScopedTokens = {
   render: () => html`<${TokensPanel} />`,
   beforeEach: () => {

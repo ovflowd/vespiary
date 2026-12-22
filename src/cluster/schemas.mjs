@@ -93,6 +93,7 @@ export const failBody = z.strictObject({
   ...leaseRef,
   attempt: runningBody.shape.attempt,
   error: z.string().min(1).max(4000),
+  baseMoved: z.boolean().optional(),
   modelRejected: z.boolean().optional(),
   retryable: z.boolean().optional(),
   exitCode: z.number().int().nullable().optional(),

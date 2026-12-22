@@ -515,6 +515,77 @@ describe('git account tests', () => {
     assert.match(jobTools(tested).reason ?? '', /without the api scope/);
   });
 
+  it('never tests a new token at the API URL the account had before', async () => {
+    await using t = await createTestServices();
+    const host = createFakeHost({});
+    const { git, projects } = t.services;
+    const { id } = await git.createAccount({
+      label: 'lab',
+      host: 'gitlab.example.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'glpat-old',
+    });
+    const deps = depsOf(t, host);
+    await testAccount(
+      {
+        ...deps,
+        services: {
+          ...t.services,
+          projects: {
+            ...projects,
+            /** Moves the account between reading it and reading its token. */
+            list: async () => {
+              await git.updateAccount(id, {
+                apiUrl: 'https://new.example.net/api/v4',
+                secret: 'glpat-new',
+              });
+              return projects.list();
+            },
+          },
+        },
+      },
+      id
+    );
+    assert.deepEqual(host.calls, []);
+    const { lastCheck } = await git.getAccount(id);
+    assert.equal(lastCheck, null, 'the new address is untested');
+  });
+
+  for (const [what, patch] of /** @type {const} */ ([
+    [
+      'API URL',
+      { apiUrl: 'https://new.example.net/api/v4', secret: 'glpat-new' },
+    ],
+    ['username', { username: 'other' }],
+  ])) {
+    it(`drops the result of a test that ran while the ${what} changed`, async () => {
+      await using t = await createTestServices();
+      const { git } = t.services;
+      const { id } = await git.createAccount({
+        label: 'lab',
+        host: 'gitlab.example.com',
+        hostType: 'gitlab',
+        method: 'token',
+        secret: 'glpat-old',
+      });
+      const host = createFakeHost({
+        'GET https://gitlab.example.com/api/v4/user': async () => {
+          await git.updateAccount(id, patch);
+          return { body: { username: 'bot' } };
+        },
+        'GET https://gitlab.example.com/api/v4/personal_access_tokens/self': {
+          body: { scopes: ['api'], expires_at: '2027-01-01' },
+        },
+      });
+      const check = await testAccount(depsOf(t, host), id);
+      assert.equal(check.login, 'bot', 'who asked still sees the result');
+      const account = await git.getAccount(id);
+      assert.equal(account.lastCheck, null);
+      assert.equal(account.expiresAt, null);
+    });
+  }
+
   it('warns about a token no project uses yet', async () => {
     await using t = await createTestServices();
     const host = createFakeHost({

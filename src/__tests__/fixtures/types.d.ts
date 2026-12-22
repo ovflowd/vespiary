@@ -38,6 +38,7 @@ export interface TestStoreOptions {
 }
 
 export interface TestServicesOptions {
+  log?: import('pino').Logger;
   migrate?: boolean;
   driver?: StoreDriver;
   nodeId?: string;

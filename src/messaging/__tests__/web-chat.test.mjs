@@ -6,10 +6,12 @@ import { after, before, describe, it, mock } from 'node:test';
 
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { storeNewerChat } from '#test/newer-chat.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import {
+  REQUEST_MESSAGE_NAMESPACE,
   WEB_CHANNEL_ID,
   WEB_MESSAGES_PER_HOUR,
   WEB_PENDING_UPLOADS,
@@ -1394,5 +1396,56 @@ describe('dashboard chat', () => {
       !recent.some(event => event.type.startsWith('webchat.')),
       'never written to the events log'
     );
+  });
+});
+
+describe('dashboard chat with chat settings of a newer version', () => {
+  it('is kept past the default retention, until the settings can be read', async () => {
+    const chat = createMessagingModule({ intervals: { pruneMs: 10 } });
+    await using daemon = await startTestDaemon({ modules: [chat] });
+    await waitUntil(() => chat.hub() !== null);
+    const { kv, people, settings, webChat } = daemon.services;
+    const path = join(daemon.home, 'vespiary.db');
+    /** @param {string} sql - A statement to run past the services */
+    const query = sql => {
+      const db = new DatabaseSync(path);
+      try {
+        return db.prepare(sql).all();
+      } finally {
+        db.close();
+      }
+    };
+    /** Waits for a whole pruning pass that starts after this call. */
+    const pruned = async () => {
+      for (const id of ['r_1', 'r_2']) {
+        await kv.set(REQUEST_MESSAGE_NAMESPACE, id, {});
+        query(
+          `UPDATE kv SET updated_at = 1 WHERE namespace = '${REQUEST_MESSAGE_NAMESPACE}'`
+        );
+        await waitUntil(async () => {
+          const keys = await kv.keys(REQUEST_MESSAGE_NAMESPACE);
+          return keys.length === 0;
+        });
+      }
+    };
+    storeNewerChat(path, { web: { retentionDays: 3650 } });
+    settings.invalidate();
+    await chat.hub()?.reconcile();
+    const { id: personId } = await people.create({ name: 'Ana' });
+    await webChat.append({
+      personId,
+      direction: 'in',
+      kind: 'text',
+      text: 'keep me',
+    });
+    query('UPDATE web_chat_messages SET created_at = 1');
+    const messages = 'SELECT id FROM web_chat_messages';
+
+    await pruned();
+    assert.equal(query(messages).length, 1);
+
+    await settings.update('messaging', {}, { replace: true });
+    await pruned();
+    assert.equal(query(messages).length, 0);
   });
 });

@@ -87,7 +87,7 @@ export function edit(entries, input, actor) {
   } else if (action === 'remove') {
     entry.state = 'removed';
   } else if (action === 'retry' && entry.state === 'failed') {
-    entries[index] = waitingEntry(entry);
+    entries[index] = retryEntry(entry);
   } else {
     reorder(entries, index, input);
   }
@@ -115,6 +115,30 @@ function reorder(entries, index, input) {
   }
 }
 
+/** An owner's retry grants a new repair budget. Repaired work stays marked, so
+ * the policy for landing it still applies.
+ * @param {Entry} entry - Failed attempt */
+function retryEntry(entry) {
+  const { gate } = entry;
+  const next = waitingEntry(entry);
+  return gate?.of
+    ? { ...next, gate: { of: gate.of, chain: gate.chain, attempts: 0 } }
+    : { ...next, gate: undefined, solo: undefined };
+}
+
+/** Start over without charging or forgiving any retry.
+ * @param {Entry} entry - Work whose predecessor changed */
+export function resetEntry(entry) {
+  const { rebases, retries, credentials, transportRetries } = entry;
+  return {
+    ...waitingEntry(entry),
+    rebases,
+    retries,
+    credentials,
+    transportRetries,
+  };
+}
+
 /** Drop prior checks and decisions while retaining dependency edges.
  * @param {Entry} entry - Previous attempt */
 export function waitingEntry(entry) {
@@ -129,6 +153,8 @@ export function waitingEntry(entry) {
     range: entry.range,
     netRange: entry.netRange,
     reworked: entry.reworked,
+    solo: entry.solo,
+    gate: entry.gate,
     account: entry.account,
     author: entry.author,
     requester: entry.requester,
@@ -139,4 +165,19 @@ export function waitingEntry(entry) {
     depends: entry.depends,
     state: 'waiting',
   };
+}
+
+/** @param {Entry} e - Waiting work */
+const retried = e => Boolean(e.attempt) && (e.rebases ?? 0) < 2;
+
+/** Preserve a retried entry's place ahead of new work, unless the target
+ * moved under it repeatedly and it already yielded that place.
+ * @param {Entry[]} entries - Queue in arrival order */
+export function sortEntries(entries) {
+  entries.sort((a, b) => {
+    if (a.state === 'waiting' && b.state === 'waiting') {
+      return Number(retried(b)) - Number(retried(a)) || b.priority - a.priority;
+    }
+    return Number(a.state === 'waiting') - Number(b.state === 'waiting');
+  });
 }

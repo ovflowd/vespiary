@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { conflict } from '#core/errors.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
-import { assertCandidate } from './reviewed-range.mjs';
+import { assertParts } from './reviewed-range.mjs';
 import { swap } from './swap.mjs';
 /** @import {GitOptions} from '#executor/types.d.ts' */
-/** @typedef {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:boolean,verify:boolean,publicKey?:string|null,transport?:import("./types.d.ts").Transport|null}} Target */
+/** @import {Candidate} from './reviewed-range.mjs' */
+/** @typedef {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:boolean|string[],parts?:Candidate[],verify:boolean,publicKey?:string|null,transport?:import("./types.d.ts").Transport|null}} Target */
 
 /**
  * Rejects unsigned commits and incomplete revision listings.
@@ -100,14 +101,8 @@ export const fastForward = async (options, target, authorize) => {
 /** @param {GitOptions & {cwd:string}} options - Private repository
  * @param {Target} target - Fetched refs */
 async function verifyTarget(options, target) {
-  const { source, head, expected, reviewed } = target;
-  if (reviewed && reviewed !== head) {
-    await git(['fetch', '--no-tags', '--', source, reviewed], options);
-  }
-  await assertCandidate(options, target);
-  if (expected === head) {
-    throw conflict('Job head changed or already landed');
-  }
+  const { source, head, expected, parts = [target] } = target;
+  await assertParts(options, source, target, parts);
   if (target.verify) {
     await verifyRange(options, `${expected}..${head}`, target.publicKey);
   }

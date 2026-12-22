@@ -1,0 +1,258 @@
+import { conflict } from '#core/errors.mjs';
+
+import { resetEntry } from './edit-entry.mjs';
+
+/** @import {Entry,Lane} from './merge.mjs' */
+/** Every member keeps its own candidate, built on the one before it, so the
+ * last candidate contains the whole batch and each prefix can land alone.
+ * @typedef {object} Batch
+ * @property {string[]} ids - Members in landing order, starting with the leader
+ * @property {number} opened - When the leader started to wait for others
+ * @property {string[]} [skipped] - Work that could not join, at most one batch size
+ * @property {boolean} [sealed] - Nothing else can join
+ * @property {number} [probe] - Members in the prefix under test
+ * @property {number} [good] - Longest prefix that passed
+ * @property {number} [bad] - Shortest prefix that failed
+ * @property {string[]} [goodChecks] - Check jobs of the longest passing prefix
+ * @property {string} [reason] - Why the shortest prefix failed
+ * @property {{base:string,head:string}} [passed] - Commits the checks covered
+ */
+
+const complete = new Set(['landed', 'landed-equivalent']);
+const active = new Set([
+  'rebasing',
+  'checking',
+  'needs decision',
+  'approved',
+  'landing',
+]);
+const unsettled = new Set([...active, 'waiting']);
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} e - Waiting work
+ * @returns {boolean} Whether everything it depends on landed */
+export const unblocked = (lane, e) =>
+  e.depends.every(id =>
+    lane.entries.some(d => d.id === id && complete.has(d.state))
+  );
+
+/** Repaired work and work returned by an earlier batch run on their own.
+ * @param {Entry} e - Queue entry */
+const shareable = e =>
+  !e.solo && !e.repair && !e.gate && !e.stackedOn && !e.leader;
+
+/** @param {Lane} lane - Current queue
+ * @param {(e:Entry)=>boolean} [accept] - Further conditions
+ * @returns {Entry|undefined} Work that can join a batch */
+export const candidateFor = (lane, accept = () => true) =>
+  lane.entries.find(
+    e =>
+      e.state === 'waiting' &&
+      shareable(e) &&
+      !e.unverified &&
+      unblocked(lane, e) &&
+      accept(e)
+  );
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} e - Prepared entry at the front
+ * @param {{batchSize:number,batchWaitSeconds:number}} policy - Batch limits */
+export const opensBatch = (lane, e, { batchSize, batchWaitSeconds }) =>
+  batchSize > 1 &&
+  shareable(e) &&
+  (batchWaitSeconds > 0 || Boolean(candidateFor(lane)));
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} e - Any member
+ * @returns {Entry} Member that carries the batch */
+export const leaderOf = (lane, e) =>
+  lane.entries.find(row => row.id === e.leader) ?? e;
+
+/** The entries one push lands, in order. Work outside a batch lands alone.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} e - Leader */
+export function landingUnits(lane, e) {
+  if (!e.batch) {
+    return [e];
+  }
+  return e.batch.ids.map((id, index) => {
+    const item = lane.entries.find(row => row.id === id);
+    if (!item || (index && item.leader !== e.id)) {
+      throw conflict('Batch membership changed');
+    }
+    return item;
+  });
+}
+
+/** Checks cover the last candidate of a batch, not each commit below it.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} e - Leader
+ * @returns {Entry} The commit that the checks tested and the push names */
+export function landingTip(lane, e) {
+  return /** @type {Entry} */ (landingUnits(lane, e).at(-1));
+}
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} e - Leader or member
+ * @returns {string[]} What a decision about this entry depends on beyond itself */
+export function batchBinding(lane, e) {
+  const { batch } = leaderOf(lane, e);
+  return batch
+    ? [batch.passed?.base ?? '', batch.passed?.head ?? '', ...batch.ids]
+    : [];
+}
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} e - Member
+ * @param {Partial<Entry>} [note] - Reason and restrictions for the next attempt */
+function release(lane, e, note) {
+  const at = lane.entries.indexOf(e);
+  if (at >= 0) {
+    lane.entries[at] = { ...resetEntry(e), ...note };
+  }
+}
+
+/** Returned work must not delay the entries that were innocent.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} e - Member at fault
+ * @param {string} reason - Failure it caused */
+function returnMember(lane, e, reason) {
+  const next = {
+    ...resetEntry(e),
+    solo: true,
+    reason: `Returned from a batch. ${reason}`,
+  };
+  next.history = [...(e.history ?? []), next.reason].slice(-20);
+  lane.entries.splice(lane.entries.indexOf(e), 1);
+  lane.entries.push(next);
+}
+
+/** Keep the first members. The rest start over, except for a member at fault,
+ * which has to prove itself alone.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} e - Leader
+ * @param {number} size - Members to keep
+ * @param {{id:string,reason:string}} [fault] - Member that broke the batch */
+export function truncate(lane, e, size, fault) {
+  const { batch } = e;
+  if (!batch) {
+    return;
+  }
+  const units = landingUnits(lane, e);
+  for (const item of units.slice(Math.max(1, size))) {
+    if (item.id === fault?.id) {
+      returnMember(lane, item, fault.reason);
+    } else {
+      release(lane, item);
+    }
+  }
+  batch.ids = batch.ids.slice(0, Math.max(1, size));
+}
+
+/** Give every member another attempt after a failure outside the checks. If
+ * the member at fault is unknown, each one runs alone and fails by itself.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} e - Leader
+ * @param {string} reason - Failure
+ * @param {string} [fault] - Member it belongs to */
+export function dissolve(lane, e, reason, fault) {
+  for (const item of landingUnits(lane, e)) {
+    if (!fault || item.id === fault) {
+      returnMember(lane, item, reason);
+    } else {
+      release(lane, item);
+    }
+  }
+}
+
+/** Start every member over without blaming any of them.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} e - Leader */
+export function releaseAll(lane, e) {
+  for (const item of landingUnits(lane, e)) {
+    release(lane, item);
+  }
+}
+
+/** @param {Entry|undefined} item - Listed member
+ * @param {Entry} e - Leader
+ * @param {Entry|undefined} previous - Member below it */
+function linked(item, e, previous) {
+  if (!item || !active.has(item.state)) {
+    return false;
+  }
+  return previous
+    ? item.leader === e.id &&
+        item.stackedOn === previous.id &&
+        Boolean(previous.candidate) &&
+        item.base === previous.candidate
+    : item === e;
+}
+
+const ended = new Set([
+  'failed',
+  'removed',
+  'retired',
+  'superseded',
+  'landed-equivalent',
+]);
+
+/** Results and decisions cover one exact set of commits. If a member left or
+ * changed, keep the members below it and test them again.
+ * @param {Lane} lane - Current queue */
+export function settleBatches(lane) {
+  const byId = new Map(lane.entries.map(e => [e.id, e]));
+  /** @type {Set<Entry>} */
+  const kept = new Set();
+  for (const e of lane.entries) {
+    const { batch } = e;
+    if (!batch || !active.has(e.state)) {
+      continue;
+    }
+    /** @type {Entry[]} */
+    const units = [];
+    for (const id of batch.ids) {
+      const item = byId.get(id);
+      if (!item || !linked(item, e, units.at(-1))) {
+        break;
+      }
+      units.push(item);
+    }
+    if (units.length < batch.ids.length) {
+      e.batch = {
+        ids: units.map(item => item.id),
+        opened: batch.opened,
+        sealed: batch.sealed,
+      };
+      for (const item of units) {
+        undecide(item);
+      }
+    }
+    for (const item of units) {
+      kept.add(item);
+    }
+  }
+  for (const e of lane.entries) {
+    if (ended.has(e.state)) {
+      delete e.batch;
+      delete e.leader;
+    } else if (e.leader && unsettled.has(e.state) && !kept.has(e)) {
+      release(lane, e);
+    }
+  }
+}
+
+/** @param {Entry} e - Member whose tested commit changed */
+function undecide(e) {
+  if (e.state !== 'rebasing') {
+    e.state = 'checking';
+  }
+  e.checks = [];
+  delete e.actor;
+  delete e.approved;
+  delete e.approvedBase;
+  delete e.approvedHead;
+  delete e.decisionRef;
+  delete e.checkedHead;
+  delete e.checkedBase;
+}

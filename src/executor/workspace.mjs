@@ -4,9 +4,14 @@ import { pathExists } from '#core/fs.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { isFileProject } from '#services/projects.mjs';
 
-import { behindBase, integrateBase } from './base-freshness.mjs';
+import {
+  behindBase,
+  integrateBase,
+  stageResolution,
+} from './base-freshness.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { finalizeWorkspace } from './finalize.mjs';
+import { isIntegration } from './integration-job.mjs';
 import {
   assertLockedDown,
   lockDown,
@@ -252,6 +257,9 @@ export const createWorkspaceManager = deps => {
       return locks.run(project.id, async () => {
         if (workspace.remote) {
           await syncClone(context, project, auth);
+        }
+        if (job.mode === 'rw' && !isIntegration(job)) {
+          await stageResolution(context, workspace, job.id);
         }
         return behindBase(context, workspace, job);
       });

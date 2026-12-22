@@ -1,11 +1,13 @@
 import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, notFound } from '#core/errors.mjs';
+import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubRecord, scrubText } from '#core/scrub.mjs';
 import { redactUrl } from '#core/url.mjs';
+import { apiBase } from '#git/hosts.mjs';
 import { knownSecrets } from '#git/known-secrets.mjs';
 
 import { classifyFailure } from './account-failure.mjs';
+import { replaceCredential, storedCredential } from './git-credential.mjs';
 import {
   accountCreate,
   accountUpdate,
@@ -16,7 +18,7 @@ import {
   CHECK_VERSION,
 } from './git-records.mjs';
 import { forgetIntegration } from './integration-cache.mjs';
-import { decrypt, refToId } from './secrets.mjs';
+import { refToId } from './secrets.mjs';
 import { parseInput, toFlag, toJson } from './utils.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
@@ -41,7 +43,7 @@ import { parseInput, toFlag, toJson } from './utils.mjs';
  * @returns {Promise<GitCheck>} The masked check
  */
 const maskCheck = async (deps, account, check) => {
-  const secret = await deps.secretsService.resolve(account.secretRef);
+  const secret = await storedCredential(deps, account);
   const { status, at, ...fields } = check;
   fields.detail = redactUrl(fields.detail);
   return {
@@ -203,6 +205,60 @@ const checkCliUpdate = (account, data, expectedDir) => {
 /** @typedef {import('zod').output<typeof accountUpdate>} AccountPatch */
 
 /**
+ * Whether a patch sends the credential to another API. The default URL written
+ * out, or a trailing slash, is still the same one.
+ *
+ * @param {GitAccountRecord} account - Current account
+ * @param {AccountPatch} data - Changes
+ * @returns {boolean} True for a new API URL
+ */
+const movesApi = (account, { apiUrl }) =>
+  apiUrl !== undefined && apiBase({ ...account, apiUrl }) !== apiBase(account);
+
+/**
+ * Leaves a managed connection's credential to Edit permissions, and keeps any
+ * other away from an API URL it was not entered for. An SSH key is exempt: it
+ * only goes to the account's host, which never changes, and nobody could enter
+ * a generated one again.
+ *
+ * @param {GitAccountRecord} account - Current account
+ * @param {AccountPatch} data - Changes
+ * @returns {void}
+ */
+const checkReplacement = (account, data) => {
+  if (account.connection) {
+    throw conflict('Use Edit permissions to update this connection');
+  }
+  if (
+    movesApi(account, data) &&
+    data.secret === undefined &&
+    account.method !== 'ssh'
+  ) {
+    throw invalid(
+      account.method === 'oauth'
+        ? `git account ${account.label}: its sign-in stays with its API URL, sign in to another account for the new one (CLI: vespiary git accounts login)`
+        : `git account ${account.label}: enter its token or key again (API: secret, CLI: --secret -) to use it with a new API URL, or add another account for that URL`
+    );
+  }
+};
+
+/**
+ * Whether the last test says nothing about the account any more. A managed
+ * connection keeps its failed test under a new username, since it counts as
+ * working without one.
+ *
+ * @param {GitAccountRecord} account - Current account
+ * @param {AccountPatch} data - Changes
+ * @returns {boolean} True for a new credential, API URL or username
+ */
+const outdatesCheck = (account, data) =>
+  data.secret !== undefined ||
+  movesApi(account, data) ||
+  (!account.connection &&
+    data.username !== undefined &&
+    data.username !== account.username);
+
+/**
  * Hold the account row lock while comparing the old sign-in generation.
  * @param {AccountDeps} deps - Services
  * @param {GitAccountRecord} account - Account being written
@@ -227,7 +283,8 @@ const checkCliGeneration = async (deps, account, generation) => {
  */
 const accountSideEffects = async (deps, account, data) => {
   if (data.secret !== undefined && account.secretRef) {
-    await deps.secretsService.update(refToId(account.secretRef), data.secret);
+    const { secretRef } = account;
+    await replaceCredential(deps, { ...account, secretRef }, data.secret);
   }
   if (data.isDefault) {
     await clearDefaults(deps, 'git_accounts', account);
@@ -256,14 +313,12 @@ export const updateAccount = async (deps, idOrLabel, patch, expected) => {
   const expectedDir = typeof expected === 'string' ? expected : undefined;
   const connection = typeof expected === 'object' ? expected : undefined;
   checkCliUpdate(account, data, expectedDir);
-  const replacesCredentials = [
-    data.apiUrl,
-    data.secret,
-    data.clientId,
-    data.expiresAt,
-  ].some(value => value !== undefined);
-  if (account.connection && !connection && replacesCredentials) {
-    throw conflict('Use Edit permissions to update this connection');
+  const { apiUrl, secret, clientId, expiresAt } = data;
+  const replacesCredentials = [apiUrl, secret, clientId, expiresAt].some(
+    value => value !== undefined
+  );
+  if (!connection && replacesCredentials) {
+    checkReplacement(account, data);
   }
 
   const columns = {
@@ -271,26 +326,29 @@ export const updateAccount = async (deps, idOrLabel, patch, expected) => {
     api_url: data.apiUrl,
     username: data.username,
     client_id: data.clientId,
-    expires_at: data.expiresAt,
+    // A new credential does not expire when the old one did.
+    expires_at: data.secret ? (data.expiresAt ?? null) : data.expiresAt,
     is_default:
       data.isDefault === undefined ? undefined : toFlag(data.isDefault),
-    last_check: data.secret === undefined ? undefined : null,
+    last_check: outdatesCheck(account, data) ? null : undefined,
     connection: connection?.state ? toJson(connection.state) : undefined,
     updated_at: deps.clock.now(),
   };
   const set = Object.entries(columns).filter(
     ([, value]) => value !== undefined
   );
-  let where = replacesCredentials ? 'id = ? AND connection IS NULL' : 'id = ?';
-  if (connection) {
-    where = 'id = ? AND connection_revision = ?';
-  }
+  // The checks above hold only for the address this read.
+  let where = "id = ? AND COALESCE(api_url, '') = ?";
   const params = [
     ...set.map(([, value]) => /** @type {SqlValue} */ (value)),
     account.id,
+    account.apiUrl ?? '',
   ];
   if (connection) {
+    where += ' AND connection_revision = ?';
     params.push(connection.revision);
+  } else if (replacesCredentials) {
+    where += ' AND connection IS NULL';
   }
   await deps.tx.run(async () => {
     const assignments = set.map(([key]) => `${key} = ?`).join(', ');
@@ -315,25 +373,35 @@ export const updateAccount = async (deps, idOrLabel, patch, expected) => {
 
 /**
  * Stores the result of an account's test, and the expiry the host reported.
+ * The result is dropped when the account changed its API URL or username
+ * during the test, as it is about the old ones.
  *
  * @param {AccountDeps} deps - The store and clock
  * @param {string} id - The account
- * @param {{ check: GitCheck, expiresAt?: number | null }} result - The check
+ * @param {{ check: GitCheck, expiresAt?: number | null, tested?: Pick<GitAccountRecord, 'apiUrl' | 'username'> }} result
+ * - The check, and the account as it was tested
  * @returns {Promise<GitCheck>} The sanitized check
  */
-export const recordAccountCheck = async (deps, id, { check, expiresAt }) => {
+export const recordAccountCheck = async (
+  deps,
+  id,
+  { check, expiresAt, tested }
+) => {
   const account = await getAccount(deps, id);
   const clean = await maskCheck(deps, account, check);
   clean.detail = scrubText(clean.detail);
   const stored = toJson({ ...clean, version: CHECK_VERSION });
+  const { apiUrl, username } = tested ?? account;
+  const expiry = expiresAt === undefined ? [] : [expiresAt];
   await deps.tx.run(async () => {
-    await deps.store.run(
-      expiresAt === undefined
-        ? 'UPDATE git_accounts SET last_check = ? WHERE id = ?'
-        : 'UPDATE git_accounts SET last_check = ?, expires_at = ? WHERE id = ?',
-      expiresAt === undefined ? [stored, id] : [stored, expiresAt, id]
+    const { changes } = await deps.store.run(
+      `UPDATE git_accounts SET last_check = ?${expiry.length ? ', expires_at = ?' : ''}
+       WHERE id = ? AND COALESCE(api_url, '') = ? AND COALESCE(username, '') = ?`,
+      [stored, ...expiry, id, apiUrl ?? '', username ?? '']
     );
-    await changed(deps, 'account', id);
+    if (changes) {
+      await changed(deps, 'account', id);
+    }
   });
   return clean;
 };
@@ -380,64 +448,6 @@ export const removeAccount = async (deps, idOrLabel, options) => {
   if (account.secretRef) {
     await deps.secretsService.remove(refToId(account.secretRef));
   }
-};
-
-/**
- * Read OAuth expiry, revision and tokens from the same database snapshot.
- * @param {ServiceDeps} deps - Store and master key
- * @param {GitAccountRecord} expected - Destination chosen by the caller
- */
-export const oauthSnapshot = async (deps, expected) => {
-  const row = await deps.store.get(
-    `SELECT a.*, s.id AS secret_id, s.nonce, s.ciphertext, s.tag
-     FROM git_accounts a JOIN secrets s ON a.secret_ref = 'secret:' || s.id
-     WHERE a.id = ? AND a.method = 'oauth'`,
-    [expected.id]
-  );
-  const account = row && toAccount(row);
-  if (
-    !row ||
-    !account ||
-    account.host !== expected.host ||
-    account.hostType !== expected.hostType ||
-    account.apiUrl !== expected.apiUrl ||
-    account.connection?.baseUrl !== expected.connection?.baseUrl ||
-    account.secretRef !== expected.secretRef ||
-    account.clientId !== expected.clientId
-  ) {
-    throw conflict('the git login changed, retry');
-  }
-  return {
-    account,
-    secret: decrypt(deps, { ...row, id: row.secret_id }).toString('utf8'),
-  };
-};
-
-/**
- * Read the encrypted login and its destination in one statement. Reject a
- * stale caller before handing out a credential for a different endpoint.
- *
- * @param {ServiceDeps} deps - Store and master key
- * @param {GitAccountRecord} account - Intended destination
- * @returns {Promise<string>} The matching login
- */
-export const cliSnapshot = async (deps, account) => {
-  const row = await deps.store.get(
-    `SELECT s.*, a.host, a.host_type, a.api_url, a.secret_ref
-     FROM git_accounts a JOIN secrets s ON a.secret_ref = 'secret:' || s.id
-     WHERE a.id = ? AND a.method = 'cli'`,
-    [account.id]
-  );
-  if (
-    !row ||
-    row.host !== account.host ||
-    row.host_type !== account.hostType ||
-    row.api_url !== account.apiUrl ||
-    row.secret_ref !== account.secretRef
-  ) {
-    throw conflict('the git login changed, retry');
-  }
-  return decrypt(deps, row).toString('utf8');
 };
 
 /**

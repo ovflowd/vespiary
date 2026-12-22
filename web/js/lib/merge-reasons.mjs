@@ -189,8 +189,12 @@ export const statusReason = (e, entries = new Map()) => {
     checking: 'Running checks',
     approved: 'Approved, about to land',
     landing: `Updating ${e.target}`,
+    repairing:
+      e.gate?.stage === 'reviewing'
+        ? 'Reviewing the check repair'
+        : 'Repairing failed checks',
   });
-  if (steps[e.state] && !e.stackedOn) {
+  if (steps[e.state] && (!e.stackedOn || e.leader)) {
     return steps[e.state];
   }
   return e.reason ? plainReason(e.reason) : waitReason(e, entries);

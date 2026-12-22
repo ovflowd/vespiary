@@ -20,8 +20,10 @@ import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { openStore } from '#store/index.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 /** @import { Readable } from 'node:stream' */
 
@@ -222,6 +224,96 @@ describe('daemon', () => {
     );
 
     assert.equal(requeued?.data.reason, 'retry');
+  });
+
+  it('ends the tokens of people an older version demoted, at start and hourly', async () => {
+    await using home = await tempDaemonHome();
+    const options = {
+      env: {
+        VESPIARY_HOME: home.path,
+        VESPIARY_LISTEN_PORT: '0',
+        VESPIARY_SOCKET: home.socket,
+      },
+      log: createLogger({ level: 'silent' }),
+      modules: [],
+      handleSignals: false,
+    };
+    const first = await startDaemon(options);
+    const { url } = first.config.store;
+    /** @type {string[]} */
+    const tokens = [];
+
+    for (const name of ['Stays', 'Early', 'Late']) {
+      const { people, tokens: api } = first.ctx.services;
+      const { id } = await people.create({ name, roles: ['owner'] });
+      const made = await api.create({
+        label: name,
+        role: 'admin',
+        ownerId: id,
+      });
+      tokens.push(made.token);
+    }
+
+    await first.stop();
+
+    /**
+     * Takes someone's owner role as a version without the check would.
+     *
+     * @param {string} name - The person
+     * @returns {Promise<void>}
+     */
+    const demote = async name => {
+      const store = openStore({ driver: 'sqlite', url });
+      await store.run('UPDATE people SET roles = ? WHERE name = ?', [
+        JSON.stringify(['member']),
+        name,
+      ]);
+      await store.close();
+    };
+
+    await demote('Early');
+    const second = await startDaemon({
+      ...options,
+      intervals: { housekeepingMs: 20 },
+    });
+
+    try {
+      /**
+       * Which of the tokens still work.
+       *
+       * @returns {Promise<boolean[]>} Whether each does
+       */
+      const alive = async () => {
+        /** @type {boolean[]} */
+        const results = [];
+
+        for (const token of tokens) {
+          const response = await fetch(`${second.url}/api/v1/tokens`, {
+            headers: { authorization: `Bearer ${token}` },
+          });
+          await response.body?.cancel();
+          results.push(response.status === 200);
+        }
+
+        return results;
+      };
+
+      const atStart = await alive();
+      assert.deepEqual(atStart, [true, false, true]);
+      await demote('Late');
+      await waitUntil(
+        async () => {
+          const [, , late] = await alive();
+
+          return !late;
+        },
+        { what: 'the hourly sweep' }
+      );
+      const left = await alive();
+      assert.deepEqual(left, [true, false, false]);
+    } finally {
+      await second.stop();
+    }
   });
 
   it('replaces a stale socket but refuses to start next to a live daemon', async () => {

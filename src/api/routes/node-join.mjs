@@ -8,7 +8,7 @@ import { shellJoin, shellQuote } from '#core/shell.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
 import { dashboardBaseUrl } from '../auth/relying-party.mjs';
-import { audit, validate } from '../helpers.mjs';
+import { audit, tokenOwnerOf, validate } from '../helpers.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -107,6 +107,7 @@ const createJoinToken = async (ctx, request, reply) => {
       port: ctx.config.listen.port,
     });
   const token = await ctx.services.tokens.create({
+    ownerId: tokenOwnerOf(request),
     label: body.name ?? randomNodeName(),
     role: 'node',
     ttl: body.ttlSec ? body.ttlSec * 1000 : null,

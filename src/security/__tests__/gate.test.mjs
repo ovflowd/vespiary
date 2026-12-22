@@ -253,10 +253,12 @@ describe('gate hook', () => {
             body: { error: { code: 'E_UNAUTHENTICATED' } },
           };
         }
-        if (url.pathname === '/api/v1/security/gate/audit') {
+        // As behind a proxy that serves Vespiary under /base.
+        const path = url.pathname.replace(/^\/base\//, '/');
+        if (path === '/api/v1/security/gate/audit') {
           return { body: { recorded: true } };
         }
-        if (url.pathname !== '/api/v1/approvals') {
+        if (path !== '/api/v1/approvals') {
           return { status: 404, body: {} };
         }
         const outcome = scripted[body.detail.command] ?? { state: 'denied' };
@@ -349,6 +351,21 @@ describe('gate hook', () => {
           output.permissionDecisionReason,
           /continue with the rest of the work/
         );
+      });
+    }
+
+    for (const prefix of ['/base', '/base/']) {
+      it(`keeps the path prefix of the API address ${prefix}`, async () => {
+        const callsBefore = api.calls.length;
+        const result = await run('gh pr merge 1', {
+          VESPIARY_URL: `${api.url}${prefix}`,
+          VESPIARY_TOKEN: 'vsp_good',
+        });
+        assert.deepEqual(
+          api.calls.slice(callsBefore).map(call => call.url.pathname),
+          ['/base/api/v1/approvals', '/base/api/v1/security/gate/audit']
+        );
+        assert.equal(decisionOf(result.stdout).permissionDecision, 'allow');
       });
     }
 

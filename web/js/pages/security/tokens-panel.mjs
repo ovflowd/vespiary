@@ -17,6 +17,7 @@ import { Icon } from '../../components/icons.mjs';
 import { useRecords } from '../../components/pagination.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { TokenLabel } from '../../components/token-label.mjs';
+import { TruncatedText } from '../../components/truncated-text.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -28,6 +29,7 @@ import {
   Time,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { actorOf } from '../../lib/approvals.mjs';
 import { TOKEN_ROLES } from '../../lib/constants.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -56,6 +58,36 @@ const ROLE_HINTS = /** @type {Record<string, string>} */ ({
   node: 'For satellite nodes joining this one (vespiary init --join).',
 });
 
+const UNKNOWN_HINT =
+  'Made before Vespiary recorded who creates tokens. Revoke it if nobody needs it.';
+
+/**
+ * Who made a token. Vespiary makes the scoped ones itself, and a machine may
+ * depend on a `node` one, so only the others get the hint to revoke them.
+ *
+ * @param {{ token: any }} props - The token
+ * @returns {Markup | null} The name, a badge when unknown, or nothing
+ */
+const TokenCreator = ({ token }) => {
+  if (token.createdBy) {
+    const by = `by ${actorOf(token.createdBy).name}`;
+
+    return html`<${TruncatedText} text=${by}
+      ><div class="truncate">${by}</div><//
+    >`;
+  }
+
+  const unknown =
+    token.createdBy === null &&
+    !token.scope &&
+    token.role !== 'node' &&
+    !token.revoked;
+
+  return unknown
+    ? html`<div><${Badge} detail=${UNKNOWN_HINT}>Unknown<//></div>`
+    : null;
+};
+
 /**
  * One token row, with a revoke button unless it is revoked.
  *
@@ -79,6 +111,7 @@ export const TokenRow = ({ token, names, onRevoke }) => {
     </td>
     <td class="muted small" data-label="Created">
       <${Time} at=${token.createdAt} />
+      <${TokenCreator} token=${token} />
     </td>
     <td class="muted small" data-label="Last used">
       <${Time} at=${token.lastUsedAt} />

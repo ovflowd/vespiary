@@ -140,6 +140,48 @@ it('uses installation-relative GitLab endpoints and full web links', async () =>
   ]);
 });
 
+it('refuses an adapter made before its account moved, instead of sending the new token to the old API', async () => {
+  await using fixture = await createTestServices();
+  const { services, clock, paths } = fixture;
+  const account = await services.git.createAccount({
+    label: 'lab',
+    host: 'git.example.org',
+    hostType: 'gitlab',
+    method: 'token',
+    isDefault: true,
+    secret: 'glpat-old',
+  });
+  const project = await services.projects.create({
+    name: 'moving',
+    sourceKind: 'git',
+    source: 'https://git.example.org/group/demo.git',
+  });
+  /** @type {string[]} */
+  const sent = [];
+  const factory = forgeProviders(
+    { services, paths, clock, log: createLogger({ level: 'silent' }) },
+    async (url, options) => {
+      const headers = new Headers(options?.headers);
+      sent.push(`${new URL(url).host} ${headers.get('authorization')}`);
+      return Response.json({ title: 'Found' });
+    }
+  );
+  const adapter = await factory(project);
+  assert.ok(adapter);
+  await adapter.read('issue', '1');
+  await services.git.updateAccount(account.id, {
+    apiUrl: 'https://new.example.org/api/v4',
+    secret: 'glpat-new',
+  });
+  const outcome = await adapter.read('issue', '2').catch(error => error);
+  assert.deepEqual(sent, ['git.example.org Bearer glpat-old']);
+  assert.equal(outcome.code, 'E_CONFLICT');
+
+  const current = await factory(project);
+  await current?.read('issue', '2');
+  assert.equal(sent.at(-1), 'new.example.org Bearer glpat-new');
+});
+
 it('drops saved links when only the API endpoint of a connection changes', async () => {
   await using fixture = await createTestServices();
   const { services, clock, paths } = fixture;

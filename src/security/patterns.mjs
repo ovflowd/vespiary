@@ -67,6 +67,12 @@ export const READONLY_START =
 export const READS_LISTED_FILE =
   /\s--(?:[\w-]*from|magic-file)\b|^\s*(?:sudo\s+(?:-\S+\s+)*)?(?:file\b.*\s-[a-zA-Z]*[fm]|du\b.*\s-[a-zA-Z]*X)/;
 
+/**
+ * What the CLI accepts between a group and its subcommand: a bare `--`. It
+ * refuses options there, and allowing them would match `-R x/vespiary --title`.
+ */
+const GAP = String.raw`(?:\s+--)?\s+`;
+
 /** @type {[RegExp, string][]} */
 export const DENY = [
   [
@@ -83,11 +89,13 @@ export const DENY = [
     'reading a token from the environment',
   ],
   [
-    /\bvespiary\b[^|;&]*\bapprovals?\s+(?:approve|deny)\b/,
+    new RegExp(
+      String.raw`\bvespiary\b[^|;&]*\bapprovals?${GAP}(?:approve|bulk-approve|bulk-decide|choose|deny)\b`
+    ),
     'deciding an approval (only a human may)',
   ],
   [
-    /\/api\/v1\/approvals\/[^/\s]+\/(?:approve|deny)\b/,
+    /\/api\/v1\/approvals\/(?:bulk-(?:approve|decide)|[^/\s]+\/(?:approve|choose|deny))\b/,
     'deciding an approval (only a human may)',
   ],
   [
@@ -97,7 +105,10 @@ export const DENY = [
   [/\bland-grants?\b/i, 'managing experimental Land grants'],
   [/vespiary\.sock\b/, REASONS.adminSocket],
   // `mcp serve` relays MCP to the socket, as an operator or any role asked.
-  [/\bvespiary\b[^|;&]*\bmcp\s+serve\b/, REASONS.adminSocket],
+  [
+    new RegExp(String.raw`\bvespiary\b[^|;&]*\bmcp${GAP}serve\b`),
+    REASONS.adminSocket,
+  ],
 ];
 
 /**
@@ -129,6 +140,48 @@ export const RAW_GITHUB_API = [
   /\b(?:curl|wget|http|httpie|xh)\b/i,
   /github\.com/i,
   /(?:authorization|token\s|\s-u\s|--user|\bbearer\b)/i,
+];
+
+/**
+ * The `vespiary` commands that change who or what Vespiary trusts: people,
+ * credentials, settings, connections to something outside and the rules for
+ * approvals. A group that also reads names only the commands that change
+ * something, under every alias: a missing alias is a way around the gate.
+ */
+const VESPIARY_ADMIN = [
+  'accounts',
+  'approvals standing (?:create|edit)',
+  'auth',
+  // Only with a file, which the command needs: `cp -r vespiary backup` passes.
+  String.raw`backup(?=\s+[^\s|;&])`,
+  'config (?:add|edit|import|remove|reset|set|unset)',
+  'git accounts (?:add|login|remove|rm|set)',
+  'git hosts (?:connect|oauth-finish|replace)',
+  'git map (?:remove|rm|set)',
+  'git profiles (?:add|remove|rm|set)',
+  'init',
+  'install',
+  'integrations (?:accept|add|login|pin|remove|rm)',
+  'mcp clients (?:remove|rm)',
+  'mcp-servers (?:apply|import)',
+  'messaging (?:add|approvals|disable|enable|logout|pair|remove|rm|set|use-group|voice)',
+  'nodes (?:add|drain|remove|rm)',
+  String.raw`nodes (?:capabilities|caps)\b[^|;&]*\s--(?:disable|enable)`,
+  'nodes files accept',
+  String.raw`nodes files policy\b[^|;&]*\s--(?:disabled-roots|outbox-fetch|queue-while-asleep|read-fetch|writes)`,
+  'orchestrator (?:restart|stop|use)',
+  'orchestrators (?:add|remove|restart|rm|set|stop)',
+  'people',
+  'projects (?:add|import|remove|rm|set)',
+  String.raw`projects policy\b[^|;&]*\s--(?:confirm|set)`,
+  'projects sources (?:add|pin|remove|rm|update)',
+  'queue clear',
+  'runners (?:add|login|pair|remove|rm|set)',
+  'secrets',
+  'setup-code',
+  'signer',
+  'swarm use',
+  'tokens',
 ];
 
 /** @type {[RegExp, string][]} */
@@ -177,7 +230,9 @@ export const ASK = [
   ],
   [/\b(?:shred|wipefs)\b|\bdd\s+if=/, 'destructive disk command'],
   [
-    /\bvespiary\b\s+(?:config\s+(?:set|edit|import)|tokens|accounts|secrets|people|auth|nodes\s+(?:rm|drain)|messaging\s+(?:add|rm|enable|disable|pair|use-group)|init|install|signer|orchestrator\s+(?:stop|restart|use)|projects\s+(?:rm|add|set)|queue\s+clear|swarm\s+use|mcp\s+clients\s+rm)\b/,
+    new RegExp(
+      String.raw`\bvespiary(?:\.mjs)?["']?${GAP}(?:${VESPIARY_ADMIN.map(command => command.replaceAll(' ', GAP)).join('|')})\b`
+    ),
     'Vespiary administration',
   ],
 ];
@@ -226,6 +281,9 @@ export const EXEC_CONSTRUCT = /\$\(|`|<\(|>\(/;
  * `2>&1`).
  */
 export const HARMLESS_REDIRECT = /\d*>>?\s*\/dev\/null\b|\d*>&\d/g;
+
+/** A line that goes on in the next one. */
+export const CONTINUATION = /\\\r?\n/g;
 
 export const SEPARATOR = /(;|&&|\|\||\||\n)/;
 export const PRINTS = /^(?:echo|printf)\b/;

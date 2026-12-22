@@ -1,8 +1,11 @@
 import { plainReason } from './merge-reasons.mjs';
 
 /** @param {any} e - Queue entry */
-const rank = e =>
-  pending(e) ? Number(e.state === 'waiting' || !!e.stackedOn) : 2;
+const rank = e => (pending(e) ? Number(queued(e)) : 2);
+/** Members of a batch are being tested, unlike speculative candidates.
+ * @param {any} e - Queue entry */
+export const queued = e =>
+  e.state === 'waiting' || Boolean(e.stackedOn && !e.leader);
 /** @param {any} entry - Queue entry */
 export const pending = entry =>
   ![
@@ -64,6 +67,7 @@ export function mergeBadge(e) {
     'needs decision': 'Needs approval',
     checking: 'Waiting for checks',
     rebasing: 'Waiting for integration',
+    repairing: 'Repairing failed checks',
     waiting: e.depends?.length
       ? `Waiting for ${e.depends.join(', ')}`
       : `Waiting for a turn on ${e.target}`,
@@ -103,6 +107,18 @@ export function approval(e, lane) {
     return 'Standing';
   }
   return 'Pending';
+}
+
+/** @param {any} e - Queue entry
+ * @returns {string[]} Batch and repair progress for people */
+export function progress(e) {
+  const others = e.batchWith?.length;
+  const gate = e.gate;
+  return [
+    others && `Lands with ${others} other${others === 1 ? '' : 's'}`,
+    gate?.attempts &&
+      `Check repair ${gate.attempts}${gate.limit ? ` of ${gate.limit}` : ''}`,
+  ].filter(Boolean);
 }
 
 /** @param {{diff?:string,hunks:unknown[]}} report - Conflict evidence */

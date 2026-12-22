@@ -25,10 +25,23 @@ export function replaced(lane, entry) {
 }
 
 /** Replacing an entry must not revive an approval that expired or was revoked.
+ * A check repair also rests on every approval it was built from.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {Entry} row - Replaced work */
-async function approvalStands(ctx, p, row) {
+ * @param {Entry} row - Replaced work
+ * @param {Entry[]} rows - All of them
+ * @returns {Promise<boolean>} Whether it still counts */
+async function approvalStands(ctx, p, row, rows) {
+  for (const id of row.gate?.chain ?? []) {
+    const origin = rows.find(item => item.id === id);
+    if (!origin) {
+      return false;
+    }
+    const stands = await approvalStands(ctx, p, origin, rows);
+    if (!stands) {
+      return false;
+    }
+  }
   const { staleDays } = await policyFor(ctx, p);
   if (ctx.clock.now() - row.reviewedAt > staleDays * 86400000) {
     return false;
@@ -82,7 +95,7 @@ export async function contiguous(ctx, p, entry, rows) {
     row = [...pending].find(item => item.head === base);
     if (row) {
       pending.delete(row);
-      const stands = await approvalStands(ctx, p, row);
+      const stands = await approvalStands(ctx, p, row, rows);
       if (!stands) {
         break;
       }

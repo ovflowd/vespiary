@@ -9,19 +9,53 @@ import { saveLane } from './queue-state.mjs';
 
 const namespace = 'merge.audit';
 
-/** @param {ModuleContext} ctx - Daemon
+/** Record each landed or requeued entry with its own approval, issue outcome
+ * and audit record, in the transaction that saves the queue.
+ * @param {ModuleContext} ctx - Daemon
  * @param {Lane} old - Leased snapshot
  * @param {Lane} lane - Confirmed result
- * @param {{entry:Entry,operator?:string,observedBase?:string,outcome?:string}} outcome - Tested commits and optional reconciler */
-export async function saveOutcome(
-  ctx,
-  old,
-  lane,
-  { entry: e, operator, observedBase, outcome }
-) {
-  const key = randomUUID();
+ * @param {{entries:Entry[],operator?:string,observedBase?:string,outcome?:string}} outcome - Entries of one push and optional reconciler
+ * @returns {Promise<string[]>} Pending audit records */
+export async function saveOutcome(ctx, old, lane, outcome) {
   const { kv } = ctx.services;
-  const record = {
+  const { entries } = outcome;
+  const batch = entries.length > 1 ? entries.map(e => e.id) : undefined;
+  const records = entries.map(e => ({
+    key: randomUUID(),
+    value: record(ctx, lane, e, { ...outcome, batch }),
+  }));
+  await kv.transaction(async () => {
+    await saveLane(ctx, old, lane);
+    for (const { key, value } of records) {
+      await kv.set(namespace, key, value);
+    }
+    const landed = entries.filter(e => e.state === 'landed');
+    for (const e of landed) {
+      // The issue links and the approval alert of a repair belong to the work
+      // it repaired.
+      for (const id of new Set([e.gate?.of ?? e.id, e.id])) {
+        await stageLanding(ctx, { id, candidate: e.candidate });
+      }
+      await resolveApproval(ctx, lane, e);
+    }
+    if (landed.length) {
+      await ctx.services.ci.landed(lane.project, lane.base);
+    }
+  });
+  return records.map(item => item.key);
+}
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Confirmed result
+ * @param {Entry} e - Settled entry
+ * @param {{operator?:string,observedBase?:string,outcome?:string,batch?:string[]}} context - Reconciler and other members */
+function record(
+  ctx,
+  lane,
+  e,
+  { operator, observedBase = e.observedBase, outcome, batch }
+) {
+  return {
     actor: operator ?? e.actor ?? 'unknown',
     via: 'merge-queue',
     action: e.state === 'landed' ? 'merge.landed' : 'merge.not-landed',
@@ -33,6 +67,8 @@ export async function saveOutcome(
       baseline: e.baseline,
       review: e.review,
       repair: e.repair?.verified,
+      repairOf: e.gate?.of,
+      batch,
       old: e.base,
       new: e.candidate,
       observedBase,
@@ -44,30 +80,18 @@ export async function saveOutcome(
       confirmedAt: ctx.clock.now(),
     },
   };
-  await kv.transaction(async () => {
-    await saveLane(ctx, old, lane);
-    await kv.set(namespace, key, record);
-    await stageLanding(ctx, e);
-    if (e.state === 'landed') {
-      await resolveApproval(ctx, lane, e);
-      await ctx.services.ci.landed(lane.project, lane.base);
-    }
-  });
-  return key;
 }
 
 /** Claim and deliver atomically so a crash cannot duplicate the audit.
  * @param {ModuleContext} ctx - Daemon
- * @param {string} [key] - Newly persisted outcome, or drain all pending rows */
-export async function deliver(ctx, key) {
+ * @param {string[]} [keys] - Newly persisted outcomes, or drain all pending rows */
+export async function deliver(ctx, keys) {
   const { kv, audit } = ctx.services;
-  let keys;
-  if (key) {
-    keys = [key];
-  } else {
-    keys = await kv.keys(namespace);
+  let pending = keys;
+  if (!pending) {
+    pending = await kv.keys(namespace);
   }
-  for (const id of keys) {
+  for (const id of pending) {
     try {
       await kv.transaction(async () => {
         const row = await kv.get(namespace, id);
@@ -86,9 +110,9 @@ export async function deliver(ctx, key) {
 }
 
 /** @param {ModuleContext} ctx - Daemon
- * @param {Entry} e - Confirmed queue entry */
+ * @param {Pick<Entry,'id'|'candidate'>} e - Landed job and commit */
 async function stageLanding(ctx, e) {
-  if (e.state === 'landed' && e.candidate) {
+  if (e.candidate) {
     const job = await ctx.services.jobs.get(e.id).catch(error => {
       if (hasErrorCode(error, 'E_NOT_FOUND')) {
         return null;

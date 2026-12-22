@@ -452,7 +452,7 @@ export const runExecWrapper = async options => {
   // Run as the agent user, whatever the agent left in scratch may be closed to
   // the daemon that removes it later.
   if (run.spec.shared && !run.spec.review) {
-    await clearScratch(files.scratch);
+    await clearScratch(files.scratch, run.spec.pendingMerge);
     await shareAccount(files.dir);
   }
 

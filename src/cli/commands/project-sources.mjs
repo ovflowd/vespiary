@@ -400,7 +400,9 @@ const registerWrites = (io, sources) => {
     sources
       .command('update')
       .argument('<name>', 'remote name or id')
-      .description("change a remote's fields or replace its credential")
+      .description(
+        "change a remote's fields or replace its credential (a new host or port needs it again)"
+      )
   );
 
   bind(io, clientOptions(update), updateRemote);

@@ -170,14 +170,27 @@ const noteFeatures = (primary, seen) => async (method, path, body, pick) => {
 };
 
 /**
+ * A leased job's agent access, at the address this node joined through. Only
+ * that one is known to work from here: the public URL the primary names may
+ * not, for example behind NAT.
+ *
+ * @param {string} baseUrl - The address this node reaches the primary at
+ * @param {RemoteAgentAccess | undefined} agent - The access in the lease
+ * @returns {RemoteAgentAccess | undefined} The access, if the lease has any
+ */
+const reachableAccess = (baseUrl, agent) =>
+  agent && { ...agent, mcpUrl: `${baseUrl}/mcp` };
+
+/**
  * Leases work and discovers features even before the background join.
  *
+ * @param {string} baseUrl - The address this node reaches the primary at
  * @param {ReturnType<typeof noteFeatures>} call - The primary request
  * @param {{ features: string[] | null }} seen - The last advertised features
  * @param {() => boolean} memorySupported - Whether the primary accepts memory offers
  * @returns {Pick<RemoteQueueClient, 'lease' | 'leasedBy'>} The lease requests
  */
-const leaseRequests = (call, seen, memorySupported) => {
+const leaseRequests = (baseUrl, call, seen, memorySupported) => {
   // A lease call whose response never arrived may still have leased a job:
   // its retry carries the same id.
   /** @type {string | null} */
@@ -247,7 +260,9 @@ const leaseRequests = (call, seen, memorySupported) => {
         return null;
       }
 
-      return { ...result.job, project: result.project, agent: result.agent };
+      const agent = reachableAccess(baseUrl, result.agent);
+
+      return { ...result.job, project: result.project, agent };
     },
 
     /**
@@ -350,7 +365,7 @@ export const createRemoteQueueClient = options => {
      */
     syncUpdates: body => primary.request('POST', '/cluster/updates', body),
 
-    ...leaseRequests(call, seen, memorySupported),
+    ...leaseRequests(primary.baseUrl, call, seen, memorySupported),
     ...leaseCalls(
       primary,
       () => seen.features?.includes(USAGE_SETTLEMENT_FEATURE) === true,

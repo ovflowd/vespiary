@@ -7,6 +7,7 @@ import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import {
   createFakeRemote,
   FAKE_HOST_KEY,
+  FAKE_PASSWORD,
   FAKE_PRIVATE_KEY,
 } from '#test/remote.mjs';
 import { acknowledge } from '#test/terms.mjs';
@@ -120,6 +121,57 @@ describe('project sources API', () => {
     );
     const none2 = await expectJson(writes, 200);
     assert.deepEqual(none2.writes, []);
+  });
+
+  it('never sends a stored password to a new host', async () => {
+    const path = '/api/v1/sources/remotes/nas';
+    const review = await acknowledge(d, 'smb');
+    const created = await d.adminFetch('/api/v1/sources/remotes', {
+      method: 'POST',
+      body: {
+        ...review,
+        name: 'nas',
+        kind: 'smb',
+        host: 'nas.example',
+        share: 'docs',
+        user: 'me',
+        password: FAKE_PASSWORD,
+      },
+    });
+    await expectJson(created, 201);
+
+    /**
+     * Tests the remote with its stored password.
+     *
+     * @returns {Promise<string | undefined>} The share smbclient logged in to
+     */
+    const loginAt = async () => {
+      const tested = await d.adminFetch(`${path}/test`, {
+        method: 'POST',
+        body: {},
+      });
+      const outcome = await expectJson(tested, 200);
+      assert.equal(outcome.ok, true, outcome.error);
+      const calls = await server.calls();
+      return calls.at(-1)?.args[0];
+    };
+
+    const moving = await d.adminFetch(path, {
+      method: 'PATCH',
+      body: { host: 'other.example' },
+    });
+    const usedAfterRefusal = await loginAt();
+    assert.equal(usedAfterRefusal, '//nas.example/docs');
+    const refused = await expectJson(moving, 400);
+    assert.match(refused.error.message, /enter its password again/);
+
+    const moved = await d.adminFetch(path, {
+      method: 'PATCH',
+      body: { host: 'other.example', password: FAKE_PASSWORD },
+    });
+    await expectJson(moved, 200);
+    const usedAfterMove = await loginAt();
+    assert.equal(usedAfterMove, '//other.example/docs');
   });
 
   it('refuses a pull of a project that is not a file project', async () => {

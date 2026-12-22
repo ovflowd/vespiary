@@ -89,21 +89,54 @@ async function warn(ctx, lane, e) {
   });
 }
 
+/** One alert covers an uncertain batch.
+ * @param {Entry} e - Changed work */
+const needsAlert = e =>
+  e.cause !== 'superseded' &&
+  (e.state === 'failed' || (e.state === 'unknown: verify' && !e.leader));
+
+/** A batch that pauses the queue leaves no failed entry to report.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} old - Stored queue
+ * @param {Lane} lane - New queue */
+async function stoppage(ctx, old, { project, name, base, pauseReason }) {
+  if (Boolean(old.pauseReason) === Boolean(pauseReason)) {
+    return;
+  }
+  const incident = pauseReason
+    ? {
+        level: 'warn',
+        kind: 'merge.paused',
+        alertTitle: 'Merge queue paused',
+        text: `${name} on ${base} stopped landing work. ${pauseReason}. Fix the branch, then resume the queue`,
+        details: { message: pauseReason },
+      }
+    : {
+        level: 'info',
+        kind: 'merge.recovered',
+        resolves: 'merge.paused',
+        severity: 'success',
+        text: 'Merge queue resumed',
+      };
+  await ctx.services.eventsLog.append('alert', {
+    subject: { kind: 'project', id: project },
+    data: { ...incident, projectId: project },
+  });
+}
+
 /** Keep incident state in the same transaction as the queue transition.
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} old - Stored work
  * @param {Lane} lane - New queue */
 export async function incidents(ctx, old, lane) {
+  await stoppage(ctx, old, lane);
   const current = new Map(lane.entries.map(item => [item.id, item]));
   for (const before of old.entries) {
     const e = current.get(before.id);
     if (!e || (before.state === e.state && before.review === e.review)) {
       continue;
     }
-    if (
-      e.cause !== 'superseded' &&
-      ['failed', 'unknown: verify'].includes(e.state)
-    ) {
+    if (needsAlert(e)) {
       await warn(ctx, lane, e);
     }
     if (
@@ -153,15 +186,16 @@ export async function incidents(ctx, old, lane) {
 
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Current queue
- * @param {Entry} e - Confirmed work */
+ * @param {Entry} e - Confirmed work, whose approval alert names the original if it is a repair */
 export async function resolveApproval(ctx, lane, e) {
+  const id = e.gate?.of ?? e.id;
   await ctx.services.eventsLog.append('alert', {
-    subject: { kind: 'job', id: e.id },
+    subject: { kind: 'job', id },
     data: {
       level: 'info',
       kind: 'job',
-      jobId: e.id,
-      text: `${lane.name} ${e.id} landed ${e.reason ?? e.candidate}`,
+      jobId: id,
+      text: `${lane.name} ${id} landed ${e.reason ?? e.candidate}`,
       alertTitle: 'Merge landed',
       sha: e.candidate,
       details: { message: e.reason },

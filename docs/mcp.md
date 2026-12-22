@@ -107,8 +107,8 @@ OAuth discovery from the 401 it gets without one. Clients that only start local 
 
 Vespiary's own agents need no setup. The orchestrator gets an `orchestrator` token, and each job a
 fresh `agent` token that is revoked when the job ends. They use this node's own listener
-(`http://127.0.0.1:7700/mcp` by default). Jobs on a satellite use the primary's
-`instance.publicUrl`, or else the address the satellite reached the primary at.
+(`http://127.0.0.1:7700/mcp` by default). Jobs on a satellite use the address the satellite joined
+the primary with.
 
 ## Roles
 

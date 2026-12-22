@@ -422,20 +422,23 @@ it('uses the enterprise allow-list for the automatic push probe after an API end
   };
   const existing = await projects.create({ ...input, name: 'legacy' });
   await accounts.setMapping(existing.id, { accountId: account.id });
-  await accounts.recordAccountCheck(account.id, {
+  const passed = {
     check: {
-      status: 'ok',
+      status: /** @type {const} */ ('ok'),
       at: h.ctx.clock.now(),
       detail: 'installed',
       scopes: ['contents:write'],
     },
-  });
+  };
+  await accounts.recordAccountCheck(account.id, passed);
   const probe = { ...input, autoPush: account.id };
   await projects.create({ ...probe, name: 'http-api' });
   assert.deepEqual(paths, []);
   await accounts.updateAccount(account.id, {
     apiUrl: `https://${host}/forge/api/v3`,
+    secret: privateKey,
   });
+  await accounts.recordAccountCheck(account.id, passed);
   await projects.create({ ...probe, name: 'private-api' });
   assert.deepEqual(paths, []);
   await settings.update(

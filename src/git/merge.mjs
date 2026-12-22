@@ -3,26 +3,27 @@ import { z } from 'zod';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 
+import { settleBatches } from './batch.mjs';
 import {
   assertIdle,
   enrollmentOptions,
   edit,
   needsReconciliation,
-  waitingEntry,
+  sortEntries,
 } from './edit-entry.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
-import { inspectCandidate } from './land.mjs';
-import { saveOutcome, deliver } from './queue-audit.mjs';
 import { leaseKey } from './queue-lease.mjs';
 import { policyFor, commitRoot } from './queue-policy.mjs';
 import { readLane, saveLane, reviewed, sourceBranch } from './queue-state.mjs';
 import { summary } from './queue-summary.mjs';
+import { resolveOutcome } from './reconcile.mjs';
+import { restored } from './repair-origin.mjs';
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
  * @typedef {{project:string,id:string,head:string,review:string,autopilot?:boolean}} Enrollment
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string,history?:string[],direct?:boolean,stackedOn?:string,repair?:import("./repair.mjs").Repair,range?:{bases:string[],base?:string},unverified?:string,netRange?:boolean,reworked?:boolean,deferred?:string}} Entry
- * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string,history?:string[],direct?:boolean,stackedOn?:string,repair?:import("./repair.mjs").Repair,range?:{bases:string[],base?:string},unverified?:string,netRange?:boolean,reworked?:boolean,deferred?:string,batch?:import("./batch.mjs").Batch,leader?:string,solo?:boolean,gate?:import("./gate-repair.mjs").Gate}} Entry
+ * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,pauseReason?:string,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
 export { readLane, saveLane, reviewed };
 
@@ -165,6 +166,9 @@ function configure(lane, input, actor, now) {
     lane.automatic = action === 'automatic';
   } else {
     lane.paused = action === 'pause';
+    if (!lane.paused) {
+      delete lane.pauseReason;
+    }
   }
 }
 /** @param {ModuleContext} ctx - Daemon
@@ -241,6 +245,7 @@ export async function control(ctx, input, actor, owner) {
   } else {
     edit(entries, input, actor);
   }
+  settleBatches(lane);
   sortEntries(entries);
   await recordLand(ctx, lane, input, actor);
   await saveLane(ctx, old, lane);
@@ -265,6 +270,8 @@ function addReviewed(entries, job, review, input) {
     review.id,
     input.depends
   );
+  const reviewedAt = Number(review.finishedAt);
+  const inherited = restored(entries, job, reviewedAt);
   if (previous) {
     entries.splice(entries.indexOf(previous), 1);
   }
@@ -273,12 +280,13 @@ function addReviewed(entries, job, review, input) {
     author: job.createdBy,
     sourceBranch: sourceBranch(job),
     requester: input.requester,
-    reviewedAt: Number(review.finishedAt),
+    reviewedAt,
     review: review.id,
     head: job.metadata.commit,
     depends,
     priority: input.priority ?? previous?.priority ?? 0,
     state: 'waiting',
+    ...inherited,
   });
 }
 /** @param {ModuleContext} ctx - Daemon
@@ -316,62 +324,6 @@ function forgetRemoval(entries, id) {
     entries.splice(index, 1);
   }
 }
-/** @param {Entry} e - Waiting work */
-const retried = e => Boolean(e.attempt) && (e.rebases ?? 0) < 2;
-
-/** Preserve a retried entry's place ahead of new work, unless the target
- * moved under it repeatedly and it already yielded that place.
- * @param {Entry[]} entries - Queue in arrival order */
-function sortEntries(entries) {
-  entries.sort((a, b) => {
-    if (a.state === 'waiting' && b.state === 'waiting') {
-      return Number(retried(b)) - Number(retried(a)) || b.priority - a.priority;
-    }
-    return Number(a.state === 'waiting') - Number(b.state === 'waiting');
-  });
-}
-
-/** @param {ModuleContext} ctx - Daemon
- * @param {Project} p - Target project
- * @param {Lane} old - Snapshot before verification
- * @param {{input:z.infer<typeof controls>,actor:string}} decision - Owner decision */
-async function resolveOutcome(ctx, p, old, { input, actor }) {
-  const lane = structuredClone(old);
-  const entry = lane.entries.find(e => e.id === input.id);
-  if (
-    !entry ||
-    !needsReconciliation(entry) ||
-    (input.action === 'reconcile' && !input.outcome) ||
-    !input.candidate ||
-    entry.candidate !== input.candidate
-  ) {
-    throw conflict('Expected an ambiguous landing and its exact candidate');
-  }
-  const inspection = await inspectCandidate(ctx, p, lane, entry);
-  if (input.action === 'inspect') {
-    return inspection;
-  }
-  const { tip, outcome } = inspection;
-  if (input.outcome !== outcome) {
-    throw conflict('Remote history contradicts the selected outcome');
-  }
-  if (outcome !== 'not-landed') {
-    entry.state = 'landed';
-    entry.observedBase = tip;
-    delete entry.reason;
-  } else {
-    lane.entries[lane.entries.indexOf(entry)] = waitingEntry(entry);
-    sortEntries(lane.entries);
-  }
-  const key = await saveOutcome(ctx, old, lane, {
-    entry,
-    operator: actor,
-    observedBase: tip,
-    outcome,
-  });
-  await deliver(ctx, key);
-}
-
 /** @param {Lane} old - Stored queue
  * @param {z.infer<typeof controls>} input - Requested operation
  * @param {string} id - Resolved job or project

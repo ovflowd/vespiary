@@ -106,7 +106,7 @@ const permissionsText = person => {
  */
 const removalText = (passkeys, me) => {
   const whose = me ? 'your' : 'their';
-  const chat = `Vespiary then ignores messages from ${whose} chat identities.`;
+  const chat = `Vespiary then ignores messages from ${whose} chat identities, and any API tokens ${me ? 'you' : 'they'} made stop working.`;
 
   if (passkeys === 0) {
     return chat;

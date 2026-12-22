@@ -85,13 +85,11 @@ export const enqueue = async (deps, input, actor) => {
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
+  const origin = { managed, rerunId: input[rerunSource], by: actor.by };
   await tx.run(async () => {
     data.mode = mode;
-    const linked = await linkWork(deps, project.id, data, {
-      managed,
-      rerunId: input[rerunSource],
-    });
-    await prepareSpawn(deps, project, data);
+    const linked = await linkWork(deps, project.id, data, origin);
+    await prepareSpawn(deps, project, data, actor.by);
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
 

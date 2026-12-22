@@ -276,6 +276,210 @@ describe('git service', () => {
     assert.equal(updated.lastCheck, null);
   });
 
+  it('keeps a stored credential with the API URL it was entered for', async () => {
+    await using t = await createTestServices();
+    const { git, secrets } = t.services;
+    const check = { status: /** @type {const} */ ('ok'), at: 1, detail: 'ok' };
+    const apiUrl = 'https://new.example.net/api/v4';
+    const { id, secretRef } = await git.createAccount({
+      label: 'lab',
+      host: 'gitlab.example.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'old',
+    });
+    await git.recordAccountCheck(id, { check });
+    await assert.rejects(git.updateAccount(id, { apiUrl, label: 'moved' }), {
+      code: 'E_INVALID',
+      message: /git account lab: enter its token or key again .*--secret -/,
+    });
+    for (const same of [
+      null,
+      'https://gitlab.example.com/api/v4',
+      'https://gitlab.example.com/api/v4/',
+      null,
+    ]) {
+      const kept = await git.updateAccount(id, { apiUrl: same });
+      assert.equal(kept.apiUrl, same);
+      assert.equal(kept.lastCheck?.status, 'ok', 'it still goes to that URL');
+    }
+
+    const renamed = await git.updateAccount(id, { username: 'bot' });
+    assert.equal(renamed.lastCheck, null, 'the check was for another user');
+
+    await git.recordAccountCheck(id, { check });
+    const moved = await git.updateAccount(id, { apiUrl, secret: 'new' });
+    assert.equal(moved.apiUrl, apiUrl);
+    assert.equal(moved.lastCheck, null);
+    const secret = await secrets.resolve(secretRef);
+    assert.equal(secret, 'new');
+    await assert.rejects(
+      git.updateAccount(id, { apiUrl: null }),
+      /enter its token or key again/,
+      'the default API URL is another one too'
+    );
+  });
+
+  it('leaves the API URL of a managed connection to Edit permissions', async () => {
+    await using t = await createTestServices();
+    const { git } = t.services;
+    const { id } = await git.createAccount(
+      {
+        label: 'managed',
+        host: 'github.com',
+        hostType: 'github',
+        method: 'token',
+        secret: 'x',
+      },
+      {
+        auth: 'classic',
+        baseUrl: 'https://github.com',
+        selection: { code: 'write' },
+        needs: {},
+        requestedAt: null,
+        inspection: {
+          login: 'bot',
+          grants: [],
+          scopes: ['repo'],
+          expiresAt: null,
+          verifiedAt: 1,
+          organizations: null,
+          repositories: 1,
+        },
+      }
+    );
+    const apiUrl = 'https://new.example.net/api/v3';
+    for (const patch of [{ apiUrl }, { apiUrl, secret: 'y' }]) {
+      await assert.rejects(git.updateAccount(id, patch), {
+        code: 'E_CONFLICT',
+        message: /Use Edit permissions/,
+      });
+    }
+
+    await git.recordAccountCheck(id, {
+      check: { status: 'fail', at: 1, detail: 'HTTP 401' },
+    });
+    const renamed = await git.updateAccount(id, { username: 'other' });
+    assert.equal(
+      renamed.lastCheck?.status,
+      'fail',
+      'without a check it would count as working'
+    );
+  });
+
+  it('says a deleted credential is missing, and takes it again', async () => {
+    await using t = await createTestServices();
+    const { git, secrets } = t.services;
+    /** @param {'token'|'oauth'|'cli'} method - How the account signs in */
+    const broken = async method => {
+      const account = await git.createAccount({
+        label: `my-${method}`,
+        host: 'gitlab.example.com',
+        hostType: 'gitlab',
+        method,
+        secret: 'old',
+      });
+      await git.recordAccountCheck(account.id, {
+        check: { status: 'ok', at: 1, detail: 'fine' },
+      });
+      await secrets.remove(String(account.secretRef).replace('secret:', ''));
+      return account;
+    };
+    const token = await broken('token');
+    const oauth = await broken('oauth');
+    const cli = await broken('cli');
+    const listed = await git.listAccounts();
+    assert.equal(listed.length, 3, 'one missing secret breaks no list');
+    for (const [read, how] of /** @type {const} */ ([
+      [
+        () => git.secretSnapshot(token),
+        'enter it again (API: secret, CLI: vespiary git accounts set my-token --secret -)',
+      ],
+      [
+        () => git.secretSnapshot(oauth),
+        'sign in again (CLI: vespiary integrations login git:my-oauth)',
+      ],
+      [
+        () => git.oauthSnapshot(oauth),
+        'sign in again (CLI: vespiary integrations login git:my-oauth)',
+      ],
+      [
+        () => git.secretSnapshot(cli),
+        'sign in to another account (CLI: vespiary git accounts add <label> --cli-login)',
+      ],
+    ])) {
+      await assert.rejects(read(), error => {
+        const { code, message } = /** @type {any} */ (error);
+        assert.equal(code, 'E_INVALID');
+        assert.match(
+          message,
+          /^git account my-\w+: its credential is missing, /
+        );
+        assert.ok(message.endsWith(how), message);
+        return true;
+      });
+    }
+
+    for (const { id } of [token, oauth]) {
+      const entered = await git.updateAccount(id, { secret: 'new' });
+      const secret = await git.secretSnapshot(entered);
+      assert.equal(secret, 'new');
+    }
+    const stored = await secrets.list();
+    assert.deepEqual(
+      stored.map(({ kind, label }) => [kind, label]),
+      [
+        ['git-token', 'git account my-token'],
+        ['git-oauth', 'git account my-oauth'],
+      ]
+    );
+  });
+
+  it('forgets when a replaced token expired, and sends a sign-in to a new account for a new URL', async () => {
+    await using t = await createTestServices();
+    const { git } = t.services;
+    const { id } = await git.createAccount({
+      label: 'signin',
+      host: 'gitlab.example.com',
+      hostType: 'gitlab',
+      method: 'oauth',
+      clientId: 'c',
+      secret: JSON.stringify({ accessToken: 'a', refreshToken: 'r' }),
+      expiresAt: 42,
+    });
+    await assert.rejects(
+      git.updateAccount(id, { apiUrl: 'https://new.example.net/api/v4' }),
+      {
+        code: 'E_INVALID',
+        message: /git account signin: .* sign in to another account/,
+      }
+    );
+    const pasted = await git.updateAccount(id, { secret: 'glpat-pasted' });
+    assert.equal(pasted.expiresAt, null);
+    const dated = await git.updateAccount(id, { secret: 'b', expiresAt: 99 });
+    assert.equal(dated.expiresAt, 99);
+  });
+
+  it('changes the API URL of an SSH account, whose key never goes there', async () => {
+    await using t = await createTestServices();
+    const { git } = t.services;
+    const { id } = await git.createAccount({
+      label: 'deploy',
+      host: 'gitlab.example.com',
+      hostType: 'gitlab',
+      method: 'ssh',
+      publicKey: SSH_KEY,
+      secret: 'generated',
+    });
+    await git.recordAccountCheck(id, {
+      check: { status: 'ok', at: 1, detail: 'ok' },
+    });
+    const apiUrl = 'https://gitlab.example.com:8443/api/v4';
+    const updated = await git.updateAccount(id, { apiUrl });
+    assert.equal(updated.apiUrl, apiUrl);
+    assert.equal(updated.lastCheck, null, 'the check was for the old URL');
+  });
+
   it('forgets the listing of an account whose credential changes or that goes', async () => {
     await using t = await createTestServices();
     const { git, integrationCache } = t.services;

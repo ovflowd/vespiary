@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { z } from 'zod';
 
 import { SECTION_SCHEMAS } from '#config/settings.mjs';
+import { createLogger } from '#core/logger.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { sectionPatch } from '#web/pages/settings/section-draft.mjs';
@@ -339,6 +340,200 @@ for (const driver of DRIVERS) {
       );
     });
 
+    it("refuses a reference to another record's credential, and keeps that credential", async () => {
+      const { accounts, fileRemotes, git, secrets, settings } = t.services;
+      await git.createAccount({
+        label: 'lab',
+        host: 'gitlab.com',
+        hostType: 'gitlab',
+        method: 'token',
+        secret: 'glpat-stored',
+      });
+      await fileRemotes.create({
+        name: 'nas',
+        kind: 'smb',
+        host: 'nas.example',
+        user: 'me',
+        share: 'docs',
+        password: 'stored',
+      });
+      await accounts.create({
+        provider: 'codex',
+        label: 'work',
+        authKind: 'api_key',
+        secret: 'sk-stored',
+      });
+      await secrets.create({ kind: 'runner-environment', value: 'stored' });
+      await secrets.create({ kind: 'git-ssh-key', value: 'stored' });
+      const owned = await secrets.list();
+      const baseUrl = 'https://stt.example/v1';
+      for (const { ref, label, kind } of owned) {
+        await assert.rejects(
+          settings.update('messaging', {
+            voice: { openai: { baseUrl, apiKey: ref } },
+          }),
+          error => {
+            const { code, message } = /** @type {any} */ (error);
+            assert.equal(code, 'E_INVALID', kind);
+            assert.ok(message.includes(`${ref} belongs to ${label || kind}`));
+            return true;
+          },
+          kind
+        );
+      }
+      await settings.update('messaging', { voice: { openai: {} } });
+      const left = await secrets.list();
+      assert.deepEqual(left, owned);
+
+      const added = await secrets.create({ kind: 'manual', value: 'sk-voice' });
+      const entry = await settings.update('messaging', {
+        voice: { openai: { baseUrl, apiKey: added.ref } },
+      });
+      assert.equal(entry.value.voice.openai.apiKey, added.ref);
+    });
+
+    it('keeps the stored voice key with the base URL it was entered for', async () => {
+      const { secrets, settings } = t.services;
+      /** @param {Record<string, unknown>} openai - Changes */
+      const save = async openai => {
+        const entry = await settings.update('messaging', {
+          voice: { openai },
+        });
+        return entry.value.voice.openai;
+      };
+      const baseUrl = 'https://stt.example/v1';
+      await save({ baseUrl });
+      const { apiKey } = await save({ baseUrl: null, apiKey: 'sk-voice' });
+      const refused = {
+        code: 'E_INVALID',
+        message:
+          /voice transcription: enter its API key again .*--api-key -.* new base URL.* config set messaging\.voice\.openai\.apiKey null/,
+      };
+      await assert.rejects(save({ baseUrl }), refused);
+      await assert.rejects(save({ baseUrl, apiKey }), refused);
+      for (const same of [
+        'https://api.openai.com/v1',
+        'https://api.openai.com/v1/',
+        null,
+      ]) {
+        const kept = await save({ baseUrl: same });
+        assert.equal(kept.apiKey, apiKey);
+      }
+
+      const moved = await save({ baseUrl, apiKey: 'sk-other' });
+      assert.equal(moved.baseUrl, baseUrl);
+      const value = await secrets.resolve(moved.apiKey);
+      assert.equal(value, 'sk-other');
+      await assert.rejects(save({ baseUrl: null }), refused);
+      const cleared = await save({ baseUrl: null, apiKey: null });
+      assert.equal(cleared.apiKey, null);
+    });
+
+    it('keeps a stored bot token with its platform and apiRoot', async () => {
+      const { settings } = t.services;
+      /** @param {Record<string, unknown>} channel - The one channel */
+      const save = channel =>
+        settings.update('messaging', {
+          channels: [{ id: 'tg', platform: 'telegram', ...channel }],
+        });
+      const apiRoot = 'https://bots.example';
+      const { value } = await save({ secrets: { botToken: '123:abc' } });
+      const secrets = value.channels[0]?.secrets;
+      const refused = {
+        code: 'E_INVALID',
+        message:
+          /messaging channel tg: enter its botToken again .*config edit messaging.* new platform or apiRoot/,
+      };
+      await assert.rejects(save({ secrets, options: { apiRoot } }), refused);
+      await assert.rejects(save({ secrets, platform: 'discord' }), refused);
+      await assert.rejects(
+        settings.update('messaging', {
+          voice: { openai: { apiKey: secrets?.botToken } },
+        }),
+        /voice transcription: enter its API key again/
+      );
+
+      await save({
+        id: 'renamed',
+        secrets,
+        options: { apiRoot: 'https://api.telegram.org/', issueBase: 'x' },
+      });
+      const moved = await save({
+        secrets: { botToken: '456:new' },
+        options: { apiRoot },
+      });
+      assert.equal(moved.value.channels[0]?.options.apiRoot, apiRoot);
+      await assert.rejects(
+        save({ secrets: moved.value.channels[0]?.secrets }),
+        refused
+      );
+    });
+
+    it('keeps a reference with the same kind of owner, even at the same address', async () => {
+      const { settings } = t.services;
+      const apiRoot = 'https://stt.example/v1';
+      const { value } = await settings.update('messaging', {
+        voice: { openai: { baseUrl: apiRoot, apiKey: 'sk-voice' } },
+        channels: [
+          { id: 'team', platform: 'slack', secrets: { botToken: 'xoxb-1' } },
+        ],
+      });
+      const [slack] = value.channels;
+      for (const [botToken, root] of [
+        [value.voice.openai.apiKey, apiRoot],
+        [slack?.secrets.botToken, 'slack'],
+        [slack?.secrets.botToken, ''],
+      ]) {
+        await assert.rejects(
+          settings.update('messaging', {
+            channels: [
+              slack,
+              {
+                id: 'tg',
+                platform: 'telegram',
+                secrets: { botToken },
+                options: { apiRoot: root },
+              },
+            ],
+          }),
+          { code: 'E_INVALID', message: /channel tg: enter its botToken again/ }
+        );
+      }
+    });
+
+    it("never deletes another record's credential a setting borrowed before", async () => {
+      const { git, secrets, settings } = t.services;
+      const { secretRef } = await git.createAccount({
+        label: 'lab',
+        host: 'gitlab.com',
+        hostType: 'gitlab',
+        method: 'token',
+        secret: 'glpat-stored',
+      });
+      const own = await settings.update('messaging', {
+        voice: { openai: { apiKey: 'sk-own' } },
+      });
+      const borrowed = structuredClone(own.value);
+      borrowed.voice.openai.apiKey = String(secretRef);
+      await t.store.run('UPDATE settings SET value = ? WHERE key = ?', [
+        JSON.stringify(borrowed),
+        'messaging',
+      ]);
+      settings.invalidate();
+      await settings.update('messaging', { progress: { level: 'quiet' } });
+
+      const separate = await settings.update('messaging', {
+        voice: { openai: { apiKey: 'sk-separate' } },
+      });
+      const kept = await secrets.resolve(secretRef);
+      assert.equal(kept, 'glpat-stored');
+      const ref = String(separate.value.voice.openai.apiKey);
+      await settings.update('messaging', {
+        voice: { openai: { apiKey: null } },
+      });
+      await assert.rejects(secrets.resolve(ref), { code: 'E_NOT_FOUND' });
+    });
+
     it('rolls back secrets created by a write that fails validation', async () => {
       await assert.rejects(
         t.services.settings.update('messaging', {
@@ -508,6 +703,105 @@ for (const driver of DRIVERS) {
       const reloaded = await t.services.settings.get('swarm');
       assert.equal(reloaded.maxAttempts, 5);
       assert.equal(reloaded.maxConcurrentJobs, 3);
+    });
+
+    it('never overwrites messaging settings of a newer version', async () => {
+      /** @type {string[]} */
+      const lines = [];
+      await using newer = await createTestServices({
+        driver,
+        log: createLogger({
+          level: 'warn',
+          destination: { write: line => lines.push(line) },
+        }),
+      });
+      const { settings } = newer.services;
+      const channels = [
+        { id: 'phone', platform: 'carrier-pigeon', options: { loft: 'north' } },
+      ];
+      await newer.store.run(
+        'INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, 7, 1)',
+        [
+          'messaging',
+          JSON.stringify({ channels, progress: { level: 'quiet' } }),
+        ]
+      );
+      const readRow = () =>
+        newer.store.get("SELECT * FROM settings WHERE key = 'messaging'");
+      const stored = await readRow();
+
+      const [read] = await Promise.all([
+        settings.entry('messaging'),
+        settings.get('messaging'),
+        settings.getAll(),
+      ]);
+      settings.invalidate();
+      await settings.get('messaging');
+      const refused = {
+        code: 'E_INVALID',
+        message:
+          'These settings come from a newer Vespiary. Update this node first',
+      };
+      const draft = { ...read.value, progress: { level: 'verbose' } };
+      await assert.rejects(
+        settings.update('messaging', { channels: [] }),
+        refused
+      );
+      await assert.rejects(
+        settings.updateMany({
+          instance: { name: 'lab' },
+          messaging: { progress: { level: 'verbose' } },
+        }),
+        refused
+      );
+      await assert.rejects(
+        settings.update('messaging', draft, {
+          replace: true,
+          expectedVersion: 7,
+        }),
+        refused
+      );
+      const kept = await readRow();
+      assert.deepEqual(kept, stored);
+      const instance = await settings.isWritten('instance');
+      assert.equal(instance, false);
+      await settings.update('swarm', { maxAttempts: 5 });
+
+      assert.deepEqual(read.value, settings.defaults().messaging);
+      assert.equal(read.version, 7);
+      assert.equal(read.unreadable, true);
+      assert.equal(lines.length, 1);
+      assert.match(lines[0], /messaging.*newer Vespiary/);
+
+      const replaced = await settings.update('messaging', draft, {
+        replace: true,
+      });
+      assert.equal(replaced.version, 8);
+      assert.equal(replaced.unreadable, undefined);
+      const saved = await settings.update('messaging', {
+        progress: { level: 'normal' },
+      });
+      assert.equal(saved.value.progress.level, 'normal');
+    });
+
+    it('resets messaging settings of a newer version, checked or not', async () => {
+      const { settings } = t.services;
+      await t.store.run(
+        'INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, 7, 1)',
+        [
+          'messaging',
+          JSON.stringify({
+            channels: [{ id: 'phone', platform: 'carrier-pigeon' }],
+          }),
+        ]
+      );
+      const reset = await settings.update(
+        'messaging',
+        {},
+        { replace: true, expectedVersion: 7 }
+      );
+      assert.equal(reset.version, 8);
+      assert.deepEqual(reset.value, settings.defaults().messaging);
     });
   });
 }

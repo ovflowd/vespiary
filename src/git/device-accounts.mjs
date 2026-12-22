@@ -45,7 +45,7 @@ export const accountNamed = async (services, input) => {
  * The client secret an `oauth` account kept, for a sign-in again that gives
  * none: the person rarely has it at hand, and GitHub refreshes need it.
  *
- * @param {Pick<Services, 'secrets'>} services - The secrets
+ * @param {Pick<Services, 'git'>} services - The accounts
  * @param {GitAccountRecord} account - The account signed in again
  * @returns {Promise<string | null>} The client secret, or null
  */

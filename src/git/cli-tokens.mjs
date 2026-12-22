@@ -160,7 +160,7 @@ const sharedToken = (login, now) => {
 const guardedAccess = ({ services, host }, account, dir) => {
   /** Reject superseded credentials before sending authorization. */
   const checkCurrent = async () => {
-    const current = await services.git.cliSnapshot(account);
+    const current = await services.git.secretSnapshot(account);
     if (parseCliSecret(current).dir !== dir) {
       throw unavailable('the git login changed, retry');
     }
@@ -182,7 +182,7 @@ const guardedAccess = ({ services, host }, account, dir) => {
  */
 export const cliAccountToken = ({ services, host }, account) =>
   logins.run(account.id, async () => {
-    const value = await services.git.cliSnapshot(account);
+    const value = await services.git.secretSnapshot(account);
     const login = parseCliSecret(value);
     const access = guardedAccess({ services, host }, account, login.dir);
     const local = await owns(host, login);

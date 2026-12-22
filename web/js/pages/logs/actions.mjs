@@ -103,6 +103,7 @@ const ACTIONS = new Map([
   ['mcp-server.call', 'called an MCP tool'],
   ['mcp-server.decision', 'checked permission to call an MCP tool'],
   ['merge.repair', 'attempted conflict repair for @'],
+  ['merge.gate-repair', 'started a check repair for @'],
   ['merge.approval', 'verified the repaired candidate for @'],
   ['merge.settings', 'updated merge queue settings'],
   ['mcp.confirm.accepted', 'confirmed an MCP action'],

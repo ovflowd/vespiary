@@ -135,6 +135,17 @@ it('says what an open entry does or waits for', () => {
     statusReason({ ...running, reason: undefined, stackedOn: 'j_a' }),
     'Next up'
   );
+  assert.equal(
+    statusReason({ state: 'checking', stackedOn: 'j_a', leader: 'j_a' }),
+    'Running checks'
+  );
+  for (const [stage, text] of /** @type {const} */ ([
+    ['repairing', 'Repairing failed checks'],
+    ['reviewing', 'Reviewing the check repair'],
+  ])) {
+    const repair = { state: 'repairing', reason: 'odd', gate: { stage } };
+    assert.equal(statusReason(repair), text);
+  }
   assert.match(
     statusReason({ ...entry, state: 'unknown: verify' }),
     /could not tell whether this landed/

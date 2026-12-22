@@ -215,6 +215,7 @@ export const fail = async (deps, id, token, failure) => {
       memoryFailure: failure.memory?.oom,
       retryable: failure.retryable ?? true,
       exitCode: failure.exitCode,
+      baseMoved: failure.baseMoved,
       modelRejected: failure.modelRejected,
       usageLimited: failure.usageLimited,
       guardToken: token,

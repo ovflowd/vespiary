@@ -408,6 +408,17 @@ describe('an open stream ends once its caller may no longer read it', () => {
     );
     assert.doesNotMatch(demoted, /after the change/);
 
+    const scripter = await signIn('Scripter', { roles: ['owner'] });
+    const { token } = await d.services.tokens.create({
+      label: 'script',
+      role: 'observer',
+      ownerId: scripter.personId,
+    });
+    const byToken = await streamAcross(t, { token }, () =>
+      d.services.people.update(scripter.personId, { roles: ['member'] })
+    );
+    assert.doesNotMatch(byToken, /after the change/);
+
     const member = await signIn('Limited');
     const limited = await streamAcross(
       t,

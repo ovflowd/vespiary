@@ -6,6 +6,7 @@ import { chooseBranch, resolveBase, resolveCommit } from './branches.mjs';
 import { mkdirShared } from './clone.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
+import { isIntegration } from './integration-job.mjs';
 
 export { syncClone, locateFolder, commonDirOf } from './clone.mjs';
 
@@ -68,19 +69,23 @@ const recordedCommit = async (context, repoDir, value) => {
  */
 const isFix = job => Boolean(job.metadata?.fixOf || job.metadata?.fixBranch);
 
+/** Integrations queued before the upgrade are still marked as fixes.
+ * @param {Job} job - Job being prepared */
+const startsAtBase = job => !isFix(job) || isIntegration(job);
+
 /**
  * Starts a continuation from the source tip unless the base already
  * includes it. A pruned branch can still have a recorded commit.
  *
  * @param {WorkspaceContext} context - The workspace context
  * @param {WorktreeRequest} request - The job and repository
- * @param {string} base - Current base commit
+ * @param {string|null} base - Current base commit, or null to verify only source ancestry
  * @returns {Promise<string>} The starting commit
  */
 const continuationStart = async (context, request, base) => {
   const { job, repoDir, remote } = request;
   const { fixBranch, fixCommit } = job.metadata ?? {};
-  if (!isFix(job)) {
+  if (base && startsAtBase(job)) {
     return base;
   }
 
@@ -125,6 +130,9 @@ const continuationStart = async (context, request, base) => {
   }
   if (!tip) {
     throw new PermanentJobError(`cannot find the reviewed branch ${fixBranch}`);
+  }
+  if (!base) {
+    return tip;
   }
   const landed = await context.probe(
     ['merge-base', '--is-ancestor', tip, base],
@@ -237,7 +245,18 @@ const verifyFixRetry = async (
     ['rev-parse', '--absolute-git-dir'],
     options
   );
-  const start = await continuationStart(context, request, baseCommit);
+  let start;
+  if (isIntegration(job)) {
+    start = baseCommit;
+  } else if (job.metadata.fixCommit !== undefined) {
+    start = await recordedCommit(
+      context,
+      request.repoDir,
+      job.metadata.fixCommit
+    );
+  } else {
+    start = await continuationStart(context, request, null);
+  }
   const contains = await context.probe(
     ['merge-base', '--is-ancestor', start, 'HEAD'],
     options

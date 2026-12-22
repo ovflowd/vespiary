@@ -482,6 +482,15 @@ with no request.
 Members that share the store write a request only over the state they read, so two members never
 both queue an update for one node, and none writes back a request another closed meanwhile.
 
+A member that runs an older version than the one that saved the chat settings may not know a
+channel in them. It then uses the default chat settings, so it lists and connects no chat app, says
+so in its log once, and refuses to change them: `These settings come from a newer Vespiary. Update
+this node first`. The stored settings stay as they are, and the channels are back once the node is
+updated. The same holds for a single node that goes back to an older version. Until then
+`vespiary config export` leaves these settings out and says so, `vespiary init` keeps them, and old
+dashboard chat is not deleted. To give the stored channels up instead, reset the section with
+`vespiary config reset messaging`.
+
 A satellite's report, the commands in it included, is the satellite's own word: the primary checks
 its shape and length, not its content. Read a command before you copy it from a satellite you do not
 trust as much as the primary.

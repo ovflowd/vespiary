@@ -65,6 +65,8 @@ export const landPolicy = z.strictObject({
   allowBaselineFailures: z.boolean().default(true),
   mergeMethod: z.enum(['squash', 'rebase', 'keep']).default('squash'),
   preparationConcurrency: z.int().min(1).max(16).default(2),
+  batchSize: z.int().min(1).max(16).default(1),
+  batchWaitSeconds: z.int().min(0).max(3600).default(60),
   speculativeGroupSize: z.int().min(1).max(1).default(1),
   waitForRequiredCI: z.boolean().default(false),
   pauseOnRedBase: z.boolean().default(false),
@@ -74,6 +76,7 @@ export const landPolicy = z.strictObject({
   repairModels: repairModels.default([]),
   maxRepairAttempts: z.int().min(0).max(12).default(4),
   requireLightweightReview: z.boolean().default(true),
+  gateRepairAttempts: z.int().min(0).max(5).default(0),
   autoLandAfterRepair: z.boolean().default(true),
   regenerate: z
     .array(generator)

@@ -1,8 +1,9 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
-import { needsReconciliation } from './edit-entry.mjs';
+import { needsReconciliation, waitingEntry } from './edit-entry.mjs';
 import { reviewed, sourceBranch } from './queue-state.mjs';
 import { group } from './queue-summary.mjs';
+import { assertOrigins } from './repair-origin.mjs';
 /** @import {Entry,Lane} from './merge.mjs' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Job,Project} from '#services/types.d.ts' */
@@ -59,6 +60,40 @@ function replace(lane, old, next) {
   }
 }
 
+/** Work that is still approved must not disappear with its repair. It returns
+ * to the queue with the attempts it already used.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {{lane:Lane,entry:Entry}} work - Leased queue and the entry that may no longer land
+ * @param {string} reason - Audit detail */
+export async function withdraw(ctx, p, { lane, entry: e }, reason) {
+  retire(e, reason);
+  const original = lane.entries.find(row => row.id === e.gate?.of);
+  if (!original) {
+    return;
+  }
+  try {
+    const job = await ctx.services.jobs.get(original.id);
+    const { id } = await reviewed(ctx, p, job);
+    if (id !== original.review || job.metadata.commit !== original.head) {
+      return;
+    }
+  } catch (error) {
+    if (!isVespiaryError(error)) {
+      throw error;
+    }
+    return;
+  }
+  const note = `Repair ${e.id} was withdrawn. ${reason}`;
+  const next = {
+    ...waitingEntry(original),
+    gate: { attempts: e.gate?.attempts ?? 0 },
+    history: [...(original.history ?? []), note].slice(-20),
+  };
+  lane.entries[lane.entries.indexOf(original)] = next;
+  replace(lane, e, next);
+}
+
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Updated queue
  * @param {Job} job - New head
@@ -77,7 +112,10 @@ export async function supersede(ctx, lane, job, added) {
       e.series = await root(ctx, prior);
     }
     if (e.series === added.series) {
-      if (e.id > added.id) {
+      // A repair retired with its original must not keep that work out once it
+      // is approved again.
+      const withdrawn = e.state === 'retired' && e.gate?.of;
+      if (e.id > added.id && !withdrawn) {
         throw conflict('Superseded by newer work');
       }
       replace(lane, e, added);
@@ -110,9 +148,11 @@ export async function prune(ctx, p, lane) {
       }
       const review = await reviewed(ctx, p, job);
       if (review.id !== e.review || job.metadata.commit !== e.head) {
-        retire(e, 'Review no longer covers this head');
+        const reason = 'Review no longer covers this head';
+        await withdraw(ctx, p, { lane, entry: e }, reason);
         continue;
       }
+      await assertOrigins(ctx, p, lane, e);
       newest.set(e.series, e);
     } catch (error) {
       if (
@@ -121,7 +161,7 @@ export async function prune(ctx, p, lane) {
       ) {
         throw error;
       }
-      retire(e, error.message);
+      await withdraw(ctx, p, { lane, entry: e }, error.message);
     }
   }
   for (const entry of cycleBlocked(lane)) {

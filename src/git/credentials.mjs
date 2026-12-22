@@ -39,19 +39,19 @@ const oauthSecretSchema = z.strictObject({
  */
 
 /**
- * An account's stored secret, in-process only.
+ * An account's stored secret, in-process only. Refused when the account moved
+ * since the caller read it, or its new secret would go to the old address.
  *
- * @param {Pick<Services, 'secrets'>} services - The secrets service
+ * @param {Pick<Services, 'git'>} services - The accounts
  * @param {GitAccountRecord} account - The account
  * @returns {Promise<string>} The plaintext
  */
 export const accountSecret = async (services, account) => {
-  const value = await services.secrets.resolve(account.secretRef);
-  if (!value) {
+  if (!account.secretRef) {
     throw invalid(`git account ${account.label} has no secret`);
   }
 
-  return value;
+  return services.git.secretSnapshot(account);
 };
 
 /**

@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { TOKEN_ROLES } from '#services/constants.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
+import { OAUTH_SCOPE_PREFIX } from '../auth/oauth/constants.mjs';
 import {
   audit,
   idParams,
   mountRoutes,
   queryFlag,
+  tokenOwnerOf,
   validate,
 } from '../helpers.mjs';
 
@@ -18,7 +20,15 @@ export const createBody = z.strictObject({
   label: z.string().trim().min(1).max(200),
   role: z.enum(TOKEN_ROLES),
   ttlSec: z.number().int().min(60).nullable().optional(),
-  scope: z.string().min(1).max(200).optional(),
+  scope: z
+    .string()
+    .min(1)
+    .max(200)
+    .refine(
+      scope => !scope.startsWith(OAUTH_SCOPE_PREFIX),
+      `an ${OAUTH_SCOPE_PREFIX} scope is only for MCP clients that sign in`
+    )
+    .optional(),
 });
 
 export const listQuery = z.object({ all: queryFlag });
@@ -49,11 +59,7 @@ const listTokens = async (ctx, request) => {
 const createToken = async (ctx, request, reply) => {
   const body = validate(createBody, request.body, 'body');
   const created = await ctx.services.tokens.create({
-    ownerId:
-      request.auth?.personId ??
-      request.auth?.ownerId ??
-      request.auth?.principal ??
-      request.auth?.actor,
+    ownerId: tokenOwnerOf(request),
     label: body.label,
     role: body.role,
     ttl: body.ttlSec ? body.ttlSec * 1000 : null,

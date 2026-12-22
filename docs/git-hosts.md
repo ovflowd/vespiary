@@ -121,7 +121,13 @@ to read those rules.
 ### Before upgrading existing accounts
 
 Move any legacy HTTP Git host API endpoint to HTTPS before upgrading. Run
-`vespiary git accounts set <account> --api-url <https-url>` to update the API
-URL in place and preserve existing project mappings. Configure the private host allow-list before
+`vespiary git accounts set <account> --api-url <https-url> --secret -` and enter the account's token
+or key again to update the API URL in place and preserve existing project mappings.
+A stored token or key is never sent to an API URL it was not entered for, so a new URL without it is
+refused. An SSH account needs no `--secret`. An account added by signing in
+(`git accounts login`) keeps its API URL: sign in to a new account for the new URL and map its
+projects to it.
+
+Configure the private host allow-list before
 running account tests or publishing after the upgrade, and install the server CA
 on each daemon that uses it. HTTP API URLs fail closed after the upgrade.

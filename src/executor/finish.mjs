@@ -5,10 +5,11 @@ import { scrubError, scrubText } from '#core/scrub.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 
 import { returnLogin } from './account-lending.mjs';
-import { isIntegration, staleBase } from './base-freshness.mjs';
+import { staleBase } from './base-freshness.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
 import { SUMMARY_CHARS } from './constants.mjs';
 import { fail } from './finish-failure.mjs';
+import { integrationBase, isIntegration } from './integration-job.mjs';
 import { readStatus } from './job-files.mjs';
 import { saveUsage } from './job-usage.mjs';
 import { reap } from './reap.mjs';
@@ -229,13 +230,16 @@ async function completionBaseError(runtime, item) {
         transport?.env ?? {}
       );
       return base
-        ? `${staleBase} (${base}). Integrate the base and rerun checks.`
+        ? {
+            error: `${staleBase} (${base}). Recheck work on the updated base.`,
+            baseMoved: true,
+          }
         : null;
     } finally {
       await transport?.dispose();
     }
   } catch (error) {
-    return `Could not refresh the job base: ${scrubError(error)}`;
+    return { error: `Could not refresh the job base: ${scrubError(error)}` };
   }
 }
 
@@ -252,8 +256,7 @@ function recordMetadata(item, status, metadata) {
 
   const job = item.state.job;
   metadata.baseCommit =
-    (job.createdBy === 'merge-queue' && job.metadata?.generateFrom) ||
-    item.state.workspace?.baseCommit;
+    integrationBase(job) || item.state.workspace?.baseCommit;
   metadata.mergeBranch = item.state.workspace?.branch;
   metadata.mergeSource = createHash('sha256')
     .update(item.state.job.project?.source ?? '')
@@ -280,7 +283,7 @@ const succeed = async (runtime, item, { status, metadata }) => {
     return settle(runtime, item, usage =>
       runtime.queue.fail(item.id, item.token, {
         ...usage,
-        error: baseError,
+        ...baseError,
         retryable: true,
       })
     );

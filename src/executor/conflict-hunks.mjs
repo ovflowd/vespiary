@@ -197,6 +197,25 @@ export async function resolveHunks(text, path, hunks, answers) {
   return out;
 }
 
+/** @param {string[]} incoming - Added migrations in order
+ * @param {string} existing - Migration files of the target
+ * @returns {Map<string,string>} New names of the ones that collide */
+function renumbered(incoming, existing) {
+  let next = Math.max(
+    0,
+    ...Array.from(existing.matchAll(/\/(\d+)_/g), m => Number(m[1]))
+  );
+  const ids = new Map();
+  for (const id of incoming) {
+    const num = Number.parseInt(id, 10);
+    next = Math.max(next + 1, num);
+    if (next !== num) {
+      ids.set(id, String(next).padStart(3, '0') + id.slice(id.indexOf('_')));
+    }
+  }
+  return ids;
+}
+
 /** @param {Run} run - Literal pathspec Git
  * @param {string} root - Worktree
  * @param {string} base - Target commit
@@ -221,18 +240,7 @@ export async function renumber(run, root, base, report) {
     return;
   }
   const existing = await run(['ls-tree', '-r', '--name-only', base, '--', dir]);
-  let next = Math.max(
-    0,
-    ...Array.from(existing.matchAll(/\/(\d+)_/g), m => Number(m[1]))
-  );
-  const ids = new Map();
-  for (const id of incoming) {
-    const num = Number.parseInt(id, 10);
-    next = Math.max(next + 1, num);
-    if (next !== num) {
-      ids.set(id, String(next).padStart(3, '0') + id.slice(id.indexOf('_')));
-    }
-  }
+  const ids = renumbered(incoming, existing);
   if (!ids.size) {
     return;
   }
@@ -247,14 +255,18 @@ export async function renumber(run, root, base, report) {
   for (const path of changes
     .split('\0')
     .filter(p => p.startsWith(dir) || p.endsWith('.test.mjs'))) {
-    await rewrite(root, path, async text =>
-      text.replaceAll(/\b\d+_\w+\b/g, id => ids.get(id) ?? id)
-    );
+    await rewrite(root, path, async text => {
+      const updated = text.replaceAll(/\b\d+_\w+\b/g, id => ids.get(id) ?? id);
+      if (updated !== text) {
+        report.files.push(path);
+      }
+      return updated;
+    });
     await run(['add', '--', path]);
   }
   for (const [old, id] of ids) {
-    const path = `${dir + id}.mjs`;
-    await run(['mv', '--', `${dir + old}.mjs`, path]);
-    report.files.push(path);
+    const paths = [`${dir + old}.mjs`, `${dir + id}.mjs`];
+    await run(['mv', '--', ...paths]);
+    report.files.push(...paths);
   }
 }

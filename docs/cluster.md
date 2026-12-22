@@ -265,8 +265,9 @@ What stays where:
   needs read access to the repository, and write access to push. `path` projects must exist at the
   same path on the satellite.
 - **MCP:** each job gets an `agent` token from the primary, which revokes it when the job ends. The
-  worker reaches the primary's MCP at `instance.publicUrl`, or at the join URL when that is unset,
-  so that address must be reachable from the satellite.
+  worker reaches the primary's MCP at the address the node joined with, whatever
+  `instance.publicUrl` says. Jobs use this address directly, not through the tunnel, so it must
+  serve `/mcp` and `/api/v1`, and the machine's `NO_PROXY` and trusted CAs must cover it.
 - **Git:** the satellite asks the primary for each job's [git account and profile](cli.md#git),
   so its jobs clone, push and commit as the primary's projects say, and `ssh` and `gpg` profiles
   sign on the primary. Without a profile for the project, the satellite's own `executor` settings

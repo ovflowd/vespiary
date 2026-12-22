@@ -1,6 +1,7 @@
 import { conflict, forbidden } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { batchBinding, leaderOf } from './batch.mjs';
 import { approver, ciReady } from './land.mjs';
 import { digest, policyFor } from './queue-policy.mjs';
 import { readLane, saveLane } from './queue-state.mjs';
@@ -25,6 +26,7 @@ const binding = (lane, entry) =>
       entry.candidate,
       entry.review,
       entry.integration,
+      ...batchBinding(lane, entry),
     ])
   );
 
@@ -67,6 +69,16 @@ const landingApprover = (approval, entry, key) => {
   return null;
 };
 
+/** @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {string} What else the same push would land */
+const together = (lane, entry) => {
+  const { batch } = leaderOf(lane, entry);
+  return batch && batch.ids.length > 1
+    ? ` It lands together with ${batch.ids.filter(id => id !== entry.id).join(', ')}, and only once each of them is approved. The checks ran on \`${batch.passed?.head}\`, which contains all of them.`
+    : '';
+};
+
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Tested candidate
@@ -78,7 +90,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`. The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${together(lane, entry)} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,

@@ -201,10 +201,19 @@ export async function onCompletion(deps, row, result, now) {
   await startWork(deps, row, result);
 }
 
+/** @param {Row} row - Job the merge queue integrates or repairs */
+const queueWork = row =>
+  row.created_by === 'merge-queue' &&
+  Boolean(fromJson(row.metadata, {}).mergeHead);
+
 /** @param {QueueDeps} deps - Queue services
  * @param {Row|undefined} parent - Reviewed work
  * @param {Row} row - Completed review */
 async function canEnrollReview(deps, parent, row) {
+  // The queue replaces the failed entry itself once its repair is approved.
+  if (parent && queueWork(parent)) {
+    return false;
+  }
   if (!parent?.review_root && !parent?.review_status) {
     return true;
   }
@@ -245,8 +254,7 @@ async function startWork(deps, row, result) {
   if (
     row.mode !== 'rw' ||
     !row.branch ||
-    (row.created_by === 'merge-queue' &&
-      fromJson(row.metadata, {}).mergeHead) ||
+    queueWork(row) ||
     !sha.safeParse(result.metadata?.commit).success
   ) {
     return;

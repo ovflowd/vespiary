@@ -113,7 +113,7 @@ export function checkWorker(job, project, settings) {
  * @param {Policy} policy - Queue requirements
  * @param {import('./merge.mjs').Entry} entry - Tested work */
 export function allowGrant(policy, entry) {
-  const { repair, candidate } = entry;
+  const { repair, gate, candidate } = entry;
   const vetted =
     !repair ||
     repair.report.equivalent === true ||
@@ -121,6 +121,6 @@ export function allowGrant(policy, entry) {
   return (
     policy.approvalMode === 'standing' &&
     vetted &&
-    (policy.autoLandAfterRepair || !repair)
+    (policy.autoLandAfterRepair || (!repair && !gate?.of))
   );
 }

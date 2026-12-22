@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { it } from 'node:test';
+
+import { createLogger } from '#core/logger.mjs';
+import { control, readLane } from '#git/merge.mjs';
+import { processProject } from '#git/processor.mjs';
+import { digest } from '#git/queue-policy.mjs';
+import {
+  createExecutorHarness,
+  createSourceRepo,
+  git,
+  waitForState,
+} from '#test/executor.mjs';
+import { createTestServices } from '#test/services.mjs';
+
+import { gitEnv } from '../git.mjs';
+import { createWorkspaceManager } from '../workspace.mjs';
+
+/** @import {Job,Project} from '#services/types.d.ts' */
+
+/** Approved work next to a target that moved on, with a real executor for
+ * everything the queue starts.
+ * @param {import('node:test').TestContext} t - Cleanup
+ * @param {object} policy - Queue settings
+ * @param {string[]} names - One new file per entry
+ * @param {string} [setupCommand] - Also stands in for an agent's edits */
+async function fixture(t, policy, names, setupCommand) {
+  const h = await createExecutorHarness();
+  const source = await createSourceRepo();
+  h.track(source);
+  const executor = h.executor();
+  t.after(async () => {
+    await executor.stop();
+    await h.cleanup();
+  });
+  const { services, ctx } = h;
+  await services.settings.update('swarm', { provider: 'claude' });
+  const url = `file://${source}`;
+  const p = await services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: url,
+    defaultBranch: 'main',
+    pushBranches: true,
+    setupCommand,
+    providerOverrides: {
+      review: { enabled: false },
+      mergeQueue: {
+        enabled: true,
+        requireSignature: false,
+        approvalMode: 'standing',
+        ...policy,
+      },
+    },
+  });
+  await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+  const by = { by: 'test' };
+  /** @param {string} resultSummary - Reply
+   * @param {object} metadata - Git evidence */
+  async function finish(resultSummary, metadata) {
+    const job = await services.queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    await services.queue.complete(job.id, job.leaseToken, {
+      resultSummary,
+      metadata: { mergeSource: digest(url), ...metadata },
+    });
+  }
+  /** @param {string} name - New file and subject */
+  async function commit(name) {
+    await writeFile(join(source, name), `${name}\n`);
+    git(source, ['add', name]);
+    git(source, ['commit', '-qm', name]);
+  }
+  const base = git(source, ['rev-parse', 'main']);
+  /** @type {string[]} */
+  const ids = [];
+  for (const name of names) {
+    git(source, ['switch', '-qc', name, base]);
+    await commit(name);
+    const head = git(source, ['rev-parse', 'HEAD']);
+    const job = await services.queue.enqueue(
+      { project: p.id, title: name, prompt: 'x', branch: name },
+      by
+    );
+    const evidence = { baseCommit: base, pushed: true, mergeBranch: name };
+    await finish('Done', { ...evidence, commit: head });
+    await services.queue.enqueue(
+      {
+        project: p.id,
+        title: 'review',
+        prompt: 'x',
+        kind: 'review',
+        parentId: job.id,
+      },
+      by
+    );
+    await finish('APPROVED', { baseCommit: head });
+    await control(ctx, { action: 'add', id: job.id }, 'owner', true);
+    ids.push(job.id);
+  }
+  git(source, ['switch', '-q', 'main']);
+  await commit('target');
+  // The landing updates the branch this fixture has checked out.
+  git(source, ['config', 'receive.denyCurrentBranch', 'ignore']);
+  await executor.start();
+  /** Advance the queue until its entries reach one state.
+   * @param {string} state - Expected state
+   * @param {string[]} [rows] - Entries */
+  async function until(state, rows = ids) {
+    for (let i = 0; i < 40; i++) {
+      await processProject(ctx, p);
+      const lane = await readLane(ctx, p);
+      const entries = rows.map(id => lane.entries.find(e => e.id === id));
+      if (entries.every(e => e?.state === state)) {
+        return entries;
+      }
+      assert.ok(
+        !lane.paused && !lane.entries.some(e => e.state === 'failed'),
+        JSON.stringify(lane.entries.map(e => e.reason))
+      );
+      const active = await h.store.all(
+        "SELECT id FROM jobs WHERE state IN ('queued','leased','running')"
+      );
+      for (const row of active) {
+        await waitForState(services, row.id, [
+          'succeeded',
+          'failed',
+          'parked',
+          'cancelled',
+        ]);
+      }
+    }
+    return assert.fail(`No entry reached ${state}`);
+  }
+  return { ...h, source, ids, until, p, ctx };
+}
+
+it('integrates, checks and lands a batch with a real executor', async t => {
+  const { source, until } = await fixture(
+    t,
+    {
+      batchSize: 3,
+      batchWaitSeconds: 0,
+      checks: [['test', '-f', 'target']],
+    },
+    ['a', 'b', 'c']
+  );
+  const entries = await until('landed');
+  assert.equal(git(source, ['rev-parse', 'main']), entries.at(-1)?.candidate);
+  assert.deepEqual(
+    git(source, ['log', '--reverse', '--format=%s', 'main']).split('\n'),
+    ['init', 'target', 'a', 'b', 'c']
+  );
+});
+
+it('starts an integration queued before the upgrade at its base', async t => {
+  await using services = await createTestServices();
+  const source = await createSourceRepo();
+  t.after(() => rm(source, { recursive: true, force: true }));
+  const base = git(source, ['rev-parse', 'main']);
+  git(source, ['commit', '-q', '--allow-empty', '-m', 'reviewed']);
+  const head = git(source, ['rev-parse', 'HEAD']);
+  const manager = createWorkspaceManager({
+    paths: services.paths,
+    env: gitEnv({ PATH: process.env.PATH ?? '', HOME: services.paths.home }),
+    log: createLogger({ level: 'silent' }),
+  });
+  const project = /** @type {Project} */ ({
+    id: 'p',
+    name: 'demo',
+    sourceKind: 'path',
+    source,
+  });
+  const job = /** @type {Job} */ (
+    /** @type {unknown} */ ({
+      id: 'j_old',
+      mode: 'rw',
+      kind: 'agent',
+      createdBy: 'merge-queue',
+      branch: null,
+      baseRef: base,
+      metadata: { mergeHead: head, fixOf: 'j_work', fixCommit: head },
+    })
+  );
+  const { cwd, baseCommit, branch } = await manager.prepare(job, project);
+  assert.equal(baseCommit, base);
+  assert.equal(git(cwd, ['rev-parse', 'HEAD']), base);
+  // Another attempt keeps the worktree, which never held the reviewed head.
+  const again = await manager.prepare({ ...job, branch }, project);
+  assert.equal(again.cwd, cwd);
+  assert.equal(again.baseCommit, base);
+});
+
+it('publishes a check repair as one commit on the tested base', async t => {
+  const { source, ids, until, services, agentEnv, p, ctx } = await fixture(
+    t,
+    { gateRepairAttempts: 1, checks: [['test', '!', '-f', 'bad']] },
+    ['bad'],
+    'echo repaired > fix'
+  );
+  await agentEnv({ FAKE_AGENT_COMMIT: 'my repair' });
+  const [entry] = await until('repairing');
+  const job = await waitForState(services, String(entry?.gate?.job), [
+    'succeeded',
+    'failed',
+  ]);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  const { metadata } = job;
+  assert.equal(metadata.gitError, null);
+  assert.equal(metadata.pushed, true);
+  assert.equal(metadata.commits, 1);
+  assert.equal(metadata.baseCommit, git(source, ['rev-parse', 'main']));
+  const commit = String(metadata.commit);
+  assert.equal(git(source, ['rev-parse', `${commit}^`]), metadata.baseCommit);
+  assert.equal(git(source, ['show', `${commit}:fix`]), 'repaired');
+  // The approved message stays, whatever the agent wrote.
+  assert.equal(git(source, ['log', '-1', '--format=%s', commit]), 'bad');
+  assert.equal(
+    git(source, ['rev-parse', `vespiary/${job.id}`]),
+    metadata.commit
+  );
+  await processProject(ctx, p);
+  const lane = await readLane(ctx, p);
+  const reviewing = lane.entries.find(e => e.id === ids[0]);
+  assert.equal(reviewing?.gate?.stage, 'reviewing', reviewing?.reason);
+  const review = await services.jobs.get(String(reviewing?.gate?.review));
+  assert.equal(review.mode, 'ro');
+  assert.equal(review.metadata.reviewCommit, commit);
+  // Let the reviewer end before the fixture goes away.
+  await waitForState(services, review.id, ['succeeded', 'failed', 'parked']);
+});

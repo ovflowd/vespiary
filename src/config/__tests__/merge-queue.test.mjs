@@ -10,6 +10,9 @@ it('defaults to manual enrollment and parallel preparation with explicit owner a
   assert.equal(settings.queueReviewedWork, false);
   assert.equal(settings.approvalMode, 'per-entry');
   assert.equal(settings.speculativeGroupSize, 1);
+  assert.equal(settings.batchSize, 1);
+  assert.equal(settings.batchWaitSeconds, 60);
+  assert.equal(settings.gateRepairAttempts, 0);
   assert.deepEqual(
     mergeQueueSchema.parse({
       checks: [['npm', 'test']],
@@ -35,6 +38,10 @@ it('rejects invalid refs, commands, durations and retry limits', () => {
     { preparationConcurrency: 0 },
     { preparationConcurrency: 17 },
     { speculativeGroupSize: 0 },
+    { batchSize: 0 },
+    { batchSize: 17 },
+    { batchWaitSeconds: -1 },
+    { gateRepairAttempts: 6 },
     { speculativeGroupSize: 2 },
     { mergeMethod: 'force' },
     { enabled: 'true' },

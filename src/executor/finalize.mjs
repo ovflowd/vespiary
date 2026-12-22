@@ -10,11 +10,13 @@ import { COMMIT_SUBJECT_MAX } from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs.mjs';
 
+import { stageLeftovers } from './base-freshness.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 import { recoveryRef } from './git.mjs';
+import { integrationBase } from './integration-job.mjs';
 import { publishFinalCommit, UNKNOWN_REPOSITORY } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
-import { applyApproved, replay, squash } from './replay.mjs';
+import { applyApproved, repairCommit, replay, squash } from './replay.mjs';
 
 /**
  * @import {
@@ -25,14 +27,13 @@ import { applyApproved, replay, squash } from './replay.mjs';
  * } from './types.d.ts'
  */
 
-/**
- * `-c key=value` arguments for each config pair.
- *
- * @param {[string, string][]} pairs - Config keys and values
- * @returns {string[]} git arguments
- */
-const configArgs = pairs =>
-  pairs.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
+/** @param {FinalizeInput} input - Commit identity and signing configuration */
+const identityArgs = input =>
+  [
+    ['user.name', input.gitUser.name],
+    ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
+    ...(input.signing ?? []),
+  ].flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 
 const reserved =
   /^[^\S\n]*(?:co-authored-by|reviewed-by|approved-by|signed-off-by|vespiary-[\w-]*|assisted-by)[^\S\n]*[:=]/im;
@@ -170,16 +171,10 @@ async function recordFix(context, input, options, result) {
  * @returns {Promise<boolean>} Whether there was anything to commit
  */
 const commitLeftovers = async (context, input, options) => {
-  const status = await context.run(['status', '--porcelain'], options);
-  const merge = await context.probe(
-    ['rev-parse', '--verify', 'MERGE_HEAD'],
-    options
-  );
-  if (!status.trim() && !merge) {
+  const staged = await stageLeftovers(context, input, options);
+  if (!staged) {
     return false;
   }
-
-  await context.run(['add', '-A'], options);
   const message = await commitMessage(
     input.job.createdBy === 'merge-queue' &&
       typeof input.job.metadata.mergeMessage === 'string'
@@ -191,18 +186,13 @@ const commitLeftovers = async (context, input, options) => {
       : input
   );
 
-  const identity = configArgs([
-    ['user.name', input.gitUser.name],
-    ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
-  ]);
   const dir = await mkdtemp(join(tmpdir(), 'vespiary-message-'));
   try {
     const file = join(dir, 'message');
     await writeFile(file, message, { mode: 0o600, flag: 'wx' });
     await context.run(
       [
-        ...identity,
-        ...configArgs(input.signing ?? []),
+        ...identityArgs(input),
         'commit',
         '--quiet',
         '--cleanup=verbatim',
@@ -438,12 +428,17 @@ async function saveIntegration(context, input, options, result) {
     result.replay = await replay(context, input, options);
   } else {
     result.committed = await integrate(context, input, options);
+    if (
+      input.job.createdBy === 'merge-queue' &&
+      input.job.metadata?.repairFrom
+    ) {
+      await repairCommit(context, input, options);
+      result.committed = true;
+    }
   }
   const head = await context.run(['rev-parse', 'HEAD'], options);
   result.commit = head.trim();
-  const baseCommit = result.replay
-    ? (input.job.metadata.generateFrom ?? workspace.baseCommit)
-    : workspace.baseCommit;
+  const baseCommit = integrationBase(input.job) ?? workspace.baseCommit;
   if (result.replay) {
     result.committed = result.commit !== baseCommit;
   }

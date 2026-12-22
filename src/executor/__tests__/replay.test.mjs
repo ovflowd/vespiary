@@ -19,7 +19,7 @@ import { createSourceRepo, git } from '#test/executor.mjs';
 import { resolveHunks, rewrite } from '../conflict-hunks.mjs';
 import { finalizeWorkspace } from '../finalize.mjs';
 import { git as run, gitTry } from '../git.mjs';
-import { patchKey } from '../replay-compare.mjs';
+import { patchKey } from '../landing-diff.mjs';
 import { replay } from '../replay.mjs';
 
 /** @param {import('node:test').TestContext} t - Cleanup
@@ -386,23 +386,28 @@ for (const mergeMethod of ['squash', 'rebase', 'keep']) {
   });
 }
 
-it('keeps both parents after the target reverted the reviewed commit', async t => {
+it('keeps both parents when the target already contains part of the range', async t => {
   const { apply, command, root, reviewedBase, mergeHead } = await fixture(t);
-  command('switch', '-qc', 'reverted', mergeHead);
-  command('revert', '--no-edit', 'HEAD');
+  command('switch', '-qc', 'landed', mergeHead);
   const expected = command('rev-parse', 'HEAD');
-  const report = await apply({ mergeMethod: 'keep' });
+  command('switch', '-q', 'topic');
+  await writeFile(join(root, 'next'), 'next');
+  command('add', 'next');
+  command('commit', '-qm', 'next');
+  const head = command('rev-parse', 'HEAD');
+  command('switch', '-q', 'landed');
+  const report = await apply({ mergeMethod: 'keep', mergeHead: head });
   assert.equal(report.equivalent, true);
-  assert.equal(command('log', '-1', '--format=%P'), `${expected} ${mergeHead}`);
-  assert.equal(command('log', '-1', '--format=%an %s'), 'Test incoming');
-  assert.equal(command('show', 'HEAD:change.txt'), 'before\nincoming\nafter');
+  assert.equal(command('log', '-1', '--format=%P'), `${expected} ${head}`);
+  assert.equal(command('log', '-1', '--format=%an %s'), 'Test next');
+  assert.equal(command('diff', '--name-only', expected, 'HEAD'), 'next');
   await assertCandidate(
     { cwd: root, env: { PATH: process.env.PATH ?? '', HOME: root } },
     {
       expected,
       head: command('rev-parse', 'HEAD'),
       method: 'keep',
-      reviewed: mergeHead,
+      reviewed: head,
       reviewedBase,
     }
   );

@@ -73,6 +73,34 @@ describe('createOutputCollector', () => {
     assert.equal(collector.result().lastError, 'agent error');
   });
 
+  it('fails a run whose error is not followed by a normal end', () => {
+    const error = { type: 'error', message: 'overloaded' };
+    const end = { type: 'result', text: 'done' };
+    const turn = { type: 'usage', turnCompleted: true };
+    const step = { type: 'usage', turnCompleted: false };
+    for (const [events, expected] of /** @type {const} */ ([
+      [[error], true],
+      [[error, { type: 'text', text: 'half' }], true],
+      [[error, step], true],
+      [[end, error], true],
+      [[error, { ...end, isError: true }], true],
+      [[error, end], false],
+      [[error, turn], false],
+    ])) {
+      const collector = createOutputCollector(parse);
+      collector.push(chunk(...events));
+      const { isError } = collector.result();
+      assert.equal(isError, expected, JSON.stringify(events));
+    }
+  });
+
+  it('does not blame the agent for an error the wrapper notes', () => {
+    const collector = createOutputCollector(parse);
+    collector.push(chunk({ type: 'result', text: 'done' }));
+    collector.noteError('disk full');
+    assert.equal(collector.result().isError, false);
+  });
+
   it('decodes a character split across two chunks', () => {
     const collector = createOutputCollector(parse);
     const bytes = chunk({ type: 'result', text: 'olá 🐝' });

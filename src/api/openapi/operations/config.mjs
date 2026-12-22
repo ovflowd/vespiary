@@ -38,6 +38,9 @@ const IF_MATCH = {
     'The section\'s `ETag`, such as `"3"`. A 409 response carries the current value and revision.',
 };
 
+const UNREADABLE =
+  '`unreadable: true` marks chat settings that a newer Vespiary saved and this version cannot read: `value` then holds the defaults, and changes are refused.';
+
 /**
  * A whole section, one of the shapes of `GET /settings/schema`, each titled
  * with its section. The route checks it against the section's schema.
@@ -56,7 +59,7 @@ const SETTINGS = [
     id: 'listSettings',
     tag: 'Settings',
     summary: 'Read every settings section',
-    description: 'Each section with its version.',
+    description: `Each section with its version. ${UNREADABLE}`,
     roles: READ,
   },
   {
@@ -75,8 +78,7 @@ const SETTINGS = [
     id: 'getSettingsSection',
     tag: 'Settings',
     summary: 'Read a settings section',
-    description:
-      'The section with its version, which the `ETag` header carries too. An unknown section is a 400.',
+    description: `The section with its version, which the \`ETag\` header carries too. An unknown section is a 400. ${UNREADABLE}`,
     roles: READ,
     params: sectionParams,
   },
@@ -116,7 +118,7 @@ const SETTINGS = [
     id: 'replaceSettingsSection',
     tag: 'Settings',
     summary: 'Replace a section',
-    description: `The body is the whole section, in its shape below, which \`GET /settings/schema\` gives too. ${FORCE}`,
+    description: `The body is the whole section, in its shape below, which \`GET /settings/schema\` gives too. Unreadable chat settings are only replaced without \`If-Match\`, or by \`{}\`. ${FORCE}`,
     roles: ADMIN,
     params: sectionParams,
     query: writeQuery,
@@ -234,7 +236,7 @@ const PEOPLE = [
     tag: 'People',
     summary: 'Remove a person',
     description:
-      "Requires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions and their open invites. A passkey session cannot remove the person who holds the last passkeys (409).",
+      "Requires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites and the API tokens they made. A passkey session cannot remove the person who holds the last passkeys (409).",
     roles: ADMIN,
     params: idParams,
     status: 204,
@@ -282,7 +284,8 @@ const TOKENS = [
     id: 'listTokens',
     tag: 'Tokens',
     summary: 'List API tokens',
-    description: 'Never their values. `all=1` lists revoked ones too.',
+    description:
+      "Never their values. `all=1` lists revoked ones too. `createdBy` is the name of the person who made the token, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they stop being an owner or are removed, except a `node` token a machine has joined with.",
     roles: ADMIN,
     query: tokensQuery,
   },
@@ -292,7 +295,8 @@ const TOKENS = [
     id: 'createToken',
     tag: 'Tokens',
     summary: 'Create an API token',
-    description: 'The answer has the token, once.',
+    description:
+      'The answer has the token, once. A scope starting with `oauth:` is refused: only MCP clients that sign in have one.',
     roles: ADMIN,
     body: tokenBody,
     status: 201,

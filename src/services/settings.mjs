@@ -8,7 +8,6 @@ import {
   mergeSection,
   defaultSettings,
   isSettingsSection,
-  secretPaths,
   SECTION_SCHEMAS,
   SETTINGS_SECTIONS,
 } from '#config/settings.mjs';
@@ -19,10 +18,10 @@ import {
   isVespiaryError,
   VespiaryError,
 } from '#core/errors.mjs';
-import { getAt, setAt } from '#core/value-path.mjs';
 
 import { validateTargets } from './queue/model.mjs';
-import { isSecretRef, refToId } from './secrets.mjs';
+import { assertWritable, markUnreadable } from './settings-guard.mjs';
+import { storeSecrets } from './settings-secrets.mjs';
 import { bindOperations, fromJson, toJson } from './utils.mjs';
 
 /** @import { Settings, SettingsSection } from '#config/types.d.ts' */
@@ -39,34 +38,20 @@ import { bindOperations, fromJson, toJson } from './utils.mjs';
  */
 
 /**
- * The secret refs a section's value points to.
- *
- * @param {SettingsSection} section - The section
- * @param {any} value - The section's value
- * @returns {Set<string>} The refs
- */
-const collectRefs = (section, value) =>
-  new Set(
-    secretPaths(section, value)
-      .map(path => getAt(value, path))
-      .filter(isSecretRef)
-  );
-
-/**
  * Reads a section from the store, falling back to its defaults. A row
  * written by an older version may miss newer fields: parsing fills their
  * defaults. If it no longer validates at all, defaults are used rather than
  * refusing to start.
  *
- * @param {SettingsDeps} deps - The store
+ * @param {SettingsDeps} deps - The store and log
  * @param {SettingsSection} section - The section
  * @param {boolean} [replace] - Ignore corrupt queue data on a full replacement
  * @returns {Promise<SettingsEntry>} The section's entry
  */
-const read = async ({ store }, section, replace = false) => {
+const read = async (deps, section, replace = false) => {
   const schema =
     section === 'mergeQueue' ? storedMergeQueue : SECTION_SCHEMAS[section];
-  const row = await store.get('SELECT * FROM settings WHERE key = ?', [
+  const row = await deps.store.get('SELECT * FROM settings WHERE key = ?', [
     section,
   ]);
 
@@ -99,6 +84,7 @@ const read = async ({ store }, section, replace = false) => {
     version: Number(row.version),
     updatedAt: Number(row.updated_at),
     updatedBy: row.updated_by ?? null,
+    ...(parsed.success ? {} : markUnreadable(deps, section)),
   };
 };
 
@@ -147,51 +133,6 @@ const loadAll = async (deps, skip) => {
   }
 
   return all;
-};
-
-/**
- * Moves plaintext in a section's secret fields to the secrets table,
- * replacing it with a ref, checks that refs exist, and deletes the refs the
- * previous value used that the next one does not.
- *
- * @param {SecretsService} secrets - The secrets service
- * @param {SettingsSection} section - The section
- * @param {{ previous: any, next: any }} values - The stored value and the
- * value being written, which is changed in place
- * @returns {Promise<void>}
- */
-const storeSecrets = async (secrets, section, { previous, next }) => {
-  for (const path of secretPaths(section, next)) {
-    const item = getAt(next, path);
-
-    if (typeof item !== 'string' || item === '') {
-      continue;
-    }
-
-    if (isSecretRef(item)) {
-      await secrets.get(refToId(item));
-      continue;
-    }
-
-    const ref = await secrets.toRef(item, {
-      kind: `settings.${section}`,
-      label: path.join('.'),
-    });
-
-    setAt(next, path, ref);
-  }
-
-  const keep = collectRefs(section, next);
-
-  for (const ref of collectRefs(section, previous)) {
-    if (!keep.has(ref)) {
-      try {
-        await secrets.remove(refToId(ref));
-      } catch {
-        // Already gone: nothing left to clean up.
-      }
-    }
-  }
 };
 
 /**
@@ -356,17 +297,8 @@ const prepare = async (deps, section, patch, options) => {
   }
 
   const current = await read(deps, section, options.replace);
-  const { expectedVersion } = options;
 
-  if ((expectedVersion ?? current.version) !== current.version) {
-    throw conflict(
-      `settings section ${section} changed (version ${current.version}, expected ${expectedVersion})`,
-      {
-        version: current.version,
-        current: { value: current.value, revision: current.version },
-      }
-    );
-  }
+  assertWritable(current, patch, options);
 
   const merged = options.replace
     ? structuredClone(patch)
@@ -583,6 +515,7 @@ export const createSettingsService = (deps, { secrets }) => {
     secretsService: secrets,
     cache: new Map(),
     validators: new Set(),
+    warned: new Set(),
   };
 
   deps.events.on('settings.changed', event => {

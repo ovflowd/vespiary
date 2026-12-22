@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import {
   isNotFound,
+  lstatOrNull,
   readJsonFile,
   readTextFile,
   writeFileAtomic,
@@ -11,6 +12,7 @@ import {
 
 import { ACCOUNT_DIR, LIVE_USAGE_FILE, STOP_FILE } from './constants.mjs';
 import { shareTree } from './files.mjs';
+import { confirmationFile } from './merge-work.mjs';
 import { jobStatusSchema } from './schemas.mjs';
 
 /** @import { Clock, Paths } from '#core/types.d.ts' */
@@ -130,12 +132,19 @@ export const resetAttempt = async (paths, job) => {
 };
 
 /**
- * Preserve bounded, untrusted message input with daemon-readable permissions.
+ * Preserve bounded message input and only the expected regular confirmation.
+ * Recreate the marker empty so no agent-controlled contents survive.
  *
  * @param {string} dir - The directory to empty
+ * @param {string} [base] - Incoming merge commit from the launch
  * @returns {Promise<void>}
  */
-export const clearScratch = async dir => {
+export const clearScratch = async (dir, base) => {
+  const marker = base && join(dir, confirmationFile(base));
+  let confirmation;
+  if (marker) {
+    confirmation = await lstatOrNull(marker);
+  }
   const path = join(dir, 'commit-message');
   const message = await readTextFile(path, { maxBytes: 65537 }).catch(
     () => null
@@ -143,6 +152,9 @@ export const clearScratch = async dir => {
   const names = await readdir(dir).catch(() => []);
   for (const name of names) {
     await rm(join(dir, name), { recursive: true, force: true }).catch(() => {});
+  }
+  if (marker && confirmation?.isFile()) {
+    await writeFileAtomic(marker, '', { mode: 0o660 });
   }
   if (message) {
     await writeFileAtomic(path, message, { mode: 0o660 });

@@ -436,6 +436,84 @@ describe('satellite cluster API', () => {
     }
   });
 
+  for (const transport of /** @type {const} */ (['https', 'tunnel'])) {
+    it(`gives a leased job the address the node joined through, over ${transport}`, async () => {
+      await using leader = await startTestDaemon({
+        modules: [createClusterModule()],
+      });
+      await createProject(leader.services, 'demo');
+      await leader.services.settings.update('instance', {
+        publicUrl: 'https://unreachable.example.com',
+      });
+      const created = await leader.services.tokens.create({
+        label: 'behind-nat',
+        role: 'node',
+      });
+      await using satellite = await startTestDaemon({
+        env: {
+          VESPIARY_CLUSTER_MODE: 'satellite',
+          VESPIARY_PRIMARY_URL: leader.url,
+          VESPIARY_NODE_TOKEN: created.token,
+          VESPIARY_NODE_TRANSPORT: transport,
+        },
+        modules: [
+          createClusterModule({
+            satellite: { intervalMs: 50, retryMinMs: 50 },
+          }),
+        ],
+      });
+      const { nodeId } = satellite.daemon.ctx;
+      const queue = getRemoteQueue(satellite.daemon.ctx);
+      assert.ok(queue);
+      await waitUntil(async () => {
+        const nodes = await leader.services.nodes.list();
+        return (
+          nodes.some(node => node.id === nodeId) &&
+          (transport === 'https' || queue.tunnel?.connected())
+        );
+      });
+      assert.equal(queue.tunnel === null, transport === 'https');
+
+      const job = await leader.services.queue.enqueue(
+        { project: 'demo', title: 'behind NAT', prompt: 'p' },
+        { by: 'test' }
+      );
+      const leased = await queue.lease({ nodeId, capacity: 1 });
+      assert.equal(leased?.id, job.id);
+      assert.equal(leased.agent.mcpUrl, `${leader.url}/mcp`);
+      const agent = await leader.services.tokens.verify(leased.agent.token);
+      assert.equal(agent?.scope, `job:${job.id}`);
+    });
+  }
+
+  it('keeps the prefix of the join address and the rest of the agent access', async () => {
+    const agent = {
+      token: 'agent-token',
+      mcpUrl: 'https://unreachable.example.com/mcp',
+      expiresAt: 1234,
+      context: 'memories',
+    };
+    const answers = [
+      { job: { id: 'j_1' }, project: { name: 'demo' }, agent },
+      { job: { id: 'j_2' }, project: { name: 'demo' } },
+    ];
+    const client = createRemoteQueueClient({
+      primaryUrl: 'https://primary.example.com/base/',
+      token: 'node-token',
+      fetch: async () => Response.json(answers.shift()),
+    });
+
+    const leased = await client.lease({ capacity: 1 });
+    assert.deepEqual(leased?.agent, {
+      ...agent,
+      mcpUrl: 'https://primary.example.com/base/mcp',
+    });
+
+    const bare = await client.lease({ capacity: 1 });
+    assert.equal(bare?.id, 'j_2');
+    assert.equal(bare.agent, undefined, 'an answer without agent access');
+  });
+
   it('counts the GitHub runners the primary drives on a satellite against its leases', async () => {
     const token = await nodeToken('sat-ci');
     const client = createRemoteQueueClient({ primaryUrl: primary.url, token });

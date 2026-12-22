@@ -54,6 +54,10 @@ const entries = [
       [0, 'In progress · rebasing'],
     ]).get(i) ?? '',
   queuedBehind: state === 'waiting' ? i - 3 : 0,
+  leader: /** @type {string|undefined} */ (undefined),
+  stackedOn: /** @type {string|undefined} */ (undefined),
+  batchWith: /** @type {string[]} */ ([]),
+  gate: /** @type {object|undefined} */ (undefined),
   repair:
     i === 0
       ? {
@@ -94,7 +98,7 @@ const lane = {
   requireSignature: true,
 };
 
-/** @param {typeof lane & {paused?:boolean}} queue - Sample project */
+/** @param {typeof lane & {paused?:boolean,pauseReason?:string}} queue - Sample project */
 function panel(queue) {
   return html`<${Tabs}
       label="Queue views"
@@ -159,7 +163,17 @@ export const Several = {
     }
   },
 };
-export const Paused = { render: () => panel({ ...lane, paused: true }) };
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const Paused = {
+  render: () =>
+    panel({ ...lane, paused: true, pauseReason: 'Base checks failed' }),
+  play: async ({ canvasElement }) => {
+    const [badge] = within(canvasElement).getAllByRole('button', {
+      name: /^Paused/,
+    });
+    await expect(badge).toHaveAccessibleDescription('Base checks failed');
+  },
+};
 /** @type {import('@storybook/preact-vite').StoryObj} */
 export const Rebasing = {
   play: async ({ canvasElement }) => {
@@ -169,6 +183,68 @@ export const Rebasing = {
     await expect(view.getByText(/Combined list entries/)).toBeVisible();
   },
   render: () => panel({ ...lane, entries: [entries[0]] }),
+};
+const members = ['Polish job filters', 'Show build times', 'Update docs'].map(
+  (title, i, all) => ({
+    ...entries[1],
+    id: `j_batch_${i}`,
+    title,
+    parentId: undefined,
+    leader: i ? 'j_batch_0' : undefined,
+    stackedOn: i ? `j_batch_${i - 1}` : undefined,
+    batchWith: all.map((_, n) => `j_batch_${n}`).filter((_, n) => n !== i),
+    status: `In progress · checking · batch ${i + 1} of ${all.length}`,
+  })
+);
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const Batch = {
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getAllByText('Lands with 2 others')).toHaveLength(3);
+    // Members are under test, so none of them counts as waiting.
+    await expect(
+      view.getAllByText('Checking', { selector: '.badge' })
+    ).toHaveLength(3);
+    await expect(view.getAllByText('Running checks')).toHaveLength(3);
+  },
+  render: () => panel({ ...lane, entries: members }),
+};
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const CheckRepair = {
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByText('Check repair 1 of 2')).toBeVisible();
+    await expect(
+      view.getByText('Repairing', { selector: '.badge' })
+    ).toBeVisible();
+    await expect(view.getByText('Reviewing the check repair')).toBeVisible();
+    await userEvent.click(
+      view.getByRole('button', { name: /^Actions for Add a branch/ })
+    );
+    await expect(
+      view.getByRole('link', { name: 'Repair review' })
+    ).toHaveAttribute('href', expect.stringContaining('j_repair_review'));
+  },
+  render: () =>
+    panel({
+      ...lane,
+      entries: [
+        {
+          ...entries[1],
+          parentId: undefined,
+          state: 'repairing',
+          status: 'In progress · reviewing check repair 1 of 2',
+          gate: {
+            stage: 'reviewing',
+            attempts: 1,
+            limit: 2,
+            job: 'j_repair',
+            review: 'j_repair_review',
+          },
+        },
+        { ...entries[4], queuedBehind: 0, status: 'Next up' },
+      ],
+    }),
 };
 export const Blocked = {
   render: () =>
@@ -234,7 +310,14 @@ export const Selection = {
         name: /Raise priority/,
       })
     ).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(
+        canvas.queryByRole('menuitem', { name: /Raise priority/ })
+      ).toBeNull()
+    );
     await userEvent.click(canvas.getByRole('button', { name: /Retired/ }));
+    await canvas.findByRole('table', { name: /History for Dashboard/ });
     const commit = await canvas.findByRole('link', { name: '26dab48' });
     await expect(commit).toBeVisible();
   },
