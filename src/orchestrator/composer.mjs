@@ -84,7 +84,8 @@ export const matchesTurn = (turn, text) => {
   return matchedRows(rows, text) === rows.length;
 };
 
-export const PROMPT_PREFIX = /^[>❯›][ \t]?/u;
+// Claude Code draws a no-break space after its marker.
+export const PROMPT_PREFIX = /^[>❯›][ \t\u00a0]?/u;
 
 /**
  * @param {string[]} lines - Rows after a possible Codex prompt

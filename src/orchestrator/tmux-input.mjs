@@ -1,7 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 
 import { matchesTurn } from './composer.mjs';
-import { MAX_TYPED_LINE } from './constants.mjs';
+import { MAX_TYPED_LINE, PASTE_WAITS } from './constants.mjs';
 import {
   blocksTyping,
   classifyPane,
@@ -58,7 +58,10 @@ export const observeInput = (guard, pane, hints) => {
     if (owned.provisional && !input) {
       return input;
     }
-    if (owned.provisional && matchesTurn(input, owned.input)) {
+    if (
+      owned.provisional &&
+      (matchesTurn(input, owned.input) || pasteChip(input, owned.input))
+    ) {
       guard.outstanding = { ...owned, input, provisional: false };
     } else if (input !== owned.input) {
       delete guard.outstanding;
@@ -213,16 +216,29 @@ const reader = (driver, hints, usageRetry) => {
 /** @typedef {ReturnType<typeof reader>} Reader */
 
 /**
+ * A CLI can take a while to render a paste.
+ * @param {Reader} pane - Terminal
+ * @param {string} before - Display before typing
+ * @param {boolean} paste - Whether the text went through the paste buffer
+ */
+const captureEcho = async ({ driver, capture, hints }, before, paste) => {
+  let echo = await capture(before);
+  let left = paste ? PASTE_WAITS : 0;
+  while (left-- > 0 && emptyPrompt(echo, hints)) {
+    await driver.sleep(driver.typeDelayMs);
+    echo = await capture(before);
+  }
+  return echo;
+};
+
+/**
  * @param {Reader} pane - Terminal
  * @param {string} text - Expected input
  * @param {Wake} wake - Message to track
  * @returns {Promise<{before:string,input:string,chip:string}|null>} Verified rendering and pre-typing snapshot
  */
-const typeText = async (
-  { runtime, tmux, driver, capture, classify, blocked, idle, leading, hints },
-  text,
-  wake
-) => {
+const typeText = async (pane, text, wake) => {
+  const { runtime, tmux, driver, capture, idle, leading, hints } = pane;
   const paste = text.includes('\n') || text.length > MAX_TYPED_LINE;
 
   const verified = await runtime.stillLeader('typing into the orchestrator');
@@ -254,10 +270,13 @@ const typeText = async (
     provisional: true,
   };
   await driver.sleep(driver.typeDelayMs);
-  const pasted = await capture(before);
+  const pasted = await captureEcho(pane, before, paste);
   const input = promptInput(pasted, hints) ?? '';
   const chip = paste && pasteChip(input, text) ? input : '';
-  if (blocked(classify(pasted)) || (!chip && !typedLine(pasted, text, hints))) {
+  if (
+    pane.blocked(pane.classify(pasted)) ||
+    (!chip && !typedLine(pasted, text, hints))
+  ) {
     return null;
   }
 

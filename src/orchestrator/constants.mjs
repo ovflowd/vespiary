@@ -27,6 +27,9 @@ export const TICK_MS = 10_000;
  */
 export const TYPE_DELAY_MS = 800;
 
+/** Further captures while a CLI still renders a paste. */
+export const PASTE_WAITS = 6;
+
 /**
  * How long events gather before they wake a headless orchestrator in one turn.
  */
