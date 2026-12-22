@@ -69,7 +69,11 @@ The total rounded each line before summing. It now sums in cents and rounds once
 
 /** @type {Meta<typeof JobHeader>} */
 export default {
-  decorators: [story => html`${story()}<${ConfirmHost} />`],
+  decorators: [
+    story =>
+      html`<article>${story()}</article>
+        <${ConfirmHost} />`,
+  ],
   title: 'Pages/Job',
   component: JobHeader,
 };
@@ -105,19 +109,61 @@ export const Header = {
   },
 };
 
-const HEADER_RELATIONS = [
-  { type: 'reviewOf', id: 'j_reviewed', label: 'Review of' },
-  { type: 'followUpOf', id: 'j_source', label: 'Follow-up of' },
-  { type: 'fixOf', id: 'j_broken', label: 'Fixes' },
-  { type: 'fixOf', id: 'j_fix', label: 'Fixed by' },
-].map(relation => ({
-  ...relation,
-  title: `${relation.label}: ${'Verify the checkout total on narrow screens '.repeat(8).trim()}`,
-  state: 'queued',
-  actor: 'operator',
-  reason: 'Check the checkout total',
-  createdAt: JOB.createdAt,
+const REVIEWS = Array.from({ length: 10 }, (_, i) => ({
+  ...JOB,
+  id: `j_review_${i + 1}`,
+  type: 'reviewOf',
+  relatedId: JOB.id,
+  round: i + 1,
+  state: i === 9 ? 'cancelled' : 'succeeded',
 }));
+
+const REVIEW_REFERENCES = REVIEWS.map(review => ({
+  ...review,
+  kind: 'review',
+  type: 'references',
+  reviewTarget: 'j_review_root',
+}));
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const HeaderOneReview = {
+  render: () =>
+    html`<${JobHeader} job=${{ ...JOB, relatedJobs: REVIEWS.slice(0, 1) }} />`,
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const HeaderTenReviews = {
+  render: () =>
+    html`<div inert>
+        <${JobHeader}
+          titleId="comparison-title"
+          job=${{ ...JOB, relatedJobs: REVIEWS.slice(0, 1) }}
+        />
+      </div>
+      <${JobHeader} job=${{ ...JOB, relations: REVIEW_REFERENCES }} />`,
+  play: async ({ canvas, canvasElement }) => {
+    const [one, ten] = canvasElement.querySelectorAll('.job-header');
+    await expect(ten.getBoundingClientRect().height).toBe(
+      one.getBoundingClientRect().height
+    );
+    const trigger = canvas.getByRole('button', {
+      name: '10 reviews · 9 succeeded, 1 cancelled',
+    });
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const sheet = await canvas.findByRole('dialog', { name: 'Job relations' });
+    await expect(within(sheet).getAllByRole('listitem')).toHaveLength(10);
+    await expect(within(sheet).getByText('Reviewed in round 10')).toBeVisible();
+    await expect(
+      within(sheet).getByRole('link', { name: '#j_review_10' })
+    ).toHaveAttribute('href', '#/jobs/j_review_10');
+    within(sheet).getByRole('button', { name: 'Close' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  },
+};
 
 /** @type {StoryObj<typeof JobHeader>} */
 export const HeaderRelations = {
@@ -125,57 +171,73 @@ export const HeaderRelations = {
     html`<${JobHeader}
       job=${{
         ...JOB,
-        relations: HEADER_RELATIONS.slice(0, 3),
         relatedJobs: [
-          HEADER_RELATIONS[3],
+          ...REVIEWS,
           { type: 'followUpOf', id: 'j_untitled', state: 'queued' },
+        ],
+        relations: [
+          {
+            ...JOB,
+            id: 'j_source',
+            title: 'Investigate checkout',
+            type: 'followUpOf',
+          },
         ],
       }}
     />`,
   play: async ({ canvas }) => {
-    let previous = canvas.getByRole('heading', { name: JOB.title });
-    const gap = previous.parentElement
-      ? Number.parseFloat(getComputedStyle(previous.parentElement).rowGap)
-      : 0;
-    await expect(gap).toBeGreaterThan(0);
-    for (const relation of HEADER_RELATIONS) {
-      const link = canvas.getByRole('link', { name: relation.title });
-      const row = /** @type {HTMLElement} */ (link.parentElement);
-      const label = within(row).getByText(relation.label);
-      const badge = within(row).getByText('Queued');
-      const bounds = link.getBoundingClientRect();
-      await expect(link).toHaveAttribute('href', `#${jobPath(relation.id)}`);
-      await expect(link.scrollWidth).toBeGreaterThan(link.clientWidth);
-      await expect(getComputedStyle(link).textOverflow).toBe('ellipsis');
-      await expect(bounds.left).toBeGreaterThan(
-        label.getBoundingClientRect().right
-      );
-      await expect(badge.getBoundingClientRect().left).toBeGreaterThan(
-        bounds.right
-      );
-      await expect(badge.getBoundingClientRect().right).toBeLessThanOrEqual(
-        row.getBoundingClientRect().right
-      );
-      await expect(
-        row.getBoundingClientRect().top -
-          previous.getBoundingClientRect().bottom
-      ).toBeCloseTo(gap, 0);
-      previous = row;
-    }
-
-    const fallback = canvas.getByRole('link', { name: 'j_untitled' });
-    await expect(fallback).toHaveAttribute('href', '#/jobs/j_untitled');
-    const breadcrumb = canvas.getByRole('navigation', { name: 'Breadcrumb' });
+    await userEvent.click(canvas.getByRole('button', { name: '12 relations' }));
+    const sheet = await canvas.findByRole('dialog', { name: 'Job relations' });
     await expect(
-      breadcrumb.getBoundingClientRect().top -
-        (fallback.parentElement?.getBoundingClientRect().bottom ?? 0)
-    ).toBeCloseTo(gap, 0);
+      within(sheet).getByRole('link', { name: 'j_untitled' })
+    ).toHaveAttribute('href', '#/jobs/j_untitled');
+    await expect(
+      within(sheet).getByRole('heading', {
+        name: /Follow-up · Investigate checkout/,
+      })
+    ).toBeVisible();
+  },
+};
 
-    const fixedBy = HEADER_RELATIONS[3];
-    canvas.getByRole('link', { name: fixedBy.title }).focus();
+const PARENTS = Array.from({ length: 4 }, (_, i) => ({
+  ...JOB,
+  id: `j_parent_${i}`,
+  relatedId: i ? `j_parent_${i - 1}` : undefined,
+  type: 'fixOf',
+  title: i ? `Fix Fix: Ancestor ${i}` : 'Original job',
+}));
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const HeaderParentChain = {
+  render: () =>
+    html`<${JobHeader}
+      job=${{
+        ...JOB,
+        title: 'Fix: Fix: Checkout',
+        stack: [
+          ...PARENTS,
+          { ...JOB, type: 'fixOf', relatedId: PARENTS.at(-1)?.id },
+        ],
+        relations: [PARENTS.at(-1)],
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    canvas.getByRole('heading', { name: 'Checkout' }).focus();
     const tooltip = await canvas.findByRole('tooltip');
-    await expect(tooltip).toHaveTextContent(fixedBy.title);
+    await expect(tooltip).toHaveTextContent('Fix: Fix: Checkout');
     await userEvent.keyboard('{Escape}');
+    await expect(
+      canvas.getByRole('link', { name: 'Original job' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: 'Ancestor 3' })
+    ).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: 'Ancestor 2' })).toBeNull();
+    await userEvent.click(
+      canvas.getByRole('button', { name: '2 more ancestors' })
+    );
+    const sheet = await canvas.findByRole('dialog', { name: 'Parent chain' });
+    await expect(within(sheet).getAllByRole('link')).toHaveLength(2);
   },
 };
 

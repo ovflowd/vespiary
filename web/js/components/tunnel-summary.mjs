@@ -94,7 +94,7 @@ const Satellites = ({ view, add }) => {
               ${items.map(node => html`<${Satellite} key=${node.id} node=${node} />`)}
             <//>
             ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
-            <p class="small muted">
+            <p class="card-footnote small muted">
               Calls and bytes include both directions since the listener started
               tracking each node.
             </p>`
@@ -110,11 +110,13 @@ const Satellites = ({ view, add }) => {
 const Traffic = ({ traffic }) => {
   const [period, setPeriod] = useState('');
   const max = Math.max(1, traffic.day.bytesIn, traffic.day.bytesOut);
+  const recent = Date.now() - traffic.startedAt < 3_600_000;
   return html`<div class="card-flow">
-    ${['hour', 'day'].map(range => {
+    ${(recent ? ['day'] : ['hour', 'day']).map(range => {
       const row = traffic[range];
       return html`<div class="small">
-        <strong>Last ${range}</strong>
+        <strong>${recent ? 'Since startup' : `Last ${range}`}</strong>
+        ${recent ? html` · <${Time} at=${traffic.startedAt} exact />` : null}
         ${['In', 'Out'].map(
           direction =>
             html`<div class="tunnel-bar" data-direction=${direction}>
@@ -143,7 +145,9 @@ const Traffic = ({ traffic }) => {
           <${Badge} tone=${row.errors ? 'warn' : 'neutral'}
             >${num(row.errors)} errors<//
           >
-          <span class="sr-only"> · last ${range}</span>
+          <span class="sr-only">
+            · ${recent ? 'since startup' : `last ${range}`}</span
+          >
         </button>
       </div>`;
     })}
@@ -360,14 +364,14 @@ const Hub = ({ view, add }) => {
         >${view.authentication}</span
       >
     </div>
-    <div class="grid tunnel-columns">
+    <div class="grid equal-cards tunnel-columns">
       <${Satellites} view=${view} add=${add} />
       <${Card} title="Traffic"
         >${
           view.traffic
             ? html`<${Traffic} traffic=${view.traffic} />
-                <p class="small muted">
-                  Traffic since startup. Errors include timeouts.
+                <p class="card-footnote small muted">
+                  Errors include timeouts.
                 </p>`
             : html`<p>Traffic unavailable.</p>`
         }<//

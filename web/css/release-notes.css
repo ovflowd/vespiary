@@ -44,3 +44,27 @@
 .release-section .markdown li::marker {
   color: var(--muted);
 }
+
+dialog.release-dialog {
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.release-dialog > .dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.release-dialog > .dialog-body > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  padding-block: 0.5rem;
+}
+@media (max-width: 40rem) {
+  dialog.release-dialog.wide {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+}

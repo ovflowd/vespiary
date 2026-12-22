@@ -142,6 +142,11 @@ have moved on and nodes that have recovered. Logs retains the individual events.
 
 ## Queue and jobs
 
+The Active tab counts queued and running jobs, and owners see how many merges wait on the Merge
+queue tab. The sidebar's Queue link shows both, and turns the merge badge amber when a merge needs
+a decision or its queue is paused, and red when one failed. On a phone the menu button carries a
+dot in the same colors.
+
 The Active tab lists running, queued and parked jobs. History lists finished jobs.
 Both tabs search titles, prompts, job ids and branches. The address keeps the filters and search.
 Clear the search before clearing the queue, since that action affects all waiting jobs in scope.

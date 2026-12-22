@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { queueViews } from '../../lib/merge-queue.mjs';
 import { integrationTabs } from '../../pages/integrations/navigation.mjs';
 import { SECTIONS } from '../../pages/integrations/sections.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
@@ -193,5 +194,32 @@ export const NarrowNavigation = {
       )
     );
     await expect(canvas.getByRole('tabpanel')).toHaveTextContent('Chat');
+  },
+};
+
+/** Queue views with their icons and counts. */
+const QueueViews = () => {
+  const [value, select] = useState('active');
+  const lanes = [{ entries: [{ state: 'waiting' }] }];
+  return html`<${Tabs}
+      label="Queue views"
+      value=${value}
+      tabs=${queueViews({ queued: 12, running: 4 }, lanes, true)}
+      onChange=${select}
+    />
+    <${TabPanel} id=${value}>${value}<//>`;
+};
+
+/** @type {StoryObj<typeof Tabs>} */
+export const IconsAndCounts = {
+  render: () => html`<${QueueViews} />`,
+  play: async ({ canvas }) => {
+    const merge = canvas.getByRole('tab', { name: /Merge queue/ });
+    await expect(merge).toHaveTextContent('Merge queue1');
+    await expect(merge.querySelector('svg.icon path')).toBeInTheDocument();
+    const { width } = merge.getBoundingClientRect();
+    await userEvent.click(merge);
+    await expect(merge).toHaveAttribute('aria-selected', 'true');
+    await expect(merge.getBoundingClientRect().width).toBe(width);
   },
 };

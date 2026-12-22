@@ -108,3 +108,56 @@ export function approval(e, lane) {
 /** @param {{diff?:string,hunks:unknown[]}} report - Conflict evidence */
 export const repairText = report =>
   report.diff || JSON.stringify(report.hunks, null, 2);
+
+/**
+ * Totals for the queue badges, counting unfinished merges apart from failures.
+ *
+ * @param {Record<string,number>} [jobs] - Job totals by state
+ * @param {any[]} [lanes] - Visible merge lanes
+ */
+export function queueCounts(jobs = {}, lanes = []) {
+  const active = (jobs.queued ?? 0) + (jobs.running ?? 0) + (jobs.leased ?? 0);
+  const unfinished = lanes.flatMap(lane =>
+    /** @type {any[]} */ (lane.entries)
+      .filter(pending)
+      .map(entry => lane.paused || entry.state === 'needs decision')
+  );
+  const waiting = unfinished.length;
+  const failed = lanes
+    .flatMap(lane => lane.entries)
+    .filter(entry => entry.state === 'failed').length;
+  const attention = unfinished.includes(true);
+  const calm = attention ? 'warn' : 'neutral';
+  return {
+    active,
+    waiting,
+    failed,
+    tone: failed ? 'danger' : calm,
+    mergeText:
+      waiting || failed ? `${waiting} waiting to merge, ${failed} failed` : '',
+  };
+}
+
+/**
+ * The Queue page's tabs with their live counts.
+ *
+ * @param {Record<string,number>|undefined} jobs - Job totals by state
+ * @param {any[]|undefined} lanes - Merge lanes
+ * @param {boolean} admin - Whether the merge view is available
+ */
+export function queueViews(jobs, lanes, admin) {
+  const { active, waiting } = queueCounts(jobs, lanes);
+  const views = [
+    { id: 'active', label: 'Active', icon: 'play', count: active },
+    { id: 'history', label: 'History', icon: 'history' },
+  ];
+  if (admin) {
+    views.push({
+      id: 'merge',
+      label: 'Merge queue',
+      icon: 'git-merge',
+      count: waiting,
+    });
+  }
+  return views;
+}

@@ -13,6 +13,7 @@ import { onUnauthenticated } from './lib/api.mjs';
 import { DraftScope } from './lib/draft-scope.mjs';
 import { html, render } from './lib/html.mjs';
 import { connectLive, disconnectLive } from './lib/live.mjs';
+import { MergeContext, useMergeResource } from './lib/queue-resource.mjs';
 import { pageRefusal, wizardOpen } from './lib/rights.mjs';
 import { href, location, match, navigate } from './lib/router.mjs';
 import { authError, authState, refreshAuth } from './lib/session.mjs';
@@ -243,6 +244,7 @@ const recheckSession = () => {
  */
 const SignedIn = () => {
   const tunnel = useTunnel();
+  const merges = useMergeResource();
   useEffect(() => {
     connectLive({ dropped: recheckSession });
     trackStatus();
@@ -258,7 +260,8 @@ const SignedIn = () => {
     ><${DraftScope} key=${authState.value?.user?.credentialId} name="dashboard"
       ><${DraftTitle}
         title=${`${title} · ${name && name !== 'vespiary' ? name : 'Vespiary'}`} />
-      <${Shell}>${view}<//><${UpgradeNotes} /><//
+      <${MergeContext.Provider} value=${merges}><${Shell}>${view}<//><//
+      ><${UpgradeNotes} /><//
   ><//>`;
 };
 

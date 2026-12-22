@@ -1,6 +1,8 @@
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { UpdatesPage } from '../../pages/updates.mjs';
 import {
   ComponentsTable,
   CurrentNode,
@@ -150,6 +152,9 @@ export const Compact = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(
+      canvas.getAllByRole('button', { name: /release notes/i })
+    ).toHaveLength(4);
     const notice = /** @type {HTMLElement} */ (
       canvas.getByText('Last update done').parentElement
     );
@@ -232,6 +237,109 @@ export const Compact = {
     );
     await expect(cell.getBoundingClientRect().width).toBeGreaterThan(
       table.getBoundingClientRect().width * 0.9
+    );
+  },
+};
+
+/** @type {StoryObj<typeof NodeUpdatesCard>} */
+export const ReleaseNotesByNode = {
+  beforeEach: () => {
+    const nodes = [
+      ['n_1', 'Primary', '0.3.0'],
+      ['n_2', 'Satellite', '0.3.1'],
+    ].map(([id, name, installed], index) =>
+      row({
+        id,
+        name,
+        self: index === 0,
+        role: index === 0 ? 'primary' : 'satellite',
+        report: {
+          ...row({}).report,
+          items: [
+            ...ITEMS.filter(component => component.state === 'outdated'),
+            item({
+              id: 'agent:codex',
+              label: 'Codex',
+              installed: '1.0.0',
+              latest: '1.1.0',
+            }),
+            item({
+              id: 'vespiary',
+              label: 'Vespiary',
+              kind: 'vespiary',
+              installed,
+              latest: '0.3.2',
+            }),
+          ],
+        },
+      })
+    );
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/updates' ? { nodes } : {}
+    );
+    const post = spyOn(api, 'post').mockResolvedValue(null);
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(
+      async () => new Response('## 0.3.2 (2026-12-20)\n- Vespiary improvements')
+    );
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+      fetch.mockRestore();
+    };
+  },
+  render: () => html`<${UpdatesPage} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const primary = await canvas.findByRole('table', {
+      name: 'Updates for Primary',
+    });
+    const satellite = canvas.getByRole('table', {
+      name: 'Updates for Satellite',
+    });
+    await expect(canvas.queryByLabelText('Node and component')).toBeNull();
+    for (const [table, installed] of [
+      [primary, '0.3.0'],
+      [satellite, '0.3.1'],
+    ]) {
+      const updates = within(/** @type {HTMLElement} */ (table));
+      for (const label of [
+        'Claude Code',
+        'Codex',
+        'git',
+        'Node.js',
+        'Vespiary',
+      ]) {
+        await expect(
+          updates.getByRole('button', { name: `${label} release notes` })
+        ).toBeVisible();
+      }
+      await userEvent.click(
+        updates.getByRole('button', { name: 'Vespiary release notes' })
+      );
+      const dialog = canvas.getByRole('dialog', {
+        name: 'Vespiary release notes',
+      });
+      const heading = await within(dialog).findByText(
+        `What's new since your version (${installed})`
+      );
+      await expect(heading).toBeVisible();
+      await expect(
+        within(dialog).getByText('Vespiary improvements')
+      ).toBeVisible();
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Close' })
+      );
+    }
+
+    await userEvent.click(
+      within(satellite).getByRole('button', { name: 'git release notes' })
+    );
+    const dialog = canvas.getByRole('dialog', { name: 'git release notes' });
+    await expect(
+      within(dialog).getByRole('link', { name: 'Upstream changelog' })
+    ).toBeVisible();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Close' })
     );
   },
 };

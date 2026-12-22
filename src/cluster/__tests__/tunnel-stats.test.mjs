@@ -63,6 +63,7 @@ describe('tunnel stats', () => {
     traffic.frame('in', 123);
     clock.advance(3600000);
     traffic.count('requests', 'GET /cluster/info', 'failed');
+    assert.equal(traffic.view().startedAt, 1_000_000);
     assert.equal(traffic.view().hour.total, 1);
     assert.equal(traffic.view().day.errors, 2);
     assert.equal(traffic.view().day.bytesIn, 123);
@@ -532,6 +533,48 @@ describe('tunnel status', () => {
     assert.equal(down.disconnects[0].code, 1000);
     assert.equal(tunnel.stats().state, 'stopped');
     assert.equal(tunnel.stats().disconnects[0].reason, 'stopped');
+  });
+
+  it('accepts a pong delayed by primary work without recording the delay', async () => {
+    const initial = await hub.stats('n_status');
+    const blocker = new Int32Array(new SharedArrayBuffer(4));
+    let busy = true;
+    const ws = await rawTunnel(primary.url, {
+      token,
+      nodeId: 'n_status',
+      session: 'session-busy',
+      answerPing: () => {
+        if (busy) {
+          Atomics.wait(blocker, 0, 0, 30);
+        }
+        return true;
+      },
+    });
+    try {
+      await waitUntil(
+        async () => {
+          const view = await hub.stats('n_status');
+          return view.heartbeat.lastPongAt !== null;
+        },
+        { what: 'pong while busy' }
+      );
+      const view = await hub.stats('n_status');
+      assert.equal(view.latency.samples, initial.latency.samples);
+      assert.ok(hub.connected('n_status'));
+
+      busy = false;
+      await waitUntil(
+        async () => {
+          const clean = await hub.stats('n_status');
+          return clean.latency.samples > initial.latency.samples;
+        },
+        { what: 'clean round trip' }
+      );
+    } finally {
+      const closed = once(ws, 'close');
+      ws.close();
+      await closed;
+    }
   });
 
   it('records a replaced tunnel and one that stops answering pings', async t => {

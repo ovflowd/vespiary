@@ -60,7 +60,7 @@ const ClaudeFields = ({
           : 'Leave empty to keep the stored secret.'
       }
     />
-    <div class="row">
+    <div class="form-grid">
       ${NUMBERS.map(
         ([key, label]) =>
           html`<${TextField}

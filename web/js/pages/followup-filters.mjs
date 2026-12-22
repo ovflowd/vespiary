@@ -59,11 +59,13 @@ export function filterFindings(items, filters) {
 /** @param {any[]} page - Current filtered page
  * @param {string[]} ids - Checked records */
 export function bulkScope(page, ids) {
+  const checked = new Set(ids);
   const selected = page.filter(
-    item => ids.includes(item.id) && statusOf(item) === 'Open'
+    item => checked.has(item.id) && statusOf(item) === 'Open'
   );
   const queueable =
     selected.length > 0 &&
+    selected.length <= 100 &&
     selected.every(
       item => !item.privateContext && item.projectId === selected[0].projectId
     );

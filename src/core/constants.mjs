@@ -53,6 +53,7 @@ export const EVENT_TYPES = Object.freeze([
   'job.moved',
   'job.updated',
   'queue.cleared',
+  'merge.updated',
   'request.posted',
   'request.escalated',
   'request.replied',

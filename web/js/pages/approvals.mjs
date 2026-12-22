@@ -19,17 +19,14 @@ import { MergeQueue } from './merge-queue.mjs';
  * The tabs, the pending one with how many wait.
  *
  * @param {number | undefined} pending - Approvals waiting, when known
- * @returns {{ id: string, label: Markup }[]} The tabs
+ * @returns {import('../components/tabs.mjs').Tab[]} The tabs
  */
 const tabsOf = pending => [
-  {
-    id: 'pending',
-    label: pending
-      ? html`Pending <span class="count">${pending}</span>`
-      : 'Pending',
-  },
-  ...(isAdmin() ? [{ id: 'merge', label: 'Merge queue' }] : []),
-  { id: 'history', label: 'History' },
+  { id: 'pending', label: 'Pending', count: pending },
+  ...(isAdmin()
+    ? [{ id: 'merge', label: 'Merge queue', icon: 'git-merge' }]
+    : []),
+  { id: 'history', label: 'History', icon: 'history' },
 ];
 
 /**

@@ -3,7 +3,6 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../components/buttons.mjs';
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
-import { ReleaseBrowser } from '../components/release-history.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import {
   Card,
@@ -159,6 +158,5 @@ export const UpdatesPage = () => {
               reload=${updates.reload}
             />`
       }
-      <${ReleaseBrowser} nodes=${nodes} />
     <//>`;
 };

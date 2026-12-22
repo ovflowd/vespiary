@@ -368,6 +368,7 @@ export type JobLink = Pick<
   Job,
   | 'id'
   | 'title'
+  | 'kind'
   | 'provider'
   | 'model'
   | 'state'
@@ -386,6 +387,8 @@ export type JobLink = Pick<
   relatedId: string;
   jobId: string;
   round?: number;
+  reviewTarget?: string;
+  originalTitle?: string;
   findingKey?: string;
   verdict?: string;
   resultSummary?: string | null;

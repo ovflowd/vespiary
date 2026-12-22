@@ -5,23 +5,27 @@ import { fromJson, sqlList, num } from './utils.mjs';
 /** @import {JobLink} from './models.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 
-const columns = `r.*,j.id,j.title,j.provider,j.model,j.state,j.created_by AS creator,j.created_at AS born,j.started_at,j.finished_at,j.branch,j.base_ref,j.stack_detached,j.metadata,j.result_summary,j.review_root,root.title AS original`;
-const roots =
-  'LEFT JOIN jobs root ON root.id=j.review_root AND root.project_id=j.project_id';
+const columns = `r.*,j.id,j.title,j.kind,j.provider,j.model,j.state,j.created_by AS creator,j.created_at AS born,j.started_at,j.finished_at,j.branch,j.base_ref,j.stack_detached,j.metadata,j.result_summary,j.review_root,root.title AS original,review_target.id AS review_target`;
+const roots = `LEFT JOIN jobs root ON root.id=j.review_root AND root.project_id=j.project_id
+LEFT JOIN jobs review_target ON j.kind='review' AND review_target.id=COALESCE(j.review_root,j.parent_id) AND review_target.project_id=j.project_id`;
 
 /** @param {Row} row - Linked job and edge
  * @returns {JobLink} Display fields only. */
 function link(row) {
   const { verdict, reviewRound, findingKey } = fromJson(row.metadata, {});
+  const title =
+    row.original ||
+    row.title.replace(/^(?:(?:(?:Fix|Review) )+round \d+:\s*)+/u, '') ||
+    row.title;
   return {
     detached: Boolean(row.stack_detached),
     baseRef: row.base_ref,
     at: Number(row.created_at ?? row.born),
     id: row.id,
-    title:
-      row.original ||
-      row.title.replace(/^(?:(?:(?:Fix|Review) )+round \d+:\s*)+/u, '') ||
-      row.title,
+    title,
+    ...(title !== row.title && { originalTitle: row.title }),
+    kind: row.kind,
+    ...(row.review_target && { reviewTarget: row.review_target }),
     provider: row.provider,
     model: row.model,
     state: row.state,

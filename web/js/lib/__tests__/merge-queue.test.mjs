@@ -6,6 +6,8 @@ import {
   mergeEntries,
   mergeBadge,
   pending,
+  queueCounts,
+  queueViews,
 } from '../merge-queue.mjs';
 
 it('counts active entries per base, dropping removals and retaining history', () => {
@@ -74,4 +76,34 @@ it('shows only approvals that cover this candidate or review window', () => {
     'Pending'
   );
   assert.equal(approval(moved, { grant: { ...grant, since: 101 } }), 'Pending');
+});
+
+it('counts active jobs and unfinished merges, raising the tone for failures', () => {
+  const entries = [
+    { state: 'waiting' },
+    { state: 'needs decision' },
+    { state: 'landed' },
+    { state: 'removed' },
+  ];
+  const lanes = [{ entries }];
+  assert.equal(queueCounts().mergeText, '');
+  assert.equal(queueCounts({}, lanes).tone, 'warn');
+
+  entries.push({ state: 'failed' });
+  const counts = queueCounts({ queued: 12, running: 3, leased: 1 }, lanes);
+  assert.equal(counts.active, 16);
+  assert.equal(counts.mergeText, '2 waiting to merge, 1 failed');
+  assert.equal(counts.tone, 'danger');
+});
+
+it('offers the merge view and its count to admins only', () => {
+  const lanes = [{ entries: [{ state: 'waiting' }, { state: 'failed' }] }];
+  assert.deepEqual(
+    queueViews({ queued: 2, running: 3 }, lanes, true).map(tab => tab.count),
+    [5, undefined, 1]
+  );
+  assert.deepEqual(
+    queueViews(undefined, undefined, false).map(tab => tab.id),
+    ['active', 'history']
+  );
 });

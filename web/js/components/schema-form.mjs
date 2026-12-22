@@ -9,6 +9,7 @@ import {
   MANAGED_ELSEWHERE,
 } from '../lib/settings-labels.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
+import { FieldRow } from './field-row.mjs';
 import { Fieldset, TextField } from './fields.mjs';
 import { TargetFields } from './model-picker.mjs';
 import { modelSetting } from './model-settings.mjs';
@@ -352,7 +353,7 @@ function Commands({ value = [], onChange, hint }) {
       return html`<div class="stack">
         ${args.map(
           (arg, j) =>
-            html`<div class="actions control-row">
+            html`<${FieldRow}>
               <${TextField}
                 label=${`Check ${i + 1} · ${j ? `Argument ${j}` : 'Program'}`}
                 value=${arg}
@@ -360,7 +361,7 @@ function Commands({ value = [], onChange, hint }) {
                 onInput=${(/** @type {string} */ next) => replace(args.with(j, next))}
               />
               ${j > 0 && html`<button type="button" onClick=${() => replace(args.toSpliced(j, 1))}>Remove argument</button>`}
-            </div>`
+            <//>`
         )}
         <div class="actions control-row">
           <button type="button" onClick=${() => replace([...args, ''])}>

@@ -166,7 +166,7 @@ const ProfileFields = ({ draft, set, errors, accounts }) =>
       required=${true}
       placeholder="work"
     />
-    <div class="row">
+    <div class="form-grid">
       <${TextField}
         label="user.name"
         value=${draft.userName}

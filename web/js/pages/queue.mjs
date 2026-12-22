@@ -19,11 +19,13 @@ import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { mergeEntries } from '../lib/merge-queue.mjs';
+import { mergeEntries, queueViews } from '../lib/merge-queue.mjs';
+import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
+import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
-import { useMergeQueue, MergePanel } from './merge-queue.mjs';
+import { MergePanel } from './merge-queue.mjs';
 import { JobBulk } from './queue/bulk.mjs';
 import { HISTORY_STATES } from './queue/history.mjs';
 import { JobRow } from './queue/job-row.mjs';
@@ -39,11 +41,6 @@ import { useSelection } from './queue/selection.mjs';
 /** @import { Markup } from '../types.d.ts' */
 /** @import { Selection } from './queue/selection.mjs' */
 /** @import { QueueQuery } from './queue/query.mjs' */
-
-const VIEW_TABS = [
-  { id: 'active', label: 'Active' },
-  { id: 'history', label: 'History' },
-];
 
 /** Why clearing the queue is off while a search narrows the list. */
 const SEARCH_BLOCKS_CLEAR =
@@ -378,13 +375,14 @@ const HeaderActions = ({ query, projects, jobs, selection }) => {
 };
 
 /** @param {boolean} merging - Merge tab selected
- * @param {string} view - Current queue view */
-function queueTabs(merging, view) {
+ * @param {string} view - Current queue view
+ * @param {any[]|undefined} lanes - Merge lanes */
+function queueTabs(merging, view, lanes) {
   return html`<${Tabs}
     label="Queue views"
     value=${merging ? 'merge' : view}
     onChange=${switchView}
-    tabs=${isAdmin() ? [...VIEW_TABS, { id: 'merge', label: 'Merge queue' }] : VIEW_TABS}
+    tabs=${queueViews(status.value?.jobs, lanes, isAdmin())}
   />`;
 }
 
@@ -413,7 +411,7 @@ export const QueuePage = () => {
   };
 
   const actions = { projects: projectList, query, jobs, selection };
-  const tabs = queueTabs(merging, view);
+  const tabs = queueTabs(merging, view, merges.data);
   if (merging) {
     return html`<${PageHeader}
         title="Queue"

@@ -88,7 +88,9 @@ export const RouteNavigation = {
       ['link', 'All follow-ups', item.finding.suggestion],
     ]) {
       await userEvent.click(canvas.getByRole(role, { name: label }));
-      const finding = await canvas.findByText(expected, { selector: 'button' });
+      const finding = await canvas.findByText(expected, {
+        selector: '.finding-title',
+      });
       await expect(finding).toBeVisible();
     }
   },
@@ -106,10 +108,7 @@ export const Empty = { render: () => list([]) };
 /** @type {import('@storybook/preact-vite').StoryObj} */
 export const Many = {
   play: async ({ canvas, userEvent }) => {
-    const header = canvas.getByRole('columnheader', { name: 'Select page' });
-    const selectPage = within(header).getByRole('checkbox', {
-      name: 'Select page',
-    });
+    const selectPage = canvas.getByLabelText('Select page');
     await expect(selectPage).toBeVisible();
     await userEvent.click(canvas.getByLabelText('Select editor.mjs:1'));
     await expect(selectPage).toBePartiallyChecked();
@@ -119,6 +118,10 @@ export const Many = {
     await expect(canvas.queryByText('25 selected')).toBeNull();
     await userEvent.click(canvas.getByLabelText('Select page'));
     await expect(canvas.getByText('3 selected')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Select all matching' })
+    );
+    await expect(canvas.getByText('28 selected')).toBeVisible();
   },
 
   render: () =>
@@ -171,7 +174,9 @@ export const WideTableActions = {
   play: async ({ canvas, userEvent, globals }) => {
     const table = canvas.getByRole('table', { name: 'Review follow-ups' });
     const card = /** @type {HTMLElement} */ (table.parentElement);
-    const title = canvas.getByRole('button', { name: longFinding.suggestion });
+    const title = canvas.getByText(longFinding.suggestion, {
+      selector: '.finding-title',
+    });
     const row = /** @type {HTMLElement} */ (title.closest('tr'));
     const actions = within(row);
     const bounds = card.getBoundingClientRect();
@@ -187,20 +192,22 @@ export const WideTableActions = {
     ).toBeGreaterThan(0);
     const severity = actions.getByText('critical');
     const category = actions.getByText('failing-check');
-    await expect(severity.getBoundingClientRect().top).toBeCloseTo(
-      category.getBoundingClientRect().top,
-      0
-    );
+    await expect(
+      Math.abs(
+        severity.getBoundingClientRect().top -
+          category.getBoundingClientRect().top
+      )
+    ).toBeLessThan(2);
     const viewport = globals.viewport.value;
-    const stackedHeightLimit = viewport === 'screenshot' ? 105 : 135;
     await expect(row.getBoundingClientRect().height).toBeLessThan(
-      viewport === 'large' ? 56 : stackedHeightLimit
+      viewport === 'large' ? 76 : 200
     );
     for (const name of [
       'Create job',
       'Export as issue',
       'Dismiss',
       'More actions',
+      'Details',
     ]) {
       const button = actions.getByRole('button', { name });
       await expect(button).toBeVisible();
@@ -215,7 +222,13 @@ export const WideTableActions = {
       [title, longFinding.suggestion],
       [location, path],
     ])) {
-      await expect(trigger.scrollWidth).toBeGreaterThan(trigger.clientWidth);
+      if (trigger === title) {
+        await expect(trigger.scrollHeight).toBeGreaterThan(
+          trigger.clientHeight
+        );
+      } else {
+        await expect(trigger.scrollWidth).toBeGreaterThan(trigger.clientWidth);
+      }
       await userEvent.hover(trigger);
       const tooltip = await canvas.findByRole('tooltip');
       await expect(tooltip).toHaveTextContent(value);
@@ -266,7 +279,7 @@ export const Dismissed = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Dismissed (1)' })
     );
-    await userEvent.click(canvas.getByText(item.finding.suggestion));
+    await userEvent.click(canvas.getByRole('button', { name: 'Details' }));
     await expect(canvas.getByText(/Already covered/)).toBeVisible();
   },
 };
@@ -359,5 +372,66 @@ export const FilterAfterResize = {
     await canvas.findByText('1–10 of 14');
     await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
     await canvas.findByText('11–14 of 14');
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const Repeated = {
+  render: () =>
+    list([
+      { ...item, groupId: 'g' },
+      {
+        ...item,
+        id: 'second',
+        groupId: 'g',
+        finding: { ...item.finding, suggestion: 'Recover changes on retry.' },
+      },
+    ]),
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText('2 findings')).toBeVisible();
+    await userEvent.click(canvas.getByLabelText('Select group editor.mjs:12'));
+    await expect(canvas.getByText('2 selected')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Details' }));
+    await expect(canvas.getByText(item.finding.suggestion)).toBeVisible();
+    await userEvent.type(canvas.getByLabelText('Search'), 'retry');
+    await expect(canvas.getByText('Recover changes on retry.')).toBeVisible();
+    await expect(canvas.getByText('1 matching')).toBeVisible();
+    await userEvent.click(canvas.getByLabelText('Select page'));
+    await expect(canvas.getByText('1 selected')).toBeVisible();
+    await expect(
+      canvas.getByLabelText('Select group editor.mjs:12')
+    ).toBePartiallyChecked();
+  },
+};
+export const NarrowGroup = {
+  ...Repeated,
+  globals: { viewport: { value: 'compact' } },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const ServerGroup = {
+  beforeEach: () => {
+    const second = {
+      ...item,
+      id: 'b'.repeat(64),
+      workTitle: 'Retry conflicted saves',
+    };
+    const get = spyOn(api, 'get').mockImplementation(async path => ({
+      items: String(path).includes('groupId=')
+        ? [item, second]
+        : [{ ...item, groupId: item.id, selection: [item.id, second.id] }],
+      total: 1,
+      counts: { Open: 2 },
+      facets: { project: [item.project] },
+    }));
+    return () => get.mockRestore();
+  },
+  render: () => html`<${FollowupsPage} />`,
+  play: async ({ canvas, userEvent }) => {
+    const button = await canvas.findByRole('button', { name: 'Details' });
+    await expect(canvas.queryByText('Retry conflicted saves')).toBeNull();
+    await userEvent.click(button);
+    const title = await canvas.findByText('Retry conflicted saves');
+    await expect(title).toBeVisible();
   },
 };

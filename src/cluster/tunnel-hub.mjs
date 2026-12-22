@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 
 import { WebSocketServer } from 'ws';
 
@@ -326,16 +327,20 @@ const attach = (state, ws, peer) => {
     if (!tunnel) {
       return;
     }
-
     tunnel.alive = true;
     tunnel.lastPongAt = state.ctx.clock.now();
 
-    if (tunnel.pingAt !== null) {
-      const latency = performance.now() - tunnel.pingAt;
+    const ping = tunnel.pingAt;
+    tunnel.pingAt = null;
+
+    // A ready pong can sit unread while the primary is busy, including
+    // during the heartbeat's own token and node checks.
+    const elapsed = ping && performance.eventLoopUtilization(ping);
+    if (elapsed && elapsed.active <= 10) {
+      const latency = elapsed.active + elapsed.idle;
       tunnel.stats.roundTrip(latency);
       tunnel.minMs = Math.min(tunnel.minMs ?? Infinity, Math.round(latency));
       tunnel.maxMs = Math.max(tunnel.maxMs ?? 0, Math.round(latency));
-      tunnel.pingAt = null;
     }
   });
 
@@ -368,7 +373,7 @@ const tick = async state => {
     }
 
     tunnel.alive = false;
-    tunnel.pingAt = performance.now();
+    tunnel.pingAt = performance.eventLoopUtilization();
     tunnel.ws.ping();
     pinged.push(tunnel);
   }

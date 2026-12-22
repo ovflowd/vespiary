@@ -70,7 +70,7 @@ const PlacementFields = ({ draft, set, kinds, nodes, errors }) =>
  * @returns {Markup} The fields
  */
 const SizeFields = ({ draft, set, kind, errors }) =>
-  html`<div class="row">
+  html`<div class="form-grid">
       <${TextField}
         label=${`${capitalized(kind?.unit ?? 'slot')}s`}
         type="number"

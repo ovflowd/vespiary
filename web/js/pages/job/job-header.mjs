@@ -5,45 +5,54 @@ import { Markdown } from '../../components/markdown.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { JobModelButton } from '../../components/model-picker.mjs';
 import { IssueLinks } from '../../components/reference-chip.mjs';
-import { Lineage, StackPill } from '../../components/relations.mjs';
+import { StackPill } from '../../components/relations.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
+import { workTitle } from '../../components/truncated-text.mjs';
 import { StateBadge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { HeaderRelations } from './header-relations.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
- * The job page's header: its title, then one line with the way back to the
- * Queue and the job's id to copy on the left, and its state and actions on the
- * right.
+ * The job's navigation, title, relations and actions.
  *
- * @param {{ job: any, reload?:()=>void, children?: Markup }} props - The job, and its actions
+ * @param {{ job: any, titleId?: string, reload?:()=>void, children?: Markup }} props - The job, and its actions
  * @returns {Markup} The header
  */
-export const JobHeader = ({ job, reload, children }) =>
-  html`<header class="page-header job-header">
-    <h1 id="page-title" tabindex="-1">${job.title}</h1>
-    <${Lineage} job=${job} header />
-    <div class="job-header-bar">
-      <nav class="breadcrumb" aria-label="Breadcrumb">
-        <a href=${href('/queue')}>Queue</a>
-        <span class="breadcrumb-sep" aria-hidden="true">›</span>
-        <span class="id-chip" aria-current="page">
-          <code>${job.id}</code>
-          <${CopyButton} text=${job.id} compact=${true} label="Copy job id" />
-        </span>
-      </nav>
-      <div class="job-header-actions control-row" data-size="small">
-        <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
-        <${StateBadge} state=${job.state} />
-        <${StackPill} job=${job} /><${MergeBadge} job=${job} />
-        <${CiChip} ci=${job.ci} />
-        ${(job.ci || job.ciRefresh) && html`<${RefreshCi} project=${job.projectId} jobId=${job.id} />`}
-        ${children}
-      </div>
+export const JobHeader = ({
+  job,
+  titleId = 'page-title',
+  reload,
+  children,
+}) => {
+  const title = workTitle(job.title ?? job.id);
+  const shortened = title !== job.title;
+  return html`<header class="page-header job-header">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href=${href('/queue')}>Queue</a>
+      <span class="breadcrumb-sep" aria-hidden="true">›</span>
+      <span class="id-chip" aria-current="page">
+        <code>${job.id}</code>
+        <${CopyButton} text=${job.id} compact=${true} label="Copy job id" />
+      </span>
+    </nav>
+    <${Tooltip} content=${shortened ? job.title : undefined}>
+      <h1 id=${titleId} tabindex=${shortened ? 0 : -1}>${title}</h1>
+    <//>
+    <${HeaderRelations} key=${job.id} job=${job} />
+    <div class="job-header-actions control-row" data-size="small">
+      <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
+      <${StateBadge} state=${job.state} />
+      <${StackPill} job=${job} /><${MergeBadge} job=${job} />
+      <${CiChip} ci=${job.ci} />
+      ${(job.ci || job.ciRefresh) && html`<${RefreshCi} project=${job.projectId} jobId=${job.id} />`}
+      ${children}
     </div>
     <${IssueLinks} links=${job.links} />
   </header>`;
+};
 
 /**
  * The first line of a prompt that has text, for the collapsed prompt card.

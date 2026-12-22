@@ -55,11 +55,14 @@ const reference = ({ kind, value }, repo) => {
 const Version = ({ release, installed, fresh }) => {
   const url = imageTarget(release.url ?? '');
   const date = Date.parse(release.date ?? '');
-  const time = Number.isFinite(date) ? html`<${Time} at=${date} />` : null;
+  const time = Number.isFinite(date)
+    ? html`<${Time} exact at=${date} />`
+    : null;
   return html`<div class="row release-version">
     <${Badge}>${release.version}<//>
     ${installed && releaseOrder(release.version, installed) === 0 ? html`<${Badge} tone="info">Current<//>` : null}
     ${fresh ? html`<${Badge} tone="ok">New<//>` : null}
+    ${sectionsFor(release, '', true).length ? html`<${Badge} tone="danger" icon="security">Security<//>` : null}
     ${url ? html`<a href=${url} target="_blank" rel="noopener noreferrer">${time ?? 'View release'}</a>` : time}
   </div>`;
 };
@@ -130,7 +133,7 @@ export const ReleaseNotes = ({
               onChange=${setQuery}
             />
             <${CheckField}
-              label="Only security fixes"
+              label="Security fixes only"
               checked=${security}
               onChange=${setSecurity}
             />

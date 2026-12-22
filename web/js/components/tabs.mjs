@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
+import { Icon } from './icons.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -85,9 +86,13 @@ const fadeEnds = list => {
 };
 
 /**
- * @typedef {{id:string,label:Markup,text?:string,group?:string}} Tab
+ * @typedef {{id:string,label:Markup,text?:string,group?:string,icon?:string,count?:number}} Tab
  * @typedef {{tabs:Tab[],value:string,onChange:(id:string)=>void,label:string,primary?:boolean,vertical?:boolean}} TabsProps
  */
+
+/** @param {Tab} tab - A tab as plain text for the native pickers */
+const optionText = ({ label, text, count }) =>
+  count ? `${text ?? label} (${count})` : (text ?? label);
 
 /** @param {Tab[]} tabs - Measurable tabs
  * @param {string} value - Always keep the selected tab visible
@@ -183,7 +188,7 @@ const PrimaryTabs = props => {
             onChange=${(/** @type {Event} */ event) => select(/** @type {HTMLSelectElement} */ (event.currentTarget).value)}
           >
             <option value="" disabled>More</option>
-            ${tabs.filter(tab => hidden.includes(tab.id)).map(tab => html`<option value=${tab.id}>${tab.text ?? tab.label}</option>`)}
+            ${tabs.filter(tab => hidden.includes(tab.id)).map(tab => html`<option value=${tab.id}>${optionText(tab)}</option>`)}
           </select>`
         : null
     }
@@ -203,7 +208,7 @@ const VerticalTabs = props => {
     >
       ${Object.entries(groups).map(([group, items]) => {
         const options = items?.map(
-          tab => html`<option value=${tab.id}>${tab.text ?? tab.label}</option>`
+          tab => html`<option value=${tab.id}>${optionText(tab)}</option>`
         );
         return group
           ? html`<optgroup label=${group}>${options}</optgroup>`
@@ -223,6 +228,17 @@ export const Tabs = props => {
   }
   return TabList(props);
 };
+
+/**
+ * A tab's icon, label and count as one list, so that no space leads its text.
+ *
+ * @param {Tab} tab - The tab
+ */
+const contentOf = ({ icon, label, count }) => [
+  icon ? html`<${Icon} name=${icon} />` : null,
+  label,
+  count ? html`<span class="count">${count}</span>` : null,
+];
 
 /** @param {TabsProps & {hidden?:string[]}} props - Arrow keys, Home and End move among all tabs */
 const TabList = ({
@@ -276,7 +292,7 @@ const TabList = ({
         tabindex=${tab.id === value ? 0 : -1}
         onClick=${() => onChange(tab.id)}
       >
-        ${tab.label}
+        ${contentOf(tab)}
       </button>`;
       if (vertical && tab.group && tab.group !== tabs[index - 1]?.group) {
         return [

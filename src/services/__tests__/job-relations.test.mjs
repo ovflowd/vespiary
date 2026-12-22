@@ -216,3 +216,24 @@ it('keeps parent summaries before child results', async () => {
     assert.match(report ?? '', /^Parent summary[\s\S]*Pending child/);
   }
 });
+
+it('identifies referenced reviews by target and retains their stored title', async () => {
+  await using t = await createTestServices();
+  const { queue, jobs } = t.services;
+  const project = await createProject(t.services);
+  const data = { project: project.id, title: 'Checkout', prompt: 'task' };
+  const root = await queue.enqueue(data, actor);
+  const title = 'Review round 1: Checkout';
+  const review = await queue.enqueue(
+    { ...data, title, kind: 'review', mode: 'ro', parentId: root.id },
+    actor
+  );
+  const note = await queue.enqueue({ ...data, prompt: review.id }, actor);
+  const view = await jobs.get(note.id);
+  const link = view.relations?.find(row => row.id === review.id);
+  assert.equal(link?.type, 'references');
+  assert.equal(link.kind, 'review');
+  assert.equal(link.reviewTarget, root.id);
+  assert.equal(link.title, data.title);
+  assert.equal(link.originalTitle, title);
+});

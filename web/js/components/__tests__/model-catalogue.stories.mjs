@@ -498,6 +498,13 @@ export const ConfirmInstall = {
     ).toContainElement(denied);
     await userEvent.selectOptions(target, 'n1');
     await expect(warning).not.toBeInTheDocument();
+    const field = target.getBoundingClientRect();
+    const action = canvas
+      .getByRole('button', { name: 'Install 30b' })
+      .getBoundingClientRect();
+    if (action.top < field.bottom) {
+      await expect(Math.abs(field.top - action.top)).toBeLessThan(1);
+    }
     await expect(
       canvas.queryByRole('button', { name: 'Install 8b' })
     ).toBeNull();

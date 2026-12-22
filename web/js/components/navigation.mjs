@@ -6,6 +6,7 @@ import { href, location } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { TunnelContext, tunnelState } from '../lib/tunnel.mjs';
 import { Icon } from './icons.mjs';
+import { MergeCount } from './merge-badge.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 /** @import { Markup, NavItem, Rights, Status } from '../types.d.ts' */
@@ -141,15 +142,20 @@ const isCurrent = path => {
 };
 
 /**
- * Shows the route count, including zero on a tunnel hub.
+ * Shows the route count, including zero on a tunnel hub, and on the Queue the
+ * merges beside its jobs.
  *
- * @param {{ count: number, showZero: boolean }} props - Badge data
- * @returns {Markup} The count badge when visible
+ * @param {{ path: string, count: number, showZero: boolean }} props - Badge data
+ * @returns {Markup} The badges when visible
  */
-const NavCount = ({ count, showZero }) =>
-  count > 0 || showZero
-    ? html`<span class="count" aria-label=${`${count} active`}>${count}</span>`
-    : null;
+const NavCount = ({ path, count, showZero }) =>
+  html`${
+    count > 0 || showZero
+      ? html`<span class="count" aria-label=${`${count} active`}
+          >${count}</span
+        >`
+      : null
+  }${path === '/queue' && html`<${MergeCount} />`}`;
 
 /**
  * One entry of the sidebar, with its count badge.
@@ -177,6 +183,7 @@ const NavLink = ({ item, compact }) => {
         ${state ? html`<i class="tunnel-icon" data-state=${state}><${Icon} name=${item.icon} /><span class="sr-only">${state}</span></i>` : html`<${Icon} name=${item.icon} />`}
         <span class=${compact ? 'sr-only' : undefined}>${item.label}</span>
         <${NavCount}
+          path=${item.path}
           count=${count}
           showZero=${hub?.data?.transport === 'hub'}
         />

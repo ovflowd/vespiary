@@ -71,7 +71,7 @@ const useRunnerAccounts = () => {
  * @returns {Markup} The inputs
  */
 const AppInputs = ({ credential, setCredential, errors }) =>
-  html`<div class="row">
+  html`<div class="form-grid">
       <${TextField}
         label="App id"
         inputmode="numeric"

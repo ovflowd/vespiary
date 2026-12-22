@@ -312,3 +312,67 @@ export const OneNode = recent(satellites.slice(0, 1));
 export const ThreeNodes = recent(satellites);
 export const OneDisconnected = recent(satellites, true);
 export const Empty = recent([]);
+
+/** Exercise the matching cards with either card providing the row height.
+ * @param {typeof satellites} nodes - Satellites to render
+ * @param {boolean} startup - Whether both rolling windows cover startup
+ * @returns {StoryObj<typeof TunnelSummary>} Tunnel layout story
+ */
+const cardLayout = (nodes, startup) => ({
+  args: {
+    view: {
+      ...view,
+      connected: nodes.filter(node => node.state === 'connected').length,
+      satellites: nodes,
+      traffic: {
+        hour: day,
+        day,
+        startedAt: now - (startup ? 90000 : 86400000),
+      },
+    },
+  },
+  play: async ({ canvasElement, globals }) => {
+    const canvas = within(canvasElement);
+    const satellitesCard = canvas.getByRole('region', { name: 'Satellites' });
+    const trafficCard = canvas.getByRole('region', { name: 'Traffic' });
+    const table = within(
+      canvas.getByRole('table', { name: 'Satellite connections' })
+    );
+    await waitFor(() =>
+      expect(table.getAllByText('15')).toHaveLength(nodes.length)
+    );
+    const satelliteBounds = satellitesCard.getBoundingClientRect();
+    const trafficBounds = trafficCard.getBoundingClientRect();
+    if (
+      globals.viewport?.value === 'large' ||
+      canvasElement.ownerDocument.defaultView?.matchMedia('(min-width: 1024px)')
+        .matches
+    ) {
+      await expect(satelliteBounds.top).toBe(trafficBounds.top);
+      await expect(satelliteBounds.height).toBe(trafficBounds.height);
+      const footnotes = [satellitesCard, trafficCard].map(
+        card =>
+          card.querySelector('.card-footnote')?.getBoundingClientRect().bottom
+      );
+      await expect(footnotes[0]).toBe(footnotes[1]);
+    } else {
+      await expect(trafficBounds.top).toBeGreaterThan(satelliteBounds.bottom);
+    }
+    const traffic = within(trafficCard);
+    if (startup) {
+      await expect(traffic.getByText('Since startup')).toBeVisible();
+      await expect(traffic.queryByText('Last day')).toBeNull();
+      await expect(
+        traffic.getAllByRole('button', { name: /calls by operation/i })
+      ).toHaveLength(1);
+      await expect(trafficCard.querySelector('time')).toBeVisible();
+    } else {
+      await expect(traffic.getByText('Last hour')).toBeVisible();
+      await expect(traffic.getByText('Last day')).toBeVisible();
+    }
+  },
+});
+
+export const OneSatellite = cardLayout(satellites.slice(0, 1), true);
+export const ThreeSatellites = cardLayout(satellites, false);
+export const EightSatellites = cardLayout(many.slice(0, 8), false);

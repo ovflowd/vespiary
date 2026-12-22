@@ -19,6 +19,7 @@ import { useApprovalDetail } from './approval-detail.mjs';
 import { ReviewDetails } from './approval-review.mjs';
 import { ActionButton, CopyButton } from './buttons.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
+import { DetailsButton } from './details-button.mjs';
 import { Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
@@ -284,18 +285,15 @@ export function ApprovalRow({
         </div>
       </div>
       ${actions}
-      <button
-        type="button"
-        class="small ghost approval-details"
-        aria-expanded=${expanded}
-        aria-controls=${`${id}-details`}
+      <${DetailsButton}
+        class="approval-details"
+        expanded=${expanded}
+        controls=${`${id}-details`}
         onClick=${() => {
           setExpanded(!expanded);
           onOpen?.();
         }}
-      >
-        Details <${Icon} name=${expanded ? 'up' : 'down'} />
-      </button>
+      />
     </div>
     <div id=${`${id}-details`} hidden=${!expanded} class="disclosure-body">
       <div class="stack">${children}</div>

@@ -137,7 +137,7 @@ export const UsageCards = ({ usage, samples, active, running }) => {
     />`;
   }
 
-  return html`<div class="grid pair">
+  return html`<div class="grid pair equal-cards">
     ${
       !tokens && !usage.error
         ? html`<${SkeletonCard}

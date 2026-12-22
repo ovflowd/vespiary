@@ -61,7 +61,7 @@ export const PolicyControls = ({ node, reload }) => {
       These limit what the orchestrator does without asking. What an owner does
       here or in the CLI takes effect at once.
     </p>
-    <div class="row">
+    <div class="form-grid">
       ${POLICY_CHOICES.map(
         ([key, label, values]) =>
           html`<${SelectField}

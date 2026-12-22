@@ -114,6 +114,7 @@ const templates = new Map([
         : ` moved to ${d.to}${author}`,
     ],
   ],
+  ['merge.updated', () => ['Merge queue updated']],
   [
     'queue.cleared',
     ({ author, d, project }) => [

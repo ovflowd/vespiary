@@ -165,7 +165,7 @@ const AccountFields = ({ draft, set, errors }) =>
       placeholder="work"
       error=${errors.label}
     />
-    <div class="row">
+    <div class="form-grid">
       <${TextField}
         label="Host"
         value=${draft.host}

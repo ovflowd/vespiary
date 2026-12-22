@@ -94,7 +94,7 @@ const PlacementFields = ({ draft, setOption, pool, errors }) =>
           : 'You can change it only while the pool is stopped and none of its runners are left on GitHub.'
       }
     />
-    <div class="row">
+    <div class="form-grid">
       <${TextField}
         label="Runner group"
         value=${draft.options.group}
@@ -124,7 +124,7 @@ const PlacementFields = ({ draft, setOption, pool, errors }) =>
  * @returns {Markup} The fields
  */
 const LimitFields = ({ draft, setOption, errors }) =>
-  html`<div class="row">
+  html`<div class="form-grid">
     <${TextField}
       label="Memory per runner"
       value=${draft.options.memory}

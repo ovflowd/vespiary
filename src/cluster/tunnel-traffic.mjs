@@ -130,6 +130,7 @@ const sum = (minutes, now, length, step) => {
  * @returns The traffic recorder
  */
 export const createTraffic = clock => {
+  const startedAt = clock.now();
   /** @type {ReturnType<typeof bucket>[]} */
   const minutes = [];
   /** Current minute, recycling the same slot after a week.
@@ -171,6 +172,7 @@ export const createTraffic = clock => {
     view: () => {
       const now = current().minute;
       return {
+        startedAt,
         hour: sum(minutes, now, 60, 3),
         day: sum(minutes, now, DAY, 60),
         week: sum(minutes, now, WEEK, 360),

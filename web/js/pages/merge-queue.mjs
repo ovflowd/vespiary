@@ -13,7 +13,7 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { afterRow } from '../lib/list-focus.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { signIn } from '../lib/session.mjs';
 import { iconLink, needsReconciliation } from './queue/merge-actions.mjs';
@@ -24,15 +24,6 @@ import {
   laneView,
   tabChange,
 } from './queue/merge-view.mjs';
-
-/** Refresh positions and decisions while jobs run. */
-export const useMergeQueue = () =>
-  useResource(
-    signal =>
-      isAdmin() ? api.get('/merge-queue', { signal }) : Promise.resolve([]),
-    [isAdmin()],
-    { intervalMs: 10000 }
-  );
 
 /** @param {{approvals?:boolean}} props - Show project grants on Approvals. */
 export function MergeQueue({ approvals = false }) {

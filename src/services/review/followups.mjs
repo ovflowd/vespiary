@@ -8,6 +8,7 @@ import { describe } from '#src/review/convergence.mjs';
 import { createAuditService } from '../audit.mjs';
 import { scrubActor } from '../logs.mjs';
 import { fromJson, inProjects, whereClause } from '../utils.mjs';
+import { groupedRows } from './followup-groups.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
 /** @import {ServiceDeps} from '../types.d.ts' */
@@ -145,6 +146,29 @@ const exportClaims = (deps, get) => ({
   },
 });
 
+/** @param {ServiceDeps} deps - Services */
+const makeGroups =
+  deps =>
+  /** @param {Scope} scope - Authorized visibility
+   * @param {import('./followup-groups.mjs').GroupQuery} options - Group page */
+  async (scope, options) => {
+    const result = await groupedRows(
+      deps.store,
+      whereClause(scoped(scope)),
+      options
+    );
+    return {
+      ...result,
+      items: result.items.map(row => ({
+        ...record(row),
+        groupId: row.group_id,
+        matches: Boolean(row.matches),
+        recurrence: Number(row.recurrence),
+        selection: row.label?.split(','),
+      })),
+    };
+  };
+
 /** @param {ServiceDeps} deps - Services
  * @param {import('../types.d.ts').QueueService} queue - Job queue */
 export const createFollowupsService = (deps, queue) => {
@@ -161,6 +185,7 @@ export const createFollowupsService = (deps, queue) => {
   return {
     get,
     count: makeCount(deps),
+    groups: makeGroups(deps),
     queueJob: makeQueueJob(deps, queue, get),
     ...exportClaims(deps, get),
     /** @param {Scope} scope - Authorized visibility

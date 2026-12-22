@@ -1,9 +1,11 @@
 import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { MergeContext } from '../../lib/queue-resource.mjs';
 import { location } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
 import { Shell } from '../layout.mjs';
+import { MergeCount } from '../merge-badge.mjs';
 import { Navigation, navGroups } from '../navigation.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -54,6 +56,7 @@ const currentLink = canvas =>
 export default {
   title: 'Navigation/Sidebar',
   component: Navigation,
+  subcomponents: { MergeCount },
   render: () =>
     html`<div
       style="width: 15rem; padding: 1rem 0.75rem; background: var(--surface); border: 1px solid var(--border)"
@@ -205,5 +208,65 @@ export const FullSidebarCollapsed = {
     await expect(links.getByRole('link', { name: 'Overview' })).toHaveFocus();
     const tip = await links.findByRole('tooltip');
     await expect(tip).toHaveTextContent('Overview');
+  },
+};
+
+/** Lanes with two merges waiting and one failed. */
+const MERGES = /** @type {any} */ ({
+  data: [
+    {
+      entries: [
+        { state: 'waiting' },
+        { state: 'needs decision' },
+        { state: 'failed' },
+      ],
+    },
+  ],
+});
+
+/**
+ * The Queue link counts waiting merges beside its jobs.
+ *
+ * @type {StoryObj<typeof Navigation>}
+ */
+export const MergeCounts = {
+  beforeEach: () => open('/queue', BUSY),
+  render: () =>
+    html`<${MergeContext.Provider} value=${MERGES}>
+      <div style="width: 15rem"><${Navigation} /></div>
+    <//>`,
+  play: async ({ canvasElement }) => {
+    const link = currentLink(canvasElement);
+    await expect(link.querySelector('.count')).toHaveTextContent('8');
+    await expect(
+      within(link).getByRole('img', {
+        name: '2 waiting to merge, 1 failed',
+      })
+    ).toHaveTextContent('2');
+    const merge = /** @type {HTMLElement} */ (
+      link.querySelector('.merge-count')
+    );
+    await expect(merge.dataset.tone).toBe('danger');
+  },
+};
+
+/**
+ * On a phone the closed menu button carries a dot for the queues.
+ *
+ * @type {StoryObj<typeof Navigation>}
+ */
+export const MobileQueueDot = {
+  render: () =>
+    html`<${MergeContext.Provider} value=${MERGES}>${fullSidebar()}<//>`,
+  beforeEach: () => open('/followups', BUSY),
+  play: async ({ canvasElement }) => {
+    const opener = within(canvasElement).queryByRole('button', {
+      name: 'Open navigation',
+    });
+    if (opener) {
+      await expect(opener.querySelector('.merge-dot')).toBeVisible();
+      await userEvent.click(opener);
+      await expect(opener.querySelector('.merge-dot')).toBeNull();
+    }
   },
 };

@@ -306,7 +306,7 @@ const chain = (own, handlers) =>
  * description, open or not. The tooltip sits in the top layer, out of the
  * page's flow, so it never moves the layout, and stays inside the viewport.
  *
- * @param {{ content: Markup, children: Markup, toggleOnClick?: boolean, consumeEscape?: boolean, description?: Markup }}
+ * @param {{ content: Markup, children: Markup, toggleOnClick?: boolean, consumeEscape?: boolean, preferBelow?: boolean, description?: Markup }}
  * props - The text, optional closed description, click behavior and the one
  * element it is about: focusable, like a button, so the keyboard reaches it
  * @returns {Markup} The element and its tooltip
@@ -317,6 +317,7 @@ export const Tooltip = ({
   toggleOnClick = true,
   consumeEscape,
   description = content,
+  preferBelow,
 }) => {
   const id = `tip-${useId()}`;
   const anchor = useRef(/** @type {HTMLElement | null} */ (null));
@@ -340,6 +341,7 @@ export const Tooltip = ({
     ref=${tip}
     id=${id}
     role="tooltip"
+    data-placement=${preferBelow ? 'below' : undefined}
     class="tooltip"
     popover="manual"
     hidden=${!state.open}

@@ -183,7 +183,7 @@ const DeviceFields = ({ draft, set, again }) =>
       onInput=${set('label')}
       required=${true}
     />
-    <div class="row">
+    <div class="form-grid">
       <${TextField}
         label="Host"
         value=${draft.host}

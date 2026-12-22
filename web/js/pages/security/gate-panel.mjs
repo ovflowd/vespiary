@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { Disclosure } from '../../components/disclosure.mjs';
+import { FieldRow } from '../../components/field-row.mjs';
 import { TextField } from '../../components/fields.mjs';
 import {
   Badge,
@@ -62,8 +63,8 @@ const TryCommand = () => {
       using the built-in rules and your
       <a href=${href('/settings/security')}>security.gate</a> patterns.
     </p>
-    <form class="row" onSubmit=${check}>
-      <div class="spacer">
+    <form onSubmit=${check}>
+      <${FieldRow}>
         <${TextField}
           label="Command"
           value=${command}
@@ -71,8 +72,8 @@ const TryCommand = () => {
           mono=${true}
           placeholder="git push --force origin main"
         />
-      </div>
-      <button type="submit" disabled=${!command.trim()}>Check</button>
+        <button type="submit" disabled=${!command.trim()}>Check</button>
+      <//>
     </form>
     ${
       verdict

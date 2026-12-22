@@ -1,4 +1,4 @@
-import { hasFixableAdvisories } from './advisories.mjs';
+import { advisoriesOf, hasFixableAdvisories } from './advisories.mjs';
 
 /**
  * Whether a component has something to do: a newer version, or one already
@@ -63,6 +63,13 @@ export const availableUpdates = node =>
   (node?.report?.items ?? []).filter(listedUpdate);
 
 /**
+ * @param {any} item - The component
+ * @returns {boolean} True when the Updates page lists it
+ */
+const onUpdatesPage = item =>
+  listedUpdate(item) || item.state === 'waiting' || hasFixableAdvisories(item);
+
+/**
  * The components of a node the Updates page lists: its updates, and those
  * with a security advisory a newer version fixes even when up to date.
  *
@@ -70,12 +77,17 @@ export const availableUpdates = node =>
  * @returns {any[]} The components, empty before its first check
  */
 export const listedItems = node =>
-  (node?.report?.items ?? []).filter(
-    (/** @type {any} */ item) =>
-      listedUpdate(item) ||
-      item.state === 'waiting' ||
-      hasFixableAdvisories(item)
-  );
+  (node?.report?.items ?? []).filter(onUpdatesPage);
+
+/**
+ * Whether a component's row links its release notes: every one the Updates
+ * page lists, also under its security filter.
+ *
+ * @param {any} item - The component
+ * @returns {boolean} True when it does
+ */
+export const hasReleaseNotes = item =>
+  onUpdatesPage(item) || advisoriesOf(item).length > 0;
 
 /**
  * The components of a node whose latest version could not be told.

@@ -234,6 +234,11 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
   trendingDown: ['M2 5l7 7 4-4 9 10', 'M15 18h7v-7'],
   trendingUp: ['M2 19l7-7 4 4 9-10', 'M15 6h7v7'],
   minus: ['M5 12h14'],
+  'git-merge': [
+    'M8 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M8 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0M20 15a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+    'M6 7v10M6 7c0 5 5 8 10 8',
+  ],
+  history: ['M3 11a9 9 0 1 1 2 7M3 5v6h6', 'M12 7v5l3 2'],
   clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'],
   bell: [
     'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9',

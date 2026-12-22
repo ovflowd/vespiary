@@ -118,7 +118,7 @@ const ChipsInput = ({
     }
   };
 
-  return html`<div class=${compact ? 'chips-entry' : 'row'}>
+  return html`<div class=${compact ? 'chips-entry' : 'row control-row'}>
       <input
         list=${suggestions ? `${id}-options` : undefined}
         id=${id}

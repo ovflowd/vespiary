@@ -1,37 +1,26 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
-import { RelatedRunAgain } from '../components/job-actions.mjs';
+import { ActionButton } from '../components/buttons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
-import { Markdown } from '../components/markdown.mjs';
 import { Pagination } from '../components/pagination.mjs';
-import { ActionsCell, RowAction } from '../components/row-actions.mjs';
-import { SelectionBar } from '../components/selection-bar.mjs';
-import { JobTitle, TruncatedText } from '../components/truncated-text.mjs';
+import { RowAction } from '../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
-  Badge,
   DataTable,
   Empty,
   ErrorNotice,
   PageHeader,
-  Time,
 } from '../components/ui.mjs';
-import { UserLink } from '../components/user-link.mjs';
 import { api } from '../lib/api.mjs';
 import { DOCS_URL } from '../lib/constants.mjs';
 import { DraftScope } from '../lib/draft-scope.mjs';
-import { useResource } from '../lib/hooks.mjs';
+import { useResource, useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { href, jobPath } from '../lib/router.mjs';
-import { FindingActions, MoreActions } from './followup-actions.mjs';
-import {
-  bulkScope,
-  defaults,
-  filterFindings,
-  statuses,
-  statusOf,
-} from './followup-filters.mjs';
+import { href } from '../lib/router.mjs';
+import { FindingActions } from './followup-actions.mjs';
+import { defaults, filterFindings, statuses } from './followup-filters.mjs';
+import { FindingGroup, occurrences } from './followup-row.mjs';
 
 const columns = [
   { label: 'Severity', class: 'finding-badge' },
@@ -46,62 +35,96 @@ const columns = [
 const settings = () =>
   html`<a href=${href('/settings/swarm/review')}>Settings → Review</a>`;
 
-/** Counts and recurrence include all visible dispositions across API cursors.
- * @param {AbortSignal} signal - Superseded refresh
- * @param {string} [id] - Deep link */
-async function registry(signal, id) {
-  const items = [];
-  let after = '';
-  let review;
-  do {
-    const result = await api.get(
-      `/followups?dismissed=1&limit=200${after ? `&after=${encodeURIComponent(after)}` : ''}`,
-      { signal }
-    );
-    items.push(...result.items);
-    review = result.review;
-    after = result.next;
-  } while (after);
-  if (id) {
-    const detail = await api.get(`/followups/${encodeURIComponent(id)}`, {
-      signal,
-    });
-    const match = items.find(item => item.id === id);
-    return { items, review, detail: { ...match, ...detail } };
-  }
-  return { items, review };
-}
-
 /** @param {{id?:string}} props - Optional registry record */
 export function FollowupsPage({ id }) {
   return html`<${Registry} key=${id ?? ''} id=${id} />`;
 }
 
-/** @param {{id?:string}} props - Optional registry record */
-function Registry({ id }) {
-  const { data, error, loading, reload } = useResource(
-    signal => registry(signal, id),
-    [id],
-    { events: ['job.review', 'job.updated', 'job.queued', 'settings.changed'] }
-  );
-  return html`<${PageHeader}
-      title="Review follow-ups"
-      description="Minor findings from reviews that did not block landing. Dismiss them, turn them into jobs or export them as issues."
-    >
-      ${id ? html`<a href=${href('/followups')}>All follow-ups</a>` : isAdmin() && settings()}
-      <${RowAction}
-        labelled
-        icon="refresh"
-        label="Refresh"
-        title="Refresh"
-        onClick=${reload}
-    /><//>
-    <${ErrorNotice} error=${error} />
-    ${loading && html`<${DataTable} caption="Review follow-ups" columns=${columns} card busy />`}
-    ${data && html`<${FollowupsList} ...${data} refresh=${reload} />`} `;
+/** Keep typed text mounted while the result page changes. */
+function useQuery() {
+  const [filters, setFilters] = useState(defaults);
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
+  /** @param {number} target - Page
+   * @param {number} limit - Rows per page */
+  function change(target, limit) {
+    setPage(target);
+    setSize(limit);
+  }
+  /** @param {Partial<typeof defaults>} values - Changed facets */
+  function apply(values) {
+    setPage(1);
+    setFilters({ ...filters, ...values });
+  }
+  return { filters, page, size, apply, change };
 }
 
-/** @param {{items:any[],detail?:any,review?:any,refresh:()=>void,admin?:boolean}} props - Authorized registry */
+/** @param {ReturnType<typeof useQuery>} query - Current page
+ * @param {number|undefined} total - Matching groups */
+function useClamp({ page, size, change }, total) {
+  useEffect(() => {
+    if (total !== undefined && page > 1 && (page - 1) * size >= total) {
+      change(Math.max(1, Math.ceil(total / size)), size);
+    }
+  }, [total, page, size]);
+}
+
+/** @param {URLSearchParams} params - Filters for a compact selection */
+async function loadSelection(params) {
+  const result = await api.get(`/followups?grouped=selection&${params}`);
+  return result.items.flatMap(occurrences);
+}
+
+/** @param {{id?:string,reload:()=>void}} props - Registry navigation */
+function Header({ id, reload }) {
+  return html`<${PageHeader}
+    title="Review follow-ups"
+    description="Minor findings from reviews that did not block landing. Dismiss them, turn them into jobs or export them as issues."
+  >
+    ${id ? html`<a href=${href('/followups')}>All follow-ups</a>` : isAdmin() && settings()}
+    <${RowAction}
+      labelled
+      icon="refresh"
+      label="Refresh"
+      title="Refresh"
+      onClick=${reload}
+  /><//>`;
+}
+
+/** @param {{id?:string}} props - Optional registry record */
+function Registry({ id }) {
+  const query = useQuery();
+  const { filters, page, size } = query;
+  const search = useDebounced(filters.search, 200);
+  const params = new URLSearchParams({
+    ...filters,
+    search,
+    limit: String(size),
+    offset: String((page - 1) * size),
+  });
+  const queryKey = id ?? String(params);
+  const { data, error, loading, reload } = useResource(
+    signal =>
+      id
+        ? api.get(`/followups/${encodeURIComponent(id)}`, { signal })
+        : api.get(`/followups?grouped=page&${params}`, { signal }),
+    [queryKey],
+    { events: ['job.review', 'job.updated', 'job.queued', 'settings.changed'] }
+  );
+  useClamp(query, data?.total);
+  const empty = data?.facets?.project.length === 0;
+  return html`<${Header} id=${id} reload=${reload} />
+    <${ErrorNotice} error=${error} />
+    <${DraftScope} name="followupDismissals"
+      ><div class="stack">
+        ${!id && !empty && html`<${FindingFilters} ...${query} facets=${data?.facets} counts=${data?.counts ?? {}} />`}
+        ${loading && html`<${DataTable} caption="Review follow-ups" columns=${columns} card busy />`}
+        ${empty ? html`<${EmptyRegistry} review=${data.review} />` : data && search === filters.search && html`<${Results} key=${queryKey} ...${query} items=${id ? [data] : data.items} total=${data.total} detail=${Boolean(id)} admin=${isAdmin()} refresh=${reload} selectAll=${() => loadSelection(params)} />`}
+      </div><//
+    >`;
+}
+
+/** @param {{items:any[],detail?:any,review?:any,refresh:()=>void,admin?:boolean}} props - In-memory registry for previews */
 export function FollowupsList({
   items,
   detail,
@@ -109,150 +132,139 @@ export function FollowupsList({
   refresh,
   admin = isAdmin(),
 }) {
-  const state = useFindings(items, detail, admin);
-  const { visible, selectable, selected, checked, check, apply } = state;
-  const allSelected = selected.length === visible.length;
+  const query = useQuery();
+  const { filters, page, size } = query;
+  const { rows, counts } = filterFindings(items, filters);
+  const ids = new Set(rows.map(i => i.id));
+  const groups = Array.from(
+    Map.groupBy(items, i => i.groupId ?? i.id).values()
+  ).filter(group => group.some(i => ids.has(i.id)));
+  const visible = groups
+    .slice((page - 1) * size, page * size)
+    .flat()
+    .map(i => ({ ...i, matches: ids.has(i.id) }));
+  const facets = {
+    project: items.map(i => i.project),
+    category: items.map(i => i.finding.class),
+    severity: items.map(i => i.finding.severity),
+  };
   if (!items.length && !detail) {
     return html`<${EmptyRegistry} review=${review} />`;
   }
   return html`<${DraftScope} name="followupDismissals"
     ><div class="stack">
-      ${!detail && html`<${FindingFilters} items=${items} ...${state} />`}
-      ${
-        visible.length
-          ? html`
-              ${
-                selectable &&
-                html`<${SelectionBar}
-                  count=${selected.length}
-                  clear=${() => check([])}
-                  ><${FindingActions} items=${selected} bulk refresh=${refresh}
-                /><//>`
-              }
-              <${DataTable}
-                class="card flush table-wrap finding-table"
-                footer=${!detail && html`<${Pagination} page=${state.page} size=${state.size} total=${state.rows.length} change=${state.change} />`}
-                caption="Review follow-ups"
-                columns=${[
-                  selectable
-                    ? {
-                        class: 'select-cell',
-                        label: html`<input
-                          type="checkbox"
-                          aria-label="Select page"
-                          checked=${allSelected}
-                          indeterminate=${selected.length > 0 && !allSelected}
-                          onChange=${() => check(allSelected ? [] : visible.map(item => item.id))}
-                        />`,
-                      }
-                    : null,
-                  ...columns,
-                ]}
-              >
-                ${visible.map(item => html`<${FindingRow} key=${item.id} item=${item} admin=${admin} detail=${Boolean(detail)} items=${items} refresh=${refresh} checked=${checked.includes(item.id)} toggle=${selectable ? () => check(checked.includes(item.id) ? checked.filter(id => id !== item.id) : [...checked, item.id]) : null} />`)}
-              <//>
-            `
-          : html`<${Empty} title="No matching follow-ups"
-              ><button type="button" onClick=${() => apply(defaults)}>
-                Reset filters
-              <//><//
-            >`
-      }
-    </div><//
-  >`;
+      ${!detail && html`<${FindingFilters} ...${query} facets=${facets} counts=${counts} />`}
+      <${Results}
+        key=${JSON.stringify(query)}
+        ...${query}
+        items=${detail ? [detail] : visible}
+        total=${groups.length}
+        detail=${Boolean(detail)}
+        admin=${admin}
+        refresh=${refresh}
+        selectAll=${() => rows}
+      /></div
+  ><//>`;
 }
 
-/** @param {{item:any,items:any[],detail:boolean,admin:boolean,checked:boolean,toggle:(()=>void)|null,refresh:()=>void}} props - One finding */
-function FindingRow({ item, items, detail, admin, checked, toggle, refresh }) {
-  const [expanded, expand] = useState(detail);
-  const f = item.finding;
-  const file = `${f.location.file}:${f.location.line}`;
-  const code = html`<code>${file}</code>`;
-  return html`<tr>
-      ${toggle && html`<td class="select-cell"><input type="checkbox" aria-label=${`Select ${file}`} checked=${checked} onChange=${toggle} /></td>`}
-      <td>
-        <${Badge}
-          tone=${{ critical: 'danger', high: 'danger', medium: 'warn' }[String(f.severity)] ?? 'neutral'}
-          >${f.severity}<//
+/** @typedef {ReturnType<typeof useQuery> & {items:any[],total:number,detail:boolean,admin:boolean,refresh:()=>void,selectAll:()=>any[]|Promise<any[]>}} ResultProps */
+
+/** @param {ResultProps} props - Selection scope */
+function useSelection({ items, admin, detail, filters, refresh, selectAll }) {
+  const [selected, select] = useState(/** @type {any[]} */ ([]));
+  const selectable = admin && !detail && filters.status === 'Open';
+  /** Clear a snapshot once its actions have run. */
+  const finish = () => {
+    select([]);
+    refresh();
+  };
+  const checked = new Set(selected.map(i => i.id));
+  const matching = items.filter(i => i.matches !== false).flatMap(occurrences);
+  /** @param {any[]} members - Page, group or single finding */
+  function selection(members) {
+    const count = members.filter(i => checked.has(i.id)).length;
+    const ids = new Set(members.map(i => i.id));
+    const full = count === members.length;
+    return {
+      checked: full,
+      partial: count > 0 && !full,
+      toggle: selectable
+        ? () =>
+            select([
+              ...selected.filter(i => !ids.has(i.id)),
+              ...(full ? [] : members),
+            ])
+        : null,
+    };
+  }
+  const scope = selection(matching);
+  const toolbar = html`
+    ${
+      selectable &&
+      html`<div class="row control-row" role="group" aria-label="Bulk actions">
+        <label class="check"
+          ><input
+            type="checkbox"
+            checked=${scope.checked}
+            indeterminate=${scope.partial}
+            onChange=${scope.toggle}
+          />Select page</label
         >
-      </td>
-      <td><${Badge} plain>${f.class}<//></td>
-      <td class="finding-summary">
-        <${TruncatedText} text=${f.suggestion}
-          ><button
-            type="button"
-            class="ghost truncate finding-title"
-            aria-expanded=${expanded}
-            onClick=${() => expand(!expanded)}
-          >
-            ${f.suggestion}
-          </button><//
+        <${ActionButton}
+          onClick=${async () => {
+            const all = await selectAll();
+            select(all);
+          }}
+          >Select all matching<//
         >
-      </td>
-      <td class="finding-source">
-        <div class="row-actions">
-          <${JobTitle}
-            job=${{ title: item.workTitle || 'Work item' }}
-            href=${href(jobPath(item.workId))}
-            class="badge"
-          />
-          <a href=${href(jobPath(item.reviewId))} aria-label="Review report"
-            ><${Badge} plain>Review<//></a
-          >
-        </div>
-      </td>
-      <td class="finding-location">
-        <${TruncatedText} text=${file}>
-          ${item.fileUrl ? html`<a href=${item.fileUrl}>${code}</a>` : code}
-        <//>
-      </td>
-      <td class="finding-age"><${Time} at=${item.createdAt} /></td>
-      <${ActionsCell}>
-        ${admin && statusOf(item) === 'Open' && html`<${FindingActions} items=${[item]} refresh=${refresh} />`}
-        ${item.issueUrl && html`<a href=${item.issueUrl}>Exported issue</a>`}
-        ${item.jobId && html`<a href=${href(jobPath(item.jobId))}>Queued job</a>`}
-        <${MoreActions} item=${item}
-      /><//>
-    </tr>
-    ${expanded && html`<${FindingDetail} item=${item} items=${items} file=${file} selectable=${Boolean(toggle)} />`}`;
+        <span role="status">${selected.length} selected</span>
+        ${
+          selected.length > 0 &&
+          html`<${FindingActions} items=${selected} bulk refresh=${finish} />
+            <button class="ghost" type="button" onClick=${() => select([])}>
+              Clear selection
+            </button>`
+        }
+      </div>`
+    }
+  `;
+  return { toolbar, selection, selectable, finish };
 }
 
-/** @param {{item:any,items:any[],file:string,selectable:boolean}} props - Evidence and history */
-function FindingDetail({ item, items, file, selectable }) {
-  const f = item.finding;
-  return html`<tr>
-    <td colspan=${columns.length + Number(selectable)}>
-      <div class="stack finding-detail break-anywhere">
-        <strong
-          >${item.project} ·
-          ${items.filter(i => i.projectId === item.projectId && i.finding.class === f.class).length}
-          in class ${f.class}</strong
-        >
-        <span
-          >${file} ·
-          ${[f.location.component, f.location.symbol, f.origin, f.reachable, item.rule].filter(Boolean).join(' · ')}</span
-        >
-        <strong>Reproduction</strong
-        ><${Markdown} source=${f.reproduction || 'Unavailable'} />
-        <strong>Suggestion</strong><${Markdown} source=${f.suggestion} />
-        <div class="row control-row">
-          <a href=${href(jobPath(item.workId))}>Work item</a
-          ><${RelatedRunAgain} id=${item.workId} />
-          <a href=${href(jobPath(item.reviewId))}>Review report</a
-          ><${RelatedRunAgain} id=${item.reviewId} />
-        </div>
-        <div class="row">
-          Filed by <${UserLink} actor="review-autopilot" />
-          <${Time} at=${item.createdAt} />
-          ${item.dismissedAt && html`Dismissed by <${UserLink} actor=${item.dismissedBy || 'Unknown'} /> <${Time} at=${item.dismissedAt} /> ${item.dismissalReason}`}
-        </div>
-      </div>
-    </td>
-  </tr>`;
+/** @param {ResultProps} props - One group page */
+function Results(props) {
+  const { items, total, detail, admin, filters, page, size, change, apply } =
+    props;
+  const { toolbar, selection, selectable, finish } = useSelection(props);
+  const groups = Array.from(
+    Map.groupBy(items, i => i.groupId ?? i.id).values()
+  );
+  const filtered = Boolean(
+    filters.search.trim() ||
+    filters.project ||
+    filters.category ||
+    filters.severity
+  );
+  if (!items.length) {
+    return html`<${Empty} title="No matching follow-ups"
+      ><button type="button" onClick=${() => apply(defaults)}>
+        Reset filters
+      </button><//
+    >`;
+  }
+  return html`${toolbar}
+    <${DataTable}
+      class="card flush table-wrap finding-table"
+      caption="Review follow-ups"
+      columns=${[selectable ? { class: 'select-cell', label: html`<span class="sr-only">Select</span>` } : null, ...columns]}
+      footer=${!detail && html`<${Pagination} page=${page} size=${size} total=${total} change=${change} />`}
+    >
+      ${groups.map(members => html`<${FindingGroup} key=${members[0].groupId ?? members[0].id} members=${members} filtered=${filtered} selection=${selection} columnCount=${columns.length} admin=${admin} detail=${detail} items=${items} refresh=${finish} />`)}
+    <//>`;
 }
 
-/** @param {{items:any[], filters:typeof defaults,counts:Record<string,number>,apply:(changes:Partial<typeof defaults>)=>void}} props - Registry facets */
-function FindingFilters({ items, filters, counts, apply }) {
+/** @param {{facets?:Record<string,string[]>, filters:typeof defaults,counts:Record<string,number>,apply:(changes:Partial<typeof defaults>)=>void}} props - Registry facets */
+function FindingFilters({ facets, filters, counts, apply }) {
   /** @param {'project'|'severity'|'category'} key - Facet
    * @param {string} label - Accessible name
    * @param {string[]} values - Available options */
@@ -273,27 +285,16 @@ function FindingFilters({ items, filters, counts, apply }) {
     <label
       >Search<input
         type="search"
+        maxlength="500"
         placeholder="Findings, files or work items"
         value=${filters.search}
         onInput=${(/** @type {Event} */ e) => apply({ search: /** @type {HTMLInputElement} */ (e.currentTarget).value })}
     /></label>
-    ${facet(
-      'project',
-      'Project',
-      items.map(i => i.project)
-    )}
-    ${facet(
-      'category',
-      'Class',
-      items.map(i => i.finding.class)
-    )}
-    ${facet(
-      'severity',
-      'Severity',
-      items.map(i => i.finding.severity)
-    )}
+    ${facet('project', 'Project', facets?.project ?? [])}
+    ${facet('category', 'Class', facets?.category ?? [])}
+    ${facet('severity', 'Severity', facets?.severity ?? [])}
     <div class="policy-segments" role="group" aria-label="Status">
-      ${statuses.map(status => html`<button class="small" type="button" aria-pressed=${filters.status === status} onClick=${() => apply({ status })}>${status} (${counts[status]})</button>`)}
+      ${statuses.map(status => html`<button class="small" type="button" aria-pressed=${filters.status === status} onClick=${() => apply({ status })}>${status} (${counts[status] ?? 0})</button>`)}
     </div>
   <//>`;
 }
@@ -318,47 +319,4 @@ function EmptyRegistry({ review }) {
       >How review follow-ups work</a
     ><//
   >`;
-}
-
-/** @param {any[]} items - Registry
- * @param {any} detail - Direct link
- * @param {boolean} admin - Owner controls */
-function useFindings(items, detail, admin) {
-  const [filters, setFilters] = useState(defaults);
-  const [checked, check] = useState(/** @type {string[]} */ ([]));
-  const [number, setNumber] = useState(1);
-  const [size, setSize] = useState(25);
-  const { rows, counts } = filterFindings(items, filters);
-  const page = Math.min(number, Math.max(1, Math.ceil(rows.length / size)));
-  const visible = detail
-    ? [detail]
-    : rows.slice((page - 1) * size, page * size);
-  const { selected } = bulkScope(visible, checked);
-  const selectable = admin && !detail && filters.status === 'Open';
-  /** @param {number} target - Page
-   * @param {number} limit - Page size */
-  function change(target, limit) {
-    check([]);
-    setNumber(target);
-    setSize(limit);
-  }
-  /** @param {Partial<typeof defaults>} values - Changed facets */
-  function apply(values) {
-    change(1, size);
-    setFilters({ ...filters, ...values });
-  }
-  return {
-    filters,
-    counts,
-    apply,
-    visible,
-    selectable,
-    selected,
-    check,
-    checked,
-    rows,
-    page,
-    size,
-    change,
-  };
 }

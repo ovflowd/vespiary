@@ -1,0 +1,143 @@
+/** @import {Store, SqlValue} from '#store/types.d.ts' */
+/** @typedef {{limit:number,groupId?:string,offset?:number,status?:string,search?:string,category?:string,project?:string,severity?:string,grouped?:string}} GroupQuery */
+
+/** Extract only fields needed before pagination. Both drivers store finding as text.
+ * @param {boolean} postgres - Cast JSON for PostgreSQL
+ * @param {boolean} search - Include evidence in the search
+ * @param {string} where - Visibility predicate */
+function projection(postgres, search, where) {
+  const json = postgres ? 'CAST(f.finding AS json)' : 'f.finding';
+  const site = `(${json}->'location')`;
+  return `SELECT f.id, f.project_id, f.source_digest, f.private_context,
+    p.name AS project, ${json}->>'class' AS category, ${json}->>'severity' AS severity,
+    ${site}->>'file' AS file_name, ${site}->>'symbol' AS symbol_name,
+    CAST(${site}->>'line' AS TEXT) AS line_no,
+    ${
+      search
+        ? `j.title AS title, ${json}->>'suggestion' AS suggestion,
+    ${json}->>'reproduction' AS reproduction,`
+        : ''
+    }
+    CASE WHEN f.dismissed_at IS NOT NULL THEN 'Dismissed'
+      WHEN f.issue_url IS NOT NULL THEN 'Exported'
+      WHEN f.job_id IS NOT NULL THEN 'Job queued' ELSE 'Open' END AS disposition
+    FROM review_followups f JOIN projects p ON p.id=f.project_id
+    ${search ? 'LEFT JOIN jobs j ON j.id=f.work_id AND j.project_id=f.project_id' : ''}
+    ${where}`;
+}
+
+/** Keep facet counts independent of the selected disposition.
+ * @param {GroupQuery} options - Active filters
+ * @param {SqlValue[]} params - Bound parameters */
+function predicate(options, params) {
+  const conditions = [];
+  for (const field of /** @type {const} */ ([
+    'category',
+    'project',
+    'severity',
+  ])) {
+    if (options[field]) {
+      conditions.push(`${field}=?`);
+      params.push(options[field]);
+    }
+  }
+  const term = options.search?.trim();
+  if (term) {
+    conditions.push(`LOWER(concat_ws(' ', project, title, category, suggestion,
+      reproduction, symbol_name, file_name || ':' || line_no)) LIKE LOWER(?) ESCAPE '!'`);
+    params.push(`%${term.replaceAll(/[!%_]/g, '!$&')}%`);
+  }
+  return conditions.join(' AND ') || '1=1';
+}
+
+// A review fingerprint follows a symbol across line shifts. Older records
+// without symbols only have an exact line to identify the site.
+const groups = `ranked AS (
+  SELECT id, project_id, source_digest, private_context, disposition, matches,
+    COUNT(*) OVER (PARTITION BY project_id, category) AS recurrence,
+    MIN(id) OVER (PARTITION BY project_id, source_digest, private_context,
+      disposition, category, file_name, NULLIF(symbol_name,''),
+      CASE WHEN NULLIF(symbol_name,'') IS NULL THEN line_no END,
+      CASE WHEN file_name IS NULL OR category IS NULL OR
+        (NULLIF(symbol_name,'') IS NULL AND line_no IS NULL) THEN id END) AS group_id
+  FROM filtered
+), eligible AS (
+  SELECT * FROM ranked WHERE disposition=?
+), matching AS (
+  SELECT DISTINCT group_id FROM eligible WHERE matches=1
+)`;
+
+/** @param {boolean} compact - Closed groups only need a representative and ids
+ * @param {boolean} detail - Expand one scoped group */
+function page(compact, detail) {
+  const members = compact
+    ? "SELECT 'item', string_agg(id, ','), 0, MIN(id), group_id, 1, MIN(recurrence) FROM eligible JOIN page USING(group_id) GROUP BY group_id"
+    : "SELECT 'item', NULL, 0, id, group_id, matches, recurrence FROM eligible JOIN page USING(group_id)";
+  return `page AS (
+  SELECT group_id FROM matching ${detail ? 'WHERE group_id=?' : ''} ORDER BY group_id LIMIT ? OFFSET ?
+), output(kind, label, amount, item_id, group_id, matches, recurrence) AS (
+  ${members}
+  UNION ALL SELECT 'total', NULL, COUNT(*), NULL,NULL,0,0 FROM matching
+  UNION ALL SELECT 'status', disposition, COUNT(*), NULL,NULL,0,0 FROM filtered WHERE matches=1 GROUP BY disposition
+  UNION ALL SELECT DISTINCT 'project', project, 0,NULL,NULL,0,0 FROM filtered
+  UNION ALL SELECT DISTINCT 'severity', severity, 0,NULL,NULL,0,0 FROM filtered
+  UNION ALL SELECT DISTINCT 'category', category, 0,NULL,NULL,0,0 FROM filtered
+)`;
+}
+
+// All matching needs only ids and one export eligibility check per source.
+const selection = `output(kind, label, amount, item_id, group_id, matches, recurrence) AS (
+  SELECT 'item', string_agg(id, ','), 0, MIN(id), MIN(group_id), 1, 0
+  FROM eligible WHERE matches=1 GROUP BY project_id, source_digest, private_context
+)`;
+
+/** @param {Store} store - Registry database
+ * @param {{where:string,params:SqlValue[]}} scope - Visibility predicate
+ * @param {GroupQuery} options - Group page or selection */
+export async function groupedRows(store, { where, params }, options) {
+  const fields = projection(
+    store.driver === 'postgres',
+    Boolean(options.search?.trim()),
+    where
+  );
+  const match = predicate(options, params);
+  params.push(options.status ?? 'Open');
+  const all = options.grouped === 'selection';
+  if (!all && options.groupId) {
+    params.push(options.groupId);
+  }
+  if (!all) {
+    params.push(options.limit, options.offset ?? 0);
+  }
+  const rows = await store.all(
+    `WITH visible AS (${fields}),
+    filtered AS (SELECT *, CASE WHEN ${match} THEN 1 ELSE 0 END AS matches FROM visible),
+    ${groups}, ${all ? selection : page(match === '1=1' && !options.groupId, Boolean(options.groupId))}
+    SELECT o.*, f.*, j.title AS work_title, p.name AS project_name, p.source, p.source_kind
+    FROM output o LEFT JOIN review_followups f ON f.id=o.item_id
+    LEFT JOIN projects p ON p.id=f.project_id
+    LEFT JOIN jobs j ON j.id=f.work_id AND j.project_id=f.project_id
+    ORDER BY o.group_id, o.matches DESC, f.id`,
+    params
+  );
+  const facets = /** @type {Record<string,string[]>} */ ({
+    category: [],
+    severity: [],
+    project: [],
+  });
+  const counts = /** @type {Record<string,number>} */ ({});
+  let total = 0;
+  const items = [];
+  for (const row of rows) {
+    if (row.kind === 'item') {
+      items.push(row);
+    } else if (row.kind === 'total') {
+      total = Number(row.amount);
+    } else if (row.kind === 'status') {
+      counts[row.label] = Number(row.amount);
+    } else if (row.label) {
+      facets[row.kind].push(row.label);
+    }
+  }
+  return { items, facets, counts, total };
+}

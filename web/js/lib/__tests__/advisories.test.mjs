@@ -9,7 +9,12 @@ import {
   securityFirst,
   securityItems,
 } from '../advisories.mjs';
-import { availableUpdates, listedItems, needsUpdate } from '../updates.mjs';
+import {
+  availableUpdates,
+  hasReleaseNotes,
+  listedItems,
+  needsUpdate,
+} from '../updates.mjs';
 
 const FIXED = {
   id: 'GHSA-1',
@@ -63,6 +68,15 @@ describe('security advisories on the Updates page', () => {
       needsUpdate({ report: { items: [NODE.report.items[1]] } }),
       false,
       'an advisory with no fix is no update'
+    );
+  });
+
+  it('offers release notes for every component the page can list', () => {
+    const waiting = { id: 'agent:codex', kind: 'agent', state: 'waiting' };
+    const missing = { id: 'system:git', kind: 'system', state: 'missing' };
+    assert.deepEqual(
+      [...NODE.report.items, waiting, missing].filter(hasReleaseNotes),
+      [...NODE.report.items.slice(0, 3), waiting, missing]
     );
   });
 

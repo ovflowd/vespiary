@@ -69,6 +69,7 @@ export async function saveLane(ctx, old, next) {
     if (!saved) {
       throw conflict('Queue changed');
     }
+    await ctx.services.eventsLog.append('merge.updated');
   });
 }
 /** The branch holding the reviewed head. A recovery push can leave the branch

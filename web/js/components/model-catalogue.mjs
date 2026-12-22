@@ -6,6 +6,7 @@ import {
   summarizeFits,
 } from '../lib/marketplace.mjs';
 import { ActionButton } from './buttons.mjs';
+import { FieldRow } from './field-row.mjs';
 import { Icon } from './icons.mjs';
 import { MarketplaceDetail } from './marketplace.mjs';
 import { Installations, modelNodeLabel } from './model-installation.mjs';
@@ -205,11 +206,11 @@ function ModelAction({
     row.runtimes.some((/** @type {any} */ runtime) => runtime.models.length)
   ).length;
   return html`<div class="model-install stack">
-    <div class="row control-row">
+    ${count ? html`<${Badge} tone="ok">Installed on ${plural(count, 'node')}<//>` : null}
+    <${FieldRow}>
       ${selector?.(primary)}
-      ${count ? html`<${Badge} tone="ok">Installed on ${plural(count, 'node')}<//>` : null}
       ${primary && onInstall && !installed?.has(key) && !pulling?.has(key) ? html`<${ActionButton} class="primary" denied=${unavailable} onClick=${() => onInstall(primary)}>Install ${primary.label}<//>` : null}
-    </div>
+    <//>
     <${InstallNote} unavailable=${unavailable} message=${message} />
   </div>`;
 }

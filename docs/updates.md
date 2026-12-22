@@ -10,8 +10,12 @@ could not be checked. The list includes available updates, pending restarts, mis
 tools and components with a known fix for a security advisory. On **Nodes**, **Update** shows
 one node's list and **Info** shows every component, including optional CLIs you haven't installed.
 
-On **Updates**, choose a node and component under **Release notes** to search changes or
-show only security fixes. The daemon fetches up to 30 recent public GitHub releases on
+On **Updates**, open **Release notes** on any component’s row. The dialog shows releases newer
+than the installed version through the target version, newest first. For longer notes, search or
+select **Security fixes only**. Close the dialog with **Close** or Esc. For system tools, follow
+**Upstream changelog** to read the notes at the source.
+
+For Vespiary, Claude Code and Codex, the daemon fetches up to 30 recent public GitHub releases on
 demand and caches them for six hours. The dashboard also includes Vespiary’s local
 changelog. Run `vespiary updates releases vespiary` for the upstream notes in the terminal.
 

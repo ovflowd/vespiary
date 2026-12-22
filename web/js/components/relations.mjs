@@ -11,7 +11,6 @@ import { confirmAction, Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip, Tooltip } from './tooltip.mjs';
-import { JobTitle } from './truncated-text.mjs';
 import { StateBadge, Card } from './ui.mjs';
 
 /** @type {Record<string,string>} */
@@ -55,76 +54,17 @@ export function RelationBadge({ edge, source, label, compact }) {
   >`;
 }
 
-/** @type {Record<string,string>} */
-const incomingLabels = {
-  fixOf: 'Fixed by',
-  followUpOf: 'Followed up by',
-  references: 'Referenced by',
-};
-
-/** @param {{item:any,label:import('../types.d.ts').Markup,position?:string}} props - A related job in the page header */
-function HeaderRelation({ item, label, position }) {
-  return html`<div class="small job-header-relation">
-    ${label}
-    <${JobTitle} job=${item} href=${href(jobPath(item.id))} />
-    <${StateBadge} state=${item.state} />
-    ${position && html`<span>${position}</span>`}
-  </div>`;
-}
-
-/** @param {{job:any,header?:boolean}} props - Current job */
-export function Lineage({ job, header }) {
-  const rows = job.stack ?? [];
-  /** @type {any[]} */
-  const ancestors = [];
-  let item = rows.find((/** @type {any} */ r) => r.id === job.id);
-  const visited = new Set();
-  while (item?.relatedId && !visited.has(item.id)) {
-    visited.add(item.id);
-    item = rows.find((/** @type {any} */ r) => r.id === item.relatedId);
-    if (item) {
-      ancestors.unshift(item);
-    }
-  }
-  return html`${header && ancestors.length > 1 && html`<div class="small job-header-ancestors">${ancestors.map(a => html`${link(a)} › `)}${job.title}</div>`}
-  ${job.relations?.map((/** @type {any} */ edge) => {
-    if (header) {
-      const siblings = rows.filter(
-        (/** @type {any} */ r) => r.relatedId === edge.id && r.type === 'parent'
-      );
-      const round = job.metadata?.reviewRound;
-      const label =
-        edge.type === 'fixOf'
-          ? `Fixes${round ? ` (round ${round})` : ''}`
-          : `${names[edge.type]}${round ? ` round ${round}` : ''} of`;
-      const position =
-        edge.type === 'parent' && siblings.length > 1
-          ? `(${siblings.findIndex((/** @type {any} */ r) => r.id === job.id) + 1} of ${siblings.length})`
-          : undefined;
-      return html`<${HeaderRelation}
-        item=${edge}
-        label=${html`<${RelationBadge} edge=${edge} label=${label} />`}
-        position=${position}
-      />`;
-    }
-    return html`<div class="small muted lineage">
-      <${RelationBadge} edge=${edge} />
-      ${job.metadata?.reviewRound > 0 && ['fixOf', 'reviewOf'].includes(edge.type) ? `round ${job.metadata.reviewRound}` : ''}
-      of
-      <a href=${href(jobPath(edge.id))}>${edge.title}</a>
-    </div>`;
-  })}
-  ${
-    header &&
-    job.relatedJobs?.map(
-      (/** @type {any} */ row) =>
-        Object.hasOwn(incomingLabels, row.type) &&
-        html`<${HeaderRelation}
-          item=${row}
-          label=${html`<span>${incomingLabels[row.type]}</span>`}
-        />`
-    )
-  }`;
+/** @param {{job:any}} props - Current job */
+export function Lineage({ job }) {
+  return job.relations?.map(
+    (/** @type {any} */ edge) =>
+      html`<div class="small muted lineage">
+        <${RelationBadge} edge=${edge} />
+        ${job.metadata?.reviewRound > 0 && ['fixOf', 'reviewOf'].includes(edge.type) ? `round ${job.metadata.reviewRound}` : ''}
+        of
+        <a href=${href(jobPath(edge.id))}>${edge.title}</a>
+      </div>`
+  );
 }
 
 /** @param {{job:any,sub?:boolean,finding?:string,findingKey?:string,label?:string}} props - Source and optional review evidence */

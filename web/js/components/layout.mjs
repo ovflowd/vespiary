@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 
 import { chatAvailable, chatIdentity, chatOpen } from '../lib/chat.mjs';
 import { RELEASES_URL } from '../lib/constants.mjs';
+import { plural } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { CONNECTION_TEXT, connection } from '../lib/live.mjs';
+import { queueCounts } from '../lib/merge-queue.mjs';
+import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { href, location } from '../lib/router.mjs';
 import { authState, signOut } from '../lib/session.mjs';
 import { status } from '../lib/status.mjs';
@@ -240,6 +243,39 @@ const SidebarHeading = ({ compact, onToggle }) => {
 };
 
 /**
+ * Opens the drawer on small screens. While it is closed, a dot and the tooltip
+ * sum up the queues it hides.
+ *
+ * @param {{ buttonRef: import('preact').Ref<HTMLButtonElement>, open: boolean, onOpen: () => void }} props
+ * - Where to keep the button, whether the drawer is open and how to open it
+ * @returns {Markup} The menu button
+ */
+const MenuButton = ({ buttonRef, open, onOpen }) => {
+  const merges = useMergeQueue().data;
+  const { active, tone, mergeText } = queueCounts(status.value?.jobs, merges);
+  const jobText = active ? plural(active, 'active job') : '';
+  const summary = open ? '' : [jobText, mergeText].filter(Boolean).join('. ');
+
+  return html`<${Tooltip}
+    content=${summary || 'Open navigation'}
+    toggleOnClick=${false}
+  >
+    <button
+      ref=${buttonRef}
+      type="button"
+      class="ghost icon"
+      aria-label="Open navigation"
+      aria-expanded=${open}
+      aria-controls="sidebar"
+      onClick=${onOpen}
+    >
+      <${Icon} name="menu" />
+      ${summary && html`<span class="merge-dot" data-tone=${tone}></span>`}
+    </button>
+  <//>`;
+};
+
+/**
  * The signed-in frame: skip link, top bar and sidebar on small screens, and the
  * page.
  *
@@ -269,19 +305,11 @@ export const Shell = ({ children }) => {
       >Skip to content</a
     >
     <div class="topbar">
-      <${Tooltip} content="Open navigation" toggleOnClick=${false}>
-        <button
-          ref=${navToggle}
-          type="button"
-          class="ghost icon"
-          aria-label="Open navigation"
-          aria-expanded=${navOpen}
-          aria-controls="sidebar"
-          onClick=${() => setNavOpen(true)}
-        >
-          <${Icon} name="menu" />
-        </button>
-      <//>
+      <${MenuButton}
+        buttonRef=${navToggle}
+        open=${navOpen}
+        onOpen=${() => setNavOpen(true)}
+      />
       <strong>${authState.value?.instance.name ?? 'Vespiary'}</strong>
       ${chat ? html`<${ChatButton} class="topbar-chat" />` : null}
       <${Bell} />

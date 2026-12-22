@@ -4,15 +4,17 @@ import { api } from '../lib/api.mjs';
 import { RELEASES_URL } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { parseChangelog, releaseOrder } from '../lib/release-notes.mjs';
+import {
+  parseChangelog,
+  releaseOrder,
+  updateReleases,
+} from '../lib/release-notes.mjs';
 import { status } from '../lib/status.mjs';
+import { hasReleaseNotes } from '../lib/updates.mjs';
 import { Modal } from './dialog.mjs';
-import { SelectField } from './fields.mjs';
 import { ReleaseNotes } from './release-notes.mjs';
 import { SkeletonText } from './skeleton.mjs';
-import { Card } from './ui.mjs';
-
-/** @import { Release } from '../lib/release-notes.mjs' */
+import { ErrorNotice } from './ui.mjs';
 
 const repositories = new Map([
   ['vespiary', 'ovflowd/vespiary'],
@@ -38,11 +40,23 @@ const bundled = async signal => {
     }));
 };
 
+const changelogs = new Map([
+  ['system:node', 'https://github.com/nodejs/node/blob/main/CHANGELOG.md'],
+  [
+    'system:git',
+    'https://github.com/git/git/tree/master/Documentation/RelNotes',
+  ],
+  ['system:tmux', 'https://github.com/tmux/tmux/blob/master/CHANGES'],
+  ['system:bubblewrap', 'https://github.com/containers/bubblewrap/releases'],
+  ['system:openssh', 'https://www.openssh.com/releasenotes.html'],
+  ['system:docker', 'https://docs.docker.com/engine/release-notes/'],
+  ['system:ollama', 'https://github.com/ollama/ollama/releases'],
+]);
+
 /**
- * Combine published notes with local history, respecting the node's update line.
- * @param {any} item - Selected update report item
+ * Keep bundled notes usable when the daemon cannot be reached.
+ * @param {any} item - Selected update
  * @param {AbortSignal} signal - Cancel when closed
- * @returns {Promise<Release[]>} Available history
  */
 const history = async (item, signal) => {
   const component = item.id.replace(/^agent:/, '');
@@ -50,65 +64,73 @@ const history = async (item, signal) => {
     component === 'vespiary' ? bundled(signal).catch(() => []) : [],
     api.get(`/updates/releases/${component}`, { signal }).catch(() => null),
   ]);
-  const rows = new Map();
-  for (const row of [...(remote?.releases ?? []), ...local]) {
-    if (
-      item.latest &&
-      releaseOrder(row.version, item.latest) > 0 &&
-      row.version !== item.installed
-    ) {
-      continue;
-    }
-    if (
-      row.version.includes('-') &&
-      !item.installed?.includes('-') &&
-      row.version !== item.latest
-    ) {
-      continue;
-    }
-    rows.set(row.version, row);
-  }
-  for (const version of [item.installed, item.latest]) {
-    if (version && !rows.has(version)) {
-      rows.set(version, { version });
-    }
-  }
-  return [...rows.values()].toSorted((a, b) =>
-    releaseOrder(b.version, a.version)
+  const releases = updateReleases(
+    [...(remote?.releases ?? []), ...local],
+    item.installed,
+    item.latest
   );
+  if (!remote && !releases.length) {
+    throw new Error('Could not load release notes.');
+  }
+  return releases;
 };
 
-/** @param {{item:any}} props - Selected component */
-const Published = ({ item }) => {
+/** @param {{item:any,repo:string}} props - Selected component */
+const Published = ({ item, repo }) => {
   const resource = useResource(
     signal => history(item, signal),
     [item.id, item.installed, item.latest]
   );
+  if (resource.error) {
+    return html`<${ErrorNotice}
+      error=${resource.error}
+      retry=${resource.reload}
+    />`;
+  }
+  const releases = resource.data ?? [];
   return resource.loading
     ? html`<${SkeletonText} label="Loading release notes" />`
     : html`<${ReleaseNotes}
-        releases=${resource.data ?? []}
+        releases=${releases}
         installed=${item.installed}
-        repo=${repositories.get(item.id)}
-        searchable
+        repo=${repo}
+        searchable=${releases.length > 1 || (releases[0]?.notes?.length ?? 0) > 600}
       />`;
 };
 
 /** @param {{item:any}} props - Component from a node's report */
 export const ReleaseButton = ({ item }) => {
   const [open, setOpen] = useState(false);
-  if (!repositories.has(item.id)) {
+  if (!hasReleaseNotes(item)) {
     return null;
   }
+  const repo = repositories.get(item.id);
+  const url = repo
+    ? `https://github.com/${repo}/releases`
+    : changelogs.get(item.id);
+  const versions = [...new Set([item.installed, item.latest])].filter(Boolean);
   return html`<button
       class="small ghost"
       type="button"
+      aria-haspopup="dialog"
       aria-label=${`${item.label} release notes`}
       onClick=${() => setOpen(true)}
     >
       Release notes
     </button>
-    ${open ? html`<${Modal} open wide title=${`${item.label} release notes`} onClose=${() => setOpen(false)}><${Published} item=${item} /><//>` : null}`;
+    <${Modal}
+      open=${open}
+      wide
+      class="release-dialog"
+      title=${`${item.label} release notes`}
+      onClose=${() => setOpen(false)}
+    >
+      <div class="row">
+        <strong>${versions.join(' → ')}</strong>
+        ${url ? html`<a href=${url} target="_blank" rel="noopener noreferrer">Upstream changelog</a>` : null}
+      </div>
+      ${repo ? html`<${Published} key=${item.id + item.installed + item.latest} item=${item} repo=${repo} />` : html`<p class="muted" role="status">No release notes supplied.</p>`}
+    <//>`;
 };
 
 /** @param {{version:string,since:string,onClose:()=>void}} props - Upgrade range */
@@ -149,38 +171,5 @@ export const UpgradeNotes = () => {
         since=${previous}
         onClose=${() => setPrevious('')}
       />`
-    : null;
-};
-
-/**
- * Keep history available when all nodes are current and the update table is empty.
- * @param {{nodes:any[]}} props - Latest node reports
- */
-export const ReleaseBrowser = ({ nodes }) => {
-  const [selected, setSelected] = useState('');
-  const choices = nodes.flatMap(node =>
-    (node.report?.items ?? [])
-      .filter(
-        (/** @type {any} */ item) => repositories.has(item.id) && item.installed
-      )
-      .map((/** @type {any} */ item) => ({
-        label: `${node.name} · ${item.label} ${item.installed}`,
-        value: `${node.id}/${item.id}`,
-        item,
-      }))
-  );
-  const current = choices.find(row => row.value === selected);
-  return choices.length
-    ? html`<${Card} title="Release notes">
-        <div class="card-flow">
-          <${SelectField}
-            label="Node and component"
-            options=${[{ value: '', label: 'Choose a component' }, ...choices]}
-            value=${current?.value ?? ''}
-            onChange=${setSelected}
-          />
-          ${current ? html`<${Published} key=${current.value} item=${current.item} />` : null}
-        </div>
-      <//>`
     : null;
 };

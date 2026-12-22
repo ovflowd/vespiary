@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { useProjectSubmit } from '../../components/dialog.mjs';
+import { FieldRow } from '../../components/field-row.mjs';
 import {
   ChipsField,
   SelectField,
@@ -63,16 +64,18 @@ const TypedRepo = ({ account, onPick, onBack }) => {
         });
       }}
     >
-      <${TextField}
-        label="Repository URL"
-        value=${url}
-        onInput=${setUrl}
-        required=${true}
-        mono=${true}
-        placeholder=${account.method === 'ssh' ? `git@${account.host}:org/repo.git` : `https://${account.host}/org/repo.git`}
-        hint=${`${account.label} has git access only, with no API to list its repositories.`}
-      />
-      <div class="row"><button type="submit" class="primary">Next</button></div>
+      <${FieldRow}>
+        <${TextField}
+          label="Repository URL"
+          value=${url}
+          onInput=${setUrl}
+          required=${true}
+          mono=${true}
+          placeholder=${account.method === 'ssh' ? `git@${account.host}:org/repo.git` : `https://${account.host}/org/repo.git`}
+          hint=${`${account.label} has git access only, with no API to list its repositories.`}
+        />
+        <button type="submit" class="primary">Next</button>
+      <//>
     </form>
   </div>`;
 };

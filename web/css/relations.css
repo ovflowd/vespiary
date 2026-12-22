@@ -178,18 +178,28 @@ a.stack-step:hover {
 .stack-disclosure > .disclosure-body {
   padding: 0;
 }
-.job-header-ancestors {
-  overflow-wrap: anywhere;
-}
-.job-header-relation {
+.job-header-context,
+.job-relation-list > li {
   display: flex;
   align-items: center;
   gap: 0.4rem;
 }
-.job-header-relation > :not(.single-value) {
-  flex: none;
-  white-space: nowrap;
+.job-header-context > .single-value,
+.job-relations-trigger {
+  min-width: 0;
 }
-.job-header-relation > .badge {
-  margin-inline-end: 0;
+.job-header-context > button:not(.job-relations-trigger) {
+  flex: none;
+}
+/* The sheet gives one scrolling row to its content. */
+.job-relation-groups {
+  overflow: auto;
+}
+.job-relation-list {
+  padding: 0;
+  list-style: none;
+}
+.job-relation-list > li {
+  flex-wrap: wrap;
+  padding-block: 0.3rem;
 }

@@ -5,6 +5,7 @@ import {
   parseChangelog,
   releaseOrder,
   sectionsFor,
+  updateReleases,
 } from '../release-notes.mjs';
 
 it('keeps fenced examples and accepts linked Keep a Changelog headings', () => {
@@ -66,4 +67,24 @@ it('compares prereleases and excludes unknown labels from new versions', () => {
   assert.ok(releaseOrder('1.0.0-rc.10', '1.0.0') < 0);
   assert.equal(releaseOrder('1.2.3+build', 'v1.2.3'), 0);
   assert.ok(Number.isNaN(releaseOrder('local', '1.0.0')));
+});
+
+it('limits updates to unique releases after installation through the selected target', () => {
+  const rows = [
+    '1.0.0',
+    '1.1.0',
+    '1.2.0-rc.1',
+    '1.3.0',
+    '1.2.0',
+    'v1.1.0',
+    'unknown',
+  ].map(version => ({ version }));
+  assert.deepEqual(updateReleases(rows, '1.0.0', '1.2.0'), [rows[4], rows[5]]);
+  assert.deepEqual(updateReleases(rows, '1.2.0-rc.0', '1.2.0'), [
+    rows[4],
+    rows[2],
+  ]);
+  assert.deepEqual(updateReleases(rows, '1.2.0', '1.2.0'), [rows[4]]);
+  assert.deepEqual(updateReleases(rows, '1.2.0', null), [rows[3]]);
+  assert.deepEqual(updateReleases(rows, null, '1.0.0'), [rows[0]]);
 });

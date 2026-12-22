@@ -9,9 +9,6 @@
   background: var(--danger);
   color: var(--danger-contrast);
 }
-.job-header-bar > .job-header-actions {
-  margin-inline-start: auto;
-}
 .job-moves > span {
   align-self: center;
   padding-inline: 0.55rem;

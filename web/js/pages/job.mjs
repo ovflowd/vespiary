@@ -19,6 +19,7 @@ import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
+import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { jobPath, location, navigate, setQuery } from '../lib/router.mjs';
 import { usePending } from './approvals/use-pending.mjs';
@@ -30,7 +31,6 @@ import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
 import { MemoryLinks } from './memory.mjs';
-import { useMergeQueue } from './merge-queue.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

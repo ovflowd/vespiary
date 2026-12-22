@@ -428,7 +428,9 @@ echo ${next} >refs/heads/main
       if (scenario === 'unknown') {
         const legacy = structuredClone(final);
         legacy.entries[0].state = 'needs verification';
+        const updates = t.eventsOf('merge.updated').length;
         await saveLane(ctx, final, legacy);
+        assert.equal(t.eventsOf('merge.updated').length, updates + 1);
         await verifyBlocked();
         const tip = await run('rev-parse', 'main');
         await assert.rejects(

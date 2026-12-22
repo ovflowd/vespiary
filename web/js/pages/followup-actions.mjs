@@ -11,16 +11,15 @@ import { bulkScope } from './followup-filters.mjs';
 
 /** @param {{items:any[],refresh:()=>void,bulk?:boolean}} props - Open findings */
 export function FindingActions({ items, refresh, bulk = false }) {
-  const [reason, setReason] = useDraftValue(
-    bulk ? 'bulk' : `finding:${items[0].id}`,
-    ''
-  );
+  const key =
+    items.length > 1 ? `group:${items[0].groupId}` : `finding:${items[0].id}`;
+  const [reason, setReason] = useDraftValue(bulk ? 'bulk' : key, '');
   const ids = items.map(item => item.id);
   const { queueable, exportable } = bulkScope(items, ids);
   const privateSelection = items.some(item => item.privateContext);
   const jobHint = privateSelection
     ? 'Private findings cannot be copied into a job.'
-    : 'Select findings from one project.';
+    : 'Select up to 100 findings from one project.';
   const exportHint = privateSelection
     ? 'Private findings cannot be published.'
     : 'Connect a GitHub or GitLab account to each project’s original repository in Git settings.';
@@ -59,7 +58,7 @@ export function FindingActions({ items, refresh, bulk = false }) {
             onInput=${(/** @type {any} */ e) => setReason(e.currentTarget.value)}
         /></label>
         <${ActionButton} onClick=${() => run('dismiss')}
-          >Dismiss ${bulk ? items.length : 'finding'}<//
+          >Dismiss ${bulk || items.length > 1 ? items.length : 'finding'}<//
         >
       </div><//
     > `;

@@ -17,6 +17,17 @@ import {
 /** @import {RouteContext,Auth} from '../types.d.ts' */
 /** @import {FastifyInstance} from 'fastify' */
 export const followupQuery = z.strictObject({
+  groupId: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  grouped: z.enum(['page', 'selection']).optional(),
+  offset: z.coerce.number().int().min(0).max(2147483647).optional(),
+  status: z.enum(['Open', 'Dismissed', 'Exported', 'Job queued']).optional(),
+  search: z.string().max(500).optional(),
+  category: z.string().max(200).optional(),
+  project: z.string().max(500).optional(),
+  severity: z.string().max(50).optional(),
   dismissed: z
     .enum(['0', '1'])
     .transform(value => value === '1')
@@ -105,44 +116,18 @@ const registryRoutes = [
      * @param request - HTTP request */
     async handler(context, request) {
       const scope = await scopeFor(context, authOf(request));
-      const page = await context.services.followups.list(
-        scope,
-        validate(followupQuery, request.query)
-      );
+      const options = validate(followupQuery, request.query);
+      const service = context.services.followups;
+      const load = options.grouped ? service.groups : service.list;
+      const page = await load(scope, options);
       const swarm = await context.services.settings.get('swarm');
       const { enabled, paused, convergence } = swarm.review;
-      const connected = new Set();
-      if (authOf(request).role === 'admin') {
-        const projects = new Map(
-          page.items
-            .filter(item => item.fileUrl && !item.privateContext)
-            .map(item => [item.projectId, item])
-        );
-        for (const [id, item] of projects) {
-          const project = await context.services.projects.get(id, {
-            idOnly: true,
-          });
-          const { repo, account } = await resolveProject(
-            context.services,
-            project
-          );
-          if (repo && account && publicIssueTarget(item, repo, account)) {
-            connected.add(id);
-          }
-        }
-      }
-      return {
-        ...page,
-        review: { enabled, paused, convergence },
-        items: page.items.map(item => ({
-          ...item,
-          canExport: Boolean(
-            item.fileUrl &&
-            !item.privateContext &&
-            connected.has(item.projectId)
-          ),
-        })),
-      };
+      const items = await withExport(
+        context,
+        authOf(request).role === 'admin',
+        page.items
+      );
+      return { ...page, review: { enabled, paused, convergence }, items };
     },
   },
   {
@@ -153,10 +138,16 @@ const registryRoutes = [
      * @param request - HTTP request */
     async handler(context, request) {
       const scope = await scopeFor(context, authOf(request));
-      return context.services.followups.get(
+      const item = await context.services.followups.get(
         scope,
         validate(idParams, request.params).id
       );
+      const [detail] = await withExport(
+        context,
+        authOf(request).role === 'admin',
+        [item]
+      );
+      return detail;
     },
   },
   {
@@ -198,3 +189,32 @@ const exportRoute = {
     return { markdown: followupText(item) };
   },
 };
+
+/** @param {RouteContext} context - Daemon
+ * @param {boolean} admin - Can publish
+ * @param {import('#services/review/followups.mjs').Followup[]} items - Visible findings */
+async function withExport(context, admin, items) {
+  const connected = new Set();
+  if (admin) {
+    const projects = new Map(
+      items
+        .filter(item => item.fileUrl && !item.privateContext)
+        .map(item => [item.projectId, item])
+    );
+    for (const [id, item] of projects) {
+      const project = await context.services.projects.get(id, {
+        idOnly: true,
+      });
+      const { repo, account } = await resolveProject(context.services, project);
+      if (repo && account && publicIssueTarget(item, repo, account)) {
+        connected.add(id);
+      }
+    }
+  }
+  return items.map(item => ({
+    ...item,
+    canExport: Boolean(
+      item.fileUrl && !item.privateContext && connected.has(item.projectId)
+    ),
+  }));
+}

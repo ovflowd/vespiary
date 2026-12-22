@@ -4331,6 +4331,87 @@
         "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
         "parameters": [
           {
+            "name": "groupId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          {
+            "name": "grouped",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "page",
+                "selection"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Open",
+                "Dismissed",
+                "Exported",
+                "Job queued"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 50
+            }
+          },
+          {
             "name": "dismissed",
             "in": "query",
             "required": false,
@@ -20318,7 +20399,7 @@
           "Cluster"
         ],
         "summary": "Read the local tunnel endpoint",
-        "description": "Roles: `admin`.\n\nOn a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, `transport: hub` gives the listening state, WebSocket URL, authentication method, connected count, satellites with latency and last reconnect, recent connection events and in-memory traffic since startup for the last hour, day and week. Each traffic window (hour, day, week) includes from (Unix ms) and intervalMs (3 minutes, 1 hour or 6 hours respectively). Each calls (operation) or requests (METHOD /path) row includes series (completion counts from oldest interval to current), lastSeen (Unix ms), bytesIn and bytesOut (associated hub frame bytes including retries), and p50Ms and p95Ms (nearest rank of up to 40 recent durations including waits, null without samples). Window errors include failed and timedOut calls. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
+        "description": "Roles: `admin`.\n\nOn a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, `transport: hub` gives the listening state, WebSocket URL, authentication method, connected count, satellites with latency and last reconnect, recent connection events and in-memory traffic since startup for the last hour, day and week. Traffic includes startedAt (Unix ms) for the in-memory tracker. Each traffic window (hour, day, week) includes from (Unix ms) and intervalMs (3 minutes, 1 hour or 6 hours respectively). Each calls (operation) or requests (METHOD /path) row includes series (completion counts from oldest interval to current), lastSeen (Unix ms), bytesIn and bytesOut (associated hub frame bytes including retries), and p50Ms and p95Ms (nearest rank of up to 40 recent durations including waits, null without samples). Window errors include failed and timedOut calls. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
         "responses": {
           "200": {
             "description": "OK",

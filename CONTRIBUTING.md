@@ -122,6 +122,10 @@ shared components in `web/js/components/` (`ui.mjs`, `notice.mjs`, `fields.mjs`,
 again, and a new pattern goes there as a component, in a module of its own. Give every control a
 visible label or a `label` prop, and every icon-only button a `label`.
 
+For alignment, put a toolbar's controls in `control-row`, a field with a button beside it in
+`FieldRow` (`field-row.mjs`), and fields side by side in `form-grid`. A plain `row` centers its
+items, which misaligns controls under labels and hints.
+
 An integration kind's icon (`IntegrationIcon`, set in `web/js/lib/integration-kinds.mjs`) is its
 brand mark from Simple Icons when its data names no license for that mark but the project's own
 CC0, else one of the dashboard's own icons; no two kinds share one. That data is not complete, and

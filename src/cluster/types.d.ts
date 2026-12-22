@@ -355,7 +355,9 @@ export interface NodeTunnel {
   alive: boolean;
   requests: number;
   /** When the hub sent the ping still waiting for its pong (monotonic). */
-  pingAt: number | null;
+  pingAt: ReturnType<
+    typeof import('node:perf_hooks').performance.eventLoopUtilization
+  > | null;
   lastPongAt: number | null;
   /** Why the hub is closing it, when it knows better than the close code. */
   closing: string | null;

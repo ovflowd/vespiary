@@ -104,3 +104,29 @@ export const sectionsFor = (release, query, security) => {
     return [{ label, source }];
   });
 };
+
+/**
+ * Keep the installed release line, excluding the baseline and any later targets.
+ * A component already at its target only has that version's notes.
+ * @param {Release[]} rows - Published releases followed by bundled history
+ * @param {string|null} [installed] - Running version, if any
+ * @param {string|null} [latest] - Target version, if known
+ */
+export const updateReleases = (rows, installed, latest) => {
+  /** @type {Map<string,Release>} */
+  const versions = new Map();
+  const baseline = installed === latest ? 0 : 1;
+  const prerelease = installed?.includes('-') || latest?.includes('-');
+  for (const row of rows) {
+    if (
+      (!installed || releaseOrder(row.version, installed) >= baseline) &&
+      (!latest || releaseOrder(row.version, latest) <= 0) &&
+      (prerelease || !row.version.includes('-'))
+    ) {
+      versions.set(row.version.replace(/^v/, ''), row);
+    }
+  }
+  return [...versions.values()].toSorted((a, b) =>
+    releaseOrder(b.version, a.version)
+  );
+};

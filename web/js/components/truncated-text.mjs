@@ -15,7 +15,7 @@ import { Tooltip } from './tooltip.mjs';
  */
 export const workTitle = (title, root) =>
   (root || title).replace(
-    /^(?:Fix:\s*|(?:(?:Fix|Review) )+round \d+:\s*)+/u,
+    /^(?:Fix:\s*|Fix\s+(?=Fix(?:[:\s]|$))|(?:(?:Fix|Review) )+round \d+:\s*)+/u,
     ''
   ) ||
   root ||
@@ -24,14 +24,15 @@ export const workTitle = (title, root) =>
 /**
  * Attach the overflow tooltip to the original control so focus and clicks
  * keep working. Composite controls mark their shrinking parts with .truncate.
- * @param {{text:string, original?:string, detail?:string, composite?:boolean, children:import('preact').VNode<any>}} props - Visible value, stored title, control description and trigger
- * @returns {Markup} Single-line trigger and its tooltip
+ * @param {{text:string, original?:string, detail?:string, composite?:boolean, multiline?:boolean, children:import('preact').VNode<any>}} props - Visible value, stored title, control description and trigger
+ * @returns {Markup} Trigger and its overflow tooltip
  */
 export const TruncatedText = ({
   text,
   original,
   detail,
   composite,
+  multiline,
   children,
 }) => {
   const ref = useRef(/** @type {HTMLElement|null} */ (null));
@@ -46,12 +47,18 @@ export const TruncatedText = ({
       : [trigger];
     /** Recheck after a column resize or a live update. */
     const measure = () =>
-      setCut(parts.some(part => part.scrollWidth > part.clientWidth));
+      setCut(
+        parts.some(
+          part =>
+            part.scrollWidth > part.clientWidth ||
+            (multiline && part.scrollHeight > part.clientHeight)
+        )
+      );
     const observer = new ResizeObserver(measure);
     parts.forEach(part => observer.observe(part));
     measure();
     return () => observer.disconnect();
-  }, [text, composite]);
+  }, [text, composite, multiline]);
   const changed = original && original !== text;
   let content = /** @type {Markup} */ (detail);
   if (changed) {
@@ -70,6 +77,7 @@ export const TruncatedText = ({
   });
   return html`<${Tooltip}
     content=${content}
+    preferBelow=${multiline}
     description=${children.props['aria-description'] ? null : (detail ?? null)}
     toggleOnClick=${!interactive}
     >${trigger}<//
@@ -82,8 +90,9 @@ export const TruncatedText = ({
  * @returns {Markup} Job link
  */
 export const JobTitle = ({ job, href, class: extra, description }) => {
-  const original = job.title ?? job.id;
-  const text = workTitle(original, job.autopilot?.rootTitle);
+  const title = job.title ?? job.id;
+  const original = job.originalTitle ?? title;
+  const text = workTitle(title, job.autopilot?.rootTitle);
   return html`<${TruncatedText}
     text=${text}
     original=${original}

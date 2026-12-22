@@ -1,0 +1,212 @@
+import { useState } from 'preact/hooks';
+
+import { DetailsButton } from '../components/details-button.mjs';
+import { RelatedRunAgain } from '../components/job-actions.mjs';
+import { Markdown } from '../components/markdown.mjs';
+import { ActionsCell } from '../components/row-actions.mjs';
+import { SkeletonText } from '../components/skeleton.mjs';
+import { JobTitle, TruncatedText } from '../components/truncated-text.mjs';
+import { Badge, ErrorNotice, Time, usePrefixedId } from '../components/ui.mjs';
+import { UserLink } from '../components/user-link.mjs';
+import { api } from '../lib/api.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { href, jobPath } from '../lib/router.mjs';
+import { FindingActions, MoreActions } from './followup-actions.mjs';
+import { statusOf } from './followup-filters.mjs';
+
+/** @param {any} item - A single row or the representative of a closed group */
+export function occurrences(item) {
+  return (
+    item.selection?.map((/** @type {string} */ id) => ({
+      id,
+      groupId: item.groupId,
+      project: item.project,
+      projectId: item.projectId,
+      privateContext: item.privateContext,
+      canExport: item.canExport,
+    })) ?? [item]
+  );
+}
+
+/** @param {{first:any,row:(item:any)=>any,colspan:number}} props - Load evidence on disclosure */
+function Members({ first, row, colspan }) {
+  const params = new URLSearchParams({
+    grouped: 'page',
+    groupId: first.groupId,
+    status: statusOf(first),
+    limit: '1',
+  });
+  const { data, error } = useResource(
+    signal => api.get(`/followups?${params}`, { signal }),
+    [String(params), first.selection.join()]
+  );
+  return data
+    ? data.items.map(row)
+    : html`<tr>
+        <td colspan=${colspan}>
+          ${error ? html`<${ErrorNotice} error=${error} />` : html`<${SkeletonText} count=${1} label="Group findings" />`}
+        </td>
+      </tr>`;
+}
+
+/** @param {{members:any[],items:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:(()=>void)|null},columnCount:number,admin:boolean,detail:boolean,refresh:()=>void}} props - Server group */
+export function FindingGroup({ members, filtered, selection, ...props }) {
+  const [expanded, expand] = useState(filtered);
+  const id = usePrefixedId('finding-group');
+  const first = members[0];
+  const entries = members.flatMap(occurrences);
+  const { checked, partial, toggle } = selection(entries);
+  /** @param {any} item - One occurrence */
+  const row = item =>
+    html`<${FindingRow}
+      key=${item.id}
+      ...${props}
+      ...${selection([item])}
+      item=${item}
+    />`;
+  if (entries.length === 1) {
+    return row(first);
+  }
+  const { location, class: category } = first.finding;
+  const site = `${location.file}:${location.symbol || location.line}`;
+  return html`<tr>
+      ${toggle && html`<td class="select-cell"><input type="checkbox" aria-label=${`Select group ${site}`} checked=${checked} indeterminate=${partial} onChange=${toggle} /></td>`}
+      <td colspan=${props.columnCount - 1} class="finding-group break-anywhere">
+        <div class="row">
+          <${Badge}>${entries.length} findings<//>
+          <strong>${first.project} · ${category}</strong><code>${site}</code>
+          ${filtered && html`<span>${members.filter(i => i.matches).length} matching</span>`}
+        </div>
+      </td>
+      <${ActionsCell}>
+        ${props.admin && statusOf(first) === 'Open' && html`<${FindingActions} items=${entries} refresh=${props.refresh} />`}
+        <${DetailsButton}
+          expanded=${expanded}
+          controls=${id}
+          onClick=${() => expand(!expanded)}
+        />
+      <//>
+    </tr>
+    <tr hidden=${!expanded} id=${id}>
+      <td colspan=${props.columnCount + Number(Boolean(toggle))}>
+        ${expanded && html`<strong>${category} · ${entries.length} occurrences</strong>`}
+      </td>
+    </tr>
+    ${expanded && (first.selection ? html`<${Members} first=${first} row=${row} colspan=${props.columnCount + Number(Boolean(toggle))} />` : members.map(row))}`;
+}
+
+/** @param {{item:any,items:any[],detail:boolean,columnCount:number,admin:boolean,checked:boolean,toggle:(()=>void)|null,refresh:()=>void}} props - One finding */
+export function FindingRow({
+  item,
+  items,
+  detail,
+  columnCount,
+  admin,
+  checked,
+  toggle,
+  refresh,
+}) {
+  const [expanded, expand] = useState(detail);
+  const id = usePrefixedId('finding-details');
+  const f = item.finding;
+  const file = `${f.location.file}:${f.location.line}`;
+  const code = html`<code>${file}</code>`;
+  return html`<tr>
+      ${toggle && html`<td class="select-cell"><input type="checkbox" aria-label=${`Select ${file}`} checked=${checked} onChange=${toggle} /></td>`}
+      <td>
+        <${Badge}
+          tone=${{ critical: 'danger', high: 'danger', medium: 'warn' }[String(f.severity)] ?? 'neutral'}
+          >${f.severity}<//
+        >
+      </td>
+      <td><${Badge} plain>${f.class}<//></td>
+      <td class="finding-summary">
+        ${item.matches === false && html`<small>Outside filters</small>`}
+        <${TruncatedText} text=${f.suggestion} multiline
+          ><span class="finding-title">${f.suggestion}</span><//
+        >
+      </td>
+      <${FindingSource} item=${item} />
+      <td class="finding-location">
+        <${TruncatedText} text=${file}>
+          ${item.fileUrl ? html`<a href=${item.fileUrl}>${code}</a>` : code}
+        <//>
+      </td>
+      <td class="finding-age"><${Time} at=${item.createdAt} /></td>
+      <${ActionsCell}>
+        ${admin && statusOf(item) === 'Open' && html`<${FindingActions} items=${[item]} refresh=${refresh} />`}
+        ${item.issueUrl && html`<a href=${item.issueUrl}>Exported issue</a>`}
+        ${item.jobId && html`<a href=${href(jobPath(item.jobId))}>Queued job</a>`}
+        <${MoreActions} item=${item} />
+        <${DetailsButton}
+          expanded=${expanded}
+          controls=${id}
+          onClick=${() => expand(!expanded)}
+        />
+      <//>
+    </tr>
+    <${FindingDetail}
+      id=${id}
+      expanded=${expanded}
+      item=${item}
+      items=${items}
+      file=${file}
+      colspan=${columnCount + Number(Boolean(toggle))}
+    />`;
+}
+
+/** @param {{id:string,expanded:boolean,item:any,items:any[],file:string,colspan:number}} props - Evidence and history */
+function FindingDetail({ id, expanded, item, items, file, colspan }) {
+  if (!expanded) {
+    return html`<tr id=${id} hidden>
+      <td colspan=${colspan}></td>
+    </tr>`;
+  }
+  const f = item.finding;
+  return html`<tr id=${id}>
+    <td colspan=${colspan}>
+      <div class="stack finding-detail break-anywhere">
+        <strong
+          >${item.project} ·
+          ${item.recurrence ?? items.filter(i => i.projectId === item.projectId && i.finding.class === f.class).length}
+          in class ${f.class}</strong
+        >
+        <span
+          >${file} ·
+          ${[f.location.component, f.location.symbol, f.origin, f.reachable, item.rule].filter(Boolean).join(' · ')}</span
+        >
+        <strong>Reproduction</strong
+        ><${Markdown} source=${f.reproduction || 'Unavailable'} />
+        <strong>Suggestion</strong><${Markdown} source=${f.suggestion} />
+        <div class="row control-row">
+          <a href=${href(jobPath(item.workId))}>Work item</a
+          ><${RelatedRunAgain} id=${item.workId} />
+          <a href=${href(jobPath(item.reviewId))}>Review report</a
+          ><${RelatedRunAgain} id=${item.reviewId} />
+        </div>
+        <div class="row">
+          Filed by <${UserLink} actor="review-autopilot" />
+          <${Time} at=${item.createdAt} />
+          ${item.dismissedAt && html`Dismissed by <${UserLink} actor=${item.dismissedBy || 'Unknown'} /> <${Time} at=${item.dismissedAt} /> ${item.dismissalReason}`}
+        </div>
+      </div>
+    </td>
+  </tr>`;
+}
+
+/** @param {{item:any}} props - Work item and review links */
+function FindingSource({ item }) {
+  return html`<td class="finding-source">
+    <div class="row-actions">
+      <${JobTitle}
+        job=${{ title: item.workTitle || 'Work item' }}
+        href=${href(jobPath(item.workId))}
+        class="badge"
+      />
+      <a href=${href(jobPath(item.reviewId))} aria-label="Review report"
+        ><${Badge} plain>Review<//></a
+      >
+    </div>
+  </td>`;
+}
