@@ -422,7 +422,7 @@ async function resolveModelEdit(deps, row, provider, { patch, partial }) {
  * @param {QueueDeps} deps - Queue services
  * @param {string} id - Job id
  * @param {z.input<typeof modelPatchSchema>} input - Target
- * @param {Actor & { partial?: boolean, revision?: number, keepAccount?: boolean }} actor - Who changed it and how, and whether the account pin is out of their reach
+ * @param {Actor & { partial?: boolean, revision?: number, mayChangeAccount?: boolean }} actor - Who changed it and how
  * @returns {Promise<Job>} Updated job
  */
 export const setModel = async (deps, id, input, { by, ...actor }) => {
@@ -439,7 +439,7 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
       throw conflict('Only queued jobs can change model');
     }
     const metadata = schedulingMetadata(row);
-    const account = accountEdit(row, metadata, { provider, patch }, actor);
+    const account = accountEdit(row, metadata, patch, actor);
     await changeAccount(deps, row, metadata, account);
     const edit = await resolveModelEdit(deps, row, provider, {
       patch,

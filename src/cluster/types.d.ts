@@ -100,6 +100,8 @@ export interface PrimaryClient {
  */
 export interface RemoteAgentAccess {
   context?: string;
+  /** Where the job may suggest memories, null for nowhere. */
+  suggestionScope?: 'project' | 'person' | null;
   issueData?: string;
   /** An `agent` role token scoped to `job:<id>`, revoked when the job ends. */
   token: string;

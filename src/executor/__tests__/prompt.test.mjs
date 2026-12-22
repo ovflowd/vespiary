@@ -138,6 +138,32 @@ describe('promptText', () => {
     assert.match(none, /asked for a GPU, but this node shows none/);
   });
 
+  it('asks for lasting facts only where the job may suggest them', () => {
+    const input = {
+      job: job({}),
+      project,
+      workspace: workspace({}),
+      push: false,
+    };
+    for (const suggestionScope of /** @type {const} */ ([
+      'project',
+      'person',
+    ])) {
+      assert.match(
+        promptText(paths, { ...input, suggestionScope }),
+        new RegExp(
+          `memory_add \\(scope ${suggestionScope}\\)\\. A person reviews it`
+        )
+      );
+    }
+    for (const suggestionScope of [null, undefined]) {
+      assert.doesNotMatch(
+        promptText(paths, { ...input, suggestionScope }),
+        /memory_add/
+      );
+    }
+  });
+
   it('does not promise a push it will not make', () => {
     const text = promptText(paths, {
       job: job({}),

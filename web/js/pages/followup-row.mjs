@@ -50,7 +50,7 @@ function Members({ first, row, colspan }) {
       </tr>`;
 }
 
-/** @param {{members:any[],items:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:(()=>void)|null},columnCount:number,admin:boolean,detail:boolean,refresh:()=>void}} props - Server group */
+/** @param {{members:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:(()=>void)|null},columnCount:number,admin:boolean,detail:boolean,refresh:()=>void}} props - Server group */
 export function FindingGroup({ members, filtered, selection, ...props }) {
   const [expanded, expand] = useState(filtered);
   const id = usePrefixedId('finding-group');
@@ -80,7 +80,7 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
         </div>
       </td>
       <${ActionsCell}>
-        ${props.admin && statusOf(first) === 'Open' && html`<${FindingActions} items=${entries} refresh=${props.refresh} />`}
+        ${props.admin && statusOf(first) === 'Open' && html`<${FindingActions} items=${entries} group=${first} refresh=${props.refresh} />`}
         <${DetailsButton}
           expanded=${expanded}
           controls=${id}
@@ -96,10 +96,9 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
     ${expanded && (first.selection ? html`<${Members} first=${first} row=${row} colspan=${props.columnCount + Number(Boolean(toggle))} />` : members.map(row))}`;
 }
 
-/** @param {{item:any,items:any[],detail:boolean,columnCount:number,admin:boolean,checked:boolean,toggle:(()=>void)|null,refresh:()=>void}} props - One finding */
+/** @param {{item:any,detail:boolean,columnCount:number,admin:boolean,checked:boolean,toggle:(()=>void)|null,refresh:()=>void}} props - One finding */
 export function FindingRow({
   item,
-  items,
   detail,
   columnCount,
   admin,
@@ -150,14 +149,13 @@ export function FindingRow({
       id=${id}
       expanded=${expanded}
       item=${item}
-      items=${items}
       file=${file}
       colspan=${columnCount + Number(Boolean(toggle))}
     />`;
 }
 
-/** @param {{id:string,expanded:boolean,item:any,items:any[],file:string,colspan:number}} props - Evidence and history */
-function FindingDetail({ id, expanded, item, items, file, colspan }) {
+/** @param {{id:string,expanded:boolean,item:any,file:string,colspan:number}} props - Evidence and history */
+function FindingDetail({ id, expanded, item, file, colspan }) {
   if (!expanded) {
     return html`<tr id=${id} hidden>
       <td colspan=${colspan}></td>
@@ -169,8 +167,7 @@ function FindingDetail({ id, expanded, item, items, file, colspan }) {
       <div class="stack finding-detail break-anywhere">
         <strong
           >${item.project} ·
-          ${item.recurrence ?? items.filter(i => i.projectId === item.projectId && i.finding.class === f.class).length}
-          in class ${f.class}</strong
+          ${item.recurrence === undefined ? '' : `${item.recurrence} in class `}${f.class}</strong
         >
         <span
           >${file} ·

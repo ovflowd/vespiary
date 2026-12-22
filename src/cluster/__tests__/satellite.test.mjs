@@ -100,6 +100,7 @@ describe('satellite cluster API', () => {
     );
     assert.equal(leased.project.name, 'demo');
     assert.equal(leased.agent.mcpUrl, `${primary.url}/mcp`);
+    assert.equal(leased.agent.suggestionScope, 'project');
     const agent = await primary.services.tokens.verify(leased.agent.token);
     assert.deepEqual(
       { role: agent?.role, scope: agent?.scope },

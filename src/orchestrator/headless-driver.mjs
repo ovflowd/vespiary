@@ -1,9 +1,9 @@
 import { invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
-import { usageLimitOf } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
+import { startPause, turnLimit } from './account.mjs';
 import { TURN_TIMEOUT_MS } from './constants.mjs';
 import {
   HeadlessTermination,
@@ -22,7 +22,7 @@ import {
   startWake,
 } from './wake-events.mjs';
 
-/** @import { Invocation, UsageEntry } from '#providers/types.d.ts' */
+/** @import { Invocation, UsageEntry, UsageLimit } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { SessionSetup } from './setup.mjs' */
 /**
@@ -67,7 +67,7 @@ export class HeadlessDriver {
   /** @type {LastTurn | null} */
   lastTurn = null;
 
-  /** @type {ReturnType<typeof usageLimitOf>} The limit its last turn hit. */
+  /** @type {UsageLimit | null} The limit its last turn hit. */
   limited = null;
 
   /** A turn got through since the last guard pass. */
@@ -117,8 +117,8 @@ export class HeadlessDriver {
       'headless orchestrator turn failed'
     );
 
-    this.limited = usageLimitOf(result.error, runtime.clock.now());
-    if (resumed && !result.sessionId) {
+    this.limited = await turnLimit(runtime, result.error, providerId, account);
+    if (resumed && !result.sessionId && !this.limited) {
       // The CLI could not open the saved session, which says nothing about the
       // account: the next turn starts afresh.
       await runtime.kvDelete(headlessSessionKey(runtime, providerId));
@@ -402,7 +402,11 @@ export class HeadlessDriver {
   async launch(current, reason) {
     const { runtime } = this;
     const security = await runtime.services.settings.get('security');
-    this.limited = null;
+    const previous = await runtime.kvGet(
+      headlessSessionKey(runtime, current.provider)
+    );
+    // The guard retries only while a notice shows, and this turn may not run.
+    this.limited = await startPause(runtime, current, previous?.accountId);
     runtime.session = {
       ...launchTarget(current),
       accountId: null,
@@ -412,9 +416,6 @@ export class HeadlessDriver {
     };
     runtime.launches += 1;
     await runtime.kvSet('node', runtime.nodeId);
-    const previous = await runtime.kvGet(
-      headlessSessionKey(runtime, current.provider)
-    );
     await startResume(this, reason, 'start', Boolean(previous));
   }
 

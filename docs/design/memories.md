@@ -23,3 +23,16 @@ data and keep private context out of shared conversations.
    Bind cached vectors to the encrypted content and guard background writes
    with the previous nonce so a concurrent edit wins. Keep suggestion source
    jobs separate from retrieval history. Recheck duplicates on import.
+3. Ship learning in 0.3.0. Agents suggest facts from their work, linked to the
+   job. The review queue is the Memory page with a count in the sidebar, not a
+   [typed request](../dashboard.md#requests): requests close with their job, wait for
+   an answer or expire, while a suggestion stays until a person decides. Nothing
+   is used without that decision, whatever the model's confidence. Approval names
+   a hash of the text that was read, because the job may edit its suggestion
+   until then. A job that read an owner's personal notes may still suggest
+   project facts, but only that owner sees them first (`memories.reviewer_id`).
+4. Copy the sealed text into `memory_versions` before an edit replaces it. Only
+   editors read it, because an edit may take something out for a reason.
+5. Let the janitor archive and never delete or rewrite. Count a note as unused
+   only while at least 20 jobs started in its scope, so a quiet project keeps its
+   notes. Skip personal notes, which only their owner manages.

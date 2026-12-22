@@ -111,10 +111,39 @@ for (const [text, title, path] of [
   ],
   ['| Missing label |  | minor |', 'Missing label', undefined],
   ['| `src/view.mjs:4` | Wrong name | minor |', 'Wrong name', 'src/view.mjs:4'],
+  [
+    '| Missing label | src/foo.mjs:3 | minor |',
+    'Missing label',
+    'src/foo.mjs:3',
+  ],
+  [
+    '1. | Missing label | `src/foo.mjs:3` | **Minor.** |',
+    'Missing label',
+    'src/foo.mjs:3',
+  ],
+  [
+    '| Uses `a | b` | src/foo.mjs:3 | blocker |',
+    'Uses `a | b`',
+    'src/foo.mjs:3',
+  ],
+  ['__tests__/foo.mjs:42 is skipped', 'is skipped', '__tests__/foo.mjs:42'],
+  ['src/__init__.py:3 is empty', 'is empty', 'src/__init__.py:3'],
+  [
+    'The __init__.py loader and foo.__proto__ fail',
+    'The __init__.py loader and foo.__proto__ fail',
+    undefined,
+  ],
+  [
+    'Glob src/**/*.mjs misses files',
+    'Glob src/**/*.mjs misses files',
+    undefined,
+  ],
+  ['__Missing label.__', 'Missing label.', undefined],
 ]) {
   it(`reads "${title}" from a stored finding`, () => {
     const [row] = findingRows({ minors: [text], followUpIds: [] }).rows;
     assert.equal(row.title, title);
     assert.equal(row.path, path);
+    assert.equal(row.text, text);
   });
 }

@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../lib/api.mjs';
 import { ago } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { sentence } from '../lib/review-rounds.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { AccountChoice } from './account-status.mjs';
@@ -11,7 +12,7 @@ import { confirmAction, Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip, Tooltip } from './tooltip.mjs';
-import { StateBadge, Card } from './ui.mjs';
+import { Badge, StateBadge, Card } from './ui.mjs';
 
 /** @type {Record<string,string>} */
 export const names = {
@@ -37,7 +38,7 @@ const icons = {
 };
 /** @param {any} item - Related job */
 const link = item =>
-  html`<a href=${href(jobPath(item.id))}>${item.title}</a>
+  html`<a href=${href(jobPath(item.id))}>${item.title}</a>${' '}
     <${StateBadge} state=${item.state} />`;
 /** @param {{edge:any,source?:any,label?:string,compact?:boolean}} props - Outgoing or incoming link */
 export function RelationBadge({ edge, source, label, compact }) {
@@ -250,9 +251,10 @@ export function RelationEvents({ job }) {
         html`<div class="stack-step">
           <span>○</span>
           <div>
-            ${r.actor}
-            ${r.jobId === job.id ? `created this job as a ${names[r.type]?.toLowerCase()} of` : `created a ${names[r.type]?.toLowerCase()}`}
-            ${link(r)} ${r.verdict} ${r.round && `(round ${r.round})`}<small
+            ${`${r.actor} ${r.jobId === job.id ? `created this job as a ${names[r.type]?.toLowerCase()} of` : `created a ${names[r.type]?.toLowerCase()}`} `}
+            ${link(r)}
+            ${r.verdict && html`<${Badge} plain tone=${r.verdict === 'APPROVED' ? 'ok' : 'warn'}>${sentence(r.verdict)}<//>`}
+            ${r.round && `Round ${r.round}`}<small
               >${ago(r.at ?? r.createdAt)}</small
             >
           </div>

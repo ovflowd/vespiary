@@ -24,7 +24,7 @@ import {
 import { href, jobPath } from '../../lib/router.mjs';
 import { sourceIcon } from '../projects/sources.mjs';
 import { needsReconciliation } from './merge-actions.mjs';
-import { repairDetails } from './repair-details.mjs';
+import { RepairDetails } from './repair-details.mjs';
 
 /** @import { RowProps } from './merge-table.mjs' */
 
@@ -76,7 +76,7 @@ export function workCell(props) {
         >`
       }
     </div>
-    ${e.repair && repairDetails(e.repair)}
+    ${e.repair && html`<${RepairDetails} repair=${e.repair} />`}
   </td>`;
 }
 

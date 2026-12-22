@@ -75,8 +75,10 @@ export const satelliteReadiness = keys => {
   const check = (provider, pinned, accountFailover = false) => {
     let key = pinned ? `${provider}:${pinned}` : provider;
     if (pinned && accountFailover) {
-      // A pinned run never falls back to the CLI's own login.
-      if (offers(`ready:${provider}:`)) {
+      // Another account stands in only if Automatic runs may use it, and the
+      // CLI's own login never does.
+      const automatic = !offered.has(provider) && offers(`ready:${provider}:`);
+      if (automatic || offered.has(`ready:${key}`)) {
         return true;
       }
       if (!offered.has(key) && offers(`${provider}:`)) {

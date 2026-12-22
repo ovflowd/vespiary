@@ -9,10 +9,24 @@ import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { bulkScope } from './followup-filters.mjs';
 
-/** @param {{items:any[],refresh:()=>void,bulk?:boolean}} props - Open findings */
-export function FindingActions({ items, refresh, bulk = false }) {
-  const key =
-    items.length > 1 ? `group:${items[0].groupId}` : `finding:${items[0].id}`;
+/** Match the open group partition in followup-groups.mjs across member changes.
+ * @param {any} item - Full representative, including for compact groups */
+function groupDraftKey(item) {
+  const { location, class: category } = item.finding;
+  return `group:${JSON.stringify([
+    item.projectId,
+    item.sourceDigest,
+    item.privateContext,
+    category,
+    location.file,
+    location.symbol || null,
+    location.symbol ? null : location.line,
+  ])}`;
+}
+
+/** @param {{items:any[],refresh:()=>void,bulk?:boolean,group?:any}} props - Open findings */
+export function FindingActions({ items, refresh, bulk = false, group }) {
+  const key = group ? groupDraftKey(group) : `finding:${items[0].id}`;
   const [reason, setReason] = useDraftValue(bulk ? 'bulk' : key, '');
   const ids = items.map(item => item.id);
   const { queueable, exportable } = bulkScope(items, ids);

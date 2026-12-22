@@ -2212,9 +2212,9 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
   it('keeps a headless session on the account it was made with, and starts afresh when that account goes', async () => {
     await open();
     const first = await addAccount(h, 'a');
-    const second = await addAccount(h, 'b');
     await h.orchestrator.tick();
     await idle(h);
+    const second = await addAccount(h, 'b');
     await postRequest(h, 'one');
     await waitUntil(() => h.provider.turns.length === 2, {
       what: 'the second turn',

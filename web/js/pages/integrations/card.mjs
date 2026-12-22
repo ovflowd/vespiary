@@ -1,5 +1,5 @@
 import { needsSignIn } from '../../components/account-status.mjs';
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton, IconButton } from '../../components/buttons.mjs';
 import { CardAction, CardActions } from '../../components/card-actions.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
@@ -116,26 +116,37 @@ const disconnect = async (item, reload) => {
  * Disconnect, or for what ships with Vespiary (a local model runtime), the
  * settings that turn it off: it has no record to remove.
  *
- * @param {{ item: any, reload: () => void }} props - The integration and a
- * reload
+ * @param {{ item: any, reload: () => void, compact?: boolean }} props - The
+ * integration, a reload, and whether only its icon shows
  * @returns {Markup} The action
  */
-export const RemoveAction = ({ item, reload }) =>
-  item.removable
-    ? html`<${ActionButton}
+export const RemoveAction = ({ item, reload, compact }) => {
+  if (!item.removable) {
+    return html`<${Tooltip}
+      content=${`Turn it off with providers.${item.ref}.enabled`}
+      toggleOnClick=${false}
+      ><a
+        class=${compact ? 'button small icon ghost' : 'button small'}
+        aria-label=${compact ? `Settings of ${item.name}` : undefined}
+        href=${href(settingsPath('providers', item.ref))}
+        ><${Icon} name="settings" />${compact ? null : 'Settings'}</a
+      ><//
+    >`;
+  }
+  return compact
+    ? html`<${IconButton}
+        class="danger"
+        icon="trash"
+        label=${`Disconnect ${item.name}`}
+        tooltip="Disconnect"
+        onClick=${() => disconnect(item, reload)}
+      />`
+    : html`<${ActionButton}
         class="small danger"
         onClick=${() => disconnect(item, reload)}
         ><${Icon} name="trash" />Disconnect<//
-      >`
-    : html`<${Tooltip}
-        content=${`Turn it off with providers.${item.ref}.enabled`}
-        toggleOnClick=${false}
-        ><a
-          class="button small"
-          href=${href(settingsPath('providers', item.ref))}
-          ><${Icon} name="settings" />Settings</a
-        ><//
       >`;
+};
 
 /**
  * What an integration is: its kind, then its detail, which an agent account's

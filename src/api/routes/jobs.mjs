@@ -207,12 +207,17 @@ const getJob = async (ctx, request) => {
   }
   const stack = await ctx.services.jobs.tree(job);
   let accountHold;
+  let accountHoldUntil;
   if (auth.role === 'admin' && job.state === 'queued') {
-    const { reason } = await ctx.services.accounts.resolve(job.provider, {
-      pinned: job.accountId,
-      accountFailover: job.metadata.accountFailover === true,
-    });
+    const { reason, until } = await ctx.services.accounts.resolve(
+      job.provider,
+      {
+        pinned: job.accountId,
+        accountFailover: job.metadata.accountFailover === true,
+      }
+    );
     accountHold = reason;
+    accountHoldUntil = until;
     if (!accountHold) {
       const nodes = await ctx.services.nodes.list();
       accountHold = await ctx.services.queue.jobHold(id, nodes);
@@ -220,7 +225,7 @@ const getJob = async (ctx, request) => {
   }
   return {
     ...decorated,
-    ...(accountHold && { accountHold }),
+    ...(accountHold && { accountHold, accountHoldUntil }),
     stack,
     resources,
     ...(catalog ? { catalog } : {}),

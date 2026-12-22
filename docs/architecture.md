@@ -114,10 +114,10 @@ after a restart](#jobs), no job is lost and no job runs on two nodes at once.
 
 For each job, the executor:
 
-1. Picks an enabled account for the job's provider, by weight, then the most room left in its
-   [usage windows](providers.md#usage-windows), then least recent use, skipping accounts that hit a
-   rate limit within the cooldown, accounts waiting for a [usage limit](#usage-limits) to reset and
-   accounts whose window was last seen full.
+1. Uses the job's pinned account, or [draws one](providers.md#account-weights) of the provider's
+   accounts by weight and the room left in its [usage windows](providers.md#usage-windows). It skips
+   accounts that hit a rate limit within the cooldown, accounts waiting for a
+   [usage limit](#usage-limits) to reset and accounts whose window was last seen full.
 2. Asks for the job's [git grant](design/git-profiles.md#grants) (its project's account and
    profile, from the primary on a satellite) and, with its credential, fetches the project into a
    blobless clone in `repos/<project>`, shared by its jobs, and creates
@@ -321,14 +321,18 @@ The orchestrator is paused when its newest reply in the pane is the provider's l
 failed on one. An old notice above a newer prompt doesn't count, and neither does a message that
 only quotes the words. While it is paused, the guard:
 
-- sends no nudge or heartbeat, never restarts it and raises no `orchestrator.stale` alert;
+- sends no nudge or heartbeat, doesn't restart it and raises no `orchestrator.stale` alert;
 - raises one `orchestrator.usage_limited` alert per pause, to every channel whatever the progress
   level, with the reset time;
 - once the reset has passed and the notice still shows, sends one nudge, because the CLI only tries
-  again on a new prompt (an hour after the notice when it gave no reset time). A headless
+  again on a new prompt (an hour after the notice when it gave no reset time). If that is refused
+  too, it waits for the new reset, or another hour. When Claude Code waits on the menu it can open
+  on a limit, which no prompt gets past, a restart that continues the conversation takes the nudge's
+  place. Any other prompt that holds the retry back raises `orchestrator.prompt`. A headless
   orchestrator keeps the events that arrive until then for the turn after the retry;
 - ends the pause when the session is busy two ticks in a row or spends tokens again, and raises
-  `orchestrator.usage_restored` with how long the pause lasted.
+  `orchestrator.usage_restored` with how long the pause lasted. Moving to another account or
+  provider also ends it, and so does a headless turn that fails for another reason.
 
 [`orchestrator.guard.usageLimitAlert`](configuration.md#orchestrator) turns the two alerts off; the
 pause stays. Someone who writes in a chat during a pause gets one reply per pause saying so and when
@@ -337,16 +341,18 @@ the limit resets; the message is saved as a request as usual.
 A job that fails on a usage limit puts its account on a cooldown until the reset, or for an hour
 when the notice gives no reset. The job goes back to the queue without using up an attempt; after
 20 such requeues they count like any other failure, so a job whose own output mentions a usage
-limit cannot loop. While every enabled account of a provider is cooling down, the queue holds that
-provider's jobs (and jobs pinned to a cooling account) instead of running them to fail. Changing an
-account's credential ends its cooldown.
+limit cannot loop. The next attempt goes to another account of the provider by
+[weight](providers.md#account-weights). While all of them are cooling down, the queue holds that
+provider's jobs (and jobs pinned to a cooling account) instead of running them to fail. The queue
+page and `vespiary status` say when the first limit resets, the job page and `vespiary queue show`
+which account a job waits for and until when. A reset or a new credential ends an account's cooldown.
 
-| Alert                         | Level | When                                                                      |
-| ----------------------------- | ----- | ------------------------------------------------------------------------- |
-| `orchestrator.usage_limited`  | warn  | The orchestrator is paused on a usage limit, once per pause               |
-| `orchestrator.usage_restored` | info  | The pause ended, with its length                                          |
-| `executor.provider_exhausted` | warn  | Every account of a provider that queued jobs need waits for a reset, once |
-| `executor.provider_available` | info  | An account of that provider is available again                            |
+| Alert                         | Level | When                                                                  |
+| ----------------------------- | ----- | --------------------------------------------------------------------- |
+| `orchestrator.usage_limited`  | warn  | The orchestrator is paused on a usage limit, once per pause           |
+| `orchestrator.usage_restored` | info  | The pause ended, with its length                                      |
+| `executor.provider_exhausted` | warn  | Every account for a provider's automatic runs waits for a reset, once |
+| `executor.provider_available` | info  | An account of that provider is available again                        |
 
 Before a limit is hit, the CLIs report how full the 5-hour and weekly windows are. Jobs and the
 orchestrator record them per account ([usage windows](providers.md#usage-windows)); the
@@ -354,6 +360,7 @@ orchestrator's status, `GET /api/v1/status` and `get_live_status` carry its acco
 `usageWindows`.
 
 The pause is in the orchestrator's status as `usageLimited`: `{ text, resetsAt, since }`, or `null`.
+`resetsAt` is `null` when the notice gave no reset or the provider still refuses after it.
 `GET /api/v1/orchestrator/status`, `GET /api/v1/status` (under `orchestrator`) and
 `get_live_status` report it, and the dashboard's overview shows a banner while it lasts.
 

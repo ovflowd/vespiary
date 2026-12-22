@@ -17,11 +17,12 @@ const settleFocus = async () => {
   }
 };
 
-/** Counts the sidebar badges read: 8 active jobs, 3 requests, 3 approvals. */
+/** Counts the sidebar badges read: 8 active jobs, 3 requests, 3 approvals, 2 suggested memories. */
 const BUSY = {
   jobs: { queued: 5, running: 3, leased: 0 },
   requests: { open: 7, waitingForHuman: 3 },
   approvals: { pending: 3 },
+  memories: { pending: 2 },
 };
 
 /**
@@ -92,11 +93,13 @@ export const WithCounts = {
   beforeEach: () => open('/jobs/j_01demo', BUSY),
   play: async ({ canvasElement }) => {
     await expect(currentLink(canvasElement)).toHaveTextContent('Queue');
-    await expect(canvasElement.querySelectorAll('.count')).toHaveLength(3);
+    await expect(canvasElement.querySelectorAll('.count')).toHaveLength(4);
     const requests = within(canvasElement).getByRole('link', {
       name: /Requests/,
     });
     await expect(requests.querySelector('.count')).toHaveTextContent('3');
+    const memory = within(canvasElement).getByRole('link', { name: /Memory/ });
+    await expect(memory.querySelector('.count')).toHaveTextContent('2');
   },
 };
 
@@ -218,7 +221,7 @@ const MERGES = /** @type {any} */ ({
       entries: [
         { state: 'waiting' },
         { state: 'needs decision' },
-        { state: 'failed' },
+        { state: 'failed', category: 'Failed' },
       ],
     },
   ],

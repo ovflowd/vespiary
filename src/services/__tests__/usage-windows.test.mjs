@@ -125,12 +125,10 @@ describe('usage windows service', () => {
     assert.equal(gone, null);
   });
 
-  it('prefers the account with the most headroom and skips a full one until its reset', async () => {
+  it('tries an account close to its limit last and skips a full one until its reset', async () => {
     const full = await codexAccount('full');
-    const busy = await codexAccount('busy');
-    const fresh = await codexAccount('fresh');
-    const heavy = await codexAccount('heavy', 2);
-    await t.services.accounts.markUsed(fresh.id);
+    const high = await codexAccount('high', 1000);
+    await codexAccount('fresh');
     await t.services.usageWindows.record({
       provider: 'codex',
       accountId: full.id,
@@ -138,25 +136,17 @@ describe('usage windows service', () => {
     });
     await t.services.usageWindows.record({
       provider: 'codex',
-      accountId: busy.id,
-      windows: [seen('session', 85), seen('weekly', 10)],
-    });
-    await t.services.usageWindows.record({
-      provider: 'codex',
-      accountId: heavy.id,
-      windows: [seen('session', 90)],
+      accountId: high.id,
+      windows: [seen('session', 90), seen('weekly', 10)],
     });
     const ranked = await t.services.accounts.candidates('codex');
     assert.deepEqual(
       ranked.map(account => account.label),
-      ['heavy', 'fresh', 'busy']
+      ['fresh', 'high']
     );
     t.clock.advance(HOUR + 1);
     const afterReset = await t.services.accounts.candidates('codex');
-    assert.deepEqual(
-      afterReset.map(account => account.label),
-      ['heavy', 'full', 'busy', 'fresh']
-    );
+    assert.equal(afterReset.length, 3);
   });
   it('bounds a forged far-future observation so it pins no account and later real ones replace it', async () => {
     const forged = await codexAccount('forged');

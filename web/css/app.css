@@ -345,7 +345,7 @@ hr {
 .nav .count {
   margin-left: auto;
 }
-.count.merge-count {
+.count.icon-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -356,7 +356,7 @@ hr {
 .nav .count + .merge-count {
   margin-left: 0;
 }
-.merge-count > .icon {
+.icon-count > .icon {
   width: 0.85rem;
   height: 0.85rem;
 }
@@ -372,11 +372,15 @@ hr {
 .nav .count + .merge-dot {
   margin-left: 0;
 }
-.count.merge-count[data-tone='warn'] {
+.count.icon-count[data-tone='info'] {
+  background: var(--info-soft);
+  color: var(--info);
+}
+.count.icon-count[data-tone='warn'] {
   background: var(--warn-soft);
   color: var(--warn);
 }
-.count.merge-count[data-tone='danger'] {
+.count.icon-count[data-tone='danger'] {
   background: var(--danger-soft);
   color: var(--danger);
 }
@@ -517,6 +521,26 @@ hr {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
+}
+.conflict-open {
+  max-width: 100%;
+  height: auto;
+  padding-inline: 0;
+  white-space: normal;
+  text-align: start;
+}
+.conflict-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+.conflict-sides + .conflict-sides {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.conflict-sides h4 {
+  margin: 0 0 0.3rem;
 }
 .call-block > code {
   padding: 0;
@@ -1876,9 +1900,6 @@ td.actions-cell > .row-actions {
 .bar-list li {
   min-width: 0;
 }
-.timeline-text.single-value {
-  display: block;
-}
 :is(td, th) > .single-value:not(.log-text) {
   max-width: min(18rem, 40vw);
 }
@@ -2452,6 +2473,14 @@ dialog header h2 {
   background: transparent;
   flex: 1;
   word-break: break-all;
+}
+
+.review-trend > svg {
+  box-sizing: content-box;
+  padding: 0.05rem 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
 }
 
 /* Native disclosures */
@@ -3321,6 +3350,7 @@ button.checks-toggle {
    entry's details, which timeline.mjs shows only when the text overflows. */
 .timeline-text,
 .timeline-note {
+  white-space: normal;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -5814,14 +5844,20 @@ dialog.chat-sheet {
   border: 0;
   border-radius: 0;
 }
-dialog.chat-sheet.sheet-compact {
-  width: min(32rem, 100vw);
-}
 dialog.chat-sheet.sheet-left {
   inset-inline-start: 0;
 }
 dialog.chat-sheet.sheet-right {
   inset-inline-end: 0;
+}
+/* No placeholder while a sheet still slides in. */
+@keyframes sheet-wait {
+  from {
+    visibility: hidden;
+  }
+}
+:is(.chat-slot, .chat-sheet) [class^='sk-'][aria-busy='true'] {
+  animation: sheet-wait 1ms 250ms backwards;
 }
 [data-motion='reduce'] :is(.chat-slot, .chat-sheet) {
   transition: none;
@@ -6591,6 +6627,28 @@ tbody.sk-outgoing {
 }
 .market-detail > * {
   min-width: 0;
+}
+.connection-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connection-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 0.5rem;
+  padding-block: 0.5rem;
+}
+.connection-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.connection-list > li > :last-child {
+  grid-column: 1 / -1;
+}
+.connection-actions {
+  display: flex;
 }
 @media (max-width: 60rem) {
   .market-about {

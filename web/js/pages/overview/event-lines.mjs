@@ -106,7 +106,7 @@ const subjectHref = subject => {
  */
 const requeueNote = data => {
   if (data.reason === 'usage_limit') {
-    return 'Waits for its usage limit to reset';
+    return 'Usage limit reached: goes on with another account or after the reset';
   }
 
   if (!data.by) {

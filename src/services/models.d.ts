@@ -223,6 +223,12 @@ export interface Account {
   cooldownUntil: number | null;
 }
 
+/** Why a run has no account now, and until when if waiting ends it. */
+export interface AccountHold {
+  reason: string;
+  until?: number;
+}
+
 /**
  * The usage windows last seen for an account, or for a provider's runs with
  * no account (`accountId` null: the CLI's own login on the node).
@@ -233,7 +239,7 @@ export interface UsageWindowsRecord {
   windows: ObservedWindow[];
 }
 
-/** A provider whose every enabled account is on a usage-limit cooldown. */
+/** A provider whose Automatic accounts are all on a usage-limit cooldown. */
 export interface ExhaustedProvider {
   provider: string;
   /** When the first of its accounts comes back. */

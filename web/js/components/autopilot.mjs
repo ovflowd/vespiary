@@ -106,7 +106,7 @@ const canStop = (job, pilot) =>
       ['queued', 'leased', 'running', 'parked'].includes(job.state);
 
 /** @param {{job:any}} props - Only the root job carries the round history. */
-function ReviewChip({ job }) {
+export function ReviewChip({ job }) {
   const pilot = job.autopilot;
   if (!pilot?.round && !pilot?.status) {
     return null;
@@ -137,31 +137,31 @@ export function ReviewActions({ job, reload }) {
     await api.post(`/jobs/${encodeURIComponent(job.id)}/stop-autopilot`, {});
     reload();
   };
-  return html`<${ReviewChip} job=${job} />${
-      active &&
-      html`<${Toggletip}
-        label="Stop review"
-        triggerClass="small icon review-stop"
-        icon=${html`<${Icon} name="circleStop" />`}
-      >
-        ${(/** @type {()=>void} */ close) =>
-          html`<p>
-              Running child jobs will finish. The review loop will stop and no
-              new rounds will start.
-            </p>
-            <div class="row control-row">
-              <button onClick=${close}>Keep running</button>
-              <${ActionButton}
-                class="danger"
-                onClick=${async () => {
-                  await stop();
-                  close();
-                }}
-                >Stop autopilot<//
-              >
-            </div>`}
-      <//>`
-    }`;
+  return html`${
+    active &&
+    html`<${Toggletip}
+      label="Stop review"
+      triggerClass="small icon review-stop"
+      icon=${html`<${Icon} name="circleStop" />`}
+    >
+      ${(/** @type {()=>void} */ close) =>
+        html`<p>
+            Running child jobs will finish. The review loop will stop and no new
+            rounds will start.
+          </p>
+          <div class="row control-row">
+            <button onClick=${close}>Keep running</button>
+            <${ActionButton}
+              class="danger"
+              onClick=${async () => {
+                await stop();
+                close();
+              }}
+              >Stop autopilot<//
+            >
+          </div>`}
+    <//>`
+  }`;
 }
 
 /** @param {{job:any,reload:()=>void,approval?:any}} props - Job and refresh action */

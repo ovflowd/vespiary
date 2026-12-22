@@ -181,7 +181,10 @@ it('leases a failover pin only to a satellite with a usable managed account', as
   await accounts.update(other.id, { enabled: false });
   const disabled = await lease();
   assert.equal(disabled, null);
-  await accounts.update(other.id, { enabled: true });
+  await accounts.update(other.id, { enabled: true, weight: 0 });
+  const kept = await lease();
+  assert.equal(kept, null, 'an account kept for its own pins cannot stand in');
+  await accounts.update(other.id, { weight: 1 });
   const leased = await lease();
   assert.equal(leased?.id, job.id);
   const picked = await accounts.pick('claude', {

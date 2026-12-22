@@ -203,7 +203,7 @@ describe('activity timeline', () => {
     ].map(data => describeEvent(jobEvent(1, 'job.requeued', 'j1', data)).note);
     assert.deepEqual(notes, [
       'Retries after a failed attempt',
-      'Waits for its usage limit to reset',
+      'Usage limit reached: goes on with another account or after the reset',
       'Resumed by Demo laptop',
       'Retried by the CLI',
     ]);

@@ -157,6 +157,7 @@ export const janitorSchema = z
     eventMaxRows: positiveInt.min(1000).default(200_000),
     sampleRetentionDays: positiveInt.default(7),
     auditRetentionDays: positiveInt.default(365),
+    memoryUnusedDays: positiveInt.default(90),
     diskPressurePct: positiveInt.max(99).default(75),
     diskCriticalPct: positiveInt.max(100).default(90),
     docker: z

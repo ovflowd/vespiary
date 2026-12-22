@@ -84,6 +84,24 @@ describe('usage-limit notices in the pane', () => {
     assert.equal(view.limited?.resetsAt, NOW + 200 * 60_000);
   });
 
+  it('reads the date and year Codex gives a later reset', () => {
+    const text = [
+      '› fix the lint errors',
+      '',
+      "■ You've hit your usage limit. Upgrade to Pro or try again at Dec 24th, 2026",
+      '9:15 AM.',
+      '',
+      '› \x1b[2mAsk Codex to do anything\x1b[0m',
+      '  ⏎ send   ⇧⏎ newline   ⌃T transcript   ⌃C quit',
+      '  100% context left',
+    ].join('\n');
+    const view = classifyPane(text, CODEX, NOW);
+    assert.equal(
+      view.limited?.resetsAt,
+      new Date(2026, 11, 24, 9, 15).getTime()
+    );
+  });
+
   it('reads nothing for a provider without limit hints', () => {
     const hints = { ...CLAUDE, limited: [] };
     assert.equal(

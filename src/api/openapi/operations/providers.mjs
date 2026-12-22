@@ -17,7 +17,7 @@ import {
 import {
   createSchema as accountCreate,
   updateSchema as accountUpdate,
-} from '#services/accounts.mjs';
+} from '#services/account-schemas.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
@@ -141,7 +141,8 @@ export const PROVIDER_OPERATIONS = [
     id: 'listAccounts',
     tag: 'Providers',
     summary: 'List provider accounts',
-    description: 'Without their secrets.',
+    description:
+      "Without their secrets. `share` is the percentage of its provider's next automatic runs an account gets, by `weight` and the usage it has left: 0 while it is limited, signed out or disabled, or while it is close to its limit and another account is not. `weight` 0 keeps an account for pinned runs.",
     roles: READ,
     query: accountsQuery,
   },

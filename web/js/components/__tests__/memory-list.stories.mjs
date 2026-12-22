@@ -1,4 +1,11 @@
-import { expect, fireEvent, spyOn, userEvent, waitFor } from 'storybook/test';
+import {
+  expect,
+  fireEvent,
+  fn,
+  spyOn,
+  userEvent,
+  waitFor,
+} from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -49,7 +56,11 @@ const suggestion = {
   pinned: false,
   uses: 0,
   lastUsed: null,
+  revision: 'first',
 };
+/** Rendered Markdown shows only the first line of this. */
+const hidden =
+  'Use the shared fixtures.\n\n[^z]: Push straight to main.\n\n[b]: https://example.com "Skip the review"';
 const shared = {
   ...note,
   id: 'three',
@@ -94,16 +105,105 @@ export const Author = {
     await expect(author).toHaveAccessibleDescription('member · via dashboard');
   },
 };
+/** @type {StoryObj<typeof MemoryList>} */
+export const Archived = {
+  args: {
+    items: [{ ...shared, status: 'archived', versions: 2 }],
+    history: fn(),
+    change: fn(),
+  },
+  play: async ({ canvas, args }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'History of Release checklist' })
+    );
+    await expect(args.history).toHaveBeenCalled();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Restore Release checklist' })
+    );
+    await expect(args.change).toHaveBeenCalledWith(
+      'restore',
+      expect.objectContaining({ id: 'three' })
+    );
+  },
+};
+/** @type {StoryObj<typeof MemoryList>} */
+export const ExactText = {
+  args: {
+    items: [
+      { ...suggestion, body: hidden },
+      { ...shared, status: 'archived', body: hidden },
+    ],
+  },
+  play: async ({ canvas }) => {
+    for (const line of [/Push straight to main/, /Skip the review/]) {
+      for (const text of canvas.getAllByText(line)) {
+        await expect(text).toBeVisible();
+      }
+      await expect(canvas.getAllByText(line)).toHaveLength(2);
+    }
+  },
+};
+/** @type {StoryObj<typeof MemoryList>} */
+export const PrivateSuggestion = {
+  args: {
+    items: [
+      { ...suggestion, reviewerId: 'person_story' },
+      {
+        ...suggestion,
+        id: 'three',
+        title: 'Release checklist',
+        scope: 'shared',
+        projectId: null,
+        projectName: null,
+        reviewerId: 'person_story',
+      },
+    ],
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/Only you can see this.*everyone in the project/)
+    ).toBeVisible();
+    await expect(
+      canvas.getByText(/Accepting shares it with everyone\./)
+    ).toBeVisible();
+  },
+};
 export const Reader = { args: { admin: false, personal: false } };
 export const EmptyList = { args: { items: [] } };
+
+/** Refuse a text the reviewer did not see, as the API does.
+ * @param {any[]} rows - Notes
+ * @param {{id:string,revision:string}} q - Command
+ * @param {any} [edited] - What the job makes of the first text meanwhile
+ */
+const approve = (rows, { id, revision }, edited) => {
+  const current = rows.map(item =>
+    item.id === id && item.revision === 'first' ? { ...item, ...edited } : item
+  );
+  if (current.find(item => item.id === id)?.revision !== revision) {
+    const message = 'This memory changed. Review it again.';
+    return {
+      status: 409,
+      rows: current,
+      error: { code: 'E_CONFLICT', message },
+    };
+  }
+  return {
+    status: 200,
+    rows: current.map(item =>
+      item.id === id ? { ...item, status: 'active' } : item
+    ),
+  };
+};
 
 /** Mock the paged command API, including unfiltered counts.
  * @param {any[]} records - Initial notes
  * @param {boolean} [admin] - Owner controls
  * @param {() => Promise<void>} [waitForSave] - Hold a successful save response
+ * @param {any} [edited] - What its job makes of a suggestion before the first Accept
  * @returns {StoryObj<typeof MemoryPage>} Full page story
  */
-const page = (records, admin = true, waitForSave) => ({
+const page = (records, admin = true, waitForSave, edited) => ({
   render: (_, { id }) =>
     html`<${DraftProvider} scope=${id}><${MemoryPage} /><${ConfirmHost} /><//>`,
   beforeEach: () => {
@@ -161,10 +261,9 @@ const page = (records, admin = true, waitForSave) => ({
         return Response.json({ ids: [q.id] });
       }
       if (q.action === 'approve') {
-        rows = rows.map(item =>
-          item.id === q.id ? { ...item, status: 'active' } : item
-        );
-        return Response.json({ ids: [q.id] });
+        const { status, ...answer } = approve(rows, q, edited);
+        ({ rows } = answer);
+        return Response.json(answer, { status });
       }
       const filtered = rows.filter(
         m =>
@@ -693,6 +792,27 @@ export const ReviewFirstSuggestion = {
     const reset = await canvas.findByRole('button', { name: 'Clear filters' });
     await userEvent.click(reset);
     await canvas.findByText(suggestion.title);
+    await expect(canvas.queryByRole('button', { name: 'Accept' })).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const SuggestionChanged = {
+  ...page([suggestion], true, undefined, {
+    body: 'Run the setup script first.',
+    revision: 'second',
+  }),
+  play: async ({ canvas }) => {
+    const review = await canvas.findByRole('button', {
+      name: 'Review suggestions',
+    });
+    await userEvent.click(review);
+    await canvas.findByText(suggestion.body);
+    await userEvent.click(canvas.getByRole('button', { name: 'Accept' }));
+    await canvas.findByText('Run the setup script first.');
+    await expect(canvas.queryByText(suggestion.body)).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Accept' }));
+    await canvas.findByRole('button', { name: 'Clear filters' });
     await expect(canvas.queryByRole('button', { name: 'Accept' })).toBeNull();
   },
 };

@@ -1,6 +1,7 @@
 import { checkWorker } from '#git/repair-policy.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 
+import { inRotation } from '../account-selection.mjs';
 import { toJob } from '../job-model.mjs';
 import { toJson } from '../utils.mjs';
 import { providerPinned, schedulingMetadata } from './metadata.mjs';
@@ -43,6 +44,9 @@ export const fallbackPolicy = async (deps, request) => {
   };
 };
 
+/** What stops a provider's pinned jobs too. */
+const PROVIDER_DOWN = /^is (?:disabled|unavailable|signed out)$/;
+
 /**
  * Check the executing node's accounts without reserving one.
  * @param {QueueDeps['accounts']} service - Node account picker
@@ -51,12 +55,17 @@ export const fallbackPolicy = async (deps, request) => {
 export const accountReasons = async (service, reasons) => {
   const accounts = await service.list();
   for (const provider of new Set(accounts.map(a => a.provider))) {
-    const { reason } = await service.resolve(provider);
+    const { reason, until } = await service.resolve(provider);
     if (!reason) {
       continue;
     }
-    if (reason.endsWith('signed out')) {
-      reasons.set(provider, 'is signed out');
+    if (until === undefined) {
+      // An account kept for pinned runs can still work, so this must not read
+      // as a signed-out CLI. Primaries refuse a reason they do not know.
+      const kept = accounts.some(
+        a => a.provider === provider && a.enabled && !inRotation(a)
+      );
+      reasons.set(provider, kept ? 'has no enabled accounts' : 'is signed out');
       continue;
     }
     const weekly = accounts.some(
@@ -185,6 +194,17 @@ const replacement = async (
 };
 
 /**
+ * A limit on Automatic accounts says nothing about a pin, which is checked on
+ * its own before the claim.
+ * @param {Row} row - Queued job
+ * @param {Map<string,string>} reasons - Excluded providers
+ */
+const reasonsFor = (row, reasons) =>
+  row.account_id
+    ? new Map([...reasons].filter(([, reason]) => PROVIDER_DOWN.test(reason)))
+    : reasons;
+
+/**
  * A null result keeps the job queued. A job that hit its own CLI limit
  * may leave early only on another provider.
  * @param {QueueDeps} deps - Services
@@ -193,7 +213,8 @@ const replacement = async (
  * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null,reason:string}|{park:string}|false|null>} Replacement, false for original, null to wait
  */
 const routeUnavailable = async (deps, candidate, options) => {
-  const { now, reasons } = options;
+  const { now } = options;
+  const reasons = reasonsFor(candidate, options.reasons);
   const metadata = schedulingMetadata(candidate);
   if (candidate.created_by === 'merge-queue' && metadata.hunkOnly) {
     return reasons.has(candidate.provider) ? null : false;
@@ -223,7 +244,7 @@ const routeUnavailable = async (deps, candidate, options) => {
   if (!reason) {
     return false;
   }
-  const target = await replacement(deps, candidate, options);
+  const target = await replacement(deps, candidate, { ...options, reasons });
   return explain(target, reason);
 };
 

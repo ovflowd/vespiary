@@ -13,6 +13,8 @@ import { parentReview, reviewCwd } from './review-export.mjs';
 /**
  * @typedef {object} PromptInput
  * @property {string} [issueData] - Framed remote issue data
+ * @property {'project' | 'person' | null} [suggestionScope] - Where the job may
+ * suggest memories, if anywhere
  * @property {string} [scratch] - Attempt directory
  * @property {LeasedJob} job - The job
  * @property {Project} project - Its project
@@ -48,9 +50,16 @@ const FILE_PROJECT_RULE =
   'never copied back. When you finish, Vespiary asks a human to approve writing your changes back to the server; ' +
   'files changed there meanwhile are not overwritten.';
 
-const CLOSING_RULES = [
+/** @param {PromptInput['suggestionScope']} suggestionScope - Where the job may suggest memories */
+const closingRules = suggestionScope => [
   "- Vespiary's MCP tools (when available): report_progress for short progress lines, post_request to ask the " +
     'orchestrator, request_approval before anything risky.',
+  ...(suggestionScope
+    ? [
+        '- If you learned a lasting fact about this project that later jobs need, suggest it with memory_add (scope ' +
+          `${suggestionScope}). A person reviews it before any job receives it.`,
+      ]
+    : []),
   '- Finish with a short summary of what you did and anything left open.',
 ];
 
@@ -129,6 +138,7 @@ export const promptText = (
     commits = true,
     gpu,
     issueData,
+    suggestionScope,
     scratch = paths.job(job.id).scratch,
   }
 ) => {
@@ -171,7 +181,7 @@ export const promptText = (
   }
 
   lines.push(
-    ...CLOSING_RULES,
+    ...closingRules(suggestionScope),
     '',
     '---',
     '',

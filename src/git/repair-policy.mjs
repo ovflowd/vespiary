@@ -65,6 +65,7 @@ export async function targets(ctx, policy, source) {
           a =>
             a.provider === id &&
             a.enabled &&
+            a.weight > 0 &&
             !a.lastError &&
             (a.cooldownUntil ?? 0) <= ctx.clock.now()
         )

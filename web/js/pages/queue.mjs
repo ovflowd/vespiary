@@ -120,6 +120,7 @@ export const JobsTable = ({
   selection,
 }) => {
   const byId = new Map(projects.map(item => [item.id, item]));
+  const linked = list.some(job => job.links?.issues.length);
 
   return html`<${DataTable}
     footer=${footer}
@@ -138,7 +139,7 @@ export const JobsTable = ({
       'Job',
       'Project',
       'State',
-      'Issues',
+      linked ? 'Issues' : null,
       'Agent',
       active ? 'Created' : 'Finished',
       ACTIONS_COLUMN,
@@ -150,6 +151,7 @@ export const JobsTable = ({
           key=${job.id}
           job=${job}
           active=${active}
+          linked=${linked}
           project=${byId.get(job.projectId)}
           reload=${reload}
           selected=${selection?.ids.has(job.id) ?? false}

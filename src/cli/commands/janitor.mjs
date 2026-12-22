@@ -55,7 +55,9 @@ const printJanitorReport = (out, report) => {
 export const registerJanitorCommands = (io, program) => {
   const janitor = program
     .command('janitor')
-    .description('disk cleanup of worktrees, job logs and old rows');
+    .description(
+      'cleanup of worktrees, job logs, old rows and unused memories'
+    );
   const report = janitor
     .command('report')
     .option('--node <id>', NODE_OPTION)

@@ -4,83 +4,137 @@ import { loginStamp } from '#src/orchestrator/login-stamp.mjs';
 import { limitedNow } from './account-limits.mjs';
 import * as terms from './account-terms.mjs';
 import { ACCOUNT_COOLDOWN_MS } from './constants.mjs';
-import { rankByHeadroom } from './usage-windows.mjs';
+import {
+  accountShares,
+  rankByHeadroom,
+  roomAgainAt,
+} from './usage-windows.mjs';
 
-/** @import {Account,AccountsDeps,PickOptions} from './types.d.ts' */
+/** @import {Account,AccountHold,AccountsDeps,PickOptions} from './types.d.ts' */
+
+/** Weight 0 keeps an account for the runs pinned to it.
+ * @param {Account} account - Candidate
+ */
+export const inRotation = account => account.weight > 0;
 
 /** Resolve without marking an account used so a blocked job consumes no attempt.
  * @param {AccountsDeps} deps - Local logins
  * @param {string} provider - Requested provider
  * @param {PickOptions} options - Account policy
  * @param {Account[]} all - Provider accounts
- * @returns {Promise<{account?:Account,reason?:string}>} Selection or hold
+ * @returns {Promise<{account?:Account} & Partial<AccountHold>>} Selection or hold
  */
 export const resolveAccounts = async (deps, provider, options, all) => {
+  const { pinned } = options;
   // Without a pin or an enabled account, runs use the CLI's own login.
-  if (!options.pinned && all.every(account => !account.enabled)) {
+  if (!pinned && all.every(account => !account.enabled)) {
     return {};
   }
   const now = deps.clock.now();
+  const { free, holds } = await checkAccounts(deps, all, now, options);
+  const ranked = await rankByHeadroom(deps, free, now);
+  for (const { id, label } of free) {
+    if (!ranked.some(account => account.id === id)) {
+      const until = await roomAgainAt(deps, id, now);
+      holds.set(id, { reason: `account ${label} is out of quota`, until });
+    }
+  }
+  const pinHold = holds.get(pinned ?? '') ?? {
+    reason: `account ${pinned} is unavailable for ${provider}`,
+  };
+  if (pinned && !options.accountFailover) {
+    const account = ranked.find(a => a.id === pinned);
+    return account ? { account } : pinHold;
+  }
+
+  /** @param {Account} account - Candidate */
+  const allowed = account => inRotation(account) || account.id === pinned;
+  const reviewed = await terms.preferReviewed(deps, ranked.filter(allowed));
+  const account =
+    reviewed.find(a => a.id === pinned) ?? preferredAccount(reviewed, options);
+  if (account) {
+    return { account };
+  }
+  const enabled = all.filter(a => a.enabled);
+  const [first] = enabled
+    .filter(allowed)
+    .flatMap(({ id }) => holds.get(id) ?? [])
+    .toSorted((a, b) => (a.until ?? Infinity) - (b.until ?? Infinity) || 0);
+  return (
+    first ??
+    (enabled.length
+      ? { reason: `every ${provider} account is kept for pinned runs` }
+      : pinHold)
+  );
+};
+
+/** Split the accounts a run could use now from those that must wait.
+ * @param {AccountsDeps} deps - Local login homes
+ * @param {Account[]} accounts - Candidates
+ * @param {number} now - Check time
+ * @param {PickOptions} options - Cooldown
+ */
+async function checkAccounts(deps, accounts, now, options) {
+  /** @type {Map<string,AccountHold>} */
+  const holds = new Map();
+  /** @type {Account[]} */
   const free = [];
-  const reasons = new Map();
-  for (const account of all) {
-    const reason = await unavailableReason(deps, account, now, options);
-    if (reason) {
-      reasons.set(account.id, `account ${account.label} is ${reason}`);
+  for (const account of accounts) {
+    const hold = await accountHold(deps, account, now, options);
+    if (hold) {
+      const reason = `account ${account.label} is ${hold.reason}`;
+      let { until } = hold;
+      if (until !== undefined) {
+        const room = await roomAgainAt(deps, account.id, now);
+        until = Math.max(until, room);
+      }
+      holds.set(account.id, { reason, until });
     } else {
       free.push(account);
     }
   }
-  const ranked = await rankByHeadroom(deps, free, now);
-  if (options.pinned && !options.accountFailover) {
-    const id = options.pinned;
-    const account = ranked.find(a => a.id === id);
-    if (account) {
-      return { account };
-    }
-    const label = all.find(a => a.id === id)?.label;
-    return {
-      reason:
-        reasons.get(id) ??
-        (label
-          ? `account ${label} is out of quota`
-          : `account ${id} is unavailable for ${provider}`),
-    };
-  }
-  return automatic(deps, options, ranked, reasons);
-};
-
-/** @param {AccountsDeps} deps - Local store
- * @param {PickOptions} options - Preferences
- * @param {Account[]} ranked - Eligible accounts
- * @param {Map<string,string>} reasons - Account holds
- */
-async function automatic(deps, options, ranked, reasons) {
-  const reviewed = await terms.preferReviewed(deps, ranked);
-  const account =
-    reviewed.find(a => a.id === options.pinned) ??
-    preferredAccount(reviewed, options);
-  return account
-    ? { account }
-    : {
-        reason:
-          reasons.get(options.pinned ?? '') ??
-          reasons.values().next().value ??
-          'No account with available quota',
-      };
+  return { free, holds };
 }
+
+/** Show how the next Automatic runs divide between a provider's accounts.
+ * @param {AccountsDeps} deps - Local logins
+ * @param {Account[]} accounts - Every account of the providers shown
+ * @returns {Promise<(Account & {share:number})[]>} Percentages, 0 while unused
+ */
+export const withShares = async (deps, accounts) => {
+  const now = deps.clock.now();
+  const pools = Map.groupBy(accounts.filter(inRotation), a => a.provider);
+  /** @type {Map<string,number>} */
+  const shares = new Map();
+  for (const pool of pools.values()) {
+    const { free } = await checkAccounts(deps, pool, now, {});
+    const reviewed = await terms.preferReviewed(deps, free);
+    const shared = await accountShares(deps, reviewed, now);
+    for (const [id, share] of shared) {
+      shares.set(id, share);
+    }
+  }
+  return accounts.map(account => ({
+    ...account,
+    share: shares.get(account.id) ?? 0,
+  }));
+};
 
 /** @param {AccountsDeps} deps - Local login homes
  * @param {Account} account - Candidate
  * @param {number} now - Check time
  * @param {PickOptions} options - Cooldown
+ * @returns {Promise<AccountHold|null>} Why it must wait, if it must
  */
-async function unavailableReason(deps, account, now, options) {
+async function accountHold(deps, account, now, options) {
   if (!account.enabled) {
-    return 'disabled';
+    return { reason: 'disabled' };
   }
   if (limitedNow(account, now)) {
-    return 'usage limited';
+    return {
+      reason: 'usage limited',
+      until: /** @type {number} */ (account.cooldownUntil),
+    };
   }
   const stamp = await loginStamp(
     deps.paths.home,
@@ -92,14 +146,13 @@ async function unavailableReason(deps, account, now, options) {
     (account.authKind !== 'cli_login' && !account.secret.set) ||
     (account.lastErrorClass === 'auth' && stamp <= (account.lastErrorAt ?? 0))
   ) {
-    return 'signed out';
+    return { reason: 'signed out' };
   }
-  if (
-    account.lastErrorAt !== null &&
-    account.lastErrorClass !== 'auth' &&
-    now - account.lastErrorAt < (options.cooldownMs ?? ACCOUNT_COOLDOWN_MS)
-  ) {
-    return 'cooling down';
+  const coolUntil =
+    (account.lastErrorAt ?? -Infinity) +
+    (options.cooldownMs ?? ACCOUNT_COOLDOWN_MS);
+  if (account.lastErrorClass !== 'auth' && coolUntil > now) {
+    return { reason: 'cooling down', until: coolUntil };
   }
   return null;
 }

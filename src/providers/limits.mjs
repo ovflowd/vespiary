@@ -27,6 +27,9 @@ const USAGE_LIMIT_PATTERN =
 /** How long a usage limit is assumed to last when its notice gives no reset. */
 export const USAGE_LIMIT_FALLBACK_MS = HOUR_MS;
 
+/** A provider can still refuse a run this long after the reset it announced. */
+const LATE_RESET_MS = 30 * MINUTE_MS;
+
 const MONTHS = [
   'jan',
   'feb',
@@ -43,12 +46,12 @@ const MONTHS = [
 ];
 
 /**
- * "resets Dec 19, 12am (UTC)", "resets 3pm (Europe/Berlin)", "reset at 3:30
- * PM", "try again at 15:05": an optional month and day, a time, an optional
- * time zone.
+ * "resets Dec 19, 12am (UTC)", "resets 3pm (Europe/Berlin)", "try again at Dec
+ * 24th, 2026 9:15 AM", "try again at 15:05": an optional month and day, maybe
+ * with a year, a time, an optional time zone.
  */
 const RESET_AT =
-  /\b(?:resets?|try again)(?:\s+(?:at|on))?\s+(?:(?<month>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(?<day>\d{1,2})(?:st|nd|rd|th)?,?\s+(?:at\s+)?)?(?<hour>\d{1,2})(?::(?<minute>\d{2}))?\s*(?<meridiem>am|pm)?(?:\s*\((?<zone>[\w/+:-]+)\))?/i;
+  /\b(?:resets?|try again)(?:\s+(?:at|on))?\s+(?:(?<month>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(?<day>\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(?<year>\d{4}))?,?\s+(?:at\s+)?)?(?<hour>\d{1,2})(?::(?<minute>\d{2}))?\s*(?<meridiem>am|pm)?(?:\s*\((?<zone>[\w/+:-]+)\))?/i;
 
 /** "try again in 2 days 3 hours 5 minutes", Codex's relative reset. */
 const RESET_IN =
@@ -166,7 +169,8 @@ const hourOf = (hour, meridiem) => {
 
 /**
  * The reset an absolute reading names: the next such time after `now` when it
- * gives no date, else that date this year (next year once it is well past).
+ * gives no date, or the one that just passed rather than tomorrow's, else that
+ * date in the year it names (else this year, next year once it is well past).
  *
  * @param {Record<string, string | undefined>} groups - The match's groups
  * @param {{ now: number, zone: string }} at - The current time and the zone to
@@ -183,23 +187,23 @@ const absoluteReset = (groups, { now, zone: defaultZone }) => {
 
   const today = wallClock(now, zone);
   if (!groups.month) {
-    const sameDay = zonedInstant({ ...today, hour, minute }, zone);
+    const [reset = null] = [-1, 0, 1]
+      .map(days =>
+        zonedInstant({ ...today, day: today.day + days, hour, minute }, zone)
+      )
+      .filter(time => time > now - LATE_RESET_MS);
 
-    return sameDay > now
-      ? sameDay
-      : zonedInstant({ ...today, day: today.day + 1, hour, minute }, zone);
+    return reset;
   }
 
   const month = MONTHS.indexOf(groups.month.slice(0, 3).toLowerCase());
   const day = Number(groups.day);
-  const thisYear = zonedInstant(
-    { year: today.year, month, day, hour, minute },
-    zone
-  );
+  const year = Number(groups.year ?? today.year);
+  const reset = zonedInstant({ year, month, day, hour, minute }, zone);
 
-  return thisYear < now - DAY_MS
-    ? zonedInstant({ year: today.year + 1, month, day, hour, minute }, zone)
-    : thisYear;
+  return !groups.year && reset < now - DAY_MS
+    ? zonedInstant({ year: year + 1, month, day, hour, minute }, zone)
+    : reset;
 };
 
 /**

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { summary } from '../../../../src/git/queue-summary.mjs';
 import {
   approval,
   mergeEntries,
@@ -81,6 +82,7 @@ it('shows only approvals that cover this candidate or review window', () => {
 });
 
 it('counts active jobs and unfinished merges, raising the tone for failures', () => {
+  /** @type {{state:string,category?:string}[]} */
   const entries = [
     { state: 'waiting' },
     { state: 'needs decision' },
@@ -91,15 +93,29 @@ it('counts active jobs and unfinished merges, raising the tone for failures', ()
   assert.equal(queueCounts().mergeText, '');
   assert.equal(queueCounts({}, lanes).tone, 'warn');
 
-  entries.push({ state: 'failed' });
+  entries.push({ state: 'failed', category: 'Failed' });
   const counts = queueCounts({ queued: 12, running: 3, leased: 1 }, lanes);
   assert.equal(counts.active, 16);
   assert.equal(counts.mergeText, '2 waiting to merge, 1 failed');
   assert.equal(counts.tone, 'danger');
 });
 
+for (const state of ['needs verification', 'unknown: verify']) {
+  it(`counts a merge in state "${state}" as failed, not waiting`, () => {
+    const lane = /** @type {any} */ ({
+      entries: [{ id: 'j', state, depends: [] }],
+    });
+    const entries = summary(lane, 0);
+    const counts = queueCounts({}, [{ entries }]);
+    assert.equal(counts.waiting, 0);
+    assert.equal(counts.failed, 1);
+    assert.equal(counts.tone, 'danger');
+  });
+}
+
 it('offers the merge view and its count to admins only', () => {
-  const lanes = [{ entries: [{ state: 'waiting' }, { state: 'failed' }] }];
+  const failed = { state: 'failed', category: 'Failed' };
+  const lanes = [{ entries: [{ state: 'waiting' }, failed] }];
   assert.deepEqual(
     queueViews({ queued: 2, running: 3 }, lanes, true).map(tab => tab.count),
     [5, undefined, 1]

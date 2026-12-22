@@ -122,7 +122,7 @@ export const APPROVAL_SUMMARY_KEYS = new Set([
 export const MIN_PRIORITY = -1000;
 export const MAX_PRIORITY = 1000;
 
-/** The heaviest share an account may get when accounts are picked. */
+/** The heaviest share of Automatic runs. An account at 0 only runs pins. */
 export const MAX_ACCOUNT_WEIGHT = 1000;
 export const ACCOUNT_LABEL_MAX = 100;
 
@@ -264,10 +264,10 @@ export const MODEL_WINDOW_KINDS = Object.freeze([
 ]);
 
 /**
- * Headroom differences smaller than this many points do not reorder accounts
- * of the same weight, so least recent use still spreads the load.
+ * From here an account is close to its limit: it alerts, and Automatic runs go
+ * to the accounts below it first.
  */
-export const USAGE_HEADROOM_STEP = 20;
+export const USAGE_WINDOW_HIGH_PERCENT = 90;
 /** How long a window that gave no reset counts, when it gave no length. */
 export const USAGE_WINDOW_DEFAULT_MINUTES = 300;
 /**

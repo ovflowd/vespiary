@@ -20,7 +20,7 @@ import { PROVIDERS } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
-import { ReplaceSecret } from './accounts/account-dialogs.mjs';
+import { ChangeWeight, ReplaceSecret } from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
 import { SignIn } from './accounts/sign-in.mjs';
 
@@ -42,20 +42,28 @@ export const ACCOUNT_COLUMNS = [
  * @property {boolean} adding - Whether the add dialog is open
  * @property {any} replacing - The account whose credential is replaced
  * @property {any} loggingIn - The account being signed in
+ * @property {any} weighing - The account whose weight changes
  * @property
- * {(dialog: { adding?: boolean, replacing?: any, loggingIn?: any }) => void}
+ * {(dialog: { adding?: boolean, replacing?: any, loggingIn?: any, weighing?: any }) => void}
  * open - Opens a dialog, or closes them all with `{}`
  * @property {() => Promise<void>} reload - Reloads the accounts
  */
 
 /**
- * The add, replace-credential and sign-in dialogs.
+ * The add, replace-credential, sign-in and weight dialogs.
  *
  * @param {AccountDialogsProps} props - Which dialog is open and with what, an
  * opener and a reload
  * @returns {Markup} The dialogs
  */
-const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
+const AccountDialogs = ({
+  adding,
+  replacing,
+  loggingIn,
+  weighing,
+  open,
+  reload,
+}) => {
   /** Closes every dialog. */
   const close = () => open({});
   /** @param {any} account - The account just added */
@@ -67,8 +75,8 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
     );
     void reload();
   };
-  /** Closes the replace dialog and reloads. */
-  const replaced = () => {
+  /** Closes the dialog and shows the saved account. */
+  const changed = () => {
     close();
     void reload();
   };
@@ -86,7 +94,14 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
       title=${`Replace the credential of ${replacing?.label ?? ''}`}
       onClose=${close}
     >
-      ${replacing ? html`<${ReplaceSecret} account=${replacing} onDone=${replaced} onCancel=${close} />` : null}
+      ${replacing ? html`<${ReplaceSecret} account=${replacing} onDone=${changed} onCancel=${close} />` : null}
+    <//>
+    <${Modal}
+      open=${Boolean(weighing)}
+      title=${`Weight of ${weighing?.label ?? ''}`}
+      onClose=${close}
+    >
+      ${weighing ? html`<${ChangeWeight} account=${weighing} onDone=${changed} onCancel=${close} />` : null}
     <//>
     <${Modal}
       open=${Boolean(loggingIn)}
@@ -99,16 +114,27 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
 };
 
 /**
+ * Every account, kept fresh: limits reset and shares move while the page is
+ * open.
+ *
+ * @returns {import('../types.d.ts').Resource<any>} The accounts
+ */
+const useAccounts = () =>
+  useResource(signal => api.get('/accounts', { signal }), [], {
+    intervalMs: 30_000,
+  });
+
+/**
  * Credentials the agents run with, grouped by provider, and the CLIs installed
  * on this node: the Agents section of the Integrations page.
  *
  * @returns {Markup} The panel
  */
 export const AccountsPanel = () => {
-  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const accounts = useAccounts();
   const windows = useWindowsByAccount();
   const [dialog, setDialog] = useState(
-    /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any }} */ ({})
+    /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any, weighing?: any }} */ ({})
   );
   /** @type {any[]} */
   const list = accounts.data?.accounts ?? [];
@@ -119,7 +145,7 @@ export const AccountsPanel = () => {
 
   return html`<div class="stack">
     <${SectionHeader}
-      description="Credentials the agents run with. When a provider has several, they rotate by weight and the one with the most usage left goes first. Accounts that are rate-limited or out of usage are skipped."
+      description="Credentials the agents run with. When a provider has several, automatic runs are divided by weight and by the usage each has left. Work moves off an account that is close to its limit, and waits for the reset when none has room."
     >
       <button
         type="button"
@@ -149,6 +175,7 @@ export const AccountsPanel = () => {
               reload=${accounts.reload}
               onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}
               onLogin=${(/** @type {any} */ loggingIn) => setDialog({ loggingIn })}
+              onWeight=${(/** @type {any} */ weighing) => setDialog({ weighing })}
             />`
         )}
       <//>
@@ -158,6 +185,7 @@ export const AccountsPanel = () => {
       adding=${Boolean(dialog.adding)}
       replacing=${dialog.replacing}
       loggingIn=${dialog.loggingIn}
+      weighing=${dialog.weighing}
       open=${setDialog}
       reload=${accounts.reload}
     />

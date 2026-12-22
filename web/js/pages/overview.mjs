@@ -66,7 +66,7 @@ const UsageLimitBanner = ({ current }) => {
       ${
         limited.resetsAt
           ? html`It resets ${dateTime(limited.resetsAt)}.`
-          : 'Its provider gave no reset time, so Vespiary retries in an hour.'
+          : 'No reset time is known, so Vespiary tries again every hour.'
       }
       Running jobs keep going, and chat messages are saved for when it resumes.
       Paused since <${Time} at=${limited.since} />.

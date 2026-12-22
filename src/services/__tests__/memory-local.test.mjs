@@ -4,6 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 
 import { memoryCommand } from '#api/routes/memories.mjs';
 import { migrate } from '#store/migrate.mjs';
+import { approveMemory } from '#test/memories.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
 const admin = /** @type {const} */ ({
@@ -137,7 +138,7 @@ it('limits successful job proposals and keeps scrubbed project notes pending unt
   assert.ok(result.items.every(item => item.sourceJobId === source));
   const [a, b] = result.items;
   await memoryCommand(s, admin, { action: 'update', id: a.id, body: 'edited' });
-  await memoryCommand(s, admin, { action: 'approve', id: a.id });
+  await approveMemory(s, admin, a.id);
   await memoryCommand(s, admin, { action: 'reject', id: b.id });
   const active = await memoryCommand(s, admin, {
     action: 'list',

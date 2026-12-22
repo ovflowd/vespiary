@@ -7,7 +7,8 @@ shows its project name. Use the **Project** filter to narrow the list to one
 project or choose **All projects** to see them together again.
 Search by text or add tags one at a time.
 Each card shows how many jobs used the note and when it was last used.
-Archive a note to stop using it.
+Archive a note to stop using it, and choose **Restore** under **Archived** to
+use it again.
 
 Owners can expand **Test memory retrieval**, choose a project and describe a task
 to see which notes a job they request would receive. Run the test with Enter
@@ -24,6 +25,34 @@ A job links to the current versions you can still read. Deleting a note
 removes its links. Orchestrator direct messages receive shared and personal
 context when the daemon's orchestrator reads open chat requests.
 
+## History
+
+An edit keeps the text it replaces: title, body and tags, up to the 20 newest.
+Open **History** on a note you can edit to compare them and choose **Restore**
+to put one back. The current text then moves to the history. Deleting a note
+deletes its history. Exports carry the current text only.
+
+Suggested and archived notes and earlier texts appear as plain text, because
+rendered Markdown leaves out parts that a job still receives.
+
+## Cleanup
+
+The [janitor](configuration.md#janitor) archives shared and project notes that
+
+- have expired,
+- repeat a note saved later in the same place, with the same title, text, tags
+  and expiry, or
+- went to no job or direct message for `janitor.memoryUnusedDays` (90), while
+  at least 20 jobs started that could have used them.
+
+It never deletes a note and leaves pinned notes, suggestions and personal notes
+alone. Pin a note to keep it. A copy you restore stays. **Logs** shows why
+a note was archived and links to it.
+
+Notes are cleaned on the leader. To see what a full pass there would archive, run
+`vespiary janitor run --full`, or choose **Full pass** and **Dry run** under
+**Housekeeping** on the Nodes page.
+
 ## CLI and REST
 
 The local socket and administrator tokens have no personal identity. Use a
@@ -35,6 +64,10 @@ vespiary memory create '{"scope":"shared","title":"Tests","body":"Tests use Node
 vespiary memory search '{"search":"Node","tags":["node"]}'
 vespiary memory export '{"scope":"shared"}' > notes.json
 vespiary memory import @notes.json
+vespiary memory list '{"status":"pending"}'
+vespiary memory approve '{"id":"mem_example","revision":"REVISION_FROM_LIST"}'
+vespiary memory history '{"id":"mem_example"}'
+vespiary memory restore '{"id":"mem_example","version":12}'
 ```
 
 POST a JSON object to [the API](api.md) at `/api/v1/memories`. Set `action`
@@ -42,8 +75,11 @@ to `list` (optional search, tags, scope, projectId, status, limit and offset),
 `create` (scope, title, body, optional tags, pinned and expiresAt in epoch
 milliseconds, plus projectId for projects), `export` or `import` (items array,
 up to 500 records per batch). Imports create copies. Supply an id for
-`update`, `pin` (pinned false to unpin), `archive`, `delete`, `approve` or
-`reject`. The CLI uses these action names too.
+`update`, `pin` (pinned false to unpin), `archive`, `delete`, `approve`,
+`reject`, `history` or `restore`. `approve` also needs the `revision` that `list`
+shows for the note, so it accepts the text you read and nothing newer. Add a
+`version` from the history to restore that text, or leave it out to bring an
+archived note back. The CLI uses these action names too.
 
 Use `"scope":"project"` to list notes across accessible projects. Add
 `projectId` to narrow the list to one project. Creating a project note
@@ -77,7 +113,26 @@ models fall back to tag, word and recency ranking within the same budget.
 
 ## Suggestions from jobs
 
-Install a local generation model and enable it for selected project IDs.
+Agents suggest what they learned: a job can propose a lasting fact about its
+project with the `memory_add` [tool](mcp.md#memory-tools). No job receives a
+suggestion before a person accepts it. The number beside **Memory** in the
+sidebar counts those waiting for you. Choose **Suggested** to follow the source
+job, edit a suggestion, accept it or discard it. You accept the exact text on
+the card. If the job edited it meanwhile, the card shows the new text first.
+
+At most 10 suggestions of one job wait at a time, and at most 100 in one place.
+Vespiary refuses a suggestion that repeats a note there. With
+`swarm.memoryTokens` at 0, jobs neither receive nor suggest notes.
+
+A job can receive its requester's notes from **Mine**, and its suggestions may
+repeat them. If you are an owner, only you see those suggestions until you
+accept them. For anyone else, such a job can only suggest notes for **Mine**.
+A job that read several people's notes cannot suggest any.
+
+### Suggestions from a local model
+
+A local model can also read finished jobs for facts their agents did not
+suggest. Install a generation model and enable it for selected project IDs.
 For example, replace the example ID with the ID from your project list.
 
 ```sh
@@ -88,11 +143,8 @@ After a successful job the daemon can use its scrubbed result or summary
 to suggest up to three project decisions, conventions or gotchas. It tries
 once per five minutes per project and skips jobs that read personal notes
 and their continuations, even after the notes are deleted.
-Suggestions are off by default and never target Shared or Mine. Generation
+These are off by default and never target Shared or Mine. Generation
 runs in the background. If the model fails, the job still succeeds.
-
-Choose **Projects** and **Suggested** in Memory to follow the source
-job, edit a suggestion, accept it or discard it.
 
 ## Markdown files
 

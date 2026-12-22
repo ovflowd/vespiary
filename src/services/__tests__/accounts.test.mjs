@@ -472,49 +472,40 @@ describe('accounts service', () => {
     assert.equal(credential, 'sk-added');
   });
 
-  it('orders candidates by weight and least recent use, skipping recent errors', async () => {
-    const a = await t.services.accounts.create({
+  it('leaves an account out for a while after an error', async () => {
+    await t.services.accounts.create({
       provider: 'codex',
       label: 'a',
       authKind: 'api_key',
       secret: 'a',
-    });
-    await t.services.accounts.create({
-      provider: 'codex',
-      label: 'b',
-      authKind: 'api_key',
-      secret: 'b',
     });
     const c = await t.services.accounts.create({
       provider: 'codex',
       label: 'c',
       authKind: 'api_key',
       secret: 'c',
-      weight: 3,
     });
     await t.services.accounts.create({
       provider: 'claude',
       label: 'd',
       authKind: 'cli_login',
     });
-    await t.services.accounts.markUsed(a.id);
-    t.clock.advance(1000);
     await t.services.accounts.setError(c.id, '429');
     const first = await t.services.accounts.candidates('codex', {
       cooldownMs: 5000,
     });
     assert.deepEqual(
       first.map(account => account.label),
-      ['b', 'a']
+      ['a']
     );
     t.clock.advance(5000);
     const later = await t.services.accounts.candidates('codex', {
       cooldownMs: 5000,
     });
-    assert.deepEqual(
-      later.map(account => account.label),
-      ['c', 'b', 'a']
-    );
+    assert.deepEqual(later.map(account => account.label).toSorted(), [
+      'a',
+      'c',
+    ]);
   });
 
   it('scrubs provider cooldown errors in storage and legacy listings', async () => {

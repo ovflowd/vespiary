@@ -6,19 +6,38 @@ export const sentence = text =>
 // are neither.
 const location =
   /(?<![\w./-])(?:\(|\[)?`?((?=[\w@.-]*\/|[\w@.-]*\.(?:[cm]?[jt]sx?|css|html|json|md|py|rb|rs|go|java|sh|sql|toml|ya?ml):)[\w@.-]+(?:\/[\w@.-]+)*:\d+(?:[-–−]\d+)?\b)`?(?:\)|\])?/gu;
-const emphasis = /(`[^`]*`)|\*\*|(?<![\w/])__(?=\w)|(?<=[\w.!?])__(?![\w/])/g;
+// Code spans, paths and dunder names such as `__init__.py` keep their marks.
+const emphasis =
+  /((`+).*?\2)|(?<![/*])\*\*(?![/*])|(?<![\w./\\])__(?!\s)((?:(?!__).)+)(?<!\s)__(?![\w/]|\.\w)/g;
 const metadata =
   /^\s*(?:[-*+]\s+)?(?:release[ -]blocker\s*\??\s*[:=|-]\s*(?:yes|no)|severity\s*[:=|-]\s*(?:minor|blocker))\.?\s*$/i;
 
-/** @param {string} line - Heading, possibly a Markdown table row */
-const tableCells = line =>
-  /^\s*\|.*\|\s*$/.test(line)
-    ? line
-        .split('|')
-        .map(cell => cell.trim())
-        .filter(cell => cell && !/^(?:minor|blocker|:?-+:?)$/i.test(cell))
-        .join(' — ')
-    : line;
+/** @param {string} text - Line or table cell */
+const onlyLocations = text =>
+  Boolean(text.match(location)) &&
+  !text.replaceAll(location, '').replaceAll(/[\s*,;]/g, '');
+
+/** Keep the description of a finding saved as a Markdown table row.
+ * @param {string} line - Heading
+ * @param {Set<string>} paths - Collects the row's location cells */
+function tableText(line, paths) {
+  const row = /^\|(.*)\|$/.exec(line.trim())?.[1];
+  if (row === undefined) {
+    return line;
+  }
+  const cells = [];
+  for (const [value] of row.matchAll(/(?:`[^`]*`|\\\||[^|])+/g)) {
+    const cell = value.trim();
+    if (onlyLocations(cell)) {
+      for (const match of cell.matchAll(location)) {
+        paths.add(match[1]);
+      }
+    } else if (cell && !/^(?:\[?(?:minor|blocker)\]?\.?|:?-+:?)$/i.test(cell)) {
+      cells.push(cell);
+    }
+  }
+  return cells.join(' — ');
+}
 
 /** Split saved reports at display time, keeping the source for copy and filing.
  * @param {string} text - One strict finding */
@@ -30,10 +49,12 @@ function parseFinding(text) {
   const paths = new Set();
   let heading = '';
   while (!heading && lines.length) {
-    heading = tableCells(lines.shift() ?? '')
+    const line = (lines.shift() ?? '')
       .trim()
       .replace(/^(?:#+\s*|[-*+]\s+|\d+[.)]\s+)+/, '')
-      .replaceAll(emphasis, (_, code) => code ?? '')
+      .replaceAll(emphasis, (_, code, tick, bold) => code ?? bold ?? '');
+    heading = tableText(line, paths)
+      .trim()
       .replace(/^\[?(?:minor|blocker)\b\]?\s*[:.—–-]?\s*/i, '')
       .replaceAll(location, (_, path, at, whole) => {
         paths.add(path);
@@ -48,10 +69,7 @@ function parseFinding(text) {
   }
   while (lines[0]) {
     const site = lines[0].replace(/^\s*(?:location|files?)\s*:\s*/i, '');
-    if (
-      !site.match(location) ||
-      site.replaceAll(location, '').replaceAll(/[\s*,;]/g, '')
-    ) {
+    if (!onlyLocations(site)) {
       break;
     }
     for (const match of site.matchAll(location)) {

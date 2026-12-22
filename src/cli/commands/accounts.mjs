@@ -32,6 +32,9 @@ import { registerAccountChecks } from './accounts-manage.mjs';
 const secretCell = row =>
   row.secret?.set ? `set (${row.secret.fingerprint})` : '-';
 
+const WEIGHT_HELP =
+  'share of automatic runs relative to other accounts, 0 for pinned runs only';
+
 /** @type {Column[]} */
 const ACCOUNT_COLUMNS = [
   { key: 'id' },
@@ -41,6 +44,7 @@ const ACCOUNT_COLUMNS = [
   { key: 'secret', get: secretCell },
   { key: 'enabled', format: 'yesNo' },
   { key: 'weight', align: 'right' },
+  { key: 'share', align: 'right', format: 'percent' },
   ...ACCOUNT_WINDOW_COLUMNS,
   { key: 'lastUsed', label: 'last used', from: 'lastUsedAt', format: 'time' },
   { key: 'lastError', label: 'last error', max: 40 },
@@ -86,7 +90,7 @@ const addAccount = async (ctx, provider) => {
     label: ctx.opts.label,
     ...credential,
     enabled: !ctx.opts.disabled,
-    ...(ctx.opts.weight ? { weight: ctx.opts.weight } : {}),
+    ...(ctx.opts.weight === undefined ? {} : { weight: ctx.opts.weight }),
   });
   const added = `added ${account.provider}/${account.label} (${account.id})`;
 
@@ -135,7 +139,7 @@ const accountPatch = async ctx => {
     patch.label = opts.label;
   }
 
-  if (opts.weight) {
+  if (opts.weight !== undefined) {
     patch.weight = opts.weight;
   }
 
@@ -226,8 +230,8 @@ const registerListAndAdd = (io, accounts) => {
     .option('--method <method>', 'the sign-in method for --login')
     .option(
       '--weight <n>',
-      'share of jobs relative to other accounts',
-      intArg({ min: 1, max: MAX_ACCOUNT_WEIGHT })
+      WEIGHT_HELP,
+      intArg({ min: 0, max: MAX_ACCOUNT_WEIGHT })
     )
     .option('--disabled', 'add it disabled')
     .description('add a provider account');
@@ -315,8 +319,8 @@ const registerUpdate = (io, accounts) => {
     )
     .option(
       '--weight <n>',
-      'share of jobs',
-      intArg({ min: 1, max: MAX_ACCOUNT_WEIGHT })
+      WEIGHT_HELP,
+      intArg({ min: 0, max: MAX_ACCOUNT_WEIGHT })
     )
     .option('--limits <json>', 'provider limits as JSON')
     .description('change an account (label, credential, weight, limits)');

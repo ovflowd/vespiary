@@ -247,6 +247,14 @@ describe('log messages', () => {
       'approval.approve',
       'mcp.confirm.accepted',
       'mcp.confirm.declined',
+      'memory.create',
+      'memory.update',
+      'memory.import',
+      'memory.pin',
+      'memory.restore',
+      'memory.delete',
+      'memory.approve',
+      'memory.reject',
       'messaging.channel.connect',
       'messaging.channel.disconnect',
       'messaging.channel.logout',
@@ -319,6 +327,19 @@ describe('log messages', () => {
         .map(part => part.href),
       [`#/jobs/${first}`, `#/jobs/${second}`]
     );
+  });
+
+  it('says why the janitor archived a memory and links to it', () => {
+    const record = entry({
+      type: 'memory.archive',
+      source: 'audit',
+      subject: { kind: 'target', id: 'mem_example' },
+      actor: { name: 'janitor', via: 'daemon' },
+      data: { reason: 'not used for 90 days' },
+    });
+    const row = toRow(record, labels);
+    assert.match(row.description, /archived a memory · not used for 90 days$/);
+    assert.equal(row.href, '#/memory?status=archived&id=mem_example');
   });
 
   it('shows the lease attempt only when recorded', () => {

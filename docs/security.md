@@ -1395,9 +1395,23 @@ the relevant provider and worker. Agents may repeat context in output or logs.
 An administrator who controls the host and master key can read stored data.
 
 Titles, tags and bodies use authenticated encryption under the master key.
-Audit entries carry actions and identifiers. Known credential patterns are
-rejected, but detection is incomplete. Never save secrets. Context is untrusted
-reference data. All agent and orchestrator proposals require human approval.
+Audit entries carry actions, identifiers and why the janitor archived a note.
+Known credential patterns are rejected, but detection is incomplete. Never save
+secrets. Context is untrusted reference data. All agent and orchestrator
+proposals require human approval.
+Accepting one names the revision that was read, so a job cannot swap the text
+under review, and the review shows the exact text instead of rendered Markdown.
+
+Suggestions of a job that read personal notes may repeat them. Only the person
+who owns those notes sees such a suggestion, and only an owner can share it by
+accepting it. The rule outlives the job. For other people, the job can only
+suggest notes for their own Mine. A job that read notes of several people
+cannot suggest any.
+
+Vespiary keeps the last 20 texts an edit replaced, encrypted the same way.
+Only people who can edit the memory read them. Delete the memory to remove
+its history. Text flagged as a possible credential, or waiting for one person's
+review because it may repeat their notes, is never copied there.
 
 Embedding and suggestion requests require a loopback Ollama origin, local
 model weights and no redirects. Only use a trusted local server. Vectors are

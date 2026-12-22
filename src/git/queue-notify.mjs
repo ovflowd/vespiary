@@ -11,26 +11,8 @@ import { policyFor } from './queue-policy.mjs';
  * @param {Entry} entry - Processed work */
 export async function notify(ctx, p, lane, entry) {
   const policy = await policyFor(ctx, p);
-  if (entry.state === 'failed' && entry.gate) {
-    await ctx.services.requests.post({
-      source: 'web',
-      kind: 'approval',
-      fromLabel: 'Merge queue',
-      title: 'Review a failed check repair',
-      options: ['Inspect and retry', 'Leave parked'],
-      text: `${p.name} on ${lane.base} could not land ${entry.gate.of ?? entry.id}. ${entry.reason}. Inspect the check and repair jobs before retrying.`,
-    });
-    return;
-  }
-  if (entry.state === 'failed' && entry.repair) {
-    await ctx.services.requests.post({
-      source: 'web',
-      kind: 'approval',
-      fromLabel: 'Merge queue',
-      title: 'Review a parked conflict repair',
-      options: ['Inspect and retry', 'Leave parked'],
-      text: `${p.name} on ${lane.base} could not integrate ${entry.id}. ${entry.reason}. Use View repair in the merge queue before retrying.`,
-    });
+  // The alert already reports a stopped repair, and only an owner continues it.
+  if (entry.gate || entry.repair) {
     return;
   }
   if (

@@ -22,6 +22,25 @@ const kind = {
   add: 'vespiary accounts add codex --cli-login --login',
 };
 
+const connection = {
+  group: 'agent',
+  kind: 'codex',
+  signIn: true,
+  removable: true,
+  detail: 'OpenAI Codex CLI login',
+};
+const CONNECTIONS = [
+  { ...connection, id: 'work', name: 'Work', status: 'ok' },
+  {
+    ...connection,
+    id: 'team',
+    name: 'A shared account with a very long name',
+    status: 'failing',
+  },
+  { ...connection, id: 'old', name: 'Old', status: 'disabled' },
+];
+const signIn = fn();
+
 /** @type {Meta<typeof Marketplace>} */
 export default {
   title: 'Data/Marketplace',
@@ -79,11 +98,33 @@ export const Integration = {
     html`<div class="stack">
       <${IntegrationDetail}
         kind=${kind}
-        connections=${[{ name: 'Work', status: 'ready', removable: true }]}
+        connections=${CONNECTIONS}
         reload=${fn()}
         onAdd=${fn()}
+        onSignIn=${signIn}
       />
     </div>`,
+  play: async ({ canvas, userEvent }) => {
+    const rows = canvas
+      .getAllByRole('listitem')
+      .filter(row => row.closest('.connection-list'));
+    await expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      const name = /** @type {Element} */ (row.querySelector('strong'));
+      const badge = /** @type {Element} */ (row.querySelector('.badge'));
+      const line = name.getBoundingClientRect();
+      const state = badge.getBoundingClientRect();
+      await expect(state.top).toBeLessThan(line.bottom);
+      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    }
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Reconnect Work' })
+    );
+    await expect(signIn).toHaveBeenCalledWith(CONNECTIONS[0]);
+    await expect(
+      canvas.getByRole('button', { name: 'Disconnect Work' })
+    ).toBeVisible();
+  },
 };
 
 const installed = {

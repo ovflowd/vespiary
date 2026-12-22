@@ -66,7 +66,26 @@ const wide = [
         { target: 'codex:mini', status: 'rejected', tokens: 610, duration: 90 },
       ],
       report: {
-        diff: `+ ${'const next = projects.find(isSelected); '.repeat(9)}`,
+        hunks: [
+          {
+            path: 'CHANGELOG.md',
+            main: '- Dashboard fields have Write and Preview tabs, shortcuts and a link to the guide.\n'.repeat(
+              12
+            ),
+            incoming: '- Jobs can be filtered.',
+          },
+          {
+            path: 'CHANGELOG.md',
+            main: '',
+            incoming: '- Queue counts are live.',
+          },
+          {
+            path: 'src/features/project-picker/keyboard-navigation.mjs',
+            main: 'const limit = 5;',
+            incoming: 'const limit = 8;',
+            resolution: 'const limit = 8;',
+          },
+        ],
       },
     },
   }),
@@ -368,7 +387,7 @@ export const SeparateQueues = {
 };
 
 export const LongText = tab('', wide, async ({ canvas, canvasElement }) => {
-  await userEvent.click(canvas.getByText(/View repair/));
+  await userEvent.click(canvas.getByRole('button', { name: /^Conflict in/ }));
   await expect(canvas.getByText(/610 tokens/)).toBeVisible();
   await expectNoOverflow(canvasElement);
 });

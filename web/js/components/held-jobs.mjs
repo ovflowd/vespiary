@@ -1,3 +1,4 @@
+import { dateTime } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { patchSection } from '../lib/settings.mjs';
@@ -31,6 +32,7 @@ export const HeldJobs = ({
     <strong
       >${held.total} ${held.total === 1 ? 'job' : 'jobs'} held: ${why}</strong
     >
+    ${held.until ? html`<p>The first limit resets ${dateTime(held.until)}.</p>` : null}
     ${admin && held.reasons['review autopilot is paused'] ? html`<${ActionButton} onClick=${resume}>Resume<//>` : null}
   <//>`;
 };

@@ -20,7 +20,7 @@ const commands = /** @type {const} */ ([
   [
     'add',
     'create',
-    'Propose a memory for review. Never include credentials.',
+    'Suggest one lasting fact or convention for later jobs. A person reviews it before it is used. A job can leave out projectId for its own project. Never include credentials, logs or personal details.',
     memoryInput
       .pick({
         scope: true,

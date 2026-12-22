@@ -31,7 +31,7 @@ const accountDetail = (text, secret) =>
  * @param {Row} row - The row
  * @returns {Promise<Account>} The account
  */
-export const toAccount = async ({ secretsService, secrets }, row) => {
+export const toAccount = async ({ secretsService, secrets, clock }, row) => {
   /** @type {Account['secret']} */
   let secretState = { set: false };
 
@@ -45,8 +45,15 @@ export const toAccount = async ({ secretsService, secrets }, row) => {
     }
   }
 
+  // A usage limit says nothing about the account once it has reset.
+  const reset =
+    (row.last_error_class ?? classifyFailure(row.last_error ?? '')) ===
+      'limit' &&
+    row.cooldown_until !== null &&
+    Number(row.cooldown_until) > Number(row.last_error_at) &&
+    Number(row.cooldown_until) <= clock.now();
   let lastError = null;
-  if (row.last_error) {
+  if (row.last_error && !reset) {
     // Without the credential we cannot safely display a legacy error.
     lastError =
       row.secret_id && !secretState.set
@@ -70,7 +77,7 @@ export const toAccount = async ({ secretsService, secrets }, row) => {
     lastErrorClass: lastError
       ? (row.last_error_class ?? classifyFailure(lastError))
       : null,
-    lastErrorAt: num(row.last_error_at),
+    lastErrorAt: reset ? null : num(row.last_error_at),
     cooldownUntil: num(row.cooldown_until),
   };
 };

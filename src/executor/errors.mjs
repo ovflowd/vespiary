@@ -17,3 +17,20 @@ export class PermanentJobError extends VespiaryError {
     this.name = 'PermanentJobError';
   }
 }
+
+/**
+ * The account a leased job was to use ran out before the job started. The
+ * queue holds the job without counting an attempt.
+ */
+export class AccountHoldError extends VespiaryError {
+  /**
+   * Creates the error with the E_CONFLICT code.
+   *
+   * @param {string} message - Why no account is free
+   * @param {{ cause?: unknown }} [options] - The underlying error
+   */
+  constructor(message, options = {}) {
+    super('E_CONFLICT', message, { cause: options.cause });
+    this.name = 'AccountHoldError';
+  }
+}

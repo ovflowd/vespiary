@@ -240,7 +240,12 @@ export const printJob = (out, job, names) => {
     ['provider', formatProvider(job)],
     ['account', job.accountId ?? 'Automatic'],
     ['account used', job.metadata?.usedAccountId],
-    ['account hold', job.accountHold],
+    [
+      'account hold',
+      job.accountHoldUntil
+        ? `${job.accountHold}, ends ${formatTime(job.accountHoldUntil)}`
+        : job.accountHold,
+    ],
     ['reported model', job.metadata?.model],
     ['effort', job.effort ?? 'Provider default'],
     ...(typeof job.metadata?.fallback?.reason === 'string'

@@ -23,7 +23,7 @@ import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
 import { ConnectionForm } from '../git/connection-form.mjs';
 import { RemoteForm } from '../projects/remote-form.mjs';
 import { IntegrationDetail, LOCAL_KINDS } from './catalogue-detail.mjs';
-import { useIntegrations } from './overview.mjs';
+import { SignInDialog, useIntegrations } from './overview.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -172,6 +172,7 @@ export const countByKind = items => {
  */
 const SelectedKind = ({ selected, connections, items, reload }) => {
   const [open, setOpen] = useState(false);
+  const [signing, setSigning] = useState(/** @type {any} */ (null));
   /** Close and refresh even when the sign-in was cancelled after adding an account. */
   const close = () => {
     setOpen(false);
@@ -182,6 +183,12 @@ const SelectedKind = ({ selected, connections, items, reload }) => {
       connections=${connections}
       reload=${reload}
       onAdd=${() => setOpen(true)}
+      onSignIn=${setSigning}
+    />
+    <${SignInDialog}
+      item=${signing}
+      onClose=${() => setSigning(null)}
+      onDone=${reload}
     />
     <${Modal}
       open=${open}

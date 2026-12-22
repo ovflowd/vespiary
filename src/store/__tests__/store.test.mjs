@@ -18,6 +18,7 @@ const TABLES = [
   'job_results',
   'memories',
   'memory_jobs',
+  'memory_versions',
   'job_personal_context',
   'events',
   'usage',
@@ -60,9 +61,10 @@ for (const driver of DRIVERS) {
         first,
         MIGRATIONS.map(migration => migration.id)
       );
-      for (const [index, id] of first.entries()) {
-        const number = Number(id.split('_')[0]);
-        assert.equal(number, index + 1);
+      // Numbers are reserved per change, so a gap is fine. A repeat is not.
+      const numbers = first.map(id => Number(id.split('_')[0]));
+      for (const [index, number] of numbers.entries()) {
+        assert.ok(number > (numbers[index - 1] ?? 0), first[index]);
       }
       const review = first.indexOf('016_review_install');
       assert.ok(review >= 0);
@@ -123,6 +125,7 @@ for (const driver of DRIVERS) {
         '070_git_host_grants',
         '071_issue_endpoints',
         '072_hot_reads',
+        '074_memory_versions',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -199,7 +202,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '072_hot_reads');
+      assert.equal(applied.at(-1), '074_memory_versions');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -286,7 +289,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '072_hot_reads']
+        ['030_audit_publication', '074_memory_versions']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -353,6 +356,7 @@ for (const driver of DRIVERS) {
         '070_git_host_grants',
         '071_issue_endpoints',
         '072_hot_reads',
+        '074_memory_versions',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -419,7 +423,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '072_hot_reads');
+          assert.equal(applied.at(-1), '074_memory_versions');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

@@ -677,3 +677,100 @@ it('keeps an owner-chosen account when someone else changes the provider', async
   const saved = await d.services.jobs.get(job.id);
   assert.equal(saved.accountId, account.id);
 });
+
+for (const method of ['POST', 'PATCH', 'decision']) {
+  it(`protects account pins on provider changes via ${method}`, async () => {
+    const { queue, jobs, approvals } = d.services;
+    const origin = { by: 'token:orchestrator' };
+    const input = {
+      project: 'site',
+      title: 'Switch providers',
+      prompt: 'Write notes',
+      provider: /** @type {const} */ ('codex'),
+    };
+    const pinned = await queue.enqueue(
+      { ...input, accountId: 'primary', accountFailover: true },
+      origin
+    );
+    const free = await queue.enqueue(input, origin);
+    const target = { provider: /** @type {const} */ ('claude') };
+    for (const job of [pinned, free]) {
+      const beforeEdit = await jobs.get(job.id);
+      const path = `/api/v1/jobs/${job.id}/model`;
+      if (method === 'decision') {
+        const choice = await approvals.createDecision(
+          {
+            title: 'Switch providers?',
+            context: 'Choose a provider',
+            work_ref: job.id,
+            options: [
+              {
+                label: 'Switch',
+                consequence: 'Use Claude',
+                action: { type: 'set_model', job: job.id, target },
+              },
+              { label: 'Keep', consequence: 'Stay on Codex' },
+            ],
+          },
+          origin
+        );
+        const answer = {
+          approve: true,
+          via: 'web',
+          option: 'Switch',
+          by: 'Admin',
+          roles: ['admin'],
+        };
+        if (job === pinned) {
+          await assert.rejects(approvals.decide(choice.ref, answer), {
+            code: 'E_FORBIDDEN',
+          });
+          const pending = await approvals.get(choice.ref);
+          assert.equal(pending.state, 'pending');
+          const unchanged = await jobs.get(job.id);
+          assert.deepEqual(unchanged, beforeEdit);
+          await approvals.decide(choice.ref, {
+            ...answer,
+            by: 'Owner',
+            roles: ['owner'],
+          });
+        } else {
+          await approvals.decide(choice.ref, answer);
+        }
+      } else {
+        const member = await signIn('Model editor', {
+          roles: ['member'],
+          permissions: { actions: ['queue'] },
+        });
+        const response = await send(member.headers, method, path, target);
+        assert.equal(
+          response.status,
+          job === pinned ? 403 : 200,
+          JSON.stringify(response.body)
+        );
+        if (job === pinned) {
+          const unchanged = await jobs.get(job.id);
+          assert.deepEqual(unchanged, beforeEdit);
+          const clear = await send(member.headers, method, path, {
+            provider: 'codex',
+            accountId: null,
+          });
+          assert.equal(clear.status, 403);
+          const same = await send(member.headers, method, path, {
+            provider: 'codex',
+            model: 'another-model',
+          });
+          assert.equal(same.status, 200);
+          assert.equal(same.body.accountId, 'primary');
+          const owner = await signIn('Model owner', { roles: ['owner'] });
+          const allowed = await send(owner.headers, method, path, target);
+          assert.equal(allowed.status, 200);
+        }
+      }
+      const updated = await jobs.get(job.id);
+      assert.equal(updated.provider, 'claude');
+      assert.equal(updated.accountId, null);
+      assert.equal(updated.metadata.accountFailover, false);
+    }
+  });
+}

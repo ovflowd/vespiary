@@ -17,6 +17,7 @@ import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { providerLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { canSignIn } from '../../lib/login.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -29,6 +30,7 @@ import { toast } from '../../lib/toast.mjs';
  * @property {(account: any) => void} onReplace - Opens the replace-credential
  * dialog
  * @property {(account: any) => void} onLogin - Opens the sign-in dialog
+ * @property {(account: any) => void} onWeight - Opens the weight dialog
  */
 
 /**
@@ -56,8 +58,8 @@ const removeAccount = async account => {
  * "Sign in" for an account the node can sign in, "Replace key" for one with
  * a stored credential; a Claude OAuth token account has both.
  *
- * @param {Omit<AccountRowProps, 'reload'>} props - The account and the dialog
- * openers
+ * @param {Omit<AccountRowProps, 'reload' | 'onWeight'>} props - The account and
+ * the dialog openers
  * @returns {Markup} The buttons
  */
 const CredentialButtons = ({ account, onReplace, onLogin }) => {
@@ -95,8 +97,8 @@ const CredentialButtons = ({ account, onReplace, onLogin }) => {
 /**
  * Test, enable/disable, credential and remove buttons of an account.
  *
- * @param {AccountRowProps} props - The account, a reload, and the dialog
- * openers
+ * @param {Omit<AccountRowProps, 'onWeight'>} props - The account, a reload, and
+ * the dialog openers
  * @returns {Markup} The buttons
  */
 const AccountControls = ({ account, reload, onReplace, onLogin }) => {
@@ -136,13 +138,47 @@ const AccountControls = ({ account, reload, onReplace, onLogin }) => {
 };
 
 /**
+ * An account's weight, which admins can change, and its part of the next
+ * automatic runs.
+ *
+ * @param {Pick<AccountRowProps, 'account' | 'onWeight'>} props - The account and
+ * the dialog opener
+ * @returns {Markup} The weight and the share it gives now
+ */
+const Weight = ({ account, onWeight }) => {
+  const { label, weight, share } = account;
+  const part = weight === 0 ? 'pinned only' : `${Math.round(share)}% of runs`;
+
+  return html`${
+      isAdmin()
+        ? html`<button
+            type="button"
+            class="small"
+            onClick=${() => onWeight(account)}
+            aria-label=${`Weight of ${label}: ${weight}`}
+          >
+            ${weight}
+          </button>`
+        : weight
+    }
+    <div class="muted small nowrap">${part}</div>`;
+};
+
+/**
  * One account in the accounts table.
  *
  * @param {AccountRowProps} props - The account, a reload, and the dialog
  * openers
  * @returns {Markup} The table row
  */
-export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
+export const AccountRow = ({
+  account,
+  windows,
+  reload,
+  onReplace,
+  onLogin,
+  onWeight,
+}) =>
   html`<tr>
     <th scope="row">
       ${account.label}
@@ -163,7 +199,9 @@ export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
         badgeOnly
       />
     </td>
-    <td class="num">${account.weight}</td>
+    <td class="num">
+      <${Weight} account=${account} onWeight=${onWeight} />
+    </td>
     <td><${UsageWindows} windows=${windows} compact=${true} /></td>
     <td class="small">
       <${Time} at=${account.lastUsedAt} />

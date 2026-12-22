@@ -498,6 +498,25 @@ export const QueuedHeader = {
 };
 
 /** @type {StoryObj<typeof JobHeader>} */
+export const WaitingForAccount = {
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{
+        ...JOB,
+        state: 'queued',
+        accountId: null,
+        accountHold: 'account Work is usage limited',
+        accountHoldUntil: Date.UTC(2026, 11, 19, 15),
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/account Work is usage limited until \S+/)
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
 export const QueuedDetails = {
   render: () => html`<${JobDetailsCard} job=${{ ...JOB, state: 'queued' }} />`,
   play: async ({ canvas }) => {

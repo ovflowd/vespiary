@@ -13,22 +13,22 @@ export const embedding = z.object({ model: z.string(), vector });
  */
 export const cache = new WeakMap();
 
+/** Tell a content edit from a metadata-only change.
+ * @param {Memory} old - Previous memory
+ * @param {{title:string,body:string,tags:string[]}} value - New text
+ */
+export const sameText = (old, value) =>
+  old.title === value.title &&
+  old.body === value.body &&
+  JSON.stringify(old.tags) === JSON.stringify(value.tags);
+
 /**
  * Keep a vector on metadata-only changes, never across a content edit.
  * @param {Memory|undefined} old - Previous memory
  * @param {{title:string,body:string,tags:string[]}} value - New text
  */
-export const unchangedEmbedding = (old, value) => {
-  if (
-    old &&
-    old.title === value.title &&
-    old.body === value.body &&
-    JSON.stringify(old.tags) === JSON.stringify(value.tags)
-  ) {
-    return cache.get(old)?.embedding;
-  }
-  return undefined;
-};
+export const unchangedEmbedding = (old, value) =>
+  old && sameText(old, value) ? cache.get(old)?.embedding : undefined;
 
 /** Compare directions independent of the model's normalization.
  * @param {number[]} a - Query

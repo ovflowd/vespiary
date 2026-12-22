@@ -1,3 +1,4 @@
+import { ReviewChip } from '../../components/autopilot.mjs';
 import { CopyButton } from '../../components/buttons.mjs';
 import { CiChip, RefreshCi } from '../../components/ci.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
@@ -16,7 +17,8 @@ import { HeaderRelations } from './header-relations.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
- * The job's navigation, title, relations and actions.
+ * The job's navigation, title, relations and actions. What the job is comes
+ * before what can be done with it.
  *
  * @param {{ job: any, titleId?: string, reload?:()=>void, children?: Markup }} props - The job, and its actions
  * @returns {Markup} The header
@@ -45,8 +47,10 @@ export const JobHeader = ({
     <div class="job-header-actions control-row" data-size="small">
       <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
       <${StateBadge} state=${job.state} />
-      <${StackPill} job=${job} /><${MergeBadge} job=${job} />
+      <${MergeBadge} job=${job} />
       <${CiChip} ci=${job.ci} />
+      <${ReviewChip} job=${job} />
+      <${StackPill} job=${job} />
       ${(job.ci || job.ciRefresh) && html`<${RefreshCi} project=${job.projectId} jobId=${job.id} />`}
       ${children}
     </div>

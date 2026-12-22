@@ -1,5 +1,8 @@
+import { usageLimitOf } from '#providers/limits.mjs';
+
 import { changeAccount, WAITING } from './replacement.mjs';
 import { providerReady } from './setup.mjs';
+import { retryAt } from './usage-pause.mjs';
 
 const SIGNED_OUT = 'signed out';
 
@@ -100,11 +103,80 @@ async function observeSignIn(runtime, next, account) {
  * account its CLI waits to sign in
  */
 export async function observeAccount(runtime, next, account) {
-  const id = runtime.session?.accountId;
+  const { session } = runtime;
   await observeSignIn(runtime, next, account);
-  if (id && next.usageLimit && !runtime.guard.usageLimit) {
-    await runtime.blameAccount(id, next.usageLimit.text, next.usageLimit);
+  const { usageLimit } = next;
+  const known = runtime.guard.usageLimit;
+  if (
+    session &&
+    usageLimit &&
+    (!known || usageLimit.retryAt !== known.retryAt)
+  ) {
+    const { provider, accountId } = session;
+    usageLimit.login = { provider, accountId };
+    if (accountId) {
+      await runtime.blameAccount(accountId, usageLimit.text, {
+        ...usageLimit,
+        resetsAt: retryAt(usageLimit),
+      });
+    }
   }
   runtime.guard = next;
   await runtime.publishUsageLimit();
+}
+
+/** Keep a saved pause only for the login that was refused: another provider or
+ * account has a limit of its own.
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Starting session
+ * @param {string} provider - Its provider
+ * @param {string|null} [accountId] - Its account, once chosen
+ * @returns {import('./types.d.ts').UsageLimitEpisode|null} The pause that goes on
+ */
+export function carryPause({ guard }, provider, accountId) {
+  const login = guard.usageLimit?.login;
+  if (
+    login &&
+    (login.provider !== provider ||
+      (accountId !== undefined && login.accountId !== accountId))
+  ) {
+    guard.usageLimit = null;
+  }
+  return guard.usageLimit;
+}
+
+/** Carry a saved pause into a headless session, whose first turn picks the
+ * account only later.
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Starting session
+ * @param {import('#config/types.d.ts').Settings['orchestrator']} settings - Policy
+ * @param {string|null} [prefer] - Account of the conversation it resumes
+ */
+export async function startPause(runtime, settings, prefer) {
+  const { provider, account: pinned, accountFailover } = settings;
+  const { account, reason } = await runtime.services.accounts.resolve(
+    provider,
+    { pinned, accountFailover, prefer }
+  );
+  return carryPause(
+    runtime,
+    provider,
+    reason ? undefined : (account?.id ?? null)
+  );
+}
+
+/** Read the limit a headless turn hit. Any other failure ends a pause, so the
+ * guard's usual wakes take over.
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {string} error - Why the turn failed
+ * @param {string} provider - What it ran on
+ * @param {{id:string}|null} account - Its account
+ */
+export async function turnLimit(runtime, error, provider, account) {
+  const limit = usageLimitOf(error, runtime.clock.now());
+  if (!limit && runtime.guard.usageLimit) {
+    runtime.guard.usageLimit = null;
+    await runtime.publishUsageLimit();
+  }
+  return (
+    limit && { ...limit, login: { provider, accountId: account?.id ?? null } }
+  );
 }

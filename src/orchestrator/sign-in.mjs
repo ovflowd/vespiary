@@ -1,3 +1,5 @@
+import { inRotation } from '#services/account-selection.mjs';
+
 import { SCREEN_RESTART_MIN_MS } from './constants.mjs';
 import { loginStamp } from './login-stamp.mjs';
 
@@ -211,7 +213,9 @@ export class SignInWatch {
     const usable = accounts.filter(
       account =>
         account.enabled &&
-        (!settings.account || account.id === settings.account) &&
+        (settings.account
+          ? account.id === settings.account
+          : inRotation(account)) &&
         (account.cooldownUntil === null || account.cooldownUntil <= now)
     );
     for (const account of usable) {

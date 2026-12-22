@@ -91,6 +91,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'security.gate.extraDeny': 'Extra command patterns that are always refused.',
   'janitor.worktreeIdleHours':
     'Hours before an idle worktree is removed, one value each for normal, low and critical disk space.',
+  'janitor.memoryUnusedDays':
+    'Shared and project memories no job or chat received for this many days are archived, once 20 jobs started that could have used them. Pinned ones stay.',
   'runners.manifest':
     'The file `vespiary install runners` writes as root: slot users, uids and health ports.',
   'runners.approval.windowMin':
@@ -133,7 +135,7 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   gitPolicy:
     'Delivery, landing preferences, branch cleanup and hooks. Queue delivery only raises an alert. Auto-merge, retention expiry and landing hooks are inactive.',
   security: 'The command gate for agents.',
-  janitor: 'Cleanup of worktrees, logs, events and samples.',
+  janitor: 'Cleanup of worktrees, logs, events, samples and memories.',
   runners:
     'Remote runners: health polling, alerts and approval of jobs queued while a runner request is open.',
   updates:

@@ -12,6 +12,8 @@ export const crossfade = element => () => {
   const parent = element.parentElement;
   if (
     !parent ||
+    // Content that came before the placeholder showed has nothing to replace.
+    !element.checkVisibility({ visibilityProperty: true }) ||
     !matchMedia('(prefers-reduced-motion: no-preference)').matches
   ) {
     return;

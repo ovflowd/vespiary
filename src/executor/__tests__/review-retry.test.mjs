@@ -36,6 +36,7 @@ it('removes locked review credentials on completion and after interruption', asy
 if [ -n "$CODEX_HOME" ] && [ -f "$TMPDIR/../pause" ]; then
   test -f "$CODEX_HOME/auth.json" || exit 2
   chmod 000 "$CODEX_HOME" || exit 2
+  echo "$PPID" > "$TMPDIR/../leader"
   kill -STOP "$PPID"
   mv "$TMPDIR/../pause" "$TMPDIR/paused"
   exit 1
@@ -98,6 +99,9 @@ exec "$@"
   await waitUntil(() => pathExists(join(stale, 'paused')), {
     what: 'first export',
   });
+  const leader = await readFile(join(files.dir, 'leader'), 'utf8');
+  // Paused, it would outlive the test run.
+  t.after(() => process.kill(Number(leader), 'SIGKILL'));
   first.kill('SIGKILL');
   const [, signal] = await died;
   assert.equal(signal, 'SIGKILL');

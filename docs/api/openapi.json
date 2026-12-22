@@ -251,7 +251,7 @@
           "Status"
         ],
         "summary": "Search, export, import or manage memories",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nUse action list with search, tags, scope or jobId. Scopes are shared (Shared), project (Projects) and person (Mine). For project scope, list covers all accessible projects unless projectId is supplied. Creating a project memory requires projectId. People can request facets for counts and tags. Owners can use retrieve with projectId and a task in body to preview job context and its conservative token count. For Markdown, preview then import files with name and text into one scope for review. Export with format markdown for heading sections. Writes require ownership or admin access. Agents and orchestrators propose changes.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nUse action list with search, tags, scope or jobId. Scopes are shared (Shared), project (Projects) and person (Mine). For project scope, list covers all accessible projects unless projectId is supplied. Creating a project memory requires projectId. People can request facets for counts and tags. Owners can use retrieve with projectId and a task in body to preview job context and its conservative token count. For Markdown, preview then import files with name and text into one scope for review. Export with format markdown for heading sections. Writes require ownership or admin access. Agents and orchestrators suggest memories, which a person approves or rejects. Approve needs the revision that list shows, so it covers the text that was read. A job can leave out projectId for its own project. Use history with an id for the texts edits replaced (newest first, at most 20), and restore with that id and a version to put one back. Restore without a version makes an archived memory active again. Both need write access.",
         "requestBody": {
           "required": true,
           "content": {
@@ -273,7 +273,9 @@
                       "delete",
                       "approve",
                       "reject",
-                      "pin"
+                      "pin",
+                      "history",
+                      "restore"
                     ]
                   },
                   "title": {
@@ -343,6 +345,16 @@
                     "maxLength": 128
                   },
                   "jobId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "revision": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128
@@ -950,7 +962,7 @@
           "Status"
         ],
         "summary": "Show the instance at a glance",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1674,7 +1686,7 @@
           "Queue"
         ],
         "summary": "List the queue",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.",
         "parameters": [
           {
             "name": "state",
@@ -3606,7 +3618,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -8695,6 +8707,12 @@
                         "minimum": 1,
                         "maximum": 9007199254740991
                       },
+                      "memoryUnusedDays": {
+                        "default": 90,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
                       "diskPressurePct": {
                         "default": 75,
                         "type": "integer",
@@ -13655,7 +13673,7 @@
           "Providers"
         ],
         "summary": "List provider accounts",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWithout their secrets.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWithout their secrets. `share` is the percentage of its provider's next automatic runs an account gets, by `weight` and the usage it has left: 0 while it is limited, signed out or disabled, or while it is close to its limit and another account is not. `weight` 0 keeps an account for pinned runs.",
         "parameters": [
           {
             "name": "provider",
@@ -13746,7 +13764,7 @@
                   "weight": {
                     "default": 1,
                     "type": "integer",
-                    "minimum": 1,
+                    "minimum": 0,
                     "maximum": 1000
                   },
                   "limits": {
@@ -13894,7 +13912,7 @@
                   },
                   "weight": {
                     "type": "integer",
-                    "minimum": 1,
+                    "minimum": 0,
                     "maximum": 1000
                   },
                   "limits": {

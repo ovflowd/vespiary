@@ -178,9 +178,12 @@ export const Paused = {
 export const Rebasing = {
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    await userEvent.click(view.getByText(/View repair/));
-    await expect(view.getByText(/610 tokens/)).toBeVisible();
-    await expect(view.getByText(/Combined list entries/)).toBeVisible();
+    await userEvent.click(
+      view.getByRole('button', { name: /^Conflict repair/ })
+    );
+    const dialog = within(view.getByRole('dialog'));
+    await expect(dialog.getByText(/610 tokens/)).toBeVisible();
+    await expect(dialog.getByText(/Combined list entries/)).toBeVisible();
   },
   render: () => panel({ ...lane, entries: [entries[0]] }),
 };

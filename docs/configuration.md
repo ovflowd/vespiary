@@ -437,6 +437,7 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 | `janitor.eventMaxRows`           | `200000`     | Most events kept, besides alerts and those holding state; older ones go. At least 1000 |
 | `janitor.sampleRetentionDays`    | `7`          | CPU and memory samples older than this are pruned                                      |
 | `janitor.auditRetentionDays`     | `365`        | Audit log entries older than this are pruned                                           |
+| `janitor.memoryUnusedDays`       | `90`         | Days a shared or project [memory](memories.md#cleanup) may go unused before archiving  |
 | `janitor.diskPressurePct`        | `75`         | Disk use, in percent, where the pressure level starts                                  |
 | `janitor.diskCriticalPct`        | `90`         | Disk use, in percent, where the critical level starts; must be above `diskPressurePct` |
 | `janitor.docker.enabled`         | `false`      | Also prune Docker: stopped containers, unused images, build cache                      |

@@ -1,7 +1,7 @@
 import { unavailable } from '#core/errors.mjs';
 import { commandsOf } from '#security/deployed-hooks.mjs';
 
-import { observeAccount } from './account.mjs';
+import { carryPause, observeAccount } from './account.mjs';
 import {
   ADOPTED,
   EXIT_LINES,
@@ -136,7 +136,7 @@ export class TmuxDriver {
       recoveredKeys: runtime.guard.recoveredKeys,
       // A new session on a limited account is limited too; busy or spending
       // tokens ends the pause, with one restored alert.
-      usageLimit: runtime.guard.usageLimit,
+      usageLimit: carryPause(runtime, adapter.id, accountId),
     };
     runtime.lastError = null;
     await runtime.signIn.begin({ adopted: false, accountId });

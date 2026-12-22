@@ -6,6 +6,7 @@ import { invalid } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
 import { createDetector } from '#providers/detector.mjs';
+import { describeReset } from '#providers/limits.mjs';
 import { adapterRoleProblem } from '#providers/roles.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
@@ -430,7 +431,10 @@ export async function providerReady(runtime, settings) {
     prefer: session?.provider === provider ? session.accountId : null,
   });
   if (selected.reason) {
-    runtime.lastError = selected.reason;
+    runtime.lastError =
+      selected.until === undefined
+        ? selected.reason
+        : `${selected.reason} until ${describeReset(selected.until)}`;
     await runtime.setState(
       selected.reason.endsWith('signed out') ? 'needs_setup' : 'failed',
       { reason: selected.reason }

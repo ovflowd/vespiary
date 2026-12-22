@@ -19,7 +19,7 @@ export const listQuery = z.object({ provider: z.string().min(1).optional() });
  */
 const listAccounts = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
-  const accounts = await ctx.services.accounts.list({
+  const accounts = await ctx.services.accounts.shares({
     provider: query.provider,
   });
 

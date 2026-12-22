@@ -91,7 +91,11 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
   const choice = choiceOf(approval, decision);
   await settleRequest(deps, approval.ref, state, { by: decision.by, choice });
   if (isDecision(approval)) {
-    await applyChoice(deps, approval, choice, { ...decision, reviewSeriesId });
+    await applyChoice(deps, approval, choice, {
+      ...decision,
+      reviewSeriesId,
+      mayChangeAccount: can(decision, 'instance.owner'),
+    });
   }
   await tx.append(
     'approval.decided',

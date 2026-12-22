@@ -625,6 +625,19 @@ describe('projects, people and accounts', () => {
       '3',
     ]);
     await ok(['accounts', 'enable', 'codex/office']);
+    const shared = await ok(['accounts', 'ls', '--provider', 'codex']);
+    assert.match(shared.stdout, /SHARE/);
+    assert.match(shared.stdout, /office .* 3 +100\.0%/);
+    const kept = await json([
+      'accounts',
+      'update',
+      'codex/office',
+      '--weight',
+      '0',
+    ]);
+    assert.equal(kept.weight, 0);
+    const reserved = await ok(['accounts', 'ls', '--provider', 'codex']);
+    assert.match(reserved.stdout, /office .* 0 +0\.0%/);
     await ok(['accounts', 'rm', 'codex/office', '--yes']);
     await ok(['accounts', 'rm', login.id, '--yes']);
   });

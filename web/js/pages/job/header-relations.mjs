@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
+import { Modal } from '../../components/dialog.mjs';
 import { names } from '../../components/relations.mjs';
-import { SideSheet } from '../../components/side-sheet.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import {
   JobTitle,
@@ -151,8 +151,8 @@ export function HeaderRelations({ job }) {
     data-size="small"
   >
     ${parent && html`<span>Parent</span><${JobTitle} job=${parent} href=${href(jobPath(parent.id))} />`}
-    ${middle.length > 0 && html`<button type="button" aria-haspopup="dialog" aria-expanded=${panel === 'ancestors'} onClick=${() => setPanel('ancestors')}>${middle.length} more ancestors</button>`}
     ${root && root !== parent && html`<span>Root</span><${JobTitle} job=${root} href=${href(jobPath(root.id))} />`}
+    ${middle.length > 0 && html`<button type="button" aria-haspopup="dialog" aria-expanded=${panel === 'ancestors'} onClick=${() => setPanel('ancestors')}>${middle.length} more ${middle.length === 1 ? 'ancestor' : 'ancestors'}</button>`}
     ${
       summaries.length > 0 &&
       html`<${TruncatedText} text=${summary} composite
@@ -167,11 +167,7 @@ export function HeaderRelations({ job }) {
         </button><//
       >`
     }
-    <${SideSheet}
-      side="right"
-      narrow
-      compact
-      focusClose
+    <${Modal}
       open=${Boolean(panel)}
       title=${panel === 'ancestors' ? 'Parent chain' : 'Job relations'}
       onClose=${() => setPanel('')}

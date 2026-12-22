@@ -1845,7 +1845,11 @@ for (const driver of DRIVERS) {
       await enqueue('pinned', { accountId: account.id });
       const job = await enqueue('free');
       const holds = await queue.holds([]);
-      assert.deepEqual(holds, { total: 1, reasons: { 'usage limit': 1 } });
+      assert.deepEqual(holds, {
+        total: 1,
+        reasons: { 'usage limit': 1 },
+        until: t.clock.now() + 3600000,
+      });
       const request = { nodeId: 'n1', signedOut: ['grok'] };
       const held = await queue.lease({
         ...request,
@@ -1977,7 +1981,7 @@ for (const driver of DRIVERS) {
       const { queue, settings } = t.services;
       const on = { accountFailover: true };
       const pinned = await enqueue('strict', { accountId: 'primary' });
-      const edit = { ...by, partial: true };
+      const edit = { ...by, partial: true, mayChangeAccount: true };
       const edited = await queue.setModel(pinned.id, on, edit);
       assert.equal(edited.accountId, 'primary');
       assert.equal(edited.metadata.accountFailover, true);
@@ -2015,7 +2019,7 @@ for (const driver of DRIVERS) {
       const changed = await t.services.queue.setModel(
         job.id,
         { provider: 'claude', model: null, effort: null },
-        by
+        { ...by, mayChangeAccount: true }
       );
       assert.equal(changed.accountId, null);
       assert.equal(changed.metadata.accountFailover, false);
@@ -2062,7 +2066,7 @@ for (const driver of DRIVERS) {
       const changed = await queue.setModel(
         pinned.id,
         { accountId: null },
-        { ...by, partial: true }
+        { ...by, partial: true, mayChangeAccount: true }
       );
       assert.equal(changed.attempts, 0);
       const next = await queue.lease({ nodeId: 'n1' });

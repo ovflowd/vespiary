@@ -200,6 +200,9 @@ export const LongText = {
     const title = /** @type {HTMLElement} */ (
       canvasElement.querySelector('.timeline-text')
     );
+    for (const link of canvasElement.querySelectorAll('a.timeline-text')) {
+      await expect(link.scrollWidth).toBeLessThanOrEqual(link.clientWidth);
+    }
     const titleCut =
       title.scrollWidth > title.clientWidth ||
       title.scrollHeight - title.clientHeight > 1;

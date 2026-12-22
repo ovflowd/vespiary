@@ -62,7 +62,7 @@ export const Failing = {
 
 /** @type {StoryObj<typeof AccountStatus>} */
 export const InTable = {
-  args: { account: { ...failure, weight: 1, lastUsedAt: null } },
+  args: { account: { ...failure, weight: 1, share: 0, lastUsedAt: null } },
   render: args =>
     html`<${DataTable}
       caption="Accounts"

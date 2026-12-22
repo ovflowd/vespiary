@@ -154,11 +154,11 @@ a.stack-step:hover {
   margin-inline-end: 0;
 }
 .relation-actions {
-  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
 }
 .relation-actions > button,
 .stack-actions > button {
-  text-wrap: balance;
+  white-space: nowrap;
 }
 .stack-actions {
   display: flex;
@@ -190,10 +190,6 @@ a.stack-step:hover {
 }
 .job-header-context > button:not(.job-relations-trigger) {
   flex: none;
-}
-/* The sheet gives one scrolling row to its content. */
-.job-relation-groups {
-  overflow: auto;
 }
 .job-relation-list {
   padding: 0;

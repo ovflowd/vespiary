@@ -334,7 +334,12 @@ export const JobTimeline = ({ job }) => {
 const JobAccount = ({ job, reload }) => html`
   <${Entry} term="Account"
     >${job.accountId ?? 'Automatic'}${job.metadata?.accountFailover ? ' (failover allowed)' : ''}
-    ${job.accountHold && html`<p class="error">${job.accountHold}</p>`}
+    ${
+      job.accountHold &&
+      html`<p class="error">
+        ${job.accountHold}${job.accountHoldUntil ? ` until ${dateTime(job.accountHoldUntil)}` : ''}
+      </p>`
+    }
     ${
       isAdmin() &&
       job.state === 'queued' &&

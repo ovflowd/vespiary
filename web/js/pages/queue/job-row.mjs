@@ -105,6 +105,7 @@ const JobLine = ({ job }) => {
  * @property {any} job - The job
  * @property {boolean} active - Whether the active view is shown (else the
  * history)
+ * @property {boolean} [linked] - Whether any listed job has an issue
  * @property {import('../../components/project-link.mjs').Project} [project] - The job's project
  * @property {() => void} reload - Reloads the jobs
  * @property {boolean} [selected] - Whether the job is picked (history only)
@@ -119,7 +120,15 @@ const JobLine = ({ job }) => {
  * reload, and its selection
  * @returns {Markup} The table row
  */
-export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
+export const JobRow = ({
+  job,
+  active,
+  linked,
+  project,
+  reload,
+  selected,
+  onSelect,
+}) =>
   html`<tr class="job-row">
     ${
       onSelect
@@ -146,7 +155,7 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
         reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}
       />
     </td>
-    <td><${IssueLinks} links=${job.links} /></td>
+    ${linked ? html`<td><${IssueLinks} links=${job.links} /></td>` : null}
     <td class="small job-agent">
       <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
     </td>

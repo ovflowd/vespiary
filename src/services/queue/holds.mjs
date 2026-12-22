@@ -12,6 +12,8 @@ import { nodeHold, offerReader } from './node-holds.mjs';
 /** @import { NodeInfo, QueueDeps } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 
+const USAGE_LIMIT = 'usage limit';
+
 /**
  * @param {QueueDeps} deps - Queue store
  * @param {Row} candidate - Eligible job
@@ -83,6 +85,7 @@ export const jobHold = async (deps, id, nodes) => {
  */
 export async function holds(deps, nodes, query = {}) {
   const reasons = /** @type {Record<string,number>} */ ({});
+  /** @type {{total:number,reasons:typeof reasons,until?:number}} */
   const held = { total: 0, reasons };
   if (query.state && ![query.state].flat().includes('queued')) {
     return held;
@@ -121,6 +124,12 @@ export async function holds(deps, nodes, query = {}) {
     if (reason) {
       held.total++;
       reasons[reason] = (reasons[reason] ?? 0) + 1;
+      const reset =
+        limits.resets.get(row.provider) ??
+        schedulingMetadata(row).usageLimitUntil;
+      if (reason === USAGE_LIMIT && reset > now) {
+        held.until = Math.min(held.until ?? Infinity, reset);
+      }
     }
   }
   return held;
@@ -166,8 +175,9 @@ async function providerLimits(deps, now) {
     accounts.filter(a => limitedNow(a, now)).map(a => a.id)
   );
   const reasons = new Map();
+  const resets = new Map();
   for (const provider of new Set(accounts.map(a => a.provider))) {
-    const { reason } = await deps.accounts.resolve(provider);
+    const { reason, until } = await deps.accounts.resolve(provider);
     if (reason) {
       const cooling = accounts.some(
         a =>
@@ -176,20 +186,28 @@ async function providerLimits(deps, now) {
           a.lastErrorAt !== null &&
           now - a.lastErrorAt < ACCOUNT_COOLDOWN_MS
       );
-      const unavailable =
-        reason.endsWith('signed out') || reason.endsWith('disabled');
-      const detail = unavailable ? reason : 'usage limit';
+      const detail = until === undefined ? reason : USAGE_LIMIT;
+      resets.set(provider, until);
       reasons.set(provider, cooling ? 'provider cooldown' : detail);
     }
   }
   return {
     limited,
     reasons,
+    resets,
     accounts,
     accountHold: accountHolds(deps),
     offerOf: offerReader(deps),
   };
 }
+
+/** A pin without a hold of its own can run while Automatic jobs wait.
+ * @param {Row} row - Queued job
+ * @param {string|undefined} hold - What stops its pin
+ * @param {Map<string,string>} reasons - Holds of Automatic jobs by provider
+ */
+const sharedHold = (row, hold, reasons) =>
+  row.account_id && !hold ? null : (reasons.get(row.provider) ?? null);
 
 /** Allow an eligible fallback to bypass a primary provider hold.
  * @param {QueueDeps} deps - Scheduling services
@@ -200,14 +218,14 @@ async function providerLimits(deps, now) {
 async function providerHold(deps, row, policy) {
   const { limited, reasons, now, nodeId, fallbacks } = policy;
   const metadata = schedulingMetadata(row);
-  let reason = reasons.get(row.provider) ?? null;
   const hold = await policy.accountHold(row, metadata.accountFailover === true);
+  let reason = sharedHold(row, hold, reasons);
   const limitedPin = limited.has(row.account_id) && !metadata.accountFailover;
   if (hold && (!reason || !limitedPin)) {
     return hold;
   }
   if (limitedPin || Number(metadata.usageLimitUntil) > now) {
-    reason = 'usage limit';
+    reason = USAGE_LIMIT;
   } else if (Number(metadata.providerCooldowns?.[row.provider]) > now) {
     reason = 'provider cooldown';
   }

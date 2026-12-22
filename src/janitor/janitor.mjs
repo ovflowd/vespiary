@@ -9,6 +9,7 @@
  * in use: a worktree is removed only when `git status`
  * finds it clean, so dirty trees stay, and a HEAD on no branch or tag (commits
  * nothing else references) is kept too; branches stay in the repository.
+ * Memories nobody uses are archived, which a person can undo.
  */
 
 import { HOUR_MS } from '#core/constants.mjs';
@@ -24,6 +25,7 @@ import {
 import { pruneDocker } from './docker.mjs';
 import { busyPaths, diskUsage } from './files.mjs';
 import { cleanJobDirs, cleanLogDir } from './job-files.mjs';
+import { cleanMemories } from './memories.mjs';
 import { cleanNodeFiles } from './node-files.mjs';
 import { pruneTables } from './tables.mjs';
 import { byLevel } from './utils.mjs';
@@ -113,7 +115,7 @@ export const pressureLevel = (usedPct, thresholds = DEFAULT_THRESHOLDS) => {
  * @param {object} options - What else the steps need
  * @param {JanitorDeps} options.deps - The system the janitor works on
  * @param {JanitorSettings} options.settings - The janitor settings
- * @param {boolean} options.leader - Whether this node prunes the shared tables
+ * @param {boolean} options.leader - Whether this node cleans the shared store
  * @returns {Promise<PrunedRows | null>} The rows pruned, or null when this node
  * does not prune tables
  */
@@ -130,7 +132,13 @@ const runSteps = async (pass, { deps, settings, leader }) => {
     });
   }
 
-  return leader ? pruneTables(pass, settings) : null;
+  if (!leader) {
+    return null;
+  }
+
+  await cleanMemories(pass, settings.memoryUnusedDays);
+
+  return pruneTables(pass, settings);
 };
 
 /**

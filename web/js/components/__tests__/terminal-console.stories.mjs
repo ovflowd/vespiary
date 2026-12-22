@@ -146,6 +146,15 @@ export const Live = {
       document.dispatchEvent(new Event('visibilitychange'));
     }
     await waitFor(() => expect(opens).toBe(4));
+    // Deliver another resize without changing the integer client height.
+    // Wait through the 180 ms fit debounce before requesting a fresh fit.
+    const view = canvas.getByRole('region', { name: /Orchestrator pane/ });
+    view.style.height = `${view.offsetHeight + 0.125}px`;
+    await new Promise(resolve =>
+      requestAnimationFrame(() => setTimeout(resolve, 250))
+    );
+    await expect(opens).toBe(4);
+    await expect(closes).toBe(3);
     await userEvent.click(canvas.getByLabelText(/Fit to viewer/));
     await waitFor(() => expect(opens).toBe(5));
     await userEvent.click(canvas.getByLabelText('Collapse console'));

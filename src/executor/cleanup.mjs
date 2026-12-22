@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { collectCalls } from './catalog.mjs';
 import { ACCOUNT_DIR } from './constants.mjs';
-import { PermanentJobError } from './errors.mjs';
+import { AccountHoldError, PermanentJobError } from './errors.mjs';
 import { requestAgent } from './isolation.mjs';
 import { parentReview } from './review-export.mjs';
 import { clearReviews } from './review-scratch.mjs';
@@ -140,6 +140,9 @@ export const failPreparation = async (runtime, item, error) => {
     await runtime.queue.fail(item.id, item.token, {
       error: message,
       retryable: !permanent,
+      ...(error instanceof AccountHoldError && {
+        usageLimited: { availableAt: runtime.ctx.clock.now() },
+      }),
     });
   } catch (failError) {
     runtime.log.warn(

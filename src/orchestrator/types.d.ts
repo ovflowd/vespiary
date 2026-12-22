@@ -209,7 +209,11 @@ export interface GuardState {
 /** A pause of the orchestrator on its provider's usage limit. */
 export interface UsageLimitEpisode extends UsageLimit {
   since: number;
-  /** The reset the guard already retried after, so it nudges once per reset. */
+  /** What the refused session ran on. Missing on older pauses. */
+  login?: Pick<Session, 'provider' | 'accountId'>;
+  /** When to try again, set once per refusal. Missing on older pauses. */
+  retryAt?: number;
+  /** The `retryAt` the guard already used, so it nudges once per refusal. */
   retriedFor: number | null;
   /** Ticks in a row it was seen busy: one could be the retry failing again. */
   busyTicks: number;
@@ -237,10 +241,10 @@ export interface PaneObservation {
   /** A sign-in or first-run screen it waits on (tmux only). */
   screen?: SetupScreen | null;
   /**
-   * A select prompt it waits on, which only a human answers: the CLI's name,
-   * the prompt's title and its options (tmux only)
+   * A select prompt it waits on, which only a human answers: the CLI's name
+   * and the prompt (tmux only)
    */
-  prompt?: { cli: string; title: string; options: string[] } | null;
+  prompt?: (PanePrompt & { cli: string }) | null;
   /**
    * It waits to sign in, and a restart would pick up a login: a signed-in
    * account, or its own account's login written since it started.
@@ -313,7 +317,7 @@ export interface PaneView {
 /** A select prompt the CLI waits on. Vespiary reports it, never answers it. */
 export interface PanePrompt {
   /** The id of the prompt the provider names, or null for any other. */
-  id: string | null;
+  id?: string | null;
   /** Its question or title. */
   title: string;
   /** Its option labels, as far as the pane shows them. */

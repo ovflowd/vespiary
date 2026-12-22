@@ -1,32 +1,19 @@
-import { CLAUDE_LIMIT_MENU } from '#providers/claude/constants.mjs';
-
 import { ACCOUNT_WAIT_ALERT_MS, LIVE_LINES, REDRAW_MS } from './constants.mjs';
 import { classifyPane, promptInput } from './pane.mjs';
 import { providerReady } from './setup.mjs';
+import { limitMenu } from './usage-pause.mjs';
 
 /** @import { Orchestrator } from './controller.mjs' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { PaneHints } from '#providers/types.d.ts' */
-/** @import { GuardState, PaneView, Session, TmuxProbe } from './types.d.ts' */
+/** @import { GuardState, Session, TmuxProbe } from './types.d.ts' */
 
 export const WAITING = 'Account change is waiting: ';
 
 const DRAFT = 'draft in prompt';
 
 const UNREADABLE = 'no readable prompt';
-
-/** A choice of the menu a CLI opens on a usage limit. */
-const LIMIT_CHOICE = /\bwait for limit to reset\b/iu;
-
-/**
- * The menu holds neither a draft nor an approval. Its options are those of
- * the menu that is open, so one quoted above another dialog does not count.
- * @param {PaneView['prompt']} prompt - Open menu
- */
-const limitMenu = prompt =>
-  prompt?.id === CLAUDE_LIMIT_MENU &&
-  prompt.options.some(option => LIMIT_CHOICE.test(option));
 
 /**
  * Codex replaces its composer with a sign-in screen, whose own `›` only marks

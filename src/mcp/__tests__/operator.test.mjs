@@ -394,6 +394,8 @@ describe('MCP for people: the operator role and its tools', () => {
     });
     const accounts = await ok(observer, 'accounts_status', {});
     assert.equal(accounts.data.accounts[0].label, 'work');
+    assert.equal(accounts.data.accounts[0].share, 100);
+    assert.match(accounts.text, /enabled, 100% of automatic runs/);
     assert.equal(JSON.stringify(accounts.data).includes('sk-ant'), false);
     const limits = await ok(observer, 'usage_limits', {});
     assert.deepEqual(limits.data.limits, []);

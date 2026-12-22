@@ -363,9 +363,10 @@ hides its offers in Marketplace. Existing installations remain available.
 
 The management pages cover these groups.
 
-- **Agents:** provider accounts and the local model runtimes in use. Add, test, weight, enable and
-  remove accounts, see the usage limits left, and **Sign in**, which runs the provider's login on
-  the node and shows its link and code.
+- **Agents:** provider accounts and the local model runtimes in use. Add, test, enable and remove
+  accounts, see the usage limits left, and **Sign in**, which runs the provider's login on the node
+  and shows its link and code. Select an account's **Weight** to change it. The percentage below it
+  is its [share of the next automatic runs](providers.md#account-weights).
 - **Models:** the local models each node has, with their pulls' progress, and a catalogue of
   popular Ollama and MLX models showing which nodes each size fits, with **Install**, **Remove**
   and **Use for swarm** for owners ([providers.md](providers.md#local-models-ollama-and-mlx)).

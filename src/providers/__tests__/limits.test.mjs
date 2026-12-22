@@ -48,6 +48,20 @@ describe('usage-limit resets', () => {
     );
   });
 
+  it('does not put a reset that just passed off to the next day', () => {
+    const reset = Date.UTC(2026, 11, 17, 15, 0);
+    assert.equal(parseResetsAt('resets 3pm (UTC)', reset + 60_000), reset);
+    const late = Date.UTC(2026, 11, 17, 23, 50);
+    assert.equal(
+      parseResetsAt('resets 11:50pm (UTC)', late + 20 * 60_000),
+      late
+    );
+    assert.equal(
+      cooldownUntil({ text: 'x', resetsAt: reset }, reset + 60_000),
+      reset + 60_000 + USAGE_LIMIT_FALLBACK_MS
+    );
+  });
+
   it('reads the process zone when the notice names none', () => {
     assert.equal(
       parseResetsAt('resets 3pm', NOW, 'America/New_York'),
@@ -60,6 +74,18 @@ describe('usage-limit resets', () => {
       parseResetsAt('resets Jan 2, 1am (UTC)', Date.UTC(2026, 11, 31, 12)),
       Date.UTC(2027, 0, 2, 1, 0)
     );
+  });
+
+  it('reads the year Codex gives with a date', () => {
+    for (const [text, reset] of /** @type {const} */ ([
+      [
+        "You've hit your usage limit. Upgrade to Pro or try again at Dec 24th, 2026 9:15 AM.",
+        Date.UTC(2026, 11, 24, 9, 15),
+      ],
+      ['Try again at Jan 1st, 2027 12:05 AM.', Date.UTC(2027, 0, 1, 0, 5)],
+    ])) {
+      assert.equal(parseResetsAt(text, NOW, 'UTC'), reset);
+    }
   });
 
   it('reads a relative reset and an epoch', () => {

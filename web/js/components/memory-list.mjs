@@ -10,13 +10,14 @@ import { ActionButton } from './buttons.mjs';
 import { ClampedMarkdown } from './markdown.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
+import { Snippet } from './snippet.mjs';
 import { Badge, Card, Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
-/** @typedef {{projects?:import('./project-link.mjs').Project[],items:any[],pages?:import('../lib/bulk.mjs').Pages<any>,remove?:(items:any[])=>Promise<void>,admin?:boolean,personal?:boolean,edit?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
+/** @typedef {{projects?:import('./project-link.mjs').Project[],items:any[],pages?:import('../lib/bulk.mjs').Pages<any>,remove?:(items:any[])=>Promise<void>,admin?:boolean,personal?:boolean,edit?:(item:any)=>void,history?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
 
-/** @param {{item:any,edit:(item:any)=>void,change:(action:string,item:any)=>unknown}} props - Allowed row operations */
-const Actions = ({ item, edit, change }) => {
+/** @param {{item:any,edit:(item:any)=>void,history?:(item:any)=>void,change:(action:string,item:any)=>unknown}} props - Allowed row operations */
+const Actions = ({ item, edit, history, change }) => {
   /** @param {string} command - Service command
    * @param {string} label - Tooltip
    * @param {string} icon - Action icon
@@ -50,12 +51,24 @@ const Actions = ({ item, edit, change }) => {
         : action('edit', 'Edit')
     }
     ${item.status === 'active' ? html`${action('pin', item.pinned ? 'Unpin' : 'Pin')}${action('archive', 'Archive')}` : null}
+    ${item.status === 'archived' ? action('restore', 'Restore', 'undo') : null}
+    ${
+      item.versions && history
+        ? html`<${RowAction}
+            label=${`History of ${item.title}`}
+            title="History"
+            icon="clock"
+            opensDialog=${true}
+            onClick=${() => history(item)}
+          />`
+        : null
+    }
     ${action('delete', 'Delete', 'trash')}
   <//>`;
 };
 
-/** @param {{author?:string,source:string}} props - Recorded author and source */
-const MemoryAuthor = ({ author, source }) => {
+/** @param {{author?:string,source?:string}} props - Recorded author and source */
+export const MemoryAuthor = ({ author, source }) => {
   const viewer = authState.value?.user?.person;
   const self = viewer && author === `person:${viewer.id}` ? viewer : null;
   return html`<span
@@ -67,6 +80,22 @@ const MemoryAuthor = ({ author, source }) => {
       via="web"
   /></span>`;
 };
+
+/** Show the exact text a button here would put to use. Rendered Markdown can
+ * leave parts out, such as unused footnotes and link definitions.
+ * @param {{item:any,openRouteLinksInNewTab?:boolean}} props - Memory and link behavior
+ */
+const Body = ({ item, openRouteLinksInNewTab }) =>
+  item.status === 'active'
+    ? html`<${ClampedMarkdown}
+        body=${item.body}
+        openRouteLinksInNewTab=${openRouteLinksInNewTab}
+      />`
+    : html`<${Snippet}
+        text=${item.body}
+        caption="Exact text"
+        compact=${true}
+      />`;
 
 /** @param {ListProps} props - Writable memories on this page */
 function useMemorySelection({ items, pages, personal, admin, remove }) {
@@ -130,6 +159,7 @@ export const MemoryList = ({
   admin,
   personal,
   edit,
+  history,
   change,
   openRouteLinksInNewTab,
   remove,
@@ -144,11 +174,12 @@ export const MemoryList = ({
           class="memory-card break-anywhere"
           key=${item.id}
           title=${html`${bulk.check(item)} ${item.title}`}
-          actions=${writable && edit && change ? html`<${Actions} item=${item} edit=${edit} change=${change} />` : null}
+          actions=${writable && edit && change ? html`<${Actions} item=${item} edit=${edit} history=${history} change=${change} />` : null}
         >
           ${item.needsReview ? html`<strong>Needs review. Edit and save this memory before it can appear in automatic context.</strong>` : null}
-          <${ClampedMarkdown}
-            body=${item.body}
+          ${item.reviewerId ? html`<p class="small muted">Only you can see this. Its job read your notes in Mine, so check it for personal details. Accepting shares it with ${item.scope === 'project' ? 'everyone in the project' : 'everyone'}.</p>` : null}
+          <${Body}
+            item=${item}
             openRouteLinksInNewTab=${openRouteLinksInNewTab}
           />
           <div class="row small muted">

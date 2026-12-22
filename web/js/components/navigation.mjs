@@ -38,10 +38,24 @@ const waitingForHuman = current => current.requests.waitingForHuman ?? 0;
  */
 const pendingApprovals = current => current.approvals.pending;
 
+/**
+ * Suggested memories the signed-in person can accept or discard.
+ *
+ * @param {Status} current - GET /status
+ * @returns {number} Pending suggestions
+ */
+const suggestedMemories = current => current.memories?.pending ?? 0;
+
 /** @type {NavItem[]} */
 const NAV = [
   { path: '/', label: 'Overview', icon: 'overview', group: 'Operate' },
-  { path: '/memory', label: 'Memory', icon: 'memory', group: 'Operate' },
+  {
+    path: '/memory',
+    label: 'Memory',
+    icon: 'memory',
+    group: 'Operate',
+    count: suggestedMemories,
+  },
   { path: '/followups', label: 'Follow-ups', icon: 'flag', group: 'Operate' },
   {
     path: '/queue',
@@ -151,8 +165,11 @@ const isCurrent = path => {
 const NavCount = ({ path, count, showZero }) =>
   html`${
     count > 0 || showZero
-      ? html`<span class="count" aria-label=${`${count} active`}
-          >${count}</span
+      ? html`<span
+          class=${path === '/queue' ? 'count icon-count' : 'count'}
+          data-tone=${path === '/queue' ? 'info' : undefined}
+          aria-label=${`${count} active`}
+          >${path === '/queue' && html`<${Icon} name="play" />`}${count}</span
         >`
       : null
   }${path === '/queue' && html`<${MergeCount} />`}`;

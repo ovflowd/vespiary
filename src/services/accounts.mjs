@@ -1,22 +1,19 @@
-import { z } from 'zod';
-
-import { accountProviderId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { toAccount, setError, setCooldown, verify } from './account-health.mjs';
 import { exhausted, limitedNow, nextReset } from './account-limits.mjs';
-import { resolveAccounts, preferredAccount } from './account-selection.mjs';
+import { createSchema, updateSchema } from './account-schemas.mjs';
+import {
+  inRotation,
+  preferredAccount,
+  resolveAccounts,
+  withShares,
+} from './account-selection.mjs';
 import * as terms from './account-terms.mjs';
 import { record } from './audit.mjs';
-import {
-  ACCOUNT_COOLDOWN_MS,
-  ACCOUNT_LABEL_MAX,
-  AUTH_KINDS,
-  MAX_ACCOUNT_WEIGHT,
-  SECRET_MAX_BYTES,
-} from './constants.mjs';
+import { ACCOUNT_COOLDOWN_MS } from './constants.mjs';
 import { refToId } from './secrets.mjs';
 import { forgetAccountWindows, rankByHeadroom } from './usage-windows.mjs';
 import {
@@ -39,34 +36,6 @@ import {
  *   ServiceDeps,
  * } from './types.d.ts'
  */
-
-const label = z.string().trim().min(1).max(ACCOUNT_LABEL_MAX);
-const limits = z.record(z.string(), z.unknown());
-const secret = z.string().min(1).max(SECRET_MAX_BYTES).nullable().optional();
-const weight = z.number().int().min(1).max(MAX_ACCOUNT_WEIGHT);
-
-export const createSchema = z
-  .strictObject({
-    provider: accountProviderId,
-    label,
-    authKind: z.enum(AUTH_KINDS),
-    secret,
-    enabled: z.boolean().default(true),
-    weight: weight.default(1),
-    limits: limits.default({}),
-  })
-  .refine(input => input.authKind === 'cli_login' || Boolean(input.secret), {
-    message: 'api_key and oauth_token accounts need a secret',
-    path: ['secret'],
-  });
-
-export const updateSchema = z.strictObject({
-  label: label.optional(),
-  secret,
-  enabled: z.boolean().optional(),
-  weight: weight.optional(),
-  limits: limits.optional(),
-});
 
 /**
  * Reads an `accounts` row.
@@ -160,7 +129,7 @@ const get = async (deps, id) => {
  *
  * @param {AccountsDeps} deps - The store, transactor, clock and secrets
  * service
- * @param {z.input<typeof createSchema>} input - The account; `secret` is
+ * @param {import('zod').input<typeof createSchema>} input - The account; `secret` is
  * plaintext or an existing `secret:<id>` ref
  * @returns {Promise<Account>} The account
  */
@@ -260,7 +229,7 @@ const credentialChange = async ({ secretsService }, row, value) => {
  *
  * @param {AccountsDeps} deps - The store, transactor and secrets service
  * @param {string} id - The account id
- * @param {z.input<typeof updateSchema>} patch - The fields to change
+ * @param {import('zod').input<typeof updateSchema>} patch - The fields to change
  * @param {import('./types.d.ts').Actor & {via:string}} [actor] - Authenticated credential editor
  * @returns {Promise<Account>} The updated account
  */
@@ -385,10 +354,9 @@ const markUsed = async ({ store, clock }, id) => {
 };
 
 /**
- * Enabled accounts for a provider, best candidate first: no recent error
- * inside `cooldownMs`, no usage limit before its reset and no usage window
- * reported full, then higher weight, then more headroom in its usage windows,
- * then least recently used.
+ * The accounts Automatic runs of a provider may use, in the order drawn by
+ * weight and usage left: enabled, no recent error inside `cooldownMs`, no
+ * usage limit before its reset and no usage window reported full.
  *
  * @param {AccountsDeps} deps - The store, clock and secrets service
  * @param {string} provider - The provider
@@ -402,6 +370,7 @@ const candidates = async (deps, provider, options = {}) => {
   const accounts = await list(deps, { provider, enabled: true });
   const free = accounts.filter(
     account =>
+      inRotation(account) &&
       (account.lastErrorAt === null ||
         now - account.lastErrorAt >= cooldownMs) &&
       !limitedNow(account, now)
@@ -453,7 +422,7 @@ const bestAccount = async (deps, provider, options) => {
   }
 
   const enabled = await list(deps, { provider, enabled: true });
-  return nextReset(enabled, deps.clock.now());
+  return nextReset(enabled.filter(inRotation), deps.clock.now());
 };
 
 /**
@@ -561,6 +530,7 @@ export const createAccountsService = (deps, { secrets }) =>
       setCooldown,
       exhausted,
       candidates,
+      shares,
       resolve,
       pick,
       ready,
@@ -576,6 +546,15 @@ export const createAccountsService = (deps, { secrets }) =>
 async function resolve(deps, provider, options = {}) {
   const all = await list(deps, { provider });
   return resolveAccounts(deps, provider, options, all);
+}
+
+/** List accounts with their part of the next Automatic runs.
+ * @param {AccountsDeps} deps - Local logins
+ * @param {{provider?:string}} [query] - Filter
+ */
+async function shares(deps, query) {
+  const all = await list(deps, query);
+  return withShares(deps, all);
 }
 
 /** @param {AccountsDeps} deps - Local logins

@@ -64,7 +64,7 @@ export const watchExhaustion = async runtime => {
         resetsAt: until,
         level: 'warn',
         provider,
-        text: `Every ${provider} account has hit its usage limit: the queue holds ${provider} jobs until the first one resets ${describeReset(until)}. Running jobs of other providers keep going.`,
+        text: `Every ${provider} account for automatic runs has hit its usage limit: the queue holds ${provider} jobs until the first one resets ${describeReset(until)}. Running jobs of other providers keep going.`,
       });
     }
   }

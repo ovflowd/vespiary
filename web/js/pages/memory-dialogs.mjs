@@ -221,6 +221,7 @@ export const Editor = props => {
     <${DraftStatus} form=${draft} />
     <div class="small muted">
       Keep credentials out of memories. Vespiary checks for them when you save.
+      ${item.id ? 'The text you replace stays in the history until you delete the memory.' : null}
     </div>
     ${submit.error ? html`<div role="alert" class="error">${submit.error}</div>` : null}
     <${DialogActions}

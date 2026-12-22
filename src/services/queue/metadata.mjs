@@ -100,23 +100,29 @@ export const providerPinned = (row, metadata) =>
 
 /** @param {Row} row - Job
  * @param {Row} metadata - Persisted routing restrictions
- * @param {{provider:string, patch:{accountId?:string|null, accountFailover?:boolean}}} edit - Requested provider and explicit edits
- * @param {{keepAccount?:boolean}} caller - Whether the pin is out of their reach */
-export const accountEdit = (row, metadata, { provider, patch }, caller) => {
-  if (row.provider === provider) {
+ * @param {{provider?:string,accountId?:string|null, accountFailover?:boolean}} patch - Explicit edits
+ * @param {{mayChangeAccount?:boolean}} actor - Caller permissions */
+export const accountEdit = (row, metadata, patch, actor) => {
+  const switching =
+    patch.provider !== undefined && patch.provider !== row.provider;
+  if (
+    !actor.mayChangeAccount &&
+    (patch.accountId !== undefined ||
+      patch.accountFailover !== undefined ||
+      (switching && (row.account_id || metadata.accountFailover === true)))
+  ) {
+    throw forbidden('Only an owner can change accounts');
+  }
+  if (!switching) {
     return patch;
   }
   if (metadata.providerLocked === true) {
     throw conflict('Worker job is pinned to its provider');
   }
   // A client may echo the old pin along with the new provider.
-  if (patch.accountId && patch.accountId !== row.account_id) {
-    return patch;
-  }
-  if (caller.keepAccount && row.account_id) {
-    throw forbidden('Only an owner can change accounts');
-  }
-  return { accountId: null };
+  return patch.accountId && patch.accountId !== row.account_id
+    ? patch
+    : { accountId: null };
 };
 
 /** A provider cooldown belongs to the old target.

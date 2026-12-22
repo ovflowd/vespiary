@@ -11,16 +11,15 @@ export const limitedNow = (account, now) =>
   account.cooldownUntil !== null && account.cooldownUntil > now;
 
 /**
- * Providers whose every enabled account waits for a usage limit to reset, with
- * the earliest reset. The queue holds their jobs meanwhile (the same test as
- * its lease query).
+ * Providers whose Automatic accounts all wait for a usage limit to reset, with
+ * the earliest reset. The queue holds their jobs meanwhile.
  *
  * @param {ServiceDeps} deps - The store and clock
  * @returns {Promise<ExhaustedProvider[]>} The providers, by name
  */
 export const exhausted = async ({ store, clock }) => {
   const rows = await store.all(
-    `SELECT provider, MIN(cooldown_until) AS until FROM accounts WHERE enabled = 1
+    `SELECT provider, MIN(cooldown_until) AS until FROM accounts WHERE enabled = 1 AND weight > 0
      GROUP BY provider HAVING MIN(COALESCE(cooldown_until, 0)) > ?
      ORDER BY provider`,
     [clock.now()]

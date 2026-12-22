@@ -1,4 +1,5 @@
-import { ActionButton } from '../../components/buttons.mjs';
+import { needsSignIn } from '../../components/account-status.mjs';
+import { ActionButton, IconButton } from '../../components/buttons.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { MarketplaceDetail } from '../../components/marketplace.mjs';
 import { Badge, DataTable, Time } from '../../components/ui.mjs';
@@ -46,20 +47,47 @@ export const listing = (kind, connections, count) => {
 };
 
 /**
- * @param {{connection:any,reload:()=>void}} props - Installed connection
- * @returns {Markup} State and removal controls
+ * @param {{connection:any,reload:()=>void,onSignIn:(item:any)=>void}} props - Installed connection
+ * @returns {Markup} One line with its state and actions
  */
-const Connection = ({ connection, reload }) => {
+const Connection = ({ connection, reload, onSignIn }) => {
   const status = integrationStatus(connection.status);
-  return html`<div class="stack">
-    <strong>${connection.name}</strong>
-    <div class="row control-row">
-      <${Badge} tone=${status.tone}>${status.label}<//
-      ><${RemoveAction} item=${connection} reload=${reload} />
-    </div>
-    ${connection.detail}
-    ${connection.checkedAt ? html`<span>Checked <${Time} at=${connection.checkedAt} /></span>` : null}
-  </div>`;
+  const label = needsSignIn(connection) ? 'Sign in' : 'Reconnect';
+  return html`<li>
+    <strong class="truncate">${connection.name}</strong>
+    <${Badge} tone=${status.tone}>${status.label}<//>
+    <span class="connection-actions">
+      ${
+        connection.signIn &&
+        connection.status !== 'disabled' &&
+        html`<${IconButton}
+          icon="login"
+          label=${`${label} ${connection.name}`}
+          tooltip=${label}
+          onClick=${() => onSignIn(connection)}
+        />`
+      }
+      <${RemoveAction} compact item=${connection} reload=${reload} />
+    </span>
+    <span class="small muted">
+      ${connection.detail}${connection.checkedAt ? html` · checked <${Time} at=${connection.checkedAt} />` : null}
+    </span>
+  </li>`;
+};
+
+/**
+ * @param {{connections:any[]|null,reload:()=>void,onSignIn:(item:any)=>void}} props - Installed connections, or null while unknown
+ * @returns {Markup} One row each
+ */
+const ConnectionList = ({ connections, reload, onSignIn }) => {
+  if (!connections?.length) {
+    return html`<p>
+      ${connections ? 'No connections yet' : 'Connection status unknown'}
+    </p>`;
+  }
+  return html`<ul class="connection-list">
+    ${connections.map(connection => html`<${Connection} key=${connection.id} connection=${connection} reload=${reload} onSignIn=${onSignIn} />`)}
+  </ul>`;
 };
 
 /**
@@ -155,14 +183,17 @@ const ModeTable = ({ kind }) => {
 };
 
 /**
- * @param {{kind:any,connections:any[]|null,reload:()=>void,onAdd:()=>void}} props - Connection controls
+ * @param {{kind:any,connections:any[]|null,reload:()=>void,onAdd:()=>void,onSignIn:(item:any)=>void}} props - Connection controls
  * @returns {Markup} Setup modes and installed instances
  */
-export const IntegrationDetail = ({ kind, connections, reload, onAdd }) => {
+export const IntegrationDetail = ({
+  kind,
+  connections,
+  reload,
+  onAdd,
+  onSignIn,
+}) => {
   const provider = PROVIDERS.find(item => item.id === kind.kind);
-  const empty = connections
-    ? 'No connections yet'
-    : 'Connection status unknown';
   const item = listing(kind, connections ?? [], connections?.length ?? null);
 
   const platform = PLATFORMS.find(entry => entry.id === kind.kind);
@@ -178,16 +209,11 @@ export const IntegrationDetail = ({ kind, connections, reload, onAdd }) => {
       ${provider ? html`<a href=${provider.site}>${provider.label} documentation ↗</a>` : null}
       <a href=${href(manage)}>Manage ${GROUP_TITLES[kind.group]}</a>
       <h3>Connections</h3>
-      ${
-        connections?.length
-          ? connections.map(connection => {
-              return html`<${Connection}
-                connection=${connection}
-                reload=${reload}
-              />`;
-            })
-          : empty
-      }
+      <${ConnectionList}
+        connections=${connections}
+        reload=${reload}
+        onSignIn=${onSignIn}
+      />
     </div>`}
     permissions=${html`
       <h3>Capabilities and permissions</h3>

@@ -259,7 +259,7 @@ function Results(props) {
       columns=${[selectable ? { class: 'select-cell', label: html`<span class="sr-only">Select</span>` } : null, ...columns]}
       footer=${!detail && html`<${Pagination} page=${page} size=${size} total=${total} change=${change} />`}
     >
-      ${groups.map(members => html`<${FindingGroup} key=${members[0].groupId ?? members[0].id} members=${members} filtered=${filtered} selection=${selection} columnCount=${columns.length} admin=${admin} detail=${detail} items=${items} refresh=${finish} />`)}
+      ${groups.map(members => html`<${FindingGroup} key=${members[0].groupId ?? members[0].id} members=${members} filtered=${filtered} selection=${selection} columnCount=${columns.length} admin=${admin} detail=${detail} refresh=${finish} />`)}
     <//>`;
 }
 

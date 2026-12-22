@@ -124,8 +124,13 @@ const verifyWorkflow = async (deps, approval, action, person) => {
 /** @param {ApprovalsDeps} deps - Queue and transaction
  * @param {Approval} approval - Decision
  * @param {import('./decision-types.d.ts').DecisionOption['action']} action - Selected action
- * @param {{by: string, reviewSeriesId?: string|null}} actor - Decider and bound review series */
-const enact = async (deps, approval, action, { by, reviewSeriesId }) => {
+ * @param {{by: string, mayChangeAccount: boolean, reviewSeriesId?: string|null}} actor - Decider and bound review series */
+const enact = async (
+  deps,
+  approval,
+  action,
+  { by, mayChangeAccount, reviewSeriesId }
+) => {
   if (isReviewAction(action)) {
     let root = reviewSeriesId;
     if (!root) {
@@ -154,7 +159,10 @@ const enact = async (deps, approval, action, { by, reviewSeriesId }) => {
   } else if (action?.type === 'resume') {
     await deps.queue.resume(action.job, { by });
   } else if (action?.type === 'set_model') {
-    await deps.queue.setModel(action.job, action.target, { by });
+    await deps.queue.setModel(action.job, action.target, {
+      by,
+      mayChangeAccount,
+    });
   }
 };
 
@@ -162,13 +170,13 @@ const enact = async (deps, approval, action, { by, reviewSeriesId }) => {
  * @param {ApprovalsDeps} deps - Store and clock
  * @param {Approval} approval - Decision
  * @param {{option:string,note?:string}|null} answer - Human selection or expiry default
- * @param {{by:string,via:string,principal?:string,reviewSeriesId?:string|null}} actor - Decider and source of the answer
+ * @param {{by:string,via:string,mayChangeAccount?:boolean,principal?:string,reviewSeriesId?:string|null}} actor - Decider and source of the answer
  */
 export const applyChoice = async (
   deps,
   approval,
   answer,
-  { by, via, principal, reviewSeriesId }
+  { by, via, principal, reviewSeriesId, mayChangeAccount = false }
 ) => {
   const detail = decisionDetail(approval);
   const action = detail.options.find(
@@ -176,7 +184,11 @@ export const applyChoice = async (
   )?.action;
   if (via !== 'expiry') {
     await verifyWorkflow(deps, approval, action, principal ?? '');
-    await enact(deps, approval, action, { by, reviewSeriesId });
+    await enact(deps, approval, action, {
+      by,
+      reviewSeriesId,
+      mayChangeAccount,
+    });
   }
   await deps.store.run('UPDATE approvals SET detail = ? WHERE id = ?', [
     toJson({ ...detail, choice: answer?.option, note: answer?.note }),

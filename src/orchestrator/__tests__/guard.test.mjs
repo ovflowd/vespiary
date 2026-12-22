@@ -612,7 +612,7 @@ describe('orchestrator guard policy', () => {
       );
     });
 
-    it('nudges once after the reset while the notice still shows', () => {
+    it('nudges after the reset, then hourly while it is still refused', () => {
       const guard = harness();
       guard.observe({ limited: WEEKLY, pending: REQUEST });
       guard.advance(RESET - START - MIN);
@@ -635,7 +635,7 @@ describe('orchestrator guard policy', () => {
       assert.ok(guard.state.usageLimit);
       guard.state.usageLimit.retriedFor = RESET;
 
-      for (let step = 0; step < 20; step += 1) {
+      for (let step = 0; step < 6; step += 1) {
         guard.advance(10 * MIN);
         const after = guard.observe({
           limited: WEEKLY,
@@ -645,6 +645,9 @@ describe('orchestrator guard policy', () => {
         assert.deepEqual(ofType(after.actions, 'nudge'), []);
         assert.deepEqual(ofType(after.actions, 'restart'), []);
       }
+      guard.advance(10 * MIN);
+      const again = guard.observe({ limited: WEEKLY });
+      assert.equal(ofType(again.actions, 'nudge').length, 1);
 
       // A newer notice with a later reset gets its own retry.
       const later = { ...WEEKLY, resetsAt: guard.now + 60 * MIN };

@@ -97,3 +97,23 @@ describe('jobs whose branch was not pushed', () => {
     assert.doesNotMatch(listed.text(), /not pushed/);
   });
 });
+
+it('says in `jobs show` which account a queued job waits for and until when', () => {
+  const queued = { ...job(null), accountHold: 'account Work is usage limited' };
+  const known = capture();
+  printJob(
+    known.out,
+    { ...queued, accountHoldUntil: Date.now() + 2 * 60 * 60_000 },
+    new Map()
+  );
+  assert.match(
+    known.text(),
+    /account hold:\s+account Work is usage limited, ends in 2h/
+  );
+  const unknown = capture();
+  printJob(unknown.out, queued, new Map());
+  assert.match(
+    unknown.text(),
+    /account hold:\s+account Work is usage limited\n/
+  );
+});

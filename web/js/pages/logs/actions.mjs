@@ -6,6 +6,7 @@ import {
   dataId,
   targetId,
 } from '../security/names.mjs';
+import { grantMessage } from './git-grant.mjs';
 import { job, label, projectPart, who } from './references.mjs';
 
 /** @import {LogEntry} from './rows.mjs' */
@@ -102,6 +103,15 @@ const ACTIONS = new Map([
   ['mcp-server.source', 'changed a default marketplace source'],
   ['mcp-server.call', 'called an MCP tool'],
   ['mcp-server.decision', 'checked permission to call an MCP tool'],
+  ['memory.create', 'saved a memory'],
+  ['memory.update', 'edited a memory'],
+  ['memory.import', 'imported a memory'],
+  ['memory.pin', 'pinned or unpinned a memory'],
+  ['memory.archive', 'archived a memory'],
+  ['memory.restore', 'restored a memory'],
+  ['memory.delete', 'deleted a memory'],
+  ['memory.approve', 'accepted a suggested memory'],
+  ['memory.reject', 'discarded a suggested memory'],
   ['merge.repair', 'attempted conflict repair for @'],
   ['merge.gate-repair', 'started a check repair for @'],
   ['merge.approval', 'verified the repaired candidate for @'],
@@ -217,35 +227,6 @@ const ACTIONS = new Map([
 ]);
 
 /**
- * A grant's purpose describes how the job will use the credentials.
- * @param {LogEntry} entry - The grant
- * @param {Names} names - Available names
- * @returns {Message} The grant
- */
-const grant = ({ actor, subject, data }, names) => {
-  const raw = actor?.name ?? '';
-  const source = actorId(raw);
-  const target = typeof subject?.id === 'string' ? subject.id : '';
-  const project = projectPart(names, dataId('projectId', data.projectId));
-  const account =
-    label(names, dataId('gitAccountId', target)) ?? 'a Git account';
-  let purpose = '';
-  if (data.purpose === 'push') {
-    purpose = ' for a push';
-  } else if (data.purpose === 'job') {
-    purpose = ' for the job';
-  }
-  return {
-    parts: [
-      source?.startsWith('j_') ? job(source, names) : who(raw, names),
-      ` received Git credentials from ${account}${purpose}`,
-      ...(project ? [' (', project, ')'] : []),
-    ],
-    href: target ? '#/integrations/git' : undefined,
-  };
-};
-
-/**
  * The named object of an audit action and its page, when available.
  * @param {LogEntry} entry - Audit record
  * @param {Names} names - Available names
@@ -297,6 +278,14 @@ const otherTarget = (type, rawTarget, name, names) => {
   if (family === 'settings') {
     return { name: target };
   }
+  if (type === 'memory.archive') {
+    return {
+      name: 'a memory',
+      link: href(
+        `/memory?${new URLSearchParams({ status: 'archived', id: target })}`
+      ),
+    };
+  }
   if (family === 'approval') {
     return {
       name: 'the request',
@@ -324,6 +313,9 @@ const textDetail = value => (typeof value === 'string' ? value : undefined);
 const detailOf = ({ type, subject, data }, names, named) => {
   if (type === 'login-tool.install') {
     return [data.tool, data.outcome].filter(Boolean).join(' · ') || undefined;
+  }
+  if (type === 'memory.archive') {
+    return textDetail(data.reason);
   }
   if (type.startsWith('updates.')) {
     return textDetail(data.version ?? data.to);
@@ -380,7 +372,7 @@ const auditPrefix = ({ actor, type }, names, before) => {
 export const auditMessage = (entry, names) => {
   const { type, data } = entry;
   if (type === 'git.grant') {
-    return grant(entry, names);
+    return grantMessage(entry, names);
   }
   const phrase = ACTIONS.get(type);
   if (!phrase) {

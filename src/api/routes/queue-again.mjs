@@ -49,14 +49,18 @@ export const mutationResult = async (ctx, request, job) => {
   return visible;
 };
 
+/** @param {FastifyRequest} request - Queue request */
+export function mayChangeAccount(request) {
+  const auth = authOf(request);
+  return auth.via !== 'web' || auth.role === 'admin';
+}
+
 /** @param {FastifyRequest} request - Queue request
  * @param {{accountId?:string|null,accountFailover?:boolean}} body - Override
  */
 export function checkAccount(request, body) {
-  const auth = authOf(request);
   if (
-    auth.via === 'web' &&
-    auth.role !== 'admin' &&
+    !mayChangeAccount(request) &&
     (body.accountId !== undefined || body.accountFailover !== undefined)
   ) {
     throw forbidden('Only an owner can change accounts');

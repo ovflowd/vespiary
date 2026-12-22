@@ -254,6 +254,11 @@ const getStatus = async (ctx, request) => {
   const pendingApprovals = await services.approvals.countPending({
     projectIds,
   });
+  const pendingMemories = await services.memories.awaitingReview({
+    projects: projectIds,
+    admin: auth.role === 'admin',
+    person: auth.via === 'web' ? auth.personId : null,
+  });
   const decisions = await decisionStatus(
     ctx,
     projectIds,
@@ -281,6 +286,7 @@ const getStatus = async (ctx, request) => {
     held,
     requests,
     approvals: { pending: pendingApprovals, ...decisions },
+    memories: { pending: pendingMemories },
     usage: { today: usageToday },
     nodes: nodesSummary(nodes),
     ...extras,

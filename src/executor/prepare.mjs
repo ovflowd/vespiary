@@ -460,9 +460,11 @@ async function writePrompt(
   { scratch, project, workspace, commits, gpu }
 ) {
   const files = runtime.paths.job(item.id);
-  let context = item.state.job.agent?.context ?? '';
+  const { memories } = runtime.ctx.services;
+  let { context = '', suggestionScope } = item.state.job.agent ?? {};
   if (!item.state.job.agent) {
-    context = await runtime.ctx.services.memories.context(item.state.job);
+    context = await memories.context(item.state.job);
+    suggestionScope = await memories.suggestionScope(item.state.job);
   }
   let issueData = item.state.job.agent?.issueData;
   if (!item.state.job.agent && item.state.job.links?.issues.length) {
@@ -484,6 +486,7 @@ async function writePrompt(
     commits,
     gpu,
     issueData,
+    suggestionScope,
   });
   await writeFileAtomic(
     files.prompt,

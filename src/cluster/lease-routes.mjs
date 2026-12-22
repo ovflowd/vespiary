@@ -227,13 +227,14 @@ const leaseJob = async (ctx, request) => {
     });
   }
 
-  const context = await ctx.services.memories.context(job);
+  const context = await services.memories.context(job);
+  const suggestionScope = await services.memories.suggestionScope(job);
   const issueData = await issueContext(ctx, job, project);
   return {
     job,
     ...reviews,
     project,
-    agent: { ...agent.access, context, issueData },
+    agent: { ...agent.access, context, suggestionScope, issueData },
     features: [...PRIMARY_FEATURES],
   };
 };

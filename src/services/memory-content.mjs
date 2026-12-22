@@ -1,4 +1,8 @@
+import { createHash } from 'node:crypto';
+
 import { z } from 'zod';
+
+import { memoryKey } from '#web/lib/memory-key.mjs';
 
 import { cache, embedding } from './memory-embeddings.mjs';
 import { cleanRecord } from './memory-validation.mjs';
@@ -35,10 +39,14 @@ export const memoryInput = z.strictObject({
     'approve',
     'reject',
     'pin',
+    'history',
+    'restore',
   ]),
   ...portable.partial().shape,
   id: key.optional(),
   jobId: key.optional(),
+  version: z.number().int().positive().optional(),
+  revision: key.optional(),
   facets: z.boolean().optional(),
   search: z.string().max(300).optional(),
   offset: z.number().int().nonnegative().optional(),
@@ -59,28 +67,67 @@ export const memoryInput = z.strictObject({
 });
 /** @typedef {z.infer<typeof memoryInput>} Input */
 
-/**
- * Open only rows already authorized in SQL.
+/** Open the sealed text of a note or of one of its earlier versions.
  * @param {ServiceDeps} deps - Encryption key
- * @param {Row} row - Visible memory
+ * @param {Row} row - Sealed columns
+ * @param {string} id - Memory the text belongs to
  */
-export const decode = ({ secrets }, row) => {
+export const openText = ({ secrets }, row, id) => {
   const plain = secrets.open(
     {
       nonce: toBuffer(row.nonce),
       tag: toBuffer(row.tag),
       ciphertext: toBuffer(row.ciphertext),
     },
-    `memory:${row.id}`
+    `memory:${id}`
   );
   const content = JSON.parse(plain.toString());
-  const value = {
-    title: String(content.title ?? ''),
-    body: String(content.body ?? ''),
-    tags: /** @type {string[]} */ (
-      Array.isArray(content.tags) ? content.tags.map(String) : []
-    ),
+  return {
+    content,
+    value: {
+      title: String(content.title ?? ''),
+      body: String(content.body ?? ''),
+      tags: /** @type {string[]} */ (
+        Array.isArray(content.tags) ? content.tags.map(String) : []
+      ),
+    },
   };
+};
+
+/** Name the exact text a person reviewed. A timestamp could miss an edit in the
+ * same millisecond, and the nonce changes whenever a vector is added.
+ * @param {{title:string,body:string,tags:string[]}} value - Opened text
+ */
+const revisionOf = ({ title, body, tags }) =>
+  createHash('sha256')
+    .update(JSON.stringify([title, body, tags]))
+    .digest('base64url');
+
+/** Identify copies by title and text, ignoring case and spacing. An unreadable
+ * note matches nothing, so it cannot stop the others.
+ * @param {ServiceDeps} deps - Encryption key
+ * @param {Row} row - Stored memory
+ */
+export const copyKey = (deps, row) => {
+  try {
+    const { title, body, tags } = openText(deps, row, row.id).value;
+    return { text: noteKey({ title, body }), tags };
+  } catch {
+    return { text: String(row.id), tags: [] };
+  }
+};
+
+/** @param {{title:string,body:string}} note - Text to compare */
+export const noteKey = ({ title, body }) =>
+  JSON.stringify([memoryKey(title), memoryKey(body)]);
+
+/**
+ * Open only rows already authorized in SQL.
+ * @param {ServiceDeps} deps - Encryption key
+ * @param {Row} row - Visible memory
+ */
+export const decode = (deps, row) => {
+  const { content, value } = openText(deps, row, row.id);
   let needsReview = !fields.safeParse(content).success;
   try {
     const cleaned = cleanRecord(value);
@@ -98,6 +145,8 @@ export const decode = ({ secrets }, row) => {
     projectId: row.project_id ?? null,
     projectName: row.project_name ?? null,
     ...value,
+    revision: revisionOf(value),
+    reviewerId: row.reviewer_id ?? null,
     needsReview,
     author: String(row.author),
     source: String(row.source),
@@ -108,6 +157,7 @@ export const decode = ({ secrets }, row) => {
     updatedAt: Number(row.updated_at),
     lastUsed: row.last_used === null ? null : Number(row.last_used),
     uses: Number(row.uses),
+    versions: Number(row.versions),
   };
   cache.set(item, {
     nonce: toBuffer(row.nonce),

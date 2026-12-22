@@ -32,11 +32,18 @@ it('requires approval for job proposals through REST, CLI and MCP', async t => {
     method: 'POST',
     url: '/api/v1/memories',
     headers: { authorization: `Bearer ${token}` },
-    payload: { ...note, action: 'create', status: 'active' },
+    payload: { ...note, title: 'REST', action: 'create', status: 'active' },
   });
   assert.equal(response.statusCode, 200);
   const result = await cli(
-    ['memory', 'create', JSON.stringify(note), '--json', '--url', d.url],
+    [
+      'memory',
+      'create',
+      JSON.stringify({ ...note, title: 'CLI' }),
+      '--json',
+      '--url',
+      d.url,
+    ],
     { env: { VESPIARY_TOKEN: token } }
   );
   assert.equal(result.code, 0, result.stderr);
@@ -48,4 +55,64 @@ it('requires approval for job proposals through REST, CLI and MCP', async t => {
     ),
     ['pending', 'pending', 'pending']
   );
+});
+
+it('takes a suggestion from its job to review, history and restore', async t => {
+  const d = await startTestDaemon({ modules: [createMcpModule()] });
+  t.after(() => d.stop());
+  const project = await createProject(d.services);
+  const job = await d.services.queue.enqueue(
+    { project: project.id, title: 'Build', prompt: 'Build' },
+    { by: 'cli' }
+  );
+  const agent = await d.services.tokens.create({
+    label: 'worker',
+    role: 'agent',
+    scope: `job:${job.id}`,
+  });
+  const owner = await d.services.tokens.create({ label: 'me', role: 'admin' });
+  const worker = await connect(d.url, agent.token);
+  t.after(() => worker.close());
+  /** @returns {Promise<number>} The number beside Memory in the sidebar */
+  const waiting = async () => {
+    const response = await d.adminFetch('/api/v1/status');
+    /** @type {any} */
+    const status = await response.json();
+    return status.memories.pending;
+  };
+  /** @param {string} action @param {Record<string,unknown>} [q] */
+  const memory = async (action, q = {}) => {
+    const args = ['memory', action, JSON.stringify(q), '--json'];
+    const result = await cli([...args, '--url', d.url], {
+      env: { VESPIARY_TOKEN: owner.token },
+    });
+    assert.equal(result.code, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+
+  await ok(worker, 'memory_add', {
+    scope: 'project',
+    title: 'Build',
+    body: 'Use fixtures',
+  });
+  const before = await waiting();
+  assert.equal(before, 1);
+  const { items } = await memory('list', { status: 'pending' });
+  const [{ id, projectId, sourceJobId, revision }] = items;
+  assert.equal(projectId, project.id);
+  assert.equal(sourceJobId, job.id);
+  await memory('approve', { id, revision });
+  const after = await waiting();
+  assert.equal(after, 0);
+
+  await memory('update', { id, body: 'Use the shared fixtures' });
+  const { versions } = await memory('history', { id });
+  assert.deepEqual(
+    versions.map((/** @type {{body:string}} */ entry) => entry.body),
+    ['Use fixtures']
+  );
+  await memory('restore', { id, version: versions[0].version });
+  const restored = await memory('list', { id });
+  assert.equal(restored.items[0].body, 'Use fixtures');
+  assert.equal(restored.items[0].status, 'active');
 });

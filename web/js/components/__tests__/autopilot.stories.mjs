@@ -6,7 +6,12 @@ import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { JobHeader } from '../../pages/job/job-header.mjs';
 import { ReviewSettings } from '../../pages/projects/review-settings.mjs';
-import { AutopilotBadge, ReviewActions, ReviewHistory } from '../autopilot.mjs';
+import {
+  AutopilotBadge,
+  ReviewActions,
+  ReviewChip,
+  ReviewHistory,
+} from '../autopilot.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { ReviewProblem } from '../review-problem.mjs';
 import { ReviewCommit, ReviewRounds } from '../review-rounds.mjs';
@@ -318,9 +323,8 @@ export const ActiveLoop = {
 /** @type {StoryObj} */
 export const ChildJob = {
   render: () =>
-    html`<${ReviewActions}
+    html`<${ReviewChip}
       job=${{ id: 'j_child', autopilot: { root: running.id, round: 2, limit: 7, status: 'fixing' } }}
-      reload=${() => {}}
     />`,
   play: async ({ canvas }) => {
     await expect(

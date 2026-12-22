@@ -100,8 +100,9 @@ export const fleetTools = [
     name: 'accounts_status',
     title: 'Provider accounts',
     description:
-      'Provider accounts (never their secrets): provider, label, kind, whether enabled, weight, last use, last ' +
-      'error, a usage-limit cooldown, and the 5-hour and weekly usage windows last seen.',
+      'Provider accounts (never their secrets): provider, label, kind, whether enabled, weight (0 runs pinned ' +
+      'jobs only), share of the next automatic runs in percent, last use, last error, a usage-limit cooldown, ' +
+      'and the 5-hour and weekly usage windows last seen.',
     access: 'observe',
     input: z.strictObject({
       provider: z.string().min(1).max(40).optional(),
@@ -115,7 +116,7 @@ export const fleetTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      const accounts = await call.services.accounts.list({
+      const accounts = await call.services.accounts.shares({
         provider: args.provider,
       });
       const windows = await call.services.usageWindows.list();
@@ -128,7 +129,8 @@ export const fleetTools = [
       const lines = view.map(
         account =>
           `- ${account.label} (${account.id}, ${account.provider}, ${account.authKind}): ` +
-          `${account.enabled ? 'enabled' : 'disabled'}` +
+          `${account.enabled ? 'enabled' : 'disabled'}, ` +
+          `${account.weight ? `${Math.round(account.share)}% of automatic runs` : 'pinned runs only'}` +
           `${account.cooldownUntil && account.cooldownUntil > now ? `, cooling down until ${isoTime(account.cooldownUntil)}` : ''}` +
           `${account.lastError ? `, last error: ${clip(account.lastError, 200)}` : ''}`
       );

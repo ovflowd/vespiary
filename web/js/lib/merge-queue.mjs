@@ -121,10 +121,6 @@ export function progress(e) {
   ].filter(Boolean);
 }
 
-/** @param {{diff?:string,hunks:unknown[]}} report - Conflict evidence */
-export const repairText = report =>
-  report.diff || JSON.stringify(report.hunks, null, 2);
-
 /**
  * Totals for the queue badges, counting unfinished merges apart from failures.
  *
@@ -135,13 +131,13 @@ export function queueCounts(jobs = {}, lanes = []) {
   const active = (jobs.queued ?? 0) + (jobs.running ?? 0) + (jobs.leased ?? 0);
   const unfinished = lanes.flatMap(lane =>
     /** @type {any[]} */ (lane.entries)
-      .filter(pending)
+      .filter(entry => pending(entry) && entry.category !== 'Failed')
       .map(entry => lane.paused || entry.state === 'needs decision')
   );
   const waiting = unfinished.length;
   const failed = lanes
     .flatMap(lane => lane.entries)
-    .filter(entry => entry.state === 'failed').length;
+    .filter(entry => entry.category === 'Failed').length;
   const attention = unfinished.includes(true);
   const calm = attention ? 'warn' : 'neutral';
   return {

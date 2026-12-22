@@ -6,6 +6,7 @@ import { FilterChips } from '../components/filter-chips.mjs';
 import { Icon } from '../components/icons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
 import { MemoryFiles } from '../components/memory-files.mjs';
+import { MemoryHistory } from '../components/memory-history.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
 import { PagingFooter, useCursorList } from '../components/paging.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
@@ -26,6 +27,7 @@ import {
   writableScope,
 } from '../lib/memory-filters.mjs';
 import { location, href } from '../lib/router.mjs';
+import { refreshStatus } from '../lib/status.mjs';
 import { Editor, ProjectPicker } from './memory-dialogs.mjs';
 import { Retrieval } from './memory-retrieval.mjs';
 
@@ -79,6 +81,7 @@ const useMemoryPage = () => {
     memoryFilters(location.value.query)
   );
   const [editing, setEditing] = useState(/** @type {any} */ (null));
+  const [history, setHistory] = useState(/** @type {any} */ (null));
   const [revision, setRevision] = useState(0);
   const data = useMemoryData(filters);
   const { summary, list, query } = data;
@@ -87,7 +90,7 @@ const useMemoryPage = () => {
   /** Refresh visible rows even when the changed note is beyond page one. */
   const refresh = async () => {
     setRevision(value => value + 1);
-    await Promise.all([summary.reload(), list.reload()]);
+    await Promise.all([summary.reload(), list.reload(), refreshStatus()]);
   };
   /** @param {string} action - Row operation
    * @param {any} item - Target memory
@@ -103,12 +106,17 @@ const useMemoryPage = () => {
         return;
       }
     }
-    await api.post('/memories', {
-      action,
-      id: item.id,
-      pinned: action === 'pin' ? !item.pinned : undefined,
-    });
-    await refresh();
+    try {
+      await api.post('/memories', {
+        action,
+        id: item.id,
+        pinned: action === 'pin' ? !item.pinned : undefined,
+        revision: action === 'approve' ? item.revision : undefined,
+      });
+    } finally {
+      // A refused change means the card is out of date.
+      await refresh();
+    }
   };
   /** @param {string} scope - Destination
    * @param {string} project - Selected project
@@ -132,6 +140,8 @@ const useMemoryPage = () => {
     change,
     editing,
     setEditing,
+    history,
+    setHistory,
     revision,
     reveal,
     refresh,
@@ -284,6 +294,7 @@ const Results = ({ page }) => {
     admin=${admin}
     personal=${personal}
     edit=${setEditing}
+    history=${page.setHistory}
     remove=${async (/** @type {any[]} */ items) => {
       try {
         const options = batchOptions(items.length);
@@ -345,7 +356,8 @@ export const MemoryPage = () => {
             }}
           />`
         : null
-    } `;
+    }
+    ${page.history ? html`<${MemoryHistory} item=${page.history} close=${() => page.setHistory(null)} done=${page.refresh} />` : null}`;
 };
 
 /** Show only references visible to this viewer.

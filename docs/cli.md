@@ -134,9 +134,10 @@ The rest are groups of subcommands:
 - `integrations`, [everything Vespiary connects to](#integrations) in one place: `ls`, `kinds`,
   `show`, `test`, `rm`, and `add`, `login`, `repos` and `pin`, which hand off to the group
   commands below
-- `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage), `show`, `add`,
-  `login`, `update`, `enable`, `disable`, `rm`, `test`. `accounts login <id>` signs an account in
-  through the daemon's node: it prints a link and a code to open on any device, reads a pasted code
+- `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage and its share of
+  the next automatic runs), `show`, `add`, `login`, `update` (`--weight` sets that
+  [share](providers.md#account-weights)), `enable`, `disable`, `rm`, `test`. `accounts login <id>`
+  signs an account in through the daemon's node: it prints a link and a code to open on any device, reads a pasted code
   (a hidden prompt, or stdin), and works against a remote daemon with `--url`
   ([providers.md](providers.md#signing-in-on-a-headless-server)); `--qr` also draws the link as a
   QR code, `--print` only prints the command to run by hand, `--cancel` stops the account's running
@@ -195,8 +196,9 @@ The rest are groups of subcommands:
 - `security`, the command gate: `rules`, `log` for recent decisions, and `check` for a dry run
   (`vespiary security check git push --force`)
 - `signer`, the optional [commit signer](security.md#commit-signing): `status`, `setup`
-- `janitor`, disk cleanup: `report` shows the last pass, `run` runs one, as a dry run unless you
-  pass `--apply`; `--node <id or name>` for another node, a satellite through its tunnel
+- `janitor`, cleanup of disk, old rows and [unused memories](memories.md#cleanup): `report` shows the
+  last pass, `run` runs one, as a dry run unless you pass `--apply`, and `--full` for a full pass
+  even when the disk is not under pressure; `--node <id or name>` for another node, a satellite through its tunnel
 - `updates`, versions of the agent CLIs, system tools and Vespiary per node
   ([updates.md](updates.md)): `ls` (the updates available, and what could not be checked; `--all`
   for every version), `check`, `apply` (`apply system` for the system packages, once approved),

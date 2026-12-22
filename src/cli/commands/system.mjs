@@ -50,7 +50,7 @@ const orchestratorSummary = orchestrator => {
   return `${orchestrator.state ?? 'unknown'}${since}`;
 };
 
-/** @param {{total:number,reasons:Record<string,number>}|undefined} held - Queue holds on newer daemons */
+/** @param {{total:number,reasons:Record<string,number>,until?:number}|undefined} held - Queue holds on newer daemons */
 function heldSummary(held) {
   if (!held?.total) {
     return [];
@@ -58,7 +58,10 @@ function heldSummary(held) {
   const reasons = Object.entries(held.reasons)
     .map(([reason, count]) => `${count} ${reason}`)
     .join(', ');
-  return [['held', `${held.total} (${reasons})`]];
+  const reset = held.until
+    ? `, first limit resets ${formatTime(held.until)}`
+    : '';
+  return [['held', `${held.total} (${reasons})${reset}`]];
 }
 
 /**

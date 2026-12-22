@@ -178,6 +178,21 @@ const IntegrationSignIn = ({ item, onClose, onDone }) =>
       />`;
 
 /**
+ * @param {{ item: any, onClose: () => void, onDone: () => void }} props - The
+ * integration to sign in, or null when closed
+ * @returns {Markup} The dialog
+ */
+export const SignInDialog = ({ item, onClose, onDone }) =>
+  html`<${Modal}
+    open=${Boolean(item)}
+    title=${`Sign ${item?.name ?? ''} in`}
+    onClose=${onClose}
+    focusTitle=${true}
+  >
+    ${item ? html`<${IntegrationSignIn} item=${item} onClose=${onClose} onDone=${onDone} />` : null}
+  <//>`;
+
+/**
  * A chat channel's pairing in a dialog: the channels' own pairing panel,
  * its QR code drawn by the server and kept fresh.
  *
@@ -243,22 +258,11 @@ export const IntegrationsList = props => {
         )}
       </div>
     <//>
-    <${Modal}
-      open=${Boolean(signing)}
-      title=${`Sign ${signing?.name ?? ''} in`}
+    <${SignInDialog}
+      item=${signing}
       onClose=${() => setSigning(null)}
-      focusTitle=${true}
-    >
-      ${
-        signing
-          ? html`<${IntegrationSignIn}
-              item=${signing}
-              onClose=${() => setSigning(null)}
-              onDone=${reload}
-            />`
-          : null
-      }
-    <//>
+      onDone=${reload}
+    />
     <${PairingDialog}
       item=${pairing}
       onClose=${() => setPairing(null)}

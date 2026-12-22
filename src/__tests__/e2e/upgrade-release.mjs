@@ -25,7 +25,9 @@ export async function extractRelease(dir, tag) {
     archive,
     tag,
   ]);
-  execFileSync('tar', ['-xf', archive], {
+  // Jobs run with a umask of 0007, and a release refuses hooks its group can
+  // write.
+  execFileSync('sh', ['-c', 'umask 022 && exec tar -xf "$0"', archive], {
     cwd: dir,
     env: { PATH: process.env.PATH },
     timeout: 30000,

@@ -59,11 +59,10 @@ no preference applies. Other providers have no effort control.
 
 ## Accounts
 
-An account is one credential for one provider, and a provider can have several. Automatic picks a signed-in,
-enabled account with the highest `weight`, among equals the one with the most
-[usage left](#usage-windows), then the least recently used. An account sits out for 15 minutes after
-a job hits its rate limit, or after a failed `accounts test`, and until
-the reset after a usage limit. `vespiary usage --by account` shows tokens and costs per account.
+An account is one credential for one provider, and a provider can have several. Automatic runs are
+[divided between them by weight](#account-weights). An account sits out for 15 minutes after a job
+hits its rate limit, or after a failed `accounts test`, and until the reset after a usage limit.
+`vespiary usage --by account` shows tokens and costs per account.
 
 ```sh
 vespiary accounts add claude --label team --api-key -
@@ -71,12 +70,13 @@ vespiary accounts add claude --label me --oauth-token -     # from `claude setup
 vespiary accounts add codex --label me --cli-login --login   # signs it in right away
 vespiary accounts login codex/me                            # sign it in again later
 vespiary accounts test <id>
+vespiary accounts update claude/team --weight 3              # three times the runs of weight 1
 ```
 
 Choose **Account** on a new job or **Run again**. A pin waits for that account unless you
-enable **Allow failover**. If it is disabled, signed out or limited, job details show why
-and **Switch to Automatic** clears the pin. The account used by the latest attempt is
-recorded separately. Automatic stays within the provider. Providers with no enabled managed
+enable **Allow failover**. If it is disabled, signed out or limited, job details show why, and until
+when if it is known, and **Switch to Automatic** clears the pin. The account used by the latest
+attempt is recorded separately. Automatic stays within the provider. Providers with no enabled managed
 account use their default CLI login for Automatic jobs, never for pinned ones. When no live node
 can run a job, for example because no satellite has a usable account for its pin, job details and
 queue holds show the reason.
@@ -126,6 +126,31 @@ account policy.
 OpenCode keeps one login per user, shared by all its login accounts. It doesn't report whether it is
 logged in, so `accounts test` only checks that it is installed.
 
+### Account weights
+
+Each job and each new orchestrator conversation draws one of the provider's signed-in, enabled
+accounts. An account's chance is its weight times the percentage left in its fullest 5-hour or
+weekly [window](#usage-windows), or 100 when none was reported. With the same usage, weights of 3
+and 1 give 75% and 25% of the runs. When the first account has used 80% of its window, its part
+falls to 38%.
+
+An account that has used 90% or more only gets runs while no other account is below that. An account
+at its limit is skipped until the reset. A job that hits the limit goes back to the queue without
+using up an attempt and runs on another account. When none is left, it waits for the first reset.
+
+Until 0.3.0 the account with the highest weight took every run until it was full. To keep an account
+as a spare now, give the main account weight 1000 and the spare 1. The spare then gets fewer than one
+run in a hundred until the main account has used 90% of a window.
+
+Weights go from 0 to 1000 and start at 1. Weight 0 keeps an account for the runs pinned to it.
+Change a weight with `vespiary accounts update <id> --weight <n>`, with `PATCH /api/v1/accounts/<id>`
+or by selecting it in **Integrations → Agents**, which also shows the share of the next runs each
+account gets now. `vespiary accounts ls`, `GET /api/v1/accounts` and the MCP tool `accounts_status`
+show the same share.
+
+An orchestrator keeps its account, and with it the conversation, until the account reaches its limit
+or gets weight 0.
+
 ### Usage windows
 
 A subscription login (Claude Pro or Max, ChatGPT Plus or Pro) has a rolling 5-hour window and a
@@ -140,13 +165,10 @@ such windows, show none.
 | Codex       | The `rate_limits` of the last `token_count` event in its session logs (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`), read after each job and headless turn and once a minute for the orchestrator's TUI. `codex exec --json` does not print them.          |
 
 Runs without an account (the CLI's own login on the node) are recorded per provider, as "node
-login". Scheduling uses the windows: among accounts of the same weight, the fullest window of each
-is compared in steps of 20 points, so one with clearly more room goes first, and an account whose
-5-hour or weekly window was last seen at 100% is skipped until that window resets (or used anyway
-when no other account is free). Claude's per-model weekly windows (Opus, Sonnet) are shown but never
-take the whole account out. `vespiary usage limits`, `vespiary accounts ls`,
-`GET /api/v1/usage/limits` and the dashboard's Integrations (Agents), Usage and Overview pages show
-them.
+login". [Scheduling](#account-weights) uses the 5-hour and weekly windows. Claude's per-model weekly
+windows (Opus, Sonnet) are shown but never take the whole account out. `vespiary usage limits`,
+`vespiary accounts ls`, `GET /api/v1/usage/limits` and the dashboard's Integrations (Agents), Usage
+and Overview pages show them.
 
 What the CLIs report is only partly trusted: agents can write the files it is read from, and a
 node's clock can run ahead. The daemon never records a window as seen later than its own clock, nor

@@ -131,8 +131,7 @@ export const readForGuard = async (driver, provider, activity) => {
       screen: view.screen,
       prompt: view.prompt && {
         cli: provider.label,
-        title: view.prompt.title,
-        options: view.prompt.options,
+        ...view.prompt,
       },
     },
   };

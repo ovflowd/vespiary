@@ -12,6 +12,7 @@ import { api } from '../../lib/api.mjs';
 import { bytes, pct } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { unreachable } from './reach.mjs';
 
@@ -46,7 +47,14 @@ const CleanupActions = ({ actions }) => {
             ${action.what}${action.done ? html` <${Badge} tone="ok">Done<//>` : null}
           </td>
           <td>
-            <code class="small">${action.path}</code>
+            ${
+              action.what === 'memory'
+                ? html`<a
+                    href=${href(`/memory?${new URLSearchParams({ status: action.done ? 'archived' : 'active', id: action.path })}`)}
+                    >${action.path}</a
+                  >`
+                : html`<code class="small">${action.path}</code>`
+            }
           </td>
           <td class="nowrap">${bytes(action.bytes)}</td>
           <td class="small">${action.note}</td>
@@ -93,7 +101,7 @@ const runJanitor = async (node, { apply, full }) => {
   if (apply) {
     const ok = await confirmAction({
       title: `Clean up ${node.name} now?`,
-      body: 'Removes what a dry run lists: idle worktrees and scratch space, old logs, and events, samples and audit rows past their retention. Data, keys, job results and dirty worktrees are never touched.',
+      body: 'Removes what a dry run lists: idle worktrees and scratch space, old logs, and events, samples and audit rows past their retention. Unused shared and project memories are archived, not deleted. Data, keys, job results and dirty worktrees are never touched.',
       confirmLabel: 'Clean up',
       danger: true,
     });

@@ -6,10 +6,9 @@ import { Modal } from './dialog.mjs';
 /**
  * A dock beside the page that becomes a full-height modal on narrow screens.
  *
- * @param {{side?: 'left' | 'right', narrow: boolean, open: boolean, title: string, onClose: () => void, children: Markup, slot?: {current: HTMLElement | null}, labelledBy?: string, dockClass?: string, actions?: Markup, focusClose?: boolean, compact?: boolean}} props
+ * @param {{side?: 'left' | 'right', narrow: boolean, open: boolean, title: string, onClose: () => void, children: Markup, slot?: {current: HTMLElement | null}, labelledBy?: string, dockClass?: string, actions?: Markup, focusClose?: boolean}} props
  * - Layout, dialog controls and content. Left and right map to inline start
- * and inline end respectively so the sheet follows the document direction. A
- * compact modal keeps the page visible beside it on wide screens.
+ * and inline end respectively so the sheet follows the document direction.
  * @returns {Markup} The sheet
  */
 export const SideSheet = ({
@@ -24,7 +23,6 @@ export const SideSheet = ({
   dockClass,
   actions,
   focusClose,
-  compact,
 }) =>
   narrow
     ? html`<${Modal}
@@ -33,7 +31,7 @@ export const SideSheet = ({
         onClose=${onClose}
         actions=${actions}
         focusClose=${focusClose}
-        class=${classes('chat-sheet', `sheet-${side}`, compact && 'sheet-compact')}
+        class=${`chat-sheet sheet-${side}`}
         >${children}<//
       >`
     : html`<div

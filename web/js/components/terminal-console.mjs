@@ -83,6 +83,10 @@ const useFit = (box, size, report, revision) => {
     if (!cell || !report) {
       return;
     }
+    // A late ResizeObserver notification can repeat the initial measurement.
+    // Keep this local so an explicit Fit still requests a fresh stream.
+    /** @type {ConsoleSize|undefined} */
+    let previous;
     let timer = 0;
     /** Coalesce drag and font layout events before reconnecting. */
     const measure = () => {
@@ -100,10 +104,14 @@ const useFit = (box, size, report, revision) => {
         return;
       }
       clearTimeout(timer);
-      timer = window.setTimeout(
-        () => report(consoleSize(w / width, h / height)),
-        180
-      );
+      timer = window.setTimeout(() => {
+        const next = consoleSize(w / width, h / height);
+        if (previous?.columns === next.columns && previous.rows === next.rows) {
+          return;
+        }
+        previous = next;
+        report(next);
+      }, 180);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(view);

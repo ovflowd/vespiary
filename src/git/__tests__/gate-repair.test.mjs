@@ -106,8 +106,9 @@ it('stops after the allowed attempts with complete checks for each of them', asy
   assert.equal(checks.length, 6);
   assert.ok(checks.every(job => job.state === 'succeeded'));
   const requests = await t.services.requests.listOpen();
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].title, 'Review a failed check repair');
+  assert.deepEqual(requests, []);
+  const alerts = t.eventsOf('alert').map(e => e.data.kind);
+  assert.ok(alerts.includes('merge.failure'));
   const files = await filesAt(repo, 'main');
   assert.deepEqual(files, ['target']);
   // The queue's own jobs do not use up what agents may spawn.
@@ -214,7 +215,7 @@ for (const cause of ['review', 'push']) {
     const alerts = t.eventsOf('alert').map(e => e.data.kind);
     assert.deepEqual(alerts, ['merge.failure']);
     const requests = await t.services.requests.listOpen();
-    assert.equal(requests.length, 1);
+    assert.deepEqual(requests, []);
     await control(repo.ctx, { action: 'retry', id: ids.bad }, 'operator', true);
   });
 }
@@ -292,7 +293,7 @@ it('reports a repair that changed nothing', async () => {
   assert.match(String(entry.reason), /stopped after 1 attempts/);
   assert.match(String(entry.reason), /changed nothing/);
   const requests = await t.services.requests.listOpen();
-  assert.equal(requests.length, 1);
+  assert.deepEqual(requests, []);
   // An owner's retry starts with a full budget.
   script(repo);
   await control(repo.ctx, { action: 'retry', id: ids.bad }, 'operator', true);

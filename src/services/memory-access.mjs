@@ -52,8 +52,39 @@ export const resolve = async (deps, caller) => {
     ...caller,
     proposal: /** @type {const} */ ('agent'),
     projects: [job.project_id],
+    sourceJobId: caller.job,
     person: trusted ? job.requester_id : null,
   };
+};
+
+/** Limit a query to the scopes this caller reads. A note with a reviewer may
+ * repeat that person's private notes, so nobody else sees it before they accept.
+ * @param {Pick<Principal,'person'|'projects'>} p - Resolved caller
+ */
+const readable = p => {
+  let projects = '1=1';
+  if (p.projects) {
+    projects = p.projects.length
+      ? `project_id IN (${p.projects.map(() => '?').join(',')})`
+      : '1=0';
+  }
+  return {
+    clause: `(reviewer_id IS NULL OR reviewer_id=?) AND (scope='shared' OR (scope='person' AND person_id=?) OR (scope='project' AND ${projects}))`,
+    params: [p.person ?? null, p.person ?? null, ...(p.projects ?? [])],
+  };
+};
+
+/** Count the suggestions this caller can accept or discard.
+ * @param {ServiceDeps} deps - Store
+ * @param {Pick<Principal,'person'|'projects'|'admin'>} p - Verified caller
+ */
+export const awaitingReview = async ({ store }, p) => {
+  const { clause, params } = readable(p);
+  const row = await store.get(
+    `SELECT count(*) AS n FROM memories WHERE status='pending' AND ${clause}${p.admin ? '' : " AND scope='person'"}`,
+    params
+  );
+  return Number(row?.n);
 };
 
 /** Apply ownership before search, counts or export.
@@ -63,16 +94,8 @@ export const resolve = async (deps, caller) => {
  */
 export const visibleRows = async (deps, p, q) => {
   const { store, clock } = deps;
-  let projects = '1=1';
-  if (p.projects) {
-    projects = p.projects.length
-      ? `project_id IN (${p.projects.map(() => '?').join(',')})`
-      : '1=0';
-  }
-  const clauses = [
-    `(scope='shared' OR (scope='person' AND person_id=?) OR (scope='project' AND ${projects}))`,
-  ];
-  const params = [p.person ?? null, ...(p.projects ?? [])];
+  const { clause, params } = readable(p);
+  const clauses = [clause];
   for (const [column, value] of [
     ['id', q.id],
     ['scope', q.scope],
@@ -106,7 +129,7 @@ export const visibleRows = async (deps, p, q) => {
     params.push(String(clock.now()), p.actor);
   }
   const rows = await store.all(
-    `SELECT m.*, (SELECT name FROM projects WHERE id=m.project_id) AS project_name, (SELECT count(*) FROM memory_jobs WHERE memory_id=m.id) AS uses FROM memories m WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC,id DESC`,
+    `SELECT m.*, (SELECT name FROM projects WHERE id=m.project_id) AS project_name, (SELECT count(*) FROM memory_jobs WHERE memory_id=m.id) AS uses, (SELECT count(*) FROM memory_versions WHERE memory_id=m.id) AS versions FROM memories m WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC,id DESC`,
     params
   );
   return rows;

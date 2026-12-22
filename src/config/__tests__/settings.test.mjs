@@ -176,6 +176,7 @@ describe('settings schema', () => {
       eventMaxRows: 200_000,
       sampleRetentionDays: 7,
       auditRetentionDays: 365,
+      memoryUnusedDays: 90,
       diskPressurePct: 75,
       diskCriticalPct: 90,
       docker: { enabled: false, buildCacheMaxGb: 10 },
@@ -197,6 +198,14 @@ describe('settings schema', () => {
         retryMaxSec: 60,
       },
     });
+  });
+
+  it('keeps janitor settings saved before memory cleanup valid', () => {
+    const saved = { logRetentionDays: 5, auditRetentionDays: 30 };
+    const parsed = SECTION_SCHEMAS.janitor.parse(saved);
+    assert.equal(parsed.logRetentionDays, 5);
+    assert.equal(parsed.auditRetentionDays, 30);
+    assert.equal(parsed.memoryUnusedDays, 90);
   });
 
   it('bounds the tunnel timings and keeps the backoff in order', () => {

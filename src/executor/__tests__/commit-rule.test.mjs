@@ -42,6 +42,7 @@ describe('executor commit rule', () => {
 
     const prompt = await readFile(h.paths.job(job.id).prompt, 'utf8');
     assert.match(prompt, /Leave your changes uncommitted/);
+    assert.match(prompt, /memory_add \(scope project\)/);
     assert.doesNotMatch(prompt, /Commit there/);
   });
 });

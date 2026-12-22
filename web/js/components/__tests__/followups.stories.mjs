@@ -92,6 +92,9 @@ export const RouteNavigation = {
         selector: '.finding-title',
       });
       await expect(finding).toBeVisible();
+      if (role === 'button') {
+        await expect(canvas.getByText('Dashboard · stale-write')).toBeVisible();
+      }
     }
   },
 };
@@ -435,3 +438,71 @@ export const ServerGroup = {
     await expect(title).toBeVisible();
   },
 };
+
+/** @param {boolean} compact - Compact symbol group or full line group
+ * @returns {import('@storybook/preact-vite').StoryObj} Browser regression */
+function groupDismissalDraft(compact) {
+  return {
+    beforeEach: () => {
+      const members = ['a', 'b', 'c'].map((letter, index) => ({
+        ...item,
+        id: letter.repeat(64),
+        finding: {
+          ...item.finding,
+          suggestion: `Finding ${letter}`,
+          location: compact
+            ? { file: 'editor.mjs', symbol: 'save', line: 12 + index }
+            : item.finding.location,
+        },
+      }));
+      const get = spyOn(api, 'get').mockImplementation(async path => {
+        const groupId = members[0].id;
+        const rows = members.map(member => ({ ...member, groupId }));
+        return {
+          items:
+            compact && !String(path).includes('groupId=')
+              ? [{ ...rows[0], selection: members.map(member => member.id) }]
+              : rows,
+          total: 1,
+          counts: { Open: rows.length },
+        };
+      });
+      const post = spyOn(api, 'post').mockImplementation(async path => {
+        await expect(path).toBe(`/followups/${item.id}/dismiss`);
+        members.shift();
+        return {};
+      });
+      return () => {
+        get.mockRestore();
+        post.mockRestore();
+      };
+    },
+    render: () => html`<${FollowupsPage} />`,
+    play: async ({ canvas, userEvent }) => {
+      const open = async (/** @type {string} */ label) => {
+        const target = await canvas.findByText(label);
+        const row = /** @type {HTMLElement} */ (target.closest('tr'));
+        await userEvent.click(
+          within(row).getByRole('button', { description: 'Dismiss' })
+        );
+        return canvas.getByRole('textbox', { name: 'Reason (optional)' });
+      };
+      const details = await canvas.findByRole('button', { name: 'Details' });
+      await userEvent.click(details);
+      const draft = await open('3 findings');
+      await userEvent.type(draft, 'Keep this draft');
+      await userEvent.keyboard('{Escape}');
+      const individual = await open('Finding a');
+      await expect(individual).toHaveValue('');
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Dismiss finding' })
+      );
+      const restored = await open('2 findings');
+      await expect(restored).toHaveValue('Keep this draft');
+      await userEvent.keyboard('{Escape}');
+    },
+  };
+}
+
+export const SymbolGroupDraft = groupDismissalDraft(true);
+export const LineGroupDraft = groupDismissalDraft(false);

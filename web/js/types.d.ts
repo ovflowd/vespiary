@@ -188,7 +188,7 @@ export interface UsageWindow {
 /** GET /status. */
 export interface Status {
   redMain?: { project: string; name: string; branch: string; detail: string }[];
-  held?: { total: number; reasons: Record<string, number> };
+  held?: { total: number; reasons: Record<string, number>; until?: number };
   now: number;
   node: {
     id: string;
@@ -208,6 +208,7 @@ export interface Status {
   jobs: Record<string, number>;
   requests: { open: number; waitingForHuman?: number; behind?: number };
   approvals: { pending: number; staleDecisions?: number };
+  memories?: { pending: number };
   usage: { today: Record<string, number> };
   nodes: { total: number; draining: number; list: any[] };
   /** Whether the dashboard chat is on, and the caller may attach files. */

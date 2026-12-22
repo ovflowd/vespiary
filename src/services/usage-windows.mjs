@@ -5,9 +5,9 @@ import { newestWindows } from '#providers/usage-windows.mjs';
 
 import {
   MODEL_WINDOW_KINDS,
-  USAGE_HEADROOM_STEP,
   USAGE_WINDOW_DEFAULT_MINUTES,
   USAGE_WINDOW_FULL_PERCENT,
+  USAGE_WINDOW_HIGH_PERCENT,
   USAGE_WINDOW_MAX_MINUTES,
   USAGE_WINDOWS_KV,
   USAGE_WINDOWS_MAX,
@@ -162,41 +162,87 @@ const accountWindows = async (deps, accountId) => {
 };
 
 /**
- * Coarse headroom, so small differences leave the order to least recent use.
- *
- * @param {number | null} peak - The fullest window, null when unknown
- * @returns {number} Higher means more room; unknown counts as empty
- */
-const headroomStep = peak =>
-  Math.floor((USAGE_WINDOW_FULL_PERCENT - (peak ?? 0)) / USAGE_HEADROOM_STEP);
-
-/**
- * Orders the accounts a run may use: an account whose usage windows were last
- * reported full is left out until they reset, then higher weight first, then
- * more headroom, then least recently used.
+ * Rates the accounts a run may use by weight times the room left in their
+ * fullest window; no report counts as empty. An account whose windows were
+ * last reported full is left out until they reset.
  *
  * @param {ServiceDeps} deps - The store and master key
  * @param {Account[]} accounts - The accounts free to use
  * @param {number} now - The current time
- * @returns {Promise<Account[]>} The candidates, best first
+ * @returns {Promise<{ account: Account, high: boolean, odds: number }[]>} The
+ * accounts with room, and whether each is close to its limit
  */
-export const rankByHeadroom = async (deps, accounts, now) => {
-  /** @type {{ account: Account, peak: number | null }[]} */
+const rateByHeadroom = async (deps, accounts, now) => {
   const rated = [];
   for (const account of accounts) {
     const windows = await accountWindows(deps, account.id);
-    rated.push({ account, peak: peakPercent(windows, now) });
+    const used = peakPercent(windows, now) ?? 0;
+    if (used < USAGE_WINDOW_FULL_PERCENT) {
+      rated.push({
+        account,
+        high: used >= USAGE_WINDOW_HIGH_PERCENT,
+        odds: account.weight * (USAGE_WINDOW_FULL_PERCENT - used),
+      });
+    }
   }
 
+  return rated;
+};
+
+/**
+ * Draws the order in which a run tries the accounts it may use. Random
+ * exponential waiting times keep the odds the same for every next account
+ * once the ones before it are out. Those close to their limit come last.
+ *
+ * @param {ServiceDeps} deps - The store and master key
+ * @param {Account[]} accounts - The accounts free to use
+ * @param {number} now - The current time
+ * @returns {Promise<Account[]>} The candidates, in the order drawn
+ */
+export const rankByHeadroom = async (deps, accounts, now) => {
+  const rated = await rateByHeadroom(deps, accounts, now);
+
   return rated
-    .filter(({ peak }) => peak === null || peak < USAGE_WINDOW_FULL_PERCENT)
-    .toSorted(
-      (a, b) =>
-        b.account.weight - a.account.weight ||
-        headroomStep(b.peak) - headroomStep(a.peak) ||
-        (a.account.lastUsedAt ?? 0) - (b.account.lastUsedAt ?? 0)
-    )
+    .map(({ account, high, odds }) => ({
+      account,
+      high,
+      wait: odds ? -Math.log1p(-Math.random()) / odds : Infinity,
+    }))
+    .toSorted((a, b) => Number(a.high) - Number(b.high) || a.wait - b.wait || 0)
     .map(({ account }) => account);
+};
+
+/**
+ * The chance each of a provider's accounts has of the next Automatic run.
+ *
+ * @param {ServiceDeps} deps - The store and master key
+ * @param {Account[]} accounts - The accounts Automatic runs may use now
+ * @param {number} now - The current time
+ * @returns {Promise<Map<string, number>>} Percentages by account id
+ */
+export const accountShares = async (deps, accounts, now) => {
+  const rated = await rateByHeadroom(deps, accounts, now);
+  const roomy = rated.filter(({ high }) => !high);
+  const pool = roomy.length ? roomy : rated;
+  const total = pool.reduce((sum, { odds }) => sum + odds, 0);
+
+  return new Map(
+    pool.map(({ account, odds }) => [account.id, (100 * odds) / total])
+  );
+};
+
+/**
+ * When an account whose usage windows are full has room again.
+ *
+ * @param {ServiceDeps} deps - The store and master key
+ * @param {string} accountId - The account
+ * @param {number} now - The current time
+ * @returns {Promise<number>} The last reset of its full windows
+ */
+export const roomAgainAt = async (deps, accountId, now) => {
+  const windows = await accountWindows(deps, accountId);
+
+  return usedUntil(windows, USAGE_WINDOW_FULL_PERCENT, now);
 };
 
 /**
@@ -244,14 +290,21 @@ const boundWindow = (window, now) => {
 };
 
 /** @param {ObservedWindow[]} windows - All observations
- * @param {number} now - Sampling time */
-const highUntil = (windows, now) =>
+ * @param {number} percent - Usage threshold
+ * @param {number} now - Sampling time
+ * @returns {number} When the last window at the threshold resets, 0 for none */
+const usedUntil = (windows, percent, now) =>
   Math.max(
     0,
     ...accountWide(windows, now)
-      .filter(w => (w.usedPercent ?? 0) >= 90)
+      .filter(w => (w.usedPercent ?? 0) >= percent)
       .map(resetTime)
   );
+
+/** @param {ObservedWindow[]} windows - All observations
+ * @param {number} now - Sampling time */
+const highUntil = (windows, now) =>
+  usedUntil(windows, USAGE_WINDOW_HIGH_PERCENT, now);
 
 /** Report threshold crossings and changes to the last high window's reset.
  * @param {ServiceDeps} deps - Services

@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import { memoryCommand } from '#api/routes/memories.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { approveMemory } from '#test/memories.mjs';
 import {
   TEST_KEY,
   createProject,
@@ -124,7 +125,7 @@ it('reviews proposals, requires project approval and bounds ranked context', asy
     memoryCommand(s, { ...agent, tokenId: 'two' }, { action: 'delete', id })
   );
   await memoryCommand(s, agent, { action: 'update', id, body: 'pinned note' });
-  await memoryCommand(s, owner, { action: 'approve', id, pinned: true });
+  await approveMemory(s, owner, id, { pinned: true });
   await assert.rejects(memoryCommand(s, agent, { action: 'delete', id }));
   const projectNote = await memoryCommand(s, agent, {
     ...input,
@@ -134,7 +135,7 @@ it('reviews proposals, requires project approval and bounds ranked context', asy
     tags: ['unit'],
   });
   assert.ok('ids' in projectNote);
-  await memoryCommand(s, owner, { action: 'approve', id: projectNote.ids[0] });
+  await approveMemory(s, owner, projectNote.ids[0]);
   await memoryCommand(s, owner, { ...input, body: 'x'.repeat(2000) });
   const text = await s.memories.context(job);
   const preview = await memoryCommand(s, owner, {
@@ -218,7 +219,7 @@ it('filters projects, archives and expiry, and requires review', async () => {
     'Awaiting review',
     'Wrong scope',
   ]);
-  await memoryCommand(s, admin, { action: 'approve', id });
+  await approveMemory(s, admin, id);
   const active = await s.memories.context(job);
   assert.match(active, /Build the project/);
   await memoryCommand(s, admin, { action: 'archive', id });
@@ -283,7 +284,7 @@ it('keeps worker and orchestrator writes pending across the HTTP, CLI and tool d
       status: 'active',
     };
     for (const tool of [true, false]) {
-      await memoryCommand(s, worker, note, tool);
+      await memoryCommand(s, worker, { ...note, body: `Test ${tool}` }, tool);
     }
     await memoryCommand(s, owner, note);
     const rows = await memoryCommand(s, owner, { action: 'list', scope: kind });

@@ -42,6 +42,25 @@ export const Owner = {
 };
 
 /** @type {StoryObj<typeof HeldJobs>} */
+export const UsageLimit = {
+  args: {
+    admin: false,
+    held: {
+      total: 2,
+      reasons: { 'usage limit': 2 },
+      until: Date.UTC(2026, 11, 24, 15),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('2 jobs held: usage limit')).toBeVisible();
+    await expect(
+      canvas.getByText(/The first limit resets .*2026/)
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof HeldJobs>} */
 export const Reader = {
   args: { admin: false },
   play: async ({ canvasElement }) => {

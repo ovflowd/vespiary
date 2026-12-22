@@ -27,7 +27,7 @@ export const MergeCount = () => {
     return null;
   }
   return html`<span
-    class=${waiting ? 'count merge-count' : 'merge-dot'}
+    class=${waiting ? 'count icon-count merge-count' : 'merge-dot'}
     data-tone=${tone}
     role="img"
     aria-label=${mergeText}

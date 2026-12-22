@@ -8,7 +8,7 @@ import { accountCredential, accountHome } from '#providers/accounts.mjs';
 import { getProvider } from '#providers/registry.mjs';
 
 import { ACCOUNT_DIR, LOGIN_FILE_MAX_BYTES } from './constants.mjs';
-import { PermanentJobError } from './errors.mjs';
+import { AccountHoldError, PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { parentReview } from './review-export.mjs';
 import { bestEffort } from './runtime.mjs';
@@ -115,17 +115,22 @@ export const selectAccount = async (runtime, item) => {
       cooldownMs: runtime.timings.accountCooldownMs,
     });
   } catch (error) {
+    if (!isVespiaryError(error)) {
+      throw error;
+    }
+    const { code, message } = error;
     // A pinned account that is disabled or belongs to another provider stays so
     // on a retry. A limit or cooldown that began after the lease does not.
     if (
-      isVespiaryError(error) &&
-      (error.code === 'E_INVALID' ||
-        (error.code === 'E_CONFLICT' && LASTING_HOLD.test(error.message)))
+      code === 'E_INVALID' ||
+      (code === 'E_CONFLICT' && LASTING_HOLD.test(message))
     ) {
-      throw new PermanentJobError(error.message, { cause: error });
+      throw new PermanentJobError(message, { cause: error });
     }
 
-    throw error;
+    throw code === 'E_CONFLICT'
+      ? new AccountHoldError(message, { cause: error })
+      : error;
   }
 
   if (!account) {

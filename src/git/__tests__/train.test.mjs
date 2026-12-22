@@ -1046,10 +1046,9 @@ for (const scenario of ['retry', 'disabled', 'exhausted']) {
       assert.match(String(next.reason), /exhausted/);
       await step();
       const requests = await t.services.requests.listOpen();
-      assert.deepEqual(
-        requests.map(r => r.kind),
-        ['approval']
-      );
+      assert.deepEqual(requests, []);
+      const alerts = t.eventsOf('alert').map(e => e.data.kind);
+      assert.ok(alerts.includes('merge.failure'));
       assert.equal(next.fix, undefined);
       return;
     }
