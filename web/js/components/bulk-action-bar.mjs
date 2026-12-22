@@ -360,6 +360,7 @@ function Bar(props) {
   useShortcuts(nav, props, Boolean(disabled || dialog), confirm);
   return html`<div
     class="bulk-bar control-row"
+    data-size="small"
     ref=${root}
     role="group"
     aria-label="Bulk actions"

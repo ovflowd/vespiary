@@ -4,6 +4,8 @@ import { Tooltip } from './tooltip.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
+const INCLUDED = 'Included in subscription';
+
 /**
  * Separate reported charges from subscription usage, even on mixed days.
  *
@@ -26,7 +28,7 @@ export const usageCost = totals => {
     parts.push(usd(costUsd));
   }
   if (subscriptionRecords) {
-    parts.push('Included in subscription');
+    parts.push(INCLUDED);
   }
   if (!parts.length) {
     return { label: 'Not reported' };
@@ -50,9 +52,17 @@ export const usageCost = totals => {
  */
 export const UsageCost = ({ totals }) => {
   const { label, detail } = usageCost(totals);
+  const [amount, note] = label.split(` · ${INCLUDED}`);
+  const text =
+    note === undefined
+      ? label
+      : html`${amount}<span class="cost-dot"> · </span
+          ><span class="cost-note">${INCLUDED}</span>`;
   return detail
     ? html`<${Tooltip} content=${detail}
-        ><button class="meter-detail" type="button">${label}</button><//
+        ><button class="meter-detail" type="button">
+          ${label === INCLUDED ? html`<span class="cost-note">${label}</span>` : text}
+        </button><//
       >`
-    : label;
+    : text;
 };

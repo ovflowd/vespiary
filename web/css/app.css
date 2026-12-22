@@ -499,6 +499,29 @@ hr {
   max-width: min(100%, 16em);
   vertical-align: middle;
 }
+.user-copy {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+}
+.user-copy > button {
+  flex: none;
+}
+.call-block {
+  position: relative;
+  max-height: 9rem;
+  overflow: auto;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.call-block > code {
+  padding: 0;
+  background: none;
+}
 .user-link > .icon,
 .user-link > .avatar {
   flex: none;
@@ -852,14 +875,16 @@ form.row:not(.control-row) {
 
 .control-row {
   --control-height: var(--control-md);
-  --control-font: 1rem;
+  --control-font: 1em;
   --control-padding: 0.9rem;
   --control-icon: 1.1rem;
   --control-radius: var(--radius-sm);
   align-items: center;
   gap: 0.5rem;
 }
-.control-row[data-size='small'] {
+/* A row with a small control is a small row. */
+.control-row[data-size='small'],
+.control-row:not([data-size]):has(> :is(button, .button).small) {
   --control-height: var(--control-sm);
   --control-font: 0.85rem;
   --control-padding: 0.55rem;
@@ -875,10 +900,12 @@ form.row:not(.control-row) {
 .filter-chips {
   align-items: center;
 }
-/* Compound controls share the row metrics. Menus, dialogs and embedded
+/* Compound controls share the row metrics. Badges are text, not controls, and
+   keep their own size. Menus, dialogs and embedded
    field affordances have independent layouts. */
-@scope (.control-row) to (dialog, [popover], [role='menu'], [role='tablist'], .md-options, .approval-heading, .tag-input, .search-input, .control-row) {
-  :scope.control-row :is(button, .button, .badge, .chip, select, .bulk-chip) {
+@scope (.control-row) to (dialog, [popover], [role='menu'], [role='tablist'], .policy-segments, .request-wait, .md-options, .approval-heading, .tag-input, .search-input, .control-row) {
+  :scope.control-row
+    :is(button:not(.badge), .button, .chip, select, .bulk-chip) {
     height: var(--control-height);
     min-height: var(--control-height);
     font-size: var(--control-font);
@@ -891,13 +918,16 @@ form.row:not(.control-row) {
       }
     }
   }
+  :scope.control-row .badge {
+    vertical-align: middle;
+  }
   :scope.control-row :is(button, .button).icon {
     --icon-height: var(--control-height);
     padding: 0;
     width: var(--control-height);
   }
   :scope.control-row
-    :is(button, .button, .badge, .chip)
+    :is(button, .button, .chip)
     > :is(svg.icon, .integration-icon, .integration-icon > svg) {
     width: var(--control-icon);
     height: var(--control-icon);
@@ -1065,6 +1095,20 @@ a.stat:hover {
   color: var(--muted);
   font-size: 0.8rem;
 }
+.stat .cost-dot {
+  display: none;
+}
+.stat .meter-detail {
+  display: block;
+  text-align: start;
+  white-space: normal;
+}
+.stat .cost-note {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
 .stat dd,
 .stat .value {
   display: inline-block;
@@ -1206,7 +1250,7 @@ td.num > .badge {
    tooltip. It keeps the badge's look; the dotted underline says there is
    more. */
 button.badge {
-  min-height: var(--control-sm);
+  min-height: 1.5rem;
   margin-block: 0;
   border: 0;
   cursor: help;
@@ -1890,6 +1934,23 @@ button.queue-job-more {
   line-height: inherit;
   font-size: inherit;
 }
+.job-more {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.4rem 0.9rem;
+  width: min(24rem, calc(100vw - 2.5rem));
+  margin: 0.15rem 0;
+}
+.job-more dt {
+  color: var(--muted);
+}
+.job-more dd {
+  min-width: 0;
+  margin: 0;
+}
+.job-more a {
+  display: block;
+}
 .queue-job-meta .toggletip {
   position: fixed;
   max-height: calc(100dvh - 16px);
@@ -2155,6 +2216,15 @@ dialog header h2 {
 .access-passkey {
   overflow-wrap: normal;
   word-break: normal;
+}
+.gate-table th:nth-child(1) {
+  width: 9rem;
+}
+.gate-table th:nth-child(3) {
+  width: 10rem;
+}
+.gate-table th:nth-child(4) {
+  width: 45%;
 }
 .security-table .reference {
   display: block;
@@ -5744,6 +5814,9 @@ dialog.chat-sheet {
   border: 0;
   border-radius: 0;
 }
+dialog.chat-sheet.sheet-compact {
+  width: min(32rem, 100vw);
+}
 dialog.chat-sheet.sheet-left {
   inset-inline-start: 0;
 }
@@ -7441,7 +7514,8 @@ button.preference-switch[aria-checked='true'] {
 }
 .request-wait,
 .request-wait [role='group'],
-.request-toolbar .tabs {
+.request-toolbar .tabs,
+.policy-segments {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -7452,9 +7526,13 @@ button.preference-switch[aria-checked='true'] {
   gap: 0.6rem;
   flex-wrap: wrap;
 }
+/* One look for every row of choices of which one is on. */
 .request-toolbar .tabs,
-.request-wait [role='group'] {
+.request-wait [role='group'],
+.policy-segments {
   position: relative;
+  width: fit-content;
+  max-width: 100%;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -7463,7 +7541,8 @@ button.preference-switch[aria-checked='true'] {
   overflow-x: auto;
 }
 .request-toolbar .tabs [role='tab'],
-.request-wait button {
+.request-wait button,
+.policy-segments button.small {
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
@@ -7473,16 +7552,19 @@ button.preference-switch[aria-checked='true'] {
   color: var(--muted);
 }
 .request-toolbar .tabs [aria-selected='true'],
-.request-wait [aria-pressed='true'] {
+.request-wait [aria-pressed='true'],
+.policy-segments button.small[aria-pressed='true'] {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow);
   font-weight: 600;
 }
-.request-toolbar button:hover {
+.request-toolbar button:hover,
+.policy-segments button.small:hover {
   color: var(--accent);
 }
-.request-wait button:focus-visible {
+.request-wait button:focus-visible,
+.policy-segments button:focus-visible {
   outline-offset: -3px;
 }
 .request-list {
@@ -8015,7 +8097,7 @@ button.model-trigger.agent-label {
   border-top: 1px solid var(--border);
 }
 .review-finding > details {
-  flex: 1 1 20rem;
+  flex: 0 0 100%;
   min-width: 0;
 }
 .review-finding summary {
@@ -8050,9 +8132,6 @@ button.model-trigger.agent-label {
   }
   .review-attempt {
     padding: 0.6rem;
-  }
-  .review-finding > details {
-    flex-basis: 100%;
   }
 }
 .review-cancel {
@@ -8258,10 +8337,6 @@ button.bulk-all {
   .bulk-mobile {
     display: block;
   }
-}
-.request-line input[type='checkbox'] {
-  position: relative;
-  z-index: 1;
 }
 .bulk-demo {
   max-width: 20rem;

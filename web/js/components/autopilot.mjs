@@ -15,6 +15,18 @@ import { SkeletonText } from './skeleton.mjs';
 import { Toggletip } from './tooltip.mjs';
 import { Badge, Card } from './ui.mjs';
 
+/** @param {any} pilot - Review loop */
+export const loopStatus = pilot => {
+  const text = [
+    pilot.round && `Round ${pilot.round} of ${pilot.limit}`,
+    pilot.automatic && 'extended automatically',
+    pilot.status && statusLabel(pilot.status),
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
 /** @param {any} pilot - Current review loop */
 export const loopLabel = pilot =>
   `Review loop${pilot.round ? `: round ${pilot.round}/${pilot.limit}` : ''}${pilot.automatic ? ', extended automatically' : ''}${pilot.status ? `, ${statusLabel(pilot.status)}` : ''}`;

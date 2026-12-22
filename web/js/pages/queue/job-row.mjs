@@ -1,4 +1,3 @@
-import { AutopilotBadge } from '../../components/autopilot.mjs';
 import { CiChip } from '../../components/ci.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { JobActions } from '../../components/job-actions.mjs';
@@ -14,6 +13,7 @@ import { STOPPED_STATES } from '../../lib/constants.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { JobMore } from './job-more.mjs';
 import { PushBadge } from './push-badge.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -59,9 +59,7 @@ const jobRelations = job => {
       icon=${`+${more}`}
       triggerClass="queue-job-more"
     >
-      ${primary && html`<div><${RelationBadge} edge=${primary} label=${label(primary)} /> <a href=${href(jobPath(primary.id))}>${primary.title}</a></div>`}
-      ${extras.map(edge => html`<div><${RelationBadge} edge=${edge} label=${label(edge)} /> <a href=${href(jobPath(edge.id))}>${edge.title}</a></div>`)}
-      <${AutopilotBadge} job=${job} />
+      <${JobMore} job=${job} relations=${primary ? [primary, ...extras] : []} />
     <//>`
   }`;
 };

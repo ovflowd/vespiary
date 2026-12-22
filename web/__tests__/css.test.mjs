@@ -139,8 +139,8 @@ describe('dashboard stylesheet layout', () => {
   });
 
   it('gives compact actions matching heights and keeps icon buttons square', () => {
-    const row = rules.find(
-      rule => rule.selector === ".control-row[data-size='small']"
+    const row = rules.find(rule =>
+      rule.selector.startsWith(".control-row[data-size='small'],")
     );
     const square = rules.find(
       rule => rule.selector === ':scope.control-row :is(button, .button).icon'

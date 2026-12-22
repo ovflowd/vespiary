@@ -234,13 +234,18 @@ export const UserLink = props => {
     ? `Copy name: ${label}`
     : 'Copy ISO timestamp';
   const [labelRef, clipped] = useTruncated(label);
-  return html`<${IdentityChip}
-      ...${props}
-      label=${label}
-      person=${person}
-      labelRef=${labelRef}
-      clipped=${clipped}
-    />${copyText ? html`<${CopyButton} compact text=${copyText} label=${copyLabel} />` : null}`;
+  const chip = html`<${IdentityChip}
+    ...${props}
+    label=${label}
+    person=${person}
+    labelRef=${labelRef}
+    clipped=${clipped}
+  />`;
+  return copyText
+    ? html`<span class="user-copy"
+        >${chip}<${CopyButton} compact text=${copyText} label=${copyLabel}
+      /></span>`
+    : chip;
 };
 
 /**

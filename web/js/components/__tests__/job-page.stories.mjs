@@ -155,9 +155,8 @@ export const HeaderTenReviews = {
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     const sheet = await canvas.findByRole('dialog', { name: 'Job relations' });
     await expect(within(sheet).getAllByRole('listitem')).toHaveLength(10);
-    await expect(within(sheet).getByText('Reviewed in round 10')).toBeVisible();
     await expect(
-      within(sheet).getByRole('link', { name: '#j_review_10' })
+      within(sheet).getByRole('link', { name: 'Round 10' })
     ).toHaveAttribute('href', '#/jobs/j_review_10');
     within(sheet).getByRole('button', { name: 'Close' }).focus();
     await userEvent.keyboard('{Enter}');

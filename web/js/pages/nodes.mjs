@@ -17,7 +17,6 @@ import {
   PageHeader,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
-import { useBulk } from '../lib/bulk.mjs';
 import { CLUSTER_EVENTS } from '../lib/constants.mjs';
 import { pct } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -247,15 +246,7 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
     [admin]
   );
 
-  const bulk = useBulk(
-    'nodes',
-    nodes,
-    n => n.id,
-    n => n.name
-  );
-
   return html`<h2 class="sr-only">Cluster members</h2>
-    ${bulk.bar()}
     <div class="grid node-grid">
       ${nodes.map(
         node =>
@@ -263,7 +254,7 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
             reload=${reload}
             key=${node.id}
             node=${node}
-            status=${html`${bulk.check(node)}<${ReachBadge} node=${node} selfId=${selfId} />`}
+            status=${html`<${ReachBadge} node=${node} selfId=${selfId} />`}
           >
             <${CpuHistory} nodeId=${node.id} />
             <${NodeCapabilities} node=${node} reload=${reload} />

@@ -1,4 +1,4 @@
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { JobsTable } from '../../pages/queue.mjs';
@@ -69,8 +69,15 @@ export const Compact = {
         relations: [
           { type: 'reviewOf', id: 'j_source', title: 'Source job', at: 1 },
           { type: 'rerunOf', id: 'j_old', title: 'Previous review', at: 1 },
+          { type: 'references', id: 'j_same', title: name, at: 1 },
         ],
-        autopilot: { round: 2, limit: 7, status: 'fixing' },
+        autopilot: {
+          round: 2,
+          limit: 7,
+          status: 'fixing',
+          counts: [3, 1],
+          trend: 'converging',
+        },
       }),
     }));
     return html`<div class="token-name">
@@ -85,7 +92,7 @@ export const Compact = {
     await expect(review).toHaveAccessibleDescription(/Source job/);
     const priority = canvas.getByText('high');
     await expect(priority).toHaveAccessibleDescription(/Priority 3/);
-    const name = 'Show 2 more job details';
+    const name = 'Show 3 more job details';
     const more = canvas.getByRole('button', { name });
     for (const item of [review, more, priority]) {
       const rect = item.getBoundingClientRect();
@@ -98,12 +105,17 @@ export const Compact = {
     await userEvent.keyboard('{Enter}');
     const panel = await canvas.findByRole('group', { name });
     await expect(more).toHaveAttribute('aria-expanded', 'true');
-    await expect(panel).toHaveTextContent(
-      'Review loop: round 2/7, awaiting fix'
-    );
+    await expect(panel).toHaveTextContent('Round 2 of 7, awaiting fix');
+    await expect(panel).toHaveTextContent('3 → 1 going down');
     await expect(
-      canvas.getByRole('link', { name: 'Rerun' })
-    ).toHaveAccessibleDescription(/Previous review/);
+      within(panel).getByRole('link', { name: 'Previous review' })
+    ).toBeVisible();
+    const same = within(panel).getByRole('link', { name: /^This work/ });
+    await expect(same).toHaveAttribute('href', '#/jobs/j_same');
+    const lines = [...panel.querySelectorAll('dd')].map(
+      cell => cell.getBoundingClientRect().height
+    );
+    await expect(Math.max(...lines)).toBeLessThan(30);
     await userEvent.keyboard('{Escape}');
     await expect(more).toHaveAttribute('aria-expanded', 'false');
     await expect(more).toHaveFocus();
@@ -113,7 +125,7 @@ export const Compact = {
 /** @type {StoryObj<typeof TruncatedText>} */
 export const LongRelations = {
   render: () => {
-    const relations = Array.from({ length: 32 }, (_, i) => ({
+    const relations = Array.from({ length: 64 }, (_, i) => ({
       type: 'dependsOn',
       id: `j_${i}`,
       title: `Dependency ${i + 1} — Verify the dashboard on narrow screens before release`,
@@ -138,10 +150,10 @@ export const LongRelations = {
     />`;
   },
   play: async ({ canvas }) => {
-    const name = 'Show 31 more job details';
+    const name = 'Show 63 more job details';
     await userEvent.click(canvas.getByRole('button', { name }));
     const panel = await canvas.findByRole('group', { name });
-    const last = canvas.getByRole('link', { name: /^Dependency 32/ });
+    const last = canvas.getByRole('link', { name: /^Dependency 64/ });
     await expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
     await expect(getComputedStyle(panel).overflowY).toBe('auto');
     panel.scrollTop = panel.scrollHeight;

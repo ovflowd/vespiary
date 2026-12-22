@@ -97,46 +97,79 @@ export const beforeEach = story => {
   };
 };
 
+const compound =
+  'dialog, [popover], [role="menu"], [role="tablist"], .policy-segments, .request-wait, .md-options, .approval-heading, .tag-input, .search-input';
+
+/**
+ * Visible controls that a row lays out itself.
+ * @param {Element} row - Control row
+ */
+const controlsOf = row =>
+  [
+    ...row.querySelectorAll(
+      'button, .button, select, .badge, .chip, .bulk-chip'
+    ),
+  ]
+    .filter(
+      control =>
+        control.getBoundingClientRect().height &&
+        control.closest(compound) === row.closest(compound) &&
+        control.checkVisibility()
+    )
+    .map(control => ({
+      control,
+      rect: control.getBoundingClientRect(),
+      font: control.ownerDocument.defaultView?.getComputedStyle(control)
+        .fontSize,
+      badge: control.classList.contains('badge'),
+    }));
+
+/** @typedef {ReturnType<typeof controlsOf>[number]} Control */
+
+/** Badges sit beside controls and keep the size of text.
+ * @param {Control} a - One control
+ * @param {Control} b - Another in the same row */
+const uneven = (a, b) => {
+  const text = a.badge || b.badge;
+  const offset =
+    a.rect.top + a.rect.height / 2 - b.rect.top - b.rect.height / 2;
+  return (
+    Math.abs(offset) > (text ? 2 : 0.5) ||
+    (!text &&
+      (Math.abs(a.rect.height - b.rect.height) > 0.5 || a.font !== b.font))
+  );
+};
+
+/** @param {Control} item - Control to name in an error */
+const describe = ({ control, rect, font }) =>
+  `${control.outerHTML.slice(0, 120)} (${rect.height}px, ${font}, y=${rect.top})`;
+
 /** Compare overlapping controls so wrapping to another line is allowed.
  * @type {Preview['afterEach']} */
 export const afterEach = ({ canvasElement }) => {
-  const boundary =
-    'dialog, [popover], [role="menu"], [role="tablist"], .md-options, .approval-heading, .tag-input, .search-input';
   for (const row of canvasElement.ownerDocument.querySelectorAll(
     '.control-row'
   )) {
-    const controls = row.querySelectorAll(
-      'button, .button, select, .badge, .chip, .bulk-chip'
-    );
-    const visible = [];
-    for (const control of controls) {
-      const rect = control.getBoundingClientRect();
-      if (
-        !rect.height ||
-        control.closest(boundary) !== row.closest(boundary) ||
-        !control.checkVisibility()
-      ) {
-        continue;
+    const controls = controlsOf(row);
+    for (const [index, item] of controls.entries()) {
+      if (item.badge && item.rect.height > 28) {
+        throw new Error(
+          `Stretched badge in ${row.className}: ${describe(item)}`
+        );
       }
-      const font =
-        control.ownerDocument.defaultView?.getComputedStyle(control).fontSize;
-      for (const other of visible) {
-        if (rect.bottom <= other.rect.top || rect.top >= other.rect.bottom) {
-          continue;
-        }
-        if (
-          Math.abs(rect.height - other.rect.height) > 0.5 ||
-          font !== other.font ||
-          Math.abs(
-            rect.top + rect.height / 2 - other.rect.top - other.rect.height / 2
-          ) > 0.5
-        ) {
-          throw new Error(
-            `Uneven controls in ${row.className}: ${other.control.outerHTML.slice(0, 120)} (${other.rect.height}px, ${other.font}, y=${other.rect.top}) and ${control.outerHTML.slice(0, 120)} (${rect.height}px, ${font}, y=${rect.top})`
-          );
-        }
+      const other = controls
+        .slice(0, index)
+        .find(
+          before =>
+            item.rect.bottom > before.rect.top &&
+            item.rect.top < before.rect.bottom &&
+            uneven(item, before)
+        );
+      if (other) {
+        throw new Error(
+          `Uneven controls in ${row.className}: ${describe(other)} and ${describe(item)}`
+        );
       }
-      visible.push({ control, rect, font });
     }
   }
 };

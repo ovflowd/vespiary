@@ -107,6 +107,14 @@ export const CapacityPanel = ({ pool }) => {
     ${
       pool
         ? html`
+            <div class="row pool-summary">
+              <strong
+                >${leading(pool.used, pool.max)} of ${bytes(pool.max)} in
+                use</strong
+              ><span class="small muted">${bytes(pool.reserved)} reserved</span>
+            </div>
+            <${PoolBar} pool=${pool} />
+            <${CapacityFacts} key=${viewer} viewer=${viewer} pool=${pool} />
             ${
               pool.jobs.length
                 ? html`<${RunningJobs} pool=${pool}>
@@ -126,14 +134,6 @@ export const CapacityPanel = ({ pool }) => {
                   <//>`
                 : html`<${RunningJobs} pool=${pool} />`
             }
-            <div class="row pool-summary">
-              <strong
-                >${leading(pool.used, pool.max)} of ${bytes(pool.max)} in
-                use</strong
-              ><span class="small muted">${bytes(pool.reserved)} reserved</span>
-            </div>
-            <${PoolBar} pool=${pool} />
-            <${CapacityFacts} key=${viewer} viewer=${viewer} pool=${pool} />
           `
         : html`<p class="muted small">
             Capacity measurements are unavailable.

@@ -87,7 +87,7 @@ export const Healthy = {
     const facts = canvas.getByText('Host free');
     const jobs = canvas.getByRole('heading', { name: 'Running jobs · 2' });
     await expect(jobs.compareDocumentPosition(summary)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING
+      Node.DOCUMENT_POSITION_PRECEDING
     );
     await expect(summary.parentElement).not.toHaveAttribute('open');
     await expect(facts).not.toBeVisible();

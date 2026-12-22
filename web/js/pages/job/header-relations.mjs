@@ -170,6 +170,7 @@ export function HeaderRelations({ job }) {
     <${SideSheet}
       side="right"
       narrow
+      compact
       focusClose
       open=${Boolean(panel)}
       title=${panel === 'ancestors' ? 'Parent chain' : 'Job relations'}
@@ -202,25 +203,29 @@ function RelationGroups({ job, groups }) {
                 ? job.metadata?.reviewRound
                 : row.round;
             const name = workTitle(row.title ?? row.id);
+            const known =
+              row.title &&
+              (name === title ||
+                name === workTitle(job.title, job.autopilot?.rootTitle));
             return html`<li key=${row.id}>
-              ${round && html`<span>${relationKind(row) === 'reviewOf' ? 'Reviewed in round' : 'Round'} ${round}</span>`}
-              <${StateBadge} state=${row.state} />
-              ${row.model && html`<span>${row.model}</span>`}
-              ${row.createdAt && html`<span>${ago(row.createdAt)}</span>`}
               ${
-                row.title &&
-                (name === title ||
-                  name === workTitle(job.title, job.autopilot?.rootTitle))
+                known
                   ? html`<${Tooltip}
                       content=${row.originalTitle ?? row.title}
                       toggleOnClick=${false}
-                      ><a href=${href(jobPath(row.id))}>#${row.id}</a><//
+                      ><a href=${href(jobPath(row.id))}
+                        >${round ? `Round ${round}` : `#${row.id.slice(-8)}`}</a
+                      ><//
                     >`
                   : html`<${JobTitle}
                       job=${row}
                       href=${href(jobPath(row.id))}
                     />`
               }
+              <${StateBadge} state=${row.state} />
+              <span class="small muted"
+                >${[row.model, row.createdAt && ago(row.createdAt)].filter(Boolean).join(' · ')}</span
+              >
             </li>`;
           })}
         </ul>

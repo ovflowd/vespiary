@@ -4,7 +4,6 @@ import { TruncatedText } from '../../components/truncated-text.mjs';
 import { Time } from '../../components/ui.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
-import { useBulk } from '../../lib/bulk.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { previewLink } from '../../lib/job-references.mjs';
@@ -76,90 +75,53 @@ const move = event => {
   }
 };
 
-/** @param {any[]} items - Visible requests
- * @param {string} status - Group
- * @param {number} total - All matching requests */
-function useRequestSelection(items, status, total) {
-  return useBulk(
-    'requests',
-    {
-      items,
-      key: status,
-      total,
-      next: items.length < total ? '0' : null,
-      /** @param {string} cursor - Offset
-       * @param {AbortSignal} signal - Selection cancellation */
-      read: async (cursor, signal) => {
-        const page = await api.get(
-          `/requests?group=${status}&limit=1000&offset=${cursor}`,
-          { signal }
-        );
-        const end = Number(cursor) + page.requests.length;
-        return {
-          items: page.requests,
-          next: end < page.total ? String(end) : null,
-        };
-      },
-    },
-    i => i.id,
-    i => i.title
-  );
-}
-/** @param {{items:any[],total?:number,status:string,selected?:string}} props - One server page */
-export const RequestList = ({
-  items,
-  selected,
-  status,
-  total = items.length,
-}) => {
+/** @param {{items:any[],status:string,selected?:string}} props - One server page */
+export const RequestList = ({ items, selected, status }) => {
   const query = location.value.query;
-  const bulk = useRequestSelection(items, status, total);
-  return html`${bulk.bar()}
-    <div class="request-list" onKeyDown=${move}>
-      ${groups.map(([kind, label, icon]) => {
-        const rows = items.filter(item => (item.kind ?? 'question') === kind);
-        if (!rows.length) {
-          return null;
-        }
-        return html`<section key=${kind}>
-          <h2>${label}<span aria-hidden="true">${rows.length}</span></h2>
-          <ul aria-label=${`${label} · ${status}`}>
-            ${rows.map(
-              item =>
-                html`<li key=${item.id} class="request-row" data-row=${item.id}>
-                  <span class="request-kind" data-kind=${kind}
-                    ><${Icon} name=${icon}
-                  /></span>
-                  <div class="request-line">
-                    ${bulk.check(item)}
-                    <${TruncatedText} composite text=${item.title}
-                      ><a
-                        class="request-link"
-                        href=${href(`/requests/${item.id}${query.size ? `?${query}` : ''}`)}
-                        aria-current=${item.id === selected ? 'page' : undefined}
-                      >
-                        <span
-                          class="request-title truncate"
-                          data-needs-reply=${String(owesReply(item) && item.waitingOn === 'human')}
-                          >${item.title}</span
-                        >
-                      </a><//
+  return html`<div class="request-list" onKeyDown=${move}>
+    ${groups.map(([kind, label, icon]) => {
+      const rows = items.filter(item => (item.kind ?? 'question') === kind);
+      if (!rows.length) {
+        return null;
+      }
+      return html`<section key=${kind}>
+        <h2>${label}<span aria-hidden="true">${rows.length}</span></h2>
+        <ul aria-label=${`${label} · ${status}`}>
+          ${rows.map(
+            item =>
+              html`<li key=${item.id} class="request-row" data-row=${item.id}>
+                <span class="request-kind" data-kind=${kind}
+                  ><${Icon} name=${icon}
+                /></span>
+                <div class="request-line">
+                  <${TruncatedText} composite text=${item.title}
+                    ><a
+                      class="request-link"
+                      href=${href(`/requests/${item.id}${query.size ? `?${query}` : ''}`)}
+                      aria-current=${item.id === selected ? 'page' : undefined}
                     >
-                    <${RequestState}
-                      compact
-                      request=${item}
-                      forYou=${owesReply(item)}
-                    />
-                  </div>
-                  <div class="request-line muted small">
-                    <${Requester} item=${item} />
-                    <span class="truncate">${item.text}</span>
-                    <${Time} at=${item.updatedAt} />
-                  </div>
-                </li>`
-            )}
-          </ul>
-        </section>`;
-      })}
-    </div>`;
+                      <span
+                        class="request-title truncate"
+                        data-needs-reply=${String(owesReply(item) && item.waitingOn === 'human')}
+                        >${item.title}</span
+                      >
+                    </a><//
+                  >
+                  <${RequestState}
+                    compact
+                    request=${item}
+                    forYou=${owesReply(item)}
+                  />
+                </div>
+                <div class="request-line muted small">
+                  <${Requester} item=${item} />
+                  <span class="truncate">${item.text}</span>
+                  <${Time} at=${item.updatedAt} />
+                </div>
+              </li>`
+          )}
+        </ul>
+      </section>`;
+    })}
+  </div>`;
 };

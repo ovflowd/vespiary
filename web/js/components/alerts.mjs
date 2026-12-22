@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { groupAlerts, plain } from '../lib/alerts.mjs';
-import { useBulk } from '../lib/bulk.mjs';
 import { bytes, dateTime, reviewVerdictLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { previewLink } from '../lib/job-references.mjs';
@@ -147,8 +146,8 @@ const groupLabel = ({ events, title }, bulk) =>
     ? `${new Set(events.map(e => e.data.workId ?? e.subject?.id)).size} ready to land`
     : title;
 
-/** @param {{group:AlertGroup,names:Names,check?:import("../types.d.ts").Markup}} props - A single disclosure */
-const Row = ({ group, names, check }) => {
+/** @param {{group:AlertGroup,names:Names}} props - A single disclosure */
+const Row = ({ group, names }) => {
   const { events, severity, ready, resolved } = group;
   const [event] = events;
   const [open, toggle] = useState(false);
@@ -159,7 +158,6 @@ const Row = ({ group, names, check }) => {
     class=${`alert-item ${severity}${resolved ? ' resolving' : ''}`}
   >
     <div class="alert-line">
-      ${check}
       <${TruncatedText} composite text=${label}
         ><button
           class="ghost alert-toggle"
@@ -252,24 +250,18 @@ export const Alerts = ({ events, names, full = false }) => {
       : (!g.resolved || fading.has(g.events[0].id)) &&
         (filter === 'All' || Boolean(g.action) === (filter === 'Needs action'))
   );
-  const bulk = useBulk(
-    'alerts',
-    visible,
-    g => g.key,
-    g => g.title
-  );
   return html`<${Card}
     class=${full ? 'alerts' : 'alerts alert-preview'}
     title=${html`<span>Alerts</span><${Badge}>${active.length}<//>`}
     actions=${full && html`<${FilterChips} label="Filter alerts" chips=${['All', 'Needs action', 'Info', 'History'].map(value => ({ value, label: value }))} value=${filter} onChange=${setFilter} />`}
   >
     ${full ? html`<label>Search alerts<input type="search" value=${query} onInput=${(/** @type {any} */ e) => search(e.currentTarget.value)} /></label>` : null}
-    ${full && bulk.bar()}${
+    ${
       visible.length
         ? html`<ul
             class=${filter === 'History' ? 'alert-list history' : 'alert-list'}
           >
-            ${full ? visible.map(group => html`<${Row} check=${bulk.check(group)} key=${group.key} group=${group} names=${names} />`) : visible.slice(0, 5).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} />`)}
+            ${full ? visible.map(group => html`<${Row} key=${group.key} group=${group} names=${names} />`) : visible.slice(0, 5).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} />`)}
           </ul>`
         : html`<p class="muted">
             No alerts${filter === 'All' && !query ? '' : ' match this filter'}.

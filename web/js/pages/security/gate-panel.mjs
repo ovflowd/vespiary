@@ -112,7 +112,13 @@ const DecisionRow = ({ entry, names }) =>
       >
       ${entry.approval ? html`<div class="muted small">${entry.approval}${entry.by ? html` by <${Reference} id=${actorId(entry.by)} value=${entry.by} names=${names} />` : null}</div>` : null}
     </td>
-    <td data-label="Call" class="small"><code>${entry.cmd}</code></td>
+    <td data-label="Call" class="small">
+      <pre
+        class="call-block"
+        tabindex="0"
+        aria-label="Command"
+      ><code>${entry.cmd}</code></pre>
+    </td>
     <td data-label="Why" class="small">${entry.why}</td>
   </tr>`;
 
@@ -140,7 +146,7 @@ export const RecentDecisions = () => {
     >
       <${DataTable}
         busy=${audit.loading}
-        class="table-wrap security-table"
+        class="table-wrap security-table gate-table"
         caption="Command gate decisions"
         columns=${['When', 'Scope', 'Decision', 'Call', 'Why']}
       >
