@@ -8,6 +8,7 @@ import {
   RELATION_FILTERS,
 } from '#services/constants.mjs';
 import { bulkFields } from '#services/jobs.mjs';
+import { listView, viewJobs } from '#services/list-view.mjs';
 import { accountFields } from '#services/queue/account.mjs';
 import { modelPatchSchema, modelSchema } from '#services/queue/model.mjs';
 import { prioritySchema } from '#services/utils.mjs';
@@ -46,6 +47,7 @@ export const listQuery = z.object({
   state: z.enum(JOB_STATES).optional(),
   project: z.string().min(1).optional(),
   relation: z.enum(RELATION_FILTERS).optional(),
+  view: listView,
   q: jobSearchQuery,
   after: z.string().min(1).max(512).optional(),
   limit: z.coerce.number().int().min(1).max(QUEUE_LIST_LIMIT).optional(),
@@ -84,20 +86,20 @@ const listQueue = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
   const auth = authOf(request);
   const projectIds = await readScope(ctx.services, auth);
-
   if (query.project && projectIds) {
     await visibleProject(ctx.services, auth, query.project);
   }
 
-  const { jobs: queued, ...counts } = await ctx.services.queue.page({
-    ...query,
-    projectIds,
-  });
+  const filters = { ...query, projectIds };
+  const { jobs: queued, ...counts } = await ctx.services.queue.page(filters);
   const jobs = await withVisibleParents(ctx.services, auth, queued);
-
   const nodes = await ctx.services.nodes.list();
-  const held = await ctx.services.queue.holds(nodes, { ...query, projectIds });
-  return { jobs, ...counts, held };
+  const held = await ctx.services.queue.holds(nodes, filters);
+  return {
+    jobs: viewJobs(jobs, query.view),
+    ...counts,
+    held,
+  };
 };
 
 /**
@@ -242,9 +244,7 @@ const clearQueue = async (ctx, request) => {
 const cancelJob = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const body = validate(cancelBody, request.body, 'body');
-
   await assertMayChangeJob(ctx, request, id);
-
   const job = await ctx.services.queue.cancel(id, {
     ...actorOf(request),
     reason: body.reason,
@@ -432,6 +432,7 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/queue',
+    config: { etag: true },
     preHandler: requireRead(),
     handler: listQueue,
   },

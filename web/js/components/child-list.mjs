@@ -99,6 +99,6 @@ export function ChildList({ job, reload }) {
           <//>`
     )}
     ${!rows.length && html`<p>No matching jobs</p>`}
-    ${rows.length > 20 && html`<div class="row"><button disabled=${!start} onClick=${() => move(start / 20 - 1)}>Previous</button><button disabled=${start + 20 >= rows.length} onClick=${() => move(start / 20 + 1)}>Next</button></div>`}
+    ${rows.length > 20 && html`<div class="row control-row"><button disabled=${!start} onClick=${() => move(start / 20 - 1)}>Previous</button><button disabled=${start + 20 >= rows.length} onClick=${() => move(start / 20 + 1)}>Next</button></div>`}
   </div>`;
 }

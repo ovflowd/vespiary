@@ -295,7 +295,7 @@ export const PaneSnapshot = ({ id, item }) => {
       }
     }}
   />`;
-  const notice = html`${fallback && html`<div class="row"><button type="button" class="small" onClick=${refresh}>Refresh</button><button type="button" class="small" onClick=${retry}>Retry live</button></div>`}
+  const notice = html`${fallback && html`<div class="row control-row" data-size="small"><button type="button" class="small" onClick=${refresh}>Refresh</button><button type="button" class="small" onClick=${retry}>Retry live</button></div>`}
     <${PaneError} error=${error} retry=${refresh} />
     ${screen?.attached && html`<p class="muted small">A tmux client is attached and controls the window size.</p>`} `;
   return html`<${Card} class="console-card" title=${title} actions=${actions}>

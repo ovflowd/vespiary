@@ -57,7 +57,7 @@ export const jobsParams = (
   { view, project, state, q, relation },
   cursor = ''
 ) => {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ view: 'summary' });
   if (relation) {
     params.set('relation', relation);
   }

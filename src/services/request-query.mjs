@@ -4,7 +4,7 @@ import { whereClause } from './utils.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
 /** @typedef {z.infer<typeof requestGroup>} Group */
-/** @typedef {{group?:Group,waitingOn?:'agent'|'human'|'none',status?: 'open'|'closed', limit?:number, offset?:number, before?:string, personId?:string, holder?:string}} RequestQuery */
+/** @typedef {{group?:Group,waitingOn?:'agent'|'human'|'none',status?: 'open'|'closed', limit?:number, offset?:number, before?:string, personId?:string, exceptPersonId?:string, holder?:string}} RequestQuery */
 
 export const requestGroup = z.enum([
   'waiting',
@@ -30,6 +30,10 @@ export const requestFilter = query =>
     query.waitingOn && ['waiting_on = ?', query.waitingOn],
     query.status && ['status = ?', query.status],
     query.personId && ['person_id = ?', query.personId],
+    query.exceptPersonId && [
+      '(person_id IS NULL OR person_id <> ?)',
+      query.exceptPersonId,
+    ],
     query.before && [
       query.group && ['human', 'agent', 'waiting'].includes(query.group)
         ? 'id > ?'

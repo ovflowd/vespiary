@@ -96,3 +96,47 @@ export const beforeEach = story => {
     authState.value = previous;
   };
 };
+
+/** Compare overlapping controls so wrapping to another line is allowed.
+ * @type {Preview['afterEach']} */
+export const afterEach = ({ canvasElement }) => {
+  const boundary =
+    'dialog, [popover], [role="menu"], [role="tablist"], .md-options, .approval-heading, .tag-input, .search-input';
+  for (const row of canvasElement.ownerDocument.querySelectorAll(
+    '.control-row'
+  )) {
+    const controls = row.querySelectorAll(
+      'button, .button, select, .badge, .chip, .bulk-chip'
+    );
+    const visible = [];
+    for (const control of controls) {
+      const rect = control.getBoundingClientRect();
+      if (
+        !rect.height ||
+        control.closest(boundary) !== row.closest(boundary) ||
+        !control.checkVisibility()
+      ) {
+        continue;
+      }
+      const font =
+        control.ownerDocument.defaultView?.getComputedStyle(control).fontSize;
+      for (const other of visible) {
+        if (rect.bottom <= other.rect.top || rect.top >= other.rect.bottom) {
+          continue;
+        }
+        if (
+          Math.abs(rect.height - other.rect.height) > 0.5 ||
+          font !== other.font ||
+          Math.abs(
+            rect.top + rect.height / 2 - other.rect.top - other.rect.height / 2
+          ) > 0.5
+        ) {
+          throw new Error(
+            `Uneven controls in ${row.className}: ${other.control.outerHTML.slice(0, 120)} (${other.rect.height}px, ${other.font}, y=${other.rect.top}) and ${control.outerHTML.slice(0, 120)} (${rect.height}px, ${font}, y=${rect.top})`
+          );
+        }
+      }
+      visible.push({ control, rect, font });
+    }
+  }
+};

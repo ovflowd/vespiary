@@ -246,6 +246,8 @@ export interface PaneObservation {
    * account, or its own account's login written since it started.
    */
   accountReady?: boolean;
+  /** The account a session that waits to sign in runs on. */
+  account?: { id: string; cli: string; label: string; authKind: string };
 }
 
 export type GuardAction =

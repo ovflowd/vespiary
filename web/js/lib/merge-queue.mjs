@@ -1,3 +1,5 @@
+import { plainReason } from './merge-reasons.mjs';
+
 /** @param {any} e - Queue entry */
 const rank = e =>
   pending(e) ? Number(e.state === 'waiting' || !!e.stackedOn) : 2;
@@ -30,12 +32,17 @@ export function mergeEntries(lanes = []) {
       }));
   });
 }
+/** @param {{id:string,target:string}} e - Queue entry
+ * @returns {string} Link that opens the entry's tab and page */
+export const entryLink = ({ id, target }) =>
+  `#/queue?view=merge&entry=${encodeURIComponent(id)}&base=${encodeURIComponent(target)}`;
+
 /** @param {any} e - Entry with position */
 export function mergeBadge(e) {
   if (!e) {
     return null;
   }
-  const link = `#/queue?view=merge&entry=${encodeURIComponent(e.id)}&base=${encodeURIComponent(e.target)}`;
+  const link = entryLink(e);
   const state = e.state;
   if (state === 'landed' || state === 'landed-equivalent') {
     return {
@@ -45,7 +52,7 @@ export function mergeBadge(e) {
     };
   }
   if (state === 'failed') {
-    return { label: 'Merge failed', title: e.reason, link };
+    return { label: 'Merge failed', title: plainReason(e.reason), link };
   }
   if (e.queuedBehind) {
     return { label: e.status, title: e.status, link };

@@ -137,7 +137,7 @@ export function ReviewActions({ job, reload }) {
               Running child jobs will finish. The review loop will stop and no
               new rounds will start.
             </p>
-            <div class="row">
+            <div class="row control-row">
               <button onClick=${close}>Keep running</button>
               <${ActionButton}
                 class="danger"
@@ -220,7 +220,7 @@ function LoopHeader({
     ${policy && html`<${Badge} plain>${sentence(policy)} policy<//>`}
     <${Rounds} pilot=${pilot} />
     <${ReviewProgress} pilot=${pilot} />
-    <div class="row review-actions">
+    <div class="row review-actions control-row" data-size="small">
       ${!child && owner && isAdmin() && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
       ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
       ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}
@@ -358,7 +358,7 @@ function Controls({ paused, change }) {
         This stops future rounds, cancels any active review, triage or fix job
         and withdraws pending owner requests.
       </p>
-      <div class="row">
+      <div class="row control-row">
         <button
           type="button"
           class="small"

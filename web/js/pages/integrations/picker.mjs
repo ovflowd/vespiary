@@ -60,7 +60,7 @@ const AddedElsewhere = ({ kind, onDone }) =>
           </p>`
     }
     <${CopyValue} value=${kind.add} />
-    <div class="actions">
+    <div class="actions control-row">
       <button type="button" onClick=${onDone}>Done</button>
     </div>
   </div>`;

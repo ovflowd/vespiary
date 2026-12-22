@@ -362,7 +362,7 @@ export const MemoryLinks = ({ job }) => {
     [job.id, job.state]
   );
   return list.data?.items.length
-    ? html`<div class="actions">
+    ? html`<div class="actions control-row">
         Context
         ${list.data.items.map((/** @type {any} */ m) => html`<a href=${href(`/memory?${new URLSearchParams({ scope: m.scope, status: m.status, id: m.id, project: m.projectId ?? '' })}`)}>${m.title}</a>`)}
       </div>`

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
+import { can } from '#access/index.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, notFound } from '#core/errors.mjs';
+import { conflict, hasErrorCode, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { initialWaitingOn } from '#core/request-routing.mjs';
 
@@ -22,6 +23,7 @@ import {
   listOpen,
   markRepliesSeen,
   mine,
+  owedInChat,
   unanswered,
   undeliveredReplies,
   countOpen,
@@ -32,6 +34,7 @@ import {
   countStale,
   handOff,
   recordWake,
+  restoreOwed,
 } from './request-sla.mjs';
 import { reply, requestTextSchema } from './request-thread.mjs';
 import {
@@ -144,6 +147,43 @@ const insertRequest = async (
 };
 
 /**
+ * Who may answer a request. Words that send a worker's or a member's question
+ * to an owner must not send an owner's own message back to them: nobody else
+ * would see it, so it goes to the orchestrator.
+ *
+ * @param {RequestDeps} deps - People
+ * @param {{ kind: string, text: string, title?: string, source: string, personId?: string | null }} request
+ * - The request
+ * @returns {Promise<'agent' | 'human'>} The queue it joins
+ */
+const waitingOnFor = async (
+  { people },
+  { kind, text, title, source, personId }
+) => {
+  const routed = initialWaitingOn(kind, text, title);
+  if (
+    routed === 'agent' ||
+    kind === 'approval' ||
+    !personId ||
+    !['chat', 'web'].includes(source)
+  ) {
+    return routed;
+  }
+
+  try {
+    const person = await people.get(personId, { idOnly: true });
+
+    return can(person, 'decision.authorize') ? 'agent' : routed;
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return routed;
+    }
+
+    throw error;
+  }
+};
+
+/**
  * Posts a message for the orchestrator.
  *
  * @param {RequestDeps} deps - The store, transactor and clock
@@ -157,7 +197,7 @@ const post = async (deps, input) => {
   const id = newId(ID_PREFIX.request);
   const now = clock.now();
   const title = data.title ?? titleFrom(data.text);
-  const waitingOn = initialWaitingOn(data.kind, data.text, data.title);
+  const waitingOn = await waitingOnFor(deps, data);
   if (data.kind === 'blocker') {
     data.priority = Math.max(1, data.priority);
   }
@@ -199,16 +239,26 @@ const post = async (deps, input) => {
   return get(deps, id);
 };
 
-/** @param {import('#store/types.d.ts').Row} row - Thread being reopened */
-const reopenQueue = row =>
+/**
+ * @param {RequestDeps} deps - People
+ * @param {import('#store/types.d.ts').Row} row - Thread being reopened
+ * @returns {Promise<'agent' | 'human'>} The queue it joins
+ */
+const reopenQueue = async (deps, row) =>
   row.escalation_reason
     ? 'human'
-    : initialWaitingOn(row.kind, row.text, row.title);
+    : waitingOnFor(deps, {
+        kind: row.kind,
+        text: row.text,
+        title: row.title,
+        source: row.source,
+        personId: row.person_id,
+      });
 
 /**
  * Closes an open request, or reopens a closed one, recording who closed it.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {RequestDeps} deps - The store, transactor and clock
  * @param {string} id - The request id
  * @param {Actor} actor - Who changed it
  * @param {'open' | 'closed'} status - Its new status
@@ -227,7 +277,9 @@ const setStatus = async (deps, id, actor, status) => {
     if (!row) {
       throw notFound(`request ${id} not found`);
     }
-    const waitingOn = closing ? 'none' : reopenQueue(row);
+    const waitingOn = await (closing
+      ? Promise.resolve(/** @type {const} */ ('none'))
+      : reopenQueue(deps, row));
     const { changes } = await store.run(
       `UPDATE requests SET status = ?, waiting_on = ?, wake_at = NULL, stale_at = NULL, close_reason = NULL, revision = revision + ?, updated_at = ?, closed_at = ?, closed_by = ?
        WHERE id = ? AND status = ? AND kind <> 'approval' AND COALESCE(close_reason,'') NOT IN ('obsolete','info')
@@ -266,7 +318,7 @@ const setStatus = async (deps, id, actor, status) => {
 /**
  * Closes an open request.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {RequestDeps} deps - The store, transactor and clock
  * @param {string} id - The request id
  * @param {Actor} actor - Who closed it
  * @returns {Promise<HumanRequest>} The closed request
@@ -276,7 +328,7 @@ const close = (deps, id, actor) => setStatus(deps, id, actor, 'closed');
 /**
  * Reopens a closed request, so the orchestrator picks it up again.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {RequestDeps} deps - The store, transactor and clock
  * @param {string} id - The request id
  * @param {Actor} actor - Who reopened it
  * @returns {Promise<HumanRequest>} The reopened request
@@ -302,6 +354,8 @@ export const createRequestsService = deps =>
     answerBacklog,
     countStale,
     checkStale,
+    restoreOwed,
+    owedInChat,
     get,
     list,
     count: countMatching,

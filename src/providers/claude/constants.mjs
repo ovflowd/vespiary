@@ -101,6 +101,10 @@ export const CLAUDE_SPINNER =
 export const CLAUDE_DONE =
   /^[·✢✳✶✻✽*] \S+ for \d+(?:\.\d+)?[smhd](?: \d+[smhd])*(?: · done .+)?\s*$/u;
 
+/** What follows the marker of a refused login, in 2.1.353 and older releases. */
+const CLAUDE_REFUSED_LOGIN =
+  '(?:(?:Login|Session) expired|Not logged in|Invalid API key|OAuth token (?:revoked|(?:has )?expired)) · (?:(?:Please )?run /login|Sign in again)\\b';
+
 /**
  * A prompt it took shows as `> text` in its history, and its reply starts with
  * ⏺ (● on some terminals) or, for a notice, ⎿. A usage-limit notice is a ⎿
@@ -147,6 +151,15 @@ export const CLAUDE_PANE_HINTS = Object.freeze({
     /^\s*Select login method:\s*$[\s\S]*^\s*(?:❯\s*)?\d\.\s+(?:Claude account with subscription|Anthropic Console account)\b/m,
     /^\s*Paste code here if prompted >/m,
   ],
+  // Its login ended while the input box stays: "⚠ Not logged in · run /login"
+  // under the box, "∷ Login expired · Please run /login" above it.
+  signedOut: {
+    footer: [
+      /(?:^\s*|\s{2})(?:⚠\ufe0f?\s*)?Not logged in · (?:please )?run \/login(?=\s*$| ·|\s{2})/iu,
+    ],
+    notice: [new RegExp(`^∷\\s+${CLAUDE_REFUSED_LOGIN}`, 'iu')],
+    refusal: [new RegExp(`^\\s*⎿\\s+${CLAUDE_REFUSED_LOGIN}`, 'iu')],
+  },
   // Each pattern pairs a screen's title with what only the screen shows (its
   // numbered options, its continue line), so a reply that quotes or echoes a
   // title, even on a line of its own, does not read as the screen.

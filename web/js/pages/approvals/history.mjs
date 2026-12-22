@@ -108,6 +108,7 @@ const fetchPage = async ({ state, search, before }, signal) => {
   const params = new URLSearchParams({
     state: state || 'decided',
     limit: String(PAGE),
+    view: 'summary',
   });
   if (search) {
     params.set('q', search);

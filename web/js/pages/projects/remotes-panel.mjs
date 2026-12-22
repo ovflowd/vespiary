@@ -138,7 +138,7 @@ const PinAction = ({ remote, reload }) => {
  * @returns {Markup} The buttons
  */
 const RemoteActions = ({ remote, reload }) =>
-  html`<div class="row-actions">
+  html`<div class="row-actions control-row" data-size="small">
     ${remote.kind === 'smb' ? null : html`<${PinAction} remote=${remote} reload=${reload} />`}
     <${ActionButton}
       class="small"

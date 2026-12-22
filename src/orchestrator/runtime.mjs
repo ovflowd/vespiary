@@ -7,7 +7,7 @@ import {
 
 import { initialGuardState, usageLimitedOf } from './guard.mjs';
 import { settingsFor } from './instances.mjs';
-import { loginStamp } from './login-stamp.mjs';
+import { SignInWatch } from './sign-in.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Settings } from '#config/types.d.ts' */
@@ -16,7 +16,6 @@ import { loginStamp } from './login-stamp.mjs';
  * @import {
  *   ObservedWindow,
  *   ProviderAdapter,
- *   SetupScreen,
  *   UsageEntry,
  *   UsageLimit,
  * } from '#providers/types.d.ts'
@@ -88,14 +87,6 @@ export class OrchestratorRuntime {
   #guardSaved = '';
 
   /**
-   * A new login of the session's own account seen on its sign-in screen, kept
-   * until a later pass confirms the screen outlived it.
-   *
-   * @type {{ startedAt: number, stamp: number } | null}
-   */
-  #newLogin = null;
-
-  /**
    * Creates the runtime of one controller.
    *
    * @param {object} deps - What the runtime works with
@@ -133,6 +124,7 @@ export class OrchestratorRuntime {
     this.stateSince = ctx.clock.now();
     /** @type {GuardState} */
     this.guard = initialGuardState(ctx.clock.now());
+    this.signIn = new SignInWatch(this);
   }
 
   /**
@@ -539,73 +531,6 @@ export class OrchestratorRuntime {
       model,
     });
     await this.recordWindows(windows, { adapter, accountId });
-  }
-
-  /**
-   * Whether a session waiting on its CLI's sign-in screen would get past it
-   * with a restart. Without an account: an enabled one of its provider (the
-   * pinned one, when the settings pin one) is signed in and not cooling down
-   * on a usage limit; a `cli_login` account counts only once its login files
-   * exist, as `vespiary accounts add --cli-login` enables it before anyone
-   * signs in. With an account: it is a `cli_login` one whose login was written
-   * after the session started, as the CLI reads it only when it starts, and
-   * the sign-in screen still showed on a later pass: someone who signs in
-   * inside the attached pane writes the same file, and the screen is gone by
-   * then, so their session is not restarted under them. A session whose own
-   * account was disabled or deleted since counts as one without an account,
-   * as a restart picks another. Read without marking an account used, unlike
-   * the pick a session makes.
-   *
-   * @param {Session} session - The running session
-   * @param {SetupScreen | null} screen - The screen its pane shows
-   * @returns {Promise<boolean>} True when a restart would pick up a login
-   */
-  async accountReady(session, screen) {
-    if (screen !== 'login') {
-      this.#newLogin = null;
-
-      return false;
-    }
-
-    const adapter = this.getProvider(session.provider);
-    const accounts = await this.services.accounts.list({
-      provider: session.provider,
-      enabled: true,
-    });
-    const own = accounts.find(account => account.id === session.accountId);
-    if (own) {
-      if (own.authKind !== 'cli_login') {
-        return false;
-      }
-
-      const stamp = await loginStamp(this.ctx.paths.home, adapter, own);
-      if (stamp === null || stamp <= session.startedAt) {
-        return false;
-      }
-
-      const seen =
-        this.#newLogin?.startedAt === session.startedAt &&
-        this.#newLogin.stamp === stamp;
-      this.#newLogin = { startedAt: session.startedAt, stamp };
-
-      return seen;
-    }
-
-    const settings = await this.orchestratorSettings();
-    const now = this.clock.now();
-    const usable = accounts.filter(
-      account =>
-        (!settings.account || account.id === settings.account) &&
-        (account.cooldownUntil === null || account.cooldownUntil <= now)
-    );
-    for (const account of usable) {
-      const stamp = await loginStamp(this.ctx.paths.home, adapter, account);
-      if (stamp !== null) {
-        return true;
-      }
-    }
-
-    return false;
   }
 
   /**

@@ -9,6 +9,7 @@ import { bind, clientOptions } from '../context.mjs';
 import { escapeLines } from '../format.mjs';
 import { registerTree } from '../job-tree.mjs';
 import {
+  listViewOf,
   followFile,
   printJobTable,
   printPageNote,
@@ -143,6 +144,7 @@ const registerListing = (io, jobs) => {
 
     const client = await ctx.client();
     const body = await client.get('/jobs', {
+      view: listViewOf(ctx),
       state: ctx.opts.state,
       project: ctx.opts.project,
       q: ctx.opts.search,

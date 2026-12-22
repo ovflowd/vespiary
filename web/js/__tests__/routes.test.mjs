@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { init as lexerReady, parse } from 'es-module-lexer';
+
 import { createAuthModule } from '#api/auth/index.mjs';
-import { VENDOR } from '#api/routes/web-assets.mjs';
+import {
+  assetPrefix,
+  loadUi,
+  loadVendor,
+  toAsset,
+  VENDOR,
+} from '#api/routes/web-assets.mjs';
 import { createApiServer } from '#api/server.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
@@ -73,6 +82,16 @@ describe('API paths used by the dashboard', () => {
   });
 });
 
+/** The URL prefix of a build with one module's text.
+ * @param {string} body - The text */
+const prefix = body =>
+  assetPrefix(
+    new Map([
+      ['/ui/a.mjs', toAsset(body, 'a.mjs')],
+      ['/ui/b.mjs', toAsset('b', 'b.mjs')],
+    ])
+  );
+
 describe('dashboard serving', () => {
   it('GET / injects the import map and allows exactly its hash', async () => {
     const response = await daemon.httpFetch('/');
@@ -84,7 +103,12 @@ describe('dashboard serving', () => {
     const map = JSON.parse(found[1]);
     for (const entry of VENDOR) {
       if (entry.specifier) {
-        assert.equal(map.imports[entry.specifier], entry.path, entry.specifier);
+        assert.match(
+          map.imports[entry.specifier],
+          /^\/assets\/[\w-]{27}\/vendor\//,
+          entry.specifier
+        );
+        assert.ok(map.imports[entry.specifier].endsWith(entry.path));
       }
     }
     const hash = createHash('sha256').update(found[1]).digest('base64');
@@ -129,9 +153,7 @@ describe('dashboard serving', () => {
     const index = await daemon.httpFetch('/');
     const page = await index.text();
     const urls = new Set(
-      [...page.matchAll(/(?:src|href)="(\/(?:ui|vendor)\/[^"]+)"/g)].map(
-        found => found[1]
-      )
+      [...page.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map(found => found[1])
     );
     const map = JSON.parse(
       /<script type="importmap">([\s\S]*?)<\/script>/.exec(page)?.[1] ?? '{}'
@@ -139,10 +161,16 @@ describe('dashboard serving', () => {
     for (const url of Object.values(map.imports)) {
       urls.add(/** @type {string} */ (url));
     }
+    assert.ok(urls.size > 300);
     for (const url of urls) {
       const response = await daemon.httpFetch(url);
       assert.equal(response.status, 200, url);
       assert.ok(response.headers.get('etag'), `${url} has an etag`);
+      assert.equal(
+        response.headers.get('cache-control'),
+        'public, max-age=31536000, immutable',
+        url
+      );
       await response.arrayBuffer();
     }
   });
@@ -160,6 +188,88 @@ describe('dashboard serving', () => {
       again.headers.get('content-security-policy') ?? '',
       /script-src[^;]*'sha256-/
     );
+    await again.arrayBuffer();
+  });
+
+  it('a signed-in browser may keep the files, but only under the current build', async () => {
+    const page = await daemon.httpFetch('/');
+    const text = await page.text();
+    const url = /src="(\/assets\/[^"]+main\.mjs)"/.exec(text)?.[1] ?? '';
+    const { token } = await daemon.services.tokens.create({
+      label: 'reader',
+      role: 'observer',
+    });
+    const kept = await daemon.httpFetch(url, { token });
+    const old = await daemon.httpFetch('/assets/older/ui/js/main.mjs');
+    const plain = await daemon.httpFetch('/ui/js/main.mjs');
+    const bodies = await Promise.all([kept.text(), old.text(), plain.text()]);
+
+    assert.match(kept.headers.get('cache-control') ?? '', /immutable/);
+    assert.equal(old.status, 200, 'a page opened before an update goes on');
+    assert.equal(old.headers.get('cache-control'), 'no-cache');
+    assert.equal(new Set(bodies).size, 1);
+    const missing = await daemon.httpFetch('/assets/older/ui/nope.mjs');
+    assert.equal(missing.status, 404);
+    await missing.text();
+  });
+
+  it('changes the URL of the files with any of them', () => {
+    assert.equal(prefix('one'), prefix('one'));
+    assert.notEqual(prefix('one'), prefix('two'));
+  });
+
+  it('preloads exactly what the entry module imports, after the import map', async () => {
+    const response = await daemon.httpFetch('/');
+    const page = await response.text();
+    const preloaded = Array.from(
+      page.matchAll(
+        /<link rel="modulepreload" href="\/assets\/[^/]+([^"]+)" \/>/g
+      ),
+      found => found[1] ?? ''
+    );
+    const ui = await loadUi();
+    const vendor = await loadVendor();
+    const assets = new Map([...ui, ...vendor]);
+    const expected = new Set(['/ui/js/main.mjs']);
+    await lexerReady;
+    for (const path of expected) {
+      const [imports] = parse(assets.get(path)?.body.toString() ?? '');
+      for (const { n: name, d: dynamic } of imports) {
+        if (name && dynamic === -1) {
+          const mapped = VENDOR.find(entry => entry.specifier === name)?.path;
+          expected.add(mapped ?? posix.join(posix.dirname(path), name));
+        }
+      }
+    }
+
+    assert.deepEqual(preloaded.toSorted(), [...expected].toSorted());
+    assert.ok(
+      page.indexOf('type="importmap"') < page.indexOf('rel="modulepreload"')
+    );
+    assert.match(page, /rel="preload" as="style" href="[^"]+memory\.css"/);
+    const inline = page.match(/<script(?![^>]*\bsrc=)[^>]*>/g);
+    assert.equal(inline?.length, 1, 'only the import map is inline');
+  });
+
+  it('serves files compressed, with an ETag per encoding', async () => {
+    const plain = await daemon.httpFetch('/ui/css/app.css', {
+      headers: { 'accept-encoding': 'identity' },
+    });
+    const packed = await daemon.httpFetch('/ui/css/app.css', {
+      headers: { 'accept-encoding': 'br' },
+    });
+    const etag = packed.headers.get('etag') ?? '';
+    const again = await daemon.httpFetch('/ui/css/app.css', {
+      headers: { 'accept-encoding': 'br', 'if-none-match': etag },
+    });
+    const texts = await Promise.all([plain.text(), packed.text()]);
+
+    assert.equal(plain.headers.get('content-encoding'), null);
+    assert.equal(packed.headers.get('content-encoding'), 'br');
+    assert.match(packed.headers.get('vary') ?? '', /accept-encoding/);
+    assert.notEqual(etag, plain.headers.get('etag'));
+    assert.equal(again.status, 304);
+    assert.equal(texts[0], texts[1]);
     await again.arrayBuffer();
   });
 

@@ -220,7 +220,7 @@ export const needsReview = item =>
  */
 const Manage = ({ item, onSignIn, reload, close }) =>
   html`<${Modal} open title=${`Manage ${item.name}`} onClose=${close}>
-    <div class="row">
+    <div class="row control-row">
       <a
         class="button small"
         href=${href(sectionPath(sectionOf(item.group)))}

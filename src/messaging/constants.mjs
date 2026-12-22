@@ -249,6 +249,9 @@ export const WEB_PENDING_UPLOADS = 50;
 /** Messages one person may send from the dashboard per hour. */
 export const WEB_MESSAGES_PER_HOUR = 120;
 
+/** An answer that takes longer is late, and the chat says why. */
+export const WEB_DELAY_MS = MINUTE_MS;
+
 /** Files one message may carry. */
 export const WEB_MESSAGE_FILES = 10;
 

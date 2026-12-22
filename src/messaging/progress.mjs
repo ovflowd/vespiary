@@ -1,3 +1,4 @@
+import { recipientsFor } from '#access/index.mjs';
 import { truncate } from '#core/text.mjs';
 import { publicEventData } from '#services/logs.mjs';
 import { alertProject, classify } from '#services/notification-posts.mjs';
@@ -186,17 +187,19 @@ const flush = async ({ hub }, state) => {
 };
 
 /**
- * Lists requests waiting for human follow-up.
+ * Lists requests waiting for human follow-up, with people's messages the
+ * orchestrator is late with.
  *
  * @param {HubDeps} deps - Services and clock
  * @param {Set<string>} announced - Requests already reported
- * @returns {Promise<{ id: string, line: string }[]>} The waiting requests not
- * reported yet
+ * @returns {Promise<{ id: string, personId: string | null, line: string }[]>}
+ * The waiting requests not reported yet
  */
 const waitingRequests = async ({ services, clock }, announced) => {
-  const candidates = await services.requests.unanswered(CHAT_WAIT_MS, 'human');
+  const human = await services.requests.unanswered(CHAT_WAIT_MS, 'human');
+  const late = await services.requests.unanswered(CHAT_WAIT_MS, 'agent');
 
-  return candidates
+  return [...human, ...late.filter(request => request.personId)]
     .filter(
       request =>
         !request.approvalRef &&
@@ -206,6 +209,7 @@ const waitingRequests = async ({ services, clock }, announced) => {
     )
     .map(request => ({
       id: request.id,
+      personId: request.personId,
       line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${request.fromLabel.replace(/^token:/, 'via ')})_`,
     }));
 };
@@ -223,10 +227,39 @@ const waitingText = waiting => {
       : [];
 
   return [
-    `**${waiting.length}** request(s) waiting for a human for 30 min or more:`,
+    `**${waiting.length}** request(s) waiting for an answer for 30 min or more:`,
     ...waiting.slice(0, UNANSWERED_SHOWN).map(request => request.line),
     ...more,
   ].join('\n');
+};
+
+/**
+ * Who hears of which waiting requests: every owner of all of them, unless an
+ * owner wrote one. Nobody is reminded of a message they sent themselves.
+ *
+ * @param {HubDeps} deps - People
+ * @param {Awaited<ReturnType<typeof waitingRequests>>} waiting - The requests
+ * @returns {Promise<{ recipientIds?: string[], requests: typeof waiting }[]>}
+ * One entry per reminder to send
+ */
+const remindersFor = async ({ services }, waiting) => {
+  const people = await services.people.list();
+  const owners = recipientsFor(
+    { permission: 'instance.owner', resource: { scope: 'system' } },
+    people
+  );
+  const authors = new Set(waiting.map(request => request.personId));
+
+  if (!owners.some(owner => authors.has(owner.id))) {
+    return [{ requests: waiting }];
+  }
+
+  return owners
+    .map(owner => ({
+      recipientIds: [owner.id],
+      requests: waiting.filter(request => request.personId !== owner.id),
+    }))
+    .filter(reminder => reminder.requests.length > 0);
 };
 
 /**
@@ -251,12 +284,20 @@ const checkUnanswered = async (deps, state) => {
     return;
   }
 
-  state.lastUnansweredAt = clock.now();
-  await enqueueInternal(
-    services,
-    { kind: 'request', text: waitingText(waiting) },
-    clock.now()
-  );
+  const reminders = await remindersFor(deps, waiting);
+
+  for (const { recipientIds, requests } of reminders) {
+    state.lastUnansweredAt = clock.now();
+    await enqueueInternal(
+      services,
+      {
+        kind: 'request',
+        text: waitingText(requests),
+        ...(recipientIds && { recipientIds, ownerOnly: true }),
+      },
+      clock.now()
+    );
+  }
 
   for (const request of waiting) {
     state.announced.add(request.id);

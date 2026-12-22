@@ -6,6 +6,7 @@ import { it } from 'node:test';
 import { backfill } from '#store/migrations/063_merge_queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { validateIntegration } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
@@ -877,6 +878,14 @@ for (const driver of DRIVERS) {
       t.clock.advance(60000);
       context.mock.timers.tick(60000);
       const waiting = await step(id);
+      // The timer does not wait for its write, which PostgreSQL can finish later.
+      await waitUntil(
+        async () => {
+          const lease = await kv.get('merge.leases', key);
+          return lease.heartbeat === t.clock.now();
+        },
+        { what: 'the landing lease to renew' }
+      );
       const renewed = await kv.get('merge.leases', key);
       assert.equal(renewed.id, token);
       assert.equal(renewed.heartbeat, t.clock.now());

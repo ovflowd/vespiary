@@ -21,10 +21,10 @@ Use `vespiary notifications` or MCP `list_notifications` for the same read.
 
 POST to the same path with `{"action":"1h","key":"…"}` to snooze one item. Other
 operations are `1d`, `read`, `unread`, `dismiss` and `readAll` (omit the key). Use `mute` or
-`unmute` with a `kind` instead of a key. The feed groups repeated alerts and returns their
-`occurrences` and the overall `unread` count. Filter with `kind`, `severity`, `query`,
-`actions=1` or `unread=1`. To opt into private
-chat delivery, send for example
+`unmute` with a `kind` instead of a key. The feed groups repeated alerts and the failed reruns
+of a job, and returns their `occurrences` and the overall `unread` count. A job item has the
+job's `state`, and its `detail` is the recorded error once it failed. Filter with `kind`,
+`severity`, `query`, `actions=1` or `unread=1`. To opt into private chat delivery, send for example
 `{"action":"delivery","channels":["web"],"kinds":["approval"],"start":22,"end":7}`.
 The `start` and `end` hours are UTC. Optional `startMinute` and `endMinute` default to zero.
 Equal times disable quiet hours. Use `onlyCritical` for an array of categories that should
@@ -123,6 +123,18 @@ ids, never secrets, so a client reads what changed through the routes.
 
 **Paging.** Lists that grow without end take `limit` and a cursor: `before=<id>` for older items,
 and for jobs `after=<id>` for newer ones, with `total` and `offset` in the answer.
+
+**Slim lists.** `GET /jobs`, `/queue` and `/approvals` take `view=summary`, which leaves out what a
+list does not show: prompts, results, review rounds and most metadata of jobs, and the long parts of
+an approval's `detail`, which `omitted` then names. Read one item for the rest. Without `view` the
+answer is complete.
+
+**Unchanged lists.** Those three and `GET /notifications` answer with a weak `ETag` (`W/"..."`).
+Send it as `If-None-Match`, and an answer that would be the same is an empty 304.
+
+**Compression.** Text answers over 1 KB are compressed with brotli or gzip when `Accept-Encoding`
+allows it. Event streams are not, nor routes that can carry a credential, nor what a page of another
+site asks for ([security.md](security.md)).
 
 **Lost updates.** A settings section answers with an `ETag`. Send it back as `If-Match` with a
 change, and a change someone else made in between is refused with a 409 instead of overwritten.

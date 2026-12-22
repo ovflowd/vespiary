@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
 import {
-  awaitingAnswer,
   chatCanAttach,
   chatCommands,
   chatDraft,
@@ -17,6 +16,7 @@ import {
   saveChatPreference,
   chatSending,
   chatUnread,
+  chatWaiting,
   clampWidth,
   DEFAULT_WIDTH,
   loadChat,
@@ -52,7 +52,7 @@ import {
   useStickToBottom,
 } from './thread.mjs';
 
-/** @import { ChatCommand, ChatMessage, Markup } from '../../types.d.ts' */
+/** @import { ChatCommand, ChatMessage, ChatWait, Markup } from '../../types.d.ts' */
 
 /** How far an arrow key moves the panel's edge, in pixels. */
 const RESIZE_STEP = 16;
@@ -146,6 +146,7 @@ const ResizeHandle = ({ width, onResize }) => {
  * @typedef {object} ChatPanelProps
  * @property {boolean} [history] - Fetch earlier messages in the live dock
  * @property {ChatMessage[]} messages - The thread
+ * @property {ChatWait | null} [waiting] - The answer still owed
  * @property {boolean} [loading] - Whether it loads for the first time
  * @property {Error | null} [error] - Why it could not be loaded
  * @property {boolean} [offline] - Whether the live stream is down
@@ -275,7 +276,11 @@ export const ChatPanel = props => {
   const drop = useDropZone(adder);
 
   const paging = useHistory(list, { ...props, messages });
-  useStickToBottom(list, messages.length + (awaitingAnswer(messages) ? 1 : 0));
+  const waiting = props.waiting ?? null;
+  useStickToBottom(
+    list,
+    messages.length + (waiting ? 0.25 : 0) + (waiting?.cause ? 0.25 : 0)
+  );
 
   return html`<div
     id=${props.id}
@@ -304,10 +309,11 @@ export const ChatPanel = props => {
           messages=${messages}
           uploadSrc=${uploadSrc}
           now=${props.now}
+          waiting=${waiting}
         />
       </ol>
     </div>
-    <${Announcer} messages=${messages} />
+    <${Announcer} messages=${messages} waiting=${waiting} />
     <${Composer}
       onSend=${props.onSend}
       commands=${props.commands ?? []}
@@ -391,6 +397,7 @@ export const ChatDock = () => {
   const panel = html`<${ChatPanel}
     history
     messages=${chatMessages.value}
+    waiting=${chatWaiting.value}
     loading=${chatLoading.value}
     error=${chatError.value}
     offline=${connection.value === 'offline'}

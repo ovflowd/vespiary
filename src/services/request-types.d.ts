@@ -3,6 +3,7 @@ import type {
   SettingsService,
   ApprovalsService,
   AuditService,
+  PeopleService,
 } from './types.d.ts';
 
 export interface Reply {
@@ -69,4 +70,5 @@ export interface RequestDeps extends JobsDeps {
   settings: SettingsService;
   approvals: ApprovalsService;
   audit: AuditService;
+  people: PeopleService;
 }

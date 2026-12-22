@@ -136,7 +136,7 @@ function DeleteDialog({ count, total, remove, close }) {
     <p>${remove.description}</p>
     ${required && html`<label>Type ${required} to confirm<input inputmode="numeric" autocomplete="off" value=${typed} onInput=${(/** @type {any} */ e) => setTyped(e.currentTarget.value)} /></label>`}
     ${error && html`<p role="alert">${error}</p>`}
-    <div class="row">
+    <div class="row control-row">
       <button type="button" onClick=${close}>Cancel</button
       ><button type="submit" class="danger" disabled=${Boolean(disabled)}>
         Delete ${format(size)}

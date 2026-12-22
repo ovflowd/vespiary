@@ -171,7 +171,7 @@ const ClusterRow = ({ row, version, selectable, stopped, change }) => {
   return html`<li>
     <strong>${row.name}</strong>
     <span class="version">${row.from}</span>
-    <div class="row wrap">
+    <div class="row control-row wrap">
       <${Badge}
         tone=${missing && row.from !== version ? 'warn' : 'neutral'}
         detail=${channels[row.channel]}

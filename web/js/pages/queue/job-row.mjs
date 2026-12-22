@@ -1,16 +1,16 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-
-import { AutopilotBadge, loopLabel } from '../../components/autopilot.mjs';
+import { AutopilotBadge } from '../../components/autopilot.mjs';
 import { CiChip } from '../../components/ci.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { JobActions } from '../../components/job-actions.mjs';
-import { PriorityBadge } from '../../components/job-priority.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { JobModelButton } from '../../components/model-picker.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { IssueLinks } from '../../components/reference-chip.mjs';
-import { Lineage } from '../../components/relations.mjs';
+import { names, RelationBadge } from '../../components/relations.mjs';
+import { Toggletip, Tooltip } from '../../components/tooltip.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
-import { Badge, StateBadge, Time } from '../../components/ui.mjs';
+import { StateBadge, Time } from '../../components/ui.mjs';
+import { STOPPED_STATES } from '../../lib/constants.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
@@ -18,64 +18,88 @@ import { PushBadge } from './push-badge.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
-/**
- * Measure the badges at their natural width even while the summary is shown.
- * @param {{labels:string[],children:Markup}} props - Status labels and badges
- * @returns {Markup} Badges or their count
- */
-const JobChips = ({ labels, children }) => {
-  const ref = useRef(/** @type {HTMLElement|null} */ (null));
-  const [collapsed, setCollapsed] = useState(false);
-  useLayoutEffect(() => {
-    const chips = ref.current;
-    const line = chips?.closest('.job-line');
-    if (!chips || !line) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(() => {
-      const reserve = 7 * Number.parseFloat(getComputedStyle(line).fontSize);
-      setCollapsed(chips.offsetWidth + reserve > line.clientWidth);
-    });
-    observer.observe(chips);
-    observer.observe(line);
-    return () => observer.disconnect();
-  }, []);
-  return html`<span class="job-status" data-collapsed=${collapsed}>
-    <span ref=${ref} class="job-chips">${children}</span>
-    ${collapsed ? html`<${Badge} plain=${true} detail=${labels.join(' · ')}>+${labels.length}<//>` : null}
-  </span>`;
+/** @param {any} job - Current work */
+const jobRelations = job => {
+  const relations = [
+    ...new Map(
+      (job.relations ?? []).map((/** @type {any} */ edge) => [
+        JSON.stringify([edge.type, edge.id]),
+        edge,
+      ])
+    ).values(),
+  ];
+  const primary =
+    relations.find(edge => !['references', 'dependsOn'].includes(edge.type)) ??
+    relations.find(edge => edge.type === 'dependsOn') ??
+    relations[0];
+  const extras = relations.filter(edge => edge !== primary);
+  const more = extras.length + Number(Boolean(job.autopilot));
+  const { relation, review } = legacyLabels(job);
+  if (!primary && !more && !relation && !review) {
+    return null;
+  }
+  const round = job.metadata?.reviewRound;
+  /** @param {any} edge - Relation from this job */
+  const label = edge =>
+    `${names[edge.type]}${round > 0 && ['fixOf', 'reviewOf'].includes(edge.type) ? ` round ${round}` : ''}`;
+
+  return html`${
+    primary
+      ? html`<${RelationBadge}
+          compact
+          edge=${primary}
+          label=${label(primary)}
+        />`
+      : relation || (review ? 'Review' : '')
+  }
+  ${
+    more > 0 &&
+    html`<${Toggletip}
+      label=${`Show ${more} more job details`}
+      icon=${`+${more}`}
+      triggerClass="queue-job-more"
+    >
+      ${primary && html`<div><${RelationBadge} edge=${primary} label=${label(primary)} /> <a href=${href(jobPath(primary.id))}>${primary.title}</a></div>`}
+      ${extras.map(edge => html`<div><${RelationBadge} edge=${edge} label=${label(edge)} /> <a href=${href(jobPath(edge.id))}>${edge.title}</a></div>`)}
+      <${AutopilotBadge} job=${job} />
+    <//>`
+  }`;
 };
 
-/**
- * Keep every status available when the title column is too small for badges.
- * @param {{job:any}} props - Current work
- * @returns {Markup} Single line of work and status
- */
+/** @param {{job:any}} props - Current work */
 const JobLine = ({ job }) => {
-  const attempt = attemptLabel(job);
-  const { relation, review } = legacyLabels(job);
-  const labels = [
-    job.autopilot && loopLabel(job.autopilot),
-    relation,
-    review && 'review',
-    job.priority ? `Priority ${job.priority}` : '',
-    attempt,
-  ].filter(Boolean);
+  const relations = jobRelations(job);
+  const attempt = STOPPED_STATES.includes(job.state)
+    ? job.attempts
+    : job.attempts + 1;
   return html`<div class="job-line">
       <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
-      ${
-        labels.length
-          ? html`<${JobChips} labels=${labels}>
-              <${AutopilotBadge} job=${job} />
-              ${relation && html`<${Badge} plain=${true}>${relation}<//>`}
-              ${review ? html`<${Badge} tone="info" plain=${true}>Review<//>` : null}
-              ${job.priority ? html`<${PriorityBadge} priority=${job.priority} />` : null}
-              ${attempt ? html`<span class="muted small">${attempt}</span>` : null}
-            <//>`
-          : null
-      }
     </div>
-    <${Lineage} job=${job} />`;
+    ${
+      relations || job.priority || attempt > 1
+        ? html`<div class="queue-job-meta small muted">
+            ${relations}
+            ${
+              job.priority
+                ? html`<${Tooltip}
+                    content=${`Priority ${job.priority}. Higher runs first.`}
+                  >
+                    <span tabindex="0"
+                      ><${Icon} name="flag" />
+                      ${job.priority > 0 ? 'high' : 'low'}</span
+                    >
+                  <//>`
+                : null
+            }
+            ${
+              attempt > 1 &&
+              html`<${Tooltip} content=${attemptLabel(job)}>
+                <span tabindex="0">${`${attempt}/${job.maxAttempts}`}</span>
+              <//>`
+            }
+          </div>`
+        : null
+    }`;
 };
 
 /**

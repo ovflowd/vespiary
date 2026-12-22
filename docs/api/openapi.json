@@ -950,7 +950,7 @@
           "Status"
         ],
         "summary": "Show the instance at a glance",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1674,7 +1674,7 @@
           "Queue"
         ],
         "summary": "List the queue",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.",
         "parameters": [
           {
             "name": "state",
@@ -1715,6 +1715,18 @@
                 "fixOf",
                 "retryOf",
                 "rerunOf"
+              ]
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "summary"
               ]
             }
           },
@@ -3413,7 +3425,7 @@
           "Jobs"
         ],
         "summary": "List jobs in every state",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first. Jobs queued by a person include `requesterPersonId` when available. Pass `offset` to skip matching jobs. `before=<id>` gives the jobs older than that one, `after=<id>` the newer ones. `total` is how many jobs match the filters and `offset` how many of those are newer than the page, so a page shows jobs `offset + 1` to `offset + jobs.length`. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case, and combines with the other filters and the cursors.\n\nCounting costs one extra query per call, and a second one for a page asked for with `before` or `after`. With `q` each of these reads every job the other filters leave, prompts included, so a search is slower on a long history.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first. Jobs queued by a person include `requesterPersonId` when available. Pass `offset` to skip matching jobs. `before=<id>` gives the jobs older than that one, `after=<id>` the newer ones. `total` is how many jobs match the filters and `offset` how many of those are newer than the page, so a page shows jobs `offset + 1` to `offset + jobs.length`. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case, and combines with the other filters and the cursors.\n\n`view=summary` leaves out what a list does not show: `prompt`, `resultSummary`, `error`, `relatedJobs`, `followUps`, the rounds of the review loop and most of `metadata`; `GET /jobs/{id}` has them. `ids` keeps the jobs named (comma-separated, at most 200). The answer has an `ETag`: send it as `If-None-Match` for a 304 when nothing changed.\n\nCounting costs one extra query per call, and a second one for a page asked for with `before` or `after`. With `q` each of these reads every job the other filters leave, prompts included, so a search is slower on a long history.",
         "parameters": [
           {
             "name": "state",
@@ -3482,6 +3494,36 @@
                 "fixOf",
                 "retryOf",
                 "rerunOf"
+              ]
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "summary"
               ]
             }
           },
@@ -4965,7 +5007,7 @@
           "Approvals"
         ],
         "summary": "List approvals",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.",
         "parameters": [
           {
             "name": "jobId",
@@ -5000,6 +5042,18 @@
                 "expired",
                 "cancelled",
                 "decided"
+              ]
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "summary"
               ]
             }
           },
@@ -16156,7 +16210,7 @@
           "Chat"
         ],
         "summary": "Read your dashboard chat",
-        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nOnly conversation messages and request-linked progress appear here. Alerts and reminders are in the notification center. Returns the newest messages, those before `before`, or those after `after`, oldest first, with the last one read and how many answers came since. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
+        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nOnly conversation messages and request-linked progress appear here. Alerts and reminders are in the notification center. Returns the newest messages, those before `before`, or those after `after`, oldest first, with the last one read and how many answers came since. A message has `receivedAt` once the orchestrator got it. `waiting` is the answer still owed, or null: its `requestId`, when it was sent as `since`, whether it was `delivered` to the orchestrator, and after a minute the `cause` of the delay (`stopped`, `login`, `setup`, `failed`, `prompt`, `limit`, `stale`, `busy` or `owner`). Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
         "parameters": [
           {
             "name": "before",

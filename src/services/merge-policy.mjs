@@ -23,9 +23,17 @@ export async function latestRound({ store }, job) {
   if (!root) {
     return job;
   }
+  // Postgres may collate a branch range differently from its prefix.
+  const [series, params] =
+    store.driver === 'postgres'
+      ? [
+          '(branch = ? OR substr(branch,1,?) = ?)',
+          [root, root.length + 2, `${root}-r`],
+        ]
+      : ['branch >= ? AND branch < ?', [root, `${root}-s`]];
   const rows = await store.all(
-    "SELECT * FROM jobs WHERE project_id = ? AND kind = 'agent' AND (branch = ? OR substr(branch,1,?) = ?) ORDER BY id DESC",
-    [job.projectId, root, root.length + 2, `${root}-r`]
+    `SELECT * FROM jobs WHERE project_id = ? AND kind = 'agent' AND ${series} ORDER BY id DESC`,
+    [job.projectId, ...params]
   );
   const row = rows.find(
     item =>

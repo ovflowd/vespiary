@@ -40,12 +40,16 @@ const icons = {
 const link = item =>
   html`<a href=${href(jobPath(item.id))}>${item.title}</a>
     <${StateBadge} state=${item.state} />`;
-/** @param {{edge:any,source?:any,label?:string}} props - Outgoing or incoming link */
-export function RelationBadge({ edge, source, label }) {
+/** @param {{edge:any,source?:any,label?:string,compact?:boolean}} props - Outgoing or incoming link */
+export function RelationBadge({ edge, source, label, compact }) {
   const parent = source ?? edge;
   const text = `Created as a ${names[edge.type]?.toLowerCase()} of ${parent.title} by ${edge.actor} on ${new Date(source ? edge.createdAt : (edge.at ?? edge.createdAt)).toLocaleString()} because ${edge.reason}`;
-  return html`<${Tooltip} content=${text}
-    ><a class=${`relation ${edge.type}`} href=${href(jobPath(parent.id))}
+  return html`<${Tooltip}
+    content=${text}
+    toggleOnClick=${compact ? false : undefined}
+    ><a
+      class=${compact ? 'queue-job-relation' : `relation ${edge.type}`}
+      href=${href(jobPath(parent.id))}
       ><${Icon} name=${icons[edge.type]} /> ${label ?? names[edge.type]}</a
     ><//
   >`;
@@ -105,7 +109,8 @@ export function Lineage({ job, header }) {
     }
     return html`<div class="small muted lineage">
       <${RelationBadge} edge=${edge} />
-      ${job.metadata?.reviewRound && `round ${job.metadata.reviewRound}`} of
+      ${job.metadata?.reviewRound > 0 && ['fixOf', 'reviewOf'].includes(edge.type) ? `round ${job.metadata.reviewRound}` : ''}
+      of
       <a href=${href(jobPath(edge.id))}>${edge.title}</a>
     </div>`;
   })}
@@ -278,7 +283,7 @@ export function Relations({ job }) {
       )}
       ${
         isAdmin() &&
-        html`<div class="relation-actions">
+        html`<div class="relation-actions control-row" data-size="small">
           <${SpawnAction} job=${job} /><${SpawnAction} job=${job} sub />
         </div>`
       }
@@ -341,7 +346,7 @@ function StackActions({ job }) {
       detached: removing,
     });
   }
-  return html`<div class="stack-actions">
+  return html`<div class="stack-actions control-row" data-size="small">
     <${SpawnAction} job=${job} label="＋ Add to stack" />
     ${
       canToggle &&

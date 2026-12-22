@@ -20,7 +20,7 @@ import {
   requestReplyDraftKey,
   saveRequestReplyDraft,
 } from '../../lib/request-reply-drafts.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { isAdmin, owesReply } from '../../lib/rights.mjs';
 import { authState } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { SingleView } from '../approvals/single.mjs';
@@ -189,7 +189,7 @@ export const ReplyForm = ({ id, readOnly, onSent }) => {
         checked=${close}
         onChange=${(/** @type {boolean} */ checked) => update({ close: checked })}
       />
-      <div class="row request-actions">
+      <div class="row request-actions control-row" data-size="small">
         <button
           type="submit"
           class="primary"
@@ -239,7 +239,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       <${Time} at=${data.createdAt} />
       ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>Priority ${data.priority}<//>` : null}
     </p>
-    <p><${RequestState} request=${data} forYou=${isAdmin()} /></p>
+    <p><${RequestState} request=${data} forYou=${owesReply(data)} /></p>
     <div class="stack request-thread">
       <${Markdown}
         softBreaks

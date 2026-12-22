@@ -1,12 +1,25 @@
 import { hash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
-import { dirname, extname, join, relative, sep } from 'node:path';
+import { dirname, extname, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { ETAG_LENGTH } from '../constants.mjs';
+import {
+  acceptedEncoding,
+  compress,
+  matchesEtag,
+  varyByEncoding,
+} from '../compression.mjs';
+import {
+  COMPRESS_MIN_BYTES,
+  COMPRESSIBLE_TYPE,
+  ETAG_LENGTH,
+} from '../constants.mjs';
 import { isMarkdownVendor } from './markdown-assets.mjs';
 
-/** @typedef {{ body: Buffer, type: string, etag: string }} Asset */
+/** @import { FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { Encoding } from '../compression.mjs' */
+
+/** @typedef {{ body: Buffer, type: string, etag: string, packed: Map<Encoding, Promise<Buffer>> }} Asset */
 /** @typedef {{ specifier: string | null, resolve: string, path: string, dir?: boolean }} VendorEntry */
 
 export const WEB_DIR = join(import.meta.dirname, '../../../web/');
@@ -115,7 +128,75 @@ export const toAsset = (body, file) => {
     body: buffer,
     type: CONTENT_TYPES[extname(file)] ?? 'application/octet-stream',
     etag: `"${digest.slice(0, ETAG_LENGTH)}"`,
+    packed: new Map(),
   };
+};
+
+/**
+ * An asset's compressed body, made on the first request for it and kept. A
+ * failure is not kept, so the next request tries again.
+ *
+ * @param {Asset} asset - The asset
+ * @param {Encoding} encoding - The encoding
+ * @returns {Promise<Buffer>} The compressed body
+ */
+const packedBody = async (asset, encoding) => {
+  const packing =
+    asset.packed.get(encoding) ?? compress(asset.body, encoding, 'once');
+
+  asset.packed.set(encoding, packing);
+
+  try {
+    const body = await packing;
+
+    return body;
+  } catch (error) {
+    asset.packed.delete(encoding);
+    throw error;
+  }
+};
+
+/**
+ * Sends an asset, compressed when that helps and the client takes it, or 304
+ * when the client's copy is current. Every encoding has an ETag of its own.
+ *
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @param {{ asset: Asset, cacheControl: string }} options - What to send and
+ * how long it may be cached
+ * @returns {Promise<FastifyReply>} The sent reply
+ */
+export const sendAsset = async (request, reply, { asset, cacheControl }) => {
+  const compressible =
+    COMPRESSIBLE_TYPE.test(asset.type) &&
+    asset.body.length >= COMPRESS_MIN_BYTES;
+  const encoding = compressible
+    ? acceptedEncoding(request.headers['accept-encoding'])
+    : null;
+  const etag = encoding
+    ? asset.etag.replace(/"$/, `-${encoding}"`)
+    : asset.etag;
+
+  reply.header('etag', etag);
+  reply.header('cache-control', cacheControl);
+
+  if (compressible) {
+    varyByEncoding(reply);
+  }
+
+  if (matchesEtag(request, etag)) {
+    return reply.status(304).send();
+  }
+
+  reply.type(asset.type);
+
+  if (!encoding) {
+    return reply.send(asset.body);
+  }
+
+  const body = await packedBody(asset, encoding);
+
+  return reply.header('content-encoding', encoding).send(body);
 };
 
 /**
@@ -220,18 +301,108 @@ export const loadUi = async () => {
 };
 
 /**
+ * The URL prefix of the installed files, which changes with any of them: a
+ * browser may keep what is below it for good.
+ *
+ * @param {Map<string, Asset>} assets - Every asset by its plain URL path
+ * @returns {string} Such as `/assets/3fV0…`
+ */
+export const assetPrefix = assets => {
+  const names = [...assets.keys()].toSorted();
+  const digest = hash(
+    'sha256',
+    names.map(name => `${name} ${assets.get(name)?.etag}`).join('\n'),
+    'base64url'
+  );
+
+  return `/assets/${digest.slice(0, ETAG_LENGTH)}`;
+};
+
+/**
  * The import map text exactly as it goes into the page (its SHA-256 is what
  * the CSP allows).
  *
+ * @param {string} [prefix] - Put before every path
  * @returns {string} The import map JSON
  */
-export const importMapJson = () => {
+export const importMapJson = (prefix = '') => {
   const imports = Object.fromEntries(
     VENDOR.filter(entry => entry.specifier !== null).map(entry => [
       entry.specifier,
-      entry.path,
+      `${prefix}${entry.path}`,
     ])
   );
 
   return JSON.stringify({ imports });
+};
+
+/** A static import or re-export of a module, minified or not. */
+const STATIC_IMPORT =
+  /(?:^|[;}\n])\s*(?:(?:import|export)\b[^"'`;()]*?\bfrom|import)\s*["']([^"'\n]+)["']/g;
+
+/** A stylesheet's `@import`. */
+const STYLE_IMPORT = /@import\s+(?:url\()?["']([^"'\n]+)["']/g;
+
+/**
+ * What a module or stylesheet loads before it can run, as plain URL paths.
+ *
+ * @param {string} path - Its own path
+ * @param {Asset} asset - Its contents
+ * @returns {string[]} The paths, in source order
+ */
+const importsOf = (path, asset) => {
+  const style = asset.type.startsWith('text/css');
+  const found = asset.body
+    .toString('utf8')
+    .matchAll(style ? STYLE_IMPORT : STATIC_IMPORT);
+
+  return Array.from(found, match => {
+    const specifier = match[1] ?? '';
+    const vendored = VENDOR.find(entry => entry.specifier === specifier);
+
+    return vendored?.path ?? posix.join(posix.dirname(path), specifier);
+  });
+};
+
+/**
+ * Everything an entry file loads through static imports, itself first, level
+ * by level: what the browser would find one round trip after another.
+ *
+ * @param {Map<string, Asset>} assets - Every asset by its plain URL path
+ * @param {string} entry - The entry's path
+ * @returns {string[]} The paths, each once
+ */
+export const importGraph = (assets, entry) => {
+  const seen = new Set([entry]);
+
+  // A set visits what is added to it while it is walked.
+  for (const path of seen) {
+    const asset = assets.get(path);
+
+    for (const target of asset ? importsOf(path, asset) : []) {
+      if (assets.has(target)) {
+        seen.add(target);
+      }
+    }
+  }
+
+  return [...seen];
+};
+
+/**
+ * The links that make the browser fetch the whole import graph at once.
+ *
+ * @param {Map<string, Asset>} assets - Every asset by its plain URL path
+ * @param {string} prefix - Put before every path
+ * @returns {string} The `<link>` tags
+ */
+export const preloadLinks = (assets, prefix) => {
+  const styles = importGraph(assets, '/ui/css/app.css').map(
+    path => `<link rel="preload" as="style" href="${prefix}${path}" />`
+  );
+  const modules = importGraph(assets, '/ui/js/main.mjs').map(
+    path => `<link rel="modulepreload" href="${prefix}${path}" />`
+  );
+
+  return [...styles, ...modules].join('\n    ');
 };

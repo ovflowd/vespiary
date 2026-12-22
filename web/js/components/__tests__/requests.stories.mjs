@@ -16,6 +16,7 @@ import { status } from '../../lib/status.mjs';
 import { RequestsPage, RequestList } from '../../pages/requests.mjs';
 import { ReplyForm } from '../../pages/requests/request-detail.mjs';
 import { ChatDock } from '../chat/panel.mjs';
+import { expectAttached } from './attached-pager.mjs';
 import styles from './requests.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -203,6 +204,17 @@ export const Empty = {
   play: async ({ canvasElement }) => {
     const empty = await within(canvasElement).findByText('No waiting requests');
     await expect(empty).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const SeveralPages = {
+  beforeEach: fixtures(
+    Array.from({ length: 60 }, (_, i) => ({ ...items[2], id: `r_${i}` }))
+  ),
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText('1–50 of 60');
+    await expectAttached(canvasElement);
   },
 };
 

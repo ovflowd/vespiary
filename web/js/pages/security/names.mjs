@@ -23,7 +23,12 @@ const SOURCES = [
     'requests',
     'title',
   ],
-  ['j_', signal => api.get('/jobs?limit=200', { signal }), 'jobs', 'title'],
+  [
+    'j_',
+    signal => api.get('/jobs?view=summary&limit=200', { signal }),
+    'jobs',
+    'title',
+  ],
   ['ga_', signal => api.get('/git/accounts', { signal }), 'accounts', 'label'],
   ['p_', signal => api.get('/projects', { signal }), 'projects', 'name'],
   ['t_', signal => api.get('/tokens?all=1', { signal }), 'tokens', 'label'],

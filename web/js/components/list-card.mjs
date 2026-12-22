@@ -8,7 +8,7 @@ import { html } from '../lib/html.mjs';
  */
 export const ListCard = ({ title, count, actions, children }) =>
   html` <div class="list-card">
-    <div class="row">
+    <div class="row control-row" data-size="small">
       <h3>${title} · ${count}</h3>
       ${actions}
     </div>

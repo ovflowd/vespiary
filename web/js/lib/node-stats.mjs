@@ -51,6 +51,7 @@ export const nodeMetrics = stats => {
   const disk = dataDisk(host);
   const diskUsed = finite(disk?.used);
   const diskTotal = finite(disk?.size);
+  const { p99, max } = host.eventLoop ?? {};
 
   return {
     at: finite(host.at),
@@ -66,6 +67,8 @@ export const nodeMetrics = stats => {
     load: Array.isArray(host.load) ? host.load.map(finite) : [],
     tempC: finite(host.temperature?.main) ?? finite(host.temperature?.max),
     uptimeSec: finite(host.uptimeSec),
+    delayMs: finite(p99),
+    delayMaxMs: finite(max),
   };
 };
 
@@ -103,7 +106,7 @@ export const loadCluster = async signal => {
     let after = '';
     do {
       const page = await api.get(
-        `/queue?state=${state}${after ? `&after=${encodeURIComponent(after)}` : ''}`,
+        `/queue?view=summary&state=${state}${after ? `&after=${encodeURIComponent(after)}` : ''}`,
         { signal }
       );
       jobs.push(...page.jobs);

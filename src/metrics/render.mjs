@@ -5,6 +5,7 @@ import { createRegistry } from './prometheus.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
  * @import {
+ *   EventLoopDelay,
  *   HostStats,
  *   LiveMetrics,
  *   ProcessSnapshot,
@@ -124,6 +125,29 @@ const addHostMetrics = (registry, node, host) => {
 };
 
 /**
+ * How late this daemon's event loop ran over the last sample.
+ *
+ * @param {Registry} registry - The registry to fill
+ * @param {string} node - This node's id
+ * @param {EventLoopDelay} delay - The latest reading
+ */
+const addEventLoopMetrics = (registry, node, delay) => {
+  const late = registry.family(
+    'vespiary_event_loop_delay_seconds',
+    'How late timers and requests of the daemon were served'
+  );
+  late.set(delay.p50 / 1000, { node, quantile: '0.5' });
+  late.set(delay.p99 / 1000, { node, quantile: '0.99' });
+  late.set(delay.max / 1000, { node, quantile: '1' });
+  registry
+    .family(
+      'vespiary_daemon_cpu_wait_percent',
+      'Share of the time the daemon had work but no CPU'
+    )
+    .set(delay.cpuWaitPct, { node });
+};
+
+/**
  * CPU, memory and worktree size of the running jobs and the orchestrator.
  *
  * @param {Registry} registry - The registry to fill
@@ -211,8 +235,8 @@ const addWorkMetrics = async (registry, ctx) => {
  * Renders every metric in the Prometheus text format.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {Pick<LiveMetrics, 'host'> & { processes: ProcessSnapshot }} live
- * - The latest host and process readings
+ * @param {Pick<LiveMetrics, 'host'> & Partial<Pick<LiveMetrics, 'eventLoop'>> & { processes: ProcessSnapshot }} live
+ * - The latest host, event loop and process readings
  * @returns {Promise<string>} The exposition text
  */
 export const renderMetrics = async (ctx, live) => {
@@ -221,6 +245,10 @@ export const renderMetrics = async (ctx, live) => {
 
   if (live.host) {
     addHostMetrics(registry, ctx.nodeId, live.host);
+  }
+
+  if (live.eventLoop) {
+    addEventLoopMetrics(registry, ctx.nodeId, live.eventLoop);
   }
 
   addProcessMetrics(registry, ctx.nodeId, live.processes);

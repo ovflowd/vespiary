@@ -158,7 +158,7 @@ const ListingNotes = ({ accounts, listings, query, retry }) =>
         title=${`${account.label} could not list its repositories`}
       >
         <p>${listing.error.message}</p>
-        <div class="row">
+        <div class="row control-row">
           <a class="button small" href=${href(GIT_SECTION)}
             ><${Icon} name="integrations" />Fix in Integrations</a
           >
@@ -336,7 +336,7 @@ export const ImportSearch = ({ sources, onManual, onCancel, ...search }) =>
       <button type="button" class="small" onClick=${onManual}>
         Type a Git URL or local folder
       </button>
-      <div class="row">
+      <div class="row control-row">
         <button type="button" onClick=${sources.refresh}>
           <${Icon} name="refresh" />Refresh
         </button>

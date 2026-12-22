@@ -129,8 +129,29 @@ export const MAX_LINK_CODE_TTL_SEC = 7 * 86_400;
 /** Characters of the base64url SHA-256 an ETag keeps. */
 export const ETAG_LENGTH = 27;
 
+/** Smaller answers fit in a packet or two either way. */
+export const COMPRESS_MIN_BYTES = 1024;
+
+/** The content types worth compressing: text. */
+export const COMPRESSIBLE_TYPE =
+  /^(?:text\/(?!event-stream)|application\/(?:json|manifest\+json)|image\/svg\+xml)/;
+
+/**
+ * Routes whose answers can carry a credential, a sign-in code or a terminal.
+ * They are never compressed: next to text a caller chose, the length of a
+ * compressed secret gives it away (BREACH).
+ */
+export const CREDENTIAL_ROUTE =
+  /^\/(?:oauth|mcp)\b|^\/api\/v1\/(?:auth|secrets|tokens|settings|login-sessions|mcp|mcp-servers|environment|backup|cluster\/(?:leased|info|join|tunnel))\b|\/(?:login|qr|pane)\b/;
+
+/** A file under a URL that names its content never changes. */
+export const IMMUTABLE = 'public, max-age=31536000, immutable';
+
 /** The most jobs one page of `GET /jobs` returns. */
 export const MAX_JOB_PAGE = 1000;
+
+/** The most jobs `GET /jobs?ids=` names. */
+export const MAX_JOB_IDS = 200;
 /** Deleted job ids an audit entry lists at most. */
 export const AUDIT_DELETED_IDS = 100;
 

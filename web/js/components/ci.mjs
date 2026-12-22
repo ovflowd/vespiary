@@ -105,7 +105,7 @@ export function ProjectCi({ project }) {
     ? html`<${CiChip} ci=${{ state: 'unknown' }} />`
     : 'No result yet';
   return html`<section class="stack" aria-label="Continuous integration">
-    <div class="row">
+    <div class="row control-row" data-size="small">
       <strong>${branch ?? project.defaultBranch ?? 'Default branch'}</strong>
       ${current ? html`<code>${current.sha.slice(0, 12)}</code><${CiChip} ci=${current} />` : empty}
       <${RefreshCi} project=${id} />

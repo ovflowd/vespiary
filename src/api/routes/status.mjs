@@ -4,6 +4,7 @@ import { VERSION } from '#core/version.mjs';
 import { isTrusted } from '#messaging/model.mjs';
 import { deliveryStatus } from '#messaging/notification-delivery.mjs';
 import { webChatOn } from '#messaging/web-chat.mjs';
+import { loopDelays } from '#metrics/event-loop.mjs';
 import { identityOf, orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 import { isDecision } from '#services/decision-input.mjs';
@@ -121,13 +122,15 @@ const fleetSummary = async (services, limited) => {
 };
 
 /**
- * The store's driver and the files it holds, and the dashboard chat for this
- * caller: whether it is on, and whether their person may attach files.
+ * The store's driver and the files it holds, the daemon's event loop delay,
+ * and the dashboard chat for this caller: whether it is on, and whether their
+ * person may attach files.
  *
  * @param {RouteContext} ctx - The route context
  * @param {ReturnType<typeof authOf>} auth - The caller
  * @param {string[]|null} projectIds - Visible projects
- * @returns {Promise<Record<string, unknown>>} The `store` and `chat` fields
+ * @returns {Promise<Record<string, unknown>>} The `store`, `eventLoop`
+ * and `chat` fields
  */
 const storeAndChat = async (ctx, auth, projectIds) => {
   const redMain = await ctx.services.ci.red(projectIds);
@@ -137,6 +140,7 @@ const storeAndChat = async (ctx, auth, projectIds) => {
   return {
     redMain,
     store: { driver: ctx.config.store.driver, files },
+    eventLoop: loopDelays.get(ctx.services) ?? null,
     chat: {
       enabled: webChatOn(messaging),
       files: isTrusted({ roles: auth.personRoles ?? [] }),
@@ -147,11 +151,16 @@ const storeAndChat = async (ctx, auth, projectIds) => {
 /** @param {RouteContext['services']} services - Core services
  * @param {string|undefined} personId - Restricted poster
  * @param {boolean} admin - Whether the caller can answer human requests
+ * @param {string|undefined} viewerId - The caller, who owes no reply to themselves
  */
-const requestStatus = async (services, personId, admin) => {
+const requestStatus = async (services, personId, admin, viewerId) => {
   const stale = await services.requests.countStale(personId);
   const openRequests = await services.requests.countOpen({ personId });
-  const human = await services.requests.count({ group: 'human', personId });
+  const human = await services.requests.count({
+    group: 'human',
+    personId,
+    exceptPersonId: viewerId,
+  });
   const waitingForHuman = admin ? human : 0;
   const behind = await services.requests.countBehind(personId);
   return { open: openRequests, waitingForHuman, stale, behind };
@@ -239,7 +248,8 @@ const getStatus = async (ctx, request) => {
   const requests = await requestStatus(
     services,
     personId,
-    auth.role === 'admin'
+    auth.role === 'admin',
+    auth.personId ?? undefined
   );
   const pendingApprovals = await services.approvals.countPending({
     projectIds,
@@ -347,6 +357,7 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/notifications',
+    config: { etag: true },
     preHandler: requireRead(),
     handler: inbox,
   },

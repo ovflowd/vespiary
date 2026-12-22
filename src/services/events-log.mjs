@@ -66,6 +66,38 @@ const toEvent = row => ({
   level: num(row.level),
 });
 
+/** Events a reader keeps: the alerts and states one inbox reads, twice. */
+const CACHED_EVENTS = 2000;
+
+/**
+ * Maps event rows, keeping what it scrubbed: every inbox reads the same few
+ * hundred alerts and states again, and scrubbing them costs far more than
+ * reading them. An entry only counts while the row still holds its text.
+ *
+ * @returns {(row: Row) => VespiaryEvent} Maps a row to an event of its own
+ */
+const createEventReader = () => {
+  /** @type {Map<unknown, { raw: unknown, event: VespiaryEvent }>} */
+  const cache = new Map();
+
+  return row => {
+    let entry = cache.get(row.id);
+    cache.delete(row.id);
+    if (!entry || entry.raw !== row.data) {
+      entry = { raw: row.data, event: toEvent(row) };
+    }
+    // PostgreSQL parses the column anew each time, so it would never match.
+    if (typeof row.data === 'string') {
+      cache.set(row.id, entry);
+      if (cache.size > CACHED_EVENTS) {
+        cache.delete(cache.keys().next().value);
+      }
+    }
+    // Readers mark alerts as resolved on the event they get.
+    return { ...entry.event, data: { ...entry.event.data } };
+  };
+};
+
 /**
  * Whether an event type filter is a prefix (`job.` or `job.*`).
  *
@@ -137,7 +169,8 @@ const list = async ({ store }, query = {}) => {
 /**
  * The most recent events, newest first.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {ServiceDeps & { read: ReturnType<typeof createEventReader> }} deps
+ * - The store and the event reader
  * @param {{ limit?: number, before?: number, types?: string[] }} [query]
  * - A page cursor and exact types
  * @returns {Promise<VespiaryEvent[]>} The events
@@ -153,7 +186,7 @@ const recent = async (deps, query = {}) => {
     [...params, clampLimit(query.limit, RECENT_LIMIT, MAX_LIST_LIMIT)]
   );
 
-  const events = rows.map(toEvent);
+  const events = rows.map(deps.read);
   if (query.types?.length !== 1 || query.types[0] !== 'alert') {
     return events;
   }
@@ -382,14 +415,17 @@ const startRemoteTail = (deps, options = {}) => {
  * @returns The events log service
  */
 export const createEventsLogService = deps =>
-  bindOperations(deps, {
-    append,
-    list,
-    recent,
-    latest,
-    orchestratorState,
-    maxId,
-    prune,
-    trim,
-    startRemoteTail,
-  });
+  bindOperations(
+    { ...deps, read: createEventReader() },
+    {
+      append,
+      list,
+      recent,
+      latest,
+      orchestratorState,
+      maxId,
+      prune,
+      trim,
+      startRemoteTail,
+    }
+  );

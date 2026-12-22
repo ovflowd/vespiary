@@ -268,7 +268,7 @@ const AskedBy = ({ approval }) =>
  */
 const PendingFiles = ({ node }) => {
   const pending = useResource(
-    signal => api.get('/approvals?state=pending', { signal }),
+    signal => api.get('/approvals?view=summary&state=pending', { signal }),
     [],
     { events: ['approval.*'] }
   );

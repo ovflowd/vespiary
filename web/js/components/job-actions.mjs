@@ -184,7 +184,12 @@ const act = (send, done, reload) => async () => {
  */
 const QueuedActions = ({ job, reload, labelled, denied }) => {
   const id = encodeURIComponent(job.id);
-  return html`<div class="job-moves" role="group" aria-label="Reorder">
+  return html`<div
+      class="job-moves control-row"
+      data-size="small"
+      role="group"
+      aria-label="Reorder"
+    >
       ${labelled ? html`<span aria-hidden="true">Move</span>` : null}
       ${MOVES.map(
         ([to, label]) =>
@@ -385,9 +390,12 @@ const JobCommands = () => {
   const [query, setQuery] = useState('');
   const { data, error, reload } = useResource(
     signal =>
-      api.get(`/jobs?limit=8&q=${encodeURIComponent(query.trim())}`, {
-        signal,
-      }),
+      api.get(
+        `/jobs?view=summary&limit=8&q=${encodeURIComponent(query.trim())}`,
+        {
+          signal,
+        }
+      ),
     [query],
     { events: ['job.*', 'queue.*'] }
   );
@@ -403,7 +411,11 @@ const JobCommands = () => {
     ${data?.jobs.length === 0 ? html`<p>No matching jobs.</p>` : null}
     ${data?.jobs.map(
       (/** @type {any} */ job) =>
-        html`<div class="row-actions" key=${job.id}>
+        html`<div
+          class="row-actions control-row"
+          data-size="small"
+          key=${job.id}
+        >
           <${TruncatedText} text=${job.title} />
           <${StateBadge} state=${job.state} />
           ${runAgainAction({ job, reload, labelled: true })}
@@ -443,7 +455,7 @@ export const JobNoticeAction = ({ row, project, change, title }) => {
     return null;
   }
   const id = row.path.split('/').at(-1);
-  if (row.detail === 'parked') {
+  if (row.state === 'parked') {
     return html`<${RelatedRunAgain} id=${id} />`;
   }
   /** Mark the original notice read after the action succeeds. */
@@ -452,7 +464,7 @@ export const JobNoticeAction = ({ row, project, change, title }) => {
     job: {
       id,
       title,
-      state: row.detail,
+      state: row.state,
       projectId: row.projectId,
     },
     project: project?.name,

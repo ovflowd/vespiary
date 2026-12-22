@@ -22,7 +22,7 @@ import { settle } from './settle.mjs';
 const signInFailed = (provider, output) => {
   switch (provider) {
     case 'claude':
-      return /(?:not logged in|invalid api key|oauth token (?:(?:has )?expired|(?:has been )?revoked))[ ·.:–-]+(?:(?:please )?run \/login|fix external api key)\b|API Error: 401\b.*\b(?:authentication_error|invalid x-api-key|invalid authentication credentials)\b/i.test(
+      return /(?:not logged in|login expired|invalid api key|oauth token (?:(?:has )?expired|(?:has been )?revoked))[ ·.:–-]+(?:(?:please )?run \/(?:login|status)|sign in again|fix external api key)\b|API Error: 401\b.*\b(?:authentication_error|invalid x-api-key|invalid authentication credentials)\b/i.test(
         output
       );
     case 'codex':
@@ -65,6 +65,37 @@ const reportedSignIn = (provider, { error, isError, resultText }) =>
   (provider === 'claude' &&
     isError &&
     (signInFailed(provider, resultText) || claudeSignIn(resultText)));
+
+/** Claude Code's stderr line about a model it cannot check while signed out. */
+const MODEL_NOTE = '[claude-code:unrecognized_model]';
+
+/**
+ * What the provider said about the login, ahead of anything else it printed: a
+ * CLI that is signed out can also complain about the model.
+ * @param {string} provider - Agent CLI
+ * @param {JobStatus} status - Wrapper exit record
+ * @param {string} diagnosis - The failure as the exit describes it
+ */
+const signInReason = (provider, { error, resultText }, diagnosis) => {
+  const result = provider === 'claude' ? resultText : null;
+  const said = [error, result]
+    .flatMap(text => text?.split('\n') ?? [])
+    .find(
+      line =>
+        REPORTED_SIGN_IN.test(line) ||
+        signInFailed(provider, line) ||
+        claudeSignIn(line)
+    )
+    ?.trim()
+    .slice(0, RATE_LIMIT_NOTE_CHARS);
+  const rest = diagnosis
+    .split('\n')
+    .map(line => line.split(MODEL_NOTE, 1)[0].replace(/[:\s]+$/u, ''))
+    .filter(Boolean)
+    .join('\n');
+  const reason = said && !rest.includes(said) ? `${said}: ` : '';
+  return `the account is signed out: ${reason}${rest}`;
+};
 
 /**
  * Requeue without spending an attempt only when a provider limit or sign-in
@@ -147,6 +178,36 @@ const diagnoseResource = async (item, status, events, stderrTail) => {
 };
 
 /**
+ * What the provider refused a finished agent for. A CLI that is signed out can
+ * blame the model too, so the login comes first.
+ * @param {string} provider - Agent CLI
+ * @param {JobStatus | null} status - Wrapper exit record, or null when the
+ * agent is not what failed
+ * @param {{ diagnosis: string, output: string, now: number }} said - The
+ * failure, all its output and the time
+ */
+const refusalOf = (provider, status, { diagnosis, output, now }) => {
+  if (!status) {
+    return {
+      limit: null,
+      signedOut: false,
+      modelRejected: false,
+      reason: diagnosis,
+    };
+  }
+  const limit = usageLimitOf(output, now);
+  const signedOut =
+    !limit &&
+    (signInFailed(provider, output) || reportedSignIn(provider, status));
+  return {
+    limit,
+    signedOut,
+    modelRejected: !signedOut && MODEL_REJECTION.test(output),
+    reason: signedOut ? signInReason(provider, status, diagnosis) : diagnosis,
+  };
+};
+
+/**
  * Fails the job (retryable unless it timed out or its agent could not start),
  * cooling its account down after a rate or usage limit. A usage limit is the
  * account's, not the job's: the job goes back to the queue without using up an
@@ -173,8 +234,6 @@ export const fail = async (runtime, item, status) => {
   const oom = resource?.startsWith('ran out of memory') ?? false;
   const context = events.size ? ` (unit event: ${[...events].join(', ')})` : '';
   const diagnosis = describeFailure(item, status, stderrTail);
-  const message = resource ?? diagnosis + context;
-  const failure = scrubText(message, Infinity, item.token);
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
   const gateFailed = status?.error?.startsWith('blocked: gate failing');
@@ -183,16 +242,20 @@ export const fail = async (runtime, item, status) => {
     !resource &&
     status?.reason === 'exit' &&
     item.stopping === null;
-  const limit = agentFailed ? usageLimitOf(output, now) : null;
+  const { limit, signedOut, modelRejected, reason } = refusalOf(
+    item.state.job.provider,
+    agentFailed ? status : null,
+    { diagnosis, output, now }
+  );
+  const message = resource ?? reason + context;
+  const failure = scrubText(message, Infinity, item.token);
   /** @type {Awaited<ReturnType<typeof coolAccount>>} */
   let usageLimited;
   if (agentFailed) {
-    const { provider } = item.state.job;
     usageLimited = await coolAccount(runtime, item, {
       failure,
       output,
-      signedOut:
-        signInFailed(provider, output) || reportedSignIn(provider, status),
+      signedOut,
       limit,
       now,
     });
@@ -201,7 +264,7 @@ export const fail = async (runtime, item, status) => {
     runtime.queue.fail(item.id, item.token, {
       ...usage,
       error: failure,
-      modelRejected: Boolean(agentFailed && MODEL_REJECTION.test(output)),
+      modelRejected,
       retryable:
         !resource &&
         item.stopping !== 'timeout' &&

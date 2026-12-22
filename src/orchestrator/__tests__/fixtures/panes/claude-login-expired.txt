@@ -1,0 +1,14 @@
+❯ What is left?
+
+● Nothing is left.
+
+✻ Simmered for 3s · done 15:02
+
+❯ Continue
+
+∷ Login expired · Please run /login
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ \x1b[2mOnce fixed, send a message\x1b[0m
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⚠ Not logged in · run /login
+  ⏵⏵ auto mode on (shift+tab to cycle)

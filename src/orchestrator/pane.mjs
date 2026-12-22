@@ -20,6 +20,7 @@ import {
   withoutCode,
 } from './composer.mjs';
 import { MAX_LINE, NOTICE_LINES, PANE_LINES } from './constants.mjs';
+import { showsSignedOut } from './signed-out.mjs';
 
 export { submittedLine } from './composer.mjs';
 
@@ -91,9 +92,10 @@ const limitNotice = (lines, hints, now) => {
 /**
  * The sign-in or first-run screen the live tail shows, if any. Sign-in wins:
  * nothing after it works until someone signs in. None shows while the CLI's
- * own input prompt is live: a screen replaces it, so text that reads like one
- * above a live prompt is a reply quoting it, and treating it as a screen would
- * stop every keypress until a human intervened. A permission dialog hides the
+ * own input prompt is live, unless the CLI itself says beside it that it is
+ * signed out: a screen replaces it, so text that reads like one above a live
+ * prompt is a reply quoting it, and treating it as a screen would stop every
+ * keypress until a human intervened. A permission dialog hides the
  * prompt too, and no sign-in screen reads as one, so sign-in text beside a
  * dialog is a reply quoting it: the dialog wins, keeping its alert and never
  * restarting under a pending approval. First-run screens can read as dialogs
@@ -102,13 +104,14 @@ const limitNotice = (lines, hints, now) => {
  *
  * @param {PaneHints} hints - The provider's patterns
  * @param {string} tail - The live tail
- * @param {{ ready: boolean, dialog: boolean, known: PromptHint | null }} view
- * - Whether the CLI's input prompt and a dialog show, and the named prompt
+ * @param {{ ready: boolean, dialog: boolean, signedOut: boolean, known: PromptHint | null }} view
+ * - Whether the CLI's input prompt, a dialog and a signed-out notice show, and
+ * the named prompt
  * @returns {SetupScreen | null} The screen, or null
  */
-const setupScreen = (hints, tail, { ready, dialog, known }) => {
+const setupScreen = (hints, tail, { ready, dialog, signedOut, known }) => {
   if (ready) {
-    return null;
+    return signedOut ? 'login' : null;
   }
 
   if (!dialog && matchesAny(hints.login, tail)) {
@@ -361,7 +364,10 @@ export const classifyPane = (text, hints, now = Date.now()) => {
     box && transcript ? dialogTail([...lines], box.start, hints) : tail
   );
   const known = namedPrompt(hints, tail, ready);
-  const screen = setupScreen(hints, tail, { ready, dialog, known });
+  const busy = paneBusy(lines, box, hints, { ready, transcript });
+  const signedOut =
+    !busy && !dialog && showsSignedOut(lines, box, history, hints);
+  const screen = setupScreen(hints, tail, { ready, dialog, signedOut, known });
   const prompt = ready
     ? null
     : selectPrompt(hints, tail, { dialog, screen, known });
@@ -370,7 +376,7 @@ export const classifyPane = (text, hints, now = Date.now()) => {
   const offer = known !== null && known.screen === undefined;
 
   return {
-    busy: prompt === null && paneBusy(lines, box, hints, { ready, transcript }),
+    busy: prompt === null && busy,
     ready,
     dialog: dialog && !offer,
     screen,

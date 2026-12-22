@@ -5,6 +5,7 @@ import { useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
 import { ApprovalRow } from './approval-card.mjs';
+import { useApprovalDetail } from './approval-detail.mjs';
 import { ActionButton } from './buttons.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
 import { Badge, usePrefixedId } from './ui.mjs';
@@ -84,7 +85,7 @@ const Note = ({ note, onInput }) => {
 
 /** @param {{detail:DecisionDetail, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, disabled:boolean, denied?:string|null}} props - Choices and their consequences */
 const Options = ({ detail, hasNote, choose, disabled, denied }) =>
-  html`<div class="row approval-actions">
+  html`<div class="row approval-actions control-row" data-size="small">
     ${hasNote && html`<span class="small">Note attached</span>`}
     ${detail.options.map(option => html`<${ActionButton} key=${option.label} onClick=${() => choose?.(option)} disabled=${disabled} denied=${denied} class=${detail.recommendation === option.label ? 'small primary' : 'small'} opensDialog title=${option.consequence}>${option.label}<//>`)}
   </div>`;
@@ -106,8 +107,10 @@ const Consequences = ({ detail }) =>
 /** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null}} props - Decision and answer controls
  * @returns {Markup} Approval card with consequences and an optional note
  */
-export const DecisionCard = ({ approval, check, onChoose, denied }) => {
+export const DecisionCard = ({ approval: listed, check, onChoose, denied }) => {
   useTick(DEADLINE_TICK_MS);
+  const [opened, setOpened] = useState(false);
+  const { approval, waiting } = useApprovalDetail(listed, opened);
   const { text: note, setText: edit, discard } = decisionDraft(approval.ref);
   const [busy, setBusy] = useState(false);
   const detail = /** @type {DecisionDetail} */ (approval.detail);
@@ -143,8 +146,9 @@ export const DecisionCard = ({ approval, check, onChoose, denied }) => {
     check=${check}
     title=${approval.summary}
     actions=${actions}
+    onOpen=${() => setOpened(true)}
   >
-    <${ClampedMarkdown} body=${detail.context} />
+    ${waiting ?? html`<${ClampedMarkdown} body=${detail.context} />`}
     ${detail.detected ? html`<p class="muted small">Created from the orchestrator’s message.</p>` : null}
     <${Outcome} state=${approval.state} detail=${detail} />
     ${open && onChoose && !denied ? html`<${Note} note=${note} onInput=${edit} />` : null}

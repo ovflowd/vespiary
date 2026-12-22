@@ -139,6 +139,18 @@ const NodeFacts = ({ node, metrics, running }) => {
     <${Entry} term="Uptime"
       >${metrics.uptimeSec === null ? DASH : duration(metrics.uptimeSec * 1000)}<//
     >
+    ${
+      metrics.delayMs === null
+        ? null
+        : html`<${Entry} term="Response delay"
+            ><${Tooltip}
+              content=${`How long requests waited for the daemon over the last 10 seconds: ${metrics.delayMs} ms for the slowest 1%, ${metrics.delayMaxMs} ms at most.`}
+              ><button type="button" class="meter-detail">
+                ${metrics.delayMs} ms
+              </button><//
+            ><//
+          >`
+    }
     <${Entry} term="Capacity"
       >${runsNoJobs(node) && !node.jobCapacity ? '0, runs no agents' : capacityLabel(node)}<//
     >
@@ -206,6 +218,7 @@ export const NodeCard = ({ node, jobLimit, reload, status, children }) => {
     </div>
     <div class="stack node-card-stats">
       ${typeof node.stats?.memoryWarning === 'string' ? html`<p role="alert">${node.stats.memoryWarning}</p>` : null}
+      ${typeof node.stats?.eventLoop?.cause === 'string' ? html`<p role="alert">Slow to respond. ${node.stats.eventLoop.cause}</p>` : null}
       <${Meter}
         label=${metrics.cores ? `CPU (${metrics.cores} cores)` : 'CPU'}
         value=${metrics.cpuPct}

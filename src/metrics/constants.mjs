@@ -1,7 +1,36 @@
-import { MINUTE_MS } from '#core/constants.mjs';
+import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 
 /** Host and process sampling interval. */
 export const SAMPLE_MS = 10_000;
+
+/** How often the event loop is checked for being late. */
+export const LOOP_CHECK_MS = 100;
+
+/**
+ * How late the 99th percentile of the checks in a sample, or the worst one,
+ * makes it slow. People and probes notice a pause of half a second.
+ */
+export const LOOP_SLOW = Object.freeze({ p99: 200, max: 500 });
+
+/** Below this a sample is fine again, so a delay near the limit cannot flap. */
+export const LOOP_FINE = Object.freeze({ p99: 100, max: 250 });
+
+/** Slow samples this close are one spell: many stalls repeat every minute. */
+export const LOOP_SPELL_GAP_MS = 1.5 * MINUTE_MS;
+
+/** How long a spell lasts before the alert, and fine samples before its end. */
+export const LOOP_SETTLE_MS = 5 * MINUTE_MS;
+
+/** A daemon that is slow time and again raises one alert in this long. */
+export const LOOP_ALERT_EVERY_MS = 6 * HOUR_MS;
+
+/** Waiting this share of the time for a CPU is a lack of CPU, in percent. */
+export const CPU_WAIT_PCT = 5;
+
+/** The CPU weight of a control group nobody configured. */
+export const DEFAULT_CPU_WEIGHT = 100;
+
+export const CGROUP_ROOT = '/sys/fs/cgroup';
 
 /** How often a running job's worktree size is measured again. */
 export const DISK_EVERY_MS = 5 * MINUTE_MS;

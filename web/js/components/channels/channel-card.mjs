@@ -138,7 +138,7 @@ const StateActions = ({ next, more, run }) => {
     return null;
   }
 
-  return html`<div class="row">
+  return html`<div class="row control-row" data-size="small">
     ${
       next
         ? html`<${ActionButton}
@@ -219,7 +219,7 @@ const ChannelControls = ({ channel, actions, onOpen, onChanged }) => {
   return html`<div class="row end">
     <${StateActions} next=${actions.next} more=${actions.more} run=${run} />
     <span class="spacer"></span>
-    <div class="row">
+    <div class="row control-row" data-size="small">
       ${channel.enabled ? html`<${ActionButton} class="small" onClick=${toggle}>Disable<//>` : null}
       ${actions.next?.action === 'edit' ? null : html`<button type="button" class="small" onClick=${() => onOpen('edit')}><${Icon} name="edit" />Edit</button>`}
       <${ActionButton}

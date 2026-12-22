@@ -51,8 +51,22 @@ vespiary merge-queue resume demo
 ```
 
 The default list shows next up, work in progress and blocked jobs with reasons.
-Use `--json` for complete records including history. Filter the dashboard by Waiting,
-Landing, Failed or Retired. Retired includes landed, equivalent and removed jobs.
+Use `--json` for complete records including history.
+
+In the dashboard, choose Active, Waiting, Landing, Failed or Retired. Tabs with more than
+one page have page controls, and the address remembers the tab, page and page size. A
+selection covers every page of its tab until you change tabs. Each row has the work with its
+position, age and priority, the status with its reason, and the commit with CI, the review verdict
+and the landing approval. Retry, Remove, **Approve Land** and **Check remote history** stay visible
+when they apply. Open the menu at the end of the row to move an entry, change its
+priority, queue a fix or open the review and logs. Hover over or select an underlined
+status for the original message and the tested commits.
+
+Retired lists the newest departures first. It says whether work landed, was already on
+the target, was replaced or was removed, and an earlier failure moves to the status details.
+Who removed an entry and when it left come from the audit log, so older rows can lack them.
+The queue does not record when it found work already on the target.
+
 A newer approval in the same parent chain supersedes the previous job and redirects
 dependencies to its replacement. The old row links to the replacement.
 The replacement also covers the older reviewed range only when its review starts at

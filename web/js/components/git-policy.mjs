@@ -108,7 +108,7 @@ const Cleanup = ({ project }) => {
               ${plan.keep.map((/** @type {any} */ branch) => html`<li>${branch.name} · ${branch.reason}</li>`)}
             </ul>
           </details>
-          <div class="actions">
+          <div class="actions control-row">
             <button type="button" onClick=${() => setPlan(null)}>
               ${plan.deleted ? 'Done' : 'Cancel'}
             </button>

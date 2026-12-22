@@ -2,13 +2,16 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 
 import { requestTextSchema } from './request-thread.mjs';
-import { parseInput, whereClause } from './utils.mjs';
+import { parseInput, sqlList, whereClause } from './utils.mjs';
 
 /** @import { Actor, ServiceDeps } from './types.d.ts' */
 
 const deadline = 10 * MINUTE_MS;
 const note = 'The orchestrator did not answer.';
 const overdue = "waiting_on = 'agent' AND updated_at <= ?";
+// What a person wrote to the orchestrator stays owed by it: handing it back
+// to the people who asked would drop it from the orchestrator's queue.
+const fromPerson = "person_id IS NOT NULL AND source IN ('chat', 'web')";
 
 /** Count overdue requests until the assignee handles them.
  * @param {ServiceDeps} deps - Store and clock
@@ -59,13 +62,17 @@ export const recordWake = async ({ store, clock }, requests) => {
   const pairs = requests
     .map(() => '(CAST(? AS TEXT), CAST(? AS INTEGER))')
     .join(', ');
+  const now = clock.now();
   await store.run(
     `UPDATE requests SET wake_at = ? WHERE waiting_on = 'agent' AND wake_at IS NULL
       AND (id, revision) IN (VALUES ${pairs})`,
-    [
-      clock.now(),
-      ...requests.flatMap(({ id, revision }) => [id, revision ?? 0]),
-    ]
+    [now, ...requests.flatMap(({ id, revision }) => [id, revision ?? 0])]
+  );
+  const ids = requests.map(({ id }) => id);
+  await store.run(
+    `UPDATE web_chat_messages SET received_at = ?
+      WHERE direction = 'in' AND received_at IS NULL AND request_id IN ${sqlList(ids)}`,
+    [now, ...ids]
   );
 };
 
@@ -93,15 +100,42 @@ export const handOff = ({ store, tx, clock }, id, reason, actor) => {
   });
 };
 
+/** Give the orchestrator back what earlier versions took from it when it was
+ * late, so a person's message is still delivered once it recovers.
+ * @param {ServiceDeps} deps - Store
+ */
+export const restoreOwed = async ({ store }) => {
+  const { changes } = await store.run(
+    `UPDATE requests SET waiting_on = 'agent', escalation_reason = NULL
+      WHERE status = 'open' AND waiting_on = 'human' AND kind <> 'approval'
+        AND stale_at IS NOT NULL AND escalation_reason = ? AND ${fromPerson}`,
+    [note]
+  );
+  return changes;
+};
+
 /** Move overdue requests once, including when the orchestrator is stopped.
+ * A person's own message is only marked late and stays with the orchestrator.
  * @param {ServiceDeps} deps - Store and clock
  */
 export const checkStale = ({ store, tx, clock }) =>
   tx.run(async () => {
     const now = clock.now();
+    const late = await store.all(
+      `UPDATE requests SET stale_at = ?
+        WHERE ${overdue} AND stale_at IS NULL AND ${fromPerson} RETURNING id`,
+      [now, now - deadline]
+    );
+    for (const { id } of late) {
+      await tx.append(
+        'request.escalated',
+        { kind: 'request', id },
+        { requestId: id, by: 'Vespiary', waitingOn: 'agent', timedOut: true }
+      );
+    }
     const rows = await store.all(
       `UPDATE requests SET waiting_on = 'human', updated_at = ?, stale_at = ?, escalation_reason = ?
-        WHERE ${overdue} RETURNING id`,
+        WHERE ${overdue} AND NOT (${fromPerson}) RETURNING id`,
       [now, now, note, now - deadline]
     );
     for (const { id } of rows) {
@@ -111,5 +145,5 @@ export const checkStale = ({ store, tx, clock }) =>
         { requestId: id, by: 'Vespiary', waitingOn: 'human', timedOut: true }
       );
     }
-    return rows.length;
+    return late.length + rows.length;
   });

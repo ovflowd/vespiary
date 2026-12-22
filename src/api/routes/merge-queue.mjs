@@ -20,7 +20,9 @@ export const MERGE_ROUTES = [
         queues.flatMap(q => q.entries.map(e => e.head))
       );
       const ids = queues.flatMap(q =>
-        q.entries.flatMap(e => (e.state === 'removed' ? [] : [e.id, e.review]))
+        q.entries.flatMap(e =>
+          e.state === 'removed' ? [e.id] : [e.id, e.review]
+        )
       );
       const labels = await ctx.services.jobs.mergeLabels([...new Set(ids)]);
       return queues.map(q => ({

@@ -93,6 +93,8 @@ export const groupNotices = (rows, state, now, groupAdvisories = true) => {
     let id = row.key;
     if (row.sourceNode && groupAdvisories) {
       id = JSON.stringify([row.kind, row.sourceNode.id, row.severity]);
+    } else if (row.failure) {
+      id = JSON.stringify([row.kind, row.projectId, row.failure.series]);
     } else if (!actionable(row) && row.kind !== 'job') {
       id = JSON.stringify([
         row.kind,
@@ -123,6 +125,17 @@ const priority = row =>
   Number(actionable(row));
 
 /**
+ * A newer, milder notice about the same work must not hide an unread failure
+ * from people who are only told about critical ones.
+ * @param {Item[]} group - Notices of one piece of work, newest first
+ * @param {Map<string,number|undefined>} state - Read decisions
+ */
+const worst = (group, state) =>
+  group
+    .filter(row => row === group[0] || state.get(row.key) !== -1)
+    .toSorted((a, b) => priority(b) - priority(a))[0].severity;
+
+/**
  * Rebuild after a personal change so hidden rows cannot stay in a group.
  * @param {Item[]} rows - Current sources
  * @param {{state:Map<string,number|undefined>,muted:Set<string>,now:number,groupAdvisories?:boolean}} options - Personal decisions and display grouping
@@ -131,6 +144,11 @@ export const feedOf = (rows, { state, muted, now, groupAdvisories }) => {
   const groups = groupNotices(rows, state, now, groupAdvisories);
   let informational = 0;
   return [...groups.values()]
+    .map(group =>
+      group[0].failure
+        ? [{ ...group[0], severity: worst(group, state) }, ...group.slice(1)]
+        : group
+    )
     .toSorted(([a], [b]) => priority(b) - priority(a) || b.at - a.at)
     .filter(
       ([row]) =>
@@ -138,7 +156,7 @@ export const feedOf = (rows, { state, muted, now, groupAdvisories }) => {
         (!muted.has(row.kind) && (actionable(row) || ++informational <= limit))
     )
     .map(group => {
-      const [{ sourceNode, ...row }, ...earlier] = group;
+      const [{ sourceNode, failure, ...row }, ...earlier] = group;
       const expand = earlier.length > 0;
       const summary = sourceNode
         ? `${group.length} security alerts on ${sourceNode.name}`
@@ -147,7 +165,12 @@ export const feedOf = (rows, { state, muted, now, groupAdvisories }) => {
         ...row,
         actionable: actionable(row),
         read: group.every(entry => state.get(entry.key) === -1),
-        occurrences: group.length,
+        occurrences: failure
+          ? group.reduce(
+              (count, entry) => count + (entry.failure?.count ?? 1),
+              0
+            )
+          : group.length,
         summary: expand ? summary : undefined,
         history: expand
           ? earlier.map(({ key, title, detail, path, at }) => ({

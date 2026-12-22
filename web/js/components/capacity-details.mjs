@@ -131,6 +131,21 @@ const health = pool => {
 };
 
 /**
+ * @param {{pool:CapacityPool}} props - Scheduler snapshot
+ * @returns {Markup} Admission status badge
+ */
+export const AdmissionBadge = ({ pool }) => {
+  if (waitingForMemory(pool)) {
+    return html`<${Badge} tone="warn">Waiting for memory<//>`;
+  }
+  const pressure = pool.pressure || pool.reason === 'Memory pressure';
+  const tone = pool.reason ? 'warn' : 'ok';
+  return html`<${Badge} tone=${pressure ? 'danger' : tone}
+    >${pressure ? 'Memory pressure' : (pool.reason ?? 'Ready to admit')}<//
+  >`;
+};
+
+/**
  * Explain which guard blocks the next launch.
  * @param {{pool:CapacityPool}} props - Scheduler snapshot
  * @returns {Markup} Admission decision
@@ -138,20 +153,14 @@ const health = pool => {
 const Admission = ({ pool }) => {
   const remaining = Math.max(0, pool.max - pool.used - pool.reserved);
   const hostLimited = pool.free !== undefined && pool.free < remaining;
-  if (waitingForMemory(pool)) {
-    const available = hostLimited
-      ? `${bytes(pool.free)} available on the host`
-      : `${bytes(remaining)} left in the pool`;
-    const detail = pool.nextEstimate
+  const available = hostLimited
+    ? `${bytes(pool.free)} available on the host`
+    : `${bytes(remaining)} left in the pool`;
+  const detail =
+    waitingForMemory(pool) && pool.nextEstimate
       ? `needs ${bytes(pool.nextEstimate)}, ${available}`
       : null;
-    return html`<${Badge} tone="warn">Waiting for memory<//>${detail}`;
-  }
-  const pressure = pool.pressure || pool.reason === 'Memory pressure';
-  const tone = pool.reason ? 'warn' : 'ok';
-  return html`<${Badge} tone=${pressure ? 'danger' : tone}
-    >${pressure ? 'Memory pressure' : (pool.reason ?? 'Ready to admit')}<//
-  >`;
+  return html`<${AdmissionBadge} pool=${pool} />${detail}`;
 };
 
 /**

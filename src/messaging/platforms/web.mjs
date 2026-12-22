@@ -199,6 +199,24 @@ export class WebPlatform extends PlatformBase {
   }
 
   /**
+   * Ties a person's message to the request it became. The panel shows it as
+   * received only once the orchestrator got that request.
+   *
+   * @param {{ chatId: string, messageId: string }} message - The message
+   * @param {string} requestId - The request
+   * @returns {Promise<void>}
+   */
+  async forwarded({ chatId, messageId }, requestId) {
+    const personId = personOfChat(chatId);
+    const id = Number(messageId);
+
+    if (personId && Number.isSafeInteger(id)) {
+      await this.#chat.linkRequest(personId, id, requestId);
+      this.announce(personId, id);
+    }
+  }
+
+  /**
    * There are no groups.
    *
    * @returns {Promise<GroupInfo[]>} None
@@ -237,7 +255,8 @@ export class WebPlatform extends PlatformBase {
    * Refresh a person's panels without storing a rendered copy of their inbox.
    *
    * @param {string} personId - The person
-   * @param {number} [messageId] - The changed message, absent for inbox delivery
+   * @param {number} [messageId] - The changed message, absent for inbox
+   * delivery and read marks
    * @returns {void}
    */
   announce(personId, messageId) {

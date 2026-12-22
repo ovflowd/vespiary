@@ -1,5 +1,6 @@
 export { textOfMarkdown as plainText } from '../components/markdown/parse.mjs';
-import { computed, effect, signal } from '@preact/signals';
+export { chatPaste, snippetLines } from './chat-paste.mjs';
+import { computed, effect, signal, untracked } from '@preact/signals';
 
 import { api, ApiError } from './api.mjs';
 import { unreadOf } from './conversation.mjs';
@@ -8,7 +9,7 @@ import { rights } from './rights.mjs';
 import { authState } from './session.mjs';
 import { status } from './status.mjs';
 
-/** @import { ChatCommand, ChatFile, ChatMessage } from '../types.d.ts' */
+/** @import { ChatCommand, ChatFile, ChatMessage, ChatWait } from '../types.d.ts' */
 
 /** The event that tells a person's sessions their thread changed. */
 const CHAT_EVENT = 'webchat.message';
@@ -22,6 +23,9 @@ export const DEFAULT_WIDTH = 448;
 
 /** The share of the window the panel may take at most. */
 const MAX_SHARE = 0.6;
+
+/** How often an open panel asks after an answer it waits for. */
+const WAIT_POLL_MS = 10_000;
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -39,6 +43,9 @@ export const chatMessages = signal(/** @type {ChatMessage[]} */ ([]));
 
 /** The last message the person read. */
 export const chatReadId = signal(0);
+
+/** The answer the orchestrator still owes, if any. */
+export const chatWaiting = signal(/** @type {ChatWait | null} */ (null));
 
 /** Whether the thread is loading for the first time. */
 export const chatLoading = signal(false);
@@ -99,19 +106,6 @@ const serverUnread = signal(/** @type {number|null} */ (null));
 export const chatUnread = computed(
   () => serverUnread.value ?? unreadOf(chatMessages.value, chatReadId.value)
 );
-
-/**
- * Whether the orchestrator owes the person an answer: their last message is
- * newer than its last one.
- *
- * @param {ChatMessage[]} messages - The thread
- * @returns {boolean} True while it works on an answer
- */
-export const awaitingAnswer = messages => {
-  const last = messages.at(-1);
-
-  return Boolean(last && last.direction === 'in' && last.receivedAt);
-};
 
 /**
  * The commands that complete what the person typed: only while the text is a
@@ -310,6 +304,7 @@ export const resetChat = () => {
   chatMessages.value = [];
   chatReadId.value = 0;
   serverUnread.value = null;
+  chatWaiting.value = null;
   chatLoading.value = false;
   chatSending.value = false;
   chatCommands.value = null;
@@ -359,12 +354,17 @@ export const saveChatPreference = (key, value) => {
  * One page of the thread.
  *
  * @param {number | undefined} after - Only what came after this message
- * @returns {Promise<{ messages: ChatMessage[], readId: number,unread:number }>} The page
+ * @returns {Promise<{ messages: ChatMessage[], readId: number, unread: number, waiting?: ChatWait | null }>}
+ * The page
  */
 const readPage = after =>
   after === undefined
     ? api.get('/messaging/web/messages')
     : api.get(`/messaging/web/messages?after=${after}`);
+
+/** Numbers the reads, so an answer that arrives late is not taken as current. */
+let reads = 0;
+let newestRead = 0;
 
 /**
  * Reads the thread: the newest page first, then what came after a given
@@ -376,6 +376,8 @@ const readPage = after =>
 export const loadChat = async after => {
   const generation = chatGeneration;
   const first = chatMessages.value.length === 0 && after === undefined;
+  reads += 1;
+  const turn = reads;
 
   if (first) {
     chatLoading.value = true;
@@ -391,8 +393,12 @@ export const loadChat = async after => {
       after === undefined
         ? answer.messages
         : mergeMessages(chatMessages.value, answer.messages);
-    serverUnread.value = answer.unread;
     chatReadId.value = Math.max(chatReadId.value, answer.readId);
+    if (turn > newestRead) {
+      newestRead = turn;
+      serverUnread.value = answer.unread;
+      chatWaiting.value = answer.waiting ?? null;
+    }
     chatError.value = null;
   } catch (error) {
     if (generation !== chatGeneration) {
@@ -523,6 +529,45 @@ export const markChatRead = async () => {
 };
 
 /**
+ * Reads again from the person's latest message, whose received mark and wait
+ * change without a new message.
+ *
+ * @returns {void}
+ */
+const refreshWait = () => {
+  const mine = chatMessages
+    .peek()
+    .findLast(message => message.direction === 'in');
+
+  if (connection.peek() !== 'offline' && !document.hidden) {
+    void loadChat(Math.max(0, (mine?.id ?? lastId()) - 1));
+  }
+};
+
+/**
+ * Keeps an open panel's wait current: why an answer is late changes with the
+ * orchestrator, not with the thread.
+ *
+ * @param {number} generation - The session it belongs to
+ * @returns {() => void} Stops asking
+ */
+const followWait = generation => {
+  const waits = computed(() => chatOpen.value && chatWaiting.value !== null);
+
+  return effect(() => {
+    if (generation !== chatGeneration || !waits.value) {
+      return undefined;
+    }
+
+    // The read itself changes the thread; following that would never end.
+    untracked(refreshWait);
+    const timer = setInterval(refreshWait, WAIT_POLL_MS);
+
+    return () => clearInterval(timer);
+  });
+};
+
+/**
  * Follows the thread for the signed-in person: loads it, reads what each
  * chat event announces, reads again after the stream reconnects, and marks it
  * read while it is shown.
@@ -537,11 +582,13 @@ export const followChat = () => {
     if (generation !== chatGeneration) {
       return;
     }
-    const messageId = Number(event.data?.messageId ?? 0);
+    // Without a message only the read state changed, as in another tab.
+    const messageId = Number(event.data?.messageId ?? Infinity);
     const from = Math.max(0, Math.min(lastId(), messageId - 1));
 
     void loadChat(from);
   });
+  const stopWaiting = followWait(generation);
   let wasOpen = connection.value === 'open';
   const stopReconnect = effect(() => {
     const open = connection.value === 'open';
@@ -564,55 +611,10 @@ export const followChat = () => {
 
   return () => {
     unsubscribe();
+    stopWaiting();
     stopReconnect();
     stopRead();
   };
-};
-
-/**
- * Counts clipboard lines without allocating a string per line.
- *
- * @param {string} text - Clipboard text
- * @returns {number} Lines, including a final empty one
- */
-export const snippetLines = text => {
-  const newline = /\r\n?|\n/g;
-  let lines = 1;
-  while (newline.test(text)) {
-    lines += 1;
-  }
-  return lines;
-};
-
-/**
- * Prefer files over their clipboard text representations. Some browsers
- * expose screenshots only through items.
- *
- * @param {DataTransfer} data - Clipboard contents
- * @returns {{files: File[], snippet?: string}} Empty for native inline paste
- */
-export const chatPaste = data => {
-  const files = Array.from(data.files ?? []);
-  if (!files.length) {
-    for (const item of Array.from(data.items ?? [])) {
-      const file = item.kind === 'file' && item.getAsFile();
-      if (file) {
-        files.push(file);
-      }
-    }
-  }
-  if (files.length) {
-    return { files };
-  }
-
-  const snippet = data.getData('text/plain');
-  if (snippet.length > 1000 || snippetLines(snippet) > 20) {
-    return {
-      files: [new File([snippet], 'pasted.txt', { type: 'text/plain' })],
-      snippet,
-    };
-  }
-  return { files };
 };
 
 /**

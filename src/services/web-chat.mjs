@@ -110,6 +110,25 @@ const markReceived = async ({ store, clock }, personId, messageId) => {
 };
 
 /**
+ * Records which request a person's message became. The orchestrator may have
+ * been given that request already.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} personId - Whose message
+ * @param {number} messageId - The message
+ * @param {string} requestId - The request
+ * @returns {Promise<void>}
+ */
+const linkRequest = async ({ store }, personId, messageId, requestId) => {
+  await store.run(
+    `UPDATE web_chat_messages SET request_id = ?,
+       received_at = (SELECT wake_at FROM requests WHERE id = ?)
+     WHERE id = ? AND person_id = ? AND direction = 'in'`,
+    [requestId, requestId, messageId, personId]
+  );
+};
+
+/**
  * Records a stored upload, not attached to a message yet.
  *
  * @param {ServiceDeps} deps - The store and clock
@@ -336,6 +355,7 @@ export const createWebChatService = deps =>
     notices,
     markRead,
     markReceived,
+    linkRequest,
     addUpload,
     upload,
     pendingUploads,

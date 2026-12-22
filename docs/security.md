@@ -233,6 +233,12 @@ Vespiary reads only `__Host-vsp_session` over HTTPS and only `vsp_session` over 
 Authenticated API responses default to `Cache-Control: no-store`. Event streams also disallow
 transformation by proxies. Request logs use route templates and omit path values and queries.
 
+The length of a compressed answer can give away a secret next to text an attacker chose (BREACH). So
+Vespiary never compresses routes that can carry a credential, a sign-in code or a terminal, such as
+`/auth`, `/secrets`, `/tokens` and `/settings`, nor any API answer a page of another site asked for
+(`Sec-Fetch-Site`). A proxy in front that compresses by itself does not know these exceptions: turn
+that off for `/api/`.
+
 ## The log
 
 The Logs page, `GET /api/v1/logs` and `vespiary logs` read two tables the cluster shares:

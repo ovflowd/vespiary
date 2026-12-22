@@ -131,6 +131,7 @@ export function FollowupsList({
               }
               <${DataTable}
                 class="card flush table-wrap finding-table"
+                footer=${!detail && html`<${Pagination} page=${state.page} size=${state.size} total=${state.rows.length} change=${state.change} />`}
                 caption="Review follow-ups"
                 columns=${[
                   selectable
@@ -150,7 +151,6 @@ export function FollowupsList({
               >
                 ${visible.map(item => html`<${FindingRow} key=${item.id} item=${item} admin=${admin} detail=${Boolean(detail)} items=${items} refresh=${refresh} checked=${checked.includes(item.id)} toggle=${selectable ? () => check(checked.includes(item.id) ? checked.filter(id => id !== item.id) : [...checked, item.id]) : null} />`)}
               <//>
-              ${!detail && html`<${Pagination} page=${state.page} size=${state.size} total=${state.rows.length} change=${state.change} />`}
             `
           : html`<${Empty} title="No matching follow-ups"
               ><button type="button" onClick=${() => apply(defaults)}>
@@ -235,7 +235,7 @@ function FindingDetail({ item, items, file, selectable }) {
         <strong>Reproduction</strong
         ><${Markdown} source=${f.reproduction || 'Unavailable'} />
         <strong>Suggestion</strong><${Markdown} source=${f.suggestion} />
-        <div class="row">
+        <div class="row control-row">
           <a href=${href(jobPath(item.workId))}>Work item</a
           ><${RelatedRunAgain} id=${item.workId} />
           <a href=${href(jobPath(item.reviewId))}>Review report</a

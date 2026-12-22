@@ -347,6 +347,41 @@ describe('progress reporter', () => {
     );
     assert.doesNotMatch(privateNotices(h)[1]?.text ?? '', /help me/);
   });
+
+  it('never reminds an owner of a message they sent themselves', async () => {
+    h = await createHarness();
+    const { requests } = h.services;
+    const people = await h.services.people.list();
+    const alice = people.find(person => person.name === 'Alice');
+    const bob = people.find(person => person.name === 'Bob');
+    assert.ok(alice && bob);
+    /** @param {string} personId - The writer
+     * @param {string} title - What it is called */
+    const write = (personId, title) =>
+      requests.post({
+        title,
+        text: 'Any news?',
+        source: 'chat',
+        personId,
+        fromLabel: 'someone via WhatsApp',
+      });
+    await write(alice.id, 'Mine');
+    h.clock.advance(31 * 60_000);
+    await h.hub.progress.checkUnanswered();
+    await h.hub.drainOutbox();
+    assert.deepEqual(privateNotices(h), []);
+
+    await write(alice.id, 'Mine again');
+    await write(bob.id, 'From Bob');
+    h.clock.advance(31 * 60_000);
+    await h.hub.progress.checkUnanswered();
+    await h.hub.drainOutbox();
+    const notices = privateNotices(h);
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0]?.to, PHONES.alice);
+    assert.match(notices[0]?.text ?? '', /From Bob/);
+    assert.doesNotMatch(notices[0]?.text ?? '', /Mine/);
+  });
 });
 
 describe('daily brief', () => {

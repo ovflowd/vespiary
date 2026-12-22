@@ -7,7 +7,7 @@ import { Icon } from './icons.mjs';
 /**
  * A native disclosure, optionally a card with a preview while closed.
  *
- * @param {{ label: Markup, icon?: string, card?: boolean, preview?: string, open?: boolean, hidden?: boolean, class?: string, boxRef?: import('preact').Ref<HTMLDetailsElement>, command?: string, children?: Markup }} props - The summary, initial state and content
+ * @param {{ label: Markup, icon?: string, card?: boolean, preview?: string, open?: boolean, hidden?: boolean, class?: string, boxRef?: import('preact').Ref<HTMLDetailsElement>, command?: string, onToggle?: (event: Event & { currentTarget: HTMLDetailsElement }) => void, children?: Markup }} props - The summary, initial state and content
  * @returns {Markup} The disclosure
  */
 export const Disclosure = ({
@@ -20,17 +20,19 @@ export const Disclosure = ({
   class: extra,
   boxRef,
   command,
+  onToggle,
   children,
 }) =>
   html`<details
     ref=${boxRef}
     class=${classes('disclosure', card && 'card', extra)}
     open=${open}
+    onToggle=${onToggle}
     hidden=${hidden}
   >
     <summary>
       ${icon ? html`<${Icon} name=${icon} />` : null}
-      <span>${label}</span>
+      <span class="disclosure-label">${label}</span>
       <span class="disclosure-chevron"><${Icon} name="down" /></span>
       ${preview ? html`<span class="disclosure-preview">${preview}</span>` : null}
     </summary>

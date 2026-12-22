@@ -68,7 +68,7 @@ const COLUMNS = [
  * @returns {Markup} The buttons
  */
 const ProjectActions = ({ project, onEdit, onRemove }) =>
-  html`<div class="row-actions">
+  html`<div class="row-actions control-row" data-size="small">
     ${
       isFileProject(project)
         ? html`<${ActionButton}
@@ -131,11 +131,11 @@ const ProjectRow = ({ project, icon, git, onEdit, onRemove }) =>
       />
     </td>
     <td>
-      ${project.ci && html`<div class="row"><button type="button" class="small" aria-label=${`CI for ${project.name}`} onClick=${() => setQuery({ ci: project.id })}>CI</button><${CiChip} ci=${project.ci.problem ? { state: 'unknown' } : project.ci.current} /></div>`}
+      ${project.ci && html`<div class="row control-row"><button type="button" class="small" aria-label=${`CI for ${project.name}`} onClick=${() => setQuery({ ci: project.id })}>CI</button><${CiChip} ci=${project.ci.problem ? { state: 'unknown' } : project.ci.current} /></div>`}
       ${project.defaultBranch ? html`<${TruncatedText} text=${project.defaultBranch}><span>${project.defaultBranch}</span><//>` : html`<span class="muted">default</span>`}
     </td>
     <td>
-      <div class="row">
+      <div class="row control-row">
         ${project.pushBranches || clusterPush(project.sourceKind) ? html`<${Badge} tone="info" plain=${true}>${clusterPush(project.sourceKind) ? CLUSTER_PUSH_NOTE : 'pushes branches'}<//>` : !isFileProject(project) && html`<span class="muted small">Branches stay local. Pushing is off by default without verified write access.</span>`}
         ${project.setupCommand ? html`<${Badge} plain=${true} detail=${html`<code>${project.setupCommand}</code>`}>setup command<//>` : null}
         ${project.labels.map((/** @type {string} */ label) => html`<${Badge} plain=${true}>${label}<//>`)}

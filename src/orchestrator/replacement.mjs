@@ -65,7 +65,8 @@ const promptBlocker = async (driver, session) => {
   const hints = runtime.getProvider(session.provider).paneHints;
   const text = await driver.captureInput(hints);
   const view = classifyPane(text, hints, runtime.clock.now());
-  if (view.screen) {
+  // A CLI signed out beside its live prompt can still hold a draft.
+  if (view.screen && !view.ready) {
     return quotedScreen(text, hints) ? UNREADABLE : undefined;
   }
   if (limitMenu(view.prompt)) {

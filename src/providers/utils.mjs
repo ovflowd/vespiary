@@ -206,6 +206,13 @@ export const copyPaneHints = hints => ({
   reply: [...hints.reply],
   ...(hints.failed && { failed: [...hints.failed] }),
   login: [...hints.login],
+  ...(hints.signedOut && {
+    signedOut: {
+      footer: [...hints.signedOut.footer],
+      notice: [...hints.signedOut.notice],
+      refusal: [...hints.signedOut.refusal],
+    },
+  }),
   setup: [...hints.setup],
   ...(hints.select && { select: [...hints.select] }),
   ...(hints.question && { question: [...hints.question] }),

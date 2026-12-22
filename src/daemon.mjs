@@ -460,6 +460,7 @@ const checkHooks = async ({ paths, config, services, log }) => {
 const prepareRequests = async ({ requests }) => {
   await requests.closeObsolete();
   await requests.answerBacklog();
+  await requests.restoreOwed();
   await requests.checkStale();
 };
 

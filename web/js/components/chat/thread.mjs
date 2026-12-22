@@ -1,17 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import {
-  awaitingAnswer,
-  dayLabel,
-  plainText,
-  sameDay,
-} from '../../lib/chat.mjs';
+import { dayLabel, plainText, sameDay } from '../../lib/chat.mjs';
 import { truncate } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { SkeletonText } from '../skeleton.mjs';
 import { ChatMessageItem } from './message.mjs';
+import { ChatWaiting, delayText } from './waiting.mjs';
 
-/** @import { ChatMessage, Markup } from '../../types.d.ts' */
+/** @import { ChatMessage, ChatWait, Markup } from '../../types.d.ts' */
 
 /** How much of an answer the screen reader announces. */
 const ANNOUNCED_CHARS = 300;
@@ -19,12 +14,13 @@ const ANNOUNCED_CHARS = 300;
 /**
  * The last finished answer, for the screen reader, without its Markdown. The
  * log is not live, so sent messages, progress lines and reloads are not read
- * out, and the answer only once.
+ * out, and the answer only once. A reply that becomes late is said too.
  *
- * @param {{ messages: ChatMessage[] }} props - The thread
+ * @param {{ messages: ChatMessage[], waiting?: ChatWait | null }} props - The
+ * thread, and the answer it waits for
  * @returns {Markup} A polite live region
  */
-export const Announcer = ({ messages }) => {
+export const Announcer = ({ messages, waiting }) => {
   const last = messages.findLast(
     message => message.direction === 'out' && message.kind !== 'progress'
   );
@@ -37,6 +33,14 @@ export const Announcer = ({ messages }) => {
       setText(`Vespiary: ${truncate(plainText(last.text), ANNOUNCED_CHARS)}`);
     }
   }, [last?.id]);
+
+  const delay = delayText(waiting);
+
+  useEffect(() => {
+    if (delay) {
+      setText(delay);
+    }
+  }, [delay]);
 
   return html`<div class="sr-only" aria-live="polite">${text}</div>`;
 };
@@ -79,14 +83,15 @@ export const useStickToBottom = (ref, count) => {
 
 /**
  * The thread's items: a day separator where the date changes, each message,
- * and the working line while an answer is owed.
+ * and the state of the answer while one is owed.
  *
  * @param
- * {{ messages: ChatMessage[], uploadSrc: (id: string) => string, now?: number }}
- * props - The thread, where uploads are served, and the current time
+ * {{ messages: ChatMessage[], uploadSrc: (id: string) => string, now?: number, waiting?: ChatWait | null }}
+ * props - The thread, where uploads are served, the current time, and the
+ * answer it waits for
  * @returns {Markup} The list items
  */
-export const ThreadItems = ({ messages, uploadSrc, now }) => {
+export const ThreadItems = ({ messages, uploadSrc, now, waiting }) => {
   const lastMine = messages.findLast(message => message.direction === 'in');
 
   const items = messages.flatMap((message, index) => {
@@ -111,13 +116,7 @@ export const ThreadItems = ({ messages, uploadSrc, now }) => {
   });
 
   return html`${items}
-  ${
-    awaitingAnswer(messages)
-      ? html`<li class="chat-working small muted" key="working">
-          <${SkeletonText} count=${1} label="Working…" />
-        </li>`
-      : null
-  }`;
+  ${waiting ? html`<${ChatWaiting} key="waiting" waiting=${waiting} />` : null}`;
 };
 
 /**

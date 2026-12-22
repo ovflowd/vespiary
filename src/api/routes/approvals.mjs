@@ -8,6 +8,7 @@ import {
   APPROVAL_SHORT_REF_LENGTH,
 } from '#services/constants.mjs';
 import { decisionAnswer, isDecision } from '#services/decision-input.mjs';
+import { listView, viewApprovals } from '#services/list-view.mjs';
 import { ruleInput } from '#services/standing-approvals.mjs';
 import { idCursor } from '#services/utils.mjs';
 
@@ -101,6 +102,7 @@ export const listQuery = z.object({
   state: z
     .enum(['pending', 'approved', 'denied', 'expired', 'cancelled', 'decided'])
     .optional(),
+  view: listView,
   q: z.string().max(200).optional(),
   kinds: z
     .string()
@@ -132,7 +134,9 @@ const listApprovals = async (ctx, request) => {
     projectIds,
   });
 
-  return { approvals };
+  return {
+    approvals: viewApprovals(approvals, query.view),
+  };
 };
 
 /**
@@ -321,6 +325,7 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/approvals',
+    config: { etag: true },
     preHandler: requireRead(),
     handler: listApprovals,
   },

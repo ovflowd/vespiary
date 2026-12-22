@@ -174,7 +174,9 @@ const openMenu = async canvas => {
 export const OpenMenu = {
   render: args =>
     html`<div class="card">
-      <div class="row row-actions"><${Example} ...${args} /></div>
+      <div class="row row-actions control-row" data-size="small">
+        <${Example} ...${args} />
+      </div>
     </div>`,
   play: async ({ canvas }) => {
     await openMenu(canvas);
@@ -190,7 +192,7 @@ export const OpenMenu = {
 export const RightToLeft = {
   render: args =>
     html`<div dir="rtl" class="card">
-      <div class="row row-actions">
+      <div class="row row-actions control-row" data-size="small">
         <${Example} ...${args} small variant="primary" />
       </div>
     </div>`,

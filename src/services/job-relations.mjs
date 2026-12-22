@@ -167,13 +167,17 @@ export function relationFilter(type) {
  * @param {Job} job - Review root
  * @param {Row[]} rows - Direct links */
 async function includeRounds(store, job, rows) {
+  // SQLite prefers a relation filter over the review root and then walks the
+  // relations of every review, so select those rounds here instead.
   const rounds = await store.all(
     `SELECT ${columns} FROM jobs j JOIN job_relations r ON j.id=r.job_id
-JOIN jobs work ON work.id=r.related_id AND work.project_id=j.project_id
-${roots} WHERE j.review_root=? AND j.project_id=? AND r.related_id<>? AND r.relation IN ('reviewOf','fixOf') ORDER BY r.created_at,r.job_id`,
+${roots} WHERE j.review_root=? AND j.project_id=? AND r.related_id<>?
+AND EXISTS (SELECT 1 FROM jobs work WHERE work.id=r.related_id AND work.project_id=j.project_id) ORDER BY r.created_at,r.job_id`,
     [job.id, job.projectId, job.id]
   );
   for (const row of rounds) {
-    rows.push({ ...row, owner: job.id });
+    if (['reviewOf', 'fixOf'].includes(row.relation)) {
+      rows.push({ ...row, owner: job.id });
+    }
   }
 }

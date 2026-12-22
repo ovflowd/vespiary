@@ -5,6 +5,7 @@ import { notFound } from '#core/errors.mjs';
 import { jobWithCi } from '#services/ci.mjs';
 import { JOB_STATES, RELATION_FILTERS } from '#services/constants.mjs';
 import { removeSchema } from '#services/jobs.mjs';
+import { listView, viewJobs } from '#services/list-view.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import {
@@ -22,6 +23,7 @@ import {
 import {
   AUDIT_DELETED_IDS,
   DEFAULT_TAIL_LINES,
+  MAX_JOB_IDS,
   MAX_JOB_PAGE,
   MAX_TAIL_LINES,
 } from '../constants.mjs';
@@ -33,6 +35,7 @@ import {
   jobSearchQuery,
   mountRoutes,
   queryFlag,
+  queryList,
   samplesQuery,
   validate,
 } from '../helpers.mjs';
@@ -58,6 +61,11 @@ export const listQuery = z
     project: z.string().min(1).optional(),
     parent: z.string().min(1).optional(),
     relation: z.enum(RELATION_FILTERS).optional(),
+    ids: queryList.refine(
+      ids => (ids?.length ?? 0) <= MAX_JOB_IDS,
+      `at most ${MAX_JOB_IDS} ids`
+    ),
+    view: listView,
     q: jobSearchQuery,
     offset: z.coerce.number().int().min(0).max(2147483647).optional(),
     before: idCursor.optional(),
@@ -81,7 +89,8 @@ export const tailQuery = z
  * Jobs filtered by state, project, parent and search text, paged with `before` (older) or
  * `after` (newer) and `limit`, with how many match and how many of those are
  * newer than the page; of the caller's projects only, when it is limited to
- * some, and naming no parent out of them.
+ * some, and naming no parent out of them. With `view=summary` each job has
+ * only what a list shows.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -102,6 +111,7 @@ const listJobs = async (ctx, request) => {
     project: query.project,
     projectIds,
     parentId: query.parent,
+    ids: query.ids,
     q: query.q,
     relation: query.relation,
     offset: query.offset,
@@ -112,7 +122,10 @@ const listJobs = async (ctx, request) => {
   const jobs = await withVisibleParents(ctx.services, auth, page.jobs);
 
   const decorated = await ctx.services.ci.decorate(jobs);
-  return { ...page, jobs: decorated };
+  return {
+    ...page,
+    jobs: viewJobs(decorated, query.view),
+  };
 };
 
 /**
@@ -335,7 +348,13 @@ const ROUTES = [
   ...STACK_ROUTES,
   ...PUSH_ROUTES,
   ...MERGE_ROUTES,
-  { method: 'GET', url: '/jobs', preHandler: requireRead(), handler: listJobs },
+  {
+    method: 'GET',
+    url: '/jobs',
+    config: { etag: true },
+    preHandler: requireRead(),
+    handler: listJobs,
+  },
   {
     method: 'POST',
     url: '/jobs/delete',

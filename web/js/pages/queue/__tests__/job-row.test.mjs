@@ -121,9 +121,9 @@ describe('queue job row', () => {
     assert.equal(shortModel('custom/release:8b'), 'custom/release:8b');
   });
 
-  it('a job parked after its only attempt shows 1 of 1, never attempt 2 of 1', () => {
+  it('a job parked after its only attempt omits the attempt counter', () => {
     const text = texts(cells(job({ state: 'parked', attempts: 1 }))).join(' ');
-    assert.match(text, /1 of 1 attempts failed/);
+    assert.doesNotMatch(text, /1\/1/);
     assert.doesNotMatch(text, /attempt 2 of 1/);
   });
 
@@ -131,7 +131,7 @@ describe('queue job row', () => {
     const text = texts(
       cells(job({ state: 'running', attempts: 1, maxAttempts: 3 }))
     ).join(' ');
-    assert.match(text, /attempt 2 of 3/);
+    assert.match(text, /2\/3/);
   });
 
   it('offers one Run again icon alongside priority and cancel for a parked job', () => {

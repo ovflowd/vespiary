@@ -139,6 +139,7 @@ export class TmuxDriver {
       usageLimit: runtime.guard.usageLimit,
     };
     runtime.lastError = null;
+    await runtime.signIn.begin({ adopted: false, accountId });
     this.#exitText = '';
     this.#exitProvider = null;
 
@@ -208,6 +209,7 @@ export class TmuxDriver {
     const started = await runtime.kvGet(this.#startedKey(settings.provider));
     const accountId = await this.usage.adopt(settings.provider);
     const stale = await this.setup.staleHooks(settings, started?.hookCommands);
+    await runtime.signIn.begin({ adopted: true, accountId });
     runtime.log.info('adopted the running orchestrator session');
 
     return {
@@ -403,13 +405,7 @@ export class TmuxDriver {
       await runtime.services.requests.recordWake(this.#wakeRequests);
       this.#wakeRequests = [];
     }
-    if (
-      view.ready &&
-      !view.busy &&
-      !view.dialog &&
-      !view.screen &&
-      !view.prompt
-    ) {
+    if (view.ready && !panes.blocksTyping(view)) {
       await detectDecision(runtime, finalPaneReply(text, provider));
     }
     const gathered = await runtime.gatherPending();
@@ -419,16 +415,17 @@ export class TmuxDriver {
         ({ ref }) => !this.unconfirmed.has(ref)
       ),
     };
-    const accountReady = await runtime.accountReady(session, view.screen);
+    const observed = await runtime.signIn.observe(session, view, observation);
     const result = evaluateGuard({
       now,
       state: runtime.guard,
-      observation: { ...observation, accountReady },
+      observation: observed,
       pending,
       settings: settings.guard,
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
-    await observeAccount(runtime, beforeDelivery(runtime.guard, result));
+    const next = beforeDelivery(runtime.guard, result);
+    await observeAccount(runtime, next, observed.account);
     runtime.observe(result.idleMs, gathered, {
       busy: view.busy,
       dialog: view.dialog || view.prompt !== null,
@@ -525,7 +522,10 @@ export class TmuxDriver {
     }
     const status =
       result.status === 'nudge pending submit' ? 'idle' : result.status;
-    await runtime.setState(starting ? 'starting' : status);
+    const reason = status === 'needs_login' ? runtime.lastError : null;
+    await runtime.setState(starting ? 'starting' : status, {
+      ...(reason && { reason }),
+    });
   }
 
   /**

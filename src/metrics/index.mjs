@@ -9,7 +9,7 @@ import { createMetricsSampler } from './sampling.mjs';
 /** @import { MetricsOptions } from './types.d.ts' */
 
 /**
- * The metrics module: host stats every 10 s into `nodes.stats` and `samples`,
+ * The metrics module: host stats and event loop delay every 10 s into `nodes.stats` and `samples`,
  * per-job and orchestrator CPU/RSS, `GET /metrics` in the Prometheus text
  * format, and `GET /api/v1/metrics/overview` for the dashboard and `vespiary
  * metrics`.
@@ -55,6 +55,7 @@ export const createMetricsModule = (options = {}) => {
         return;
       }
 
+      sampler.eventLoop.start();
       await runTick(ctx);
       timer = every(
         sampleMs,
@@ -74,6 +75,7 @@ export const createMetricsModule = (options = {}) => {
       }
 
       timer = null;
+      sampler.eventLoop.stop();
       await running;
     },
 

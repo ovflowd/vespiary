@@ -53,7 +53,7 @@ export function DraftConflict({ form, path, label, secret }) {
       >${label ? `${label} changed elsewhere.` : 'Changed elsewhere.'}
       ${secret ? '' : html` Current value <code>${JSON.stringify(fieldValue(form.serverValue, path)) ?? '(empty)'}</code>`}
     </span>
-    <div class="actions">
+    <div class="actions control-row">
       <button type="button" onClick=${() => form.keepMine(path)}>
         Keep mine
       </button>
@@ -75,7 +75,7 @@ export function DraftStatus({ form, conflicts = true }) {
             <p class="hint" role="alert">
               You have an unfinished entry. Add or clear it before saving.
             </p>
-            <div class="actions">
+            <div class="actions control-row">
               ${unfinished.map(
                 path =>
                   html`<button

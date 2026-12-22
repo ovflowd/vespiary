@@ -104,7 +104,7 @@ export const Sources = ({ data, reload, visible = true }) => {
   };
   return html` ${
       visible
-        ? html`<div class="row">
+        ? html`<div class="row control-row">
             <button onClick=${() => set('manage')}>Manage hubs</button>
             <button onClick=${() => set('add')}>Add hub</button>
           </div>`
@@ -140,7 +140,7 @@ const HubSettings = ({ data, apply }) =>
     <h3>Default hubs</h3>
     ${defaults.map(([name, label, url]) => {
       const enabled = data.sources?.[name] !== false;
-      return html`<div class="row between">
+      return html`<div class="row control-row between">
         ${sourceLink(url, label)}
         <button
           onClick=${() => apply({ action: 'source', name, enabled: !enabled })}

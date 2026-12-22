@@ -112,15 +112,17 @@ const DialogHeader = ({
 }) =>
   html`<header>
     <h2 id=${titleId} tabindex=${focusTitle ? '-1' : undefined}>${title}</h2>
-    ${actions ? html`<div class="row">${actions}</div>` : null}
-    <${IconButton}
-      autofocus=${focusClose}
-      label="Close"
-      consumeEscape=${false}
-      disabled=${pending}
-      onClick=${dismiss}
-      icon="close"
-    />
+    <div class="row control-row" data-size="small">
+      ${actions}
+      <${IconButton}
+        autofocus=${focusClose}
+        label="Close"
+        consumeEscape=${false}
+        disabled=${pending}
+        onClick=${dismiss}
+        icon="close"
+      />
+    </div>
   </header>`;
 
 const LOCKED_FORM = '.form-lock:disabled';

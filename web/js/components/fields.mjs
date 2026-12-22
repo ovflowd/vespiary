@@ -329,4 +329,4 @@ export const FormLock = ({ busy, children }) =>
  * @returns {Markup} The button row
  */
 export const FormActions = ({ children }) =>
-  html`<div class="actions">${children}</div>`;
+  html`<div class="actions control-row">${children}</div>`;

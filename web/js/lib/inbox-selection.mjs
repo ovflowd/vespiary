@@ -90,7 +90,8 @@ function selectionBar(options) {
   const { busy, count, total, unread } = options;
   const { run, clear, selectAll } = options;
   return html`<div
-    class="inbox-buttons inbox-selection"
+    class="inbox-buttons inbox-selection control-row"
+    data-size="small"
     onKeyDown=${keepSheetOpen}
     role="group"
     aria-label="Selection"

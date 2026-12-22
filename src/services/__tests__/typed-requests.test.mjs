@@ -127,6 +127,88 @@ it('routes information and blockers to the orchestrator and escalates after ten 
   assert.equal(resolved, 0);
 });
 
+it('keeps a late personal message with the orchestrator and tells only other people', async () => {
+  const { people, requests } = t.services;
+  const owner = await people.create({ name: 'Robin', roles: ['owner'] });
+  const other = await people.create({ name: 'Olga', roles: ['owner'] });
+  /** @param {string} text - What the owner wrote */
+  const write = text =>
+    requests.post({
+      text,
+      source: 'chat',
+      channelId: 'web',
+      chatKind: 'dm',
+      personId: owner.id,
+      fromLabel: 'Robin via Vespiary (web) DM',
+    });
+  const message = await write('Tell me more about these failed pieces');
+  const decision = await write('Should we merge it with the deploy token?');
+  assert.equal(decision.waitingOn, 'agent', 'nobody else would answer it');
+  await requests.close(decision.id, by);
+  const reopened = await requests.reopen(decision.id, by);
+  assert.equal(reopened.waitingOn, 'agent');
+  await requests.close(decision.id, by);
+
+  t.clock.advance(600_000);
+  const moved = await requests.checkStale();
+  const again = await requests.checkStale();
+  assert.equal(moved, 1);
+  assert.equal(again, 0);
+  const late = await requests.get(message.id);
+  assert.equal(late.waitingOn, 'agent');
+  const pending = await pendingIds();
+  assert.deepEqual(pending, [message.id], 'delivered once it recovers');
+
+  /** @param {string} viewerId - Whose inbox */
+  const seen = async viewerId => {
+    const rows = await requests.notices({ viewerId });
+    return rows.map(row => row.id);
+  };
+  const mine = await seen(owner.id);
+  const theirs = await seen(other.id);
+  assert.deepEqual(mine, []);
+  assert.deepEqual(theirs, [message.id]);
+
+  await requests.handOff(message.id, 'Needs a person', by);
+  const handedOff = await seen(owner.id);
+  assert.deepEqual(handedOff, []);
+  const count = await requests.count({
+    group: 'human',
+    exceptPersonId: owner.id,
+  });
+  assert.equal(count, 0);
+});
+
+it('gives back messages an earlier version took from the orchestrator', async () => {
+  const { people, requests } = t.services;
+  const owner = await people.create({ name: 'Robin', roles: ['owner'] });
+  /** @param {'chat'|'mcp'} source - Where it came from */
+  const lost = async source => {
+    const request = await requests.post({
+      text: 'Any news?',
+      source,
+      personId: source === 'chat' ? owner.id : null,
+      fromLabel: 'someone',
+    });
+    await t.store.run(
+      "UPDATE requests SET waiting_on = 'human', stale_at = 1, escalation_reason = 'The orchestrator did not answer.' WHERE id = ?",
+      [request.id]
+    );
+    return request.id;
+  };
+  const message = await lost('chat');
+  await lost('mcp');
+  const passed = await lost('chat');
+  await t.store.run(
+    "UPDATE requests SET escalation_reason = 'Needs a person' WHERE id = ?",
+    [passed]
+  );
+  const restored = await requests.restoreOwed();
+  assert.equal(restored, 1);
+  const pending = await pendingIds();
+  assert.deepEqual(pending, [message]);
+});
+
 it('answers public npm policy and audited standing questions before a wake', async () => {
   const { settings, requests } = t.services;
   await settings.update(

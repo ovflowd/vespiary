@@ -133,6 +133,25 @@ const hostPairs = host => {
 };
 
 /**
+ * How late the daemon answers, and why once that lasts.
+ *
+ * @param {any} delay - The event loop delay, or nothing from an older daemon
+ * @returns {[string, string][]} The lines
+ */
+const delayPairs = delay =>
+  delay
+    ? [
+        [
+          'response delay',
+          `${delay.p99} ms for the slowest 1%, ${delay.max} ms at most`,
+        ],
+        ...(delay.cause
+          ? [/** @type {[string, string]} */ (['slow because', delay.cause])]
+          : []),
+      ]
+    : [];
+
+/**
  * Prints the metrics overview: host load, job processes and token usage.
  *
  * @param {Output} out - The output
@@ -143,6 +162,7 @@ const printOverview = (out, overview) => {
   out.pairs([
     ['node', overview.nodeId],
     ...hostPairs(overview.host),
+    ...delayPairs(overview.eventLoop),
     ['approvals', `${overview.approvalsPending} pending`],
     ['requests', `${overview.requestsOpen} open`],
   ]);

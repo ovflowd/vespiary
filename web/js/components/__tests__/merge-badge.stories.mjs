@@ -10,12 +10,15 @@ import { MergeBadge } from '../merge-badge.mjs';
 import { Tabs, TabPanel } from '../tabs.mjs';
 import { Badge, StateBadge } from '../ui.mjs';
 import { expectHeaderAlignment } from './header-alignment.mjs';
+import { openQueue } from './merge-fixtures.mjs';
 import { policySettings } from './policy-settings.mjs';
 
 export default {
   title: 'Pages/MergeQueue',
   component: MergeBadge,
   subcomponents: { MergeList, StateBadge },
+  beforeEach: (/** @type {{canvasElement:HTMLElement}} */ { canvasElement }) =>
+    openQueue(canvasElement, entries),
 };
 
 const entries = [
@@ -121,7 +124,7 @@ export const Several = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Landing · worker')).toBeVisible();
-    await expect(canvas.getByText('queued behind 1')).toBeVisible();
+    await expect(canvas.getByText('Behind 1 other entry')).toBeVisible();
     const verdicts = canvas.getAllByText('Approved', { selector: '.badge' });
     for (const badge of verdicts) {
       await expect(getComputedStyle(badge).textTransform).not.toBe('uppercase');
@@ -221,7 +224,9 @@ export const Selection = {
   render: () => panel(lane),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByLabelText('Select all editable entries'));
+    await userEvent.click(
+      canvas.getByLabelText('Select all entries on this page')
+    );
     await expect(canvas.getByText('6 selected')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
     await expect(
@@ -230,11 +235,8 @@ export const Selection = {
       })
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: /Retired/ }));
-    if (matchMedia('(width < 720px)').matches) {
-      const buttons = canvas.getAllByLabelText('Entry details');
-      await userEvent.click(buttons[0]);
-    }
-    await expect(canvas.getByRole('link', { name: '26dab48' })).toBeVisible();
+    const commit = await canvas.findByRole('link', { name: '26dab48' });
+    await expect(commit).toBeVisible();
   },
 };
 
@@ -387,12 +389,6 @@ export const RemoveInPlace = {
     row.scrollIntoView({ block: 'center' });
     const top = window.scrollY;
     await expect(top).toBeGreaterThan(0);
-    const menu = within(row).queryByRole('button', {
-      name: 'Actions for Entry 17',
-    });
-    if (menu) {
-      await userEvent.click(menu);
-    }
     await userEvent.click(within(row).getByRole('button', { name: 'Remove' }));
     const dialog = await canvas.findByRole('dialog');
     await userEvent.click(

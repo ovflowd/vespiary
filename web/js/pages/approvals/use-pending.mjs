@@ -15,7 +15,7 @@ export const usePending = (jobId = '') =>
         params.set('jobId', jobId);
       }
       const page = await api.get(
-        `/approvals?state=pending&limit=50&${params}`,
+        `/approvals?view=summary&state=pending&limit=50&${params}`,
         { signal }
       );
       const items = page.approvals;

@@ -2,6 +2,7 @@ import { choice, enc, intArg } from '../arguments.mjs';
 import { APPROVAL_STATES } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { formatTime } from '../format.mjs';
+import { listViewOf } from '../jobs.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, Io } from '../types.d.ts' */
@@ -86,6 +87,7 @@ export const registerApprovalCommands = (io, program) => {
   bind(io, clientOptions(ls), async ctx => {
     const client = await ctx.client();
     const body = await client.get('/approvals', {
+      view: listViewOf(ctx),
       state: ctx.opts.all ? undefined : (ctx.opts.state ?? 'pending'),
       jobId: ctx.opts.job,
       fromExpiry: ctx.opts.fromExpiry,

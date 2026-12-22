@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { it, mock } from 'node:test';
+
+import { controls } from '#git/merge.mjs';
+
+mock.module('#git/merge.mjs', {
+  namedExports: {
+    controls,
+    control: async () => {},
+    lanes: async () => [
+      {
+        project: 'web',
+        entries: [
+          { id: 'j_open', review: 'j_check', state: 'waiting', head: 'a' },
+          { id: 'j_gone', review: 'j_old', state: 'removed', head: 'b' },
+        ],
+      },
+    ],
+  },
+});
+const { MERGE_ROUTES } = await import('../routes/merge-queue.mjs');
+
+it('names removed work without looking up its review', async () => {
+  /** @type {string[]} */
+  let asked = [];
+  const ctx = {
+    services: {
+      ci: { results: async () => new Map([['weba', { state: 'passing' }]]) },
+      jobs: {
+        /** @param {string[]} ids - Jobs and reviews */
+        mergeLabels: async ids => {
+          asked = ids;
+          return new Map([
+            ['j_open', { title: 'Open work' }],
+            ['j_check', { verdict: 'APPROVED' }],
+            ['j_gone', { title: 'Removed work', parentId: 'j_parent' }],
+          ]);
+        },
+      },
+    },
+  };
+  const list = /** @type {any} */ (MERGE_ROUTES[0]).handler;
+  const [queue] = await list(ctx);
+  assert.deepEqual(asked, ['j_open', 'j_check', 'j_gone']);
+  const [open, gone] = queue.entries;
+  assert.equal(open.title, 'Open work');
+  assert.equal(open.verdict, 'APPROVED');
+  assert.equal(open.ci.state, 'passing');
+  assert.equal(gone.title, 'Removed work');
+  assert.equal(gone.parentId, 'j_parent');
+  assert.equal(gone.verdict, undefined);
+});

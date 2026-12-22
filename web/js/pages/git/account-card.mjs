@@ -89,7 +89,7 @@ export const AccountCard = ({
     ${account.connection && onVerify && onEdit ? html`<${GitGrantsPanel} account=${account} onVerify=${onVerify} onEdit=${onEdit} />` : null}
     <${GitLoginTool} method=${account.method} hostType=${account.hostType} />
     ${account.expiresAt ? html`<p class="muted small">Expires <${Time} at=${account.expiresAt} /></p>` : null}
-    <div class="row end">
+    <div class="row control-row end">
       ${!account.connection && onVerify && account.hostType !== 'generic' && ['token', 'oauth', 'github-app'].includes(account.method) ? html`<${ActionButton} class="small" onClick=${onVerify}>Inspect grants<//>` : null}
       <${ActionButton} class="small" onClick=${() => onTest(account)}>Test<//>
       <${ActionButton}

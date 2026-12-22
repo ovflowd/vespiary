@@ -192,8 +192,14 @@ request, and the answer comes back to the thread, with a link to the request. We
 approval decisions. The thread has no separate conversations: the orchestrator gets
 the last answer it sent as context, as in any direct message.
 
+**Received** appears once the orchestrator itself has your message. If no answer comes within a
+minute, the thread says the reply is delayed and why: the orchestrator is stopped, blocked, paused by
+a usage limit, busy or not responding. It links to the orchestrator and the request. Your message is
+saved and delivered when the orchestrator recovers.
+
 Notifications addressed to you appear in the notification center. The chat button counts unread
-conversation messages. Decisions require `approve` for the project. Open the approval link in the
+conversation messages, and reading them in one tab clears the count in your other tabs.
+Decisions require `approve` for the project. Open the approval link in the
 notification center to review and decide on the Approvals page. Requesters cannot approve or deny
 their own requests on any channel. See [access grants](access.md) for how recipients are chosen.
 

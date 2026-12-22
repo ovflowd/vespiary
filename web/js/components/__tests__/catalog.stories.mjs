@@ -11,7 +11,6 @@ import {
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
-import { authState } from '../../lib/session.mjs';
 import { Timeline } from '../../pages/integrations/activity.mjs';
 import { CatalogPanel, listings } from '../../pages/integrations/catalog.mjs';
 import { History, Mirror } from '../../pages/integrations/hubs.mjs';
@@ -21,8 +20,7 @@ import { Policies } from '../../pages/integrations/policies.mjs';
 import { Sources } from '../../pages/integrations/sources.mjs';
 import { Store, useInventory } from '../../pages/integrations/store.mjs';
 import { JobCatalog } from '../../pages/job.mjs';
-import { DraftProvider } from '../draft-status.mjs';
-import { Marketplace, MarketplaceDetail } from '../marketplace.mjs';
+import { Marketplace, MarketplaceDetail, SkillFiles } from '../marketplace.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
@@ -49,7 +47,7 @@ const items = listings({});
 export default {
   title: 'Data/AgentCatalog',
   component: Marketplace,
-  subcomponents: { MarketplaceDetail },
+  subcomponents: { MarketplaceDetail, SkillFiles },
   args: {
     path: '/integrations/marketplace',
     categories: { servers: 'MCP servers', skills: 'Skills' },
@@ -112,6 +110,33 @@ export const Skill = {
       action=${html`<button>Install</button>`}
       >Review agent access.<//
     >`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const badge = canvas.getByRole('button', { name: 'Verified source' });
+    await expect(badge.closest('h2')).toHaveTextContent('Review notes');
+    const header = within(/** @type {HTMLElement} */ (badge.closest('header')));
+    await expect(header.getByText('Vespiary')).toBeVisible();
+    await expect(header.getByText('1.0')).toBeVisible();
+    await userEvent.hover(badge);
+    await expect(badge).toHaveAccessibleDescription(/signature and checksum/);
+    await userEvent.unhover(badge);
+  },
+};
+/** @type {StoryObj<typeof Marketplace>} */
+export const Files = {
+  render: () =>
+    html`<${SkillFiles}
+      files=${{ 'SKILL.md': '# Review\n<b>List findings</b> by severity.', 'docs/scale.txt': 'Blocker\nMinor' }}
+    />`,
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByRole('heading', { name: 'docs/scale.txt' })
+    ).toBeVisible();
+    await expect(canvasElement.querySelector('b')).toBeNull();
+    await expect(canvasElement.querySelector('pre')?.textContent).toBe(
+      '# Review\n<b>List findings</b> by severity.'
+    );
+  },
 };
 /** @type {StoryObj<typeof Marketplace>} */
 export const Hubs = {
@@ -508,7 +533,7 @@ async function openDraft(canvas) {
 }
 
 /** @type {StoryObj<typeof Marketplace>} */
-export const PreserveServerUpdateDraft = {
+export const ReviewServerUpdate = {
   beforeEach: () => {
     const old = {
       ...starters[0],
@@ -566,124 +591,135 @@ export const PreserveServerUpdateDraft = {
     const canvas = within(canvasElement);
     const review = await canvas.findByLabelText('I reviewed these changes');
     await userEvent.click(review);
-    const editor = await openDraft(canvas);
-    const action = JSON.parse(editor.value);
-    action.projects = { ...action.projects, docs: true };
-    await fireEvent.input(editor, {
-      target: { value: JSON.stringify(action) },
-    });
-    await followSource(
-      canvas.getByRole('link', { name: /^Source ↗$/ }),
-      editor
-    );
+    await expect(api.post).not.toHaveBeenCalled();
     await userEvent.click(
       canvas.getByRole('button', {
         name: 'Install version with current settings',
       })
     );
     await canvas.findByText('Catalog updated');
-    await expect(canvas.getByLabelText('Catalog action (JSON)')).toBe(editor);
-    await expect(editor).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Apply action' }));
-    await expect(api.post).toHaveBeenLastCalledWith(
-      '/mcp-servers',
-      expect.objectContaining({
-        action: 'save',
-        reviewedRevision: 'new',
-        server: expect.objectContaining({
-          version: 'v2',
-          args: ['new-docs'],
-          projects: { existing: false, docs: true },
-        }),
-      })
-    );
-    await waitFor(() =>
-      expect(JSON.parse(editor.value).reviewedRevision).toBe('saved')
-    );
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      action: 'install',
+      hub: 'manuals',
+      name: 'manuals',
+      checksum: 'v2',
+      reviewedRevision: 'old',
+    });
   },
 };
 
-/** @type {StoryObj<typeof Marketplace>} */
-export const PreserveSkillScopeDraft = {
-  beforeEach: () => {
-    const action = { hub: 'manuals', name: 'guide', checksum: 'v1' };
-    const skill = {
-      ...action,
-      publisher: 'Example',
-      version: 'v1',
-      status: 'unsigned',
-      tags: [],
-      files: { 'SKILL.md': '# Guide' },
-    };
-    let installed = false;
-    let approved = false;
-    let global = false;
-    const get = spyOn(api, 'get').mockImplementation(async path =>
-      path === '/projects'
-        ? { projects: [] }
-        : {
-            hubs: {
-              manuals: {
-                source: {
-                  name: 'manuals',
-                  url: 'offline',
-                  trustUnsigned: true,
-                },
-                items: [skill],
+/** Serve one unsigned pin through installation and owner approval. */
+function setupUnsignedSkill() {
+  const action = { hub: 'manuals', name: 'guide', checksum: 'v1' };
+  const skill = {
+    ...action,
+    publisher: 'Example',
+    version: 'v1',
+    status: 'unsigned',
+    tags: [],
+    files: {
+      'SKILL.md': '# Guide\nRead this first.',
+      'docs/sample.txt': '<img src="https://example.org/image">\nNext line',
+    },
+  };
+  let installed = false;
+  let approved = false;
+  let global = false;
+  const get = spyOn(api, 'get').mockImplementation(async path =>
+    path === '/projects'
+      ? { projects: [] }
+      : {
+          hubs: {
+            manuals: {
+              source: {
+                name: 'manuals',
+                url: 'offline',
+                trustUnsigned: true,
               },
+              items: [skill],
             },
-            skills: installed
-              ? {
-                  guide: {
-                    hub: 'manuals',
-                    skill,
-                    global,
-                    projects: {},
-                    approvalId: 'pin',
-                    approved,
-                  },
-                }
-              : {},
-          }
-    );
-    const post = spyOn(api, 'post').mockImplementation(async (path, body) => {
-      if (path === '/approvals/pin/approve') {
-        approved = true;
-      } else {
-        installed = true;
-        global = /** @type {any} */ (body).global;
-      }
-      return {};
-    });
-    return () => {
-      get.mockRestore();
-      post.mockRestore();
-    };
-  },
+          },
+          skills: installed
+            ? {
+                guide: {
+                  hub: 'manuals',
+                  skill,
+                  global,
+                  projects: {},
+                  approvalId: 'pin',
+                  approved,
+                },
+              }
+            : {},
+        }
+  );
+  const post = spyOn(api, 'post').mockImplementation(async (path, body) => {
+    if (path === '/approvals/pin/approve') {
+      approved = true;
+    } else {
+      installed = true;
+      global = /** @type {any} */ (body).global;
+    }
+    return {};
+  });
+  return () => {
+    get.mockRestore();
+    post.mockRestore();
+  };
+}
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const ReviewUnsignedSkill = {
+  beforeEach: setupUnsignedSkill,
   render: () => html`<${CatalogPanel} id="skills_manuals_guide_v1" />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const install = await canvas.findByRole('button', {
       name: 'Enable pinned version',
     });
-    const editor = await openDraft(canvas);
-    const action = JSON.parse(editor.value);
-    action.global = false;
-    action.projects = { docs: false };
-    await fireEvent.input(editor, {
-      target: { value: JSON.stringify(action) },
-    });
+    await expect(canvas.queryByLabelText('Verified source')).toBeNull();
+    await expect(canvas.queryByLabelText('Catalog action (JSON)')).toBeNull();
+    const review = canvas.getByRole('region', { name: 'Installation review' });
+    const details = canvas.getByRole('region', { name: 'Item details' });
+    await expect(details).toHaveClass('card');
+    await expect(details).toContainElement(canvas.getByRole('tabpanel'));
+    await expect(details).not.toContainElement(install);
+    await expect(review).toContainElement(install);
+    await expect(review).toHaveTextContent(
+      'Untrusted content. Review instructions, access and scope before approval.'
+    );
+    await expect(review.querySelector('img')).toBeNull();
+    await expect(review.querySelector('pre')?.textContent).toBe(
+      '# Guide\nRead this first.'
+    );
+    await expect(review).toHaveTextContent('docs/sample.txt');
+    await expect(install.offsetWidth).toBeLessThan(review.clientWidth);
+    await expect(canvas.getByLabelText('Scope').offsetWidth).toBeLessThan(
+      review.clientWidth
+    );
+    const pin = { hub: 'manuals', name: 'guide', checksum: 'v1' };
     await userEvent.click(install);
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      ...pin,
+      action: 'install',
+      global: true,
+    });
     const approve = await canvas.findByRole('button', {
       name: 'Approve unsigned skill pin',
     });
     await userEvent.click(approve);
     await canvas.findByText('Approved', { exact: true });
-    await expect(editor).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Apply action' }));
+    await expect(api.post).toHaveBeenLastCalledWith(
+      '/approvals/pin/approve',
+      {}
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Disable pinned version' })
+    );
     await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
-      ...action,
+      ...pin,
       action: 'scope',
+      global: false,
     });
     await canvas.findByRole('button', { name: 'Enable pinned version' });
   },
@@ -917,96 +953,6 @@ export const PreserveHubDraftAcrossTabs = {
   },
 };
 
-const versions = ['1', '2'].map(version => ({
-  name: 'guide',
-  version,
-  checksum: `checksum-${version}`,
-  status: 'verified',
-  files: [],
-  tags: [],
-}));
-const catalog = {
-  hubs: {
-    manuals: { source: { name: 'manuals', url: 'offline' }, items: versions },
-  },
-};
-const pins = listings(catalog).filter(item => item.hub === 'manuals');
-
-/** Switch between versions while keeping the dashboard's draft store. */
-function Versions() {
-  const [index, select] = useState(0);
-  return html`<${DraftProvider} scope="catalog-versions-story">
-    ${pins.map((item, position) => html`<button type="button" onClick=${() => select(position)}>Version ${item.version}</button>`)}
-    <${CatalogPanel} id=${pins[index].id} />
-  <//>`;
-}
-
-/** @type {StoryObj<typeof Marketplace>} */
-export const VersionDrafts = {
-  render: () => html`<${Versions} />`,
-  beforeEach: () => {
-    const fetch = globalThis.fetch;
-    const auth = authState.value;
-    authState.value = {
-      setup: { completed: true, codeActive: false },
-      authenticated: true,
-      session: null,
-      instance: { name: 'Vespiary', rpName: 'Vespiary' },
-      user: {
-        actor: 'owner',
-        via: 'passkey',
-        role: 'owner',
-        credentialId: null,
-        person: null,
-        rights: { admin: true, actions: [], projects: null },
-      },
-    };
-    globalThis.fetch = async (input, config) => {
-      if (String(input).endsWith('/mcp-servers')) {
-        return Response.json(catalog);
-      }
-      if (String(input).endsWith('/projects')) {
-        return Response.json({ projects: [] });
-      }
-      return fetch(input, config);
-    };
-    return () => {
-      globalThis.fetch = fetch;
-      authState.value = auth;
-    };
-  },
-  play: async ({ canvas }) => {
-    const declaration = await canvas.findByText('Edit declaration');
-    await userEvent.click(declaration);
-    const first = await canvas.findByLabelText('Catalog action (JSON)');
-    const edited = '{"checksum":"checksum-1","action":"install","global":true}';
-    await userEvent.clear(first);
-    await userEvent.paste(edited);
-    await userEvent.click(canvas.getByRole('button', { name: 'Version 2' }));
-    const secondDeclaration = await canvas.findByText('Edit declaration');
-    await userEvent.click(secondDeclaration);
-    const second = await canvas.findByLabelText('Catalog action (JSON)');
-    await expect(second).toHaveValue(
-      JSON.stringify(
-        {
-          action: 'install',
-          hub: 'manuals',
-          name: 'guide',
-          checksum: 'checksum-2',
-        },
-        null,
-        2
-      )
-    );
-    await userEvent.click(canvas.getByRole('button', { name: 'Version 1' }));
-    const returnedDeclaration = await canvas.findByText('Edit declaration');
-    await userEvent.click(returnedDeclaration);
-    await expect(canvas.getByLabelText('Catalog action (JSON)')).toHaveValue(
-      edited
-    );
-  },
-};
-
 /** @type {StoryObj<typeof Marketplace>} */
 export const ServerTools = {
   ...installedServer,
@@ -1040,8 +986,28 @@ export const ServerTools = {
 
 /** @type {StoryObj<typeof Marketplace>} */
 export const SkillDetail = {
-  beforeEach: PreserveSkillScopeDraft.beforeEach,
-  render: PreserveSkillScopeDraft.render,
+  render: ReviewUnsignedSkill.render,
+  beforeEach: () => {
+    const restore = setupUnsignedSkill();
+    const previous = location.value;
+    location.value = { ...previous, query: new URLSearchParams('tab=files') };
+    return () => {
+      restore();
+      location.value = previous;
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const tab = await canvas.findByRole('tab', { name: 'Files' });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    const panel = canvas.getByRole('tabpanel');
+    await expect(panel).toHaveTextContent('SKILL.md');
+    await expect(panel).toHaveTextContent('docs/sample.txt');
+    await expect(panel.querySelector('img')).toBeNull();
+    await expect(panel.querySelectorAll('pre')[1].textContent).toBe(
+      '<img src="https://example.org/image">\nNext line'
+    );
+  },
 };
 
 /** @type {StoryObj<typeof Marketplace>} */

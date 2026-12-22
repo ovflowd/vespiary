@@ -26,6 +26,7 @@ const recoveries = new Map([
   ['disk.normal', 'disk'],
   ['usage.normal', 'usage.high'],
   ['capacity.normal', 'capacity.memory'],
+  ['daemon.normal', 'daemon.slow'],
   ['queue.recovered', 'queue.stalled'],
 ]);
 

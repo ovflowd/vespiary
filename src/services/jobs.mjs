@@ -83,6 +83,27 @@ async function mergeLabels({ store }, ids) {
 }
 
 /**
+ * The project of each job that still exists.
+ * @param {ServiceDeps} deps - Job store
+ * @param {string[]} ids - Job ids
+ * @returns {Promise<Map<string,string>>} Project id by job id
+ */
+async function projectsOf({ store }, ids) {
+  const projects = new Map();
+  for (let i = 0; i < ids.length; i += DELETE_CHUNK) {
+    const chunk = ids.slice(i, i + DELETE_CHUNK);
+    const rows = await store.all(
+      `SELECT id,project_id FROM jobs WHERE id IN ${sqlList(chunk)}`,
+      chunk
+    );
+    for (const row of rows) {
+      projects.set(row.id, row.project_id);
+    }
+  }
+  return projects;
+}
+
+/**
  * Publishes a worker's progress line (MCP report_progress) as an event;
  * nothing is stored on the job row.
  *
@@ -119,16 +140,21 @@ const progress = async (deps, id, text, actor) => {
  * @returns {Promise<Job[]>} The jobs
  */
 const unacked = async ({ store }, options = {}) => {
+  const acked =
+    store.driver === 'postgres'
+      ? "metadata ->> 'ackedAt'"
+      : "json_extract(metadata, '$.ackedAt')";
+  // The waker asks every few seconds and nearly every finished job is
+  // acknowledged: pick by id, and read only the others.
   const rows = await store.all(
-    `SELECT * FROM jobs WHERE state IN ${sqlList(FINISHED_STATES)} AND finished_at IS NOT NULL
-     ORDER BY finished_at DESC LIMIT ${UNACKED_SCAN_LIMIT}`,
-    [...FINISHED_STATES]
+    `SELECT * FROM jobs WHERE id IN (
+       SELECT id FROM jobs WHERE state IN ${sqlList(FINISHED_STATES)} AND finished_at IS NOT NULL
+       ORDER BY finished_at DESC LIMIT ${UNACKED_SCAN_LIMIT}
+     ) AND ${acked} IS NULL ORDER BY finished_at DESC LIMIT ?`,
+    [...FINISHED_STATES, clampLimit(options.limit)]
   );
 
-  return rows
-    .filter(row => !fromJson(row.metadata, {}).ackedAt)
-    .slice(0, clampLimit(options.limit))
-    .map(toJob);
+  return rows.map(toJob);
 };
 
 /**
@@ -337,6 +363,7 @@ export const createJobsService = (deps, { projects }) =>
       tree,
       setStack,
       mergeLabels,
+      projectsOf,
       reviewContext,
       latestReview,
       latestRound,

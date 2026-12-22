@@ -139,9 +139,17 @@ describe('dashboard stylesheet layout', () => {
   });
 
   it('gives compact actions matching heights and keeps icon buttons square', () => {
-    const row = rules.find(rule =>
-      rule.selector.split(/,\s*/).includes('.row-actions > button')
+    const row = rules.find(
+      rule => rule.selector === ".control-row[data-size='small']"
     );
+    const square = rules.find(
+      rule => rule.selector === ':scope.control-row :is(button, .button).icon'
+    );
+    assert.ok(square && row);
+    assert.deepEqual(declared(square.body, 'width'), ['var(--control-height)']);
+    assert.deepEqual(declared(square.body, '--icon-height'), [
+      'var(--control-height)',
+    ]);
     const icon = rules.find(
       rule => rule.selector === 'button.icon,\n.button.icon'
     );
@@ -150,7 +158,7 @@ describe('dashboard stylesheet layout', () => {
     );
     assert.ok(row && icon && compact, 'rules for row actions and icons');
     assert.deepEqual(
-      declared(row.body, 'height'),
+      declared(row.body, '--control-height'),
       declared(compact.body, '--icon-height')
     );
     assert.deepEqual(declared(icon.body, 'width'), ['var(--icon-height)']);

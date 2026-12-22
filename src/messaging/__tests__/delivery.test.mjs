@@ -11,6 +11,7 @@ import { unavailable } from '#core/errors.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { deliverySchema, notifications } from '#services/notifications.mjs';
 import { createProject } from '#test/services.mjs';
+import { countTurns, slowReads } from '#test/turns.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
@@ -60,6 +61,29 @@ async function notify(harness, input) {
 }
 
 describe('notifications', () => {
+  it('lets other work run between the inboxes of a digest', async () => {
+    h = await createHarness({ messaging: { web: { enabled: true } } });
+    const { services, clock, hub } = h;
+    // Only an admin's inbox reads files, which pauses by itself.
+    for (const name of ['Aaron', 'Berta', 'Carla', 'Dora']) {
+      const person = await services.people.create({ name, roles: ['member'] });
+      await services.kv.set('notification-delivery', `person:${person.id}`, {
+        action: 'delivery',
+        kinds: ['activity'],
+        channels: ['web'],
+        start: 0,
+        end: 0,
+      });
+    }
+    const log = createLogger({ level: 'silent' });
+    h.setLeader(true);
+    slowReads(h.store, 2);
+    const turns = await countTurns(() =>
+      deliverInbox({ services, clock, hub, log })
+    );
+    assert.ok(turns >= 3, `only ${turns} turns for 4 inboxes`);
+  });
+
   for (const malformed of [false, true]) {
     it(`sends a Terms digest once while leading (invalid neighboring preference ${malformed})`, async () => {
       h = await createHarness({ messaging: { web: { enabled: true } } });

@@ -1,7 +1,11 @@
+import { useState } from 'preact/hooks';
+
 import { bytes, duration } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { authState } from '../lib/session.mjs';
 import {
+  AdmissionBadge,
   PoolFacts,
   JobUsage,
   PoolBar,
@@ -9,6 +13,7 @@ import {
   RunningJobs,
   leading,
 } from './capacity-details.mjs';
+import { Disclosure } from './disclosure.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { Card } from './ui.mjs';
@@ -51,11 +56,48 @@ import { Card } from './ui.mjs';
  */
 
 /**
+ * @param {{pool: CapacityPool, viewer: string}} props - Latest reading and viewer
+ * @returns {Markup} Capacity facts disclosure
+ */
+const CapacityFacts = ({ pool, viewer }) => {
+  const key = `vespiary.capacity-facts.${viewer}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(key) === 'open';
+    } catch {
+      return false;
+    }
+  });
+  /** @type {(event: Event & { currentTarget: HTMLDetailsElement }) => void} */
+  const onToggle = event => {
+    const next = event.currentTarget.open;
+    setOpen(next);
+    try {
+      localStorage.setItem(key, next ? 'open' : 'closed');
+    } catch {
+      // Storage may be disabled in a private window.
+    }
+  };
+  return html`<${Disclosure}
+    open=${open}
+    onToggle=${onToggle}
+    label=${html`Capacity details ${(pool.reason || pool.pressure) && html`<${AdmissionBadge} pool=${pool} />`}`}
+  >
+    <${KeyValues} class="pool-facts" small>
+      <${PoolFacts} pool=${pool} />
+      ${pool.nextEstimate ? html`<${Entry} term="Next job estimate">${bytes(pool.nextEstimate)}<//>` : null}
+      ${pool.enforcedMax === null ? html`<${Entry} term="Pool enforcement">Slice unavailable. ${pool.enforcementHint ?? 'Check vespiary-agents.slice.'}<//>` : null}
+    <//>
+  <//>`;
+};
+
+/**
  * The local node's job pool, slot counts and admission reason.
  * @param {{pool: CapacityPool|null}} props - Latest scheduler reading
  * @returns {Markup} Capacity card
  */
 export const CapacityPanel = ({ pool }) => {
+  const viewer = authState.value?.user?.person?.id ?? 'local';
   return html`<${Card}
     focusable
     class="capacity"
@@ -65,18 +107,6 @@ export const CapacityPanel = ({ pool }) => {
     ${
       pool
         ? html`
-            <div class="row pool-summary">
-              <strong
-                >${leading(pool.used, pool.max)} of ${bytes(pool.max)} in
-                use</strong
-              ><span class="small muted">${bytes(pool.reserved)} reserved</span>
-            </div>
-            <${PoolBar} pool=${pool} />
-            <${KeyValues} class="pool-facts" small>
-              <${PoolFacts} pool=${pool} />
-              ${pool.nextEstimate ? html`<${Entry} term="Next job estimate">${bytes(pool.nextEstimate)}<//>` : null}
-              ${pool.enforcedMax === null ? html`<${Entry} term="Pool enforcement">Slice unavailable. ${pool.enforcementHint ?? 'Check vespiary-agents.slice.'}<//>` : null}
-            <//>
             ${
               pool.jobs.length
                 ? html`<${RunningJobs} pool=${pool}>
@@ -96,6 +126,14 @@ export const CapacityPanel = ({ pool }) => {
                   <//>`
                 : html`<${RunningJobs} pool=${pool} />`
             }
+            <div class="row pool-summary">
+              <strong
+                >${leading(pool.used, pool.max)} of ${bytes(pool.max)} in
+                use</strong
+              ><span class="small muted">${bytes(pool.reserved)} reserved</span>
+            </div>
+            <${PoolBar} pool=${pool} />
+            <${CapacityFacts} key=${viewer} viewer=${viewer} pool=${pool} />
           `
         : html`<p class="muted small">
             Capacity measurements are unavailable.

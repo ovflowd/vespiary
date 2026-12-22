@@ -1,9 +1,10 @@
 import { html } from '../lib/html.mjs';
-import { findingRows, sentence } from '../lib/review-rounds.mjs';
+import { findingRows, findingUrl, sentence } from '../lib/review-rounds.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { CopyButton } from './buttons.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { RelatedRunAgain } from './job-actions.mjs';
+import { inlineMarkdown, Markdown } from './markdown.mjs';
 import { SpawnAction } from './relations.mjs';
 import { findingKey } from './review-history.mjs';
 import { Timeline } from './timeline.mjs';
@@ -24,12 +25,13 @@ const FollowUp = ({ id }) =>
 
 /** @param {{item:any}} props - Evidence supplied by the structured review */
 function Evidence({ item }) {
-  return html`<p>
+  return html`<div>
       <strong>Explanation</strong>
-      ${item.explanation ?? `${sentence(item.severity)} severity in ${item.location.component ?? item.location.file} · ${item.reachable} · ${item.origin.replaceAll('-', ' ')}`}
-    </p>
-    <p><strong>Reproduction</strong> ${item.reproduction ?? 'Unavailable'}</p>
-    <p><strong>Suggestion</strong> ${item.suggestion}</p>`;
+      ${item.explanation ? html`<${Markdown} source=${item.explanation} />` : `${sentence(item.severity)} severity in ${item.location.component ?? item.location.file} · ${item.reachable} · ${item.origin.replaceAll('-', ' ')}`}
+    </div>
+    <strong>Reproduction</strong
+    ><${Markdown} source=${item.reproduction ?? 'Unavailable'} />
+    <strong>Suggestion</strong><${Markdown} source=${item.suggestion} />`;
 }
 
 /** @param {any} job - Work item
@@ -51,32 +53,38 @@ const SpawnFinding = ({ job, round, row }) =>
       />`
     : null;
 
-/** @param {{row:ReturnType<typeof findingRows>['rows'][number],round:any,job?:any}} props - One finding */
-function Finding({ row, round, job }) {
-  const { item, blocker, title, path, text, response } = row;
+/** @param {{row:ReturnType<typeof findingRows>['rows'][number],round:any,job?:any,commitRoot?:string}} props - One finding */
+function Finding({ row, round, job, commitRoot }) {
+  const { item, blocker, title, paths, body, text, response } = row;
 
   const label = html`<span class="row review-summary">
     <${Badge} tone=${blocker ? 'danger' : 'neutral'} plain
       >${blocker ? 'Blocker' : 'Minor'}<//
     >
-    <span>${title}</span>
-    ${path && html`<code class="small muted">${path}</code>`}
+    <span>${inlineMarkdown(title)}</span>
   </span>`;
   return html`<div class="review-finding">
     <${Disclosure} label=${label}>
       ${
         item?.class
           ? html`<${Evidence} item=${item} />`
-          : html`<pre>${text}</pre>`
+          : body && html`<${Markdown} source=${body} />`
       }
       ${item?.blocking && !blocker && html`<p>Downgraded by policy · ${item.rule}</p>`}
       ${response && html`<p>${response.id} ${response.status} · ${response.detail}</p>`}
-      <${CopyButton}
-        text=${text}
-        label=${blocker ? 'Copy blocker' : 'Copy for issue'}
-      />
-      ${job && html`<${SpawnFinding} job=${job} row=${row} round=${round} />`}
+      <div class="row control-row" data-size="small">
+        <${CopyButton}
+          text=${text}
+          label=${blocker ? 'Copy blocker' : 'Copy for issue'}
+        />
+        ${job && html`<${SpawnFinding} job=${job} row=${row} round=${round} />`}
+      </div>
     <//>
+    ${paths.map(path => {
+      const url = findingUrl(path, commitRoot, round.head ?? round.reviewedSha);
+      const code = html`<code class="small">${path}</code>`;
+      return url ? html`<a href=${url}>${code}</a>` : code;
+    })}
     ${row.followUp ? html`<${FollowUp} id=${row.followUp} />` : html`<span class="small muted">${filedKey(job, round, row) ? 'Follow-up filed' : row.status}</span>`}
   </div>`;
 }
@@ -86,7 +94,7 @@ function Attempt({ round, next, index, commitRoot, job }) {
   const { rows, links } = findingRows(round, next);
   const approved = round.verdict === 'APPROVED';
   return html`<${Card} class="review-attempt" label=${`Review round ${index}`}>
-    <div class="row">
+    <div class="row control-row" data-size="small">
       <h3>Round ${index}</h3>
       <a href=${href(jobPath(round.reviewId))}
         ><${Badge} tone=${approved ? 'ok' : 'warn'}
@@ -105,7 +113,7 @@ function Attempt({ round, next, index, commitRoot, job }) {
     </div>
     ${round.recurring?.length > 0 && html`<p>Recurring blockers ${round.recurring.join(', ')}</p>`}
     ${round.rulings?.map((/** @type {any} */ item) => html`<p>${item.id} ${item.status} · ${item.detail}</p>`)}
-    ${rows.map(row => html`<${Finding} row=${row} round=${round} job=${job} />`)}
+    ${rows.map(row => html`<${Finding} commitRoot=${commitRoot} row=${row} round=${round} job=${job} />`)}
     ${links.map(id => html`<${FollowUp} id=${id} />`)}
     ${round.triage && html`<p><a href=${href(jobPath(round.triage.jobId))}>Independent triage</a><${RelatedRunAgain} id=${round.triage.jobId} /></p>`}
   <//>`;

@@ -49,6 +49,15 @@ const QUEUE_COLUMNS = [
 ];
 
 /**
+ * The view a list command asks for: a table needs no prompts or reports,
+ * while `--json` keeps printing every field.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @returns {'summary' | undefined} The view, undefined for the full one
+ */
+export const listViewOf = ctx => (ctx.opts.json ? undefined : 'summary');
+
+/**
  * Pins a destructive job filter to one project before counting and confirming.
  *
  * @param {Client} client - API client
@@ -93,7 +102,10 @@ export const withPosition = async (client, job) => {
     return job;
   }
 
-  const body = await client.get('/queue', { state: 'queued' });
+  const body = await client.get('/queue', {
+    state: 'queued',
+    view: 'summary',
+  });
   const listed = body.jobs.find(
     (/** @type {any} */ candidate) => candidate.id === job.id
   );

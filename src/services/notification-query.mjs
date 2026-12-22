@@ -1,8 +1,40 @@
 import { inProjects, whereClause } from './utils.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 
+/** How a job is tied to the job it runs again. */
+const AGAIN = "relation IN ('rerunOf', 'retryOf')";
+
 /**
- * Small rows for the bell, without prompts, results or provider metadata.
+ * The first job of the reruns and retries each failed job of a page belongs
+ * to, and how often it failed. Other jobs do not pay for the lookups. A review
+ * series is no substitute: every sub-job shares the one of its parent.
+ * @param {ServiceDeps['store']} store - Job store
+ */
+const failureColumns = ({ driver }) => {
+  const failed =
+    "page.state = 'failed' OR (page.error IS NOT NULL AND page.error <> '')";
+  const eventError =
+    driver === 'postgres'
+      ? "e.data ->> 'error'"
+      : "json_extract(e.data, '$.error')";
+
+  return `CASE WHEN ${failed} THEN (
+      WITH RECURSIVE lineage(id) AS (
+        SELECT page.id
+        UNION
+        SELECT r.related_id FROM lineage l CROSS JOIN job_relations r WHERE r.job_id=l.id AND r.${AGAIN}
+      )
+      SELECT l.id FROM lineage l
+      ORDER BY EXISTS (SELECT 1 FROM job_relations r WHERE r.job_id=l.id AND r.${AGAIN}), l.id LIMIT 1
+    ) END AS series,
+    CASE WHEN ${failed} THEN (
+      SELECT COUNT(*) FROM events e WHERE e.type IN ('job.failed', 'job.parked') AND e.subject_id=page.id
+      AND (e.type = 'job.failed' OR ${eventError} IS NOT NULL)
+    ) END AS failures,`;
+};
+
+/**
+ * Small rows for the bell, without prompts or results.
  * Completed work is ordered by finish time even for a long-running job.
  * @param {ServiceDeps} deps - Job store
  * @param {{projectIds:string[]|null,finished?:boolean,before?:string}} options - Scope and page
@@ -22,9 +54,15 @@ export const jobNotices = async (
     store.driver === 'postgres'
       ? "metadata ->> 'parkReason'"
       : "json_extract(metadata, '$.parkReason')";
+  // Picks the page before it looks anything up for its jobs. A cross join
+  // keeps the order of the tables: SQLite would rather walk every job of the
+  // project, or every relation of a kind, to find one row.
   const rows = await store.all(
-    `SELECT id,project_id,title,state,attempts,updated_at,finished_at, ${reason} AS reason,
-    (SELECT parent.title FROM job_relations r JOIN jobs parent ON parent.id=r.related_id AND parent.project_id=jobs.project_id WHERE r.job_id=jobs.id AND r.relation='parent' LIMIT 1) AS origin FROM jobs ${where} ORDER BY ${order} LIMIT ?`,
+    `SELECT id,project_id,title,state,attempts,updated_at,finished_at,error, ${reason} AS reason,
+    ${finished ? '' : failureColumns(store)}
+    (SELECT parent.title FROM job_relations r CROSS JOIN jobs parent
+      WHERE r.job_id=page.id AND r.relation='parent' AND parent.id=r.related_id AND parent.project_id=page.project_id LIMIT 1) AS origin
+    FROM jobs page WHERE id IN (SELECT id FROM jobs ${where} ORDER BY ${order} LIMIT ?) ORDER BY ${order}`,
     [...params, finished ? 50 : 1000]
   );
   return rows.map(row => ({
@@ -33,6 +71,9 @@ export const jobNotices = async (
     title: String(row.title),
     state: String(row.state),
     origin: row.origin,
+    error: typeof row.error === 'string' ? row.error.trim() : '',
+    series: String(row.series ?? row.id),
+    failures: Math.max(1, Number(row.failures)),
     attempts: Number(row.attempts),
     held: row.state === 'parked' && row.reason === 'held',
     at: Number(row.finished_at ?? row.updated_at),
@@ -41,14 +82,22 @@ export const jobNotices = async (
 
 /**
  * Unanswered titles for a personal inbox, without fetching message bodies.
+ * What the viewer wrote is owed to them, never by them. A person's message the
+ * orchestrator is late with needs another human although it still owes it.
  * @param {ServiceDeps} deps - Store
- * @param {{personId?:string,before?:string}} options - Poster and cursor
+ * @param {{personId?:string,viewerId?:string,before?:string}} options - Poster, reader and cursor
  * @returns The pending requests
  */
-export const requestNotices = async ({ store }, { personId, before }) => {
+export const requestNotices = async (
+  { store },
+  { personId, viewerId, before }
+) => {
   const { where, params } = whereClause([
-    ["waiting_on = 'human' AND kind NOT IN ('approval', 'info')"],
+    [
+      "(waiting_on = 'human' OR (waiting_on = 'agent' AND stale_at IS NOT NULL)) AND kind NOT IN ('approval', 'info')",
+    ],
     personId && ['person_id = ?', personId],
+    viewerId && ['(person_id IS NULL OR person_id <> ?)', viewerId],
     before && ['id < ?', before],
   ]);
   const rows = await store.all(

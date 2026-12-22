@@ -24,7 +24,7 @@
   --gap-sm: 0.75rem;
   --gap-lg: 1.25rem;
   --sidebar: 15rem;
-  --control-sm: 1.9rem;
+  --control-sm: 2rem;
   --control-md: 2.4rem;
   --control-lg: 2.8rem;
   --control-height: var(--control-md);
@@ -725,7 +725,7 @@ hr {
 /* Fields beside their submit button: line the button up with the inputs, not
    with the middle of label and input. A field hint or error below an input
    would move the button down to its last line. */
-form.row {
+form.row:not(.control-row) {
   align-items: flex-end;
 }
 .row.end {
@@ -783,27 +783,60 @@ form.row {
 
 /* Control rows and filters */
 
-/* Only size the triggers in a row. Popovers and buttons inside a search
-   field have their own layout. */
-.control-row,
-.row.filters,
+.control-row {
+  --control-height: var(--control-md);
+  --control-font: 1rem;
+  --control-padding: 0.9rem;
+  --control-icon: 1.1rem;
+  --control-radius: var(--radius-sm);
+  align-items: center;
+  gap: 0.5rem;
+}
+.control-row[data-size='small'] {
+  --control-height: var(--control-sm);
+  --control-font: 0.85rem;
+  --control-padding: 0.55rem;
+  --control-icon: 1rem;
+  gap: 0.375rem;
+}
+.control-row[data-size='large'] {
+  --control-height: var(--control-lg);
+  --control-font: 1.1rem;
+  --control-padding: 1rem;
+  --control-icon: 1.25rem;
+}
 .filter-chips {
   align-items: center;
 }
-:is(.control-row, .filters)[data-size='small'] {
-  --control-height: var(--control-sm);
+/* Compound controls share the row metrics. Menus, dialogs and embedded
+   field affordances have independent layouts. */
+@scope (.control-row) to (dialog, [popover], [role='menu'], [role='tablist'], .md-options, .approval-heading, .tag-input, .search-input, .control-row) {
+  :scope.control-row :is(button, .button, .badge, .chip, select, .bulk-chip) {
+    height: var(--control-height);
+    min-height: var(--control-height);
+    font-size: var(--control-font);
+    padding: 0 var(--control-padding);
+    /* Joined buttons share their edges. */
+    &:not(:is(.split-button, .job-moves, .page-buttons) > button) {
+      border-radius: var(--control-radius);
+      &:not(.inbox-filter) {
+        margin-inline: 0;
+      }
+    }
+  }
+  :scope.control-row :is(button, .button).icon {
+    --icon-height: var(--control-height);
+    padding: 0;
+    width: var(--control-height);
+  }
+  :scope.control-row
+    :is(button, .button, .badge, .chip)
+    > :is(svg.icon, .integration-icon, .integration-icon > svg) {
+    width: var(--control-icon);
+    height: var(--control-icon);
+  }
 }
-:is(.control-row, .filters)[data-size='large'] {
-  --control-height: var(--control-lg);
-}
-:is(.control-row, .row.filters)
-  > :is(button, .button, .badge, .chip, select, .bulk-chip),
-.control-row > .bulk-trigger > button,
-:is(.control-row, .row.filters) .filter-chips > button,
-.row.filters
-  :is(input:not([type='checkbox'], [type='radio']), select):not(
-    :where(.tag-input > input)
-  ) {
+.row.filters input:not([type='checkbox'], [type='radio'], .tag-input > input) {
   height: var(--control-height);
   min-height: var(--control-height);
   padding-block: 0;
@@ -812,7 +845,8 @@ form.row {
   min-height: var(--control-height);
 }
 /* Align the control edges when a label adds a line above a field. */
-.row.filters:has(> .field, > label) > * {
+:is(.row.filters, .actions.control-row, form.control-row):has(> .field, > label)
+  > * {
   align-self: end;
 }
 .row.filters > .field {
@@ -1220,7 +1254,6 @@ button.primary,
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-contrast);
-  font-weight: 600;
 }
 button.primary:hover,
 .button.primary:hover {
@@ -1264,17 +1297,8 @@ button.icon,
   min-height: var(--icon-height);
   padding: 0;
 }
-button.sm,
-.button.sm {
-  min-height: var(--control-sm);
-  padding: 0.125rem 0.45rem;
-  font-size: 0.8rem;
-}
 :is(button, .button).icon.small {
   --icon-height: var(--control-sm);
-}
-:is(.control-row, .row.filters) > :is(button, .button).icon {
-  --icon-height: var(--control-height);
 }
 button.review-stop {
   border-color: var(--icon-button-border);
@@ -1286,9 +1310,6 @@ button.icon.copy-compact {
 }
 button.icon.copy-compact:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-:is(button, .button).icon.sm {
-  --icon-height: var(--control-sm);
 }
 button[aria-busy='true'] {
   cursor: progress;
@@ -1304,7 +1325,7 @@ button[aria-busy='true'] > .spinner + svg.icon {
   align-items: stretch;
   border-radius: var(--radius-sm);
 }
-.split-button > .split-button-action {
+.split-button > button.split-button-action {
   border-start-end-radius: 0;
   border-end-end-radius: 0;
   border-inline-end-width: 0;
@@ -1597,6 +1618,9 @@ td.actions-cell {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
+}
+/* A control row sets its own gap. */
+:where(.row-actions) {
   gap: 0.375rem;
 }
 /* In a table the row scrolls sideways instead: wrapped buttons would make
@@ -1604,13 +1628,8 @@ td.actions-cell {
 td.actions-cell > .row-actions {
   flex-wrap: nowrap;
 }
-/* Inline buttons align on their text baseline, which drops an icon-only one;
-   a fixed height keeps text and icon buttons level and the icons square. */
-.row-actions > button,
-.row-actions > .split-button > button.small {
+.row-actions > button {
   flex: none;
-  height: var(--control-sm);
-  min-height: var(--control-sm);
 }
 /* Reserve room for recovery and removal before sizing the icon strip. */
 .card-actions,
@@ -1632,61 +1651,53 @@ td.actions-cell > .row-actions {
 .card-action-remove > button,
 .card-action-row > button {
   flex: none;
-  height: var(--control-sm);
-}
-.card-action-row > button.icon {
-  width: var(--control-sm);
-  padding: 0;
 }
 .card-action-row > button[aria-busy='true'] > svg.icon,
 .card-action-menu .count {
   display: none;
-}
-.card-action-remove {
-  margin-inline-start: 0.375rem;
 }
 .card-action-menu button.card-action-icon {
   width: 100%;
   justify-content: flex-start;
   white-space: normal;
 }
-/* Each slot takes one 1.9rem control plus the gap before it. */
-@container card-actions (min-width: 4.175rem) {
+/* Each extra slot takes a 2rem control and a 0.375rem gap. */
+@container card-actions (min-width: 4.375rem) {
   .card-action-row {
     --action-slots: 2;
   }
 }
-@container card-actions (min-width: 6.450rem) {
+@container card-actions (min-width: 6.75rem) {
   .card-action-row {
     --action-slots: 3;
   }
 }
-@container card-actions (min-width: 8.725rem) {
+@container card-actions (min-width: 9.125rem) {
   .card-action-row {
     --action-slots: 4;
   }
 }
-@container card-actions (min-width: 11.000rem) {
+@container card-actions (min-width: 11.5rem) {
   .card-action-row {
     --action-slots: 5;
   }
 }
-@container card-actions (min-width: 13.275rem) {
+@container card-actions (min-width: 13.875rem) {
   .card-action-row {
     --action-slots: 6;
   }
 }
-@container card-actions (min-width: 15.550rem) {
+@container card-actions (min-width: 16.25rem) {
   .card-action-row {
     --action-slots: 7;
   }
 }
-@container card-actions (min-width: 17.825rem) {
+@container card-actions (min-width: 18.625rem) {
   .card-action-row {
     --action-slots: 8;
   }
 }
-@container card-actions (min-width: 20.100rem) {
+@container card-actions (min-width: 21rem) {
   .card-action-row {
     --action-slots: 9;
   }
@@ -1722,8 +1733,7 @@ td.actions-cell > .row-actions {
   min-width: 0;
   max-width: 100%;
 }
-.job-line,
-.job-chips {
+.job-line {
   display: flex;
   gap: 0.35rem;
   align-items: center;
@@ -1733,24 +1743,32 @@ td.actions-cell > .row-actions {
 .job-line > .single-value {
   flex: 1 1 auto;
 }
-.job-chips,
-.job-chips > *,
-.job-status {
+.queue-job-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+.queue-job-meta > span {
   flex: none;
 }
-.job-status {
-  position: relative;
-  display: inline-flex;
+.queue-job-relation {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
 }
-.job-chips {
-  width: max-content;
+button.queue-job-more {
+  min-height: 0;
+  padding: 0 0.25rem;
+  line-height: inherit;
+  font-size: inherit;
 }
-.job-status[data-collapsed='true'] {
-  overflow: clip;
-}
-.job-status[data-collapsed='true'] .job-chips {
-  position: absolute;
-  visibility: hidden;
+.queue-job-meta .toggletip {
+  position: fixed;
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  white-space: normal;
 }
 .job-agent {
   min-width: clamp(11.5rem, 16vw, 15.5rem);
@@ -1988,6 +2006,9 @@ dialog header {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+}
+dialog header > .control-row > select {
+  width: auto;
 }
 dialog header h2 {
   flex: 1;
@@ -2258,6 +2279,15 @@ dialog header h2 {
   background: var(--surface-2);
   color: var(--text);
 }
+.disclosure-label {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.disclosure > summary > svg,
+.disclosure-chevron {
+  flex: none;
+}
 .disclosure-chevron {
   display: flex;
   transform: rotate(-90deg);
@@ -2293,6 +2323,7 @@ dialog header h2 {
   margin-top: 1rem;
 }
 .disclosure-preview {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4467,13 +4498,6 @@ td .error {
 }
 .approval-actions.row {
   min-width: 0;
-  gap: 0.3rem;
-}
-.approval-header button.small {
-  min-height: 2rem;
-}
-.approval-actions button.icon.small {
-  --icon-height: 2rem;
 }
 @container (min-width: 46rem) {
   .approval-header {
@@ -4489,10 +4513,6 @@ td .error {
   }
   .approval-details.small {
     padding-inline: 0.25rem;
-  }
-  .approval-actions button.small {
-    padding: 0.1rem 0.35rem;
-    font-size: 0.78rem;
   }
   .approval-line {
     font-size: 0.78rem;
@@ -4997,7 +5017,7 @@ dialog.wide.full {
 .filter-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.5rem;
 }
 button.filter-chip {
   height: var(--control-sm);
@@ -5044,7 +5064,6 @@ button.filter-chip.danger {
     overflow-x: auto;
     position: relative;
     scrollbar-width: none;
-    padding-bottom: 0.1rem;
   }
   button.filter-chip {
     flex: none;
@@ -5281,11 +5300,6 @@ svg.brand-icon {
 .job-header-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-.job-header-actions > .badge {
-  margin-inline-end: 0;
 }
 /* An id with its copy button, as one chip. */
 .id-chip {
@@ -5590,7 +5604,7 @@ svg.brand-icon {
   gap: 0.5rem;
 }
 .chat-dock .chat-panel {
-  padding: 0.75rem 0.75rem 0.5rem;
+  padding: 0.75rem var(--sheet-inset) 0.5rem;
 }
 @starting-style {
   dialog.chat-sheet[open] {
@@ -5620,11 +5634,16 @@ dialog.chat-sheet.sheet-right {
 [data-motion='reduce'] :is(.chat-slot, .chat-sheet) {
   transition: none;
 }
+.chat-dock,
+dialog.chat-sheet {
+  --sheet-inset: 0.75rem;
+  --sheet-scroll-gap: 0.25rem;
+}
 dialog.chat-sheet > .dialog-body {
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0.5rem;
   height: 100%;
-  padding: 0.75rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
+  padding: 0.75rem var(--sheet-inset) calc(0.5rem + env(safe-area-inset-bottom));
 }
 .chat-panel.dragging {
   outline: 2px dashed var(--accent);
@@ -5802,6 +5821,24 @@ button.chat-thumb {
   align-items: center;
   gap: 0.4rem;
   margin: 0;
+}
+.chat-delayed {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.chat-delayed p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.chat-delayed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
 }
 .chat-composer {
   position: relative;
@@ -6452,31 +6489,72 @@ tbody.sk-outgoing {
   font-size: 1rem;
   overflow-wrap: anywhere;
 }
-.merge-lane :is(td, th) {
-  padding: 0.25rem 0.4rem;
-  white-space: nowrap;
+/* Few enough to show every tab on a phone. */
+.merge-toolbar > .filter-chips {
+  flex-wrap: wrap;
+  overflow: visible;
 }
-.merge-lane .row-actions > .compact-actions {
-  flex-wrap: nowrap;
+.merge-lane {
+  container: merge / inline-size;
 }
-.merge-lane .row-actions {
-  gap: 0.1rem;
+.merge-table table {
+  table-layout: fixed;
 }
-.merge-lane .row-actions a.button {
-  padding-inline: 0.35rem;
+.merge-table :is(td, th) {
+  padding: 0.45rem 0.5rem;
 }
-.merge-active {
-  background: var(--accent-soft);
+.merge-table th.select-cell {
+  width: 2.25rem;
 }
-.merge-work {
-  min-width: 10rem;
-  width: 100%;
-  max-width: 0;
+/* A badge with a tooltip is as tall as the plain ones beside it. */
+.merge-table button.badge {
+  min-height: 0;
 }
-.merge-work > div {
+.merge-table th.merge-state {
+  width: 30%;
+}
+.merge-table th.merge-commit {
+  width: clamp(12rem, 20cqi, 14rem);
+}
+.merge-table th:last-child {
+  width: 7.75rem;
+}
+.merge-line {
   display: flex;
   align-items: center;
   gap: 0.35rem;
+  min-width: 0;
+}
+.merge-commit .merge-line,
+.merge-meta {
+  flex-wrap: wrap;
+}
+.merge-meta {
+  column-gap: 0.75rem;
+}
+.merge-state .merge-meta {
+  column-gap: 0.35rem;
+}
+.merge-work .merge-line > .single-value {
+  flex: 0 1 auto;
+}
+.merge-why,
+.merge-reason {
+  overflow-wrap: anywhere;
+}
+.merge-reason {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.merge-work details > pre {
+  position: relative;
+  overflow-x: auto;
+}
+.merge-active {
+  background: var(--accent-soft);
 }
 .merge-work a {
   color: inherit;
@@ -6489,25 +6567,61 @@ tbody.sk-outgoing {
   cursor: grab;
   color: var(--muted);
 }
-.merge-lane .merge-details {
-  display: none;
+.merge-menu:not([hidden]) {
+  display: grid;
+  gap: 0.25rem;
 }
-@media (width < 720px) {
-  .merge-lane .merge-extra,
-  .merge-work .merge-grip {
+.merge-menu > :is(button, .button) {
+  justify-content: flex-start;
+}
+@container merge (width < 46rem) {
+  .merge-table :is(table, thead, tbody, caption) {
+    display: block;
+  }
+  .merge-table tr {
+    display: grid;
+    grid-template-columns: [body] minmax(0, 1fr) [side] auto [end];
+    border-bottom: 1px solid var(--border);
+  }
+  .merge-table tr:has(> .select-cell) {
+    grid-template-columns: 2.25rem [body] minmax(0, 1fr) [side] auto [end];
+  }
+  .merge-table tbody tr {
+    padding-block: 0.35rem;
+  }
+  .merge-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .merge-table :is(td, th) {
+    display: block;
+    grid-column: body / end;
+    border: 0;
+  }
+  .merge-table td {
+    padding-block: 0.15rem;
+  }
+  .merge-table .select-cell {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    width: auto;
+  }
+  .merge-table td.merge-commit {
+    grid-column: body / side;
+  }
+  .merge-table td.actions-cell {
+    grid-column: side / end;
+    align-self: end;
+    width: auto;
+  }
+  .merge-table th:not(.select-cell) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .merge-grip {
     display: none;
-  }
-  .merge-work {
-    min-width: 4rem;
-  }
-  .merge-lane button.merge-details {
-    display: inline-flex;
-  }
-  .merge-lane tr.merge-details {
-    display: table-row;
-  }
-  .merge-lane tr.merge-details td {
-    white-space: normal;
   }
 }
 
@@ -6599,7 +6713,7 @@ body:has(.console-full) {
 .inbox-panel {
   flex-direction: column;
   gap: 0.5rem;
-  padding: 0.75rem;
+  padding: var(--sheet-inset);
 }
 .inbox {
   display: flex;
@@ -6659,19 +6773,12 @@ body:has(.console-full) {
   top: 0;
   z-index: 1;
   flex-wrap: nowrap;
-  gap: 0;
   padding-block: 0.3rem;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 .inbox-selection > span:first-child {
-  margin-inline-end: 0.25rem;
   white-space: nowrap;
-}
-.inbox-selection button.icon {
-  --icon-height: var(--control-lg);
-  width: 2.4rem;
-  min-width: 2.4rem;
 }
 .inbox-row > input[type='checkbox'] {
   justify-self: center;
@@ -6680,10 +6787,22 @@ body:has(.console-full) {
 .inbox-scroll {
   position: relative;
   overflow: auto;
-  scrollbar-gutter: stable both-edges;
-  padding-inline: 0.25rem;
   overscroll-behavior: contain;
   min-height: 0;
+}
+.inbox,
+:is(.chat-dock, .chat-sheet) .chat-panel {
+  container-type: inline-size;
+}
+.inbox-scroll,
+:is(.chat-dock, .chat-sheet) .chat-log {
+  scrollbar-gutter: stable;
+  margin-inline-end: calc(-1 * var(--sheet-inset));
+  padding-inline: 0 var(--sheet-scroll-gap);
+}
+.inbox-scroll > *,
+:is(.chat-dock, .chat-sheet) .chat-log > * {
+  max-inline-size: 100cqi;
 }
 .inbox-list {
   container: inbox / inline-size;
@@ -6695,7 +6814,7 @@ body:has(.console-full) {
   font-size: 0.8rem;
   color: var(--muted);
   font-weight: 600;
-  padding: 0.65rem 0.4rem;
+  padding-block: 0.65rem;
 }
 .inbox-row {
   position: relative;
@@ -6861,7 +6980,7 @@ button.preference-switch[aria-checked='true'] {
 
 .inbox-section > h3 {
   margin: 0;
-  padding: 0.75rem 0.6rem;
+  padding-block: 0.75rem;
   font-size: 0.94rem;
 }
 .inbox-attention {
@@ -6941,6 +7060,11 @@ button.preference-switch[aria-checked='true'] {
   height: 0.35rem;
   border-radius: 50%;
   background: var(--muted);
+}
+.inbox-row[data-kind='job'] .inbox-copy p {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .inbox-copy p[data-expanded='true'] {
   display: block;
@@ -7518,7 +7642,7 @@ button.model-trigger.agent-label {
   border-radius: var(--radius-sm);
 }
 .model-dropdown {
-  --control-sm: 1.9rem;
+  --control-sm: 2rem;
   --menu-height: min(18rem, var(--tooltip-height, 100dvh));
   max-height: var(--menu-height);
   max-width: var(--tooltip-width, 100vw);
@@ -7706,7 +7830,6 @@ button.model-trigger.agent-label {
 }
 .review-actions {
   margin-left: auto;
-  gap: 0.2rem;
 }
 .review-rounds,
 .review-trend {
@@ -7788,7 +7911,9 @@ button.model-trigger.agent-label {
 .review-summary {
   gap: 0.4rem;
 }
-.review-summary code {
+.review-summary code,
+.review-finding > a > code,
+.review-finding > code {
   font-weight: 400;
   white-space: normal;
 }
@@ -7808,9 +7933,6 @@ button.model-trigger.agent-label {
     padding: 0.6rem;
   }
   .review-finding > details {
-    flex-basis: 100%;
-  }
-  .review-summary code {
     flex-basis: 100%;
   }
 }
@@ -8061,7 +8183,8 @@ button.bulk-all {
   align-items: center;
   gap: 0.75rem;
   padding: 0.75rem;
-  border-top: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--surface);
   position: sticky;
   bottom: 0;
@@ -8070,6 +8193,34 @@ button.bulk-all {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   min-height: calc(3.5rem + 1px);
+}
+/* In a card the bar continues the list above it. The card draws the outline,
+   so the bar follows the inside of its corners. */
+.card > .pagination,
+.card.flush > .table-wrap:last-child {
+  border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px);
+}
+.card > .pagination,
+.page-scroll + .pagination,
+.access > .pagination {
+  border-width: 1px 0 0;
+}
+/* The wrapper clips the bar at the end of the table. Until then the bar
+   sticks to the window, where round corners would show the rows behind it. */
+.page-scroll + .pagination,
+.access > .pagination {
+  border-radius: 0;
+}
+.card > :has(+ .pagination) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.page-scroll:has(+ .pagination) tbody > tr:last-child {
+  border-bottom: 0;
+}
+/* Tabbing to a row scrolls it clear of the bar. */
+:is(.page-scroll, .request-list):has(+ .pagination) :is(a, button, input) {
+  scroll-margin-bottom: 4.5rem;
 }
 .page-count {
   color: var(--muted);
@@ -8094,18 +8245,8 @@ button.bulk-all {
   gap: 0.375rem;
   margin: 0;
 }
-.pagination select,
-.pagination button:not(.icon) {
-  min-height: var(--control-sm);
-  height: var(--control-sm);
-  padding: 0 0.375rem;
-  border-radius: var(--radius-sm);
-}
 .page-buttons button {
   min-width: var(--control-sm);
-}
-.page-buttons button:not([data-page]) {
-  font-size: 1.25rem;
 }
 .page-buttons button:not(:first-of-type) {
   border-top-left-radius: 0;
@@ -8278,10 +8419,13 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
   white-space: nowrap;
 }
 @container findings (width < 56rem) {
-  .finding-table > table,
-  .finding-table > table > thead,
-  .finding-table > table > thead > tr,
-  .finding-table > table > tbody {
+  :is(.finding-table, .finding-table > :where(.page-scroll)) > table,
+  :is(.finding-table, .finding-table > :where(.page-scroll)) > table > thead,
+  :is(.finding-table, .finding-table > :where(.page-scroll))
+    > table
+    > thead
+    > tr,
+  :is(.finding-table, .finding-table > :where(.page-scroll)) > table > tbody {
     display: block;
   }
   .finding-table thead th:not(.select-cell) {
@@ -8297,7 +8441,10 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
     width: auto;
     padding-inline: 0.75rem;
   }
-  .finding-table > table > tbody > tr {
+  :is(.finding-table, .finding-table > :where(.page-scroll))
+    > table
+    > tbody
+    > tr {
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem;
@@ -8305,7 +8452,11 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
     align-items: center;
     border-bottom: 1px solid var(--border);
   }
-  .finding-table > table > tbody > tr > td {
+  :is(.finding-table, .finding-table > :where(.page-scroll))
+    > table
+    > tbody
+    > tr
+    > td {
     border: 0;
     padding: 0;
     min-width: 0;
@@ -8424,6 +8575,9 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
   .traffic-dialog header {
     flex-wrap: wrap;
     gap: 0.5rem;
+  }
+  .traffic-dialog header > .control-row > select {
+    width: auto;
   }
   .traffic-dialog header h2 {
     flex-basis: 100%;

@@ -274,6 +274,21 @@ describe('dashboard tables', () => {
     }
   });
 
+  it('uses only small for compact controls', () => {
+    for (const { file, text } of scripts) {
+      assert.doesNotMatch(
+        text,
+        /class="(?:[^"]* )?sm(?: |")|classes\([^)]*['"]sm['"]/,
+        file
+      );
+    }
+    for (const { file, text } of files.filter(entry =>
+      entry.file.endsWith('.css')
+    )) {
+      assert.doesNotMatch(text, /\.sm\b/, file);
+    }
+  });
+
   it('every actions cell lays its buttons out in a .row-actions box', () => {
     const cells = scripts.flatMap(({ file, text }) =>
       [
@@ -290,7 +305,7 @@ describe('dashboard tables', () => {
       if (next === '<${JobActions}') {
         continue;
       }
-      assert.equal(next, '<div class="row-actions"', file);
+      assert.equal(next, '<div class="row-actions control-row"', file);
     }
     const jobActions = scripts.find(
       entry => entry.file === 'js/components/job-actions.mjs'

@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { conflict } from '#core/errors.mjs';
 
 import {
+  LONGEST_TURN_MS,
   SQLITE_BUSY_TIMEOUT_MS,
   SQLITE_CONSTRAINT_PRIMARYKEY,
   SQLITE_CONSTRAINT_UNIQUE,
@@ -17,7 +18,7 @@ import {
   inspectSqliteFiles,
   restrictSqliteFiles,
 } from './sqlite-files.mjs';
-import { createMutex, routeQueries } from './utils.mjs';
+import { createFairMutex, routeQueries } from './utils.mjs';
 
 /** @import { StatementSync } from 'node:sqlite' */
 /**
@@ -217,7 +218,7 @@ export const openSqliteStore = ({ path }) => {
   const db = openDatabase(path);
   const cache = createStatementCache(db);
   const direct = createDirectQueries(db, cache.prepare);
-  const exclusive = createMutex();
+  const exclusive = createFairMutex(LONGEST_TURN_MS);
   /** @type {AsyncLocalStorage<Queryable>} */
   const context = new AsyncLocalStorage();
   let closed = false;

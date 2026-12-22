@@ -137,7 +137,7 @@ const PasskeyItem = ({ passkey, onEdit, reload }) =>
       <${PasskeyDetails} passkey=${passkey} />
       ${passkey.current ? html`<${Badge} tone="info" plain=${true}>This browser<//>` : null}
     </div>
-    <span class="row-actions">
+    <span class="row-actions control-row" data-size="small">
       <${Tooltip} content="Rename or move passkey" toggleOnClick=${false}
         ><button
           type="button"
@@ -172,7 +172,7 @@ const InviteItem = ({ invite, reload }) =>
         >Expires <${Time} at=${invite.expiresAt}
       /></span>
     </span>
-    <span class="row-actions">
+    <span class="row-actions control-row" data-size="small">
       <${ActionButton}
         class="small"
         label=${`Withdraw the invite for ${invite.person?.name ?? 'this person'}`}

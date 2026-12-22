@@ -30,6 +30,14 @@ describe('metrics module', () => {
       /^vespiary_node_load\{node="[^"]+",period="5m"\} 0\.25$/m
     );
     assert.match(text, /^vespiary_approvals_pending 0$/m);
+    assert.match(
+      text,
+      /^vespiary_event_loop_delay_seconds\{node="[^"]+",quantile="1"\} [\d.]+$/m
+    );
+    const status = await daemon.adminFetch('/api/v1/status');
+    /** @type {any} */
+    const { eventLoop } = await status.json();
+    assert.deepEqual(Object.keys(eventLoop), ['p50', 'p99', 'max']);
 
     const { token } = await daemon.services.tokens.create({
       label: 'prom',

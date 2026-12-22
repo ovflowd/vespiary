@@ -45,7 +45,7 @@ export interface WebChatMessage {
   text: string;
   parts: WebChatPart[];
   requestId: string | null;
-  /** When Vespiary took the person's message; null for its own. */
+  /** When the orchestrator got the person's message; null for Vespiary's own. */
   receivedAt: number | null;
   createdAt: number;
 }

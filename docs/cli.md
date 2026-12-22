@@ -45,21 +45,21 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 
 ## Commands
 
-| Command               | What it does                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------- |
-| `vespiary init`       | Sets this node up, or adds what is missing ([below](#vespiary-init))                  |
-| `vespiary daemon`     | Runs the daemon in the foreground, one per home                                       |
-| `vespiary status`     | Node, leader, each orchestrator's state, queue counts, today's usage                  |
-| `vespiary doctor`     | Checks the installation, the daemon and the agents' logins. Exits 1 on any failure    |
-| `vespiary backup`     | Copies the SQLite store through the daemon, the only safe way while it runs           |
-| `vespiary setup-code` | Prints a one-time code for registering the first passkey                              |
-| `vespiary version`    | Prints the version                                                                    |
-| `vespiary events`     | Follows live events, or prints the newest with `--recent`                             |
-| `vespiary logs`       | The log, as the Logs page shows it ([below](#logs))                                   |
-| `vespiary usage`      | Tokens and cost, `--by provider\|account\|model\|effort\|job\|day\|node\|role`        |
-| `vespiary audit`      | The audit log                                                                         |
-| `vespiary executor`   | This node's executor: capacity and running jobs                                       |
-| `vespiary metrics`    | Host load, jobs' CPU, memory and disk, token usage. `--prometheus` prints scrape text |
+| Command               | What it does                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| `vespiary init`       | Sets this node up, or adds what is missing ([below](#vespiary-init))               |
+| `vespiary daemon`     | Runs the daemon in the foreground, one per home                                    |
+| `vespiary status`     | Node, leader, each orchestrator's state, queue counts, today's usage               |
+| `vespiary doctor`     | Checks the installation, the daemon and the agents' logins. Exits 1 on any failure |
+| `vespiary backup`     | Copies the SQLite store through the daemon, the only safe way while it runs        |
+| `vespiary setup-code` | Prints a one-time code for registering the first passkey                           |
+| `vespiary version`    | Prints the version                                                                 |
+| `vespiary events`     | Follows live events, or prints the newest with `--recent`                          |
+| `vespiary logs`       | The log, as the Logs page shows it ([below](#logs))                                |
+| `vespiary usage`      | Tokens and cost, `--by provider\|account\|model\|effort\|job\|day\|node\|role`     |
+| `vespiary audit`      | The audit log                                                                      |
+| `vespiary executor`   | This node's executor: capacity and running jobs                                    |
+| `vespiary metrics`    | Host load, response delay, jobs' use, tokens. `--prometheus` prints scrape text    |
 
 `vespiary usage limits` prints the 5-hour and weekly [usage windows](providers.md#usage-windows) of
 each account.

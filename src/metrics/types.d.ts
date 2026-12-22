@@ -89,8 +89,42 @@ export interface ProcessSnapshot {
   orchestrator: ProcessSample | null;
 }
 
+/** How a process ranks when CPUs are short. */
+export interface CpuPriority {
+  nice: number;
+  /** Its scheduling class when that yields to normal processes */
+  policy: string | null;
+  /** The lowest CPU weight of its control groups, null without any */
+  weight: number | null;
+}
+
+/** How late the daemon's event loop ran, in milliseconds. */
+export interface LoopDelay {
+  p50: number;
+  p99: number;
+  max: number;
+}
+
+/** A reading of the event loop, and what came of the ones before it. */
+export interface EventLoopDelay extends LoopDelay {
+  /** Share of the time the main thread had work but no CPU */
+  cpuWaitPct: number | null;
+  /** Why, once the delays have stayed high */
+  cause: string | null;
+  /** Whether they have been fine long enough to say so */
+  steady: boolean;
+}
+
+export interface EventLoopMonitor {
+  start: () => void;
+  stop: () => void;
+  check: () => void;
+  sample: () => Promise<EventLoopDelay | null>;
+}
+
 /** The latest readings the module keeps for the API. */
 export interface LiveMetrics {
+  eventLoop: EventLoopDelay | null;
   host: HostStats | null;
   processes: ProcessSnapshot & { at: number };
 }
@@ -123,6 +157,7 @@ export interface MetricsOptions {
   diskEveryMs?: number;
   collect?: () => Promise<HostStats>;
   orchestratorPid?: () => Promise<number | null>;
+  eventLoop?: EventLoopMonitor;
 }
 
 export type MetricType = 'gauge' | 'counter';

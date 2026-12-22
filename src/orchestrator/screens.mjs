@@ -5,7 +5,8 @@
  * state of its own (needs_login, needs_setup) with one alert and no wakes; a
  * session that waits to sign in is restarted once a signed-in account can be
  * used (or its own account's login was written since it started), since the
- * CLI reads its login only when it starts.
+ * CLI reads its login only when it starts. A CLI whose login expired keeps its
+ * prompt, so that restart waits for a draft there.
  *
  * A select prompt (one a newer CLI added, or one the seeded config should have
  * kept away) blocks the session the same way. Vespiary never presses a key in
@@ -43,6 +44,21 @@ const SCREEN_ALERTS = Object.freeze({
 });
 
 /**
+ * What the sign-in alert says when the session runs on a known account.
+ *
+ * @param {NonNullable<PaneObservation['account']>} account - The account
+ * @returns {string} Which account, and how to sign it in
+ */
+const signedOutText = ({ id, cli, label, authKind }) => {
+  const how =
+    authKind === 'cli_login'
+      ? `Sign it in (vespiary accounts login ${id})`
+      : `Replace its credential (vespiary accounts update ${id})`;
+
+  return `The orchestrator's ${cli} account "${label}" is signed out, so it cannot answer. ${how}, and the orchestrator restarts with the new login by itself, once its prompt holds no unsent text. Messages and decided approvals wait until then. If the orchestrator may use another account, it moves there.`;
+};
+
+/**
  * What a select prompt's alerts call it: the CLI and the prompt's title and
  * options.
  *
@@ -61,10 +77,15 @@ const promptText = prompt =>
  * @param {GuardState} state - The guard state, updated in place
  * @param {PaneObservation} observation - The screen the pane shows and the
  * prompt it is, if any
- * @param {number} now - The current time
+ * @param {{ now: number, restarts: boolean }} pass - The current time, and
+ * whether this pass restarts the session
  * @returns {GuardAction | null} The alert, if one is due
  */
-const trackScreen = (state, { screen = null, prompt = null }, now) => {
+const trackScreen = (
+  state,
+  { screen = null, prompt = null, account },
+  { now, restarts }
+) => {
   const current = state.screen;
   if (!screen) {
     if (current) {
@@ -82,7 +103,17 @@ const trackScreen = (state, { screen = null, prompt = null }, now) => {
   }
 
   state.screen = { kind: screen, since: now };
-  const key = `screen:${screen}`;
+  const signedOut = screen === 'login' ? account : undefined;
+  if (signedOut && restarts) {
+    // Its account has a login the session never read: nobody has to sign in
+    // unless the fresh session is refused too.
+    return null;
+  }
+
+  // Another account signed out after a failover is news of its own.
+  const key = signedOut
+    ? `screen:${screen}:${signedOut.id}`
+    : `screen:${screen}`;
   if (now - (state.alerts[key] ?? 0) < ALERT_COOLDOWN_MS) {
     return null;
   }
@@ -90,6 +121,7 @@ const trackScreen = (state, { screen = null, prompt = null }, now) => {
   state.alerts[key] = now;
 
   const alert = SCREEN_ALERTS[screen];
+  const text = signedOut ? signedOutText(signedOut) : alert.text;
 
   return {
     type: 'alert',
@@ -98,7 +130,7 @@ const trackScreen = (state, { screen = null, prompt = null }, now) => {
     kind: alert.kind,
     text: prompt
       ? `The orchestrator is waiting on ${promptText(prompt)}, part of its first-run setup. Vespiary never answers it: attach to its session (vespiary orchestrator attach) and finish it, or restart it (vespiary orchestrator restart).`
-      : alert.text,
+      : text,
   };
 };
 
@@ -114,19 +146,20 @@ const trackScreen = (state, { screen = null, prompt = null }, now) => {
  * @returns {GuardResult | null} The result, or null when no screen shows
  */
 export const screenPass = (state, observation, { now, pending }) => {
-  const alert = trackScreen(state, observation, now);
+  const login = observation.screen === 'login';
+  const restarts =
+    login &&
+    observation.accountReady === true &&
+    !observation.draft &&
+    now - state.lastRestartAt >= SCREEN_RESTART_MIN_MS;
+  const alert = trackScreen(state, observation, { now, restarts });
   if (!state.screen) {
     return null;
   }
 
-  const login = state.screen.kind === 'login';
   /** @type {GuardAction[]} */
   const actions = alert ? [alert] : [];
-  if (
-    login &&
-    observation.accountReady &&
-    now - state.lastRestartAt >= SCREEN_RESTART_MIN_MS
-  ) {
+  if (restarts) {
     state.lastRestartAt = now;
     actions.push({ type: 'restart', reason: 'an account became usable' });
   }

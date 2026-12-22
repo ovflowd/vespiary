@@ -1,5 +1,3 @@
-import { useState } from 'preact/hooks';
-
 import { confirmAction } from '../components/dialog.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
@@ -16,13 +14,16 @@ import { html } from '../lib/html.mjs';
 import { afterRow } from '../lib/list-focus.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { href, location } from '../lib/router.mjs';
+import { href, location, setQuery } from '../lib/router.mjs';
 import { signIn } from '../lib/session.mjs';
+import { iconLink, needsReconciliation } from './queue/merge-actions.mjs';
+import { MergeTable, RetiredTable } from './queue/merge-table.mjs';
 import {
-  MergeTable,
-  iconLink,
-  needsReconciliation,
-} from './queue/merge-table.mjs';
+  LANE_TABS,
+  lanePrefix,
+  laneView,
+  tabChange,
+} from './queue/merge-view.mjs';
 
 /** Refresh positions and decisions while jobs run. */
 export const useMergeQueue = () =>
@@ -49,61 +50,57 @@ export function MergeList({ resource, projects = [], approvals = false }) {
     <${ErrorNotice} error=${resource.error} />
     <${Loaded}
       loading=${resource.loading}
-      skeleton=${html`<${SkeletonCard} shape="table" columns=${9} label="Loading merge queue" />`}
+      skeleton=${html`<${SkeletonCard} shape="table" columns=${5} label="Loading merge queue" />`}
     >
       ${!resource.data?.length && html`<p>Enable branch pushes and set a default branch on a Git project to use the merge queue.</p>`}
-      ${resource.data?.map((/** @type {any} */ lane) => html`<${MergeLane} key=${lane.key} lane=${lane} project=${projects.find(p => p.id === lane.project)} approvals=${approvals} reload=${resource.reload} />`)}
+      ${resource.data?.map((/** @type {any} */ lane) => html`<${MergeLane} key=${lane.key} lane=${lane} project=${projects.find(p => p.id === lane.project)} prefix=${lanePrefix(lane, resource.data.length)} approvals=${approvals} reload=${resource.reload} />`)}
     <//>
   </div>`;
 }
 
-/** The chosen filter, until a link targets another entry or category. Resetting
- * it in an effect would discard a choice made before the effect runs.
- * @param {string|null} target - Linked entry
- * @param {string} category - Its category
- * @returns {[string,(value:string)=>void]} Filter and setter */
-function useFilter(target, category) {
-  const scope = `${target}:${category}`;
-  const [choice, choose] = useState({ scope, filter: category });
-  return [
-    choice.scope === scope ? choice.filter : category,
-    filter => choose({ scope, filter }),
-  ];
-}
+/** What an empty tab says.
+ * @type {Record<string,string>} */
+const EMPTY = {
+  Active: 'Nothing in the queue',
+  Waiting: 'Nothing is waiting',
+  Landing: 'Nothing is landing',
+  Failed: 'Nothing has failed',
+  Retired: 'Nothing has left the queue yet',
+};
 
-/** @param {{lane:any, project:any, approvals:boolean,reload:()=>Promise<void>}} props - One target branch */
-function MergeLane({ lane, project, approvals, reload }) {
-  const all = mergeEntries([lane]);
-  const blocked = all.some(needsReconciliation);
-  const paused = blocked || lane.paused;
-  const landing = all.some(e => e.state === 'landing');
-  const { query } = location.value;
-  const target = query.get('base') === lane.base ? query.get('entry') : null;
-  const linked = lane.entries.find((/** @type {any} */ e) => e.id === target);
-  const category = linked?.category ?? 'Active';
-  const [filter, setFilter] = useFilter(target, category);
+/** @param {any} lane - Queue
+ * @param {string} tab - Chosen tab
+ * @param {boolean} approvals - Only work that waits for a decision
+ * @returns {{entries:any[],live:any[],retired:any[]}} Rows of the tab, and the open and retired work */
+function laneRows(lane, tab, approvals) {
+  const live = mergeEntries([lane]).filter(e => e.category !== 'Retired');
   const retired = /** @type {any[]} */ (lane.entries)
     .filter(e => e.category === 'Retired')
     .map(e => ({ ...e, commitRoot: lane.commitRoot, target: lane.base }));
-  const live = all.filter(e => e.category !== 'Retired');
-  let entries =
-    filter === 'Retired'
-      ? retired
-      : live.filter(e => filter === 'Active' || e.category === filter);
   if (approvals) {
-    entries = live.filter(e => e.state === 'needs decision');
+    const entries = live.filter(e => e.state === 'needs decision');
+    return { entries, live, retired };
   }
-  const chips = ['Active', 'Waiting', 'Landing', 'Failed', 'Retired'].map(
-    value => ({
+  const open = live.filter(e => tab === 'Active' || e.category === tab);
+  return { entries: tab === 'Retired' ? retired : open, live, retired };
+}
+
+/** @param {{lane:any, project:any, prefix:string, approvals:boolean,reload:()=>Promise<void>}} props - One target branch */
+function MergeLane({ lane, project, prefix, approvals, reload }) {
+  const { tab, target } = laneView(location.value.query, lane, prefix);
+  const { entries, live, retired } = laneRows(lane, tab, approvals);
+  const blocked = live.some(needsReconciliation);
+  const paused = blocked || lane.paused;
+  const landing = live.some(e => e.state === 'landing');
+  const chips = LANE_TABS.map(value => {
+    const open =
+      value === 'Active' ? live : live.filter(e => e.category === value);
+    return {
       value,
       label: value,
-      detail:
-        value === 'Active'
-          ? live.length
-          : lane.entries.filter((/** @type {any} */ e) => e.category === value)
-              .length,
-    })
-  );
+      detail: value === 'Retired' ? retired.length : open.length,
+    };
+  });
   const run = commands(lane, reload);
   const automatic = lane.automatic
     ? 'Stop queuing reviewed work'
@@ -116,7 +113,8 @@ function MergeLane({ lane, project, approvals, reload }) {
     title=${automatic}
     onClick=${() => run(lane.automatic ? 'manual' : 'automatic')}
   />`;
-  const table = { project, run, lane };
+  const history = tab === 'Retired' && !approvals;
+  const Table = history ? RetiredTable : MergeTable;
   return html`<${Card}
     flush
     class="merge-lane"
@@ -125,8 +123,18 @@ function MergeLane({ lane, project, approvals, reload }) {
     <${Toolbar}
       ...${{ lane, project, paused, landing, blocked, approvals, run, toggle, entries }}
     />
-    ${!approvals && html`<div class="row merge-toolbar"><${FilterChips} label="Queue status" chips=${chips} value=${filter} onChange=${setFilter}/></div>`}
-    ${entries.length ? html`<${MergeTable} key=${filter} ...${table} entries=${entries} history=${filter === 'Retired'} />` : !approvals && html`<${Empty} title=${filter === 'Active' ? 'Nothing in the queue' : 'No matching entries'}>${filter === 'Active' && !lane.automatic && toggle}<//>`}
+    ${
+      !approvals &&
+      html`<div class="row merge-toolbar control-row" data-size="small">
+        <${FilterChips}
+          label="Queue status"
+          chips=${chips}
+          value=${tab}
+          onChange=${(/** @type {string} */ next) => setQuery(tabChange(next, prefix, target))}
+        />
+      </div>`
+    }
+    ${entries.length ? html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />` : !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && !lane.automatic && toggle}<//>`}
   <//>`;
 }
 /** @param {{resource:any,projects:any[]}} props - Shared queue data */

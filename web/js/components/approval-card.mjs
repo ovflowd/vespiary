@@ -15,6 +15,7 @@ import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { useApprovalDetail } from './approval-detail.mjs';
 import { ReviewDetails } from './approval-review.mjs';
 import { ActionButton, CopyButton } from './buttons.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
@@ -211,7 +212,7 @@ const Decisions = ({
       >${denied === 'Only an owner can decide' ? denied : 'Permission required'}<//
     >`;
   if (review) {
-    return html`<div class="row approval-actions">
+    return html`<div class="row approval-actions control-row" data-size="small">
       ${lock}
       ${choices.includes('another') && action('approve', 'Another round', 'Queue one more review round for this commit')}
       ${choices.includes('three') && action('three', 'Three more rounds', 'Allow three additional rounds', 'rerun')}
@@ -220,7 +221,7 @@ const Decisions = ({
       ${choices.includes('land') && action('land', 'Land as is with follow-ups', 'Accept outstanding findings and record minor follow-ups for this commit')}
     </div>`;
   }
-  return html`<div class="row approval-actions">
+  return html`<div class="row approval-actions control-row" data-size="small">
     ${lock}
     ${disabled ? html`<span>Land is disabled</span>` : action('approve', 'Approve', effect)}
     ${action('deny', 'Deny', 'Reject this request and notify the requester')}
@@ -242,7 +243,7 @@ const RawDetail = ({ approval }) => {
     ${open && html`<${Modal} open title=${`Raw details · ${approval.ref}`} onClose=${() => setOpen(false)} actions=${html`<${CopyButton} text=${text} label="Copy JSON" />`}><${LogBox} label="Approval JSON" text=${text} /><//>`}`;
 };
 
-/** @param {{approval:any,check?:Markup,title:string,actions:Markup,children:Markup,tone?:string}} props - Request and evidence */
+/** @param {{approval:any,check?:Markup,title:string,actions:Markup,children:Markup,tone?:string,onOpen?:()=>void}} props - Request, evidence and what to do once it is opened */
 export function ApprovalRow({
   approval: a,
   check,
@@ -250,6 +251,7 @@ export function ApprovalRow({
   actions,
   children,
   tone,
+  onOpen,
 }) {
   const id = usePrefixedId('approval');
   const [expanded, setExpanded] = useState(false);
@@ -259,7 +261,7 @@ export function ApprovalRow({
     data-row=${a.id}
     aria-labelledby=${id}
   >
-    <div class="approval-header">
+    <div class="approval-header control-row" data-size="small">
       <div class="approval-heading">
         ${check && html`<label class="approval-select">${check}</label>`}
         <div class="approval-info">
@@ -287,7 +289,10 @@ export function ApprovalRow({
         class="small ghost approval-details"
         aria-expanded=${expanded}
         aria-controls=${`${id}-details`}
-        onClick=${() => setExpanded(!expanded)}
+        onClick=${() => {
+          setExpanded(!expanded);
+          onOpen?.();
+        }}
       >
         Details <${Icon} name=${expanded ? 'up' : 'down'} />
       </button>
@@ -361,7 +366,7 @@ function hasApprovalAction(approval) {
 
 /** @param {ApprovalCardProps} props - Request, facts and commands */
 export const ApprovalCard = ({
-  approval: a,
+  approval: listed,
   check,
   facts = {},
   onDecide,
@@ -369,6 +374,8 @@ export const ApprovalCard = ({
   withdraw,
 }) => {
   useTick(DEADLINE_TICK_MS);
+  const [opened, setOpened] = useState(false);
+  const { approval: a, waiting } = useApprovalDetail(listed, opened);
   const pending = a.state === 'pending';
   const open = pending && a.expiresAt > Date.now();
   const review = a.kind === 'approval';
@@ -379,12 +386,16 @@ export const ApprovalCard = ({
     check=${check}
     title=${title}
     tone=${open ? effect.tone : undefined}
+    onOpen=${() => setOpened(true)}
     actions=${html`<${Actions} approval=${a} effect=${effect.text} open=${open} onDecide=${onDecide} denied=${denied} withdraw=${withdraw} />`}
   >
     <${Asked} approval=${a} write=${facts.write} />
     ${open && hasApprovalAction(a) && effect.text !== a.summary && html`<${Notice} tone=${effect.tone} title="If you approve"><p>${effect.text}</p><//>`}
     <${Facts} approval=${a} facts=${facts} />
-    ${review && html`<${ReviewDetails} detail=${a.detail} />`}
-    <${Evidence} approval=${a} />
+    ${
+      waiting ??
+      html`${review && html`<${ReviewDetails} detail=${a.detail} />`}
+        <${Evidence} approval=${a} />`
+    }
   <//>`;
 };

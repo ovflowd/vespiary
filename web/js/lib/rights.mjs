@@ -74,6 +74,16 @@ export const rights = computed(() => authState.value?.user?.rights ?? NONE);
 export const isAdmin = () => rights.value.admin;
 
 /**
+ * Whether a request that waits for a person waits for the signed-in caller:
+ * an owner, but never the one who wrote it.
+ *
+ * @param {{ personId?: string | null }} request - The request
+ * @returns {boolean} True when they may owe the reply
+ */
+export const owesReply = ({ personId }) =>
+  isAdmin() && (!personId || personId !== authState.value?.user?.person?.id);
+
+/**
  * Whether the signed-in caller reads only some projects: the dashboard shows
  * it their jobs, approvals and usage, and its own requests.
  *

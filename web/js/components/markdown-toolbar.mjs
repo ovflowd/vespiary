@@ -121,7 +121,12 @@ export const MarkdownToolbar = ({ editor }) => {
       onMouseDown=${(/** @type {MouseEvent} */ e) => e.preventDefault()}
       onClick=${() => choose(name)}
     />`;
-  return html`<div class="md-bar" role="group" aria-label="Formatting">
+  return html`<div
+    class="md-bar control-row"
+    data-size="small"
+    role="group"
+    aria-label="Formatting"
+  >
     ${groups.map(group => html`<div class="md-group">${group.map(button)}</div>`)}
     <div class="md-overflow">${button(['More formatting', 'more'])}</div>
     ${menu === 'More formatting' ? html`<div class="md-options">${groups.slice(2).flat().map(button)}</div>` : menu && html`<${Options} ...${{ menu, apply, close }} />`}

@@ -115,7 +115,7 @@ const Controls = ({ rows, reading, locked, more, setMore, clear }) => {
     ? `${kept.length} file${kept.length === 1 ? '' : 's'} · ${sizeLabel(size)} · ${rows.length - kept.length} skipped`
     : '';
   return html`
-    <div class="row">
+    <div class="row control-row">
       <span role="status">${reading ? 'Reading files…' : summary}</span>
       ${
         rows.length

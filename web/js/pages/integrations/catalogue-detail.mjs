@@ -53,7 +53,7 @@ const Connection = ({ connection, reload }) => {
   const status = integrationStatus(connection.status);
   return html`<div class="stack">
     <strong>${connection.name}</strong>
-    <div class="row">
+    <div class="row control-row">
       <${Badge} tone=${status.tone}>${status.label}<//
       ><${RemoveAction} item=${connection} reload=${reload} />
     </div>

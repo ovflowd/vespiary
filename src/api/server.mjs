@@ -6,6 +6,7 @@ import Fastify, { LogController } from 'fastify';
 import { VespiaryError } from '#core/errors.mjs';
 import { formatHost } from '#core/net.mjs';
 
+import { registerCompression } from './compression.mjs';
 import { BODY_LIMIT } from './constants.mjs';
 import {
   registerProbes,
@@ -200,6 +201,7 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
 
   await registerSecurity(app, socket.isSocket);
   registerRequestHooks(app, ctx.services);
+  registerCompression(app);
   registerProbes(app, ctx);
   await registerRoutes(app, { ctx, modules, streams });
   await app.ready();

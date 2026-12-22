@@ -5,6 +5,7 @@ import { CheckField, SelectField } from '../../components/fields.mjs';
 import {
   MarketBack,
   MarketplaceDetail,
+  SkillFiles,
   catalogueHref,
 } from '../../components/marketplace.mjs';
 import { ReleaseNotes } from '../../components/release-notes.mjs';
@@ -59,11 +60,7 @@ function declaration(item, initial) {
     return { packages: item.packages, remotes: item.remotes };
   }
   return (
-    item.entry?.server ??
-    item.update?.server ??
-    item.server ??
-    item.files ??
-    initial.server
+    item.entry?.server ?? item.update?.server ?? item.server ?? initial.server
   );
 }
 
@@ -127,20 +124,22 @@ const Detail = ({ item, apply }) => {
     requirements=${html`<p>
         ${server ? 'Review the launch command, endpoints and secret references on each execution host.' : 'Requires a job with the skill enabled at installation or project scope.'}
       </p>
-      <pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>`}
+      ${server && html`<pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>`}`}
     permissions=${html`<${ToolAccess} item=${item} />`}
     releases=${html`<${Versions} item=${item} />`}
-    review=${html`<section class="stack">
+    review=${html`<${Card} class="stack" label="Installation review">
+      <div class="row control-row between">
+        <h2 id="review-pin" tabindex="-1">Review installation</h2>
+        ${entry ? html`<button onClick=${() => apply(removalFor(item))}>Remove</button>` : null}
+      </div>
       <strong
         >Untrusted content. Review instructions, access and scope before
         approval.</strong
       >
-      <h3 id="review-pin" tabindex="-1">Review installation</h3>
-      ${entry ? html`<button onClick=${() => apply(removalFor(item))}>Remove</button>` : null}
+      ${server ? html`<pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>` : html`<${SkillFiles} files=${item.files ?? {}} />`}
       <${PinApproval} item=${item} apply=${apply} />
-      <pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>
       <${InstallControls} item=${item} initial=${initial} apply=${apply} />
-    </section>`}
+    <//>`}
   /> `;
 };
 
@@ -150,7 +149,10 @@ const PinApproval = ({ item, apply }) => {
   const server = category === 'servers';
   const approve = entry?.approvalId && !entry.approved;
   const unsigned = !server && hub && item.status !== 'verified';
-  return html`<div>
+  if (!unsigned && !approve) {
+    return null;
+  }
+  return html`<div class="row control-row">
     ${unsigned ? html`<strong>Unsigned or unverified skill. ${unsignedWarning} Owner approval is required for this pin.</strong>` : null}
     ${approve ? html`<button onClick=${() => apply({ action: 'approve', ref: entry.approvalId })}>Approve ${server ? 'server and listed tools' : 'unsigned skill pin'}</button>` : null}
   </div>`;
@@ -282,16 +284,22 @@ const Scope = ({ scope, initial, apply }) => {
     }
     apply(next);
   };
-  return html`<${SelectField}
-      label="Scope"
-      value=${project}
-      onChange=${set}
-      options=${[{ value: '', label: 'Installation default' }, ...options]}
-    />
-    ${scope && initial.action === 'install' ? html`<button onClick=${() => apply(initial)}>Install version with current settings</button>` : null}
-    <button onClick=${toggle}>
-      ${active ? 'Disable' : 'Enable'}${initial.server ? ' and request approval' : ' pinned version'}
-    </button>`;
+  return html`<p>
+      ${project ? 'This setting applies only to the selected project.' : 'This default applies to all projects unless you choose a different setting for a project.'}
+    </p>
+    ${scope && initial.action === 'install' ? html`<p class="muted">A project cannot stay on the installed version: any change here moves every project that uses it to this one.</p>` : null}
+    <form class="row control-row">
+      <${SelectField}
+        label="Scope"
+        value=${project}
+        onChange=${set}
+        options=${[{ value: '', label: 'All projects (default)' }, ...options]}
+      />
+      ${scope && initial.action === 'install' ? html`<button type="button" onClick=${() => apply(initial)}>Install version with current settings</button>` : null}
+      <button type="button" class="primary" onClick=${toggle}>
+        ${active ? 'Disable' : 'Enable'}${initial.server ? ' and request approval' : ' pinned version'}
+      </button>
+    </form>`;
 };
 
 /** Move to the declaration before applying any changes. */
@@ -328,21 +336,13 @@ function InstallControls({ item, initial, apply }) {
   }
   return html`
     ${initial.server ? html`<${Policies} initial=${initial} apply=${apply} />` : null}
+    ${server || hub ? html`<${Scope} scope=${item.scope} initial=${initial} apply=${apply} />` : null}
     ${
-      server || hub
-        ? html`<p>
-              Set global for all projects or map project IDs to true or false in
-              projects.
-            </p>
-            <${Scope} scope=${item.scope} initial=${initial} apply=${apply} />
-            <details>
-              <summary>Edit declaration</summary>
-              <${Editor}
-                entityId=${item.id}
-                initial=${initial}
-                apply=${apply}
-              />
-            </details>`
+      initial.server
+        ? html`<details>
+            <summary>Edit declaration</summary>
+            <${Editor} entityId=${item.id} initial=${initial} apply=${apply} />
+          </details>`
         : null
     }
   `;

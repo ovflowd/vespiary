@@ -216,6 +216,68 @@ export const JobRows = {
   },
 };
 
+/** @type {StoryObj<typeof AgentLabel>} */
+export const JobRowDetails = {
+  render: () => {
+    const reference = {
+      id: 'j_reference',
+      type: 'references',
+      title: 'Research results',
+      at: 1,
+    };
+    return html`<${JobsTable}
+      active
+      list=${[
+        {
+          id: 'j_fix',
+          title: 'A long job title '.repeat(16),
+          provider: 'codex',
+          state: 'running',
+          attempts: 1,
+          maxAttempts: 3,
+          priority: 1,
+          createdAt: 1,
+          metadata: { reviewRound: 0 },
+          relations: [
+            reference,
+            reference,
+            { id: 'j_source', type: 'fixOf', title: 'Original job', at: 1 },
+          ],
+        },
+      ]}
+      projects=${[]}
+      reload=${() => {}}
+    />`;
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const cell = canvasElement.querySelector('.job-title');
+    await expect(cell?.children).toHaveLength(2);
+    const title = cell?.querySelector('.job-line a');
+    const meta = cell?.querySelector('.queue-job-meta');
+    for (const line of [title, meta]) {
+      if (!line) {
+        throw new Error('Missing job line');
+      }
+      await expect(line.getBoundingClientRect().height).toBeLessThanOrEqual(
+        1.5 * Number.parseFloat(getComputedStyle(line).lineHeight)
+      );
+    }
+    const fix = canvas.getByRole('link', { name: /^Fix$/ });
+    await expect(fix).toHaveAccessibleDescription(/Original job/);
+    await expect(canvas.getByText('2/3')).toBeVisible();
+    const more = canvas.getByRole('button', {
+      name: 'Show 1 more job details',
+    });
+    more.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      canvas.getByRole('link', { name: 'Research results' })
+    ).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect(more).toHaveFocus();
+  },
+};
+
 /** A different job takes the same row without the pointer moving. */
 const RefreshingRow = () => {
   const [id, setId] = useState('j_first');

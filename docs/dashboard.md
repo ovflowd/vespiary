@@ -17,6 +17,7 @@ Open the bell next to chat or press **Alt+N**. **Needs attention** shows pending
 and urgent notices first. The bell counts unread notices in that section and displays a dot
 for unread **Activity**. Opening an item's link marks it read and takes you to the page
 where you can act. Pending approval and request notices clear when someone handles them.
+A message you sent never appears here or in the Requests badge as something for you to do.
 
 Activity groups related updates under **Today**, **Yesterday** and **Earlier**.
 Expand a group to see its updates. Search the feed or filter by kind and severity.
@@ -116,11 +117,11 @@ eyebrows, using the `.eyebrow` and `.setup-eyebrow` styles.
 
 ## Lists
 
-Use numbered pages for records you compare or return to, including Queue history, open and
-closed requests, tokens, people, accounts, runner pools, passkeys, sessions and model catalogue
-results. Choose 25, 50 or 100 rows per page. The address remembers the page and size, so links
-and Back work. In Queue history, the header checkbox selects the current page. **Select all**
-includes every matching job across pages. Changing the filters clears the selection.
+Use numbered pages for records you compare or return to, including Queue history, the merge
+queue, open and closed requests, tokens, people, accounts, runner pools, passkeys, sessions and
+model catalogue results. Choose 10, 25, 50 or 100 rows per page. The address remembers the page
+and size, so links and Back work. In Queue history, the header checkbox selects the current page.
+**Select all** includes every matching job across pages. Changing the filters clears the selection.
 
 Chronological streams load ahead as you scroll, with skeleton rows while you wait. This includes
 logs, audit, job events and transcripts, approval history and request replies.
@@ -202,8 +203,10 @@ card.
 
 The orchestrator has one wake to answer, close or hand off each request. When a wake leaves
 requests pending, **Orchestrator is behind** shows the backlog and owners can use **Nudge**.
-After 10 minutes without an answer, Vespiary moves the request to **Needs you** with an
-explanation. The warning in `vespiary doctor` stays until the request is handled.
+After 10 minutes without an answer, Vespiary moves an agent's request to **Needs you** with an
+explanation. A message from a person stays with the orchestrator, so it is still delivered once the
+orchestrator recovers, and the other owners are notified. The warning in `vespiary doctor` stays
+until the request is handled.
 
 Vespiary labels automatic replies **Answered by Vespiary**. Owners can add
 [Standing answers](configuration.md#requests) for recurring job questions in Settings.
@@ -279,6 +282,14 @@ and which one leads. Each node has:
   ([cluster.md](cluster.md#tunnel-status)). Its card shows the state and the last round trip as a
   badge. For full details on the satellite itself, run `vespiary nodes tunnel`.
 - **Drain** and, for a satellite, **Remove**. A satellite's pages go through its tunnel.
+
+**Response delay** is how long requests waited for the daemon in the last ten seconds, for the
+slowest 1%. When it stays high for five minutes, or the daemon stops for half a second or more every
+minute, the card and an alert say why: the service has a low CPU priority (a positive `Nice=`, a
+`CPUWeight=` below 100, or `CPUSchedulingPolicy=` set to `idle` or `batch`), the host is short of
+CPU, or the daemon's own work takes long. A second alert says when it is over. A node that keeps
+getting slow alerts at most every six hours. `vespiary metrics`, `/metrics` and `GET /api/v1/status`
+show the delay too.
 
 **Add node** creates a node token and shows, once, the command that joins a machine.
 
@@ -675,6 +686,10 @@ vespiary.example.com {
 
 Live updates are server-sent events: the proxy must not buffer them. Vespiary sends
 `X-Accel-Buffering: no`, which nginx honours, and Caddy streams them as is.
+
+Pick a proxy that speaks HTTP/2, as Caddy and `tailscale serve` do. The dashboard is some 470 small
+files, which the browser fetches at once over HTTP/2 but six at a time over HTTP/1.1. It keeps them
+until the next update, so only the first visit after one loads them.
 
 On a private network, `tailscale serve --bg 7700` gives an HTTPS name with no open port. It is a
 reverse proxy too: set `instance.publicUrl`, `dashboard.origins` and `listen.trustProxy` for that

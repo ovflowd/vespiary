@@ -4,16 +4,20 @@ import { join } from 'node:path';
 
 import { notFound } from '#core/errors.mjs';
 
+import { IMMUTABLE } from '../constants.mjs';
 import { allowSource } from '../csp.mjs';
 import { validate } from '../helpers.mjs';
 import { registerApiReferenceRoutes } from '../openapi/routes.mjs';
 import { approvalNoticeParams } from './approvals.mjs';
 import { MERMAID_ASSET, markdownAssetHeaders } from './markdown-assets.mjs';
 import {
+  assetPrefix,
   IMPORT_MAP_MARKER,
   importMapJson,
   loadUi,
   loadVendor,
+  preloadLinks,
+  sendAsset,
   toAsset,
   WEB_DIR,
 } from './web-assets.mjs';
@@ -22,9 +26,9 @@ import {
 /** @import { Asset } from './web-assets.mjs' */
 
 /**
- * A page load revalidates some 40 modules; counted against the API's per-IP
- * limit, a few reloads would lock the dashboard out. The files are served
- * from memory, so they skip the limiter.
+ * A first page load fetches some 450 modules; counted against the API's
+ * per-IP limit, a second one would lock the dashboard out. The files are
+ * served from memory, so they skip the limiter.
  */
 const STATIC_ROUTE = { config: { rateLimit: false } };
 
@@ -38,30 +42,6 @@ const STATIC_ROUTE = { config: { rateLimit: false } };
  */
 const allowScriptHash = (policy, source) =>
   allowSource(policy, 'script-src', source);
-
-/**
- * Sends an asset, or 304 when the client's copy is current.
- *
- * @param {FastifyRequest} request - The request, with `If-None-Match`
- * @param {FastifyReply} reply - The reply
- * @param {{ asset: Asset, cacheControl: string }} options - What to send and
- * how long it may be cached
- * @returns {FastifyReply} The sent reply
- */
-const sendAsset = (request, reply, { asset, cacheControl }) => {
-  reply.header('etag', asset.etag);
-  reply.header('cache-control', cacheControl);
-
-  if (request.headers['if-none-match'] === asset.etag) {
-    reply.status(304);
-
-    return reply.send();
-  }
-
-  reply.type(asset.type);
-
-  return reply.send(asset.body);
-};
 
 /**
  * A handler that serves files from an in-memory asset table.
@@ -115,11 +95,61 @@ const serveUi = assets => {
 };
 
 /**
+ * Serves every file below the prefix that names the installed build, to be
+ * kept for good. A page opened before an update asks below the old prefix:
+ * it gets the current file, which its browser must not keep under that name.
+ *
+ * @param {Map<string, Asset>} assets - Every asset by its plain URL path
+ * @param {string} prefix - The current prefix
+ * @returns {(request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply>} The handler
+ */
+const serveVersioned = (assets, prefix) =>
+  async function serveVersionedAsset(request, reply) {
+    const { digest, '*': rest } =
+      /** @type {{ digest: string, '*': string }} */ (request.params);
+    const path = `/${rest}`;
+    const asset = assets.get(path);
+
+    if (!asset) {
+      throw notFound(`no file ${path}`);
+    }
+
+    reply.headers(markdownAssetHeaders(path));
+
+    return sendAsset(request, reply, {
+      asset,
+      cacheControl: prefix === `/assets/${digest}` ? IMMUTABLE : 'no-cache',
+    });
+  };
+
+/**
+ * The page: the template with every file below the versioned prefix, the
+ * import map, and the preload links after it, since a module fetched before
+ * an import map keeps some browsers from applying the map.
+ *
+ * @param {Map<string, Asset>} assets - Every asset by its plain URL path
+ * @param {{ prefix: string, importMap: string }} build - The prefix and map
+ * @returns {Promise<Asset>} The page
+ */
+const loadPage = async (assets, { prefix, importMap }) => {
+  const template = await readFile(join(WEB_DIR, 'index.html'), 'utf8');
+  const head = `<script type="importmap">${importMap}</script>
+    ${preloadLinks(assets, prefix)}`;
+  const page = template
+    .replaceAll(/(\b(?:href|src)=")(?=\/(?:ui|vendor)\/)/g, `$1${prefix}`)
+    .replace(IMPORT_MAP_MARKER, () => head);
+
+  return toAsset(page, 'index.html');
+};
+
+/**
  * The dashboard: `/` (the single page, with the import map inlined and
- * allowed by hash so the CSP needs no `unsafe-inline`), `/ui/*` (its modules
- * and styles) and `/vendor/*` (Preact, htm, signals, uPlot and SimpleWebAuthn
- * straight from node_modules). Files are read once at start. The API
- * reference at `/api/docs` comes with it.
+ * allowed by hash so the CSP needs no `unsafe-inline`), and its files: the
+ * modules and styles of `/ui/*`, and `/vendor/*` (Preact, htm, signals, uPlot
+ * and SimpleWebAuthn straight from node_modules). The page loads both below
+ * `/assets/<digest>`, where browsers keep them; the plain paths, for links
+ * from other pages and the diagram frame, are checked on every use. Files
+ * are read once at start. The API reference at `/api/docs` comes with it.
  *
  * @param {FastifyInstance} app - The root scope
  * @returns {Promise<void>}
@@ -127,17 +157,12 @@ const serveUi = assets => {
 export const registerWebRoutes = async app => {
   const vendor = await loadVendor();
   const ui = await loadUi();
-  const template = await readFile(join(WEB_DIR, 'index.html'), 'utf8');
-  const importMap = importMapJson();
+  const assets = new Map([...ui, ...vendor]);
+  const prefix = assetPrefix(assets);
+  const importMap = importMapJson(prefix);
   const digest = hash('sha256', importMap, 'base64');
   const scriptHash = `'sha256-${digest}'`;
-  const page = toAsset(
-    template.replace(
-      IMPORT_MAP_MARKER,
-      `<script type="importmap">${importMap}</script>`
-    ),
-    'index.html'
-  );
+  const page = await loadPage(assets, { prefix, importMap });
 
   app.get('/', STATIC_ROUTE, async (request, reply) => {
     const policy = reply.getHeader('content-security-policy');
@@ -171,6 +196,7 @@ export const registerWebRoutes = async app => {
       .redirect(`/#/integrations/git?${result}`);
   });
 
+  app.get('/assets/:digest/*', STATIC_ROUTE, serveVersioned(assets, prefix));
   app.get('/ui/*', STATIC_ROUTE, serveUi(ui));
   app.get('/vendor/*', STATIC_ROUTE, serve(vendor, 'no-cache'));
   await registerApiReferenceRoutes(app);

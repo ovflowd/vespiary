@@ -92,7 +92,6 @@ a.stack-step:hover {
 }
 .stack-pill {
   anchor-name: --job-stack;
-  border-radius: 2rem;
   font-variant-numeric: tabular-nums;
 }
 @media (min-width: 50rem) {
@@ -159,8 +158,6 @@ a.stack-step:hover {
 }
 .relation-actions > button,
 .stack-actions > button {
-  padding-inline: 0.5rem;
-  font-size: 0.85rem;
   text-wrap: balance;
 }
 .stack-actions {

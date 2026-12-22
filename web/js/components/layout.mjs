@@ -85,7 +85,7 @@ const NodeBlock = () => {
 /** @returns {Markup} The identity and action rows */
 const UserFooter = () =>
   html`<div class="footer-user"><${FooterIdentity} /></div>
-    <div class="footer-actions">
+    <div class="footer-actions control-row" data-size="small">
       <${Bell} />
       ${chatAvailable() ? html`<${ChatButton} class="small" />` : null}
       <${IconButton}

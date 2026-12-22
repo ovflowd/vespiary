@@ -42,7 +42,7 @@ export const Controls = ({ nodes, activity }) => {
     pending: 'Pending approval',
     update: 'Update available',
   };
-  return html`<div class="row filters">
+  return html`<div class="row filters control-row">
       <${SearchField}
         label="Search"
         value=${query.get('q') ?? ''}

@@ -318,6 +318,13 @@ export interface PaneHints {
   failed?: RegExp[];
   /** A sign-in screen: the CLI has no usable login. */
   login: RegExp[];
+  /**
+   * How a CLI that keeps its input prompt says it is signed out: a row of the
+   * footer under a framed prompt, a notice at the left margin with a marker no
+   * reply has, or one that shares a tool output's marker (`refusal`), which
+   * counts only right under the message it answers.
+   */
+  signedOut?: { footer: RegExp[]; notice: RegExp[]; refusal: RegExp[] };
   /** A first-run screen: theme, security notes, folder trust, API key. */
   setup: RegExp[];
   /**

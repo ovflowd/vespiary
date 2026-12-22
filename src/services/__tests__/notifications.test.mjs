@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { it } from 'node:test';
 
 import { quiet } from '#messaging/notification-delivery.mjs';
@@ -6,6 +7,7 @@ import { createTestServices, createProject } from '#test/services.mjs';
 import { syncBody } from '#updates/schemas.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
+import { feedOf } from '../notification-groups.mjs';
 import {
   deliverySchema,
   notificationChange,
@@ -612,5 +614,181 @@ it('groups advisories by node before paging and reads only that group', async ()
   assert.equal(after.items.length, 2);
   for (const row of after.items) {
     assert.equal(row.read, row.key === group.key);
+  }
+});
+
+it('shows the latest job failure reason and counts repeated terminal failures', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock, store } = t;
+  const now = clock.now();
+  await createProject(s, 'build');
+  const job = await s.queue.enqueue(
+    { project: 'build', title: 'Build', prompt: 'work' },
+    { by: 'test' }
+  );
+  await store.run("UPDATE jobs SET state = 'failed', error = ? WHERE id = ?", [
+    'Required check timed out',
+    job.id,
+  ]);
+  for (const at of [now - 1000, now]) {
+    await store.run(
+      "INSERT INTO events (at, type, node_id, subject_kind, subject_id) VALUES (?, 'job.failed', 'test', 'job', ?)",
+      [at, job.id]
+    );
+  }
+  const feed = await notifications(s, all, now, page);
+  const failures = feed.items.filter(row => row.kind === 'job');
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0]?.detail, 'Required check timed out');
+  assert.equal(failures[0]?.occurrences, 2);
+  await store.run('UPDATE jobs SET error = NULL WHERE id = ?', [job.id]);
+  const legacy = await notifications(s, all, now, page);
+  assert.equal(legacy.items.find(row => row.kind === 'job')?.detail, 'failed');
+});
+
+it('groups failed reruns by lineage and keeps unrelated work with the same title separate', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock, store } = t;
+  const input = { project: 'build', title: 'Build', prompt: 'work' };
+  const actor = { by: 'test' };
+  await createProject(s, input.project);
+  const original = await s.queue.enqueue(input, actor);
+  const unrelated = await s.queue.enqueue(input, actor);
+  await store.run("UPDATE jobs SET state = 'failed' WHERE id IN (?, ?)", [
+    original.id,
+    unrelated.id,
+  ]);
+  const copy = await s.queue.rerun(original.id, actor);
+  const now = clock.now();
+  await store.run(
+    "UPDATE jobs SET state = 'failed', error = ?, finished_at = ? WHERE id = ?",
+    ['Runner exited', now + 1, copy.id]
+  );
+  const feed = await notifications(s, all, now + 1, page);
+  const failures = feed.items.filter(row => row.kind === 'job');
+  assert.equal(failures.length, 2);
+  assert.equal(failures[0]?.path, `/jobs/${copy.id}`);
+  assert.equal(failures[0]?.detail, 'Runner exited');
+  assert.equal(failures[0]?.occurrences, 2);
+  assert.equal(failures[0]?.history?.[0]?.path, `/jobs/${original.id}`);
+  assert.equal(failures[1]?.path, `/jobs/${unrelated.id}`);
+});
+
+it('keeps an unread critical failure critical when a milder notice follows', () => {
+  const failure = { series: 'job', count: 1 };
+  const base = { kind: 'job', projectId: 'build', title: 'Build', failure };
+  /** @type {any[]} */
+  const rows = [
+    { ...base, key: 'parked', severity: 'warning', at: 2 },
+    { ...base, key: 'failed', severity: 'critical', at: 1 },
+  ];
+  /** @param {[string,number][]} read - Read decisions */
+  const severity = read =>
+    feedOf(rows, { state: new Map(read), muted: new Set(), now: 3 }).map(
+      row => [row.key, row.severity]
+    );
+  assert.deepEqual(severity([]), [['parked', 'critical']]);
+  assert.deepEqual(severity([['failed', -1]]), [['parked', 'warning']]);
+});
+
+it('keeps failed sub-jobs of one parent apart, and groups only the reruns of each', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock, store } = t;
+  const input = { project: 'build', prompt: 'work' };
+  const actor = { by: 'test' };
+  await createProject(s, input.project);
+  const parent = await s.queue.enqueue({ ...input, title: 'Release' }, actor);
+  /** @type {string[]} */
+  const ids = [];
+  for (const title of ['Write notes', 'Update CI', 'Bump version']) {
+    const job = await s.queue.enqueue(
+      { ...input, title, parentId: parent.id },
+      actor
+    );
+    ids.push(job.id);
+    await store.run("UPDATE jobs SET state='failed', error=? WHERE id=?", [
+      `${title} failed`,
+      job.id,
+    ]);
+  }
+  const [notes = '', ci = '', bump = ''] = ids;
+  const copy = await s.queue.rerun(ci, actor);
+  await store.run("UPDATE jobs SET state='failed' WHERE id=?", [copy.id]);
+  const now = clock.now();
+  const change = /** @type {const} */ ({ action: 'dismiss' });
+  /** @param {string} [key] - Row to dismiss first */
+  const failures = async key => {
+    const feed = await notifications(s, all, now, {
+      ...page,
+      kind: 'job',
+      ...(key && { change: { ...change, key } }),
+    });
+    assert.equal(feed.count, feed.items.length);
+    return new Map(feed.items.map(row => [row.path, row]));
+  };
+  const rows = await failures();
+  assert.deepEqual(
+    [...rows].map(([path, row]) => [path, row.occurrences]).toSorted(),
+    [
+      [`/jobs/${notes}`, 1],
+      [`/jobs/${bump}`, 1],
+      [`/jobs/${copy.id}`, 2],
+    ].toSorted()
+  );
+  assert.equal(
+    rows.get(`/jobs/${notes}`)?.detail,
+    'Write notes failed · Sub-job of Release'
+  );
+  assert.equal(
+    rows.get(`/jobs/${copy.id}`)?.detail,
+    'failed · Sub-job of Release'
+  );
+  const left = await failures(rows.get(`/jobs/${copy.id}`)?.key);
+  assert.deepEqual(
+    [...left.keys()].toSorted(),
+    [`/jobs/${notes}`, `/jobs/${bump}`].toSorted()
+  );
+});
+
+it('keeps a repeated failure dismissed after an update and once its events are pruned', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock, store } = t;
+  const now = clock.now();
+  await createProject(s, 'build');
+  const job = await s.queue.enqueue(
+    { project: 'build', title: 'Build', prompt: 'work' },
+    { by: 'test' }
+  );
+  await store.run(
+    "UPDATE jobs SET state='failed', attempts=2, error='Timed out' WHERE id=?",
+    [job.id]
+  );
+  for (let i = 0; i < 3; i += 1) {
+    await s.eventsLog.append('job.failed', {
+      subject: { kind: 'job', id: job.id },
+      data: {},
+    });
+  }
+  const feed = await notifications(s, all, now, page);
+  const [row] = feed.items;
+  assert.equal(row?.occurrences, 3);
+  assert.equal(row?.state, 'failed');
+  // The key earlier versions stored a dismissal under.
+  const key = createHash('sha256')
+    .update(`job:${job.id}failed2`)
+    .digest('hex')
+    .slice(0, 32);
+  assert.equal(row?.key, key);
+  await s.kv.set('notifications', all.owner, {
+    [key]: Number.MAX_SAFE_INTEGER,
+  });
+  for (const limit of [0, 1, 3]) {
+    await store.run(
+      "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE type='job.failed' ORDER BY id LIMIT ?)",
+      [limit]
+    );
+    const after = await notifications(s, all, now, page);
+    assert.deepEqual(after.items, []);
+    assert.equal(after.count, 0);
   }
 });

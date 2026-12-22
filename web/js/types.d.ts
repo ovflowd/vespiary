@@ -368,6 +368,8 @@ export interface NodeMetrics {
   load: (number | null)[];
   tempC: number | null;
   uptimeSec: number | null;
+  delayMs: number | null;
+  delayMaxMs: number | null;
 }
 
 /** One part of a dashboard chat message, by reference: never markup. */
@@ -390,9 +392,29 @@ export interface ChatMessage {
   text: string;
   parts: ChatPart[];
   requestId: string | null;
-  /** When Vespiary took the person's message. */
+  /** When the orchestrator got the person's message. */
   receivedAt: number | null;
   createdAt: number;
+}
+
+/** The answer the chat still waits for, and why it is late. */
+export interface ChatWait {
+  requestId: string;
+  since: number;
+  /** Whether the orchestrator got the message, not just Vespiary. */
+  delivered: boolean;
+  /** Null while the answer is not late. */
+  cause:
+    | 'stopped'
+    | 'login'
+    | 'setup'
+    | 'failed'
+    | 'prompt'
+    | 'limit'
+    | 'stale'
+    | 'busy'
+    | 'owner'
+    | null;
 }
 
 /** A chat command the person may run, for the composer's suggestions. */

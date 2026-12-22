@@ -152,7 +152,7 @@ const Notice = ({ target, multiple, checked, toggle }) => {
         Check the current terms (version ${policy.version}). ${policy.notes}
       </p>
     </details>
-    ${policy.terms ? html`<div class="row">${links.map(([label, url]) => (url ? html`<a class="button small" href=${url} target="_blank" rel="noopener noreferrer">${label}<${Icon} name="external" /><span class="sr-only"> (opens in a new tab)</span></a>` : null))}</div>` : null}
+    ${policy.terms ? html`<div class="row control-row" data-size="small">${links.map(([label, url]) => (url ? html`<a class="button small" href=${url} target="_blank" rel="noopener noreferrer">${label}<${Icon} name="external" /><span class="sr-only"> (opens in a new tab)</span></a>` : null))}</div>` : null}
     <label class="terms-check">
       <input type="checkbox" required checked=${checked} onChange=${toggle} />
       <span
@@ -275,7 +275,7 @@ export const TermsBanner = ({ reviews }) => {
   if (keys.every(id => seen.has(id))) {
     return null;
   }
-  return html`<div class="row terms-callout" role="status">
+  return html`<div class="row terms-callout control-row" role="status">
     <${Icon} name="alert" />
     <strong
       >${`${reviews.length} ${reviews.length === 1 ? 'integration needs' : 'integrations need'} a terms review`}</strong

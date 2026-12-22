@@ -263,6 +263,41 @@ export const undeliveredReplies = async ({ store }, options = {}) => {
 };
 
 /**
+ * A person's oldest message in a chat that still waits for an answer, what
+ * the orchestrator owes before what it passed to an owner. A hand-off moves
+ * `since` but not `sentAt`.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ personId: string, channelId: string }} chat - Whose, and where
+ * @returns {Promise<{ id: string, waitingOn: 'agent' | 'human', since: number, sentAt: number, deliveredAt: number | null } | null>}
+ * The request it became, or null when nothing is owed
+ */
+export const owedInChat = async ({ store }, { personId, channelId }) => {
+  const row = await store.get(
+    `SELECT id, waiting_on, updated_at, wake_at,
+       COALESCE((SELECT MAX(m.created_at) FROM web_chat_messages m
+         WHERE m.person_id = requests.person_id AND m.request_id = requests.id
+           AND m.direction = 'in'),
+         created_at) AS sent_at
+     FROM requests
+     WHERE source = 'chat' AND person_id = ? AND channel_id = ?
+       AND status = 'open' AND waiting_on IN ('agent', 'human')
+     ORDER BY CASE waiting_on WHEN 'agent' THEN 0 ELSE 1 END, id LIMIT 1`,
+    [personId, channelId]
+  );
+
+  return row
+    ? {
+        id: row.id,
+        waitingOn: row.waiting_on,
+        since: Number(row.updated_at),
+        sentAt: Number(row.sent_at),
+        deliveredAt: num(row.wake_at),
+      }
+    : null;
+};
+
+/**
  * How many requests are open.
  *
  * @param {ServiceDeps} deps - The store

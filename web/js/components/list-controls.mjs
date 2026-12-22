@@ -22,7 +22,11 @@ export const FilterBar = ({
 }) => {
   const end = summary ? html`<span class="spacer"></span>${summary}` : null;
   if (!onSubmit) {
-    return html`<div class="row filters" role="group" aria-label=${label}>
+    return html`<div
+      class="row filters control-row"
+      role="group"
+      aria-label=${label}
+    >
       ${children}${end}
     </div>`;
   }
@@ -34,7 +38,7 @@ export const FilterBar = ({
   };
 
   return html`<form
-    class="row filters"
+    class="row filters control-row"
     role="search"
     aria-label=${label}
     onSubmit=${submit}

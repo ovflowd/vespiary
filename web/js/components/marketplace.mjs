@@ -17,7 +17,7 @@ import { catalogueHref, Results, Tags } from './market-results.mjs';
 import { useRecords } from './pagination.mjs';
 import { SkeletonCard } from './skeleton.mjs';
 import { Tabs, TabPanel } from './tabs.mjs';
-import { Toggletip } from './tooltip.mjs';
+import { Toggletip, Tooltip } from './tooltip.mjs';
 import { Badge, Card, Empty, Loaded } from './ui.mjs';
 
 /** @import {Listing} from '../lib/marketplace.mjs' */
@@ -280,6 +280,17 @@ const clearModelPanelFocus = event => {
   }
 };
 
+/** Show the exact contents without interpreting publisher markup.
+ * @param {{files:Record<string,string>}} props - Files in the selected pin */
+export const SkillFiles = ({ files }) =>
+  html`${Object.entries(files).map(
+    ([name, text]) =>
+      html`<section key=${name}>
+        <h3>${name}</h3>
+        <pre>${text}</pre>
+      </section>`
+  )}`;
+
 /** @param {{item:any,action?:Markup,metadata?:Markup,children?:Markup,versions?:Markup,requirements?:Markup,permissions?:Markup,releases?:Markup,history?:Markup,review?:Markup}} props - Shared item detail and publication-specific content */
 export function MarketplaceDetail({
   item,
@@ -293,11 +304,17 @@ export function MarketplaceDetail({
   history,
   review,
 }) {
-  const tab = detailTab(location.value.query);
+  const hasFiles =
+    item.category === 'skills' && Object.keys(item.files ?? {}).length > 0;
+  const tabs = hasFiles
+    ? detailTabs
+    : detailTabs.filter(row => row.id !== 'files');
+  const tab = detailTab(location.value.query, tabs);
   const readme =
     item.files?.['README.md'] ?? item.files?.['SKILL.md'] ?? item.description;
   const panels = /** @type {Record<string,Markup>} */ ({
-    overview: html`${readme && html`<${Markdown} text=${readme} />`}${children}`,
+    overview: html`${readme && html`<${Markdown} source=${readme} />`}${children}`,
+    files: html`<${SkillFiles} files=${item.files} />`,
     versions,
     requirements,
     permissions,
@@ -307,51 +324,92 @@ export function MarketplaceDetail({
   return html`<${ItemHeader} item=${item} action=${action} />
     <div class="market-detail">
       <div class="stack">
-        <${Tabs}
-          tabs=${detailTabs}
-          label="Item details"
-          value=${tab}
-          onChange=${changeFilter('tab')}
-        />
-        <${TabPanel} id=${tab}>
-          <div
-            class="stack"
-            onClick=${item.category === 'models' ? clearModelPanelFocus : undefined}
-          >
-            ${panels[tab]}
-          </div>
+        <${Card} class="stack" label="Item details">
+          <${Tabs}
+            tabs=${tabs}
+            label="Item details"
+            value=${tab}
+            onChange=${changeFilter('tab')}
+          />
+          <${TabPanel} id=${tab}>
+            <div
+              class="stack"
+              onClick=${item.category === 'models' ? clearModelPanelFocus : undefined}
+            >
+              ${panels[tab]}
+            </div>
+          <//>
         <//>
         ${review}
       </div>
-      <${Card} title="About" class="market-about">
-        <div class="stack small">
-          <div class="row">
-            <${Badge}>${item.kindLabel ?? item.category}<//
-            ><${Tags} item=${item} />
-          </div>
-          <span>License · ${item.license ?? 'Check with publisher'}</span>
-          ${item.updatedAt && html`<span>Updated ${item.updatedAt}</span>`}
-          ${Number.isFinite(item.installCount) ? `${item.installCount} installs` : null}
-          ${metadata}
-        </div><//
-      >
+      <${About} item=${item} metadata=${metadata} />
     </div>`;
 }
 
+/** @param {{item:any,metadata?:Markup}} props - Shared publication facts */
+const About = ({ item, metadata }) =>
+  html`<${Card} title="About" class="market-about">
+    <div class="stack small">
+      <div class="row">
+        <${Badge}>${item.kindLabel ?? item.category}<//><${Tags} item=${item} />
+      </div>
+      <span>License · ${item.license ?? 'Check with publisher'}</span>
+      ${item.updatedAt && html`<span>Updated ${item.updatedAt}</span>`}
+      ${Number.isFinite(item.installCount) ? `${item.installCount} installs` : null}
+      ${metadata}
+    </div><//
+  >`;
+
 /** @param {{item:any,action?:Markup}} props - Identity, trust and install target */
 function ItemHeader({ item, action }) {
+  const verified =
+    item.status === 'verified' &&
+    (item.category === 'skills' || item.category === 'servers') &&
+    !item.registry;
   return html`<header class="market-hero stack">
     <div class="row between">
       <div class="row">
         <${IntegrationIcon} kind=${item.icon} group=${item.category} />
         <div>
-          <h2>${item.name}</h2>
+          <h2 class="row">
+            ${item.name}
+            ${
+              verified &&
+              html`<${Tooltip}
+                content="Vespiary verified this version’s signature and checksum against a trusted hub key. This does not guarantee safety."
+              >
+                <button
+                  type="button"
+                  class="ghost icon small"
+                  aria-label="Verified source"
+                >
+                  <svg
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      fill="#1476cc"
+                      d="M12 0 14.7 2 18 1.6 19.4 4.6 22.4 6 22 9.3 24 12 22 14.7 22.4 18 19.4 19.4 18 22.4 14.7 22 12 24 9.3 22 6 22.4 4.6 19.4 1.6 18 2 14.7 0 12 2 9.3 1.6 6 4.6 4.6 6 1.6 9.3 2Z"
+                    />
+                    <path
+                      fill="none"
+                      stroke="white"
+                      stroke-width="2.4"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="m7 12 3.3 3.3L17 8.6"
+                    />
+                  </svg>
+                </button>
+              <//>`
+            }
+          </h2>
           <div class="row small">
-            ${item.publisher ?? item.source ?? 'Vespiary'}
+            <span>${item.publisher ?? item.source ?? 'Vespiary'}</span>
             ${item.hubSigner && item.hubSigner !== 'unsigned' ? html`<${Badge} tone="ok">Signed hub<//>` : null}
-            <${Badge} tone=${item.status === 'verified' ? 'ok' : 'neutral'}
-              >${item.status === 'verified' ? 'Verified source' : (item.status ?? (item.publisher ? 'Unverified' : 'Built-in catalogue'))}<//
-            >
+            ${!verified && html`<${Badge}>${item.status === 'verified' ? 'Unverified' : (item.status ?? (item.publisher ? 'Unverified' : 'Built-in catalogue'))}<//>`}
             ${[item.version, item.size].filter(Boolean).join(' · ')}
           </div>
         </div>

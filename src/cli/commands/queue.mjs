@@ -10,7 +10,12 @@ import { choice, collect, enc, examples, intArg } from '../arguments.mjs';
 import { QUEUE_TITLE_LENGTH } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readValueArg } from '../input.mjs';
-import { printJobTable, fetchProjectNames, showJob } from '../jobs.mjs';
+import {
+  listViewOf,
+  printJobTable,
+  fetchProjectNames,
+  showJob,
+} from '../jobs.mjs';
 import { parseProviderSpec } from '../values.mjs';
 import { accountBody, JOB_ID, registerQueueChanges } from './queue-changes.mjs';
 
@@ -192,6 +197,7 @@ export const registerQueueCommands = (io, program) => {
   bind(io, clientOptions(ls), async ctx => {
     const client = await ctx.client();
     const body = await client.get('/queue', {
+      view: listViewOf(ctx),
       state: ctx.opts.state,
       project: ctx.opts.project,
       q: ctx.opts.search,

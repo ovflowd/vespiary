@@ -13,6 +13,7 @@ import {
 } from '#core/errors.mjs';
 
 import { discardFile, storeAttachment } from '../attachments.mjs';
+import { chatWait } from '../chat-wait.mjs';
 import { commandsFor } from '../commands.mjs';
 import {
   WEB_CHANNEL_ID,
@@ -145,7 +146,7 @@ const uploadView = upload => ({
 
 /**
  * The person's thread after `after`, or its newest page, with how far they
- * read.
+ * read and the answer they still wait for.
  *
  * @param {MessagingRouteContext} ctx - Route context
  * @param {FastifyRequest} request - The request
@@ -163,7 +164,9 @@ const listMessages = async (ctx, request) => {
   });
   const read = await ctx.services.webChat.readState(person.id, 'conversation');
 
-  return { messages, ...read };
+  const waiting = await chatWait(ctx, person);
+
+  return { messages, ...read, waiting };
 };
 
 /**
@@ -239,7 +242,7 @@ const postMessage = async (ctx, request, reply) => {
 };
 
 /**
- * Records how far the person read.
+ * Records how far the person read, and tells their other tabs.
  *
  * @param {MessagingRouteContext} ctx - Route context
  * @param {FastifyRequest} request - The request
@@ -249,8 +252,10 @@ const markRead = async (ctx, request) => {
   const { messageId } = validate(webReadBody, request.body, 'body');
   const person = await chatPerson(ctx, request);
 
-  webPlatform(ctx);
+  const platform = webPlatform(ctx);
+
   await ctx.services.webChat.markRead(person.id, messageId);
+  platform.announce(person.id);
 
   return ctx.services.webChat.readState(person.id, 'conversation');
 };

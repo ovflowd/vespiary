@@ -143,7 +143,7 @@ const JanitorControls = ({ node, blocked, onReport }) => {
       onChange=${setFull}
       hint="Clean everything past its retention, even when the disk is not under pressure."
     />
-    <div class="row">
+    <div class="row control-row">
       <${ActionButton} class="small" onClick=${() => run(false)}>Dry run<//>
       <${ActionButton} class="small danger" onClick=${() => run(true)}
         ><${Icon} name="trash" />Clean up now<//

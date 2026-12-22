@@ -184,7 +184,7 @@ const Body = ({ message }) => {
 
 /**
  * One message of the thread: who said it and when, its text and its parts.
- * The person's latest message says once Vespiary took it.
+ * The person's latest message says once the orchestrator got it.
  *
  * @param
  * {{ message: ChatMessage, uploadSrc?: (id: string) => string, latest?: boolean }}

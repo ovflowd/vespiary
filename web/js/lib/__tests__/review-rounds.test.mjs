@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { findingRows } from '../review-rounds.mjs';
+import { findingRows, findingUrl } from '../review-rounds.mjs';
 
 it('matches filing order even when triage accepts a blocker later', () => {
   const round = {
@@ -41,3 +41,80 @@ it('keeps the original strict report and unassigned links', () => {
   assert.equal(rows[0].text, text);
   assert.deepEqual(links, ['old']);
 });
+
+it('separates source ranges and the first sentence from stored findings', () => {
+  for (const dash of ['-', '–', '−']) {
+    const path = `src/services/review/consolidation.mjs:42${dash}49`;
+    const text = `1. **\`${
+      path
+    }\` — Parenthesized file locations can falsely indicate convergence.** Reproduced with \`crash in main\`.\n**Release blocker:** yes`;
+    const [row] = findingRows({ blockers: [text] }).rows;
+    assert.equal(
+      row.title,
+      'Parenthesized file locations can falsely indicate convergence.'
+    );
+    assert.equal(row.body, 'Reproduced with `crash in main`.');
+    assert.equal(row.path, path);
+    assert.equal(
+      findingUrl(row.path, 'https://example.org/repo/commit/', 'abc'),
+      'https://example.org/repo/blob/abc/src/services/review/consolidation.mjs#L42-L49'
+    );
+    assert.equal(row.text, text);
+  }
+});
+
+it('keeps code in the title and nesting in the details across multiple files', () => {
+  const body = '1. Open the form\n   - Change the title\n   - Save\n2. Reload';
+  const text = `2) **MINOR — \`src/view.mjs:3-7\`, \`src/edit.mjs:8\` — \`save()\` fails.**\n${
+    body
+  }`;
+  const [row] = findingRows({ minors: [text] }).rows;
+  assert.deepEqual(row.paths, ['src/view.mjs:3-7', 'src/edit.mjs:8']);
+  assert.equal(row.title, '`save()` fails.');
+  assert.equal(row.body, body);
+});
+
+it('needs no location and keeps evidence separate from severity', () => {
+  const [row] = findingRows({
+    minors: ['MINOR — Missing label\nRelease blocker: no\n- Reopen settings'],
+  }).rows;
+  assert.equal(row.title, 'Missing label');
+  assert.deepEqual(row.paths, []);
+  assert.equal(row.body, '- Reopen settings');
+});
+
+it('links locations on separate lines without repeating them in the body', () => {
+  const [row] = findingRows({
+    blockers: [
+      '1. Crash\nsrc/file:3\nRelease blocker: yes\nReproduction: foo || bar',
+    ],
+  }).rows;
+  assert.equal(row.path, 'src/file:3');
+  assert.equal(row.body, 'Reproduction: foo || bar');
+});
+
+for (const [text, title, path] of [
+  [
+    '1. **`src/__tests__/view.mjs:42` — Paths break.** Seen twice.',
+    'Paths break.',
+    'src/__tests__/view.mjs:42',
+  ],
+  [
+    '`__proto__` is accepted as a key in src/view.mjs:3',
+    '`__proto__` is accepted as a key in `src/view.mjs:3`',
+    'src/view.mjs:3',
+  ],
+  [
+    'Requests to localhost:8080 fail after 12:30.',
+    'Requests to localhost:8080 fail after 12:30.',
+    undefined,
+  ],
+  ['| Missing label |  | minor |', 'Missing label', undefined],
+  ['| `src/view.mjs:4` | Wrong name | minor |', 'Wrong name', 'src/view.mjs:4'],
+]) {
+  it(`reads "${title}" from a stored finding`, () => {
+    const [row] = findingRows({ minors: [text], followUpIds: [] }).rows;
+    assert.equal(row.title, title);
+    assert.equal(row.path, path);
+  });
+}

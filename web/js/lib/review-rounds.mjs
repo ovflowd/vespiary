@@ -2,24 +2,112 @@
 export const sentence = text =>
   text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
 
+// A path has a directory or a source extension: `localhost:8080` and `12:30`
+// are neither.
+const location =
+  /(?<![\w./-])(?:\(|\[)?`?((?=[\w@.-]*\/|[\w@.-]*\.(?:[cm]?[jt]sx?|css|html|json|md|py|rb|rs|go|java|sh|sql|toml|ya?ml):)[\w@.-]+(?:\/[\w@.-]+)*:\d+(?:[-–−]\d+)?\b)`?(?:\)|\])?/gu;
+const emphasis = /(`[^`]*`)|\*\*|(?<![\w/])__(?=\w)|(?<=[\w.!?])__(?![\w/])/g;
+const metadata =
+  /^\s*(?:[-*+]\s+)?(?:release[ -]blocker\s*\??\s*[:=|-]\s*(?:yes|no)|severity\s*[:=|-]\s*(?:minor|blocker))\.?\s*$/i;
+
+/** @param {string} line - Heading, possibly a Markdown table row */
+const tableCells = line =>
+  /^\s*\|.*\|\s*$/.test(line)
+    ? line
+        .split('|')
+        .map(cell => cell.trim())
+        .filter(cell => cell && !/^(?:minor|blocker|:?-+:?)$/i.test(cell))
+        .join(' — ')
+    : line;
+
+/** Split saved reports at display time, keeping the source for copy and filing.
+ * @param {string} text - One strict finding */
+function parseFinding(text) {
+  const lines = text
+    .split(/\r?\n/)
+    .filter(line => !metadata.test(line.replaceAll(/[*_`]/g, '')));
+  /** @type {Set<string>} */
+  const paths = new Set();
+  let heading = '';
+  while (!heading && lines.length) {
+    heading = tableCells(lines.shift() ?? '')
+      .trim()
+      .replace(/^(?:#+\s*|[-*+]\s+|\d+[.)]\s+)+/, '')
+      .replaceAll(emphasis, (_, code) => code ?? '')
+      .replace(/^\[?(?:minor|blocker)\b\]?\s*[:.—–-]?\s*/i, '')
+      .replaceAll(location, (_, path, at, whole) => {
+        paths.add(path);
+        // Inside a sentence the path is part of what it says.
+        return /\w/.test(whole.slice(0, at).replaceAll(location, ''))
+          ? `\`${path}\``
+          : '';
+      })
+      .replace(/^\s*(?:,|and|&|\+)\s+(?=[—–:-])/i, '')
+      .replaceAll(/^[\s,;:—–-]+|[\s,;:—–-]+$/g, '')
+      .trim();
+  }
+  while (lines[0]) {
+    const site = lines[0].replace(/^\s*(?:location|files?)\s*:\s*/i, '');
+    if (
+      !site.match(location) ||
+      site.replaceAll(location, '').replaceAll(/[\s*,;]/g, '')
+    ) {
+      break;
+    }
+    for (const match of site.matchAll(location)) {
+      paths.add(match[1]);
+    }
+    lines.shift();
+  }
+  const [title = 'Review finding'] =
+    heading.match(/^(?:`[^`]*`|[^`.!?]|[.!?](?!\s|$))*[.!?]?/) ?? [];
+  const rest = heading.slice(title.length).trim();
+  return {
+    paths: [...paths],
+    title: title || 'Review finding',
+    body: [rest, ...lines].join('\n').trim(),
+  };
+}
+
 /** @param {any} item - Structured decision, when available
  * @param {string} text - Original report */
 function describe(item, text) {
   const site = item?.location;
-  const path = site
-    ? `${site.file}:${site.line}`
-    : text.match(/[^\s]+:\d+\b/)?.[0];
-  const summary = item?.class
-    ? sentence(item.class.replaceAll('-', ' ')) +
-      (site?.symbol ? ` in ${site.symbol}` : '')
-    : text
-        .replace(path ?? '', '')
-        .trim()
-        .split('\n')[0] || 'Review finding';
-  return {
-    path,
-    title: summary.length > 100 ? `${summary.slice(0, 99)}…` : summary,
-  };
+  const parsed = item?.class
+    ? {
+        paths: [],
+        title:
+          sentence(item.class.replaceAll('-', ' ')) +
+          (site?.symbol ? ` in ${site.symbol}` : ''),
+        body: '',
+      }
+    : parseFinding(text);
+  const paths = site ? [`${site.file}:${site.line}`] : parsed.paths;
+  return { ...parsed, paths, path: paths[0] };
+}
+
+/** Link a repository-relative range to the reviewed version.
+ * @param {string} path - Display location
+ * @param {string} [root] - Repository commit prefix
+ * @param {string} [sha] - Reviewed commit */
+export function findingUrl(path, root, sha) {
+  const match = /^(.+):(\d+)(?:[-–−](\d+))?$/.exec(path);
+  if (!match || !root || !sha || !/^https?:\/\/.+\/commits?\/$/.test(root)) {
+    return;
+  }
+  const [, file, start, end] = match;
+  const segments = file.split('/');
+  if (
+    segments.some(segment => !segment || segment === '..' || segment === '.')
+  ) {
+    return;
+  }
+  const bitbucket = root.endsWith('/commits/');
+  const base = root.replace(/commits?\/$/, bitbucket ? 'src/' : 'blob/');
+  const range = end
+    ? `-${root.endsWith('/-/commit/') || bitbucket ? '' : 'L'}${end}`
+    : '';
+  return `${base}${encodeURIComponent(sha)}/${segments.map(encodeURIComponent).join('/')}#${bitbucket ? 'lines-' : 'L'}${start}${range}`;
 }
 
 /** @param {any} next - Next valid round

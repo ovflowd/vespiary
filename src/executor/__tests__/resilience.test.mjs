@@ -558,6 +558,69 @@ describe('executor resilience', () => {
     });
   }
 
+  for (const [name, stderr, result] of [
+    [
+      'its result',
+      '[claude-code:unrecognized_model] model claude-opus-5-6 not found\nmodel claude-opus-5-6 not found',
+      'Login expired · Please run /login',
+    ],
+    [
+      'its diagnostics',
+      '[claude-code:unrecognized_model] claude-opus-5-6\nLogin expired · Please run /login',
+      '',
+    ],
+  ]) {
+    it(`names the expired login in ${name} ahead of a complaint about the model`, async t => {
+      const h = await createExecutorHarness();
+      const executor = h.executor();
+      t.after(async () => {
+        await executor.stop();
+        await h.cleanup();
+      });
+      const account = await reviewedAccount(h.services, {
+        provider: 'claude',
+        label: 'primary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      const lines = join(h.paths.home, 'stream.jsonl');
+      const event = { type: 'result', is_error: true, result };
+      await writeFile(lines, `${JSON.stringify(event)}\n`);
+      const job = await enqueueJob(
+        h,
+        {
+          FAKE_AGENT_EXIT: '1',
+          FAKE_AGENT_STDERR: stderr,
+          FAKE_AGENT_LINES_FILE: lines,
+        },
+        { maxAttempts: 1, provider: 'claude' }
+      );
+      /** @type {{ error?: string, modelRejected?: boolean }[]} */
+      const failures = [];
+      const { queue } = h.services;
+      const fail = queue.fail.bind(queue);
+      queue.fail = async (id, token, failure) => {
+        failures.push(failure);
+        return fail(id, token, failure);
+      };
+      await executor.start();
+      await waitUntil(() => h.eventsOf('job.requeued').length > 0, {
+        what: 'the free retry',
+      });
+      const done = await h.services.jobs.get(job.id);
+      assert.equal(done.attempts, 0);
+      const after = await h.services.accounts.get(account.id);
+      assert.equal(after.lastError, 'Authentication failed');
+      const [failure] = failures;
+      assert.match(
+        failure?.error ?? '',
+        /^the account is signed out: .*Login expired · Please run \/login/s
+      );
+      assert.doesNotMatch(failure?.error ?? '', /unrecognized_model/);
+      assert.equal(failure?.modelRejected, false);
+    });
+  }
+
   for (const diagnostic of ['HTTP 401', 'HTTP 429 rate limited']) {
     it(`counts setup failures without blaming the account for ${diagnostic}`, async t => {
       const h = await createExecutorHarness();

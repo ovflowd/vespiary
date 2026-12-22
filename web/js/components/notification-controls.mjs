@@ -86,16 +86,16 @@ export const useFilters = () => {
 export const NotificationToolbar = ({ controls, data, change }) => {
   const { query, search, searching, setSearching } = controls;
   return html`
-    <div class="inbox-buttons">
+    <div class="inbox-buttons control-row" data-size="small">
       <button
-        class="sm"
+        class="small"
         aria-pressed=${controls.selecting}
         onClick=${() => controls.setSelecting(!controls.selecting)}
       >
         Select
       </button>
       <button
-        class="sm ghost"
+        class="small ghost"
         disabled=${!data?.unread}
         onClick=${() => change('readAll')}
       >
@@ -121,7 +121,7 @@ export const NotificationToolbar = ({ controls, data, change }) => {
 const Tabs = ({ controls }) => {
   const { actions, setActions, unread, setUnread } = controls;
   return html`
-    <div class="inbox-buttons">
+    <div class="inbox-buttons control-row" data-size="small">
       <button
         class="small"
         aria-pressed=${!actions}
@@ -194,7 +194,7 @@ const Filter = ({ controls, data, change }) => {
   return html`
     <button
       ref=${trigger}
-      class="sm ghost inbox-filter"
+      class="small ghost inbox-filter"
       aria-label="Filter"
       aria-expanded=${shown}
       onClick=${() => show(!shown)}

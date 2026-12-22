@@ -27,7 +27,9 @@ const round = {
   finishedAt: Date.now() - 60000,
   verdict: 'CHANGES REQUESTED',
   blockers: ['src/store.mjs:90 loses a saved edit'],
-  minors: ['src/store.mjs:98 clarify the label'],
+  minors: [
+    '1. **MINOR — `src/store.mjs:98–101` — Clarify `save()`.**\n- Reopen settings\nRelease blocker: no',
+  ],
 };
 /** @import {StoryObj} from '@storybook/preact-vite' */
 /** @type {StoryObj} */
@@ -41,7 +43,20 @@ export const NeedsOwner = {
     await expect(
       canvas.queryByRole('button', { name: 'Land as is' })
     ).toBeNull();
+    await expect(
+      canvas.getByText('save()', { selector: 'code' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: 'src/store.mjs:98–101' })
+    ).toHaveAttribute(
+      'href',
+      `https://example.org/blob/${head}/src/store.mjs#L98-L101`
+    );
     await userEvent.click(canvas.getByText('Minor'));
+    await expect(
+      canvas.getByText('Reopen settings', { selector: 'li' })
+    ).toBeVisible();
+    await expect(canvas.queryByText(/Release blocker:/)).toBeNull();
     await expect(
       canvas.getByRole('button', { name: 'Copy for issue' })
     ).toBeVisible();
@@ -49,7 +64,7 @@ export const NeedsOwner = {
   render: () =>
     html`<${ReviewHistory}
       approval=${{ detail: { choices: ['another', 'cancel'] } }}
-      job=${{ id: 'j_work', autopilot: { root: 'j_work', round: 9, limit: 12, automatic: true, status: 'needs owner', history: [round] } }}
+      job=${{ id: 'j_work', commitRoot: 'https://example.org/commit/', autopilot: { root: 'j_work', round: 9, limit: 12, automatic: true, status: 'needs owner', history: [round] } }}
       reload=${() => {}}
     />`,
 };

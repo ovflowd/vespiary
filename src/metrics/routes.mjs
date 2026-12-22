@@ -75,6 +75,7 @@ export const registerOverviewRoute = (app, ctx, live) => {
     return {
       nodeId: ctx.nodeId,
       host: live.host,
+      eventLoop: live.eventLoop,
       processes: { ...live.processes, jobs },
       jobs: counts,
       usage,

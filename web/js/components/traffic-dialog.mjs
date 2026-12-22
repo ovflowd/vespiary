@@ -134,7 +134,7 @@ const TrafficChart = ({ rows, view }) => {
     (sum, item) => sum + item.values.reduce((a, b) => a + b, 0),
     0
   );
-  return html`<div class="row wrap">
+  return html`<div class="row control-row wrap">
       <button
         type="button"
         class="filter-chip"

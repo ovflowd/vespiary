@@ -1,15 +1,5 @@
-.compact-actions {
-  --control-sm: 2.2rem;
-  gap: 0.125rem;
-}
 .row-actions > button.icon.destructive {
   color: var(--danger);
-  font-size: 1rem;
-}
-.row-actions > button.danger.destructive {
-  --control-sm: 2.2rem;
-  margin-inline-start: 0.5rem;
-  font-weight: 600;
 }
 .row-actions
   > button.danger.destructive:is(:hover, :focus):not(
@@ -32,10 +22,9 @@
   border-radius: 0.45rem;
   box-shadow: inset 0 0 0 1px var(--border);
 }
-.job-moves > button.icon {
-  width: var(--control-sm);
-  height: var(--control-sm);
-  padding: 0;
+/* One joined strip, unlike the row it sits in. */
+.job-moves.control-row[data-size] {
+  gap: 0;
 }
 .job-moves > button ~ button {
   border-inline-start-color: var(--border);

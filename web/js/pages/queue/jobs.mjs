@@ -6,12 +6,16 @@ import { jobsParams } from './query.mjs';
 
 /** @import { QueueQuery } from './query.mjs' */
 
+/** Jobs per request while every match is collected, few enough to be quick. */
+const IDS_PER_REQUEST = 500;
+
 /**
  * @param {URLSearchParams} params - Queue filters
  * @param {AbortSignal} signal - Cancellation signal
  */
 export const activeJobs = async (params, signal) => {
   params.set('limit', '5000');
+  params.set('view', 'summary');
   const first = await api.get(`/queue?${params}`, { signal });
   let next = first.next;
   while (next) {
@@ -32,7 +36,7 @@ export const matchingIds = async (query, signal) => {
   let before = '';
   do {
     const params = jobsParams(query, before);
-    params.set('limit', '1000');
+    params.set('limit', String(IDS_PER_REQUEST));
     const { jobs, total } = await api.get(`/jobs?${params}`, { signal });
     ids.push(...jobs.map((/** @type {any} */ job) => job.id));
     if (!jobs.length || ids.length >= total) {

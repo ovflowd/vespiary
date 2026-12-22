@@ -43,7 +43,7 @@ import { useImportSources } from './use-listings.mjs';
  * @returns {Markup} The bar
  */
 const FolderBar = ({ remote, path, onBack, onUp }) =>
-  html`<div class="row">
+  html`<div class="row control-row">
     <button type="button" class="small" onClick=${onBack}>
       <${Icon} name="back" />Back
     </button>

@@ -27,7 +27,7 @@ export const GitGrantsPanel = ({
   const expired = account.expiresAt !== null && account.expiresAt <= now;
   const needsMore = Object.keys(needs).length > 0;
   return html`<section class="stack" aria-label="Current grants">
-    <div class="row wrap">
+    <div class="row control-row wrap">
       <strong>Current grants</strong>
       ${needsMore ? html`<${Badge} tone="warn">Needs more permissions<//>` : null}
       ${expired ? html`<${Badge} tone="danger">Credential expired<//>` : null}
@@ -65,7 +65,7 @@ export const GitGrantsPanel = ({
       })}
     </ul>
     ${inspection.scopes?.length ? html`<p class="muted small">Reported scopes ${inspection.scopes.join(', ')}</p>` : null}
-    <div class="row wrap">
+    <div class="row control-row wrap">
       <${ActionButton} onClick=${onVerify}>Verify now<//>
       <button type="button" onClick=${onEdit}>
         ${needsMore || expired ? 'Re-authorize' : 'Edit permissions'}

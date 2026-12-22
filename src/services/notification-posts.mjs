@@ -1,5 +1,4 @@
 import { projectResource, recipientsFor } from '#access/index.mjs';
-import { hasErrorCode } from '#core/errors.mjs';
 
 import { orchestratorOf } from './events-log.mjs';
 import { item } from './notification-sources.mjs';
@@ -175,23 +174,36 @@ export const recoveries = s => {
   };
 };
 
+/** @param {VespiaryEvent} event - Source event */
+const jobOf = event =>
+  event.subjectKind === 'job' && event.subjectId ? event.subjectId : '';
+
+/**
+ * Resolve the projects of many alerts with two queries. A project whose stored
+ * settings are invalid counts as unknown, like a removed one, so its alerts
+ * reach only those who see the whole system.
+ * @param {Services} services - Current jobs and projects
+ * @param {VespiaryEvent[]} events - Source events
+ * @returns {Promise<(event:VespiaryEvent)=>import('./types.d.ts').Project|null>} Project of an event
+ */
+const alertProjects = async (services, events) => {
+  const ids = new Set(events.map(jobOf).filter(Boolean));
+  if (!ids.size) {
+    return () => null;
+  }
+  const owners = await services.jobs.projectsOf([...ids]);
+  const known = await services.projects.list();
+  const projects = new Map(known.map(project => [project.id, project]));
+  return event => projects.get(owners.get(jobOf(event)) ?? '') ?? null;
+};
+
 /**
  * @param {Services} services - Current jobs and projects
  * @param {VespiaryEvent} event - Source event
  */
 export const alertProject = async (services, event) => {
-  if (event.subjectKind !== 'job' || !event.subjectId) {
-    return null;
-  }
-  try {
-    const job = await services.jobs.get(event.subjectId);
-    return services.projects.find(job.projectId, { idOnly: true });
-  } catch (error) {
-    if (hasErrorCode(error, 'E_NOT_FOUND')) {
-      return null;
-    }
-    throw error;
-  }
+  const projectOf = await alertProjects(services, [event]);
+  return projectOf(event);
 };
 
 /**
@@ -210,6 +222,22 @@ export const canReadAlert = async (services, event, person) => {
 };
 
 /**
+ * Classify the alerts the inbox can still show, newest first.
+ * @param {VespiaryEvent[]} events - Alert events
+ * @param {number} now - Clock
+ */
+const recentAlerts = (events, now) =>
+  events.flatMap(event => {
+    const source = String(event.data.kind ?? 'Alert');
+    const text = String(event.data.text ?? '');
+    const kind = classify(source, text, String(event.data.level));
+    const kept = kind === 'activity' ? 7 * day : day;
+    return event.data.resolved || live.has(source) || event.at <= now - kept
+      ? []
+      : [{ event, source, text, kind }];
+  });
+
+/**
  * Newest first lets an explicit recovery close only earlier episodes.
  * @param {Services} s - Live sources
  * @param {number} now - Clock
@@ -218,19 +246,14 @@ export const canReadAlert = async (services, event, person) => {
  */
 export const alertNotices = async (s, now, rows, { recovered, scope }) => {
   const recent = await s.eventsLog.recent({ types: ['alert'], limit: 500 });
-  const alerts = recent.filter(e => !e.data.resolved);
+  const alerts = recentAlerts(recent, now);
+  const projectOf = await alertProjects(
+    s,
+    alerts.map(alert => alert.event)
+  );
   const restored = new Set();
-  for (const e of alerts) {
-    const source = String(e.data.kind ?? 'Alert');
-    const text = String(e.data.text ?? '');
-    const kind = classify(source, text, String(e.data.level));
-    if (
-      live.has(source) ||
-      e.at <= now - (kind === 'activity' ? 7 * day : day)
-    ) {
-      continue;
-    }
-    const project = await alertProject(s, e);
+  for (const { event: e, source, text, kind } of alerts) {
+    const project = projectOf(e);
     if (!alertVisible(scope, kind, project)) {
       continue;
     }

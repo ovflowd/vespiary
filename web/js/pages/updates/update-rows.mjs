@@ -357,7 +357,7 @@ export const UpdateRow = ({
         </div>
       </td>
       <td>
-        <div class="update-actions">
+        <div class="update-actions control-row" data-size="small">
           <${ItemAction}
             node=${node}
             item=${item}

@@ -165,7 +165,7 @@ const RecordEditor = ({ label, schema, value, onChange, actions }) => {
  * @returns {Markup} Keyboard-accessible list actions
  */
 const ItemActions = ({ label, length, index, move, remove }) => {
-  return html`<div class="policy-actions">
+  return html`<div class="policy-actions control-row" data-size="small">
     ${[-1, 1].map(offset => {
       const direction = offset < 0 ? 'up' : 'down';
       return html`<${IconButton}

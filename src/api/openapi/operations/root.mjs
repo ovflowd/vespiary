@@ -73,6 +73,12 @@ export const ROOT_OPERATIONS = [
   },
   hidden('GET', '/', 'The dashboard', PUBLIC),
   hidden('GET', '/integrations/git', 'Git host browser OAuth callback', PUBLIC),
+  hidden(
+    'GET',
+    '/assets/:digest/*',
+    "The dashboard's files under the installed build's name",
+    PUBLIC
+  ),
   hidden('GET', '/ui/*', "The dashboard's modules and styles", PUBLIC),
   hidden('GET', '/vendor/*', "The dashboard's browser packages", PUBLIC),
   hidden('GET', REFERENCE_PATH, 'This API reference', READ),

@@ -86,9 +86,12 @@ const UsageLimitBanner = ({ current }) => {
 const useNextExpiry = () => {
   const pending = useResource(
     signal =>
-      api.get(`/approvals?state=pending&limit=1&fromExpiry=${Date.now()}`, {
-        signal,
-      }),
+      api.get(
+        `/approvals?view=summary&state=pending&limit=1&fromExpiry=${Date.now()}`,
+        {
+          signal,
+        }
+      ),
     [],
     { events: ['approval.*'] }
   );

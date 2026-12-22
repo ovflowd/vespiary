@@ -160,6 +160,63 @@ const errorOf = async response => {
   );
 };
 
+/** How many answers are kept to compare with the server's. */
+const KEPT_ANSWERS = 30;
+
+/**
+ * The last answers of the big lists by path, with their ETags, so a refresh
+ * that changes nothing costs one small 304. They are kept here because the
+ * API forbids the browser to store anything a signed-in person reads, and
+ * as text, since pages change what they get.
+ *
+ * @type {Map<string, { etag: string, text: string }>}
+ */
+const answers = new Map();
+
+/**
+ * Reads a successful JSON answer, keeping it when the server gave it a weak
+ * ETag: a strong one is a setting's version, which no 304 answers.
+ *
+ * @param {string} path - Path below /api/v1
+ * @param {Response} response - The answer
+ * @returns {Promise<any>} The parsed JSON
+ */
+const readJson = async (path, response) => {
+  const etag = response.headers.get('etag');
+  if (!etag?.startsWith('W/')) {
+    return response.json();
+  }
+
+  const text = await response.text();
+  answers.delete(path);
+  answers.set(path, { etag, text });
+  if (answers.size > KEPT_ANSWERS) {
+    answers.delete(answers.keys().next().value ?? '');
+  }
+
+  return JSON.parse(text);
+};
+
+/**
+ * Forgets the kept answers once a session ended, and tells the listeners of
+ * a 401.
+ *
+ * @param {string} path - Path below /api/v1
+ * @param {number} status - The answer's status
+ * @returns {void}
+ */
+const noteSession = (path, status) => {
+  if (status === 401 || path === '/auth/logout') {
+    answers.clear();
+  }
+
+  if (status === 401 && !path.startsWith('/auth/')) {
+    for (const listener of unauthenticatedListeners) {
+      listener();
+    }
+  }
+};
+
 /**
  * Sends one request to the API and decodes the answer.
  *
@@ -170,14 +227,16 @@ const errorOf = async response => {
  * @returns {Promise<any>} Parsed JSON, text, or null for 204 and 304
  */
 const request = async (method, path, body, options = {}) => {
+  const kept = method === 'GET' ? answers.get(path) : undefined;
+  const headers = kept && { 'if-none-match': kept.etag, ...options.headers };
   const response = await send(
     `${API_BASE}${path}`,
-    requestInit(method, body, options)
+    requestInit(method, body, headers ? { ...options, headers } : options)
   );
-  if (response.status === 401 && !path.startsWith('/auth/')) {
-    for (const listener of unauthenticatedListeners) {
-      listener();
-    }
+  noteSession(path, response.status);
+
+  if (response.status === 304 && kept) {
+    return JSON.parse(kept.text);
   }
 
   if (response.status === 204 || response.status === 304) {
@@ -189,7 +248,7 @@ const request = async (method, path, body, options = {}) => {
     throw error;
   }
 
-  return isJson(response) ? response.json() : response.text();
+  return isJson(response) ? readJson(path, response) : response.text();
 };
 
 /**

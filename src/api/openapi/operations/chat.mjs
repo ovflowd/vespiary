@@ -262,7 +262,7 @@ export const CHAT_OPERATIONS = [
     id: 'listWebChatMessages',
     tag: 'Chat',
     summary: 'Read your dashboard chat',
-    description: `Only conversation messages and request-linked progress appear here. Alerts and reminders are in the notification center. Returns the newest messages, those before \`before\`, or those after \`after\`, oldest first, with the last one read and how many answers came since. ${WEB_LIVE}`,
+    description: `Only conversation messages and request-linked progress appear here. Alerts and reminders are in the notification center. Returns the newest messages, those before \`before\`, or those after \`after\`, oldest first, with the last one read and how many answers came since. A message has \`receivedAt\` once the orchestrator got it. \`waiting\` is the answer still owed, or null: its \`requestId\`, when it was sent as \`since\`, whether it was \`delivered\` to the orchestrator, and after a minute the \`cause\` of the delay (\`stopped\`, \`login\`, \`setup\`, \`failed\`, \`prompt\`, \`limit\`, \`stale\`, \`busy\` or \`owner\`). ${WEB_LIVE}`,
     ...WEB_CALLER,
     query: webMessagesQuery,
   },

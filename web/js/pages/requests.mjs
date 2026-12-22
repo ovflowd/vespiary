@@ -198,7 +198,7 @@ const RequestToolbar = ({ group, counts }) => {
     label: `${key === 'human' && !isAdmin() ? 'Needs an owner' : label} (${counts?.[key] ?? '–'})`,
   }));
   return html`
-    <div class="request-toolbar">
+    <div class="request-toolbar control-row">
       <${FilterBar} label="Request filters">
         <${Tabs}
           label="Request queue"

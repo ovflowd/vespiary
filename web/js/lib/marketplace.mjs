@@ -134,6 +134,7 @@ function rank(matches, sort) {
 
 export const detailTabs = [
   { id: 'overview', label: 'Overview' },
+  { id: 'files', label: 'Files' },
   { id: 'versions', label: 'Versions / Tags' },
   { id: 'requirements', label: 'Requirements' },
   { id: 'permissions', label: 'Permissions and tools' },
@@ -141,9 +142,10 @@ export const detailTabs = [
   { id: 'history', label: 'Install history' },
 ];
 
-/** @param {URLSearchParams} query - Detail route */
-export const detailTab = query =>
-  detailTabs.find(tab => tab.id === query.get('tab'))?.id ?? 'overview';
+/** @param {URLSearchParams} query - Detail route
+ * @param {typeof detailTabs} [tabs] - Available panels for this item */
+export const detailTab = (query, tabs = detailTabs) =>
+  tabs.find(tab => tab.id === query.get('tab'))?.id ?? 'overview';
 
 /** @param {URLSearchParams} query - Preserve pagination and filters when leaving a detail. */
 export function browseParams(query) {

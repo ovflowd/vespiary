@@ -79,7 +79,7 @@ export const createServices = options => {
     ci: createCiService(deps),
     jobComments: createJobComments(deps),
     jobs: createJobsService({ ...deps, paths }, { projects }),
-    requests: createRequestsService({ ...deps, ...requestServices }),
+    requests: createRequestsService({ ...deps, ...requestServices, people }),
     board: createBoardService(deps),
     memories: createMemoriesService(deps, settings),
     runners: createRunnersService(deps, {

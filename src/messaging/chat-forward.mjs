@@ -23,10 +23,12 @@ import {
   REQUEST_MESSAGE_NAMESPACE,
   REQUEST_TEXT_LIMIT,
   USAGE_LIMIT_REPLY_NAMESPACE,
+  WEB_CHANNEL_ID,
 } from './constants.mjs';
 import { isOwner, isTrusted, platformLabel } from './model.mjs';
 
 /** @import { Person } from '#services/types.d.ts' */
+/** @import { WebPlatform } from './platforms/web.mjs' */
 /**
  * @import {
  *   Attachment,
@@ -310,11 +312,18 @@ export const forwardToOrchestrator = async (deps, sent) => {
   });
   runtime.stats.requests += 1;
 
-  const fallback = isDm
-    ? `${RECEIVED} Received, I'll answer here.`
-    : `${RECEIVED} ${person.name}: forwarded to the orchestrator.`;
+  if (runtime.id === WEB_CHANNEL_ID) {
+    const web = /** @type {WebPlatform | null} */ (runtime.platform);
 
-  await acknowledge(deps, sent, RECEIVED, fallback);
+    await web?.forwarded(message, request.id);
+  } else {
+    const fallback = isDm
+      ? `${RECEIVED} Received, I'll answer here.`
+      : `${RECEIVED} ${person.name}: forwarded to the orchestrator.`;
+
+    await acknowledge(deps, sent, RECEIVED, fallback);
+  }
+
   await explainPause(deps, sent);
   await recordInbound(deps, sent, { handledAs: 'request', person });
 };

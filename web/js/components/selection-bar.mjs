@@ -10,7 +10,8 @@ import { html } from '../lib/html.mjs';
 export const SelectionBar = ({ count, clear, children }) =>
   count
     ? html`<div
-        class="row merge-toolbar"
+        class="row merge-toolbar control-row"
+        data-size="small"
         role="group"
         aria-label="Bulk actions"
       >

@@ -8,7 +8,7 @@ import { useBulk } from '../../lib/bulk.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { previewLink } from '../../lib/job-references.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { owesReply } from '../../lib/rights.mjs';
 import { href, location } from '../../lib/router.mjs';
 
 const groups = [
@@ -140,7 +140,7 @@ export const RequestList = ({
                       >
                         <span
                           class="request-title truncate"
-                          data-needs-reply=${String(isAdmin() && item.waitingOn === 'human')}
+                          data-needs-reply=${String(owesReply(item) && item.waitingOn === 'human')}
                           >${item.title}</span
                         >
                       </a><//
@@ -148,7 +148,7 @@ export const RequestList = ({
                     <${RequestState}
                       compact
                       request=${item}
-                      forYou=${isAdmin()}
+                      forYou=${owesReply(item)}
                     />
                   </div>
                   <div class="request-line muted small">

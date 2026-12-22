@@ -16,6 +16,10 @@ orchestrator agent and starts one process per job.
   limited, at most 200 clients), the token and revocation endpoints, and the consent page at
   `/oauth/authorize`, which approves only for a passkey session. `/metrics` is open to requests made
   directly from this host and needs a read token from anywhere else.
+  The dashboard has no build step. At start the daemon reads its files and serves them below
+  `/assets/<digest>/`, named after their content, so browsers keep them for a year. `index.html` is
+  checked on every visit. It carries the import map, allowed by hash in the
+  Content-Security-Policy, and a preload link for every module `main.mjs` imports.
 - **A unix socket** at `$VESPIARY_HOME/run/vespiary.sock`, mode 0600, for the local CLI. Whoever can
   open it is the admin, with no password or token.
 
@@ -31,7 +35,7 @@ only on the cluster leader, so each orchestrator runs once and each chat bot has
 | mcp          | The MCP server at `/mcp`, and the OAuth authorization server its clients sign in through                                                  |
 | cluster      | Leader election, node health and the routes satellites use                                                                                |
 | git          | Git accounts, commit profiles, job signing and the git grants jobs and satellites get                                                     |
-| metrics      | Host and per-job CPU, memory and disk, and `/metrics`                                                                                     |
+| metrics      | Host and per-job CPU, memory and disk, how late the daemon responds, and `/metrics`                                                       |
 | executor     | Leases jobs, prepares worktrees, starts and watches agents, reports results                                                               |
 | janitor      | Cleans up idle worktrees, old logs, events, samples, deleted jobs' files, Docker if asked; the primary runs a satellite's over its tunnel |
 | runners      | Supervises this node's [remote runners](runners.md) and holds jobs their requests lead to                                                 |
@@ -58,6 +62,9 @@ opens them. On Linux the daemon checks at start and every minute, from `/proc/se
 `/proc/self/fdinfo`, that it still holds the locks on `vespiary.db` and `-shm` and that none of the
 three files was deleted under it, and logs an error when either fails. `GET /api/v1/status` reports
 it under `store.files`, and `vespiary doctor` as `store files`.
+
+SQLite statements run on the daemon's only thread. Between statements that follow one another for
+25 ms, the store lets requests and timers in.
 
 Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/master.key` or
 `VESPIARY_MASTER_KEY`). Account APIs use `secret:<id>` references and keep the values private.
@@ -222,7 +229,15 @@ OAuth page, Codex's "Sign in with ChatGPT"), and one on a fresh home on its firs
 and, for an API key it has not seen, "Detected a custom API key", Codex's "Do you trust the contents
 of this directory?"). No prompt gets past them, and a typed nudge would answer them, so the guard
 reports them as states of their own. A screen counts only while the CLI's own input prompt is gone,
-so a reply that quotes one is not mistaken for it:
+so a reply that quotes one is not mistaken for it.
+
+A login that expires mid-session leaves the input prompt in place. The guard then goes by what the
+CLI draws around it: Claude Code's "Not logged in · run /login" in the footer, or the CLI's own
+notice at the end of the newest turn (Claude Code's "Login expired · Please run /login", Codex's
+"Your access token could not be refreshed"). It counts on the second pass in a row, and never from a
+reply, tool output or a draft. A draft in that prompt holds the restart and the account change below.
+
+On either screen, the guard acts the same way:
 
 - `needs_login` or `needs_setup`, in the status and the `orchestrator.state` event; the status also
   has `screen`: `login`, `setup` or `null`;
@@ -230,20 +245,28 @@ so a reply that quotes one is not mistaken for it:
   screen appears (at most once an hour per kind);
 - no nudge, heartbeat, restart or stale alert, and nothing typed in, an owner's chat message
   included (it stays a request);
+- the session's account is marked signed out until it signs in again, the alert names it and how to
+  sign it in, and with `orchestrator.accountFailover` on or no pinned account the orchestrator moves
+  to another usable account of the provider. A CLI keeps the login it started with, so one signed
+  out beside its input prompt can be refused for a login the account no longer uses: its login file
+  is newer than a session that ran for 5 minutes or more, its key or token was replaced since the
+  session started, or the session was adopted after a daemon restart. That session is restarted once
+  with the current login first, and the account is marked, and the alert raised, only if the fresh
+  session is refused too;
 - a session on the sign-in screen is restarted, at most once every 5 minutes, once a restart would
-  get past it. Without an account, that is when an enabled account of its provider (the pinned
-  one, if `orchestrator.account` pins one) is usable and signed in: a CLI-login account counts only
-  once its login file (Claude Code's `.credentials.json`, Codex's `auth.json`) is in its account
-  home, since `accounts add --cli-login` enables it before anyone signs in. With a CLI-login
-  account, that is when its login file was written after the session started (`vespiary accounts
-  login` finished) and the sign-in screen still shows on the next pass, so a session someone signs
-  in to through `orchestrator attach` is not restarted under them. A session adopted after a
-  daemon restart counts from the adoption, so a login written before it needs `vespiary
-  orchestrator restart`. A session whose account was disabled or deleted counts as one without an
-  account. A session on an API key or
-  token is left to a human, since a restart would pick the same key again. The check reads login
-  files, as the CLIs keep them on Linux; a CLI that keeps its login elsewhere (Claude Code on macOS
-  uses the Keychain) needs `vespiary orchestrator restart` once signed in.
+  get past it. Without an account, that is when an enabled account of its provider (the pinned one,
+  if `orchestrator.account` pins one) is usable and signed in: a CLI-login account counts only once
+  its login file (Claude Code's `.credentials.json`, Codex's `auth.json`) is in its account home,
+  since `accounts add --cli-login` enables it before anyone signs in. With a CLI-login account, that
+  is when its login file was written after the sign-in screen appeared (`vespiary accounts login`
+  finished) and the screen still shows on the next pass, so a session someone signs in to through
+  `orchestrator attach` is not restarted under them. A login written before a daemon restart needs
+  `vespiary orchestrator restart` on a full sign-in screen. A session whose account was disabled or
+  deleted counts as one without an account. A session on an API key or token is restarted once that
+  credential is replaced. While its own account is on a usage limit or cooling down, the session
+  waits. The check reads login files, as the CLIs keep them on Linux; a CLI that keeps its login
+  elsewhere (Claude Code on macOS uses the Keychain) needs `vespiary orchestrator restart` once
+  signed in.
 
 Before the session starts, Vespiary records the first-run answers for the orchestrator's own
 directory in Claude Code's global config (`.claude.json` in `CLAUDE_CONFIG_DIR`, else in `HOME`):

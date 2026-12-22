@@ -103,6 +103,22 @@ export const USAGE_GROUPS = /** @type {const} */ ([
 
 export const DEFAULT_LIST_LIMIT = 100;
 export const MAX_LIST_LIMIT = 1000;
+
+/** The longest JSON of one detail an approval in a summary list carries. */
+export const MAX_SUMMARY_DETAIL = 300;
+
+/** Details a list needs whole: the choices, and what approving changes. */
+export const APPROVAL_SUMMARY_KEYS = new Set([
+  'choices',
+  'name',
+  'options',
+  'packages',
+  'path',
+  'project',
+  'remote',
+  'root',
+  'tool',
+]);
 export const MIN_PRIORITY = -1000;
 export const MAX_PRIORITY = 1000;
 

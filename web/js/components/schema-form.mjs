@@ -352,7 +352,7 @@ function Commands({ value = [], onChange, hint }) {
       return html`<div class="stack">
         ${args.map(
           (arg, j) =>
-            html`<div class="actions">
+            html`<div class="actions control-row">
               <${TextField}
                 label=${`Check ${i + 1} · ${j ? `Argument ${j}` : 'Program'}`}
                 value=${arg}
@@ -362,7 +362,7 @@ function Commands({ value = [], onChange, hint }) {
               ${j > 0 && html`<button type="button" onClick=${() => replace(args.toSpliced(j, 1))}>Remove argument</button>`}
             </div>`
         )}
-        <div class="actions">
+        <div class="actions control-row">
           <button type="button" onClick=${() => replace([...args, ''])}>
             Add argument
           </button>

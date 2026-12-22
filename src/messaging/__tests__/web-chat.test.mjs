@@ -864,10 +864,26 @@ describe('dashboard chat', () => {
     learn.mock.restore();
     assert.doesNotMatch(request.text, /quoted/);
 
+    const linked = await threadUntil(
+      max.id,
+      messages => messages[0]?.requestId === request.id
+    );
+    assert.equal(linked[0].receivedAt, null, 'only Vespiary has it so far');
+    const sent = await send(max.headers, 'GET', '/messages');
+    assert.deepEqual(sent.body.waiting, {
+      requestId: request.id,
+      since: linked[0].createdAt,
+      delivered: false,
+      cause: null,
+    });
+
+    await d.services.requests.recordWake([request]);
     const received = await threadUntil(max.id, messages =>
       Boolean(messages[0]?.receivedAt)
     );
     assert.equal(received.length, 1, 'a received mark, not a text ack');
+    const taken = await send(max.headers, 'GET', '/messages');
+    assert.equal(taken.body.waiting.delivered, true);
 
     await d.services.requests.reply(request.id, 'Yes, **done**.', {
       by: 'orchestrator',
@@ -883,6 +899,7 @@ describe('dashboard chat', () => {
 
     const read = await send(max.headers, 'GET', '/messages');
     assert.equal(read.body.unread, 1);
+    assert.equal(read.body.waiting, null);
     const older = await send(
       max.headers,
       'GET',
@@ -895,14 +912,56 @@ describe('dashboard chat', () => {
       `/messages?before=${thread[0].id}`
     );
     assert.deepEqual(start.body.messages, []);
+    /** @type {any[]} */
+    const told = [];
+    const stop = d.daemon.ctx.events.on('webchat.message', event =>
+      told.push(event.data)
+    );
     const marked = await send(max.headers, 'POST', '/read', {
       json: { messageId: answer.id },
     });
+    stop();
     assert.equal(marked.body.unread, 0);
+    assert.deepEqual(told, [{ personId: max.id }], 'other tabs clear too');
     const back = await send(max.headers, 'POST', '/read', {
       json: { messageId: 0 },
     });
     assert.equal(back.body.readId, answer.id, 'never moves back');
+  });
+
+  it('asks another owner, never the sender, to act on an unanswered message', async () => {
+    const sender = await signIn('Sender', { roles: ['owner'] });
+    const other = await signIn('Other', { roles: ['owner'] });
+    await send(sender.headers, 'POST', '/messages', {
+      json: { text: 'Tell me more' },
+    });
+    /** @type {any} */
+    let request;
+    await waitUntil(async () => {
+      [request] = await d.services.requests.list({ personId: sender.id });
+
+      return Boolean(request);
+    });
+    await d.services.requests.handOff(request.id, 'Needs a person', {
+      by: 'orchestrator',
+    });
+    /** @param {Record<string, string>} headers - Whose session */
+    const asked = async headers => {
+      const inbox = await send(headers, 'GET', '/api/v1/notifications');
+      const status = await send(headers, 'GET', '/api/v1/status');
+
+      return {
+        bell: inbox.body.items.some(
+          (/** @type {any} */ item) => item.path === `/requests/${request.id}`
+        ),
+        badge: status.body.requests.waitingForHuman,
+      };
+    };
+    const mine = await asked(sender.headers);
+    const theirs = await asked(other.headers);
+    assert.deepEqual(mine, { bell: false, badge: 0 });
+    assert.deepEqual(theirs, { bell: true, badge: 1 });
+    await d.services.requests.close(request.id, { by: 'test' });
   });
 
   it('answers commands in the thread and lists those a person may run', async () => {

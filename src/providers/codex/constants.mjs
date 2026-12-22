@@ -91,6 +91,13 @@ export const CODEX_PANE_HINTS = Object.freeze({
     /^\s*(?:[>›]\s*)?1\.\s+Sign in with ChatGPT[\s\S]*^\s*(?:[>›]\s*)?2\.\s+Provide your own API key/m,
     /^\s*Finish signing in via your browser/m,
   ],
+  // Its error for a login it can no longer refresh (codex-rs/login, 2026-12).
+  // Only the TUI's own error rows start with ■.
+  signedOut: {
+    footer: [],
+    notice: [/^■ Your access token could not be refreshed\b/u],
+    refusal: [],
+  },
   setup: [
     /Do you trust the contents of this directory\?[\s\S]*^\s*(?:[>›]\s*)?\d\.\s+No, quit/m,
     /^\s*(?:[>›]\s*)?\d\.\s+Yes, allow Codex to work in this folder without asking for approval/m,

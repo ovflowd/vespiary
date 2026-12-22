@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { jobFor } from '#api/auth/guard.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { listView, viewApprovals } from '#services/list-view.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import { audit, clip, defineTool, result } from './shared.mjs';
@@ -105,7 +106,7 @@ export const approvalTools = [
     name: 'approvals_pending',
     title: 'Pending approvals',
     description:
-      "Approvals still waiting for a human decision, oldest first; pass ref to check one approval's state. Set limit to page by deadline, then pass the last expiresAt as fromExpiry and id as before.",
+      "Approvals still waiting for a human decision, oldest first; pass ref to check one approval's state. Set limit to page by deadline, then pass the last expiresAt as fromExpiry and id as before. Set view to summary to leave long details, named in omitted, out of the list.",
     access: 'read',
     input: z.strictObject({
       ref: approvalRef.optional(),
@@ -113,6 +114,7 @@ export const approvalTools = [
       fromExpiry: z.number().int().nonnegative().optional(),
       before: idCursor.optional(),
       limit: z.number().int().min(1).max(1000).optional(),
+      view: listView,
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     /**
@@ -147,7 +149,7 @@ export const approvalTools = [
 
       return result(
         approvals.map(approvalLine).join('\n') || 'No pending approvals.',
-        { approvals }
+        { approvals: viewApprovals(approvals, args.view) }
       );
     },
   }),

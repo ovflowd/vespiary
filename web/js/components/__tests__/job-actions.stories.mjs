@@ -8,6 +8,7 @@ import { JobsTable } from '../../pages/queue.mjs';
 import { ConfirmHost, Modal } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { Pagination } from '../pagination.mjs';
+import { expectAttached } from './attached-pager.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -274,6 +275,7 @@ export const EscapeFromModel = queueDialog('Model', false);
 /** @type {StoryObj<typeof JobsTable>} */
 export const HistoryQueue = {
   play: async ({ canvasElement }) => {
+    await expectAttached(canvasElement);
     const canvas = within(canvasElement);
     const button = canvas.getByRole('button', { name: /5\.5.*Read-only/ });
     await expect(button).toHaveAttribute('aria-disabled', 'true');
@@ -282,10 +284,11 @@ export const HistoryQueue = {
   },
   render: () =>
     html`<${JobsTable}
-        active=${false}
-        list=${[{ ...job, state: 'succeeded', metadata: { model: 'gpt-5.5' } }]}
-        projects=${[]}
-      /><${Pagination} page=${2} size=${50} total=${340} change=${() => {}} />`,
+      active=${false}
+      list=${[{ ...job, state: 'succeeded', metadata: { model: 'gpt-5.5' } }]}
+      projects=${[]}
+      footer=${html`<${Pagination} page=${2} size=${50} total=${340} change=${() => {}} />`}
+    />`,
 };
 
 /**
@@ -294,7 +297,13 @@ export const HistoryQueue = {
  */
 const header = state => ({
   render: () => {
-    const current = { ...job, state, model: 'gpt-6.3-astra' };
+    const current = {
+      ...job,
+      state,
+      ci: { state: 'passing' },
+      stack: [job, { ...job, id: 'j_child' }],
+      model: 'gpt-6.3-astra',
+    };
     return html`<${JobHeader} job=${current}>
         <${JobActions} labelled job=${current} reload=${() => {}} />
       <//>
@@ -325,6 +334,12 @@ export const Queued = {
     const remove = canvas.getByRole('button', { name: 'Remove from queue' });
     await expect(remove).toHaveTextContent('Remove from queue');
     await expect(canvas.getAllByRole('button').at(-1)).toBe(remove);
+    const moves = within(canvas.getByRole('group', { name: 'Reorder' }));
+    const [first, second] = moves.getAllByRole('button');
+    await expect(second.getBoundingClientRect().left).toBeCloseTo(
+      first.getBoundingClientRect().right,
+      0
+    );
     await userEvent.click(remove);
     const dialog = await canvas.findByRole('dialog');
     await expect(dialog).toHaveTextContent('removes the job from the queue');

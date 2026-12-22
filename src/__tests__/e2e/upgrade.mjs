@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import {
-  mkdir,
-  mkdtempDisposable,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtempDisposable, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -37,43 +30,17 @@ import {
   git,
   waitForState,
 } from '#test/executor.mjs';
-import { ROOT } from '#test/repo.mjs';
 import { createTestSchema, PG_URL } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
 import { trackJobProcesses } from './upgrade-processes.mjs';
+import { extractRelease } from './upgrade-release.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 
 const tag = 'v0.3.0-rc.3';
 const setupCommand = 'echo change >> changes.txt';
-
-/**
- * Extracts a clean copy without changing the developer's worktree or Git
- * metadata. The two versions have the same direct runtime dependencies.
- *
- * @param {string} dir - Empty release directory
- */
-async function extractRelease(dir) {
-  const archive = join(dir, 'release.tar');
-  const checkout = process.env.VESPIARY_GATE_REPO ?? ROOT;
-  git(checkout, [
-    '-c',
-    `safe.directory=${checkout}`,
-    'archive',
-    '--output',
-    archive,
-    tag,
-  ]);
-  execFileSync('tar', ['-xf', archive], {
-    cwd: dir,
-    env: { PATH: process.env.PATH },
-    timeout: 30000,
-  });
-  await symlink(join(ROOT, 'node_modules'), join(dir, 'node_modules'), 'dir');
-  return pathToFileURL(join(dir, 'src/'));
-}
 
 /**
  * Reports executor errors immediately, including missing legacy fields.
@@ -220,7 +187,7 @@ async function populate(services, origin, pauseDir) {
 
 it(`upgrades ${tag} review limits without losing settings or projects`, async t => {
   await using release = await mkdtempDisposable(join(tmpdir(), 'rc-'));
-  const src = await extractRelease(release.path);
+  const src = await extractRelease(release.path, tag);
   const previous = await import(
     new URL('__tests__/fixtures/services.mjs', src).href
   );
@@ -301,7 +268,7 @@ for (const driver of ['sqlite', 'postgres']) {
       await using processes = new AsyncDisposableStack();
       processes.defer(() => jobProcesses.stop());
       await using release = await mkdtempDisposable(join(tmpdir(), 'rc-'));
-      const src = await extractRelease(release.path);
+      const src = await extractRelease(release.path, tag);
       const { startDaemon: startPrevious } =
         /** @type {typeof import('#src/daemon.mjs')} */ (
           await import(new URL('daemon.mjs', src).href)

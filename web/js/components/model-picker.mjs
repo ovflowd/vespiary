@@ -243,7 +243,7 @@ export const PreferenceList = ({ provider, values = [], onChange }) =>
     >
     ${values.map(
       (value, index) =>
-        html`<div class="actions">
+        html`<div class="actions control-row">
           <${ModelPicker}
             summary
             provider=${provider}

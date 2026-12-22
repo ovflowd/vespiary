@@ -136,11 +136,17 @@ const templates = new Map([
   ],
   [
     'request.escalated',
-    ({ request, d }) => [
-      d.ref
-        ? `Requested approval for ${request}`
-        : `Handed off ${request} to an owner`,
-    ],
+    ({ request, d }) => {
+      if (d.ref) {
+        return [`Requested approval for ${request}`];
+      }
+
+      return [
+        d.waitingOn === 'agent'
+          ? `The orchestrator has not answered ${request} yet`
+          : `Handed off ${request} to an owner`,
+      ];
+    },
   ],
   ['request.closed', ({ author, request }) => [request + author]],
   ['request.reopened', ({ author, request }) => [request + author]],

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { delayText } from '../../components/chat/waiting.mjs';
 import { ApiError } from '../api.mjs';
 import {
-  awaitingAnswer,
   chatLoadError,
   chatPaste,
   clampWidth,
@@ -80,19 +80,30 @@ describe('dashboard chat state', () => {
     assert.equal(unreadOf(thread, 4), 0);
   });
 
-  it('works on an answer once a message was taken and nothing came back', () => {
-    assert.equal(awaitingAnswer([]), false);
-    assert.equal(awaitingAnswer([message(1, { direction: 'in' })]), false);
-    assert.equal(
-      awaitingAnswer([message(1, { direction: 'in', receivedAt: 5 })]),
-      true
-    );
-    assert.equal(
-      awaitingAnswer([
-        message(1, { direction: 'in', receivedAt: 5 }),
-        message(2),
-      ]),
-      false
+  it('explains a late reply and whether the message was delivered', () => {
+    const wait = { requestId: 'r_1', since: 1, delivered: false, cause: null };
+    assert.equal(delayText(null), '');
+    assert.equal(delayText(wait), '', 'not late yet');
+    for (const [cause, reason] of /** @type {const} */ ([
+      ['stopped', /is stopped/],
+      ['login', /blocked: .*sign in/],
+      ['setup', /blocked: .*setup/],
+      ['failed', /blocked: .*failed/],
+      ['prompt', /blocked: .*prompt/],
+      ['limit', /usage limit/],
+      ['stale', /not responding/],
+      ['busy', /is busy/],
+    ])) {
+      const text = delayText({ ...wait, cause });
+      assert.match(text, /^Reply delayed\./);
+      assert.match(text, reason);
+      assert.match(text, /saved your .* delivers it when/);
+      const delivered = delayText({ ...wait, cause, delivered: true });
+      assert.match(delivered, /It has your .* message\.$/);
+    }
+    assert.match(
+      delayText({ ...wait, cause: 'owner' }),
+      /passed it to an owner/
     );
   });
 

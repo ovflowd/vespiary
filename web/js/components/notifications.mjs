@@ -23,7 +23,7 @@ import { ErrorNotice } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {{key:string,title:string,detail:string,at:number,path:string}} Line */
-/** @typedef {Line & {ci?:import("./ci.mjs").Target,account?:{authKind:string,provider:string,lastErrorClass?:string,cooldownUntil?:number},requestedBy?:string,requesterPersonId?:string,kind:string,severity:string,projectId?:string,projectName?:string,personId?:string,personName?:string,read:boolean,review?:unknown,actionable?:boolean,occurrences?:number,summary?:string,history?:Line[]}} Entry */
+/** @typedef {Line & {ci?:import("./ci.mjs").Target,account?:{authKind:string,provider:string,lastErrorClass?:string,cooldownUntil?:number},requestedBy?:string,requesterPersonId?:string,kind:string,severity:string,state?:string,projectId?:string,projectName?:string,personId?:string,personName?:string,read:boolean,review?:unknown,actionable?:boolean,occurrences?:number,summary?:string,history?:Line[]}} Entry */
 /** @typedef {(action:string,key?:string|string[],read?:boolean)=>unknown} Change */
 export const notificationTotals = observable({
   count: 0,

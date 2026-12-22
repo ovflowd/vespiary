@@ -6,7 +6,9 @@ import {
   chatDraft,
   chatDraftFiles,
   chatSending,
+  followChat,
   loadChat,
+  resetChat,
   saveChatPreference,
   toggleChat,
   WIDTH_KEY,
@@ -18,6 +20,7 @@ import {
   chatUnread,
 } from '../../lib/chat.mjs';
 import { html } from '../../lib/html.mjs';
+import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { authState } from '../../lib/session.mjs';
 import { status } from '../../lib/status.mjs';
 import { Composer } from '../chat/composer.mjs';
@@ -25,13 +28,14 @@ import { FileChip } from '../chat/file-chip.mjs';
 import { ChatMessageItem } from '../chat/message.mjs';
 import { ChatButton, ChatDock, ChatPanel } from '../chat/panel.mjs';
 import { Announcer, ThreadItems } from '../chat/thread.mjs';
+import { ChatWaiting } from '../chat/waiting.mjs';
 import { WebChatCard } from '../chat/web-card.mjs';
 import { Shell } from '../layout.mjs';
 import { SideSheet } from '../side-sheet.mjs';
-import { expectSheetContrast } from './sheet-surface.mjs';
+import { expectSheetAlignment, expectSheetContrast } from './sheet-surface.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
-/** @import { ChatFile, ChatMessage } from '../../types.d.ts' */
+/** @import { ChatFile, ChatMessage, ChatWait } from '../../types.d.ts' */
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -154,6 +158,17 @@ const WORKING = [
   }),
 ];
 
+/** What the story's other tab does, set by its `beforeEach`. */
+const otherTab = { reply: () => {}, read: () => {} };
+
+/** @type {ChatWait} */
+const WAITING = {
+  requestId: 'r_demo',
+  since: NOW - 3 * MINUTE,
+  delivered: true,
+  cause: null,
+};
+
 const PROGRESS = [
   message(2, {
     kind: 'progress',
@@ -216,6 +231,7 @@ export default {
     WebChatCard,
     Announcer,
     ThreadItems,
+    ChatWaiting,
   },
   args: {
     messages: [],
@@ -292,7 +308,57 @@ export const Attachments = { args: { messages: ATTACHMENTS } };
 export const Days = { args: { messages: DAYS, now: NOW } };
 
 /** @type {StoryObj<typeof ChatPanel>} */
-export const Working = { args: { messages: WORKING } };
+export const Working = {
+  args: { messages: WORKING, waiting: WAITING },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('.chat-working')).toBeVisible();
+    await expect(canvasElement.querySelector('.chat-delayed')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const DelayedStopped = {
+  args: {
+    messages: [{ ...WORKING[0], receivedAt: null }],
+    waiting: { ...WAITING, delivered: false, cause: 'stopped' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [shown] = await canvas.findAllByText(
+      /Reply delayed\. The orchestrator is stopped\. Vespiary saved your/
+    );
+    await expect(shown).toBeVisible();
+    await expect(canvasElement.querySelector('.chat-working')).toBeNull();
+    await expect(canvas.queryByText('Received')).toBeNull();
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector('.sr-only[aria-live="polite"]')
+      ).toHaveTextContent(/Reply delayed/)
+    );
+    await expect(
+      canvas.getByRole('link', { name: 'Open the orchestrator' })
+    ).toHaveAttribute('href', '#/orchestrator');
+    await expect(
+      canvas.getByRole('link', { name: 'Open the request' })
+    ).toHaveAttribute('href', '#/requests/r_demo');
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const DelayedBusy = {
+  args: { messages: WORKING, waiting: { ...WAITING, cause: 'busy' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [shown] = await canvas.findAllByText(
+      /The orchestrator is busy\. It has your .* message\./
+    );
+    await expect(shown).toBeVisible();
+    await expect(canvas.getByText('Received')).toBeVisible();
+    await expect(
+      canvas.queryByRole('link', { name: 'Open the orchestrator' })
+    ).toBeNull();
+  },
+};
 
 /**
  * A member, who may ask but not attach files: no Attach, and no word of
@@ -392,6 +458,68 @@ export const ButtonWithUnread = {
     chatReadId.value = 1;
     await canvas.findByRole('button', { name: 'Chat' });
     chatReadId.value = 0;
+  },
+  render: () => html`<${ChatButton} />`,
+};
+
+/**
+ * A reply that arrives marks the button, and reading it in another tab
+ * clears the mark here.
+ *
+ * @type {StoryObj<typeof ChatPanel>}
+ */
+export const ButtonAcrossTabs = {
+  beforeEach: () => {
+    const { get, stream } = api;
+    const events = Object.assign(new EventTarget(), { close: fn() });
+    const answer = message(2, { text: 'Done' });
+    let page = {
+      messages: /** @type {ChatMessage[]} */ ([]),
+      readId: 0,
+      unread: 0,
+    };
+
+    api.stream = () => /** @type {any} */ (events);
+    api.get = /** @type {any} */ (async () => page);
+    chatOpen.value = false;
+    connectLive();
+    const stop = followChat();
+    /** @param {number} [messageId] - The message the event names, if any */
+    const announce = messageId =>
+      events.dispatchEvent(
+        new MessageEvent('webchat.message', {
+          data: JSON.stringify({
+            type: 'webchat.message',
+            data: { personId: 'me', ...(messageId && { messageId }) },
+          }),
+        })
+      );
+
+    otherTab.reply = () => {
+      page = { messages: [answer], readId: 0, unread: 1 };
+      announce(answer.id);
+    };
+    otherTab.read = () => {
+      page = { messages: [], readId: answer.id, unread: 0 };
+      announce();
+    };
+
+    return () => {
+      stop();
+      disconnectLive();
+      Object.assign(api, { get, stream });
+      resetChat();
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('button', { name: 'Chat' });
+    otherTab.reply();
+    await canvas.findByRole('button', { name: 'Chat, 1 unread' });
+    await expect(canvasElement.querySelector('.count')).toBeVisible();
+    otherTab.read();
+    await canvas.findByRole('button', { name: 'Chat' });
+    await expect(canvasElement.querySelector('.count')).toBeNull();
   },
   render: () => html`<${ChatButton} />`,
 };
@@ -728,9 +856,33 @@ export const SheetWithCards = {
   },
 };
 
+/**
+ * Compare the thread to the composer after the saved panel opens.
+ * @param {HTMLElement} canvasElement - Story canvas
+ * @param {boolean} overflow - Whether the thread should scroll
+ */
+const expectThreadAlignment = async (canvasElement, overflow) => {
+  const canvas = within(canvasElement);
+  const scroll = await canvas.findByRole('log', { name: 'Messages' });
+  const thread = scroll.querySelector('.chat-list');
+  const composer = scroll.parentElement?.querySelector('.chat-composer');
+  if (!thread || !composer) {
+    throw new Error('Expected the thread and composer inside Chat');
+  }
+  await expectSheetAlignment(scroll, thread, composer, overflow);
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const ShortThread = {
+  ...Open,
+  beforeEach: dashboard(true, [CONVERSATION[0]]),
+  play: ({ canvasElement }) => expectThreadAlignment(canvasElement, false),
+};
+
 /** @type {StoryObj<typeof ChatPanel>} */
 export const LongThread = {
   ...Open,
+  play: ({ canvasElement }) => expectThreadAlignment(canvasElement, true),
   beforeEach: dashboard(
     true,
     Array.from({ length: 40 }, (_, i) =>

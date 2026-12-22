@@ -77,7 +77,9 @@ export const useInboxProjects = items => {
 /** @param {Entry} row - Notification
  * @returns {string|undefined} Group label for actionable alerts */
 export const alertSummary = row =>
-  row.actionable && row.history?.length ? row.summary : undefined;
+  row.kind !== 'job' && row.actionable && row.history?.length
+    ? row.summary
+    : undefined;
 
 /**
  * @param {{row:Entry,check?:import('../types.d.ts').Markup,project?:import('./project-link.mjs').Project,change:Change}} props - Notice, its resolved project and state writer
@@ -92,7 +94,10 @@ export const Row = ({ row, project, change, check }) => {
     }
     open.value = false;
   };
-  const actions = html`<div class="inbox-row-actions">
+  const actions = html`<div
+    class="inbox-row-actions control-row"
+    data-size="small"
+  >
     <${Destination} ...${{ row, visit, expanded, expand }} />
     ${
       !check &&
@@ -109,6 +114,7 @@ export const Row = ({ row, project, change, check }) => {
   </div>`;
   return html`<li
     class="inbox-row"
+    data-kind=${row.kind}
     data-read=${String(row.read)}
     data-tone=${row.severity}
   >
@@ -132,7 +138,7 @@ export const Row = ({ row, project, change, check }) => {
 const Destination = ({ row, visit, expanded, expand }) => {
   if (alertSummary(row)) {
     return html`<button
-      class="sm primary"
+      class="small primary"
       aria-expanded=${expanded}
       onClick=${() => expand(!expanded)}
     >
@@ -142,14 +148,14 @@ const Destination = ({ row, visit, expanded, expand }) => {
   if (row.review) {
     return html`<${ActionButton}
       opensDialog
-      class="sm primary"
+      class="small primary"
       onClick=${() => reviewExisting([/** @type {any} */ (row.review)])}
       >Review terms<//
     >`;
   }
   return (
     row.path &&
-    html`<a class="button sm primary" href=${href(row.path)} onClick=${visit}
+    html`<a class="button small primary" href=${href(row.path)} onClick=${visit}
       >${actionLabel(row)}</a
     >`
   );
@@ -192,9 +198,9 @@ const More = ({ row, project, change, expanded, expand }) => {
     <div class="stack">
       <${CiActions} target=${row.ci} />
       ${row.path && html`<${JobNoticeAction} ...${{ row, project, change, title: workTitle(row.title) }} />`}
-      ${!grouped && !!row.history?.length && html`<button class="sm" aria-expanded=${expanded} onClick=${() => expand(!expanded)}>${expanded ? 'Hide earlier activity' : 'Show earlier activity'}</button>`}
+      ${!grouped && !!row.history?.length && html`<button class="small" aria-expanded=${expanded} onClick=${() => expand(!expanded)}>${expanded ? 'Hide earlier activity' : 'Show earlier activity'}</button>`}
       <button
-        class="sm"
+        class="small"
         onClick=${() => change(row.read ? 'unread' : 'read', row.key)}
       >
         ${row.read ? 'Mark unread' : markRead}
@@ -233,12 +239,13 @@ function RowCopy({ row, project, visit, expanded, actions }) {
     }
     <div class="inbox-row-footer">
       <div
-        class="inbox-buttons"
+        class="inbox-buttons control-row"
+        data-size="small"
         data-project=${row.projectId ? 'true' : undefined}
       >
         ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectName ?? row.projectId} onClick=${visit} />`}
         ${row.personName && row.personId && html`<a href=${href('/people')} onClick=${visit}>${row.personName}</a>`}
-        ${!grouped && (row.history?.length ? row.summary : html`<${Occurrences} row=${row} />`)}
+        ${!grouped && (row.kind !== 'job' && row.history?.length ? row.summary : html`<${Occurrences} row=${row} />`)}
       </div>
       ${actions}
     </div>

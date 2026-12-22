@@ -35,8 +35,12 @@ it('links pending and failed work to the entry and landed work to the tested com
   assert.equal(mergeBadge(entry)?.label, 'Merge queue #3');
   assert.equal(mergeBadge({ ...entry, state: 'landing' })?.label, 'Landing');
   assert.equal(
-    mergeBadge({ ...entry, state: 'failed', reason: 'conflict' })?.title,
-    'conflict'
+    mergeBadge({
+      ...entry,
+      state: 'failed',
+      reason: 'VespiaryError: Queue dependency cycle',
+    })?.title,
+    'These entries wait for each other. Remove one of them.'
   );
   assert.match(mergeBadge(entry)?.link ?? '', /entry=j/);
   assert.equal(

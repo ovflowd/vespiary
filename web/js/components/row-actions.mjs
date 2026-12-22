@@ -17,7 +17,9 @@ import { Toggletip } from './tooltip.mjs';
 export const RowActions = ({ children, overflow }) =>
   overflow
     ? html`<${CompactActions} name=${overflow}>${children}<//>`
-    : html`<div class="row-actions">${children}</div>`;
+    : html`<div class="row-actions control-row" data-size="small">
+        ${children}
+      </div>`;
 
 /**
  * Keeps a single set of controls in the tab order at either width.
@@ -33,11 +35,14 @@ const CompactActions = ({ children, name }) => {
     media.addEventListener('change', change);
     return () => media.removeEventListener('change', change);
   }, [media]);
-  const actions = html`<div class="row-actions compact-actions">
+  const actions = html`<div
+    class="row-actions compact-actions control-row"
+    data-size="small"
+  >
     ${children}
   </div>`;
   return small
-    ? html`<div class="row-actions">
+    ? html`<div class="row-actions control-row" data-size="small">
         <${Toggletip} label=${name} icon=${html`<${Icon} name="more" />`}
           >${actions}<//
         >
@@ -82,5 +87,5 @@ export const RowAction = ({
  */
 export const ActionsCell = ({ children, label }) =>
   html`<td class="actions-cell" data-label=${label}>
-    <div class="row-actions">${children}</div>
+    <div class="row-actions control-row" data-size="small">${children}</div>
   </td>`;

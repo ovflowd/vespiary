@@ -475,7 +475,7 @@ export const EverywhereSignOut = signOutWithDraft('Sign out everywhere');
 export const ForbiddenLookup = {
   beforeEach: () => {
     const get = spyOn(api, 'get').mockImplementation(async path => {
-      if (path === '/jobs?limit=200') {
+      if (path === '/jobs?view=summary&limit=200') {
         throw new Error('Forbidden');
       }
       if (path === '/git/accounts') {

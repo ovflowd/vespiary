@@ -16,7 +16,7 @@ npm run gate
 ```
 
 Install Chromium as described under [Dashboard components](#dashboard-components) and keep
-the `v0.3.0-rc.3` tag available for the upgrade test. Vespiary jobs, including landing and review, run
+the `v0.3.0-rc.3` and `v0.3.0-rc.4` tags available for the upgrade tests. Vespiary jobs, including landing and review, run
 `npm run gate -- --changed` once on the candidate and report failures and skips. Do not run a baseline.
 In a review export set `VESPIARY_GATE_REPO` to the read-only checkout for Git history.
 
@@ -212,8 +212,8 @@ To release:
    (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries, and
    turn the Unreleased section of `CHANGELOG.md` into `## 0.1.0 (date)` above a new, empty
    Unreleased. Commit that to `main`.
-2. Run `npm run test:upgrade` with the `v0.3.0-rc.3` tag available locally. This extracts the
-   tagged source with `git archive`, uses the checkout's installed dependencies and restarts a
+2. Run `npm run test:upgrade` with the `v0.3.0-rc.3` and `v0.3.0-rc.4` tags available locally. This
+   extracts each tagged source with `git archive`, uses the checkout's installed dependencies and restarts a
    daemon while fake agents are running. It exercises historical source against current
    dependencies and does not reproduce the tagged lockfile or test dependency upgrades.
    Set `VESPIARY_TEST_PG_URL` as above to include PostgreSQL

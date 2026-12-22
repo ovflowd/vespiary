@@ -37,6 +37,20 @@ const collect = async fetch => {
 };
 
 /**
+ * Requests someone other than their writer has to answer.
+ * @param {Services} s - Live sources
+ * @param {Scope} scope - Caller
+ */
+const requestRows = (s, { personId, recipientId, person }) =>
+  collect(before =>
+    s.requests.notices({
+      personId,
+      viewerId: recipientId ?? person?.id,
+      before,
+    })
+  );
+
+/**
  * Apply visibility before merging, ordering or counting.
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
@@ -44,15 +58,13 @@ const collect = async fetch => {
  * @returns {Promise<Item[]>} Current inbox
  */
 export const derive = async (s, scope, now) => {
-  const { projectIds, personId } = scope;
+  const { projectIds } = scope;
   const limit = 1000;
   const [approvals, requests, jobs, finished] = await Promise.all([
     collect(before =>
       s.approvals.list({ projectIds, state: 'pending', limit, before })
     ),
-    allows(scope, 'request') || !scope.person
-      ? collect(before => s.requests.notices({ personId, before }))
-      : [],
+    allows(scope, 'request') || !scope.person ? requestRows(s, scope) : [],
     collect(before => s.jobs.notices({ projectIds, before })),
     s.jobs.notices({ projectIds, finished: true }),
   ]);
@@ -76,22 +88,8 @@ export const derive = async (s, scope, now) => {
     if (!allows(scope, j.state === 'succeeded' ? 'activity' : 'job', project)) {
       continue;
     }
-    const done = j.state === 'succeeded';
-    const severity = done || j.held ? 'info' : 'warning';
     rows.push({
-      ...item(
-        done ? 'activity' : 'job',
-        j.id + j.state + j.attempts,
-        [
-          j.title,
-          j.origin ? `${j.state} · Sub-job of ${j.origin}` : j.state,
-          j.at,
-          `/jobs/${j.id}`,
-          j.state === 'failed' ? 'critical' : severity,
-        ],
-        'job'
-      ),
-      activity: done ? 'finished' : undefined,
+      ...jobItem(j),
       projectId: project?.id,
       projectName: project?.name,
     });
@@ -102,6 +100,36 @@ export const derive = async (s, scope, now) => {
     rows.toSorted((a, b) => b.at - a.at),
     now
   );
+};
+
+/**
+ * @param {Awaited<ReturnType<Services['jobs']['notices']>>[number]} job - Scoped job
+ * @returns {Item} Job notification
+ */
+const jobItem = job => {
+  const done = job.state === 'succeeded';
+  const failed = job.state === 'failed' || (!done && !job.held && !!job.error);
+  const severity = done || job.held ? 'info' : 'warning';
+  const reason = (failed && job.error) || job.state;
+  // The number of failures stays out of the key: it drops as old events are
+  // pruned, and a dismissed notice would come back.
+  return {
+    ...item(
+      done ? 'activity' : 'job',
+      job.id + job.state + job.attempts,
+      [
+        job.title,
+        job.origin ? `${reason} · Sub-job of ${job.origin}` : reason,
+        job.at,
+        `/jobs/${job.id}`,
+        job.state === 'failed' ? 'critical' : severity,
+      ],
+      'job'
+    ),
+    state: job.state,
+    failure: failed ? { series: job.series, count: job.failures } : undefined,
+    activity: done ? 'finished' : undefined,
+  };
 };
 
 /**

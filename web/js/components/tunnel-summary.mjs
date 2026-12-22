@@ -305,7 +305,7 @@ export const Connections = ({
       ${page ? html`<${Results} all=${all} page=${page} names=${names} />` : null}
       ${
         page?.more || offset
-          ? html`<div class="row wrap">
+          ? html`<div class="row control-row wrap">
               <button
                 type="button"
                 disabled=${!offset}

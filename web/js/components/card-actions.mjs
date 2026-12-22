@@ -99,7 +99,7 @@ export const CardActions = ({ children, leading, remove }) => {
   }, []);
   const { actions, dialog } = useCardActions(children);
   const inline = actions.length > slots ? Math.max(0, slots - 1) : slots;
-  return html`<div class="card-actions">
+  return html`<div class="card-actions control-row" data-size="small">
     ${leading}
     <div class="card-action-space" ref=${container}>
       <div class="card-action-row" ref=${row}>

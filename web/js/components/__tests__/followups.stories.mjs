@@ -4,6 +4,7 @@ import { expect, spyOn, within } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { FollowupsList, FollowupsPage } from '../../pages/followups.mjs';
+import { expectAttached } from './attached-pager.mjs';
 
 export default {
   title: 'Jobs/ReviewFollowups',
@@ -134,6 +135,16 @@ export const Many = {
       }))
     ),
 };
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const PagerUnderTable = {
+  render: Many.render,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await expectAttached(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
+    await canvas.findByText('26–28 of 28');
+    await expectAttached(canvasElement);
+  },
+};
 export const NoGitHost = {
   render: () => list([{ ...item, canExport: false }]),
 };
@@ -168,6 +179,12 @@ export const WideTableActions = {
     for (const badge of row.querySelectorAll('.badge')) {
       await expect(badge.getBoundingClientRect().height).toBeLessThan(24);
     }
+    const links = /** @type {HTMLElement} */ (
+      row.querySelector('.finding-source .row-actions')
+    );
+    await expect(
+      Number.parseFloat(getComputedStyle(links).columnGap)
+    ).toBeGreaterThan(0);
     const severity = actions.getByText('critical');
     const category = actions.getByText('failing-check');
     await expect(severity.getBoundingClientRect().top).toBeCloseTo(

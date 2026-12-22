@@ -120,6 +120,8 @@ export const JOB_OPERATIONS = [
     summary: 'List jobs in every state',
     description: `Newest first. Jobs queued by a person include \`requesterPersonId\` when available. Pass \`offset\` to skip matching jobs. \`before=<id>\` gives the jobs older than that one, \`after=<id>\` the newer ones. \`total\` is how many jobs match the filters and \`offset\` how many of those are newer than the page, so a page shows jobs \`offset + 1\` to \`offset + jobs.length\`. \`q\` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case, and combines with the other filters and the cursors.
 
+\`view=summary\` leaves out what a list does not show: \`prompt\`, \`resultSummary\`, \`error\`, \`relatedJobs\`, \`followUps\`, the rounds of the review loop and most of \`metadata\`; \`GET /jobs/{id}\` has them. \`ids\` keeps the jobs named (comma-separated, at most 200). The answer has an \`ETag\`: send it as \`If-None-Match\` for a 304 when nothing changed.
+
 Counting costs one extra query per call, and a second one for a page asked for with \`before\` or \`after\`. With \`q\` each of these reads every job the other filters leave, prompts included, so a search is slower on a long history.`,
     roles: READ,
     projects: 'scoped',

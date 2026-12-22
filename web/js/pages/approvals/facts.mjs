@@ -6,6 +6,9 @@ import { useResource } from '../../lib/hooks.mjs';
 
 /** @import { ApprovalFacts } from '../../components/approval-card.mjs' */
 
+/** How many jobs one request names. */
+const JOBS_PER_REQUEST = 100;
+
 /**
  * Loads jobs by id. One that is gone, or fails to load, is left out: its
  * card then links the bare id.
@@ -15,13 +18,21 @@ import { useResource } from '../../lib/hooks.mjs';
  * @returns {Promise<Map<string, any>>} The jobs by id
  */
 const loadJobs = async (ids, signal) => {
-  const jobs = await Promise.all(
-    ids.map(id =>
-      api.get(`/jobs/${encodeURIComponent(id)}`, { signal }).catch(() => null)
-    )
-  );
-
-  return new Map(jobs.filter(Boolean).map(job => [job.id, job]));
+  const jobs = new Map();
+  for (let i = 0; i < ids.length; i += JOBS_PER_REQUEST) {
+    const params = new URLSearchParams({
+      view: 'summary',
+      limit: String(JOBS_PER_REQUEST),
+      ids: ids.slice(i, i + JOBS_PER_REQUEST).join(','),
+    });
+    const page = await api
+      .get(`/jobs?${params}`, { signal })
+      .catch(() => ({ jobs: [] }));
+    for (const job of page.jobs) {
+      jobs.set(job.id, job);
+    }
+  }
+  return jobs;
 };
 
 /**

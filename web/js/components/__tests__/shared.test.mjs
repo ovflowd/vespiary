@@ -49,7 +49,8 @@ describe('table pieces', () => {
     assert.equal(cell.type, 'td');
     assert.equal(cell.props.class, 'actions-cell');
     const [box] = elements(cell);
-    assert.equal(box.props.class, 'row-actions');
+    assert.equal(box.props.class, 'row-actions control-row');
+    assert.equal(box.props['data-size'], 'small');
   });
 
   it('DataTable sits in a card of its own when asked', () => {

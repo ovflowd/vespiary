@@ -172,7 +172,9 @@ export const Pagination = ({
 }) => {
   const changedSize = useRef(false);
   if (loading) {
-    return html`<${SkeletonText} count=${1} label=${`Loading ${label}`} />`;
+    return html`<div class="pagination">
+      <${SkeletonText} count=${1} label=${`Loading ${label}`} />
+    </div>`;
   }
   const last = Math.max(1, Math.ceil(total / size));
   if (onePage(total, size, resized || changedSize.current)) {
@@ -192,7 +194,17 @@ export const Pagination = ({
       /** Changes the page at the current page size. */
       onClick: () => change(target, size),
     });
-  return html`<nav class="pagination" aria-label=${label}>
+  /** @param {Event} event - Rows per page selection */
+  const resize = event => {
+    changedSize.current = true;
+    const select = /** @type {HTMLSelectElement} */ (event.currentTarget);
+    change(1, Number(select.value));
+  };
+  return html`<nav
+    class="pagination control-row"
+    data-size="small"
+    aria-label=${label}
+  >
     <span class="page-count" role="status" aria-live="polite"
       >${total ? `${offset + 1}–${Math.min(total, offset + size)} of ${total}` : '0 of 0'}</span
     >
@@ -207,17 +219,7 @@ export const Pagination = ({
     }
     <label
       ><span>Rows</span>
-      <select
-        aria-label="Rows per page"
-        value=${size}
-        onChange=${(/** @type {Event} */ event) => {
-          changedSize.current = true;
-          change(
-            1,
-            Number(/** @type {HTMLSelectElement} */ (event.currentTarget).value)
-          );
-        }}
-      >
+      <select aria-label="Rows per page" value=${size} onChange=${resize}>
         ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
       </select></label
     >
@@ -227,8 +229,13 @@ export const Pagination = ({
 /**
  * @param {number|undefined} total - Matching rows
  * @param {string} [prefix] - Query key prefix
+ * @param {string} [label] - Accessible name of the pager
  */
-export const usePagination = (total, prefix = '') => {
+export const usePagination = (
+  total,
+  prefix = '',
+  label = prefix ? `${prefix} pagination` : 'Pagination'
+) => {
   const { path, query } = location.value;
   const { page, size } = readPage(query, prefix);
   const resized = query.has(`${prefix}rows`);
@@ -275,7 +282,7 @@ export const usePagination = (total, prefix = '') => {
             size=${size}
             total=${total}
             change=${change}
-            label=${prefix ? `${prefix} pagination` : 'Pagination'}
+            label=${label}
           />`
         : null,
   };
@@ -286,9 +293,14 @@ export const usePagination = (total, prefix = '') => {
  * @param {T[]} rows - Ordered records
  * @param {string} [prefix] - Query key prefix
  * @param {boolean} [loading] - Awaiting data
+ * @param {string} [label] - Accessible name of the pager
  */
-export const useRecords = (rows, prefix = '', loading = false) => {
-  const controls = usePagination(loading ? undefined : rows.length, prefix);
+export const useRecords = (rows, prefix = '', loading = false, label) => {
+  const controls = usePagination(
+    loading ? undefined : rows.length,
+    prefix,
+    label
+  );
   return {
     ...controls,
     items: rows.slice(controls.offset, controls.offset + controls.size),

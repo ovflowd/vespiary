@@ -61,7 +61,7 @@ export const permissionPreset = write =>
 export const GitPermissionPicker = ({ value, onChange, unavailable = [] }) =>
   html` <fieldset class="stack">
     <legend>What Vespiary will be able to do</legend>
-    <div class="row wrap">
+    <div class="row control-row wrap">
       <button type="button" onClick=${() => onChange(permissionPreset(true))}>
         Full development lifecycle
       </button>

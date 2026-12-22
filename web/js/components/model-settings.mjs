@@ -32,7 +32,7 @@ const SuggestionModels = ({ models = {}, onChange }) => {
   return html`<${Fieldset} legend="Memory suggestion models">
     ${Object.entries(models).map(
       ([key, value]) =>
-        html`<div class="actions" key=${key}>
+        html`<div class="actions control-row" key=${key}>
           <${ModelPicker}
             summary
             provider="ollama"

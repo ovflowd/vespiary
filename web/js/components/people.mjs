@@ -167,7 +167,7 @@ const PersonActions = ({ person, passkeys, me, actions }) => {
     }
   };
 
-  return html`<div class="row end">
+  return html`<div class="row control-row end">
     <${LookUpNamesButton} person=${person} reload=${actions.reload} />
     <${ActionButton} class="small" onClick=${createCode}
       ><${Icon} name="link" />Link code<//
