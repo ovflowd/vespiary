@@ -101,6 +101,9 @@ const pushFailure = diagnostic => {
   return 'rejected';
 };
 
+/** A merge-tree conflict is distinct from a Git invocation failure. */
+export class MergeConflictError extends VespiaryError {}
+
 /**
  * Runs git with an argument array.
  *
@@ -126,9 +129,9 @@ export const git = async (args, options) => {
     args.some(
       (arg, i) => arg === 'merge-tree' && args[i + 1] === '--write-tree'
     ) &&
-    /^[a-f0-9]{40}\n/.test(result.stdout)
+    /^(?:[a-f0-9]{40}|[a-f0-9]{64})\n/.test(result.stdout)
   ) {
-    throw new VespiaryError(
+    throw new MergeConflictError(
       'E_INTERNAL',
       'Reviewed changes conflict with target'
     );

@@ -320,9 +320,15 @@ folds away.
 
 ## Integrations
 
-**Installed** (`#/integrations`) groups connections, agent CLIs, local models, runner pools,
+**Integrations** (`#/integrations`) opens **Installed** by default and remembers your last tab.
+Old Overview links and saved Overview selections open **Installed**. Tab counts show how many
+items need attention, with the total on **Installed**.
+
+**Installed** (`#/integrations/installed`) groups connections, agent CLIs, local models, runner pools,
 MCP servers and skills. Search by name and choose a kind. Switch to **Marketplace** to keep
 that search while browsing new integrations. Filter inventory by status, updates or node.
+Choose **Connect** in an empty group or when no installations match your filters to browse
+Marketplace for that kind. **Clear filters** restores the full inventory.
 Choose **Installation** for shared connections and pins. **Manage** opens each kind's settings.
 
 Owners can open **Activity** to follow installation and removal events, failures, version changes
@@ -382,7 +388,7 @@ up**, which opens their section.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-dark.png">
-  <img src="assets/screenshots/integrations-light.png" alt="The Integrations page with its All, Agents, Git, File remotes, Runners and Chat tabs and a box for each agent and git account">
+  <img src="assets/screenshots/integrations-light.png" alt="The Integrations page showing installed agent and git accounts">
 </picture>
 
 <picture>
@@ -536,7 +542,7 @@ and at phone and desktop widths, see **Pages → Tunnel** in Storybook.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-dark.png">
-        <img src="assets/screenshots/integrations-light.png" alt="The Integrations page with its All, Agents, Git, File remotes, Runners and Chat tabs and a box for each agent and git account">
+        <img src="assets/screenshots/integrations-light.png" alt="The Integrations page showing installed agent and git accounts">
       </picture>
       <p align="center">Integrations</p>
     </td>

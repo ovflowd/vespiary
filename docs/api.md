@@ -273,6 +273,7 @@ Decisions people take for agents and the orchestrator: asked for here, decided b
 | `GET /approvals/:ref`             | read                | Read an approval                                              |
 | `POST /approvals`                 | orchestrator, agent | Ask for an approval                                           |
 | `POST /approvals/bulk-approve`    | admin               | Approve selected pending approvals with their default options |
+| `POST /approvals/bulk-decide`     | may approve         | Reject, withdraw or decide selected approvals                 |
 | `GET /standing-approvals`         | admin               | List standing approvals                                       |
 | `POST /standing-approvals`        | admin               | Authorize a standing approval as an owner                     |
 | `POST /standing-approvals/:ref`   | admin               | Replace a standing approval as an owner                       |

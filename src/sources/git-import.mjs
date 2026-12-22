@@ -481,7 +481,7 @@ export const importGitProject = async (deps, input) => {
   if (!repo) {
     throw invalid('Import needs a remote repository');
   }
-  installationRepository(installationBase(account), repo);
+  installationRepository(installationBase(account), repo, account.method);
 
   const project = await deps.services.projects.create({
     name: data.name,

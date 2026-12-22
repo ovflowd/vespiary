@@ -374,7 +374,7 @@ these units yet.
    account's id, uses a new secret as soon as the account has one, and the account cannot be
    removed while a pool uses it. On the dashboard, **Add pool** and **Configure** under
    Integrations → Runners pick the account from those under Integrations → Git, and the pool's
-   card under CI on Integrations → All tests its credential and permissions.
+   card under CI on Integrations → Installed tests its credential and permissions.
 
 The daemon downloads `actions-runner-linux-<arch>-<version>.tar.gz`, the newest GitHub offers the
 scope, refuses it unless its SHA-256 matches the one GitHub's `downloads` endpoint lists, and keeps

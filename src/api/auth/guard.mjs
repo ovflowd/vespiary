@@ -56,7 +56,7 @@ export const sessionIdOf = request => {
       request.cookies
     );
 
-  return cookies?.[SESSION_COOKIE] ?? cookies?.[SESSION_COOKIE_INSECURE];
+  return cookies?.[sessionCookieName(request)];
 };
 
 /**

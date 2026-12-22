@@ -6,6 +6,7 @@ import { createTestServices } from '#test/services.mjs';
 
 import { bindProvider } from '../issues/forge-items.mjs';
 import { forgeProviders } from '../issues/forge.mjs';
+import { appliesTo } from '../issues/writes.mjs';
 
 it('revalidates with ETag using a server-side grant and drops stale data on denial', async () => {
   await using fixture = await createTestServices();
@@ -93,4 +94,90 @@ it('excludes private and system GitLab notes in both response shapes', async () 
   );
   const item = await adapter.read('issue', '12', true);
   assert.deepEqual(item?.comments, ['Public note']);
+});
+
+it('uses installation-relative GitLab endpoints and full web links', async () => {
+  await using fixture = await createTestServices();
+  const { services, clock, paths } = fixture;
+  const apiUrl = 'https://git.example.org/git/api/v4';
+  await services.git.createAccount({
+    label: 'lab',
+    host: 'git.example.org',
+    hostType: 'gitlab',
+    apiUrl,
+    method: 'token',
+    secret: 'private',
+    isDefault: true,
+  });
+  const project = await services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://git.example.org/git/group/demo.git',
+  });
+  /** @type {string[]} */
+  const calls = [];
+  const factory = forgeProviders(
+    { services, clock, paths, log: createLogger({ level: 'silent' }) },
+    async url => {
+      calls.push(String(url).split('?')[0]);
+      return Response.json({ title: 'Found' });
+    }
+  );
+  const adapter = await factory(project);
+  assert.ok(adapter);
+  assert.equal(adapter.repo.path, 'group/demo');
+  const item = await adapter.read('issue', '12');
+  assert.equal(item?.url, 'https://git.example.org/git/group/demo/-/issues/12');
+  await adapter.search('Found', 'issue');
+  await adapter.comment('12', 'Done');
+  const base = `${apiUrl}/projects/group%2Fdemo/issues`;
+  assert.deepEqual(calls, [
+    `${base}/12`,
+    base,
+    `${base}/12`,
+    `${base}/12/notes`,
+  ]);
+});
+
+it('drops saved links when only the API endpoint of a connection changes', async () => {
+  await using fixture = await createTestServices();
+  const { services, clock, paths } = fixture;
+  const account = await services.git.createAccount({
+    label: 'GitLab token',
+    host: 'git.example.org',
+    hostType: 'gitlab',
+    method: 'token',
+    isDefault: true,
+    secret: 'glpat-endpoint-secret',
+  });
+  const project = await services.projects.create({
+    name: 'endpoint',
+    sourceKind: 'git',
+    source: 'https://git.example.org/group/demo.git',
+  });
+  const factory = forgeProviders({
+    services,
+    paths,
+    clock,
+    log: createLogger({ level: 'silent' }),
+  });
+  const before = await factory(project);
+  assert.ok(before);
+  const saved = {
+    ...before.repo,
+    kind: /** @type {const} */ ('issue'),
+    key: '12',
+    url: 'https://git.example.org/group/demo/-/issues/12',
+    title: '',
+    state: null,
+    refreshedAt: 0,
+  };
+  assert.equal(appliesTo(before.repo, saved), true);
+  await services.git.updateAccount(account.id, {
+    apiUrl: 'https://other.example.org/api/v4',
+    secret: 'glpat-replacement-secret',
+  });
+  const after = await factory(project);
+  assert.ok(after);
+  assert.equal(appliesTo(after.repo, saved), false);
 });

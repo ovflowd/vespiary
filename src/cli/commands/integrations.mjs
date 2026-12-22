@@ -122,7 +122,9 @@ const registerReads = (io, integrations) => {
       INTEGRATION_GROUPS.join('|'),
       choice(INTEGRATION_GROUPS, 'group')
     )
-    .description('every integration with its status and what uses it');
+    .description(
+      'connections on Integrations → Installed, their status and what uses them'
+    );
 
   bind(io, clientOptions(ls), async ctx => {
     const client = await ctx.client();

@@ -24,6 +24,7 @@ const snapshot = (item, authorized) => ({
   connectionId: item.connectionId,
   host: item.host,
   domain: item.domain,
+  ...(item.endpoint ? { endpoint: item.endpoint } : {}),
   path: item.path,
   kind: item.kind,
   key: item.key,

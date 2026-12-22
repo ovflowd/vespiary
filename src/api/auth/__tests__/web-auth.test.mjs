@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../../constants.mjs';
+import { SESSION_COOKIE, SESSION_COOKIE_INSECURE } from '../../constants.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -12,7 +12,7 @@ let d;
 /** @type {string} */
 let cookie;
 before(async () => {
-  d = await startTestDaemon();
+  d = await startTestDaemon({ env: { VESPIARY_TRUST_PROXY: 'loopback' } });
   const owner = await d.services.people.create({
     name: 'Owner',
     roles: ['owner'],
@@ -38,6 +38,25 @@ describe('passkey session cookies', () => {
     });
     assert.equal(response.status, 200);
     await response.body?.cancel();
+  });
+
+  it('accept only the cookie for the request protocol', async () => {
+    const secure = cookie.replace(SESSION_COOKIE_INSECURE, SESSION_COOKIE);
+    for (const [protocol, valid, wrong] of [
+      ['http', cookie, secure],
+      ['https', secure, cookie],
+    ]) {
+      for (const value of [valid, wrong]) {
+        const response = await d.httpFetch('/api/v1/projects', {
+          headers: { cookie: value, 'x-forwarded-proto': protocol },
+        });
+        assert.equal(response.status, value === valid ? 200 : 401);
+        if (value === valid) {
+          assert.equal(response.headers.get('cache-control'), 'no-store');
+        }
+        await response.body?.cancel();
+      }
+    }
   });
 
   it('never stand in for a bad or empty Authorization header', async () => {
@@ -128,6 +147,7 @@ describe('passkey session cookies', () => {
       body: '{"text":"no origin needed"}',
     });
     assert.equal(bearer.status, 200);
+    assert.equal(bearer.headers.get('cache-control'), 'no-store');
     await bearer.body?.cancel();
   });
 });

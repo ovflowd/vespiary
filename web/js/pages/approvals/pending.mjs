@@ -1,21 +1,15 @@
-import { useState } from 'preact/hooks';
-
 import { ApprovalCard } from '../../components/approval-card.mjs';
 import { ActionButton } from '../../components/buttons.mjs';
-import { confirmAction } from '../../components/dialog.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
 import { useBulk } from '../../lib/bulk.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
-import { partitionApprovalBatch } from '../../lib/request-drafts.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
-import { signIn } from '../../lib/session.mjs';
-import { toast } from '../../lib/toast.mjs';
+import { useApprovalBatch } from './batch.mjs';
 import { decideApproval } from './decide.mjs';
 import { ChooseDecision } from './decision-actions.mjs';
 import { useApprovalFacts } from './facts.mjs';
@@ -49,59 +43,6 @@ const NothingPending = () =>
       </p><//
     ><//
   >`;
-
-/** @param {{selected:any[],clear:()=>void}} bulk - Selection at confirmation
- * @param {()=>Promise<void>} reload - Refresh pending approvals */
-function useApproveBatch(bulk, reload) {
-  const [skipped, setSkipped] = useState(
-    /** @type {{ref:string, reason:string}[]} */ ([])
-  );
-  /** Confirm the snapshot selected by the owner with one passkey sign-in. */
-  async function approveBatch() {
-    const selection = new Map(bulk.selected.map(row => [row.id, row.ref]));
-    const { ids, skipped: drafts } = partitionApprovalBatch(selection);
-    setSkipped(drafts);
-    if (!ids.length) {
-      return;
-    }
-    const confirmed = await confirmAction({
-      title: `Approve ${plural(ids.length, 'selected approval')}?`,
-      body: 'Each request uses its default option. Decisions with unsent notes stay open. Requests that require a separate choice or fail approval checks stay open.',
-      confirmLabel: 'Confirm with passkey',
-    });
-    if (!confirmed) {
-      return;
-    }
-    await signIn();
-    const result = await api.post('/approvals/bulk-approve', {
-      ids,
-    });
-    setSkipped([
-      ...drafts,
-      ...result.skipped.map(
-        /** @param {{id:string,reason:string}} item - Skipped approval */ item => ({
-          ref: selection.get(item.id) ?? item.id,
-          reason: item.reason,
-        })
-      ),
-    ]);
-    toast(`${plural(result.approved.length, 'approval')} approved.`, 'ok');
-    bulk.clear();
-    await reload();
-    focusPageTitle();
-  }
-
-  return { skipped, approveBatch };
-}
-
-/** @param {{items:{ref:string,reason:string}[]}} props - Skipped approval explanations */
-const SkippedApprovals = ({ items }) =>
-  items.length > 0 &&
-  html`<${Card} title="Skipped approvals">
-    <ul>
-      ${items.map(item => html`<li key=${item.ref}><strong>${item.ref}</strong> ${item.reason}</li>`)}
-    </ul>
-  <//>`;
 
 /**
  * One pending approval with its bulk checkbox.
@@ -153,7 +94,7 @@ export const PendingView = () => {
     i => i.id,
     i => `${i.kind} ${i.ref}`
   );
-  const { skipped, approveBatch } = useApproveBatch(bulk, pending.reload);
+  const batch = useApprovalBatch(bulk, pending.reload, focusPageTitle);
   const factsOf = useApprovalFacts(
     list,
     list.some(item => item.kind === 'source.write') ? 'pending' : ''
@@ -184,7 +125,7 @@ export const PendingView = () => {
   };
 
   return html`<${ErrorNotice} error=${pending.error} retry=${pending.reload} />
-    <${SkippedApprovals} items=${skipped} />
+    ${batch.report}
     <${Loaded}
       loading=${pending.loading}
       skeleton=${html`<${SkeletonCard} label="Loading approvals" grid="grid wide approvals" />`}
@@ -196,7 +137,7 @@ export const PendingView = () => {
         count=${list.length}
         selectAll=${bulk.selected.length ? undefined : bulk.selectAll}
       />
-      ${bulk.bar(isAdmin() ? [{ label: 'Approve selected', icon: 'check', run: approveBatch }] : [])}
+      ${bulk.bar(batch.actions)}
       <div class="grid wide approvals">
         ${list.map(
           approval =>

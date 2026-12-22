@@ -229,6 +229,10 @@ passkey and its sessions. Adding, changing and removing passkeys, invites and pe
 with the person each passkey belongs to. The log names a dashboard user `passkey:<name>`, so
 renaming or moving a passkey records its old name and person too.
 
+Vespiary reads only `__Host-vsp_session` over HTTPS and only `vsp_session` over HTTP.
+Authenticated API responses default to `Cache-Control: no-store`. Event streams also disallow
+transformation by proxies. Request logs use route templates and omit path values and queries.
+
 ## The log
 
 The Logs page, `GET /api/v1/logs` and `vespiary logs` read two tables the cluster shares:
@@ -262,6 +266,8 @@ A satellite's own alerts and errors stay in its own store.
 A satellite keeps one outbound WebSocket to the primary ([cluster.md](cluster.md#the-tunnel)), so
 the primary can reach it without a VPN or an open port on the node. What keeps that narrow:
 
+- **The upgrade path must match exactly.** The primary accepts `/api/v1/cluster/tunnel` with an
+  optional query and rejects absolute URLs and other paths.
 - **Only a joined node opens its own tunnel.** The upgrade needs a live `node` token that is
   already bound to a registered node, and the node id the satellite names must be that one. Any
   other token, an unbound one, or a bound one naming another node gets 401 or 403. Failed attempts
@@ -481,7 +487,7 @@ once.
 
 Only an owner with a fresh passkey session can authorize the [merge queue](merge-queue.md).
 The dashboard requests a passkey for each grant or decision. The server requires a session
-created within five minutes and accepts it for one landing decision. The admin socket, bearer tokens, chat and agents cannot approve.
+created within five minutes and accepts it for one landing decision, or one bulk selection. The admin socket, bearer tokens, chat and agents cannot approve.
 The reserved `land` decision records the tested base and candidate or a time-limited grant.
 A review, message or check report alone cannot authorize an update. A standing grant trusts
 the integration executor and review workflow for its duration. Revoke it before changing
@@ -525,8 +531,20 @@ with each decision.
 The local admin socket can manage rules with `vespiary approvals standing`
 and approve a batch with `vespiary approvals bulk-approve`. Rule creation
 and editing through the socket require an explicit current owner ID. A
-dashboard batch requires one fresh owner passkey sign-in. Each approval in
+dashboard batch using default approvals requires one fresh owner passkey sign-in. Each approval in
 the batch retains its individual authorization checks and audit entry.
+
+Use `vespiary approvals bulk-decide deny REF1 REF2` to reject requests, or
+replace `deny` with `cancel` to withdraw them. For review loops use
+`bulk-decide review REF1 REF2 --review-choice another` (also `three`, `sweep`
+or `land`). For named decisions use `bulk-decide choose REF1 REF2 --option "Another round"`.
+Add `--note "…"` for a shared note, required for clarification. The
+dashboard skips cards with unsent notes and leaves credential and terms
+dialogs on individual cards. Choosing and withdrawing require admin access.
+Rejection uses the same approval rights as a single denial and cancels
+review loops. Landing tested candidates requires one fresh dashboard passkey
+for the selection and checks each candidate separately. The API returns
+`decided` references and `skipped` entries with an ID and reason.
 
 ## Secrets
 

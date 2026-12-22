@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { createLogger } from '#core/logger.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { acknowledge } from '#test/terms.mjs';
@@ -92,6 +93,32 @@ describe('API server', () => {
     assert.doesNotMatch(csp, /unsafe-inline/);
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     await response.body?.cancel();
+  });
+
+  it('logs route templates without path values or queries', async () => {
+    /** @type {string[]} */
+    const lines = [];
+    const log = createLogger({
+      level: 'debug',
+      destination: {
+        write(line) {
+          lines.push(line);
+        },
+      },
+    });
+    await using daemon = await startTestDaemon({ log });
+    const response = await daemon.adminFetch(
+      '/api/v1/projects/private-project?q=private-search'
+    );
+    await expectJson(response, 404);
+    const requests = lines
+      .map(line => JSON.parse(line))
+      .filter(entry => entry.msg === 'request');
+    assert.ok(requests.some(entry => entry.url === '/api/v1/projects/:id'));
+    assert.doesNotMatch(
+      JSON.stringify(requests),
+      /private-project|private-search/
+    );
   });
 
   it('gives the unix socket the admin role', async () => {

@@ -8,7 +8,7 @@ import {
   RESPONSE_MS,
 } from '../doctor-policy.mjs';
 import { workKeys } from '../wake.mjs';
-import { createHarness, READY_PANE } from './fixtures/fakes.mjs';
+import { createHarness, DIALOG_PANE, READY_PANE } from './fixtures/fakes.mjs';
 
 const pending = {
   requests: [{ id: 'one', title: 'work' }],
@@ -207,3 +207,41 @@ for (const [kind, next] of Object.entries(replacements)) {
     assert.equal(doctorAction(remaining, 34 * minute, true), 'wake');
   });
 }
+
+it('leaves the wake to the doctor when a stale dialog closes', async t => {
+  const h = await createHarness();
+  t.after(() => h.close());
+  const { orchestrator, clock, tmux } = h;
+  await orchestrator.start();
+  await orchestrator.tick();
+  t.mock.method(orchestrator.runtime, 'gatherPending', async () => pending);
+  tmux.state.pane = DIALOG_PANE;
+  await orchestrator.tick();
+  clock.advance(STALE_MS);
+  tmux.state.pane = READY_PANE;
+  await orchestrator.tick();
+  await orchestrator.tick();
+  assert.equal(tmux.typed.length, 2);
+  assert.equal(orchestrator.runtime.guard.doctor?.phase, 'wake attempted');
+});
+
+it('reports the dialog deferring the warning after recovery', async t => {
+  const h = await createHarness();
+  t.after(() => h.close());
+  const { orchestrator, clock, tmux } = h;
+  await orchestrator.start();
+  await orchestrator.tick();
+  const { runtime } = orchestrator;
+  t.mock.method(runtime, 'gatherPending', async () => pending);
+  runtime.guard.doctor = {
+    ...observeDoctor(undefined, pending, null, clock.now()),
+    phase: 'recovery attempted',
+    episodeKeys: workKeys(pending),
+  };
+  clock.advance(RESPONSE_MS);
+  tmux.state.pane = DIALOG_PANE;
+  await orchestrator.tick();
+  const status = await orchestrator.status();
+  assert.equal(status.doctor?.blockedReason, 'dialog or selection open');
+  assert.equal(status.doctor?.phase, 'recovery attempted');
+});

@@ -42,6 +42,20 @@ export default {
       if (url.pathname.endsWith('/settings/swarm')) {
         return Response.json({ value: { provider: 'codex' } });
       }
+      if (url.pathname.endsWith('/references/search')) {
+        return Response.json({
+          items: [
+            {
+              kind: 'issue',
+              host: 'github',
+              path: 'acme/demo',
+              key: '7',
+              title: 'Fix login',
+              url: 'https://github.com/acme/demo/issues/7',
+            },
+          ],
+        });
+      }
       if (url.pathname.endsWith('/nodes')) {
         return Response.json({
           nodes: [
@@ -117,11 +131,17 @@ export const RestoredProject = {
   },
   play: async ({ canvas }) => {
     await userEvent.type(canvas.getByLabelText(/Prompt/), 'Original prompt');
+    await userEvent.type(canvas.getByLabelText('Linked issues'), 'login');
+    const issue = await canvas.findByRole('button', { name: /Fix login/ });
+    await userEvent.click(issue);
     for (const [action, expected] of [
       ['Add alpha', 'beta'],
       ['Remove beta', ''],
     ]) {
       await userEvent.click(canvas.getByText(action));
+      await expect(
+        canvas.getByRole('button', { name: 'Remove demo#7' })
+      ).toBeVisible();
       await expect(canvas.getByLabelText(/Project/)).toHaveValue(expected);
       await expect(canvas.getByLabelText(/Prompt/)).toHaveValue(
         'Original prompt'
@@ -134,7 +154,11 @@ export const RestoredProject = {
     await userEvent.click(save);
     await waitFor(() =>
       expect(enqueue).toHaveBeenCalledWith(
-        expect.objectContaining({ project: 'alpha', prompt: 'Original prompt' })
+        expect.objectContaining({
+          project: 'alpha',
+          prompt: 'Original prompt',
+          links: { issues: ['https://github.com/acme/demo/issues/7'] },
+        })
       )
     );
   },

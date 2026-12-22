@@ -78,7 +78,7 @@ export const Controls = ({ nodes, activity }) => {
     />`;
 };
 
-/** Share health data across the overview, tabs and installed inventory. */
+/** Share health data across the tabs and installed inventory. */
 export function useInventory() {
   const list = useIntegrations(null);
   const reports = useResource(signal => api.get('/updates', { signal }), [], {

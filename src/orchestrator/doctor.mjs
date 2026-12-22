@@ -196,10 +196,11 @@ export const manageDoctor = async (driver, result, pending, active) => {
   const state = observeDoctor(previous, pending, lastStatusAt, now);
   guard.doctor = state;
   result.state.doctor = state;
-  const occupied = guardBlocker(guard);
+  const occupied = guardBlocker(result.state);
   const reason = occupied ?? turnBlocker(driver, active);
   const action = doctorAction(state, now, !reason);
-  setBlocker(state, action === 'blocked' ? reason : undefined);
+  const deferred = action === 'blocked' || (action === 'alert' && occupied);
+  setBlocker(state, deferred ? reason : undefined);
   if (occupied || action === 'watch') {
     return;
   }

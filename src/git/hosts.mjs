@@ -4,7 +4,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { KNOWN_HOSTS } from './constants.mjs';
 import { expectOk, hostError, hostRequest } from './http.mjs';
 
-/** @import { GitAccount, HostDeps, HostType } from './types.d.ts' */
+/** @import { GitAccount, HostDeps, HostType, RepoRef } from './types.d.ts' */
 
 /**
  * @typedef {object} Whoami
@@ -83,17 +83,38 @@ export const installationBase = account => {
   );
 };
 
+/** @typedef {Pick<RepoRef,'host'|'path'> & Partial<Pick<RepoRef,'transport'>>} RepositoryTarget */
+
+/**
+ * @param {string} host - Host of the account supplying credentials
+ * @param {RepositoryTarget} repo - Target remote
+ * @param {GitAccount["method"]} [method] - Only SSH keys may use alternate SSH endpoints
+ * @returns {boolean} Whether the credential belongs to the target host
+ */
+export const matchesAccountHost = (host, repo, method) => {
+  if (host === repo.host) {
+    return true;
+  }
+  if (method !== 'ssh' || repo.transport !== 'ssh') {
+    return false;
+  }
+  const bare = repo.host.replace(/:\d+$/, '');
+  // GitHub serves SSH over port 443 at ssh.github.com.
+  return host === bare || (host === 'github.com' && bare === 'ssh.github.com');
+};
+
 /**
  * Resolve a repository against the installation before accessing its credential.
  * @param {string} base - Installation URL
- * @param {Pick<import('./types.d.ts').RepoRef,'host'|'path'>} repo - Remote
+ * @param {RepositoryTarget} repo - Remote
+ * @param {GitAccount["method"]} [method] - Credential method, defaulting to strict host matching
  * @returns {string|null} Provider-relative repository path
  */
-export const relativeRepository = (base, repo) => {
+export const relativeRepository = (base, repo, method) => {
   const url = new URL(base);
   const prefix = decodeURIComponent(url.pathname).replaceAll(/^\/+|\/+$/g, '');
   if (
-    url.host !== repo.host ||
+    !matchesAccountHost(url.host, repo, method) ||
     (prefix &&
       (!repo.path.startsWith(`${prefix}/`) ||
         repo.path
@@ -109,11 +130,12 @@ export const relativeRepository = (base, repo) => {
 /**
  * Check the destination and strip its installation prefix.
  * @param {string} base - Installation URL
- * @param {Pick<import('./types.d.ts').RepoRef,'host'|'path'>} repo - Remote
+ * @param {RepositoryTarget} repo - Remote
+ * @param {GitAccount["method"]} [method] - Credential method, defaulting to strict host matching
  * @returns {string} Provider-relative repository path
  */
-export const installationRepository = (base, repo) => {
-  const path = relativeRepository(base, repo);
+export const installationRepository = (base, repo, method) => {
+  const path = relativeRepository(base, repo, method);
   if (!path) {
     throw invalid(
       'The project remote is outside the configured git host installation'

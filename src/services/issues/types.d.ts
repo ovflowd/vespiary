@@ -12,6 +12,8 @@ export interface IssueRepository {
   connectionId: string;
   domain: string;
   path: string;
+  webPath?: string;
+  endpoint?: string;
   host: HostKind;
 }
 

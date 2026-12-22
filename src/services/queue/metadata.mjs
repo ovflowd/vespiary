@@ -1,5 +1,5 @@
 import { GPU_LABEL } from '#config/constants.mjs';
-import { conflict } from '#core/errors.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
 
 import { fromJson } from '../utils.mjs';
 
@@ -93,16 +93,23 @@ export const providerPinned = (row, metadata) =>
 
 /** @param {Row} row - Job
  * @param {Row} metadata - Persisted routing restrictions
- * @param {string} provider - Requested provider */
-export const assertProviderEditable = (row, metadata, provider) => {
-  if (!providerPinned(row, metadata) || row.provider === provider) {
-    return;
+ * @param {{provider:string, patch:{accountId?:string|null, accountFailover?:boolean}}} edit - Requested provider and explicit edits
+ * @param {{keepAccount?:boolean}} caller - Whether the pin is out of their reach */
+export const accountEdit = (row, metadata, { provider, patch }, caller) => {
+  if (row.provider === provider) {
+    return patch;
   }
-  throw conflict(
-    row.account_id
-      ? 'Job is pinned to an account'
-      : 'Worker job is pinned to its provider'
-  );
+  if (metadata.providerLocked === true) {
+    throw conflict('Worker job is pinned to its provider');
+  }
+  // A client may echo the old pin along with the new provider.
+  if (patch.accountId && patch.accountId !== row.account_id) {
+    return patch;
+  }
+  if (caller.keepAccount && row.account_id) {
+    throw forbidden('Only an owner can change accounts');
+  }
+  return { accountId: null };
 };
 
 /** A provider cooldown belongs to the old target.

@@ -59,7 +59,7 @@ const servedRepos = async (deps, account) => {
     if (
       resolution.account?.id === account.id &&
       resolution.repo &&
-      matchesAccountHost(account.host, resolution.repo)
+      matchesAccountHost(account.host, resolution.repo, account.method)
     ) {
       repos.push(resolution.repo);
       tools ||= resolution.tools;
@@ -85,10 +85,12 @@ const lsRemote = async (deps, account, repo) => {
   const prepared = await prepareTransport(deps.home, transport);
   try {
     await checkCurrent?.();
-    const url =
-      account.method === 'ssh'
-        ? `git@${repo.host}:${repo.path}.git`
-        : `https://${repo.host}/${repo.path}.git`;
+    let url = `https://${repo.host}/${repo.path}.git`;
+    if (account.method === 'ssh') {
+      url = repo.host.includes(':')
+        ? `ssh://git@${repo.host}/${repo.path}.git`
+        : `git@${repo.host}:${repo.path}.git`;
+    }
     const result = await runCommand(
       deps.host.git ?? 'git',
       ['ls-remote', '--heads', '--', url],

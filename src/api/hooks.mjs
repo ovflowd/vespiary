@@ -81,7 +81,7 @@ export const registerRequestHooks = (app, services) => {
     return dashboard.sessionTtlHours * HOUR_MS;
   };
 
-  app.addHook('onRequest', async request => {
+  app.addHook('onRequest', async (request, reply) => {
     const auth = await resolveAuth(request, {
       services,
       isSocket: request.isSocket,
@@ -89,6 +89,11 @@ export const registerRequestHooks = (app, services) => {
     });
 
     request.auth = auth;
+    if (auth) {
+      reply.header('cache-control', 'no-store');
+      // Hijacked replies, such as MCP's, skip the headers above.
+      reply.raw.setHeader('cache-control', 'no-store');
+    }
 
     if (auth?.via === 'web') {
       const dashboard = await services.settings.get('dashboard');
@@ -100,7 +105,7 @@ export const registerRequestHooks = (app, services) => {
   app.addHook('onResponse', async (request, reply) => {
     const entry = {
       method: request.method,
-      url: request.url.split('?')[0],
+      url: request.routeOptions.url ?? '(unmatched)',
       status: reply.statusCode,
       ms: Math.round(reply.elapsedTime),
       via: request.auth?.via ?? 'anonymous',

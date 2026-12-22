@@ -1,5 +1,3 @@
-import { useState } from 'preact/hooks';
-
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
@@ -365,9 +363,6 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
  * @param {any[]} projects - Available projects
  * @param {boolean} blocked - Placement or model problem */
 function useEnqueueSubmit(edits, onDone, projects, blocked) {
-  const [issues, setIssues] = useState(
-    /** @type {import('../../lib/references.d.ts').Reference[]} */ ([])
-  );
   const submit = useSubmit(async () => {
     if (blocked) {
       return;
@@ -380,7 +375,7 @@ function useEnqueueSubmit(edits, onDone, projects, blocked) {
         }
         job = await api.post('/queue', {
           ...jobBody(values, values.labels, values.gpu),
-          ...linkFields(values, issues),
+          ...linkFields(values, values.issues),
         });
       },
       { reset: true }
@@ -392,7 +387,11 @@ function useEnqueueSubmit(edits, onDone, projects, blocked) {
       }
     }
   });
-  return { ...submit, issues, setIssues };
+  return {
+    ...submit,
+    issues: edits.values.issues,
+    setIssues: edits.set('issues'),
+  };
 }
 
 /** @param {any[]} projects - Available projects */
@@ -401,6 +400,7 @@ function useJobDraft(projects) {
     project: projects[0]?.name ?? '',
     ...JOB_DEFAULTS,
     labels: [],
+    issues: [],
     gpu: false,
   };
   return useDraftForm({

@@ -1,5 +1,7 @@
 import { resolveBase } from './branches.mjs';
 import { PermanentJobError } from './errors.mjs';
+import { MergeConflictError } from './git.mjs';
+import { reviewPaths } from './worktree.mjs';
 
 /** @import {Workspace, WorkspaceContext} from './types.d.ts' */
 /** @import {Job} from '#services/types.d.ts' */
@@ -65,6 +67,40 @@ export async function behindBase(context, workspace, job) {
   return base;
 }
 
+/** Check mergeability without changing the commit named by the verdict.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {Workspace} workspace - Detached review
+ * @param {Job} job - Pinned review
+ * @param {string} base - Current target */
+async function prepareReview(context, workspace, job, base) {
+  const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
+  try {
+    await context.run(['merge-tree', '--write-tree', base, 'HEAD'], options);
+  } catch (error) {
+    if (!(error instanceof MergeConflictError)) {
+      throw error;
+    }
+    throw new PermanentJobError(
+      `${staleBase} (${base}). Resolve merge conflicts with the target on the author's branch and request a review of the new commit.`,
+      { cause: error }
+    );
+  }
+  // Preserve the narrower verification delta for follow-up reviews.
+  if (job.metadata.reviewBase) {
+    return workspace;
+  }
+  const ancestor = await context.run(['merge-base', base, 'HEAD'], options);
+  const boundary = ancestor.trim();
+  const reviewFiles = await reviewPaths(boundary, 'HEAD', args =>
+    context.run(args, options)
+  );
+  return {
+    ...workspace,
+    reviewFiles,
+    baseUpdate: `Review the pinned commit against merge base ${boundary}.`,
+  };
+}
+
 /** Prepare the newest base without rewriting any existing commits.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
@@ -75,9 +111,7 @@ export async function integrateBase(context, workspace, job) {
     return workspace;
   }
   if (job.kind === 'review') {
-    throw new PermanentJobError(
-      `${staleBase} (${base}). Refresh the author's branch before reviewing.`
-    );
+    return prepareReview(context, workspace, job, base);
   }
   const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
   const pending = await context.probe(

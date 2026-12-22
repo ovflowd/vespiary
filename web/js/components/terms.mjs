@@ -314,7 +314,7 @@ export const StartFailure = ({ source }) => {
   );
   if (!targets.length) {
     return html`A terms review blocked the start of ${name}.
-      <a href="#/integrations/overview">Check integration terms</a>`;
+      <a href="#/integrations/installed">Check integration terms</a>`;
   }
   const label =
     targets.length === 1 && targets[0].name

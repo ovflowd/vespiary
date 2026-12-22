@@ -20,7 +20,10 @@ mock.module('node:https', {
         end: () =>
           answer({
             statusCode: status,
-            headers: { etag: '"v1"' },
+            headers: {
+              location: 'https://logs.example.org/file',
+              etag: '"v1"',
+            },
             destroy: () => {},
             async *[Symbol.asyncIterator]() {},
           }),
@@ -35,8 +38,17 @@ it('passes a not-modified answer through and refuses redirects', async () => {
   status = 304;
   const response = await fetch('https://git.example.test/issues');
   assert.equal(response.status, 304);
+  assert.equal(response.body, null);
   assert.equal(response.headers.get('etag'), '"v1"');
   status = 302;
+  const redirect = await fetch('https://git.example.test/logs', {
+    redirect: 'manual',
+  });
+  assert.equal(redirect.status, 302);
+  assert.equal(
+    redirect.headers.get('location'),
+    'https://logs.example.org/file'
+  );
   await assert.rejects(() => fetch('https://git.example.test/issues'), {
     code: 'E_INVALID',
   });

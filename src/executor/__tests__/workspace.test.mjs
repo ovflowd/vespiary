@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
+import { createTestServices } from '#test/services.mjs';
 
 import { PermanentJobError } from '../errors.mjs';
 import { finalizeWorkspace } from '../finalize.mjs';
@@ -680,12 +681,62 @@ it('binds a job to one repository even when the project and clone both change', 
   );
 });
 
+it('leases a queued review after main advances without changing the reviewed diff', async t => {
+  const { source, manager } = await setup(t);
+  await using test = await createTestServices();
+  const { projects, queue } = test.services;
+  const repo = await projects.create({
+    name: 'demo',
+    sourceKind: 'path',
+    source,
+  });
+  const by = { by: 'test' };
+  const work = await queue.enqueue(
+    { project: repo.id, title: 'Edit', prompt: 'Change', branch: 'topic' },
+    by
+  );
+  const author = await queue.lease({ nodeId: 'node' });
+  assert.ok(author);
+  const tree = await manager.prepare(author, repo);
+  await writeFile(join(tree.cwd, 'README.md'), 'work');
+  git(tree.cwd, ['commit', '-am', 'work']);
+  const commit = git(tree.cwd, ['rev-parse', 'HEAD']);
+  await queue.complete(work.id, author.leaseToken, {
+    metadata: { commit, baseCommit: tree.baseCommit },
+  });
+  const queued = await queue.enqueue(
+    {
+      project: repo.id,
+      title: 'Review',
+      prompt: 'Inspect',
+      kind: 'review',
+      parentId: work.id,
+    },
+    by
+  );
+  await writeFile(join(source, 'other'), 'unrelated');
+  git(source, ['add', 'other']);
+  git(source, ['commit', '-m', 'advance main']);
+  const review = await queue.lease({ nodeId: 'node' });
+  assert.equal(review?.id, queued.id);
+  assert.ok(review);
+  const workspace = await manager.prepare(review, repo);
+  assert.equal(git(workspace.cwd, ['rev-parse', 'HEAD']), commit);
+  assert.equal(git(workspace.cwd, ['status', '--porcelain']), '');
+  assert.deepEqual(workspace.reviewFiles, ['README.md']);
+});
+
 for (const reviewBaseRef of ['maintenance', null]) {
-  it(`checks pinned ancestry against ${reviewBaseRef ?? 'default HEAD'}`, async t => {
+  it(`checks pinned conflicts against ${reviewBaseRef ?? 'default HEAD'}`, async t => {
     const { source, manager } = await setup(t);
-    const reviewCommit = git(source, ['rev-parse', 'HEAD']);
+    const original = await manager.prepare(job('j_work'), project(source));
+    await writeFile(join(original.cwd, 'README.md'), 'work');
+    git(original.cwd, ['commit', '-am', 'work']);
+    const reviewCommit = git(original.cwd, ['rev-parse', 'HEAD']);
+    git(source, ['commit', '--allow-empty', '-m', 'advance maintenance']);
     git(source, ['branch', 'maintenance']);
-    git(source, ['commit', '--allow-empty', '-m', 'advance main']);
+    await writeFile(join(source, 'README.md'), 'target');
+    git(source, ['commit', '-am', 'advance main']);
     const review = job('j_target', {
       kind: 'review',
       mode: 'ro',
@@ -695,10 +746,15 @@ for (const reviewBaseRef of ['maintenance', null]) {
     });
     const preparing = manager.prepare(review, project(source));
     if (reviewBaseRef === null) {
-      await assert.rejects(preparing, /blocked: stale base/);
+      await assert.rejects(
+        preparing,
+        /blocked: stale base.*Resolve merge conflicts/
+      );
     } else {
       const workspace = await preparing;
       assert.equal(workspace.baseCommit, reviewCommit);
+      assert.deepEqual(workspace.reviewFiles, ['README.md']);
+      assert.ok(workspace.baseUpdate?.includes(String(original.baseCommit)));
     }
   });
 }

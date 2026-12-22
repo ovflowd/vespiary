@@ -138,7 +138,7 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/integrations-dark.png">
-        <img src="docs/assets/screenshots/integrations-light.png" alt="The Integrations page with its All, Agents, Git, File remotes, Runners and Chat tabs and a box for each agent and git account">
+        <img src="docs/assets/screenshots/integrations-light.png" alt="The Integrations page showing installed agent and git accounts">
       </picture>
     </td>
     <td width="50%">

@@ -224,13 +224,13 @@ export async function refreshReview(ctx, job) {
   delete data.triageFailures;
   delete data.retryAt;
   data.failures = 0;
-  if (data.baseRefreshId === work.id) {
+  await retireParked(ctx, job);
+  if (!ctx.policy.autoFix || data.baseRefreshId === work.id) {
     return save(
       ctx,
       'blocked',
-      'The target base moved again. Refresh the branch before resuming review.'
+      'Merge the current target into the work branch, resolve any conflicts and request a review of the new commit.'
     );
   }
-  await retireParked(ctx, job);
   return queueFix(ctx, true);
 }

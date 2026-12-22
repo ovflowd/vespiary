@@ -197,29 +197,20 @@ const PairingDialog = ({ item, onClose, onPaired }) =>
     ${item ? html`<${PairingPanel} channelId=${item.ref} onPaired=${onPaired} />` : null}
   <//>`;
 
-/** @param {any[]} items - Listed integrations */
-const visibleGroups = items =>
-  Object.keys(GROUP_TITLES).filter(name =>
-    items.some(item => item.group === name)
-  );
-
 /**
  * Integrations as cards by group, with their status, what uses them, and
  * Pair, Set up, Sign in, Test and Manage; an unpaired channel pairs in a
  * dialog right here.
  *
  * @param
- * {{ list:any,items:any[],group?: string, showEmpty?:boolean, onConnect: (group: string) => void }}
- * props - One group, or every group when unset, and what opens Add
- * integration at a group's kinds
+ * {{ list:any,items:any[],groups:string[], onConnect: (group: string) => void }}
+ * props - Visible groups, their connections and the Connect action
  * @returns {Markup} The panel
  */
 export const IntegrationsList = props => {
-  const { group, onConnect, list, items, showEmpty } = props;
+  const { groups, onConnect, list, items } = props;
   const [signing, setSigning] = useState(/** @type {any} */ (null));
   const [pairing, setPairing] = useState(/** @type {any} */ (null));
-  const visible = showEmpty ? Object.keys(GROUP_TITLES) : visibleGroups(items);
-  const groups = group ? [group] : visible;
   /** Reloads the list. */
   const reload = () => void list.reload();
 
@@ -231,7 +222,7 @@ export const IntegrationsList = props => {
       empty=${false}
       fallback=${null}
     >
-      <div class=${group ? 'stack' : 'integration-groups'}>
+      <div class="integration-groups">
         ${groups.map(
           name =>
             html`<section
@@ -239,8 +230,8 @@ export const IntegrationsList = props => {
               class="stack integration-group"
               aria-label=${GROUP_TITLES[name]}
             >
-              ${group ? null : html`<h2>${GROUP_TITLES[name]}</h2>`}
-              <${name === 'agent' ? AgentCards : GroupCards}
+              <h2>${GROUP_TITLES[name]}</h2>
+              <${name === 'agent' && items.some(item => item.group === name) ? AgentCards : GroupCards}
                 group=${name}
                 items=${items.filter(item => item.group === name)}
                 reload=${reload}

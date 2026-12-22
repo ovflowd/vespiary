@@ -252,3 +252,138 @@ for (const discovery of ['overflow', 'error', 'pull', 'retry']) {
     assert.ok(!writes.includes('update:21:closed'));
   });
 }
+
+it('shares scoped issue reads across a page and stops scheduling at the deadline', async () => {
+  const { withVisibleParents } = await import('#api/auth/scope.mjs');
+  const stalled = Promise.withResolvers();
+  const calls = /** @type {string[]} */ ([]);
+  let block = false;
+  await using fixture = await createTestServices({
+    issueProvider: async project => {
+      const provider = issueProvider(project);
+      return {
+        ...provider,
+        read: async (kind, key) => {
+          calls.push(key);
+          if (block) {
+            await stalled.promise;
+          }
+          return provider.read(kind, key);
+        },
+      };
+    },
+  });
+  const { services } = fixture;
+  const project = await services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://github.com/acme/demo.git',
+  });
+  const job = await services.queue.enqueue(
+    {
+      project: project.id,
+      title: 'Links',
+      prompt: 'Test',
+      links: { issues: ['#1', '#2', '#3', '#4', '#5'], board: 'Tasks' },
+    },
+    { by: 'test' }
+  );
+  const auth = {
+    role: /** @type {const} */ ('admin'),
+    actor: 'owner',
+    via: /** @type {const} */ ('socket'),
+  };
+  calls.length = 0;
+  const page = await withVisibleParents(services, auth, [job, job]);
+  assert.equal(calls.length, 5);
+  assert.deepEqual(
+    page[1].links?.issues.map(item => item.key),
+    ['1', '2', '3', '4', '5']
+  );
+  calls.length = 0;
+  block = true;
+  try {
+    const [result] = await withVisibleParents(services, auth, [job, job]);
+    assert.equal(calls.length, 4);
+    assert.deepEqual(result.links?.issues, []);
+    assert.equal(result.links?.board, 'Tasks');
+  } finally {
+    stalled.resolve(undefined);
+  }
+});
+
+it('rejects changed installations for issue context, lifecycle writes and retries', async () => {
+  for (const stage of ['before', 'dispatch', 'retry']) {
+    let remaining = Infinity;
+    const calls = /** @type {string[]} */ ([]);
+    await using fixture = await createTestServices({
+      issueProvider: async project => {
+        const adapter = issueProvider(project);
+        const prefix = remaining-- > 0 ? 'old' : 'new';
+        adapter.repo.webPath = `${prefix}/acme/test`;
+        const fail = async () => {
+          calls.push(prefix);
+          throw new Error('offline');
+        };
+        return {
+          ...adapter,
+          read: async (kind, key) => {
+            calls.push(prefix);
+            const item = await adapter.read(kind, key);
+            return (
+              item && {
+                ...item,
+                url: `https://github.com/${prefix}/acme/test/issues/${key}`,
+              }
+            );
+          },
+          hasComment: fail,
+          comment: fail,
+          update: fail,
+        };
+      },
+    });
+    const { services } = fixture;
+    const project = await services.projects.create({
+      name: 'linked',
+      sourceKind: 'git',
+      source: 'https://github.com/acme/test.git',
+      providerOverrides: {
+        issues: {
+          writes: true,
+          comments: 'send',
+          commentOnLanding: true,
+          closeOnLanding: true,
+        },
+      },
+    });
+    const job = await services.queue.enqueue(
+      {
+        project: project.id,
+        title: 'Linked',
+        prompt: 'Do it',
+        links: { issues: ['#12'] },
+      },
+      { by: 'test' }
+    );
+    const original = await services.issues.context(job, project);
+    assert.match(original, /Issue 12/);
+    calls.length = 0;
+    const land = () => services.issues.completed(job, 'landing', 'deadbeef');
+    if (stage === 'retry') {
+      await assert.rejects(land(), /Pending issue deliveries/);
+      assert.deepEqual(calls, ['old', 'old']);
+      calls.length = 0;
+    }
+    remaining = 0;
+    const changed = await services.issues.context(job, project);
+    assert.equal(changed, '');
+    if (stage === 'before') {
+      await land();
+    } else {
+      remaining = 1;
+      await assert.rejects(land(), /Pending issue deliveries/);
+    }
+    assert.deepEqual(calls, [], stage);
+  }
+});

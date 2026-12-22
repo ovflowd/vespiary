@@ -5263,6 +5263,160 @@
         ]
       }
     },
+    "/api/v1/approvals/bulk-decide": {
+      "post": {
+        "operationId": "bulkDecide",
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Reject, withdraw or decide selected approvals",
+        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. Landing a tested candidate requires a fresh dashboard passkey.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 10000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "action": {
+                        "type": "string",
+                        "const": "deny"
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 10000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "action": {
+                        "type": "string",
+                        "const": "cancel"
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 10000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "action": {
+                        "type": "string",
+                        "const": "review"
+                      },
+                      "reviewChoice": {
+                        "type": "string",
+                        "enum": [
+                          "land",
+                          "another",
+                          "three",
+                          "sweep"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "action",
+                      "reviewChoice"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 10000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "action": {
+                        "type": "string",
+                        "const": "choose"
+                      },
+                      "option": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "note": {
+                        "type": "string",
+                        "maxLength": 4000
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "action",
+                      "option"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "approve"
+      }
+    },
     "/api/v1/standing-approvals": {
       "get": {
         "operationId": "listStandingApprovals",

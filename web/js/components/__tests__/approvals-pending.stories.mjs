@@ -8,6 +8,38 @@ import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
+/**
+ * The kind and detail of one approval for a story.
+ *
+ * @param {Record<string, any>} parameters - Story parameters
+ * @param {number} i - Position in the list
+ */
+const approvalShape = ({ review, questions }, i) => {
+  if (questions) {
+    return {
+      kind: 'orchestrator.decision',
+      detail: {
+        context: 'Confirm the next step.',
+        options: [
+          {
+            label: 'Ask',
+            consequence: 'Ask for details',
+            action: { type: 'request_clarification' },
+          },
+          { label: `Only ${i}`, consequence: 'Proceed' },
+        ],
+      },
+    };
+  }
+  if (review) {
+    return {
+      kind: 'approval',
+      detail: { choices: ['another', 'three', 'sweep', 'cancel'] },
+    };
+  }
+  return { kind: 'deploy', detail: {} };
+};
+
 /** @type {Meta<typeof PendingView>} */
 export default {
   title: 'Pages/ApprovalsPending',
@@ -20,19 +52,31 @@ export default {
       (_, i) => ({
         id: `ap_${i}`,
         ref: `A${100 + i}`,
-        kind: parameters.review ? 'approval' : 'deploy',
+        ...approvalShape(parameters, i),
         summary: `Deploy release ${i}`,
-        detail: parameters.review
-          ? { choices: ['another', 'three', 'sweep', 'cancel'] }
-          : {},
         state: 'pending',
         requestedBy: 'token:orch',
         createdAt: Date.now() - 60000,
         expiresAt: Date.now() + 3600000,
       })
     );
+    let failures = parameters.failures ?? 0;
     globalThis.fetch = async input => {
       const { pathname, searchParams } = new URL(String(input), location.href);
+      if (pathname.endsWith('/approvals/bulk-decide')) {
+        if (failures) {
+          failures -= 1;
+          return Response.json(
+            { error: { code: 'E_INTERNAL', message: 'Unavailable' } },
+            { status: 500 }
+          );
+        }
+        approvals = approvals.filter(item => item.ref !== 'A100');
+        return Response.json({
+          decided: ['A100'],
+          skipped: [{ id: 'ap_1', reason: 'Already decided' }],
+        });
+      }
       if (pathname.endsWith('/approvals/A120/deny')) {
         approvals = approvals.filter(item => item.ref !== 'A120');
         return Response.json({});
@@ -171,5 +215,84 @@ export const CancelLoop = {
     );
     await expect(cancel).toBeEnabled();
     await expect(canvas.queryByRole('dialog')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof PendingView>} */
+export const RejectSelected = {
+  parameters: { pendingCount: 2 },
+  play: async ({ canvas }) => {
+    const first = await canvas.findByLabelText('Select deploy A100');
+    await userEvent.click(first);
+    await userEvent.click(canvas.getByLabelText('Select deploy A101'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await userEvent.click(
+      canvas.getByRole('menuitem', { name: /Reject selected/ })
+    );
+    const dialog = await canvas.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Confirm' })
+    );
+    await canvas.findByText(/Skipped — Already decided/);
+    await waitFor(() =>
+      expect(canvas.queryByLabelText('Select deploy A100')).toBeNull()
+    );
+  },
+};
+
+/** @type {StoryObj<typeof PendingView>} */
+export const SharedOption = {
+  parameters: { pendingCount: 2, questions: true },
+  play: async ({ canvas }) => {
+    const first = await canvas.findByLabelText(
+      /Select orchestrator.decision A100/
+    );
+    await userEvent.click(first);
+    await userEvent.click(
+      canvas.getByLabelText(/Select orchestrator.decision A101/)
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await expect(canvas.queryByRole('menuitem', { name: /Only/ })).toBeNull();
+    await userEvent.click(canvas.getByRole('menuitem', { name: /Ask/ }));
+    const dialog = await canvas.findByRole('dialog');
+    const note = within(dialog).getByLabelText('Note (required)');
+    await expect(note).toBeRequired();
+    await userEvent.type(note, 'When?');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Confirm' })
+    );
+    await canvas.findByText(/Skipped — Already decided/);
+    await waitFor(() =>
+      expect(
+        canvas.queryByLabelText(/Select orchestrator.decision A100/)
+      ).toBeNull()
+    );
+  },
+};
+
+/** @type {StoryObj<typeof PendingView>} */
+export const KeepsNoteAfterFailure = {
+  parameters: { pendingCount: 2, questions: true, failures: 1 },
+  play: async ({ canvas }) => {
+    for (const ref of ['A100', 'A101']) {
+      const box = await canvas.findByLabelText(
+        new RegExp(`Select orchestrator.decision ${ref}`)
+      );
+      await userEvent.click(box);
+    }
+    /** Open the shared question again for the same selection. */
+    const ask = async () => {
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      await userEvent.click(canvas.getByRole('menuitem', { name: /Ask/ }));
+      const dialog = await canvas.findByRole('dialog');
+      return within(dialog);
+    };
+    const first = await ask();
+    await userEvent.type(first.getByLabelText('Note (required)'), 'When?');
+    await userEvent.click(first.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+    const retry = await ask();
+    await expect(retry.getByLabelText('Note (required)')).toHaveValue('When?');
+    await userEvent.click(retry.getByRole('button', { name: 'Cancel' }));
   },
 };

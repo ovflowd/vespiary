@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
+import { createKeyedLocks } from '#core/schedule.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import { cliAccountToken } from './cli-tokens.mjs';
@@ -70,15 +71,7 @@ export const parseOauthSecret = value => {
   return parseInput(oauthSecretSchema, parsed, 'oauth secret');
 };
 
-/**
- * Prevent an OAuth refresh from overwriting a newer credential.
- * @param {GitAccountRecord} account - Connection snapshot
- * @returns {{revision:number}|undefined} Expected revision
- */
-const connectionFence = account =>
-  account.connection
-    ? { revision: account.connectionRevision ?? 0 }
-    : undefined;
+const refreshLocks = createKeyedLocks();
 
 /**
  * Refreshes an OAuth token that is about to expire, when the host gave a
@@ -88,7 +81,7 @@ const connectionFence = account =>
  * @param {CredentialDeps} deps - Services and host access
  * @param {GitAccountRecord} account - An `oauth` account
  * @param {OauthSecret} secret - Its tokens
- * @returns {Promise<string>} A usable access token
+ * @returns {Promise<{token:string,expiresAt:number|null}>} Current credential
  */
 const refreshed = async (deps, account, secret) => {
   const due =
@@ -101,7 +94,7 @@ const refreshed = async (deps, account, secret) => {
     !account.clientId ||
     (github && !secret.clientSecret)
   ) {
-    return secret.accessToken;
+    return { token: secret.accessToken, expiresAt: account.expiresAt };
   }
 
   const path =
@@ -131,7 +124,7 @@ const refreshed = async (deps, account, secret) => {
     refreshToken: body.refresh_token ?? secret.refreshToken,
     clientSecret: secret.clientSecret,
   };
-  await deps.services.git.updateAccount(
+  const updated = await deps.services.git.updateAccount(
     account.id,
     {
       secret: JSON.stringify(next),
@@ -139,10 +132,10 @@ const refreshed = async (deps, account, secret) => {
         ? deps.host.now() + Number(body.expires_in) * 1000
         : null,
     },
-    connectionFence(account)
+    { revision: account.connectionRevision ?? 0 }
   );
 
-  return next.accessToken;
+  return { token: next.accessToken, expiresAt: updated.expiresAt };
 };
 
 /**
@@ -163,25 +156,24 @@ export const httpsToken = async (deps, account, scope = {}) => {
     return cliAccountToken(deps, account);
   }
 
+  if (account.method === 'oauth') {
+    return refreshLocks.run(account.id, async () => {
+      const current = await deps.services.git.oauthSnapshot(account);
+      const credential = await refreshed(
+        deps,
+        current.account,
+        parseOauthSecret(current.secret)
+      );
+      return { apiHost: deps.host, ...credential, minted: false };
+    });
+  }
+
   const secret = await accountSecret(deps.services, account);
   if (account.method === 'token') {
     return {
       apiHost: deps.host,
       token: secret,
       expiresAt: account.expiresAt,
-      minted: false,
-    };
-  }
-
-  if (account.method === 'oauth') {
-    const parsed = parseOauthSecret(secret);
-    const token = await refreshed(deps, account, parsed);
-    const current = await deps.services.git.getAccount(account.id);
-
-    return {
-      apiHost: deps.host,
-      token,
-      expiresAt: current.expiresAt,
       minted: false,
     };
   }
@@ -257,13 +249,13 @@ export const apiCredential = async (deps, account) => {
  *
  * @param {CredentialDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
- * @param {{ host: string, path: string }} repo - The repository
+ * @param {import('./hosts.mjs').RepositoryTarget} repo - The repository
  * @param {boolean} [write] - Whether to probe write access
  * @returns {Promise<{transport: Transport, minted: boolean, checkCurrent?:()=>Promise<void>}>} The credential
  */
 export const transportFor = async (deps, account, repo, write = false) => {
   const base = installationBase(account);
-  const path = installationRepository(base, repo);
+  const path = installationRepository(base, repo, account.method);
   const installationPath = new URL(base).pathname.replace(/\/+$/, '');
   if (account.method === 'ssh') {
     const privateKey = await accountSecret(deps.services, account);

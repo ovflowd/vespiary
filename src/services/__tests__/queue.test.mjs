@@ -1971,6 +1971,21 @@ for (const driver of DRIVERS) {
       assert.equal(retried.metadata.accountFailover, false);
     });
 
+    it('clears the old account and failover when switching providers', async () => {
+      const job = await enqueue('switch', {
+        provider: 'codex',
+        accountId: 'primary',
+        accountFailover: true,
+      });
+      const changed = await t.services.queue.setModel(
+        job.id,
+        { provider: 'claude', model: null, effort: null },
+        by
+      );
+      assert.equal(changed.accountId, null);
+      assert.equal(changed.metadata.accountFailover, false);
+    });
+
     it('holds disabled pins until switched, and permits same-provider failover', async () => {
       const { queue, accounts, settings } = t.services;
       const a = await reviewedAccount(t.services, {

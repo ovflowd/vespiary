@@ -101,7 +101,7 @@ export const pushDefault = async (deps, source, choice) => {
     accounts = [selected];
   }
   const matches = accounts.filter(account =>
-    relativeRepository(installationBase(account), repo)
+    relativeRepository(installationBase(account), repo, account.method)
   );
   if (!matches.length && choice === true) {
     const enabled = await probePush(source, {});

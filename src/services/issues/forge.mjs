@@ -1,7 +1,15 @@
+import { createHash } from 'node:crypto';
+
 import { httpsToken } from '#git/credentials.mjs';
 import { resolveProject } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
-import { authHeader, requireApi } from '#git/hosts.mjs';
+import {
+  apiBase,
+  authHeader,
+  requireApi,
+  installationBase,
+  relativeRepository,
+} from '#git/hosts.mjs';
 import { expectOk, hostRequest } from '#git/http.mjs';
 import { revokeInstallationToken } from '#git/minting.mjs';
 
@@ -24,6 +32,8 @@ export const forgeProviders = (deps, fetch) => {
 
   return async project => {
     const { account, repo } = await resolveProject(deps.services, project);
+    const path =
+      account && repo && relativeRepository(installationBase(account), repo);
     const kind = hostKind.safeParse(account?.hostType).data;
     if (
       !account?.hasSecret ||
@@ -31,22 +41,25 @@ export const forgeProviders = (deps, fetch) => {
       !kind ||
       !repo ||
       account.host !== repo.host ||
-      !validRepo(repo.path)
+      !path ||
+      !validRepo(path)
     ) {
       return null;
     }
+    const api = requireApi(account);
     const identity = {
+      ...endpointOf(account, api),
       host: kind,
       domain: repo.host,
-      path: repo.path,
+      path,
+      ...(path !== repo.path ? { webPath: repo.path } : {}),
       projectId: project.id,
       connectionId: account.id,
     };
-    const api = requireApi(account);
     const base =
       kind === 'gitlab'
-        ? `${api}/projects/${encodeURIComponent(repo.path)}`
-        : `${api}/repos/${repo.path}`;
+        ? `${api}/projects/${encodeURIComponent(path)}`
+        : `${api}/repos/${path}`;
 
     const request = forgeRequest({
       deps,
@@ -55,26 +68,39 @@ export const forgeProviders = (deps, fetch) => {
       cache,
       api,
       base,
-      repo,
+      path,
     });
     return bindProvider(identity, request, () => deps.clock.now());
   };
 };
 
 /**
+ * Tell a saved link apart from one made against another API installation. The
+ * host's standard API needs no mark; others are kept as a digest so the
+ * configured address is not exposed.
+ * @param {import('#git/types.d.ts').GitAccountRecord} account - Connection
+ * @param {string} api - Its API base
+ * @returns {{endpoint?:string}} Identity fields
+ */
+const endpointOf = (account, api) =>
+  api === apiBase({ ...account, apiUrl: null })
+    ? {}
+    : { endpoint: createHash('sha256').update(api).digest('hex') };
+
+/**
  * Bind credential acquisition and conditional requests to a configured source.
- * @param {{deps:ForgeDeps,host:ReturnType<typeof hostDeps>,account:import('#git/types.d.ts').GitAccountRecord,cache:Map<string,{etag:string,data:any}>,api:string,base:string,repo:import('#git/types.d.ts').RepoRef}} ctx - Host connection
+ * @param {{deps:ForgeDeps,host:ReturnType<typeof hostDeps>,account:import('#git/types.d.ts').GitAccountRecord,cache:Map<string,{etag:string,data:any}>,api:string,base:string,path:string}} ctx - Host connection
  * @returns {ForgeRequest} The request function
  */
 const forgeRequest =
-  ({ deps, host, account, cache, api, base, repo }) =>
+  ({ deps, host, account, cache, api, base, path }) =>
   async (suffix, options = {}) => {
     const writable = options.method !== undefined;
     const permissions = permissionsFor(suffix, writable);
     const credential = await httpsToken(
       { services: deps.services, host },
       account,
-      { repo: repo.path, permissions }
+      { repo: path, permissions }
     );
     const endpoint = suffix.startsWith('/../')
       ? api + suffix.slice(3)

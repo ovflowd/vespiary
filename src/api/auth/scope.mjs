@@ -2,6 +2,7 @@ import { forbidden, hasErrorCode, notFound } from '#core/errors.mjs';
 import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
 import { EVENT_SCOPE_CACHE, EVENT_SCOPE_RECHECK_MS } from '../constants.mjs';
+import { issueKey, pageIssues } from './page-issues.mjs';
 import { authOfSession, rightsOf } from './rights.mjs';
 
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -281,18 +282,23 @@ export const withVisibleParents = async (services, auth, jobs) => {
     seen.push(...matching);
   }
   const kept = new Set(seen.map(job => job.id));
-  const visible = [];
-  for (const job of jobs) {
+  const issueScope =
+    auth.role === 'orchestrator' || auth.role === 'agent' ? [] : scope;
+  const fresh = await pageIssues(services, jobs, issueScope);
+  return jobs.map(job => {
     const parentId =
       scope !== null && job.parentId && !kept.has(job.parentId)
         ? null
         : job.parentId;
-    const issueScope =
-      auth.role === 'orchestrator' || auth.role === 'agent' ? [] : scope;
-    const projected = await services.issues.visibleJob(job, issueScope);
-    visible.push({ ...job, ...projected, parentId });
-  }
-  return visible;
+    const links = job.links && {
+      ...job.links,
+      issues: job.links.issues.flatMap(saved => {
+        const item = fresh.get(issueKey(saved));
+        return item ? [{ ...item, authorized: saved.authorized === true }] : [];
+      }),
+    };
+    return { ...job, links, parentId };
+  });
 };
 
 /**

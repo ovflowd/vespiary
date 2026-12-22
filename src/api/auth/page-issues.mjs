@@ -1,0 +1,73 @@
+import { seesProject } from '#services/read-scope.mjs';
+/** @import { Job, Services } from '#services/types.d.ts' */
+/** @import {IssueSummary} from '#services/issues/types.d.ts' */
+
+/** @param {IssueSummary} item - Stored association without job-specific permissions */
+export const issueKey = item =>
+  JSON.stringify([
+    item.projectId,
+    item.connectionId,
+    item.host,
+    item.domain,
+    item.path,
+    item.kind,
+    item.key,
+    item.url,
+  ]);
+
+/**
+ * Share revalidation across the page. Only completed reads can supply metadata.
+ * @param {Services} services - Issue service
+ * @param {Job[]} jobs - Current page
+ * @param {readonly string[]|null} scope - Readable projects
+ */
+export async function pageIssues(services, jobs, scope) {
+  /** @type {Map<string,IssueSummary>} */
+  const pending = new Map();
+  /** @type {Map<string,IssueSummary>} */
+  const fresh = new Map();
+  for (const job of jobs) {
+    for (const issue of job.links?.issues ?? []) {
+      if (seesProject(scope, issue.projectId)) {
+        pending.set(issueKey(issue), issue);
+      }
+    }
+  }
+  if (!pending.size) {
+    return fresh;
+  }
+  const queue = pending.entries();
+  let expired = false;
+  const deadline = Promise.withResolvers();
+  const timer = setTimeout(() => {
+    expired = true;
+    deadline.resolve(undefined);
+  }, 2000);
+  /** Take one lookup at a time from the shared queue. */
+  const worker = async () => {
+    for (;;) {
+      const next = queue.next();
+      if (expired || next.done) {
+        return;
+      }
+      const [key, issue] = next.value;
+      const links = await services.issues.visibleLinks(
+        { issues: [issue] },
+        scope
+      );
+      const item = links?.issues[0];
+      if (item && !expired) {
+        fresh.set(key, item);
+      }
+    }
+  };
+  try {
+    await Promise.race([
+      Promise.all(Array.from({ length: Math.min(4, pending.size) }, worker)),
+      deadline.promise,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+  return fresh;
+}

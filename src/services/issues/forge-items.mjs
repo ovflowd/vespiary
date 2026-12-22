@@ -14,8 +14,8 @@ const plural = { issue: 'issues', pull: 'pulls', commit: 'commits', repo: '' };
  * @param {ItemKind} kind - Resource type
  * @param {string} key - Validated number or commit
  */
-const urlFor = (repo, kind, key) => {
-  const base = `https://${repo.domain}/${repo.path}`;
+export const urlFor = (repo, kind, key) => {
+  const base = `https://${repo.domain}/${repo.webPath ?? repo.path}`;
   if (kind === 'repo') {
     return base;
   }

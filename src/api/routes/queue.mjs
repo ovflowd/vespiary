@@ -384,8 +384,10 @@ const setModel = async (ctx, request) => {
   await assertMayChangeJob(ctx, request, id);
 
   checkAccount(request, data);
+  const auth = authOf(request);
   const job = await ctx.services.queue.setModel(id, data, {
     ...actorOf(request),
+    keepAccount: auth.via === 'web' && auth.role !== 'admin',
     partial,
     revision: expectedVersion(request),
   });

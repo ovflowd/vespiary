@@ -12,7 +12,7 @@ import { fromJson, parseInput, toJson } from '../utils.mjs';
 import { accountFields, changeAccount } from './account.mjs';
 import {
   resetProviderWait,
-  assertProviderEditable,
+  accountEdit,
   schedulingMetadata,
 } from './metadata.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
@@ -398,8 +398,7 @@ function assertRevision(row, revision) {
   }
 }
 
-/**
- * Resolve a queued job edit against its routing context.
+/** Resolve a queued job edit against its routing context.
  * @param {QueueDeps} deps - Queue services
  * @param {import('#store/types.d.ts').Row} row - Locked job
  * @param {string} provider - Provider after applying the edit
@@ -419,33 +418,32 @@ async function resolveModelEdit(deps, row, provider, { patch, partial }) {
   });
 }
 
-/**
- * Change the target under the same row lock as other queue controls.
+/** Change the target under the same row lock as other queue controls.
  * @param {QueueDeps} deps - Queue services
  * @param {string} id - Job id
  * @param {z.input<typeof modelPatchSchema>} input - Target
- * @param {Actor & { partial?: boolean, revision?: number }} actor - Who changed it and how
+ * @param {Actor & { partial?: boolean, revision?: number, keepAccount?: boolean }} actor - Who changed it and how, and whether the account pin is out of their reach
  * @returns {Promise<Job>} Updated job
  */
-export const setModel = async (deps, id, input, { by, partial, revision }) => {
+export const setModel = async (deps, id, input, { by, ...actor }) => {
   const patch = parseInput(
-    partial ? modelPatchSchema : modelSchema,
+    actor.partial ? modelPatchSchema : modelSchema,
     input,
     'model'
   );
   await deps.tx.run(async () => {
     const row = await lockJob(deps, id);
-    assertRevision(row, revision);
+    assertRevision(row, actor.revision);
     const provider = patch.provider ?? row.provider;
     if (row.state !== 'queued') {
       throw conflict('Only queued jobs can change model');
     }
     const metadata = schedulingMetadata(row);
-    assertProviderEditable(row, metadata, provider);
-    await changeAccount(deps, id, metadata, patch);
+    const account = accountEdit(row, metadata, { provider, patch }, actor);
+    await changeAccount(deps, id, metadata, account);
     const edit = await resolveModelEdit(deps, row, provider, {
       patch,
-      partial,
+      partial: actor.partial,
     });
     const { model, effort: level, targets } = edit;
     const available = resetProviderWait(row, metadata, provider);

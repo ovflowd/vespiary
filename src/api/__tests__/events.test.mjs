@@ -125,6 +125,10 @@ describe('SSE events', () => {
         { headers: { 'last-event-id': last } }
       );
       assert.equal(response.status, 200);
+      assert.equal(
+        response.headers.get('cache-control'),
+        'no-store, no-transform'
+      );
       const frames = readEvents(response, 2);
       await audit.record({ ...entry, actor: 'other' });
       await audit.record({ ...entry, action: 'other' });

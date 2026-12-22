@@ -646,6 +646,20 @@ async function approvalRuleRoutes() {
   });
   const result = await json(['approvals', 'bulk-approve', approval.ref]);
   assert.deepEqual(result.approved, [approval.ref]);
+  const pending = await d.services.approvals.create({
+    kind: 'test',
+    summary: 'Reject in bulk',
+    requestedBy: 'worker',
+  });
+  const denied = await json([
+    'approvals',
+    'bulk-decide',
+    'deny',
+    pending.ref,
+    approval.ref,
+  ]);
+  assert.deepEqual(denied.decided, [pending.ref]);
+  assert.equal(denied.skipped[0].id, approval.ref);
 }
 
 describe('CLI parity with the dashboard', () => {

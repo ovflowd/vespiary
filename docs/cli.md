@@ -234,8 +234,8 @@ Most pages match the group of the same name.
   contain secrets.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for
   the board.
-- Integrations: `integrations ls|test|rm`; each section's own group: `accounts`, `git`,
-  `models`, `projects sources`, `runners` and `messaging`.
+- Use `integrations ls|test|rm` for connections on Integrations → Installed. The other tabs
+  use `accounts`, `git`, `models`, `projects sources`, `runners` and `messaging`.
 - People: `people`, with `people invite` and `people passkeys`, and `auth rename|move|revoke` for
   a passkey.
 - Settings: `config set|edit|reset`, or the group commands above.

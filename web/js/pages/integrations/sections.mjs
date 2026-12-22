@@ -1,18 +1,17 @@
 /**
- * The sections of the Integrations page: Overview, then one per group, each at
+ * The sections of the Integrations page: Installed, then one per group, each at
  * `#/integrations/<id>`. Runners manages the pools of every kind, the `ci`
  * group's GitHub Actions pools among them. Models, the local model browser,
  * is no group of its own: its runtimes are agent integrations.
  */
 export const SECTIONS = [
-  { id: 'overview', icon: 'overview', label: 'Overview', group: null },
+  { id: 'installed', icon: 'check', label: 'Installed', group: null },
   { id: 'agents', icon: 'accounts', label: 'Agents', group: 'agent' },
   { id: 'models', icon: 'chip', label: 'Models', group: null },
   { id: 'git', icon: 'git', label: 'Git', group: 'git' },
   { id: 'files', icon: 'projects', label: 'File remotes', group: 'file' },
   { id: 'runners', icon: 'runners', label: 'Runners', group: 'ci' },
   { id: 'chat', icon: 'chat', label: 'Chat', group: 'chat' },
-  { id: 'installed', icon: 'check', label: 'Installed', group: null },
   {
     id: 'marketplace',
     icon: 'integrations',
@@ -68,14 +67,11 @@ export const usersText = users =>
  */
 export function integrationView(section, saved, query) {
   const view = section ?? (query.size ? 'installed' : saved);
-  if (view === 'installed' || view === 'all') {
-    return 'installed';
-  }
   if (view === 'catalogue') {
     return 'marketplace';
   }
   if (view === 'ci') {
     return 'runners';
   }
-  return SECTIONS.find(item => item.id === view)?.id ?? 'overview';
+  return SECTIONS.find(item => item.id === view)?.id ?? 'installed';
 }

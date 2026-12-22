@@ -5,7 +5,6 @@ import {
   SHORT_RATE_LIMIT_PATTERN,
   usageLimitOf,
 } from '#providers/limits.mjs';
-import { classifyFailure } from '#services/account-failure.mjs';
 
 import { RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
 import { describeFailure, failureLog } from './failure.mjs';
@@ -16,21 +15,44 @@ import { settle } from './settle.mjs';
 /** @import { UsageLimit } from '#providers/types.d.ts' */
 /** @import { ExecutorRuntime, JobStatus, TrackedJob } from './types.d.ts' */
 
+/** Job stderr can include authentication errors from unrelated tools.
+ * @param {string} provider - Agent CLI
+ * @param {string} output - Agent diagnostic
+ */
+const signInFailed = (provider, output) => {
+  switch (provider) {
+    case 'claude':
+      return /(?:not logged in|invalid api key|oauth token (?:has )?expired)[ ·.:–-]+(?:please )?run \/login\b|API Error: 401\b.*\b(?:authentication_error|invalid x-api-key)\b/i.test(
+        output
+      );
+    case 'codex':
+      return /\bincorrect api key provided\b.*platform\.openai\.com|\bunexpected status 401\b.*(?:api\.openai\.com|chatgpt\.com\/backend-api\/codex)|\byour access token could not be refreshed because your refresh token was already used/i.test(
+        output
+      );
+    case 'copilot':
+      return /\b(?:not logged in to github copilot|github copilot authentication failed)\b/i.test(
+        output
+      );
+    default:
+      return false;
+  }
+};
+
 /**
- * Rules the job's account out after a limit: until the reset on a usage limit,
- * for the short cooldown on a rate limit.
+ * Requeue without spending an attempt only when a provider limit or sign-in
+ * failure prevents this account from running the job.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
  * @param {{ failure: string, output: string, limit: UsageLimit | null, now: number }}
  * failed - Why it failed, the output that said so, the usage limit if it was
  * one, and the time
- * @returns {Promise<void>}
+ * @returns {Promise<{availableAt:number}|undefined>} When to retry on another account
  */
 const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
   const { accountId } = item.state;
   if (!accountId) {
-    return;
+    return limit ? { availableAt: cooldownUntil(limit, now) } : undefined;
   }
 
   const { accounts } = runtime.ctx.services;
@@ -44,7 +66,7 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
           error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS, item.token)}`,
         })
     );
-  } else if (classifyFailure(output) === 'auth') {
+  } else if (signInFailed(item.state.job.provider, output)) {
     await bestEffort(
       runtime,
       { what: 'mark the account signed out', jobId: item.id },
@@ -60,7 +82,10 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
           `rate limited: ${scrubText(failure, RATE_LIMIT_NOTE_CHARS)}`
         )
     );
+  } else {
+    return undefined;
   }
+  return { availableAt: now };
 };
 
 /**
@@ -127,13 +152,16 @@ export const fail = async (runtime, item, status) => {
     status?.reason === 'exit' &&
     item.stopping === null;
   const limit = agentFailed ? usageLimitOf(output, now) : null;
+  /** @type {Awaited<ReturnType<typeof coolAccount>>} */
+  let usageLimited;
   if (agentFailed) {
-    await coolAccount(runtime, item, { failure, output, limit, now });
+    usageLimited = await coolAccount(runtime, item, {
+      failure,
+      output,
+      limit,
+      now,
+    });
   }
-
-  const usageLimited = agentFailed
-    ? accountWait(item.state.accountId, limit, output, now)
-    : undefined;
   const done = await settle(runtime, item, usage =>
     runtime.queue.fail(item.id, item.token, {
       ...usage,
@@ -156,21 +184,3 @@ export const fail = async (runtime, item, status) => {
 
   return done;
 };
-
-/** @param {string|null} id - Selected account
- * @param {UsageLimit|null} limit - Provider reset
- * @param {string} output - Diagnostic
- * @param {number} now - Failure time
- */
-function accountWait(id, limit, output, now) {
-  if (limit) {
-    return { availableAt: id ? now : cooldownUntil(limit, now) };
-  }
-  if (
-    id &&
-    (SHORT_RATE_LIMIT_PATTERN.test(output) ||
-      classifyFailure(output) === 'auth')
-  ) {
-    return { availableAt: now };
-  }
-}

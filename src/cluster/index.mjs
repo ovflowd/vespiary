@@ -65,9 +65,7 @@ const mountTunnelHub = async (app, ctx, timings) => {
    * @returns {void}
    */
   const onUpgrade = (req, socket, head) => {
-    const { pathname } = new URL(req.url ?? '/', 'http://upgrade');
-
-    if (pathname !== hub.path) {
+    if (req.url?.split('?', 1)[0] !== hub.path) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
 
       return;

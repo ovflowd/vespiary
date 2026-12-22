@@ -2,6 +2,7 @@ import { notFound } from '#core/errors.mjs';
 
 import {
   cliSnapshot,
+  oauthSnapshot,
   createAccount,
   defaultAccount,
   getAccount,
@@ -134,6 +135,7 @@ export const createGitService = (deps, { secrets }) =>
       getAccount,
       defaultAccount,
       cliSnapshot,
+      oauthSnapshot,
       createAccount,
       updateAccount,
       refreshCliSecret,

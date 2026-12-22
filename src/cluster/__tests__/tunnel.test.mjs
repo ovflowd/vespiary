@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
 import { WebSocket, WebSocketServer } from 'ws';
@@ -348,7 +349,7 @@ describe('node tunnel', () => {
 
   it('refuses tunnels that are not a joined node token for its own node', async () => {
     const url = tunnelUrl(primary.url);
-    const anonymous = await rawTunnel(url, {});
+    const anonymous = await rawTunnel(`${url}?client=node`, {});
     assert.deepEqual(anonymous, { status: 401 });
 
     const admin = await primary.services.tokens.create({
@@ -385,6 +386,20 @@ describe('node tunnel', () => {
       }
     );
     assert.deepEqual(elsewhere, { status: 404 }, 'no other upgrades');
+  });
+
+  it('rejects absolute and malformed upgrade targets before authentication', async () => {
+    for (const path of [`${primary.url}${TUNNEL_PATH}`, '//[']) {
+      const upgrade = httpRequest(primary.url, {
+        path,
+        headers: { connection: 'Upgrade', upgrade: 'websocket' },
+      });
+      const answer = once(upgrade, 'response');
+      upgrade.end();
+      const [response] = await answer;
+      response.resume();
+      assert.equal(response.statusCode, 404);
+    }
   });
 
   it('closes a tunnel on a bad frame, a call outside the API and a revoked token', async () => {

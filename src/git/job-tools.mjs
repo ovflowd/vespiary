@@ -229,6 +229,6 @@ export const assertMappingAccount = async (services, project, mapping) => {
     assertJobTools({ account, repo });
   }
   if (account && repo) {
-    installationRepository(installationBase(account), repo);
+    installationRepository(installationBase(account), repo, account.method);
   }
 };

@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
-import { can } from '#access/index.mjs';
 import { MINUTE_MS, REF_ALPHABET } from '#core/constants.mjs';
-import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
-import { newId } from '#core/ids.mjs';
-import { checkLandingChoice } from '#git/landing-decision.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
 import {
   APPROVAL_LONG_REF_LENGTH,
@@ -24,11 +21,17 @@ import {
 import { readScope, visibleApproval } from '../auth/scope.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '../constants.mjs';
 import { actorOf, audit, authOf, mountRoutes, validate } from '../helpers.mjs';
-import { consumePasskey } from './merge-queue.mjs';
+import {
+  assertOwner,
+  bulkApprove,
+  bulkDecide,
+  deciderOf,
+  decisionBody,
+  answerDecision,
+} from './approval-batch.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { PersonPermissions } from '#services/types.d.ts' */
-/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 const STEP_UP_MAX_AGE_MS = 5 * MINUTE_MS;
 
@@ -45,66 +48,9 @@ export const approvalNoticeParams = z.strictObject({
 
 export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
 
-export const decisionBody = z.strictObject({
-  reviewChoice: z.enum(['land', 'another', 'three', 'sweep']).optional(),
-  confirm: z.string().min(1).max(100).optional(),
-});
-
-export const bulkBody = z.strictObject({
-  ids: z.array(z.string().min(1).max(100)).min(1).max(10000),
-});
 export const standingRuleBody = ruleInput.extend({
   ownerId: z.string().min(1).max(100).optional(),
 });
-
-/** @param {Auth} auth - Caller authenticated at the boundary */
-const assertOwner = auth => {
-  if (
-    auth.via !== 'socket' &&
-    !(
-      auth.via === 'web' &&
-      auth.personId &&
-      can({ roles: auth.personRoles ?? [] }, 'instance.owner')
-    )
-  ) {
-    throw forbidden('An owner session or the local admin socket is required');
-  }
-};
-
-/** @type {RouteSpec['handler']} */
-const bulkApprove = async (ctx, request) => {
-  const auth = authOf(request);
-  assertOwner(auth);
-  const { ids } = validate(bulkBody, request.body, 'body');
-  if (auth.via === 'web') {
-    await consumePasskey(ctx, auth, 'bulk approval');
-  }
-  const batch = newId('batch');
-  const approved = [];
-  const skipped = [];
-  for (const id of new Set(ids)) {
-    try {
-      const ref = await ctx.services.approvals.approveSelected(id, batch, {
-        ...deciderOf(auth),
-        by: auth.personId ? `person:${auth.personId}` : auth.actor,
-        principal: auth.personId ?? auth.actor,
-        via: auth.via,
-      });
-      approved.push(ref);
-    } catch (error) {
-      if (
-        !isVespiaryError(error) ||
-        !['E_CONFLICT', 'E_FORBIDDEN', 'E_INVALID', 'E_NOT_FOUND'].includes(
-          error.code
-        )
-      ) {
-        throw error;
-      }
-      skipped.push({ id, reason: error.message });
-    }
-  }
-  return { batch, approved, skipped };
-};
 
 /** @type {RouteSpec['handler']} */
 const readRules = (ctx, request) => {
@@ -245,23 +191,6 @@ const requestApproval = async (ctx, request, reply) => {
 };
 
 /**
- * Who decides, as the approvals service checks it: an admin as an owner, a
- * dashboard session as its person, whose permissions may leave out the
- * approval's project.
- *
- * @param {Auth} auth - The caller
- * @returns {{ roles: string[], permissions: PersonPermissions | null }} The
- * roles and own permissions to decide with
- */
-const deciderOf = auth =>
-  auth.role === 'admin'
-    ? { roles: ['owner'], permissions: null }
-    : {
-        roles: [...(auth.personRoles ?? [])],
-        permissions: auth.personPermissions ?? null,
-      };
-
-/**
  * A handler that approves or denies an approval, as an owner or as the
  * signed-in person.
  *
@@ -329,22 +258,7 @@ const choose = async (ctx, request) => {
   if (!isDecision(pending)) {
     throw conflict('This approval has no decision options');
   }
-  const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
-  const landing = await checkLandingChoice(ctx, pending, answer.option, actor);
-  if (landing) {
-    await consumePasskey(ctx, auth);
-  }
-  const { selfDecision: _selfDecision, ...approval } =
-    await ctx.services.approvals.decide(pending.id, {
-      ...answer,
-      approve: true,
-      by: actor,
-      via: auth.via,
-      principal: auth.personId ?? auth.principal ?? auth.actor,
-      passkeyConfirmed: landing,
-      ...deciderOf(auth),
-    });
-  return approval;
+  return answerDecision(ctx, auth, pending, answer);
 };
 
 /**
@@ -373,6 +287,12 @@ const ROUTES = [
     url: '/approvals/bulk-approve',
     preHandler: requireAdmin(),
     handler: bulkApprove,
+  },
+  {
+    method: 'POST',
+    url: '/approvals/bulk-decide',
+    preHandler: requireAction('approve'),
+    handler: bulkDecide,
   },
   {
     method: 'GET',

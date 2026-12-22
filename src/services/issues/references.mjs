@@ -82,7 +82,7 @@ export const urlItem = (value, repo) => {
     return null;
   }
 
-  const prefix = `/${repo.path}`;
+  const prefix = `/${repo.webPath ?? repo.path}`;
   if (url.pathname === prefix || url.pathname === `${prefix}/`) {
     return { kind: 'repo', key: '' };
   }

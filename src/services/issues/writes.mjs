@@ -1,5 +1,6 @@
 import { forbidden, invalid } from '#core/errors.mjs';
 
+import { urlFor } from './forge-items.mjs';
 import { issuePolicy } from './references.mjs';
 
 /** @import {Job, Project} from '../types.d.ts' */
@@ -32,22 +33,25 @@ export const assertIssueWrites = project => {
  */
 export const appliesTo = (repo, item) =>
   repo.connectionId === item.connectionId &&
+  repo.endpoint === item.endpoint &&
   repo.path === item.path &&
   repo.host === item.host &&
-  repo.domain === item.domain;
+  repo.domain === item.domain &&
+  repo.projectId === item.projectId &&
+  urlFor(repo, item.kind, item.key) === item.url;
 
 /**
  * Execute an external mutation after opt-in and repository checks. Persist
  * the attempt first since the host can accept a request before a timeout.
  * @param {IssueDeps} deps - Issue services
  * @param {Project} project - Issue project
- * @param {{key:string, change:{body:string,approved?:boolean,preview?:boolean}|IssuePatch}} input - Target and mutation
+ * @param {{key:string, saved?:IssueSummary, change:{body:string,approved?:boolean,preview?:boolean}|IssuePatch}} input - Target and mutation
  * @param {Writer} writer - Audit principal
  */
 export const write = async (
   { provider, audit },
   project,
-  { key, change },
+  { key, change, saved },
   writer
 ) => {
   const policy = assertIssueWrites(project);
@@ -55,7 +59,7 @@ export const write = async (
     throw invalid('Expected an issue number');
   }
   const adapter = await provider(project);
-  if (!adapter) {
+  if (!adapter || (saved && !appliesTo(adapter.repo, saved))) {
     throw forbidden('No issue provider grant for this project');
   }
   const target = `${project.id}#${key}`;
@@ -162,7 +166,7 @@ async function deliver(deps, { project, item }, key, change) {
     await write(
       deps,
       project,
-      { key: item.key, change },
+      { key: item.key, change, saved: item },
       { actor: 'vespiary', via: 'issue-lifecycle' }
     );
   }

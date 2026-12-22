@@ -383,6 +383,37 @@ export const removeAccount = async (deps, idOrLabel, options) => {
 };
 
 /**
+ * Read OAuth expiry, revision and tokens from the same database snapshot.
+ * @param {ServiceDeps} deps - Store and master key
+ * @param {GitAccountRecord} expected - Destination chosen by the caller
+ */
+export const oauthSnapshot = async (deps, expected) => {
+  const row = await deps.store.get(
+    `SELECT a.*, s.id AS secret_id, s.nonce, s.ciphertext, s.tag
+     FROM git_accounts a JOIN secrets s ON a.secret_ref = 'secret:' || s.id
+     WHERE a.id = ? AND a.method = 'oauth'`,
+    [expected.id]
+  );
+  const account = row && toAccount(row);
+  if (
+    !row ||
+    !account ||
+    account.host !== expected.host ||
+    account.hostType !== expected.hostType ||
+    account.apiUrl !== expected.apiUrl ||
+    account.connection?.baseUrl !== expected.connection?.baseUrl ||
+    account.secretRef !== expected.secretRef ||
+    account.clientId !== expected.clientId
+  ) {
+    throw conflict('the git login changed, retry');
+  }
+  return {
+    account,
+    secret: decrypt(deps, { ...row, id: row.secret_id }).toString('utf8'),
+  };
+};
+
+/**
  * Read the encrypted login and its destination in one statement. Reject a
  * stale caller before handing out a credential for a different endpoint.
  *

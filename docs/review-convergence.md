@@ -146,8 +146,10 @@ same provider session for up to two repair turns. A job that exhausts the gate e
 `blocked: gate failing` and the failing command's diagnostics.
 
 The executor checks ancestry against the current target base before completion and
-before starting a pinned review. A stale review checkout triggers a branch refresh in
-automatic review when automatic fixes are enabled. The refresh merges the base
+before starting a pinned review. If the target advanced, the executor checks for
+merge conflicts without changing the checkout. Clean reviews keep the pinned commit
+and recorded comparison base, falling back to the merge base if needed. Conflicts
+trigger a branch refresh when automatic fixes are enabled. The refresh merges the base
 without rewriting commits and hands conflicts to the author. The refreshed branch
 must pass the gate before review.
 

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { testAccount } from '#git/checks.mjs';
@@ -117,17 +119,21 @@ describe('git grants', () => {
 
   it('allows an SSH port on the account host but keeps HTTPS ports distinct', () => {
     const repo = { host: 'github.com:2222', path: 'acme/web' };
-    assert.ok(matchesAccountHost('github.com', { ...repo, transport: 'ssh' }));
     assert.ok(
-      !matchesAccountHost('github.com', { ...repo, transport: 'https' })
+      matchesAccountHost('github.com', { ...repo, transport: 'ssh' }, 'ssh')
+    );
+    assert.ok(
+      !matchesAccountHost('github.com', { ...repo, transport: 'https' }, 'ssh')
     );
     const alias = { host: 'ssh.github.com:443', path: 'acme/web' };
-    assert.ok(matchesAccountHost('github.com', { ...alias, transport: 'ssh' }));
     assert.ok(
-      !matchesAccountHost('github.com', { ...alias, transport: 'https' })
+      matchesAccountHost('github.com', { ...alias, transport: 'ssh' }, 'ssh')
     );
     assert.ok(
-      !matchesAccountHost('gitlab.com', { ...alias, transport: 'ssh' })
+      !matchesAccountHost('github.com', { ...alias, transport: 'https' }, 'ssh')
+    );
+    assert.ok(
+      !matchesAccountHost('gitlab.com', { ...alias, transport: 'ssh' }, 'ssh')
     );
   });
 
@@ -492,4 +498,121 @@ it('rejects a GitHub installation response reflecting its App JWT', async () => 
     ),
     { code: 'E_INVALID' }
   );
+});
+
+it('grants mapped SSH aliases and custom ports only over SSH', async () => {
+  await using t = await createTestServices();
+  const { services } = t;
+  const account = await services.git.createAccount({
+    label: 'key',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'ssh',
+    secret: 'PRIVATE KEY',
+  });
+  const deps = {
+    services,
+    host: { fetch: createFakeHost({}).fetch, now: Date.now },
+    log: silent,
+  };
+  const token = await services.git.createAccount({
+    label: 'token',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    secret: 'private',
+  });
+  const git = join(t.paths.home, 'probe');
+  await writeFile(
+    git,
+    '#!/bin/sh\ncase "$4" in ssh://git@ssh.github.com:443/acme/web.git|ssh://git@github.com:2222/acme/web.git) exit 0;; *) exit 1;; esac\n',
+    { mode: 0o700 }
+  );
+  for (const host of ['ssh.github.com:443', 'github.com:2222']) {
+    const project = await services.projects.create({
+      name: host.split(':')[0],
+      sourceKind: 'git',
+      source: `ssh://git@${host}/acme/web.git`,
+    });
+    await services.git.setMapping(project.id, { accountId: account.id });
+    const grant = await buildGrant(deps, {
+      jobId: 'test',
+      projectId: project.id,
+      purpose: 'job',
+      mode: 'rw',
+    });
+    assert.deepEqual(grant.transport, {
+      kind: 'ssh',
+      host,
+      privateKey: 'PRIVATE KEY',
+    });
+    const result = await resolveProject(services, {
+      ...project,
+      source: `https://${host}/acme/web.git`,
+    });
+    assert.equal(result.account, null);
+    const probe = await testAccount(
+      { ...deps, home: t.paths.home, host: { ...deps.host, git } },
+      account.id
+    );
+    assert.equal(probe.repos?.[0]?.ok, true);
+    await services.git.setMapping(project.id, { accountId: token.id });
+    const mappedToken = await resolveProject(services, project);
+    assert.equal(mappedToken.account, null);
+    await assert.rejects(
+      buildGrant(deps, {
+        jobId: 'test',
+        projectId: project.id,
+        purpose: 'job',
+        mode: 'rw',
+      }),
+      /outside the configured git host/
+    );
+    await assert.rejects(
+      transportFor(deps, token, { host, path: 'acme/web', transport: 'ssh' }),
+      /outside the configured git host/
+    );
+  }
+});
+
+it('reuses a rotated OAuth credential across concurrent and stale grants', async () => {
+  await using t = await createTestServices();
+  const { services } = t;
+  const account = await services.git.createAccount({
+    label: 'lab',
+    host: 'gitlab.com',
+    hostType: 'gitlab',
+    method: 'oauth',
+    clientId: 'client',
+    expiresAt: 1,
+    secret: JSON.stringify({ accessToken: 'old', refreshToken: 'first' }),
+  });
+  let calls = 0;
+  const host = {
+    now: () => 1000,
+    fetch: async () => {
+      calls++;
+      return Response.json({
+        access_token: 'new',
+        refresh_token: 'second',
+        expires_in: 3600,
+      });
+    },
+  };
+  const grant = () =>
+    transportFor({ services, host }, account, {
+      host: account.host,
+      path: 'org/demo',
+    });
+  const results = await Promise.all([grant(), grant()]);
+  const reused = await grant();
+  results.push(reused);
+  assert.equal(calls, 1);
+  for (const { transport } of results) {
+    assert.ok(transport.kind === 'https');
+    assert.equal(transport.password, 'new');
+    assert.equal(transport.expiresAt, 3601000);
+  }
+  const stored = await services.secrets.resolve(account.secretRef);
+  assert.equal(JSON.parse(String(stored)).refreshToken, 'second');
 });

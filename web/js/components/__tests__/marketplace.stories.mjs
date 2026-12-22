@@ -1,6 +1,7 @@
 import { expect, fn } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { location } from '../../lib/router.mjs';
 import { IntegrationDetail } from '../../pages/integrations/catalogue-detail.mjs';
 import { Installed } from '../../pages/integrations/installed-tools.mjs';
 import { Tags } from '../market-results.mjs';
@@ -156,7 +157,37 @@ export const InstalledEmpty = {
       canvas.getByRole('link', { name: 'Browse Marketplace' })
     ).toBeVisible();
     await expect(
+      canvas.getByRole('button', { name: 'Connect a git host' })
+    ).toBeVisible();
+    await expect(
       canvas.queryByRole('button', { name: /Select/ })
+    ).not.toBeInTheDocument();
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const InstalledFilteredEmpty = {
+  beforeEach: () => {
+    const previous = location.value;
+    location.value = {
+      path: '/integrations/installed',
+      query: new URLSearchParams('category=git&status=failing'),
+    };
+    return () => {
+      location.value = previous;
+    };
+  },
+  render: () => html`<${Installed} ...${installed} />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('link', { name: 'Connect' })).toHaveAttribute(
+      'href',
+      '#/integrations/marketplace?category=git'
+    );
+    await expect(
+      canvas.getByRole('link', { name: 'Clear filters' })
+    ).toHaveAttribute('href', '#/integrations/installed');
+    await expect(
+      canvas.queryByRole('button', { name: /Connect/ })
     ).not.toBeInTheDocument();
   },
 };

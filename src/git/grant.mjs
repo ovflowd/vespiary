@@ -3,7 +3,12 @@ import { currentBranchRules } from '#services/job-branch.mjs';
 
 import { MINTED_NAMESPACE } from './constants.mjs';
 import { apiCredential, transportFor } from './credentials.mjs';
-import { apiBase, installationBase, relativeRepository } from './hosts.mjs';
+import {
+  matchesAccountHost,
+  apiBase,
+  installationBase,
+  relativeRepository,
+} from './hosts.mjs';
 import { revokeInstallationToken, revokeProjectToken } from './minting.mjs';
 import { parseRemote } from './remote.mjs';
 import { checkTransportExpiry } from './transport.mjs';
@@ -49,7 +54,8 @@ export const resolveAccount = async (services, mapping, repo) => {
     const account = await services.git.getAccount(mapping.accountId);
 
     const matches =
-      !repo || relativeRepository(installationBase(account), repo);
+      !repo ||
+      relativeRepository(installationBase(account), repo, account.method);
     return { account: matches ? account : null, accountFrom: 'mapping' };
   }
 
@@ -59,7 +65,10 @@ export const resolveAccount = async (services, mapping, repo) => {
 
   const account = await services.git.defaultAccount(repo.host);
 
-  if (!account || !relativeRepository(installationBase(account), repo)) {
+  if (
+    !account ||
+    !relativeRepository(installationBase(account), repo, account.method)
+  ) {
     return { account: null, accountFrom: null };
   }
   return { account, accountFrom: 'host-default' };
@@ -122,22 +131,7 @@ const remember = async (deps, jobId, record) => {
   });
 };
 
-/**
- * @param {string} host - Host of the account supplying credentials
- * @param {RepoRef} repo - Target remote
- * @returns {boolean} Whether the credential belongs to the target host
- */
-export const matchesAccountHost = (host, repo) => {
-  if (host === repo.host) {
-    return true;
-  }
-  if (repo.transport !== 'ssh') {
-    return false;
-  }
-  const bare = repo.host.replace(/:\d+$/, '');
-  // GitHub serves SSH over port 443 at ssh.github.com.
-  return host === bare || (host === 'github.com' && bare === 'ssh.github.com');
-};
+export { matchesAccountHost } from './hosts.mjs';
 
 /**
  * The credential the daemon's git uses for a job: the SSH key, or an HTTPS
@@ -151,7 +145,7 @@ export const matchesAccountHost = (host, repo) => {
  * credential, and whether a token was minted for it
  */
 const grantTransport = async (deps, { jobId, account, repo, purpose }) => {
-  if (!matchesAccountHost(account.host, repo)) {
+  if (!matchesAccountHost(account.host, repo, account.method)) {
     throw conflict(
       `Git account ${account.label} is for ${account.host}, not ${repo.host}`
     );

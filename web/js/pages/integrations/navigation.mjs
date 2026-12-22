@@ -50,24 +50,26 @@ export const integrationTabs = (counts, failed) =>
       id === 'installed'
         ? Object.values(counts).reduce((sum, value) => sum + value, 0)
         : counts[group ?? id];
-    let detail = '';
-    if (
-      (id === 'overview' && Object.keys(counts).length) ||
-      (failed && ['overview', 'installed'].includes(id))
-    ) {
-      detail = failed ? 'Status unavailable' : 'Integrations need attention';
-    }
-    let badge = detail
-      ? html`<span class="status-error"
-          ><span class="sr-only">${detail}</span></span
-        >`
-      : null;
-    if (count) {
-      detail = `${count} needing attention`;
-      badge = html`<${Badge} plain tone="warn"
-        >${count}<span class="sr-only"> needing attention</span><//
-      >`;
-    }
+    const unavailable = failed && id === 'installed';
+    const detail = [
+      count ? `${count} needing attention` : '',
+      unavailable ? 'Status unavailable' : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const badge = html`${
+      count
+        ? html`<${Badge} plain tone="warn"
+            >${count}<span class="sr-only"> needing attention</span><//
+          >`
+        : null
+    }${
+      unavailable
+        ? html`<span class="status-error"
+            ><span class="sr-only">Status unavailable</span></span
+          >`
+        : null
+    }`;
     return {
       id,
       text: detail ? `${label} · ${detail}` : label,

@@ -540,3 +540,140 @@ it('consumes one fresh owner passkey for a batch and audits each approved defaul
   const replay = await send(owner.headers, 'POST', path, { ids: [third.id] });
   assert.equal(replay.status, 403);
 });
+
+it('rejects once per ID and checks explicit options, roles and notes per decision', async () => {
+  const { approvals } = d.services;
+  const path = '/api/v1/approvals/bulk-decide';
+  const owner = await signIn('bulk-owner', { roles: ['owner'] });
+  const approver = await signIn('bulk-approver', { roles: ['approver'] });
+  const plain = await approvals.create({
+    kind: 'shell',
+    summary: 'Reject me',
+    requestedBy: 'worker',
+  });
+  const request = await d.services.requests.post({
+    text: 'Schedule a release.',
+    source: 'web',
+    fromLabel: 'Worker',
+  });
+  const choice = await approvals.createDecision(
+    {
+      work_ref: request.id,
+      title: 'Clarify',
+      context: 'Choose a response.',
+      options: [
+        {
+          label: 'Ask',
+          consequence: 'Ask a question',
+          action: { type: 'request_clarification' },
+        },
+        { label: 'No', consequence: 'Stop' },
+      ],
+    },
+    { by: 'worker' }
+  );
+  const ids = [plain.id, plain.id, choice.id];
+  const rejected = await send(approver.headers, 'POST', path, {
+    ids,
+    action: 'deny',
+  });
+  assert.equal(rejected.status, 200);
+  assert.deepEqual(rejected.body.decided, [plain.ref]);
+  assert.deepEqual(rejected.body.skipped, [
+    { id: choice.id, reason: 'Choose one of the decision options' },
+  ]);
+  const denied = await approvals.get(plain.id);
+  assert.equal(denied.state, 'denied');
+  const body = { action: 'choose', option: 'Ask', ids: [choice.id] };
+  const forbidden = await send(approver.headers, 'POST', path, body);
+  assert.equal(forbidden.status, 403);
+  const missing = await send(owner.headers, 'POST', path, body);
+  assert.match(missing.body.skipped[0].reason, /note/);
+  const answered = await send(owner.headers, 'POST', path, {
+    ...body,
+    note: 'What changed?',
+  });
+  assert.deepEqual(answered.body.decided, [choice.ref]);
+  const saved = await approvals.get(choice.id);
+  assert.equal(saved.detail.note, 'What changed?');
+});
+
+it('applies a shared option only where it has the same effect', async () => {
+  const { approvals } = d.services;
+  const owner = await signIn('bulk-effects', { roles: ['owner'] });
+  const decisions = [];
+  for (const action of [
+    undefined,
+    { type: /** @type {const} */ ('request_clarification') },
+  ]) {
+    const request = await d.services.requests.post({
+      text: 'Stop or go?',
+      source: 'web',
+      fromLabel: 'Worker',
+    });
+    const decision = await approvals.createDecision(
+      {
+        work_ref: request.id,
+        title: 'Same label',
+        context: 'Choose a response.',
+        options: [
+          { label: 'Stop', consequence: 'Stop', action },
+          { label: 'Go', consequence: 'Proceed' },
+        ],
+      },
+      { by: 'worker' }
+    );
+    decisions.push(decision);
+  }
+  const response = await send(
+    owner.headers,
+    'POST',
+    '/api/v1/approvals/bulk-decide',
+    {
+      action: 'choose',
+      option: 'Stop',
+      note: 'Why?',
+      ids: decisions.map(decision => decision.id),
+    }
+  );
+  assert.deepEqual(response.body.decided, [decisions[0].ref]);
+  assert.equal(response.body.skipped[0].id, decisions[1].id);
+});
+
+it('keeps an owner-chosen account when someone else changes the provider', async () => {
+  const { queue, projects, git, secrets } = d.services;
+  assert.ok(git && secrets);
+  const project = await projects.create({
+    name: 'pinned-account',
+    sourceKind: 'git',
+    source: 'https://github.com/acme/pinned-account.git',
+  });
+  const account = await d.services.accounts.create({
+    provider: 'codex',
+    label: 'Pinned',
+    authKind: 'api_key',
+    secret: 'sk-pinned-account-secret',
+  });
+  const job = await queue.enqueue(
+    {
+      project: project.id,
+      title: 'Pinned',
+      prompt: 'Do it',
+      provider: 'codex',
+      accountId: account.id,
+    },
+    { by: 'owner' }
+  );
+  const member = await signIn('queue-member', {
+    permissions: { actions: ['queue'], projects: ['pinned-account'] },
+  });
+  const refused = await send(
+    member.headers,
+    'PATCH',
+    `/api/v1/jobs/${job.id}/model`,
+    { provider: 'claude' }
+  );
+  assert.equal(refused.status, 403);
+  const saved = await d.services.jobs.get(job.id);
+  assert.equal(saved.accountId, account.id);
+});

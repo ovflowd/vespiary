@@ -13,7 +13,6 @@ import {
   attentionCounts,
   integrationTabs,
 } from './integrations/navigation.mjs';
-import { IntegrationsList } from './integrations/overview.mjs';
 import { sectionPath, integrationView } from './integrations/sections.mjs';
 import { Store, useInventory } from './integrations/store.mjs';
 import { ChannelsPanel } from './messaging.mjs';
@@ -61,21 +60,13 @@ export const IntegrationsPage = ({ section }) => {
       replace: true,
       keepFocus: true,
     });
-  let content = Panel
+  const content = Panel
     ? html`<${Panel} />`
-    : html`<${IntegrationsList}
+    : html`<${Store}
         list=${list}
-        items=${items}
-        showEmpty
-        onConnect=${(/** @type {string} */ group) => navigate(`/integrations/marketplace?category=${group}`)}
+        reports=${reports}
+        marketplace=${tab === 'marketplace'}
       />`;
-  if (tab === 'marketplace' || tab === 'installed') {
-    content = html`<${Store}
-      list=${list}
-      reports=${reports}
-      marketplace=${tab === 'marketplace'}
-    />`;
-  }
   // Models brings its own page header with its pull and browse actions.
   return html`${tab === 'models' ? null : html`<${IntegrationHeader} browse=${tab !== 'marketplace'} />`}
     <${Tabs}

@@ -385,7 +385,10 @@ it('shows legacy Git sign-ins without guessing whether they created the account'
 it('restores a saved view only on a bare route and redirects legacy links', () => {
   const query = new URLSearchParams();
   assert.equal(integrationView(undefined, 'files', query), 'files');
-  assert.equal(integrationView(undefined, 'obsolete', query), 'overview');
+  for (const saved of [null, 'obsolete', 'overview']) {
+    assert.equal(integrationView(undefined, saved, query), 'installed');
+  }
+  assert.equal(integrationView('overview', 'git', query), 'installed');
   assert.equal(integrationView('agents', 'files', query), 'agents');
   assert.equal(integrationView('ci', null, query), 'runners');
   assert.equal(integrationView('catalogue', null, query), 'marketplace');
@@ -431,7 +434,19 @@ it('counts sign-in, terms, broken connections and missing CLI nodes once each', 
     'Installed · 5 needing attention'
   );
   assert.equal(tabs.find(tab => tab.id === 'marketplace')?.text, 'Marketplace');
-  assert.equal(tabs[0]?.text, 'Overview · Integrations need attention');
+  assert.equal(tabs[0]?.id, 'installed');
+  assert.equal(
+    tabs.some(tab => tab.id === 'overview'),
+    false
+  );
+  assert.equal(
+    integrationTabs({}, true)[0]?.text,
+    'Installed · Status unavailable'
+  );
+  assert.equal(
+    integrationTabs({ git: 1 }, true)[0]?.text,
+    'Installed · 1 needing attention, Status unavailable'
+  );
   assert.deepEqual(counts, {
     agent: 3,
     git: 1,

@@ -102,15 +102,26 @@ function installedFilter(query) {
     );
 }
 
-/** @param {URLSearchParams} query - Current inventory filters */
-const installedEmpty = query =>
-  ['q', 'node', 'category', 'status'].some(key => query.get(key)?.trim())
-    ? html`<${Empty} title="No matching installations"
-        ><a href=${href('/integrations/installed')}>Clear filters</a><//
-      >`
-    : html`<${Empty} title="Nothing installed yet"
-        ><a href=${href(path)}>Browse Marketplace</a><//
-      >`;
+/** @param {URLSearchParams} query - Current inventory filters
+ * @param {boolean} filtered - Whether filters restrict the inventory */
+function installedEmpty(query, filtered) {
+  if (!filtered) {
+    return html`<${Empty} title="Nothing installed yet"
+      ><a href=${href(path)}>Browse Marketplace</a><//
+    >`;
+  }
+  const category = query.get('category');
+  const target =
+    category && Object.hasOwn(categories, category)
+      ? `${path}?category=${category}`
+      : path;
+  return html`<${Empty} title="No matching installations">
+    <span class="row">
+      <a href=${href(target)}>Connect</a>
+      <a href=${href('/integrations/installed')}>Clear filters</a>
+    </span>
+  <//>`;
+}
 
 /** @param {any[]} nodes - Runtime inventory */
 function inventory(nodes) {
@@ -152,9 +163,18 @@ export function Installed({
     matches
   );
   const transfers = modelTransfers(nodes, query);
+  const ready = !failed && !loading && !list.loading && !list.error;
+  const filtered = ['q', 'node', 'category', 'status'].some(key =>
+    query.get(key)?.trim()
+  );
+  const groups = Object.keys(GROUP_TITLES).filter(
+    group =>
+      connections.some(item => item.group === group) ||
+      (ready && !filtered && !extra.some(row => row.category === group))
+  );
   const empty = !connections.length && !extra.length && !transfers.length;
   return html`<div class="stack">
-    ${empty && !failed && !loading && !list.loading ? installedEmpty(query) : null}
+    ${empty && ready ? installedEmpty(query, filtered) : null}
     ${
       transfers.length
         ? html`<section class="stack">
@@ -178,6 +198,7 @@ export function Installed({
         : null;
     })}
     <${IntegrationsList}
+      groups=${groups}
       items=${connections}
       list=${list}
       onConnect=${(/** @type {string} */ group) => navigate(`${path}?category=${group}`)}

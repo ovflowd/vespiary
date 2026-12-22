@@ -1,10 +1,13 @@
 import { idParams } from '#api/helpers.mjs';
 import {
   bulkBody,
+  bulkDecisionBody,
+  decisionBody,
+} from '#api/routes/approval-batch.mjs';
+import {
   createBody as approvalBody,
   standingRuleBody,
   listQuery as approvalsQuery,
-  decisionBody,
   refParams,
   waitQuery,
 } from '#api/routes/approvals.mjs';
@@ -176,6 +179,18 @@ export const REQUEST_OPERATIONS = [
     roles: ADMIN,
     ownerOnly: true,
     body: bulkBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/approvals/bulk-decide`,
+    id: 'bulkDecide',
+    tag: 'Approvals',
+    summary: 'Reject, withdraw or decide selected approvals',
+    description:
+      'Returns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. Landing a tested candidate requires a fresh dashboard passkey.',
+    roles: ADMIN,
+    action: 'approve',
+    body: bulkDecisionBody,
   },
   {
     method: 'GET',

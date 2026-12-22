@@ -51,3 +51,24 @@ it('delivers personal context only to the assigned orchestrator for a direct mes
   const stored = await s.requests.get(dm.id);
   assert.doesNotMatch(JSON.stringify(stored), /Prefer Spanish/);
 });
+
+it('marks hijacked MCP replies as not to be stored', async t => {
+  const d = await startTestDaemon({ modules: [createMcpModule()] });
+  t.after(() => d.stop());
+  const { token } = await d.services.tokens.create({
+    label: 'observer',
+    role: 'observer',
+  });
+  const response = await fetch(`${d.url}/mcp`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
+  await response.arrayBuffer();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+});

@@ -6,7 +6,11 @@ import { followupText } from '#services/review/followups.mjs';
 import { httpsToken } from './credentials.mjs';
 import { resolveProject } from './grant.mjs';
 import { hostDeps } from './host-deps.mjs';
-import { requireApi } from './hosts.mjs';
+import {
+  installationBase,
+  installationRepository,
+  requireApi,
+} from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 import { revokeInstallationToken } from './minting.mjs';
 import { digest } from './queue-policy.mjs';
@@ -35,18 +39,19 @@ async function publishIssue(ctx, item, scope, confirmedMissing) {
   }
   const host = hostDeps(ctx);
   const base = requireApi(account);
+  const repository = installationRepository(installationBase(account), repo);
   const { token, apiHost, minted } = await httpsToken(
     { services, host },
     account,
     {
-      repo: repo.path,
+      repo: repository,
       permissions: { issues: 'write' },
     }
   );
   const github = account.hostType === 'github';
   const path = github
-    ? `repos/${repo.path.split('/').map(encodeURIComponent).join('/')}`
-    : `projects/${encodeURIComponent(repo.path)}`;
+    ? `repos/${repository.split('/').map(encodeURIComponent).join('/')}`
+    : `projects/${encodeURIComponent(repository)}`;
   try {
     const create = await services.followups.beginExport(scope, item.id);
     const dest = {

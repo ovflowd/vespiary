@@ -39,8 +39,12 @@ describe('recovers follow-up exports without duplicating issues', () => {
     ]) {
       it(`recovers ${hostType} issue export after ${failure}`, async t => {
         await using db = await createTestServices();
-        const host = `${hostType}.com`;
-        const source = `https://${host}/org/demo.git`;
+        const host = failure === 'DNS' ? 'git.example.org' : `${hostType}.com`;
+        const prefix = failure === 'DNS' ? '/git' : '';
+        const apiUrl = prefix
+          ? `https://${host}${prefix}/api/${hostType === 'github' ? 'v3' : 'v4'}`
+          : undefined;
+        const source = `https://${host}${prefix}/org/demo.git`;
         const project = await db.services.projects.create({
           name: 'demo',
           sourceKind: 'git',
@@ -50,6 +54,7 @@ describe('recovers follow-up exports without duplicating issues', () => {
           label: 'host',
           host,
           hostType,
+          apiUrl,
           method: 'token',
           secret: 'fake',
           isDefault: true,
@@ -86,6 +91,13 @@ describe('recovers follow-up exports without duplicating issues', () => {
             /** @type {string} */ url,
             /** @type {RequestInit} */ init
           ) => {
+            if (apiUrl) {
+              const target =
+                hostType === 'github'
+                  ? 'repos/org/demo'
+                  : 'projects/org%2Fdemo';
+              assert.equal(url.split('?')[0], `${apiUrl}/${target}/issues`);
+            }
             if (init.method === 'POST') {
               posts++;
               const data = JSON.parse(String(init.body));
@@ -137,7 +149,7 @@ describe('recovers follow-up exports without duplicating issues', () => {
         );
         assert.equal(
           recovered.issueUrl,
-          `https://${host}/org/demo/${hostType === 'github' ? '' : '-/'}issues/7`
+          `https://${host}${prefix}/org/demo/${hostType === 'github' ? '' : '-/'}issues/7`
         );
         const repeated = await publish();
         assert.equal(repeated.issueUrl, recovered.issueUrl);

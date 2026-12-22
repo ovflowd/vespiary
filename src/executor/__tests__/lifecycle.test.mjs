@@ -571,52 +571,68 @@ describe('executor lifecycle', () => {
     assert.equal(requeued.length, 1);
   });
 
-  it('marks the account rate limited when the agent says so', async t => {
-    const h = await createExecutorHarness({
-      agentEnv: {
-        FAKE_AGENT_EXIT: '1',
-        FAKE_AGENT_STDERR: 'Error: 429 Too Many Requests (rate limit)',
-      },
-    });
-    const source = await createSourceRepo();
-    h.track(source);
-    const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
-    const account = await reviewedAccount(h.services, {
-      provider: 'claude',
-      label: 'main',
-      authKind: 'api_key',
-      secret: 'sk-ant-test',
-    });
-    await h.services.projects.create({
-      name: 'demo',
-      sourceKind: 'path',
-      source,
-    });
-    const job = await h.services.queue.enqueue(
-      {
-        project: 'demo',
-        title: 'Limited',
-        prompt: 'x',
+  for (const [diagnostic, expected] of /** @type {const} */ ([
+    ['Error: 429 Too Many Requests (rate limit)', /rate limited/],
+    ['Not logged in · Please run /login', /Authentication failed/],
+    ['registry HTTP 401 Unauthorized: missing OAuth token', null],
+  ])) {
+    it(`handles account health for ${diagnostic}`, async t => {
+      const h = await createExecutorHarness({
+        agentEnv: {
+          FAKE_AGENT_EXIT: '1',
+          FAKE_AGENT_STDERR: diagnostic,
+        },
+      });
+      const source = await createSourceRepo();
+      h.track(source);
+      const executor = h.executor();
+      t.after(async () => {
+        await executor.stop();
+        await h.cleanup();
+      });
+      const account = await reviewedAccount(h.services, {
         provider: 'claude',
-        maxAttempts: 1,
-      },
-      { by: 'test' }
-    );
-    await executor.start();
-    await waitUntil(() => h.eventsOf('job.requeued').length > 0, {
-      what: 'rate limit requeue',
+        label: 'main',
+        authKind: 'api_key',
+        secret: 'sk-ant-test',
+      });
+      await h.services.projects.create({
+        name: 'demo',
+        sourceKind: 'path',
+        source,
+      });
+      const job = await h.services.queue.enqueue(
+        {
+          project: 'demo',
+          title: 'Limited',
+          prompt: 'x',
+          provider: 'claude',
+          maxAttempts: 1,
+        },
+        { by: 'test' }
+      );
+      await executor.start();
+      if (!expected) {
+        const failed = await waitForState(h.services, job.id, [
+          'failed',
+          'parked',
+        ]);
+        assert.equal(failed.attempts, 1);
+        const healthy = await h.services.accounts.get(account.id);
+        assert.equal(healthy.lastError, null);
+        return;
+      }
+      await waitUntil(() => h.eventsOf('job.requeued').length > 0, {
+        what: 'account requeue',
+      });
+      const done = await h.services.jobs.get(job.id);
+      assert.equal(done.state, 'queued');
+      assert.equal(done.attempts, 0);
+      assert.equal(done.metadata.usedAccountId, account.id);
+      const after = await h.services.accounts.get(account.id);
+      assert.match(after.lastError ?? '', expected);
     });
-    const done = await h.services.jobs.get(job.id);
-    assert.equal(done.state, 'queued');
-    assert.equal(done.attempts, 0);
-    assert.equal(done.metadata.usedAccountId, account.id);
-    const after = await h.services.accounts.get(account.id);
-    assert.match(after.lastError ?? '', /rate limited/);
-  });
+  }
 
   it('requeues a usage-limited job without using a retry, cools the account to the reset and holds the queue', async t => {
     const h = await createExecutorHarness({

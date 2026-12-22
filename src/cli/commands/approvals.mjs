@@ -115,6 +115,32 @@ export const registerApprovalCommands = (io, program) => {
   registerChoose(io, approvals);
   registerDecisions(io, approvals);
   registerStandingRules(io, approvals);
+  registerBulk(io, approvals);
+};
+
+/** @param {Io} io - Streams
+ * @param {Command} approvals - Approval commands */
+function registerBulk(io, approvals) {
+  const decide = approvals
+    .command('bulk-decide')
+    .argument('<action>', 'deny, cancel, review or choose')
+    .argument('<ids...>', 'approval ids or references')
+    .option('--review-choice <choice>', 'another, three, sweep or land')
+    .option('--option <label>', 'shared decision option')
+    .option('--note <text>', 'note for each decision option')
+    .description('apply one explicit decision to selected requests');
+  bind(io, clientOptions(decide), async (ctx, action, ids) => {
+    const client = await ctx.client();
+    const { reviewChoice, option, note } = ctx.opts;
+    const result = await client.post('/approvals/bulk-decide', {
+      ids,
+      action,
+      reviewChoice,
+      option,
+      note,
+    });
+    ctx.out.result(result);
+  });
   const bulk = approvals
     .command('bulk-approve')
     .argument('<ids...>', 'approval ids or references')
@@ -124,7 +150,7 @@ export const registerApprovalCommands = (io, program) => {
     const result = await client.post('/approvals/bulk-approve', { ids });
     ctx.out.result(result);
   });
-};
+}
 
 /** @param {Io} io - Streams
  * @param {Command} approvals - Approval commands */
