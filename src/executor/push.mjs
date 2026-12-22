@@ -343,6 +343,8 @@ export const checkProtection = async (
     throw unknownProtection(branch);
   }
   if (protectedBranch) {
-    throw conflict('push refused: host protects the destination branch');
+    throw conflict(
+      `push refused: host protects the destination branch ${branch}. Check the repository branch rules before retrying.`
+    );
   }
 };

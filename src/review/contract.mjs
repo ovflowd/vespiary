@@ -90,27 +90,45 @@ export const inspection = z.strictObject({
     .min(1),
 });
 
-export const inspectionInstructions =
-  'Include inspected: {sha, files, checks}. Use the full reviewed head SHA, distinct repo-relative changed paths actually opened (at least half, rounded up), and one or more {command, result} entries describing actual checks. For compact evidence, files may instead list zero-based indices of opened paths in git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD -- order. If unavailable, mark incomplete.';
+/** @param {boolean} triage - Independent blocker assessment */
+export const inspectionInstructions = triage =>
+  `Include inspected: {sha, files, checks}. Use the full reviewed head SHA, distinct repo-relative changed paths actually opened (${triage ? 'at least half, rounded up' : 'open and list every changed file exactly once'}), and one or more {command, result} entries describing actual checks. For compact evidence, files may instead list zero-based indices of opened paths in git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD -- order. If unavailable, mark incomplete.`;
 
 /** Compare the report with paths collected before launching the reviewer.
  * @param {z.infer<typeof inspection>} inspected - Reported inspection
  * @param {unknown} head - Pinned commit
- * @param {unknown} paths - Executor diff */
-export function inspectedDiff(inspected, head, paths) {
-  if (inspected.sha !== head || !Array.isArray(paths)) {
-    return false;
+ * @param {unknown} paths - Executor diff
+ * @param {boolean} [triage] - Independent triage permits sampling */
+export function inspectionFailure(inspected, head, paths, triage = false) {
+  if (inspected.sha !== head) {
+    return 'inspected.sha differs from the pinned head.';
+  }
+  if (!Array.isArray(paths)) {
+    return 'Executor reviewFiles must be an array.';
+  }
+  if (!paths.length) {
+    return 'Executor reviewFiles is empty.';
+  }
+  if (paths.some(path => typeof path !== 'string' || !path)) {
+    return 'Executor reviewFiles contains an invalid path.';
   }
   const changed = new Set(paths);
+  if (changed.size !== paths.length) {
+    return 'Executor reviewFiles contains duplicates.';
+  }
   /** @type {(string|number)[]} */
   const files = inspected.files;
-  return (
-    new Set(files).size === files.length &&
-    files.length * 2 >= changed.size &&
-    files.every(file =>
-      typeof file === 'number' ? file < changed.size : changed.has(file)
-    )
-  );
+  if (new Set(files).size !== files.length) {
+    return 'inspected.files contains duplicates.';
+  }
+  for (const [i, file] of files.entries()) {
+    if (typeof file === 'number' ? file >= changed.size : !changed.has(file)) {
+      return `inspected.files[${i}] is ${typeof file === 'number' ? 'an out-of-range index' : 'outside the changed paths'}.`;
+    }
+  }
+  if (files.length < (triage ? Math.ceil(changed.size / 2) : changed.size)) {
+    return `inspected.files covers ${files.length} of ${changed.size} changed files.`;
+  }
 }
 
 export const contract = z.strictObject({
@@ -148,49 +166,86 @@ export function boundResultText(text) {
  * @param {string} tag - Fence language */
 export function readBlock(report, tag) {
   if (Buffer.byteLength(report) > RESULT_TEXT_MAX) {
-    return;
+    return { reason: 'Report exceeds the UTF-8 byte limit.' };
   }
   const lines = report.trimEnd().split(/\r?\n/);
   if (lines.pop() !== '```') {
-    return;
+    return { reason: 'Report must end with a closing fence.' };
   }
   const start = lines.lastIndexOf(`\`\`\`${tag}`);
-  if (start < 0 || incompleteInspection(lines.slice(0, start).join('\n'))) {
-    return;
+  if (start < 0) {
+    return { reason: `Missing ${tag} opening fence.` };
+  }
+  if (incompleteInspection(lines.slice(0, start).join('\n'))) {
+    return { reason: 'Report prose indicates incomplete inspection.' };
   }
   const json = lines.slice(start + 1).join('\n');
   if (Buffer.byteLength(json) > blockBudget) {
-    return;
+    return { reason: 'JSON block exceeds the UTF-8 byte limit.' };
   }
   try {
-    return /** @type {unknown} */ (JSON.parse(json));
+    return { value: /** @type {unknown} */ (JSON.parse(json)) };
   } catch {
-    return;
+    return { reason: 'Malformed JSON in terminal block.' };
   }
 }
 
-/** Enforce the version, checkout and uniqueness before trusting findings.
- * @param {string} report - Reviewer output
+/** @param {string} report - Reviewer output
+ * @param {unknown} head - Expected commit
+ * @param {unknown} paths - Executor diff
+ * @param {unknown} actual - Executor checkout */
+export function validateFindings(report, head, paths, actual) {
+  if (!sha.safeParse(head).success) {
+    return { reason: 'Invalid pinned head.' };
+  }
+  if (actual !== head) {
+    return { reason: 'Executor baseCommit differs from the pinned head.' };
+  }
+  const block = readBlock(report, 'vespiary-review');
+  if (block.reason) {
+    return { reason: block.reason };
+  }
+  const parsed = contract.safeParse(block.value);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    if (
+      issue.code === 'invalid_union' &&
+      issue.path.join('.') === 'inspected.files'
+    ) {
+      return {
+        reason:
+          'inspected.files must contain only repository-relative paths or only nonnegative integer indices.',
+      };
+    }
+    const path = issue.path.join('.') || 'review block';
+    return { reason: `Invalid ${path} (${issue.code}).` };
+  }
+  const { status, inspected, findings } = parsed.data;
+  if (status !== 'complete') {
+    return { reason: 'Review status is incomplete.' };
+  }
+  if (parsed.data.head !== head) {
+    return { reason: 'Reported head differs from the pinned head.' };
+  }
+  const reason = inspectionFailure(inspected, head, paths);
+  if (reason) {
+    return { reason };
+  }
+  const ids = findings.map(fingerprint);
+  if (new Set(ids).size !== ids.length) {
+    return { reason: 'Duplicate finding fingerprints.' };
+  }
+  if (findings.some((item, i) => item.id !== ids[i])) {
+    return { reason: 'Finding id does not match its fingerprint.' };
+  }
+  return { findings };
+}
+
+/** @param {string} report - Reviewer output
  * @param {unknown} head - Expected commit
  * @param {unknown} paths - Executor diff */
 export function parseFindings(report, head, paths) {
-  const parsed = contract.safeParse(readBlock(report, 'vespiary-review'));
-  if (
-    !parsed.success ||
-    parsed.data.status !== 'complete' ||
-    parsed.data.head !== head ||
-    !inspectedDiff(parsed.data.inspected, head, paths)
-  ) {
-    return;
-  }
-  const items = parsed.data.findings;
-  const ids = items.map(fingerprint);
-  if (
-    new Set(ids).size === ids.length &&
-    items.every((item, i) => item.id === ids[i])
-  ) {
-    return items;
-  }
+  return validateFindings(report, head, paths, head).findings;
 }
 
 /** @param {unknown} head - Pinned commit */
@@ -204,7 +259,7 @@ export const findingsFormat = head =>
       inspected: { sha: head, files: [], checks: [] },
       findings: [],
     }),
-    inspectionInstructions,
+    inspectionInstructions(false),
     reportBudget,
     'Set status to "incomplete" if you could not inspect the code or finish the review.',
     'Each finding has id, class, severity, origin, reachable, blocking, reproduction, location, suggestion.',

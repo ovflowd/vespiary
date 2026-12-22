@@ -4,7 +4,7 @@ import { it } from 'node:test';
 
 import { createClient } from '#cli/client.mjs';
 import { exportSeed } from '#cli/settings-export.mjs';
-import { jobWithCi, settingsFor } from '#services/ci.mjs';
+import { jobWithCi, settingsFor, withCi } from '#services/ci.mjs';
 import { validSettings } from '#services/merge-policy.mjs';
 import { notifications } from '#services/notifications.mjs';
 import { openStore } from '#store/index.mjs';
@@ -86,7 +86,7 @@ function fake() {
     }
     assert.ok(url.includes(`head_sha=${sha}`));
     state.runs++;
-    const etag = JSON.stringify(status + conclusion);
+    const etag = JSON.stringify([status, conclusion, state.empty]);
     if (init?.headers?.['if-none-match'] === etag) {
       state.conditional++;
       return new Response(null, { status: 304 });
@@ -270,7 +270,7 @@ function appHost(t) {
   return { ctx: { services: t.services, host: hostDeps(t, { fetch }) }, state };
 }
 
-for (const status of [503, 429]) {
+for (const status of [403, 503, 429]) {
   it(`resumes branch observation after GitHub App installation HTTP ${status}`, async () => {
     await using t = await createTestServices();
     const { services, clock } = t;
@@ -588,7 +588,7 @@ it('retries an expired manual refresh after the App cooldown and stops on denial
   assert.equal(refreshed?.green, a);
   assert.equal(refreshed?.problem, undefined);
 
-  state.installation = 403;
+  state.installation = 401;
   clock.advance(300000);
   await poll(ctx);
   const denied = await main(services, p.id);
@@ -626,9 +626,54 @@ it('respects both rate headers and stops on missing scope until manual refresh',
   const absent = await main(s, p.id);
   assert.equal(absent?.current?.state, 'none');
   assert.equal(absent?.problem, undefined);
+  clock.advance(600000);
+  await poll(ctx);
+  assert.equal(state.runs, 2);
   clock.advance(300000);
   await poll(ctx);
-  assert.equal(state.runs, 1);
+  assert.equal(state.runs, 2);
+});
+
+it('restores the incident when a landed commit registers its runs late', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  const p = await setup(s);
+  const { fetch, state } = fake();
+  const ctx = { services: s, host: hostDeps(t, { fetch }) };
+  Object.assign(state, { status: 'completed', conclusion: 'failure' });
+  await poll(ctx, true);
+  const before = await s.ci.red(null);
+  assert.equal(before[0]?.sha, a);
+
+  Object.assign(state, { sha: b, empty: true });
+  await s.ci.landed(p.id, 'main');
+  await poll(ctx);
+  const landed = await main(s, p.id);
+  assert.equal(landed?.current?.state, 'none');
+
+  state.empty = false;
+  clock.advance(15000);
+  await poll(ctx);
+  const after = await s.ci.red(null);
+  assert.deepEqual(
+    after.map(incident => incident.sha),
+    [b]
+  );
+});
+
+it('stops reading a branch without CI after ten minutes', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  await setup(s);
+  const { fetch, state } = fake();
+  const ctx = { services: s, host: hostDeps(t, { fetch }) };
+  state.empty = true;
+  await poll(ctx, true);
+  for (let elapsed = 0; elapsed < 7200000; elapsed += 5000) {
+    clock.advance(5000);
+    await poll(ctx);
+  }
+  assert.equal(state.runs, 5);
 });
 
 it('stops after two hours and ignores cancelled or unselected workflows', async () => {
@@ -727,7 +772,10 @@ function other(url, { code, sha, conclusion }) {
     });
   }
   if (code !== 200) {
-    return new Response(null, { status: code });
+    return Response.json(
+      { message: 'Resource not accessible by integration' },
+      { status: code }
+    );
   }
   if (url.endsWith('/branches/main')) {
     return Response.json({ commit: { sha } });
@@ -778,3 +826,99 @@ for (const status of ['completed', 'queued']) {
     assert.equal(after.get(key)?.runs.length, 0);
   });
 }
+
+it('retires a red incident on a transient 403 and backs off until recovery', async () => {
+  await using t = await createTestServices();
+  const { services, clock } = t;
+  const p = await setup(services);
+  const { fetch, state } = fake();
+  let blocked = false;
+  const host = hostDeps(t, {
+    fetch: async (url, init) =>
+      blocked && url.includes('/check-runs')
+        ? new Response(null, { status: 403 })
+        : fetch(url, init),
+  });
+  const ctx = { services, host };
+  Object.assign(state, { status: 'completed', conclusion: 'failure' });
+  const at = clock.now();
+  await poll(ctx, true);
+  blocked = true;
+  state.sha = b;
+  clock.advance(300000);
+  await poll(ctx);
+  const interrupted = await main(services, p.id);
+  assert.equal(interrupted?.current, undefined);
+  assert.equal(interrupted?.red, undefined);
+  assert.deepEqual(interrupted?.last, { sha: a, state: 'failing', at });
+  assert.match(interrupted?.problem ?? '', /Retrying/);
+  const notices = await inbox(services);
+  assert.deepEqual(notices, []);
+  clock.advance(300000);
+  await poll(ctx);
+  blocked = false;
+  state.conclusion = 'success';
+  clock.advance(599999);
+  await poll(ctx, true);
+  const waiting = await main(services, p.id);
+  assert.equal(waiting?.current, undefined);
+  clock.advance(1);
+  await poll(ctx);
+  const fresh = await main(services, p.id);
+  assert.equal(fresh?.current?.sha, b);
+  assert.equal(fresh?.current?.state, 'passing');
+  assert.equal(fresh?.last, undefined);
+});
+
+it('clears red on a queued replacement and invalidates a confirmed landing immediately', async () => {
+  await using t = await createTestServices();
+  const { services, clock } = t;
+  const p = await setup(services);
+  const { fetch, state } = fake();
+  const ctx = { services, host: hostDeps(t, { fetch }) };
+  Object.assign(state, { status: 'completed', conclusion: 'failure' });
+  await poll(ctx, true);
+  Object.assign(state, { sha: b, status: 'queued', conclusion: '' });
+  clock.advance(300000);
+  await poll(ctx);
+  const queued = await main(services, p.id);
+  assert.equal(queued?.current?.state, 'queued');
+  assert.equal(queued?.red, undefined);
+  await services.ci.landed(p.id, 'main');
+  const moved = await main(services, p.id);
+  assert.equal(moved?.current, undefined);
+  assert.equal(moved?.last?.sha, b);
+});
+
+it('hides a legacy denied snapshot before polling and rechecks it on startup', async () => {
+  await using t = await createTestServices();
+  const { services } = t;
+  const p = await setup(services);
+  const { fetch, state } = fake();
+  const ctx = { services, host: hostDeps(t, { fetch }) };
+  Object.assign(state, { status: 'completed', conclusion: 'failure' });
+  await poll(ctx, true);
+  await services.ci.schedule(p.id);
+  const [watch] = await services.ci.due();
+  await services.ci.save(
+    watch,
+    {
+      ...watch.snapshot,
+      observedAt: undefined,
+      problem: 'CI needs Actions: read.',
+    },
+    null
+  );
+  const mains = await services.ci.mains();
+  const view = withCi(p, mains);
+  assert.ok('ci' in view);
+  assert.equal(view.ci.current, undefined);
+  assert.equal(view.ci.last?.sha, a);
+  assert.equal(view.ci.last?.at, t.clock.now());
+  const alerts = await inbox(services);
+  assert.deepEqual(alerts, []);
+  Object.assign(state, { sha: b, conclusion: 'success' });
+  await poll(ctx, true);
+  const recovered = await main(services, p.id);
+  assert.equal(recovered?.current?.sha, b);
+});

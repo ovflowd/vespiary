@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 
 import { readJson, writeJsonAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { fingerprint } from '#git/repair-policy.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import {
   createExecutorHarness,
@@ -136,6 +137,55 @@ it('runs merge checks without an agent and records failed command output', async
   assert.equal(done.metadata.mergeReport[1], 'ok');
 });
 
+it('fails a regeneration job with the command that failed', async t => {
+  const h = await createExecutorHarness();
+  const source = await createSourceRepo();
+  h.track(source);
+  const executor = h.executor();
+  t.after(async () => {
+    await executor.stop();
+    await h.cleanup();
+  });
+  await h.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: `file://${source}`,
+    pushBranches: true,
+  });
+  const base = git(source, ['rev-parse', 'HEAD']);
+  const job = await h.services.queue.enqueue(
+    {
+      project: 'demo',
+      title: 'Regenerate',
+      prompt: 'Regenerate conflicted outputs',
+      mode: 'rw',
+      maxAttempts: 1,
+      provider: 'claude',
+      metadata: {
+        deterministic: true,
+        replayChange: true,
+        generateFrom: base,
+        checks: [
+          [process.execPath, '--version'],
+          [process.execPath, '-e', 'process.exit(3)'],
+        ],
+      },
+    },
+    { by: 'merge-queue' }
+  );
+  await executor.start();
+  const done = await waitForState(h.services, job.id, [
+    'succeeded',
+    'failed',
+    'parked',
+  ]);
+  assert.equal(done.state, 'failed');
+  assert.match(
+    done.error ?? '',
+    /Regeneration failed: .*process\.exit\(3\) \(exit code 3\)/
+  );
+});
+
 /** @param {string} name - Failed test
  * @param {number} time - Variable duration */
 const result = (name, time) => {
@@ -188,6 +238,7 @@ for (const scenario of [
   'included prefix',
   'conflicting additions',
   'reverted prefix',
+  'automatic replay',
   'missing base',
   'unrelated base',
 ]) {
@@ -214,7 +265,7 @@ for (const scenario of [
       await writeFile(join(source, 'reviewed'), 'target');
       git(source, ['add', 'reviewed']);
     }
-    if (scenario === 'reverted prefix') {
+    if (scenario === 'reverted prefix' || scenario === 'automatic replay') {
       git(source, ['revert', '--no-edit', 'HEAD']);
     }
     git(source, ['commit', '--allow-empty', '-qm', 'moved']);
@@ -237,6 +288,7 @@ for (const scenario of [
         provider: 'claude',
         metadata: {
           deterministic: true,
+          replayChange: scenario === 'automatic replay',
           mergeHead,
           reviewedBase,
           mergeMethod: 'squash',
@@ -271,6 +323,10 @@ for (const scenario of [
     }
     assert.equal(done.resultSummary, 'INTEGRATED', done.metadata.gitError);
     assert.equal(done.metadata.baseCommit, base);
+    if (scenario === 'automatic replay') {
+      assert.ok(done.metadata.replay);
+      assert.equal(done.metadata.pushed, true);
+    }
     assert.equal(done.metadata.commits, 1);
     assert.equal(
       git(source, ['show', `${done.metadata.commit}:first`]),
@@ -282,3 +338,45 @@ for (const scenario of [
     );
   });
 }
+
+it('runs a hunk worker with neither checkout nor project setup', async t => {
+  const h = await createExecutorHarness();
+  const executor = h.executor();
+  t.after(async () => {
+    await executor.stop();
+    await h.cleanup();
+  });
+  const settings = await h.services.settings.getAll();
+  const project = await h.services.projects.create({
+    name: 'scratch-worker',
+    sourceKind: 'git',
+    source: 'file:///missing-project.git',
+    pushBranches: true,
+    setupCommand: 'exit 1',
+    providerOverrides: { mergeQueue: { enabled: true } },
+  });
+  const repairPolicy = fingerprint(
+    { ...settings.mergeQueue, enabled: true },
+    settings
+  );
+  const job = await h.services.queue.enqueue(
+    {
+      project: project.id,
+      title: 'Repair',
+      prompt: 'Return replacements',
+      provider: 'claude',
+      mode: 'ro',
+      metadata: { hunkOnly: true, repairPolicy, target: 'claude' },
+    },
+    { by: 'merge-queue' }
+  );
+  await executor.start();
+  const done = await waitForState(h.services, job.id, [
+    'succeeded',
+    'failed',
+    'parked',
+  ]);
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.equal(done.metadata.baseCommit, null);
+  assert.ok(done.resultSummary);
+});

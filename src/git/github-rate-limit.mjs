@@ -5,4 +5,18 @@
  * @returns {boolean} Whether the message reports a rate limit
  */
 export const hasRateLimitMessage = body =>
-  typeof body?.message === 'string' && /rate limit/i.test(body.message);
+  typeof body?.message === 'string' &&
+  /rate[- ]limit|abuse detection/i.test(body.message);
+
+/** Retain only classification flags from a GitHub refusal.
+ * @param {{message?:unknown}|null} body - Parsed error */
+export function refusal(body) {
+  return {
+    rateLimitMessage: hasRateLimitMessage(body),
+    denied:
+      typeof body?.message === 'string' &&
+      /resource not accessible by (?:integration|personal access token)|insufficient permissions|requires .+ scope/i.test(
+        body.message
+      ),
+  };
+}

@@ -11,8 +11,10 @@ import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
+import { recoveryRef } from './git.mjs';
 import { publishFinalCommit, UNKNOWN_REPOSITORY } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
+import { replay, squash } from './replay.mjs';
 
 /**
  * @import {
@@ -234,16 +236,6 @@ const detachedError = async (context, options) => {
 };
 
 /**
- * @param {FinalizeInput['workspace']} workspace - Workspace saved at job start
- */
-const recordedIdentity = workspace => {
-  if (workspace.repositoryIdentity === undefined) {
-    throw conflict(UNKNOWN_REPOSITORY);
-  }
-  return workspace.repositoryIdentity;
-};
-
-/**
  * Commits what the agent left uncommitted and pushes the branch when asked. A
  * git failure is reported in the result, not thrown: the job's own result still
  * gets recorded.
@@ -277,13 +269,9 @@ export const finalizeWorkspace = async (context, input) => {
     if (input.branchRules) {
       assertJobBranch(workspace.branch, input.branchRules);
     }
-    result.committed = await integrate(context, input, options);
-    const head = await context.run(['rev-parse', 'HEAD'], options);
-    result.commit = head.trim();
-    await recordCommits(context, workspace, options, result);
-
+    await saveIntegration(context, input, options, result);
     await recordFix(context, input, options, result);
-    if (input.push && result.commits > 0) {
+    if (input.push && result.commit && result.commits > 0) {
       const created = await publishWorkspaceCommit(
         context,
         input,
@@ -297,7 +285,13 @@ export const finalizeWorkspace = async (context, input) => {
     if (error instanceof PushSecurityError) {
       result.securityAlert = true;
     }
-    result.error = scrubText(/** @type {Error} */ (error).message);
+    result.error = scrubText(/** @type {Error} */ (error).message, 1000);
+    if (result.commit && result.commits > 0 && input.push) {
+      const pin = await recoveryRef(options, input.job.id, result.commit);
+      if (pin === null) {
+        result.error += ' Could not retain a recovery ref.';
+      }
+    }
   }
 
   return result;
@@ -311,6 +305,9 @@ function publishWorkspaceCommit(context, input, commit, options) {
   if (!input.project || !input.branchRules) {
     throw conflict('missing project or branch rules for push');
   }
+  if (workspace.repositoryIdentity === undefined) {
+    throw conflict(UNKNOWN_REPOSITORY);
+  }
   return publishFinalCommit(
     {
       observe: input.observe,
@@ -318,7 +315,7 @@ function publishWorkspaceCommit(context, input, commit, options) {
       context,
       branchRules: input.branchRules,
       account: input.account,
-      identity: recordedIdentity(workspace),
+      identity: workspace.repositoryIdentity,
       id: input.job.autopilot?.root ?? input.job.id,
       recordedBranch: input.job.branch,
       branch: workspace.branch,
@@ -358,7 +355,7 @@ async function integrate(context, input, options) {
       ...(input.signing ?? []),
     ]);
     if (mergeMethod === 'squash') {
-      return squash(context, input, options, head);
+      return squash(context, input, options, commitLeftovers);
     }
     const args =
       mergeMethod === 'keep'
@@ -402,29 +399,6 @@ async function countAhead(context, options, base) {
   return Number(ahead.trim()) || 0;
 }
 
-/** Merge from the original boundary even if the target reverted a prefix.
- * @param {WorkspaceContext} context - Worktree Git access
- * @param {FinalizeInput} input - Commit identity and job
- * @param {GitOptions} options - Worktree options
- * @param {string} head - Reviewed commit */
-async function squash(context, input, options, head) {
-  const sha = z.string().regex(/^[a-f0-9]{40}$/);
-  const base = sha.parse(input.job.metadata.reviewedBase);
-  await context.run(['merge-base', '--is-ancestor', base, head], options);
-  const merged = await context.run(
-    ['merge-tree', '--write-tree', `--merge-base=${base}`, 'HEAD', head],
-    options
-  );
-  const tree = sha.parse(merged.trim());
-  await context.run(['read-tree', '-m', '-u', 'HEAD', tree], options);
-  const committed = await commitLeftovers(context, input, options);
-  const actual = await context.run(['rev-parse', 'HEAD^{tree}'], options);
-  if (actual.trim() !== tree) {
-    throw new Error('Integration differs from reviewed merge');
-  }
-  return committed;
-}
-
 /**
  * Record the commits created in this attempt.
  * @param {WorkspaceContext} context - Git runners
@@ -464,4 +438,29 @@ async function readMessages(context, options, base) {
   } catch {
     return '';
   }
+}
+
+/** @param {WorkspaceContext} context - Git runner
+ * @param {FinalizeInput} input - Job
+ * @param {GitOptions} options - Checkout
+ * @param {FinalizeResult} result - Evidence */
+async function saveIntegration(context, input, options, result) {
+  const { workspace } = input;
+  if (
+    input.job.createdBy === 'merge-queue' &&
+    input.job.metadata?.replayChange === true
+  ) {
+    result.replay = await replay(context, input, options);
+  } else {
+    result.committed = await integrate(context, input, options);
+  }
+  const head = await context.run(['rev-parse', 'HEAD'], options);
+  result.commit = head.trim();
+  const baseCommit = result.replay
+    ? (input.job.metadata.generateFrom ?? workspace.baseCommit)
+    : workspace.baseCommit;
+  if (result.replay) {
+    result.committed = result.commit !== baseCommit;
+  }
+  await recordCommits(context, { ...workspace, baseCommit }, options, result);
 }

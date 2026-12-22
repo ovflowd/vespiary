@@ -4,6 +4,14 @@ Anything the dashboard or the CLI does, a script can do through the same API. Th
 to reach it, sign in and follow its conventions, and lists every route; the
 [API reference](#the-reference) has each route's parameters, body, statuses and content types.
 
+## Merge queue
+
+`GET /api/v1/merge-queue` returns the active `landingLock` with its `owner` and
+`started`, `heartbeat` and `until` timestamps in epoch milliseconds. Each entry has
+a `status` and a `queuedBehind` count. During parallel preparation, `stackedOn`
+identifies the previous job. A `direct` candidate keeps the reviewed SHA. Optional
+`history` records preparation details. See [merge queue](merge-queue.md).
+
 ## Notifications
 
 `GET /api/v1/notifications?limit=100&cursor=0` returns `items`, the unread action `count`,

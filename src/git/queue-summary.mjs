@@ -1,7 +1,7 @@
 /** @import {Lane,Entry} from './merge.mjs' */
 
 /** @param {Entry} entry - Persisted queue row */
-export function group({ state }) {
+export function group({ state, stackedOn }) {
   if (
     [
       'removed',
@@ -20,7 +20,7 @@ export function group({ state }) {
   ) {
     return 'Failed';
   }
-  return state === 'waiting' ? 'Waiting' : 'Landing';
+  return state === 'waiting' || stackedOn ? 'Waiting' : 'Landing';
 }
 
 /** @param {Lane} lane - Ordered queue
@@ -31,7 +31,7 @@ export function summary(lane, now) {
       .filter(e => ['landed', 'landed-equivalent'].includes(e.state))
       .map(e => e.id)
   );
-  let next = false;
+  let ahead = 0;
   return lane.entries.map(e => {
     const category = group(e);
     const missing = e.depends.filter(id => !landed.has(id));
@@ -48,10 +48,34 @@ export function summary(lane, now) {
       status = `In progress · ${e.state}`;
     } else if (category === 'Waiting' && lane.paused) {
       status = 'Blocked · paused';
-    } else if (category === 'Waiting' && !next) {
+    } else if (category === 'Waiting') {
       status = 'Next up';
-      next = true;
+    } else if (e.state === 'landed-equivalent') {
+      status = 'already landed';
     }
-    return { ...e, category, status };
+    const queuedBehind =
+      ['Landing', 'Waiting'].includes(category) && !missing.length
+        ? ahead++
+        : 0;
+    return {
+      ...e,
+      category,
+      status: position(e, queuedBehind, status),
+      queuedBehind,
+    };
   });
+}
+
+/** @param {Entry} entry - Current job
+ * @param {number} ahead - Earlier candidates
+ * @param {string} status - Details for blocked and running jobs */
+function position(entry, ahead, status) {
+  if (entry.state === 'landing') {
+    return `landing: ${entry.id}`;
+  }
+  if (!ahead) {
+    return status;
+  }
+  const delay = entry.retryAt ? ` · ${status}` : '';
+  return `queued behind ${ahead}${delay}`;
 }

@@ -3,8 +3,9 @@ import { it } from 'node:test';
 
 import { mergeQueueSchema } from '../sections/merge-queue.mjs';
 
-it('defaults to manual enrollment and serial checks with explicit owner approval', () => {
+it('defaults to manual enrollment and parallel preparation with explicit owner approval', () => {
   const settings = mergeQueueSchema.parse(undefined);
+  assert.equal(settings.preparationConcurrency, 2);
   assert.equal(settings.staleDays, 30);
   assert.equal(settings.queueReviewedWork, false);
   assert.equal(settings.approvalMode, 'per-entry');
@@ -25,7 +26,14 @@ it('rejects invalid refs, commands, durations and retry limits', () => {
     { checks: [['']] },
     { approvalHours: 169 },
     { maxRetries: -1 },
+    { maxRepairAttempts: 13 },
+    { repairModels: ['unknown:model'] },
+    { regenerate: [{ paths: ['../escape'], command: ['build'] }] },
+    { regenerate: [{ paths: ['output'], command: [] }] },
+
     { staleDays: 0 },
+    { preparationConcurrency: 0 },
+    { preparationConcurrency: 17 },
     { speculativeGroupSize: 0 },
     { speculativeGroupSize: 2 },
     { mergeMethod: 'force' },

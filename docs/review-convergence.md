@@ -81,8 +81,8 @@ found no issues.
 - Set `sha` to the same full SHA as `head`.
 - List distinct repository-relative paths actually opened in `files`. The
   executor collects changed paths with Git before starting the reviewer.
-  Every listed file must be in that diff. Cover at least half the changed
-  paths, rounded up, with a minimum of one. Verification uses the changes
+  Every listed file must be in that diff. Reviews must cover every changed
+  file. Independent triage requires at least half, rounded up. Verification uses the changes
   since the last reviewed commit. For an unchanged disputed commit, use
   the original branch base. For large diffs, `files` can instead contain
   distinct zero-based indices of opened paths in the output of

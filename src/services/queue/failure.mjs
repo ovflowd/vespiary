@@ -57,6 +57,9 @@ const failureOutcome = (
   attempts,
   stopped
 ) => {
+  if (row.created_by === 'merge-queue' && schedulingMetadata(row).hunkOnly) {
+    return 'failed';
+  }
   if (!usageLimited && !retryable && !memoryRetry) {
     return 'failed';
   }

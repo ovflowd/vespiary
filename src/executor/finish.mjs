@@ -184,6 +184,7 @@ const saveBranch = async (runtime, item, metadata) => {
       commits: git.commits,
       diffStat: git.diffStat,
       testsOnlyFix: git.testsOnlyFix ?? false,
+      replay: git.replay,
       committed: git.committed,
       pushed: git.pushed,
       pushSkipped:
@@ -249,7 +250,10 @@ function recordMetadata(item, status, metadata) {
     metadata.reviewAccountId = item.state.accountId;
   }
 
-  metadata.baseCommit = item.state.workspace?.baseCommit;
+  const job = item.state.job;
+  metadata.baseCommit =
+    (job.createdBy === 'merge-queue' && job.metadata?.generateFrom) ||
+    item.state.workspace?.baseCommit;
   metadata.mergeBranch = item.state.workspace?.branch;
   metadata.mergeSource = createHash('sha256')
     .update(item.state.job.project?.source ?? '')
@@ -281,7 +285,10 @@ const succeed = async (runtime, item, { status, metadata }) => {
       })
     );
   }
-  const error = await saveBranch(runtime, item, metadata);
+  let error = generatorError(item, status);
+  if (!error) {
+    error = await saveBranch(runtime, item, metadata);
+  }
   if (error) {
     await releaseGit(runtime, item);
     return settle(runtime, item, usage =>
@@ -440,8 +447,37 @@ function integrationResult(item, metadata) {
     if (metadata.gitError) {
       return String(metadata.gitError);
     }
+    if (
+      /** @type {import('./conflict-hunks.mjs').ReplayReport|undefined} */ (
+        metadata.replay
+      )?.hunks.some(h => h.resolution === undefined)
+    ) {
+      return 'CONFLICT';
+    }
     return metadata.committed
       ? 'INTEGRATED'
       : 'INTEGRATED\nEQUIVALENCE: COMPLETE';
+  }
+}
+
+/** The failed regeneration command, which its job reports instead of a branch.
+ * @param {TrackedJob} item - Active job
+ * @param {JobStatus} status - Command results
+ * @returns {string | undefined} Reason, if any command failed */
+function generatorError(item, status) {
+  const { createdBy, metadata } = item.state.job;
+  if (createdBy !== 'merge-queue' || !metadata?.generateFrom) {
+    return;
+  }
+  const report = status.mergeReport ?? [];
+  const { checks } = metadata;
+  const failed = report.findIndex(result => result !== 'ok');
+  if (failed !== -1) {
+    const command = scrubText(checks[failed]?.join(' ') ?? '');
+    const code = report[failed].split('-', 1)[0];
+    return `Regeneration failed: ${command} (exit code ${code})`;
+  }
+  if (!report.length || report.length !== checks.length) {
+    return 'Regeneration failed: missing command results';
   }
 }

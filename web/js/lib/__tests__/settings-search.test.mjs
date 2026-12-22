@@ -118,6 +118,7 @@ describe('entryKeys', () => {
     const swarm = z.toJSONSchema(swarmSchema, { io: 'input' });
     assert.deepEqual(entryKeys(swarm, 'swarm'), [
       'general',
+      'mergeQueue',
       'memory',
       'spawn',
       'review',

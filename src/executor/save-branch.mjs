@@ -106,9 +106,7 @@ export const reportBranchError = async (runtime, item, gitError, security) => {
     await alert(
       runtime,
       item.id,
-      /reject/i.test(gitError)
-        ? 'Branch not saved: the job finished but pushing its branch to GitHub was rejected'
-        : 'Branch not saved: the job finished but its branch could not be pushed',
+      `Branch not pushed: ${gitError}`,
       'branch.unsaved'
     );
   }

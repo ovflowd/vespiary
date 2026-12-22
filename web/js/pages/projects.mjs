@@ -131,7 +131,7 @@ const ProjectRow = ({ project, icon, git, onEdit, onRemove }) =>
       />
     </td>
     <td>
-      ${project.ci && html`<div class="row"><button type="button" class="small" aria-label=${`CI for ${project.name}`} onClick=${() => setQuery({ ci: project.id })}>CI</button><${CiChip} ci=${project.ci.current} /></div>`}
+      ${project.ci && html`<div class="row"><button type="button" class="small" aria-label=${`CI for ${project.name}`} onClick=${() => setQuery({ ci: project.id })}>CI</button><${CiChip} ci=${project.ci.problem ? { state: 'unknown' } : project.ci.current} /></div>`}
       ${project.defaultBranch ? html`<${TruncatedText} text=${project.defaultBranch}><span>${project.defaultBranch}</span><//>` : html`<span class="muted">default</span>`}
     </td>
     <td>

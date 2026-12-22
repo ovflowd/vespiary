@@ -180,7 +180,7 @@ function registerReconcile(io, merge) {
     });
   });
 }
-/** @param {Array<{name:string,base:string,paused:boolean,entries:Array<{id:string,state:string,title?:string,category:string,status:string}>}>} lanes - Dashboard response */
+/** @param {Array<{name:string,base:string,paused:boolean,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string}>}>} lanes - Dashboard response */
 export function compact(lanes) {
   if (!lanes.length) {
     return ['No merge queues'];
@@ -188,7 +188,11 @@ export function compact(lanes) {
   return lanes.flatMap(lane => {
     const live = lane.entries.filter(e => e.category !== 'Retired');
     const lines = live.map(e =>
-      [e.status || e.state, e.id, e.title]
+      [
+        e.status || e.state,
+        e.state === 'landing' ? lane.landingLock?.owner : e.id,
+        e.title,
+      ]
         .filter(Boolean)
         .join('  ')
         .replaceAll(/\s+/g, ' ')

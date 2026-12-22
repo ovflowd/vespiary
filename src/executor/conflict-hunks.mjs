@@ -1,0 +1,231 @@
+import { readFile, realpath, writeFile, lstat } from 'node:fs/promises';
+import { basename, dirname, resolve, sep } from 'node:path';
+
+import { conflict } from '#core/errors.mjs';
+
+/** @typedef {{path:string,main:string,incoming:string,before:string,after:string,resolution?:string}} Hunk */
+/** @typedef {{files:string[],hunks:Hunk[],intent:string,equivalent?:boolean,diff?:string,comparison?:string,generate?:boolean}} ReplayReport */
+/** @typedef {(args:string[])=>Promise<string>} Run */
+
+/** Reject ambiguous paths, links and lossy text decoding. Only the directories
+ * above the checkout may be links.
+ * @param {string} root - Job checkout
+ * @param {string} path - Index path
+ * @param {(text:string)=>Promise<string>} edit - Replacement */
+export async function rewrite(root, path, edit) {
+  const parent = await realpath(dirname(root));
+  const checkout = resolve(parent, basename(root));
+  const file = resolve(checkout, path);
+  const actual = await realpath(file);
+  const stat = await lstat(file);
+  if (
+    !file.startsWith(checkout + sep) ||
+    actual !== file ||
+    !stat.isFile() ||
+    stat.nlink !== 1 ||
+    stat.size > 2000000
+  ) {
+    throw conflict('Unsafe conflict file');
+  }
+  const bytes = await readFile(file);
+  const text = new TextDecoder('utf-8', {
+    fatal: true,
+    ignoreBOM: true,
+  }).decode(bytes);
+  if (text.includes('\0')) {
+    throw conflict('Binary conflict');
+  }
+  const updated = await edit(text);
+  if (updated !== text) {
+    await writeFile(file, updated);
+  }
+}
+
+/** @param {Hunk} h - Two conflicting edits
+ * @param {string} base - What both sides changed, empty for two additions */
+async function deterministic({ path, main, incoming }, base) {
+  const left = main.trimEnd().split(/\r?\n/),
+    right = incoming.trimEnd().split(/\r?\n/);
+  const lines = [...left, ...right];
+  if (
+    !base &&
+    ((/\.md$/i.test(path) && lines.every(s => /^[-*+]\s/.test(s))) ||
+      (path === 'src/store/migrations/index.mjs' &&
+        lines.every(s => /^(?:import .* from ['"].*\d+_.*|\s*\w+,)$/.test(s))))
+  ) {
+    const added = right.filter(s => !left.includes(s));
+    return `${[...left, ...added].join('\n')}\n`;
+  }
+  if (!/\.[cm]?[jt]sx?$/.test(path) || lines.some(s => s.includes('`'))) {
+    return;
+  }
+  if (
+    lines.every(s => /^import .+ from /.test(s)) &&
+    left.toSorted().join('\n') === right.toSorted().join('\n')
+  ) {
+    return main;
+  }
+  const formatter = await import('oxfmt').catch(() => null);
+  if (formatter) {
+    const a = await formatter.format(path, main);
+    const b = await formatter.format(path, incoming);
+    if (!a.errors.length && !b.errors.length && a.code === b.code) {
+      return main;
+    }
+  }
+}
+
+/** Keep the conflict's line endings, so the next line is never swallowed.
+ * @param {string|undefined} resolution - Replacement
+ * @param {string} block - Conflict being replaced */
+function terminated(resolution, block) {
+  if (!resolution) {
+    return '';
+  }
+  const eol = block.includes('\r\n') ? '\r\n' : '\n';
+  const text = resolution.replaceAll(/\r?\n/g, eol);
+  return !block.endsWith('\n') || text.endsWith(eol) ? text : text + eol;
+}
+
+/** @param {string} text - One side of a conflict */
+const lineSet = text => new Set(text.split(/\r?\n/).filter(s => s.trim()));
+
+/** Whether the reviewed side alone loses what the target changed.
+ * @param {Hunk} h - Two conflicting edits
+ * @param {string} base - What both sides changed */
+function dropsMain({ main, incoming }, base) {
+  // Git already took lines both sides added, which can leave no target text.
+  if (!main.trim() && !base.trim()) {
+    return false;
+  }
+  const before = lineSet(base);
+  const target = lineSet(main);
+  const reviewed = lineSet(incoming);
+  const added = target.difference(before);
+  const removed = before.difference(target);
+  // Only the order or repetition changed, which line sets cannot follow.
+  if (!added.size && !removed.size) {
+    return true;
+  }
+  return !added.isSubsetOf(reviewed) || !removed.isDisjointFrom(reviewed);
+}
+
+/** Refuse a proposal that discards either side.
+ * @param {string} resolution - Proposed replacement
+ * @param {Hunk} h - Two conflicting edits
+ * @param {string} base - What both sides changed */
+function checkAnswer(resolution, h, base) {
+  const answer = resolution.trim();
+  const reviewed = h.incoming.trim() || base.trim();
+  if (
+    !answer ||
+    (reviewed && answer === h.main.trim()) ||
+    answer.includes('\0')
+  ) {
+    throw conflict('Repair dropped reviewed work');
+  }
+  if (answer === h.incoming.trim() && dropsMain(h, base)) {
+    throw conflict('Repair dropped the target change');
+  }
+}
+
+/** Rebuild from the original marker boundaries, never from model-supplied paths.
+ * @param {string} text - Git diff3 style
+ * @param {string} path - Repository path
+ * @param {Hunk[]} hunks - Evidence
+ * @param {string[]} answers - Ordered replacements */
+export async function resolveHunks(text, path, hunks, answers) {
+  const pattern =
+    /^<<<<<<< [^\n]*\n([\s\S]*?)^\|{7}(?: [^\n]*)?\r?\n([\s\S]*?)^=======\r?\n([\s\S]*?)^>>>>>>> [^\n]*(?:\n|$)/gm;
+  let cursor = 0,
+    out = '';
+  for (const match of text.matchAll(pattern)) {
+    const [block, main, base, incoming] = match;
+    if (/^(?:<{7}|\|{7}|={7}|>{7})(?: |\r?$)/m.test(main + base + incoming)) {
+      throw conflict('Ambiguous nested conflict markers');
+    }
+    const end = match.index + block.length;
+    const h = {
+      path,
+      main,
+      incoming,
+      before: text.slice(0, match.index).split('\n').slice(-4).join('\n'),
+      after: text.slice(end).split('\n').slice(0, 3).join('\n'),
+    };
+    const automatic = await deterministic(h, base);
+    const resolution = automatic ?? answers.shift();
+    if (resolution !== undefined && automatic === undefined) {
+      checkAnswer(resolution, h, base);
+    }
+    hunks.push({ ...h, resolution });
+    out += text.slice(cursor, match.index) + terminated(resolution, block);
+    cursor = end;
+  }
+  out += text.slice(cursor);
+  if (!cursor || /^(?:<{7}|\|{7}|={7}|>{7})(?:\s|$)/m.test(out)) {
+    throw conflict('Unsupported conflict markers');
+  }
+  return out;
+}
+
+/** @param {Run} run - Literal pathspec Git
+ * @param {string} root - Worktree
+ * @param {string} base - Target commit
+ * @param {ReplayReport} report - Changed files */
+export async function renumber(run, root, base, report) {
+  const dir = 'src/store/migrations/';
+  const files = await run([
+    'diff',
+    '--cached',
+    '--name-only',
+    '--no-renames',
+    '--diff-filter=A',
+    base,
+    '--',
+    dir,
+  ]);
+  const incoming = Array.from(
+    files.matchAll(/\/(\d+_\w+)\.mjs$/gm),
+    m => m[1]
+  ).toSorted();
+  if (!incoming.length) {
+    return;
+  }
+  const existing = await run(['ls-tree', '-r', '--name-only', base, '--', dir]);
+  let next = Math.max(
+    0,
+    ...Array.from(existing.matchAll(/\/(\d+)_/g), m => Number(m[1]))
+  );
+  const ids = new Map();
+  for (const id of incoming) {
+    const num = Number.parseInt(id, 10);
+    next = Math.max(next + 1, num);
+    if (next !== num) {
+      ids.set(id, String(next).padStart(3, '0') + id.slice(id.indexOf('_')));
+    }
+  }
+  if (!ids.size) {
+    return;
+  }
+  const changes = await run([
+    'diff',
+    '--cached',
+    '--name-only',
+    '-z',
+    '--diff-filter=AM',
+    base,
+  ]);
+  for (const path of changes
+    .split('\0')
+    .filter(p => p.startsWith(dir) || p.endsWith('.test.mjs'))) {
+    await rewrite(root, path, async text =>
+      text.replaceAll(/\b\d+_\w+\b/g, id => ids.get(id) ?? id)
+    );
+    await run(['add', '--', path]);
+  }
+  for (const [old, id] of ids) {
+    const path = `${dir + id}.mjs`;
+    await run(['mv', '--', `${dir + old}.mjs`, path]);
+    report.files.push(path);
+  }
+}

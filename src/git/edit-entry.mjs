@@ -121,10 +121,12 @@ export function waitingEntry(entry) {
   return {
     id: entry.id,
     series: entry.series,
+    history: entry.history,
     fix: entry.fix,
     sourceBranch: entry.sourceBranch,
     alerted: entry.alerted,
     reviewedBase: entry.reviewedBase,
+    range: entry.range,
     account: entry.account,
     author: entry.author,
     requester: entry.requester,

@@ -19,6 +19,7 @@ import { approval } from '../../lib/merge-queue.mjs';
 import { href, jobPath, location } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { sourceIcon } from '../projects/sources.mjs';
+import { repairDetails } from './repair-details.mjs';
 import { useSelection } from './selection.mjs';
 
 /** @typedef {{lane:any,entries:any[],project:any,history?:boolean,run:(action:string,items:any[],extra?:object)=>Promise<void>}} TableProps */
@@ -273,6 +274,7 @@ function workCell({ e, index, drag, project }) {
           size="small"
         />
         <${JobTitle} job=${e} href=${href(jobPath(e.id))} />
+        ${e.repair && repairDetails(e.repair)}
         ${
           e.parentId &&
           html`<${Tooltip} content=${`Parent job ${e.parentId}`}
@@ -290,6 +292,7 @@ function workCell({ e, index, drag, project }) {
 function statusInfo(e, blocked) {
   return [
     e.reason,
+    e.history?.join(' · '),
     blocked && e.state !== 'waiting' && e.state,
     e.depends.length && `After ${e.depends.join(', ')}`,
     e.candidate && `Candidate ${e.candidate}`,
@@ -299,6 +302,10 @@ function statusInfo(e, blocked) {
     .filter(Boolean)
     .join(' · ');
 }
+/** @param {any} entry - Queue job */
+function visibleState(entry) {
+  return entry.stackedOn ? 'waiting' : entry.state;
+}
 /** @param {RowProps} props - Job and dependencies
  * @param {boolean} active - Integration in progress */
 function statusCell({ e }, active) {
@@ -306,7 +313,7 @@ function statusCell({ e }, active) {
     needsReconciliation(e) ||
     e.state === 'needs decision' ||
     (e.state === 'waiting' && e.status?.startsWith('Blocked'));
-  const status = blocked ? 'blocked' : e.state;
+  const status = blocked ? 'blocked' : visibleState(e);
 
   const info = statusInfo(e, blocked);
   const seconds = Math.max(0, Math.ceil((e.retryAt - Date.now()) / 1000));

@@ -83,6 +83,7 @@ export interface FinalizeInput {
 }
 
 export interface FinalizeResult {
+  replay?: import('./conflict-hunks.mjs').ReplayReport;
   subjectBody?: string;
   issueText?: string;
   createdBranch?: string;

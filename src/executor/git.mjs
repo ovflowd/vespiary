@@ -1,9 +1,14 @@
 import { VespiaryError } from '#core/errors.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { ASKPASS_PASSWORD_ENV } from '#git/constants.mjs';
+import { ASKPASS_PASSWORD_ENV, WORKFLOW_PERMISSION } from '#git/constants.mjs';
 
-import { GIT_AUTH_ENV, GIT_ERROR_MAX, GIT_TIMEOUTS } from './constants.mjs';
+import {
+  GIT_AUTH_ENV,
+  GIT_ERROR_MAX,
+  GIT_TIMEOUTS,
+  HARDENED_GIT,
+} from './constants.mjs';
 
 /** @import { GitConfigPair, GitOptions } from './types.d.ts' */
 
@@ -101,6 +106,38 @@ const pushFailure = diagnostic => {
   return 'rejected';
 };
 
+/** Git reports receive-pack status on stdout with --porcelain, and
+ * provider explanations on stderr. Never include the transport URL or hints.
+ * @param {string} stdout - Porcelain records
+ * @param {string} stderr - Diagnostics
+ * @param {string} [password] - Transport credential
+ */
+function refusal(stdout, stderr, password) {
+  const status = /^!\t[^\n\t]+\t(.+)$/m.exec(
+    scrubText(stdout, Infinity, password)
+  )?.[1];
+  const messages = scrubText(stderr, Infinity, password)
+    .split(/\r?\n/)
+    .filter(line => /^remote:\s+\S/.test(line))
+    .map(line => line.slice(7).trim());
+  const detail = [status, ...messages]
+    .filter(Boolean)
+    .join(' ')
+    .replaceAll(/[\p{Cc}\p{Cf}]/gu, ' ');
+  if (
+    /refusing to allow .*workflow|workflow.*(?:permission|scope)/i.test(detail)
+  ) {
+    return `${WORKFLOW_PERMISSION} ${detail.slice(0, GIT_ERROR_MAX)}`;
+  }
+  // A ref the server refused is final. Otherwise the transport's own error
+  // decides, since an HTTP error body is also printed as `remote:` lines.
+  const refused = status && /^\[(?:remote )?rejected\]/.test(status);
+  // A repository name can contain words such as "network".
+  const errors = stderr.replaceAll(/'[^'\s]*[/:][^'\s]*'|\w+:\/\/\S+/g, '');
+  const reason = pushFailure(refused ? detail : `${detail}\n${errors}`);
+  return detail ? `${reason}: ${detail.slice(0, GIT_ERROR_MAX)}` : reason;
+}
+
 /** A merge-tree conflict is distinct from a Git invocation failure. */
 export class MergeConflictError extends VespiaryError {}
 
@@ -142,7 +179,7 @@ export const git = async (args, options) => {
   if (args.includes('push') || args.includes('ls-remote')) {
     throw new VespiaryError(
       'E_INTERNAL',
-      `git transport failed: ${pushFailure(diagnostic)}`
+      `git transport failed: ${refusal(result.stdout, result.stderr || diagnostic, password)}`
     );
   }
   throw new VespiaryError(
@@ -186,3 +223,22 @@ export const gitEnvironmentFrom = baseEnv =>
       ])
     ),
   });
+
+/** Keep detached work reachable until the successful push has been recorded.
+ * @param {GitOptions} options - Original repository
+ * @param {string} id - Job
+ * @param {string} commit - Saved object
+ * @param {boolean} [remove] - Release only this exact object
+ */
+export const recoveryRef = (options, id, commit, remove = false) =>
+  gitTry(
+    [
+      ...HARDENED_GIT,
+      'update-ref',
+      '--no-deref',
+      ...(remove ? ['-d'] : []),
+      `refs/vespiary/unpushed/${id}/${commit}`,
+      commit,
+    ],
+    options
+  );

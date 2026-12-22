@@ -37,7 +37,16 @@ it('summarizes live work without dumping history or check details', () => {
     'Demo → main · 4 active · 3 retired',
     'In progress · checking job-0',
     'Blocked · after job-3 job-1',
-    'Next up job-2',
+    'queued behind 1 job-2',
     'Blocked · conflict job-3',
   ]);
+  lane.entries[0].state = 'landing';
+  Object.assign(lane.entries[2], { state: 'checking', stackedOn: 'job-0' });
+  const entries = summary(lane, 10);
+  assert.equal(entries[2].category, 'Waiting');
+  const active = compact([
+    { ...lane, entries, landingLock: { owner: 'node' } },
+  ]);
+  assert.equal(active[1], 'landing: job-0 node');
+  assert.equal(active[3], 'queued behind 1 job-2');
 });

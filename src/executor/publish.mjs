@@ -18,6 +18,8 @@ import { checkProtection, inspectBranch, verifyCreation } from './push.mjs';
 /** @import { PushProject, Transport } from '#git/types.d.ts' */
 /** @import { GitConfigPair, GitOptions, WorkspaceContext } from './types.d.ts' */
 
+export const DIVERGED = 'push refused: non-fast-forward';
+
 export const UNKNOWN_REPOSITORY =
   'Push refused: no recorded repository identity. An owner must confirm the destination via POST /api/v1/jobs/:id/recover-push.';
 
@@ -109,7 +111,7 @@ const objectPath = options =>
  * Publish only owned job refs. The private hook checks the actual receive-pack
  * advertisement too, closing the race between ls-remote and a fast-forward.
  *
- * @param {{observe?:import('#git/ownership.mjs').Observer,branchRules?:string[],context?:Pick<WorkspaceContext,'run'|'probe'>,project:PushProject, account?:Transport|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
+ * @param {{createOnly?:boolean,observe?:import('#git/ownership.mjs').Observer,branchRules?:string[],context?:Pick<WorkspaceContext,'run'|'probe'>,project:PushProject, account?:Transport|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 export const publish = async input => {
@@ -158,6 +160,7 @@ export const publish = async input => {
     }
     const created = await updateRemote(transport, {
       url,
+      createOnly: input.createOnly,
       commit,
       ref,
       observe,
@@ -182,7 +185,7 @@ export async function publishFinalCommit(input, enabled) {
       if (
         !wait ||
         !isVespiaryError(error) ||
-        error.message !== 'git transport failed: network error'
+        !error.message.startsWith('git transport failed: network error')
       ) {
         throw error;
       }
@@ -301,7 +304,7 @@ if read -r extra; then exit 1; fi
  * Verify the live default and ancestor immediately before a normal push.
  *
  * @param {GitOptions & {cwd:string}} transport - Private bare repository
- * @param {{observe?:import('#git/ownership.mjs').Observer,destination:Omit<Parameters<typeof checkProtection>[0],'exists'>,url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'|'probe'>}} target - Verified destination
+ * @param {{createOnly?:boolean,observe?:import('#git/ownership.mjs').Observer,destination:Omit<Parameters<typeof checkProtection>[0],'exists'>,url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'|'probe'>}} target - Verified destination
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 const updateRemote = async (transport, target) => {
@@ -316,16 +319,7 @@ const updateRemote = async (transport, target) => {
     return false;
   }
   if (old) {
-    if (old.length !== commit.length || !/^[a-f0-9]+$/.test(old)) {
-      throw conflict('push refused: invalid remote object');
-    }
-    const ancestor = await gitTry(
-      [...args, 'merge-base', '--is-ancestor', old, commit],
-      transport
-    );
-    if (ancestor === null) {
-      throw conflict('push refused: non-fast-forward');
-    }
+    await checkAncestor(transport, args, old, target);
   }
   await guardPush(transport.cwd, old || '0'.repeat(commit.length));
   await checkProtection({
@@ -340,7 +334,7 @@ const updateRemote = async (transport, target) => {
       '-c',
       `core.hooksPath=${transport.cwd}`,
       'push',
-      '--quiet',
+      '--porcelain',
       '--no-follow-tags',
       '--recurse-submodules=no',
       '--',
@@ -362,3 +356,24 @@ const updateRemote = async (transport, target) => {
   await target.observe?.(target.destination.branch, commit, since);
   return true;
 };
+
+/** @param {GitOptions} transport - Private repository
+ * @param {string[]} args - Hardened Git options
+ * @param {string} old - Advertised object
+ * @param {{commit:string,createOnly?:boolean}} target - Saved object and recovery policy
+ */
+async function checkAncestor(transport, args, old, { commit, createOnly }) {
+  if (old.length !== commit.length || !/^[a-f0-9]+$/.test(old)) {
+    throw conflict('push refused: invalid remote object');
+  }
+  if (createOnly) {
+    throw conflict('push refused: recovery branch already exists');
+  }
+  const ancestor = await gitTry(
+    [...args, 'merge-base', '--is-ancestor', old, commit],
+    transport
+  );
+  if (ancestor === null) {
+    throw conflict(DIVERGED);
+  }
+}

@@ -8,6 +8,7 @@ import { createTestServices } from '#test/services.mjs';
 
 import { regressions } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
+import { generateSshKey, keyTools } from '../keys.mjs';
 import { approver } from '../land.mjs';
 import { control, controls, nextEntry, readLane, saveLane } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
@@ -136,7 +137,7 @@ for (const scenario of [
         metadata: { mergeSource, ...metadata },
       });
     }
-    await finish('Done', { commit: head, pushed: true });
+    await finish('Done', { commit: head, baseCommit: base, pushed: true });
     await t.services.reviews.tick();
     const [review] = await queue.list();
     assert.equal(review.baseRef, head);
@@ -147,16 +148,8 @@ for (const scenario of [
     await t.services.reviews.tick();
     await tick(ctx);
     const lane = await readLane(ctx, p);
-    assert.equal(lane.entries[0]?.state, 'rebasing', lane.entries[0]?.reason);
-    await finish('INTEGRATED', {
-      baseCommit: base,
-      committed: true,
-      pushed: true,
-      commits: 1,
-      mergeBranch: 'topic',
-      commit: head,
-    });
-    await tick(ctx);
+    assert.equal(lane.entries[0]?.state, 'checking', lane.entries[0]?.reason);
+    assert.equal(lane.entries[0].integration, undefined);
     await finish('', {
       baseCommit: base,
       mergeReport: [`1-${'a'.repeat(64)}`],
@@ -195,7 +188,7 @@ for (const scenario of [
     await control(ctx, approve, 'owner', true);
     await tick(ctx);
     const dependent = await queue.enqueue(input, { by: 'test' });
-    await finish('Done', { commit: moved, pushed: true });
+    await finish('Done', { commit: moved, baseCommit: base, pushed: true });
     await queue.enqueue(
       { ...input, parentId: dependent.id, kind: 'review', mode: 'ro' },
       { by: 'test' }
@@ -1321,7 +1314,7 @@ it('lands a manually reviewed job that was queued without a branch', async () =>
       metadata: { mergeSource, ...metadata },
     });
   }
-  await finish('Done', { commit: head, pushed: true });
+  await finish('Done', { commit: head, baseCommit: base, pushed: true });
   await queue.enqueue(
     { ...input, kind: 'review', mode: 'ro', parentId: work.id },
     { by: 'test' }
@@ -1330,16 +1323,8 @@ it('lands a manually reviewed job that was queued without a branch', async () =>
   await control(ctx, { action: 'add', id: work.id }, 'agent', false);
   await tick(ctx);
   let lane = await readLane(ctx, p);
-  assert.equal(lane.entries[0]?.state, 'rebasing', lane.entries[0]?.reason);
-  await finish('INTEGRATED', {
-    baseCommit: base,
-    committed: true,
-    pushed: true,
-    commits: 1,
-    mergeBranch: `vespiary/${work.id}`,
-    commit: head,
-  });
-  await tick(ctx);
+  assert.equal(lane.entries[0]?.state, 'checking', lane.entries[0]?.reason);
+  assert.equal(lane.entries[0].integration, undefined);
   await finish('', {
     baseCommit: base,
     mergeReport: [`1-${'a'.repeat(64)}`],
@@ -1363,4 +1348,59 @@ it('lands a manually reviewed job that was queued without a branch', async () =>
   assert.equal(lane.entries[0]?.state, 'landed', lane.entries[0]?.reason);
   const tip = await run('rev-parse', 'main');
   assert.equal(tip, head);
+});
+
+it('preserves both SSH signatures and IDs on a direct fast-forward', async () => {
+  await using t = await createTestServices();
+  const { run, base, source } = await repository(t.paths.home);
+  const { privateKey, publicKey } = await generateSshKey(keyTools(), 'test');
+  const key = join(t.paths.home, 'test-key');
+  await writeFile(key, privateKey, { mode: 0o600 });
+  const tree = await run('rev-parse', `${base}^{tree}`);
+  /** @param {string} parent - Prior commit */
+  const sign = parent =>
+    run(
+      '-c',
+      'gpg.format=ssh',
+      '-c',
+      `user.signingkey=${key}`,
+      'commit-tree',
+      '-S',
+      tree,
+      '-p',
+      parent,
+      '-m',
+      'signed'
+    );
+  const first = await sign(base);
+  const head = await sign(first);
+  await run('branch', '-f', 'topic', head);
+  const cwd = join(t.paths.home, 'direct');
+  await mkdir(cwd);
+  const result = await fastForward(
+    {
+      cwd,
+      env: {
+        PATH: process.env.PATH ?? '',
+        HOME: t.paths.home,
+        TMPDIR: t.paths.home,
+      },
+    },
+    {
+      source,
+      base: 'main',
+      branch: 'topic',
+      expected: base,
+      head,
+      reviewed: head,
+      reviewedBase: base,
+      method: 'direct',
+      verify: true,
+      publicKey,
+    },
+    async () => {}
+  );
+  assert.equal(result?.confirmed, true);
+  const landed = await run('rev-list', `${base}..main`);
+  assert.equal(landed, `${head}\n${first}`);
 });

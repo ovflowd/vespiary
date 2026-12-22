@@ -27,6 +27,7 @@ export async function failedReview(ctx, job, round) {
       head: round.head,
       verdict: 'review failed',
       reviewedSha: null,
+      reviewFailure: round.reviewFailure,
       blockers: [],
       minors: [],
     });
@@ -47,7 +48,7 @@ export async function failedReview(ctx, job, round) {
     return save(
       ctx,
       'stuck',
-      `${stage} failed after two retries. ${job.error ?? (job.state === 'succeeded' ? 'Invalid review output.' : job.id)}`
+      `${stage} failed after two retries. ${failureReason(job, round)}`
     );
   }
   data.retryAt = deps.clock.now() + 15000 * 2 ** (failures - 1);
@@ -75,4 +76,15 @@ async function standingEscalation(ctx) {
     await escalate(ctx, reason);
   }
   return Boolean(rule);
+}
+
+/** @param {Job} job - Failed attempt
+ * @param {import('./prompts.mjs').Round} [round] - Reviewer evidence */
+function failureReason(job, round) {
+  if (job.state !== 'succeeded') {
+    return job.error ?? job.id;
+  }
+  return round?.reviewFailure
+    ? `Invalid review output. ${round.reviewFailure}`
+    : (job.error ?? 'Invalid review output.');
 }

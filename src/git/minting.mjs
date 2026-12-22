@@ -100,7 +100,7 @@ const resourceId = id => {
  * @param {HostDeps} deps - fetch and the clock
  * @param {AppKey} app - The App
  * @param {string} path - `owner/repo`
- * @returns {Promise<number>} The installation id
+ * @returns {Promise<{id:number, workflows?:boolean}>} Installation and workflow access
  */
 export const installationFor = async (deps, app, path) => {
   const [owner, repo] = ownerRepo(path);
@@ -115,7 +115,12 @@ export const installationFor = async (deps, app, path) => {
     `find the App's installation on ${path} (install the App there)`
   );
 
-  return resourceId(response.body?.id);
+  return {
+    id: resourceId(response.body?.id),
+    workflows: response.body?.permissions
+      ? response.body.permissions.workflows === 'write'
+      : undefined,
+  };
 };
 
 /**
@@ -124,9 +129,9 @@ export const installationFor = async (deps, app, path) => {
  *
  * @param {HostDeps} deps - fetch and the clock
  * @param {AppKey} app - The App
- * @param {{ path: string, permissions: Record<string, string> }} request - The
+ * @param {{ path: string, permissions: Record<string, string>, jobPush?:boolean }} request - The
  * repository and the permissions
- * @returns {Promise<{ token: string, expiresAt: number | null }>} The token
+ * @returns {Promise<{ token: string, workflows?:boolean, expiresAt: number | null }>} The token
  */
 export const mintInstallationToken = async (deps, app, request) => {
   const installation = await installationFor(deps, app, request.path);
@@ -134,11 +139,17 @@ export const mintInstallationToken = async (deps, app, request) => {
   const jwt = appJwt(app.appId, app.privateKey, deps.now());
   const response = await hostRequest(
     deps.fetch,
-    `${app.apiUrl}/app/installations/${installation}/access_tokens`,
+    `${app.apiUrl}/app/installations/${installation.id}/access_tokens`,
     {
       method: 'POST',
       token: jwt,
-      body: { repositories: [repo], permissions: request.permissions },
+      body: {
+        repositories: [repo],
+        permissions:
+          request.jobPush && installation.workflows
+            ? { ...request.permissions, workflows: 'write' }
+            : request.permissions,
+      },
     }
   );
   expectOk(response, 'mint an installation token');
@@ -153,6 +164,9 @@ export const mintInstallationToken = async (deps, app, request) => {
   }
 
   return {
+    ...(installation.workflows !== undefined && {
+      workflows: installation.workflows,
+    }),
     token: mintedToken(response.body?.token, jwt),
     expiresAt: expires === undefined ? null : expiresAt,
   };

@@ -119,6 +119,88 @@ it('validates version, checkout, fingerprint and unique sites in the terminal bl
   }
 });
 
+it('retains the review job’s five-file evidence when rereading an approval', async () => {
+  await using t = await createTestServices();
+  const commit = '39063f882cfea273761e446ef5e6aca2adf9ba99';
+  const baseCommit = 'a473094ae1e9736db7f11101724b409d7a18a1e9';
+  const reviewFiles = [
+    'CHANGELOG.md',
+    'web/css/app.css',
+    'web/js/components/__tests__/notification-read.stories.mjs',
+    'web/js/components/__tests__/notifications.stories.mjs',
+    'web/js/lib/inbox-selection.mjs',
+  ];
+  const root = await setup(t, { convergence: 'converge' }, 'topic', {
+    checkout: { commit, baseCommit },
+  });
+  const { reviews, jobs } = t.services;
+  await reviews.tick();
+  const text = block('vespiary-review', {
+    version: 1,
+    head: commit,
+    status: 'complete',
+    inspected: {
+      sha: commit,
+      files: reviewFiles,
+      checks: [{ command: 'npm run typecheck', result: 'Passed' }],
+    },
+    findings: [],
+  }).replace('Completed inspection.', 'APPROVED');
+  const review = await finish(t, text, { baseCommit: commit, reviewFiles });
+  assert.equal(review.metadata.verdict, 'APPROVED');
+  const saved = await jobs.latestReview(root.id);
+  assert.equal(saved?.metadata.verdict, 'APPROVED');
+  assert.equal(saved?.metadata.reviewedSha, commit);
+  await reviews.tick();
+  const work = await jobs.get(root.id);
+  assert.equal(work.autopilot?.status, 'approved');
+});
+
+it('rejects partial path and index evidence even when most files are covered', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  await t.services.reviews.tick();
+  const reviewFiles = ['a', 'b', 'c'];
+  for (const files of [
+    ['a', 'b'],
+    [0, 2],
+    ['a', 'b', 'b'],
+    [0, 1, 3],
+    [0, 'b', 2],
+    ['a', 'b', 'x'],
+  ]) {
+    assert.equal(
+      parseFindings(
+        block('vespiary-review', {
+          version: 1,
+          head,
+          status: 'complete',
+          inspected: { ...inspected, files },
+          findings: [],
+        }),
+        head,
+        reviewFiles
+      ),
+      undefined
+    );
+  }
+  const review = await finish(t, report(head, []), {
+    baseCommit: head,
+    reviewFiles: [...paths, 'b'],
+  });
+  assert.equal(
+    review.metadata.reviewFailure,
+    'inspected.files covers 1 of 2 changed files.'
+  );
+  assert.equal(review.metadata.reviewedSha, null);
+  await t.services.reviews.tick();
+  const saved = await t.services.jobs.get(root.id);
+  assert.equal(
+    saved.autopilot?.history?.[0].reviewFailure,
+    review.metadata.reviewFailure
+  );
+});
+
 it('records a complete converge review with no findings as approved', async () => {
   await using t = await createTestServices();
   const root = await setup(t, { convergence: 'converge' });
@@ -554,7 +636,10 @@ it('stops automatic repairs after three invalid contracts', async () => {
   await finish(t, report(next, []));
   await reviews.tick();
   const waiting = await jobs.get(root.id);
-  assert.match(waiting.autopilot?.reason ?? '', /Invalid review output/);
+  assert.match(
+    waiting.autopilot?.reason ?? '',
+    /Invalid review output. Reported head differs from the pinned head/
+  );
   const pending = await queue.list({ state: 'queued' });
   assert.equal(pending.length, 0);
 });
@@ -1401,7 +1486,13 @@ it('checks compact and long inspection paths for review and triage', () => {
     };
     assert.ok(accepts(long, long));
     assert.ok(!accepts(large, large.slice(0, 1500)));
-    assert.ok(accepts(large, half));
+    assert.ok(
+      accepts(
+        large,
+        large.map((_, i) => i)
+      )
+    );
+    assert.equal(accepts(large, half), stage === 'triage');
     assert.ok(!accepts(large, half.slice(1)));
     assert.ok(!accepts(large, [...half, 0]));
     assert.ok(!accepts(large, [...half, 3000]));

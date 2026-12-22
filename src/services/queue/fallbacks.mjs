@@ -1,5 +1,7 @@
+import { checkWorker } from '#git/repair-policy.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 
+import { toJob } from '../job-model.mjs';
 import { toJson } from '../utils.mjs';
 import { providerPinned, schedulingMetadata } from './metadata.mjs';
 import { fallbackTarget, selectNodeTarget } from './model.mjs';
@@ -201,6 +203,9 @@ const replacement = async (
 const routeUnavailable = async (deps, candidate, options) => {
   const { now, reasons } = options;
   const metadata = schedulingMetadata(candidate);
+  if (candidate.created_by === 'merge-queue' && metadata.hunkOnly) {
+    return reasons.has(candidate.provider) ? null : false;
+  }
   let reason = reasons.get(candidate.provider);
   if (rejected(candidate, metadata)) {
     reason = 'rejected the model';
@@ -254,6 +259,16 @@ const explain = (target, reason) => {
 export const routeJob = async (deps, candidate, nodeId, routing) => {
   try {
     selectNodeTarget(candidate, nodeId);
+    if (
+      candidate.created_by === 'merge-queue' &&
+      schedulingMetadata(candidate).hunkOnly
+    ) {
+      const project = await deps.projects.get(candidate.project_id, {
+        idOnly: true,
+      });
+      const settings = await deps.settings.getAll();
+      checkWorker(toJob(candidate), project, settings);
+    }
     if (!routing) {
       return false;
     }

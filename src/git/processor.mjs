@@ -11,6 +11,9 @@ import { saveOutcome, deliver } from './queue-audit.mjs';
 import { leaseKey, leased } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { requeue, retryTransient } from './queue-retry.mjs';
+import { allowGrant } from './repair-policy.mjs';
+import { assertPolicy, retryRepair, verifyRepair } from './repair.mjs';
+import { restack, prepareFollowers } from './train.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
@@ -32,16 +35,22 @@ async function land(ctx, p, work) {
       e.checkedHead !== e.candidate
     );
   }
-  const integration = await jobs.get(e.integration ?? '');
   const fresh = { ...e };
-  validateIntegration(
-    integration,
-    fresh,
-    source.metadata.mergeSource,
-    policy.mergeMethod
-  );
-  if (fresh.candidate !== e.candidate || fresh.branch !== e.branch) {
-    return requeue(work, policy, ctx.clock.now(), true);
+  if (e.direct) {
+    if (e.head !== e.candidate) {
+      throw conflict('Reviewed candidate changed');
+    }
+  } else {
+    const integration = await jobs.get(e.integration ?? '');
+    validateIntegration(
+      integration,
+      fresh,
+      source.metadata.mergeSource,
+      policy.mergeMethod
+    );
+    if (fresh.candidate !== e.candidate || fresh.branch !== e.branch) {
+      return requeue(work, policy, ctx.clock.now(), true);
+    }
   }
   await compare(ctx, fresh, policy, source.metadata.mergeSource);
   if (fresh.state !== 'needs decision') {
@@ -65,7 +74,7 @@ async function land(ctx, p, work) {
  * @param {Project} p - Git project
  * @param {QueueWork} work - Current entry and resources held until persistence */
 async function advance(ctx, p, work) {
-  const { lane, entry: e } = work;
+  const { entry: e } = work;
   const { jobs } = ctx.services;
   const policy = await policyFor(ctx, p);
 
@@ -77,12 +86,12 @@ async function advance(ctx, p, work) {
     e.reason = 'Superseded by newer reviewed work';
     return;
   }
+  await assertPolicy(ctx, e, policy, e.state === 'landing');
   if (e.state === 'landing') {
     return land(ctx, p, work);
   }
   if (e.state === 'waiting') {
-    e.base = await remote(ctx, p, work);
-    await integrate(ctx, work, policy, source);
+    await integrate(ctx, p, work, source);
     return;
   }
   if (e.state === 'rebasing') {
@@ -93,34 +102,7 @@ async function advance(ctx, p, work) {
     return requeue(work, policy, ctx.clock.now());
   }
 
-  const checking = e.state === 'checking';
-  if (checking) {
-    await compare(ctx, e, policy, source.metadata.mergeSource);
-    if (e.state === 'checking') {
-      return;
-    }
-  }
-  await requestLanding(ctx, p, work, policy);
-  const who = approver(
-    lane,
-    e,
-    ctx.clock.now(),
-    policy.approvalMode === 'standing'
-  );
-  if (policy.waitForRequiredCI && (checking || who)) {
-    const ready = await ciReady(ctx, p, lane, e);
-    if (!ready) {
-      e.state = 'checking';
-      return;
-    }
-  }
-  if (nextEntry(lane) !== e) {
-    return;
-  }
-  if (who) {
-    e.actor = who;
-    e.state = 'landing';
-  }
+  return decide(ctx, p, work, { source, policy });
 }
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - One project
@@ -132,6 +114,25 @@ export async function processProject(ctx, p, base) {
     processLane(ctx, p, { base: target, id })
   );
 }
+/** @param {Pick<QueueWork,'lane'|'entry'>} work - Failed work
+ * @param {{pauseOnRedBase:boolean}} policy - Lane safety
+ * @param {unknown} error - Cause
+ * @param {string} reason - Scrubbed cause */
+function park({ lane, entry }, policy, error, reason) {
+  const unknown = error instanceof UnknownSwap;
+  if (
+    unknown ||
+    (policy.pauseOnRedBase && entry.baseline?.some(v => v !== 'ok'))
+  ) {
+    lane.paused = true;
+  }
+  entry.state = unknown ? 'unknown: verify' : 'failed';
+  if (entry.repair) {
+    entry.repair.stage = 'parked';
+  }
+  delete entry.approved;
+  entry.reason = reason;
+}
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {{base:string,id:string}} claim - Leased branch */
@@ -142,6 +143,7 @@ async function processLane(ctx, p, { base, id }) {
   const policy = await policyFor(ctx, p);
 
   await sweep(ctx, p, lane, policy.staleDays);
+  restack(lane);
   const entry = nextEntry(lane);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
     if (JSON.stringify(old) !== JSON.stringify(lane)) {
@@ -163,18 +165,20 @@ async function processLane(ctx, p, { base, id }) {
       !(error instanceof UnknownSwap) &&
       retryTransient(lane, entry, reason, ctx.clock.now())
     ) {
+      restack(lane);
       await saveLane(ctx, old, lane);
       return;
     }
-    if (policy.pauseOnRedBase && entry.baseline?.some(v => v !== 'ok')) {
-      lane.paused = true;
-    }
-    entry.state = error instanceof UnknownSwap ? 'unknown: verify' : 'failed';
-    if (error instanceof UnknownSwap) {
-      lane.paused = true;
-    }
-    delete entry.approved;
-    entry.reason = reason;
+    park({ lane, entry }, policy, error, reason);
+  }
+  restack(lane);
+  if (nextEntry(lane) === entry) {
+    await prepareFollowers(
+      ctx,
+      p,
+      { entry, lane, cleanup },
+      policy.preparationConcurrency
+    );
   }
   delete entry.inFlight;
   await persist(ctx, p, old, { lane, entry, cleanup });
@@ -214,6 +218,17 @@ async function persist(ctx, p, old, { lane, entry }) {
  * @param {Entry} entry - Processed work */
 async function notify(ctx, p, lane, entry) {
   const policy = await policyFor(ctx, p);
+  if (entry.state === 'failed' && entry.repair) {
+    await ctx.services.requests.post({
+      source: 'web',
+      kind: 'approval',
+      fromLabel: 'Merge queue',
+      title: 'Review a parked conflict repair',
+      options: ['Inspect and retry', 'Leave parked'],
+      text: `${p.name} on ${lane.base} could not integrate ${entry.id}. ${entry.reason}. Use View repair in the merge queue before retrying.`,
+    });
+    return;
+  }
   if (
     entry.state === 'failed' &&
     entry.credentials !== 3 &&
@@ -336,5 +351,50 @@ function assertReady(entry) {
   delete entry.retryAt;
   if (entry.inFlight) {
     throw new UnknownSwap();
+  }
+  if (entry.unverified) {
+    throw conflict(entry.unverified);
+  }
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {QueueWork} work - Active entry
+ * @param {Pick<import('./repair.mjs').Request,'source'|'policy'>} inputs - Current requirements */
+async function decide(ctx, p, work, { source, policy }) {
+  const { entry: e, lane } = work;
+  const checking = e.state === 'checking';
+  if (checking) {
+    try {
+      await compare(ctx, e, policy, source.metadata.mergeSource);
+    } catch (error) {
+      if (
+        !e.repair?.pending ||
+        !String(error).includes('New failures in checks')
+      ) {
+        throw error;
+      }
+      return retryRepair({ ctx, e, source, policy }, String(error));
+    }
+    if (e.state === 'checking') {
+      return;
+    }
+  }
+  await verifyRepair(ctx, e);
+  await requestLanding(ctx, p, work, policy);
+  const who = approver(lane, e, ctx.clock.now(), allowGrant(policy, e));
+  if (policy.waitForRequiredCI && (checking || who)) {
+    const ready = await ciReady(ctx, p, lane, e);
+    if (!ready) {
+      e.state = 'checking';
+      return;
+    }
+  }
+  if (nextEntry(lane) !== e) {
+    return;
+  }
+  if (who) {
+    e.actor = who;
+    e.state = 'landing';
   }
 }

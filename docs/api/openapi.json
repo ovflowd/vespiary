@@ -3280,7 +3280,7 @@
           "Jobs"
         ],
         "summary": "List merge queues and standing approvals",
-        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch.",
+        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status and queuedBehind. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation.",
         "responses": {
           "200": {
             "description": "OK",
@@ -6486,6 +6486,33 @@
                     "default": {},
                     "type": "object",
                     "properties": {
+                      "mergeQueue": {
+                        "type": "object",
+                        "properties": {
+                          "repair": {
+                            "type": "object",
+                            "properties": {
+                              "models": {
+                                "maxItems": 12,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 200,
+                                  "pattern": "^[a-z]+(?::[^\\s]+)?$"
+                                }
+                              }
+                            },
+                            "required": [
+                              "models"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "repair"
+                        ],
+                        "additionalProperties": false
+                      },
                       "memory": {
                         "default": {},
                         "type": "object",
@@ -8275,6 +8302,12 @@
                           "keep"
                         ]
                       },
+                      "preparationConcurrency": {
+                        "default": 2,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 16
+                      },
                       "speculativeGroupSize": {
                         "default": 1,
                         "type": "integer",
@@ -8298,6 +8331,104 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 100
+                      },
+                      "conflicts": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "repairModels": {
+                        "default": [],
+                        "maxItems": 12,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 200,
+                          "pattern": "^[a-z]+(?::[^\\s]+)?$"
+                        }
+                      },
+                      "maxRepairAttempts": {
+                        "default": 4,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 12
+                      },
+                      "requireLightweightReview": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "autoLandAfterRepair": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "regenerate": {
+                        "default": [
+                          {
+                            "paths": [
+                              "package-lock.json"
+                            ],
+                            "command": [
+                              "npm",
+                              "install",
+                              "--package-lock-only",
+                              "--ignore-scripts"
+                            ]
+                          },
+                          {
+                            "paths": [
+                              "THIRD_PARTY_NOTICES"
+                            ],
+                            "command": [
+                              "node",
+                              "scripts/licenses.mjs",
+                              "--write"
+                            ]
+                          },
+                          {
+                            "paths": [
+                              "docs/api/openapi.json",
+                              "docs/api.md"
+                            ],
+                            "command": [
+                              "npm",
+                              "run",
+                              "docs:api"
+                            ]
+                          }
+                        ],
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "paths": {
+                              "minItems": 1,
+                              "maxItems": 32,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 255,
+                                "pattern": "^(?!\\/|.*(?:^|\\/)\\.{1,2}(?:\\/|$))[^\\0\\\\]+$"
+                              }
+                            },
+                            "command": {
+                              "minItems": 1,
+                              "maxItems": 64,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2048,
+                                "pattern": "^[^\\0]+$"
+                              }
+                            }
+                          },
+                          "required": [
+                            "paths",
+                            "command"
+                          ],
+                          "additionalProperties": false
+                        }
                       },
                       "staleDays": {
                         "default": 30,

@@ -30,8 +30,10 @@ It also checks the default branch tip every five minutes for direct pushes. A ne
 the previous observation. A short-lived intermediate tip can be missed. The daemon uses
 conditional reads and backs off for GitHub rate limits. It polls queued and running commits
 after 15 seconds, then 60 seconds, then every five minutes for at most two hours. Passing,
-failing, cancelled and empty results stop run polling. **CI none** means GitHub returned
-no matching runs. Use **Refresh CI** after a rerun or if GitHub registered a workflow late.
+failing and cancelled results stop run polling. **CI none** means GitHub returned no matching
+runs. An empty result also stops polling for a job commit. For a new default branch tip, the
+daemon keeps reading for about ten minutes in case GitHub registers a workflow late.
+Use **Refresh CI** after a rerun or a later registration.
 
 ## Respond to a failure
 

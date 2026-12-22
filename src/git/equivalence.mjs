@@ -1,4 +1,5 @@
 import { conflict } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
 import { access, includesCommit, fetchHistory } from './land.mjs';
@@ -53,8 +54,8 @@ export async function contains(options, { source, tip }, entry) {
   if (!reviewedBase) {
     return false;
   }
-  const ancestor = await includesCommit(options, tip, head);
-  if (!ancestor) {
+  const present = await includesCommit(options, head, head);
+  if (!present) {
     const fetched = await gitTry(
       ['fetch', '--no-tags', '--', source, head],
       options
@@ -85,6 +86,137 @@ export async function contains(options, { source, tip }, entry) {
   return merged?.trim() === target.trim();
 }
 
+/** @param {Lane} lane - Stored replacement links
+ * @param {Entry} entry - Latest approved work */
+function replaced(lane, entry) {
+  const ids = new Set([entry.id]);
+  // An entry can only be replaced by newer work.
+  return lane.entries
+    .toSorted((a, b) => b.id.localeCompare(a.id))
+    .filter(row => {
+      const linked = Boolean(row.supersededBy && ids.has(row.supersededBy));
+      if (linked) {
+        ids.add(row.id);
+      }
+      return linked;
+    });
+}
+
+/** Extend a review only onto the exact head approved before it. Anything
+ * between the two was never reviewed, even if both belong to one series.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Entry} entry - Latest approved work
+ * @param {Entry[]} rows - Work it replaced
+ * @returns {Promise<string[]>} Range starts, newest first */
+async function contiguous(ctx, entry, rows) {
+  const { jobs } = ctx.services;
+  const pending = new Set(rows);
+  const bases = [];
+  /** @type {Entry|undefined} */
+  let row = entry;
+  while (row) {
+    /** @type {Job|null} */
+    const job = await jobs.get(row.id).catch(() => null);
+    /** @type {string|undefined} */
+    let base;
+    if (job) {
+      base = await originalBase(ctx, job);
+    }
+    if (!base) {
+      return [];
+    }
+    bases.push(base);
+    row = [...pending].find(item => item.head === base);
+    if (row) {
+      pending.delete(row);
+      const review = await jobs.latestReview(row.id);
+      if (review?.id !== row.review) {
+        break;
+      }
+    }
+  }
+  return bases;
+}
+
+/** Derive ranges from jobs and trust a combined range only with the
+ * boundaries that produced it.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Persisted replacement links
+ * @param {Entry[]} entries - Live work */
+async function boundaries(ctx, lane, entries) {
+  /** @type {Map<Entry,string[]>} */
+  const unproven = new Map();
+  for (const entry of entries) {
+    delete entry.unverified;
+    const rows = replaced(lane, entry);
+    if (!rows.length && entry.reviewedBase) {
+      continue;
+    }
+    const bases = await contiguous(ctx, entry, rows);
+    /** @type {string|undefined} */
+    let base;
+    if (bases.length < 2) {
+      base = bases[0];
+      delete entry.range;
+    } else if (entry.range?.bases.join() === bases.join()) {
+      base = entry.range.base;
+    } else {
+      delete entry.range;
+      delete entry.inspected;
+      entry.unverified = 'Reviewed range not verified';
+      unproven.set(entry, bases);
+    }
+    if (entry.reviewedBase !== base) {
+      delete entry.inspected;
+    }
+    entry.reviewedBase = base;
+  }
+  return unproven;
+}
+
+/** @param {import('#executor/types.d.ts').GitOptions} options - Private repo
+ * @param {string} source - Pinned remote
+ * @param {Entry} entry - Latest approved work
+ * @param {string[]} bases - Contiguous boundaries */
+async function prove(options, source, entry, bases) {
+  const { head } = entry;
+  const present = await includesCommit(options, head, head);
+  if (!present) {
+    await git(['fetch', '--no-tags', '--', source, head], options);
+  }
+  const base = await combine(options, head, bases);
+  entry.reviewedBase = base;
+  entry.range = { bases, base };
+  delete entry.unverified;
+}
+
+/** Overlapping paths could cancel a change from an earlier review.
+ * @param {import('#executor/types.d.ts').GitOptions} options - Local history
+ * @param {string} head - Newest commit
+ * @param {string[]} ranges - Newest boundary first */
+async function combine(options, head, ranges) {
+  let end = head;
+  const paths = new Set();
+  for (const base of ranges) {
+    const valid = await includesCommit(options, end, base);
+    if (!valid) {
+      return;
+    }
+    const diff = await git(
+      ['diff', '--no-renames', '--name-only', '-z', base, end],
+      options
+    );
+    for (const file of diff.split('\0').filter(Boolean)) {
+      if (paths.has(file)) {
+        return;
+      }
+      paths.add(file);
+    }
+    end = base;
+  }
+  return end;
+}
+
 /** Share one target fetch across all waiting entries. Unavailable history
  * leaves work eligible for normal integration and credential retries.
  * @param {ModuleContext} ctx - Daemon
@@ -92,6 +224,7 @@ export async function contains(options, { source, tip }, entry) {
  * @param {Lane} lane - Current queue
  * @param {Entry[]} entries - Work to inspect */
 async function inspect(ctx, p, lane, entries) {
+  const unproven = await boundaries(ctx, lane, entries);
   await using cleanup = new AsyncDisposableStack();
   try {
     const { options } = await access(ctx, p, cleanup, entries[0]);
@@ -116,6 +249,15 @@ async function inspect(ctx, p, lane, entries) {
     await git(['init', '--bare', '--quiet'], options);
     await fetchHistory(options, p.source, lane.base, tip);
     for (const entry of pending) {
+      const bases = unproven.get(entry);
+      if (bases) {
+        try {
+          await prove(options, p.source, entry, bases);
+        } catch (error) {
+          entry.unverified = scrubText(String(error));
+          continue;
+        }
+      }
       const found = await contains(options, { source: p.source, tip }, entry);
       if (found !== undefined) {
         entry.inspected = tip;
@@ -127,6 +269,11 @@ async function inspect(ctx, p, lane, entries) {
     return refs;
   } catch (error) {
     ctx.log.warn({ err: error }, 'Could not inspect merge history');
+    for (const entry of unproven.keys()) {
+      if (entry.unverified) {
+        entry.unverified = scrubText(String(error));
+      }
+    }
   }
 }
 
@@ -183,7 +330,6 @@ export async function rejectDuplicate(ctx, p, lane, job) {
       throw conflict('Source branch or reviewed commit already queued');
     }
   }
-  added.reviewedBase = await originalBase(ctx, job);
   await inspect(ctx, p, lane, [added]);
 }
 
@@ -201,20 +347,12 @@ export async function sweep(ctx, p, lane, staleDays) {
   ) {
     return;
   }
+  await prune(ctx, p, lane);
   const entries = lane.entries.filter(live);
   if (!entries.length) {
     return;
   }
-  for (const e of entries) {
-    if (!e.reviewedBase) {
-      const job = await ctx.services.jobs.get(e.id).catch(() => null);
-      if (job) {
-        e.reviewedBase = await originalBase(ctx, job);
-      }
-    }
-  }
   const refs = await inspect(ctx, p, lane, entries);
-  await prune(ctx, p, lane);
   for (const e of entries.filter(live)) {
     if (ctx.clock.now() - e.reviewedAt > staleDays * 86400000) {
       retire(e, `Review older than ${staleDays} days`);

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { describe, it } from 'node:test';
 
 import { git, gitConfigEnv, gitEnv } from '../git.mjs';
@@ -83,6 +85,43 @@ it('distinguishes HTTP status codes from digits in a scratch path', async () => 
     await assert.rejects(
       git(['-C', path, 'ls-remote'], { env: gitEnv(process.env) }),
       { message: `git transport failed: ${reason}` }
+    );
+  }
+});
+
+it('classifies an HTTP error by the transport and still shows its body', async t => {
+  let answer = { code: 500, body: 'Internal Server Error' };
+  const server = createServer((_req, res) => {
+    res.writeHead(answer.code, { 'Content-Type': 'text/plain' });
+    res.end(answer.body);
+  });
+  server.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const { port } = /** @type {import('node:net').AddressInfo} */ (
+    server.address()
+  );
+  const url = `http://127.0.0.1:${port}/o/r.git`;
+  const list = () => git(['ls-remote', url], { env: gitEnv(process.env) });
+  await assert.rejects(list(), {
+    message: 'git transport failed: network error: Internal Server Error',
+  });
+  answer = { code: 403, body: 'Permission to o/r.git denied to bot.' };
+  await assert.rejects(list(), {
+    message:
+      'git transport failed: authentication failed: Permission to o/r.git denied to bot.',
+  });
+  for (const [code, name, reason] of /** @type {const} */ ([
+    [500, 'authentication-svc', 'network error'],
+    [404, 'network', 'rejected'],
+  ])) {
+    answer = { code, body: 'Request failed.' };
+    const remote = `http://127.0.0.1:${port}/${name}.git`;
+    await assert.rejects(
+      git(['ls-remote', remote], { env: gitEnv(process.env) }),
+      {
+        message: `git transport failed: ${reason}: Request failed.`,
+      }
     );
   }
 });

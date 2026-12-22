@@ -365,7 +365,12 @@ it('approves complete converge reports with no findings and nothing else', () =>
       [text.replace(/\n```\s*$/, ''), commit],
       [`I could not inspect the code.\n${text}`, commit],
     ]) {
-      assert.deepEqual(parseReview(row, report, commit, actual), failed);
+      const result = parseReview(row, report, commit, actual);
+      assert.ok('reviewFailure' in result && result.reviewFailure);
+      assert.deepEqual(result, {
+        ...failed,
+        reviewFailure: result.reviewFailure,
+      });
     }
   }
   const { head: commit, text } = convergeReports.approve;

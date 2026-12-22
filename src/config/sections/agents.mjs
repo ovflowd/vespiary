@@ -17,6 +17,7 @@ import {
 } from '../fields.mjs';
 import { isPlainObject } from '../plain-object.mjs';
 import { memoryPoolSchema } from './capacity.mjs';
+import { repairModels } from './merge-queue.mjs';
 
 /** The id of the orchestrator configured by the section's own fields. */
 export const MAIN_ORCHESTRATOR = 'main';
@@ -112,6 +113,9 @@ export const spawnPolicy = z.strictObject({
 });
 export const swarmSchema = z
   .strictObject({
+    mergeQueue: z
+      .strictObject({ repair: z.strictObject({ models: repairModels }) })
+      .optional(),
     memory: memoryPoolSchema,
     spawn: spawnPolicy.prefault({}),
     memoryTokens: z.number().int().min(0).max(16000).default(1500),

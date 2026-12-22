@@ -7,6 +7,11 @@ import { digest } from './queue-policy.mjs';
 /** @param {string} source - Project remote
  * @param {string} base - Protected branch */
 export const leaseKey = (source, base) => `base:${digest(source)}:${base}`;
+/** Each entry has at most one integration worker.
+ * @param {string} source - Project remote
+ * @param {string} base - Protected branch
+ * @param {string} id - Queue entry */
+export const trainKey = (source, base, id) => `${leaseKey(source, base)}:${id}`;
 /** @param {ModuleContext} ctx - Leader
  * @param {string} key - Base lease key
  * @param {string|undefined} id - Attempt recorded before sending the write */
@@ -27,14 +32,44 @@ export async function leased(ctx, key, work) {
   if (old?.until > now) {
     return;
   }
-  const lease = { id: randomUUID(), until: now + 600000 };
+  let lease = {
+    id: randomUUID(),
+    owner: ctx.nodeId,
+    started: now,
+    heartbeat: now,
+    until: now + 600000,
+  };
   const won = await kv.compareAndSet(ns, key, old, lease);
   if (!won) {
     return;
   }
+  // Wait for an outstanding renewal before releasing the exact CAS value.
+  let pending = Promise.resolve();
+  /** @param {Promise<void>} previous - Serialize concurrent heartbeats */
+  async function renew(previous) {
+    await previous;
+    try {
+      const heartbeat = ctx.clock.now();
+      if (heartbeat >= lease.until) {
+        return;
+      }
+      const updated = { ...lease, heartbeat, until: heartbeat + 600000 };
+      const held = await kv.compareAndSet(ns, key, lease, updated);
+      if (held) {
+        lease = updated;
+      }
+    } catch (err) {
+      ctx.log.warn({ err }, 'Could not renew landing lease');
+    }
+  }
+  const timer = setInterval(() => {
+    pending = renew(pending);
+  }, 60000);
   try {
     await work(lease.id);
   } finally {
+    clearInterval(timer);
+    await pending;
     await kv.compareAndSet(ns, key, lease, undefined);
   }
 }

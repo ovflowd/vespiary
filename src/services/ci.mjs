@@ -189,6 +189,22 @@ export async function jobWithCi(services, job, admin) {
     : shown;
 }
 
+/** Keep the last observation for context, including snapshots from older daemons.
+ * @param {Snapshot} snapshot - Branch observation
+ * @param {string} problem - Reason for invalidation
+ * @returns {Snapshot} Inactive observation */
+export function stale(snapshot, problem) {
+  const { current, observedAt, red: incident, ...rest } = snapshot;
+  const last = current
+    ? {
+        sha: current.sha,
+        state: current.state,
+        at: observedAt ?? incident?.at ?? snapshot.started,
+      }
+    : snapshot.last;
+  return { ...rest, last, problem };
+}
+
 /** Scope before loading any incident details.
  * @param {ServiceDeps} deps - Database
  * @param {string[]|null} ids - Readable projects
@@ -203,7 +219,12 @@ async function red({ store }, ids, notify) {
   );
   return rows.flatMap(r => {
     const s = /** @type {Snapshot} */ (JSON.parse(r.snapshot));
-    if (!s.red) {
+    if (
+      !s.red ||
+      s.problem ||
+      s.current?.state !== 'failing' ||
+      s.current.sha !== s.red.sha
+    ) {
       return [];
     }
     const p = {
@@ -231,6 +252,28 @@ export function createCiService(deps) {
     /** @param {string} id - Project
      * @param {string} [sha] - Published job commit */
     schedule: (id, sha) => schedule(deps, id, sha),
+    /** Invalidate a confirmed landing before the next observer tick.
+     * @param {string} id - Project
+     * @param {string} branch - Updated ref */
+    async landed(id, branch) {
+      await schedule(deps, id);
+      const row = await store.get(
+        "SELECT snapshot,revision FROM ci_watch WHERE project_id=? AND target=''",
+        [id]
+      );
+      if (!row) {
+        return;
+      }
+      const snapshot = /** @type {Snapshot} */ (JSON.parse(row.snapshot));
+      if (snapshot.branch === branch && snapshot.current) {
+        await save(
+          deps,
+          { project: id, target: '', revision: row.revision, due: 0, snapshot },
+          stale(snapshot, 'Branch updated. Checking CI.'),
+          { due: 0 }
+        );
+      }
+    },
     /** @param {Job[]} jobs - Page */
     decorate: jobs => decorate(deps, jobs),
     /** @param {Watch} watch - Original work
@@ -280,6 +323,11 @@ export function withCi(project, mains) {
   const saved = mains.get(project.id);
   const ci =
     settings.observe && saved?.config === fingerprint(project) ? saved : {};
-  const { current, history, problem, branch } = ci;
-  return { ...project, ci: { settings, current, history, problem, branch } };
+  const { current, last, history, problem, branch } = ci.problem
+    ? stale(ci, ci.problem)
+    : ci;
+  return {
+    ...project,
+    ci: { settings, current, last, history, problem, branch },
+  };
 }

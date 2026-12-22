@@ -145,10 +145,10 @@ const refreshed = async (deps, account, secret) => {
  *
  * @param {CredentialDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
- * @param {{ repo?: string | null, permissions?: Readonly<Record<string, string>> }}
+ * @param {{ repo?: string | null, jobPush?:boolean, permissions?: Readonly<Record<string, string>> }}
  * [scope] - The repository an App token is for, and its permissions (clone
  * and push by default)
- * @returns {Promise<{ token: string, expiresAt: number | null, minted: boolean,refreshDetail?:string, apiHost:HostDeps,checkCurrent?:()=>Promise<void> }>}
+ * @returns {Promise<{ token: string, expiresAt: number | null, minted: boolean,workflows?:boolean,refreshDetail?:string, apiHost:HostDeps,checkCurrent?:()=>Promise<void> }>}
  * The token, its expiry and whether it was minted now
  */
 export const httpsToken = async (deps, account, scope = {}) => {
@@ -192,6 +192,7 @@ export const httpsToken = async (deps, account, scope = {}) => {
       },
       {
         path: scope.repo,
+        jobPush: scope.jobPush,
         permissions: { ...(scope.permissions ?? APP_TRANSPORT_PERMISSIONS) },
       }
     );
@@ -250,8 +251,8 @@ export const apiCredential = async (deps, account) => {
  * @param {CredentialDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
  * @param {import('./hosts.mjs').RepositoryTarget} repo - The repository
- * @param {boolean} [write] - Whether to probe write access
- * @returns {Promise<{transport: Transport, minted: boolean, checkCurrent?:()=>Promise<void>}>} The credential
+ * @param {boolean|'push'} [write] - Write probe or actual job publication
+ * @returns {Promise<{transport: Transport, minted: boolean, workflows?:boolean, checkCurrent?:()=>Promise<void>}>} The credential
  */
 export const transportFor = async (deps, account, repo, write = false) => {
   const base = installationBase(account);
@@ -268,11 +269,13 @@ export const transportFor = async (deps, account, repo, write = false) => {
 
   const token = await httpsToken(deps, account, {
     repo: path,
+    jobPush: write === 'push',
     ...(write ? {} : { permissions: { contents: 'read', metadata: 'read' } }),
   });
 
   return {
     minted: token.minted,
+    workflows: token.workflows,
     checkCurrent: token.checkCurrent,
     transport: {
       kind: 'https',

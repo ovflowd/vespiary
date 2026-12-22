@@ -3,6 +3,12 @@
 `vespiary` runs the daemon, sets up a node and controls a running one. Everything the dashboard
 does, the CLI does too. `vespiary <command> --help` lists every subcommand and flag.
 
+## Merge queue
+
+Run `vespiary merge-queue ls` to see which job is landing, how many jobs are ahead of
+each waiting entry and why work is blocked. Add `--json` for lock details and retired
+entries. See the [merge queue guide](merge-queue.md) for retry and approval commands.
+
 ## Local and remote
 
 On the daemon's machine, the CLI talks to it over the unix socket

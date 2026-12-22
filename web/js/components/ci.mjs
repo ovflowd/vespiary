@@ -19,6 +19,7 @@ const tones = {
   failing: 'danger',
   cancelled: 'warn',
   none: 'neutral',
+  unknown: 'neutral',
 };
 
 /** @param {{ci?:Chip}} props - Observed commit */
@@ -96,17 +97,21 @@ export function CiSettings({ value, onChange }) {
 /** @param {{project:any}} props - Visible GitHub project */
 export function ProjectCi({ project }) {
   const { id, name, ci } = project;
-  const { branch, current, history, problem, settings } = ci;
+  const { branch, current, last, history, problem, settings } = ci;
   if (!settings.observe) {
     return html`<p>CI observation is off.</p>`;
   }
+  const empty = problem
+    ? html`<${CiChip} ci=${{ state: 'unknown' }} />`
+    : 'No result yet';
   return html`<section class="stack" aria-label="Continuous integration">
     <div class="row">
       <strong>${branch ?? project.defaultBranch ?? 'Default branch'}</strong>
-      ${current ? html`<code>${current.sha.slice(0, 12)}</code><${CiChip} ci=${current} />` : 'No result yet'}
+      ${current ? html`<code>${current.sha.slice(0, 12)}</code><${CiChip} ci=${current} />` : empty}
       <${RefreshCi} project=${id} />
       ${current?.state === 'failing' && html`<${CiActions} target=${{ project: id, name, sha: current.sha, url: current.url }} />`}
     </div>
+    ${last && html`<p>Out of date · <code>${last.sha.slice(0, 12)}</code> was ${last.state} <${Time} at=${last.at} /></p>`}
     ${problem && html`<p role="status">${problem}</p>`}
     ${current?.failures?.length > 0 && html`<p>Failed jobs and checks · ${current.failures.join(', ')}</p>`}
     <h3>Last 10 runs</h3>

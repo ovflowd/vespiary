@@ -45,6 +45,7 @@ const Command = ({ label, value, onChange }) => {
 
 /** @type {Record<string,string>} */
 const labels = {
+  paths: 'Output paths',
   cwd: 'Working directory',
   timeoutSeconds: 'Timeout (seconds)',
   network: 'Network access',
@@ -181,6 +182,7 @@ const ItemActions = ({ label, length, index, move, remove }) => {
 /** @type {Record<string,[string,any]>} */
 const entries = {
   checks: ['check', []],
+  regenerate: ['generator', { paths: [], command: [] }],
   rules: ['rule', { action: 'branch' }],
   requiredReviewers: ['reviewer group', { path: '', reviewers: [] }],
 };

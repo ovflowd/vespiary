@@ -1,5 +1,38 @@
 import { z } from 'zod';
 
+import { providerId } from '../fields.mjs';
+
+export const repairModels = z
+  .array(
+    z
+      .string()
+      .max(200)
+      .regex(/^[a-z]+(?::[^\s]+)?$/)
+      .refine(
+        value => providerId.safeParse(value.split(':')[0]).success,
+        'Unknown repair provider'
+      )
+  )
+  .max(12);
+const output = z
+  .string()
+  .min(1)
+  .max(255)
+  .regex(/^(?!\/|.*(?:^|\/)\.{1,2}(?:\/|$))[^\0\\]+$/);
+const generator = z.strictObject({
+  paths: z.array(output).min(1).max(32),
+  command: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(2048)
+        .regex(/^[^\0]+$/)
+    )
+    .min(1)
+    .max(64),
+});
+
 export const baseBranch = z
   .string()
   .max(255)
@@ -31,11 +64,34 @@ export const landPolicy = z.strictObject({
     .default([]),
   allowBaselineFailures: z.boolean().default(true),
   mergeMethod: z.enum(['squash', 'rebase', 'keep']).default('squash'),
+  preparationConcurrency: z.int().min(1).max(16).default(2),
   speculativeGroupSize: z.int().min(1).max(1).default(1),
   waitForRequiredCI: z.boolean().default(false),
   pauseOnRedBase: z.boolean().default(false),
   requeueOnMovedBase: z.boolean().default(true),
   maxRetries: z.int().min(0).max(100).default(3),
+  conflicts: z.boolean().default(true),
+  repairModels: repairModels.default([]),
+  maxRepairAttempts: z.int().min(0).max(12).default(4),
+  requireLightweightReview: z.boolean().default(true),
+  autoLandAfterRepair: z.boolean().default(true),
+  regenerate: z
+    .array(generator)
+    .max(32)
+    .default([
+      {
+        paths: ['package-lock.json'],
+        command: ['npm', 'install', '--package-lock-only', '--ignore-scripts'],
+      },
+      {
+        paths: ['THIRD_PARTY_NOTICES'],
+        command: ['node', 'scripts/licenses.mjs', '--write'],
+      },
+      {
+        paths: ['docs/api/openapi.json', 'docs/api.md'],
+        command: ['npm', 'run', 'docs:api'],
+      },
+    ]),
   staleDays: z.int().min(1).max(3650).default(30),
   queueFixOnFailure: z.boolean().default(false),
 });

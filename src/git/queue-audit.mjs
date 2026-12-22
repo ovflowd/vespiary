@@ -32,6 +32,7 @@ export async function saveOutcome(
       results: e.results,
       baseline: e.baseline,
       review: e.review,
+      repair: e.repair?.verified,
       old: e.base,
       new: e.candidate,
       observedBase,
@@ -49,7 +50,7 @@ export async function saveOutcome(
     await stageLanding(ctx, e);
     if (e.state === 'landed') {
       await resolveApproval(ctx, lane, e);
-      await ctx.services.ci.schedule(lane.project);
+      await ctx.services.ci.landed(lane.project, lane.base);
     }
   });
   return key;

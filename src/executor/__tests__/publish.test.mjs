@@ -2,11 +2,16 @@ import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
 import { it } from 'node:test';
 
+import { VespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#services/logs.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 
-import { gitEnvironmentFrom } from '../git.mjs';
-import { publish, repositoryIdentity } from '../publish.mjs';
+import { git as run, gitEnvironmentFrom, gitTry } from '../git.mjs';
+import {
+  publish,
+  publishFinalCommit,
+  repositoryIdentity,
+} from '../publish.mjs';
 
 /**
  * @param {import('node:test').TestContext} t - Cleanup scope
@@ -101,4 +106,28 @@ it('publishes recorded fix branches and retries identical and descendant commits
   await publish({ ...input, commit });
   assert.equal(git(remote, ['rev-parse', input.branch]), commit);
   await assert.rejects(publish(input), /fast-forward/);
+});
+
+it('repeats a push after a network error that quotes the server', async t => {
+  const { remote, input } = await fixture(t);
+  let pushes = 0;
+  const context = {
+    probe: gitTry,
+    /** @type {typeof run} */
+    run: async (args, options) => {
+      if (args.includes('push')) {
+        pushes += 1;
+        if (pushes === 1) {
+          throw new VespiaryError(
+            'E_INTERNAL',
+            'git transport failed: network error: Internal Server Error'
+          );
+        }
+      }
+      return run(args, options);
+    },
+  };
+  await publishFinalCommit({ ...input, context }, true);
+  assert.equal(pushes, 2);
+  assert.equal(git(remote, ['rev-parse', input.branch]), input.commit);
 });

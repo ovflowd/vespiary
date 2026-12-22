@@ -13,6 +13,7 @@ import {
 import { rejectDuplicate } from './equivalence.mjs';
 import { inspectCandidate } from './land.mjs';
 import { saveOutcome, deliver } from './queue-audit.mjs';
+import { leaseKey } from './queue-lease.mjs';
 import { policyFor, commitRoot } from './queue-policy.mjs';
 import { readLane, saveLane, reviewed } from './queue-state.mjs';
 import { summary } from './queue-summary.mjs';
@@ -20,7 +21,7 @@ import { summary } from './queue-summary.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
  * @typedef {{project:string,id:string,head:string,review:string,autopilot?:boolean}} Enrollment
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string}} Entry
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string,history?:string[],direct?:boolean,stackedOn?:string,repair?:import("./repair.mjs").Repair,range?:{bases:string[],base?:string},unverified?:string,agentMade?:boolean}} Entry
  * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
 export { readLane, saveLane, reviewed };
@@ -71,8 +72,21 @@ export async function lanes(ctx) {
     const policy = await policyFor(ctx, p);
     for (const base of policy.enabled ? policy.bases : []) {
       const lane = await readLane(ctx, p, base);
+      const lease = await ctx.services.kv.get(
+        'merge.leases',
+        leaseKey(p.source, base)
+      );
       out.push({
         ...lane,
+        landingLock:
+          lease?.until > ctx.clock.now()
+            ? {
+                owner: lease.owner,
+                started: lease.started,
+                heartbeat: lease.heartbeat,
+                until: lease.until,
+              }
+            : undefined,
         entries: summary(lane, ctx.clock.now()),
         approvalHours: policy.approvalHours,
         approvalMode: policy.approvalMode,
@@ -91,17 +105,20 @@ export function nextEntry(lane) {
     return;
   }
   return (
-    lane.entries.find(e =>
-      [
-        'checking',
-        'rebasing',
-        'landing',
-        'approved',
-        'needs decision',
-      ].includes(e.state)
+    lane.entries.find(
+      e =>
+        !e.stackedOn &&
+        [
+          'checking',
+          'rebasing',
+          'landing',
+          'approved',
+          'needs decision',
+        ].includes(e.state)
     ) ??
     lane.entries.find(
       e =>
+        !e.stackedOn &&
         e.state === 'waiting' &&
         e.depends.every(id =>
           lane.entries.some(
@@ -299,15 +316,16 @@ function forgetRemoval(entries, id) {
     entries.splice(index, 1);
   }
 }
-/** Preserve a moved entry's place ahead of new work.
+/** @param {Entry} e - Waiting work */
+const retried = e => Boolean(e.attempt) && (e.rebases ?? 0) < 2;
+
+/** Preserve a retried entry's place ahead of new work, unless the target
+ * moved under it repeatedly and it already yielded that place.
  * @param {Entry[]} entries - Queue in arrival order */
 function sortEntries(entries) {
   entries.sort((a, b) => {
     if (a.state === 'waiting' && b.state === 'waiting') {
-      return (
-        Number(Boolean(b.attempt)) - Number(Boolean(a.attempt)) ||
-        b.priority - a.priority
-      );
+      return Number(retried(b)) - Number(retried(a)) || b.priority - a.priority;
     }
     return Number(a.state === 'waiting') - Number(b.state === 'waiting');
   });

@@ -33,6 +33,9 @@ describe('job page push notice', () => {
     assert.equal(box?.props.role, 'status');
     assert.match(text(box), /Branch not pushed/);
     assert.match(text(box), /GH013: unverified signature/);
+    assert.doesNotMatch(text(box), /Push again/);
+    const retry = PushNotice({ reason: 'rejected', commit: 'abc1234' });
+    assert.match(text(retry), /Saved commit abc1234.*Push again/);
   });
 
   it('shows nothing when the branch is fine', () => {

@@ -102,6 +102,8 @@ const ACTIONS = new Map([
   ['mcp-server.source', 'changed a default marketplace source'],
   ['mcp-server.call', 'called an MCP tool'],
   ['mcp-server.decision', 'checked permission to call an MCP tool'],
+  ['merge.repair', 'attempted conflict repair for @'],
+  ['merge.approval', 'verified the repaired candidate for @'],
   ['merge.settings', 'updated merge queue settings'],
   ['mcp.confirm.accepted', 'confirmed an MCP action'],
   ['mcp.confirm.declined', 'declined an MCP action'],

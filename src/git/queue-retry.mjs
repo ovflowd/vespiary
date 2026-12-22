@@ -23,8 +23,18 @@ function schedule(lane, e, now, { cause, reason, count, limit, delay }) {
     limit,
     retryAt: now + delay,
   };
-  lane.entries.splice(lane.entries.indexOf(e), 1);
-  lane.entries.unshift(next);
+  const at = lane.entries.indexOf(e);
+  if (cause === 'target' && count > 1 && at >= 0) {
+    // A target that keeps moving must not hold the rest of the lane.
+    lane.entries.splice(at, 1);
+    next.priority = Math.min(
+      e.priority,
+      ...lane.entries.filter(o => o.state === 'waiting').map(o => o.priority)
+    );
+    lane.entries.push(next);
+  } else {
+    lane.entries[at] = next;
+  }
 }
 
 /** @param {import("./land.mjs").QueueWork} work - Stale work
@@ -38,18 +48,22 @@ export function requeue({ lane, entry: e }, policy, now, candidate = false) {
   const counter = candidate ? 'retries' : 'rebases';
   const count = (e[counter] ?? 0) + 1;
   const limit = policy.maxRetries;
-  const delay = candidate ? 0 : Math.min(120000, 5000 * 2 ** (count - 1));
+  const delay = Math.min(120000, 5000 * 2 ** (count - 1));
   const start = e.started ?? now;
-  if (candidate && count > limit) {
+  if (count > limit) {
     e.cause = 'retry-limit';
-    throw conflict('Candidate changed too many times');
+    throw conflict(
+      candidate
+        ? 'Integration branch changed repeatedly'
+        : `Target moved outside the queue after ${limit} retries`
+    );
   }
   e.started = start;
   e[counter] = count;
   schedule(lane, e, now, {
     count,
     delay,
-    limit: candidate ? limit + 1 : undefined,
+    limit: limit + 1,
     cause: candidate ? 'candidate' : 'target',
     reason: candidate
       ? 'Integration branch changed'
@@ -95,7 +109,7 @@ export function retryTransient(lane, e, reason, now) {
     return true;
   }
   if (
-    !/git transport failed: network error|ECONNRESET|ETIMEDOUT|temporarily unavailable/i.test(
+    !/git transport failed: network error|ECONNRESET|ETIMEDOUT|temporarily unavailable|could not resolve host|connection timed out|connection reset|landing lease lost|base moved during reconciliation|integration checkout mismatch/i.test(
       reason
     )
   ) {
@@ -111,8 +125,10 @@ export function retryTransient(lane, e, reason, now) {
     count,
     limit: 3,
     delay: count * 60000,
-    cause: 'network',
-    reason: 'Could not reach the Git host',
+    cause: reason.includes('Integration checkout mismatch')
+      ? 'checkout'
+      : 'transport',
+    reason,
   });
   return true;
 }

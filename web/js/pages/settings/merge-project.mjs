@@ -39,10 +39,19 @@ const queueGroups = {
   ],
   Landing: [
     'mergeMethod',
+    'preparationConcurrency',
     'speculativeGroupSize',
     'requeueOnMovedBase',
     'maxRetries',
     'queueFixOnFailure',
+  ],
+  Conflicts: [
+    'conflicts',
+    'regenerate',
+    'repairModels',
+    'maxRepairAttempts',
+    'requireLightweightReview',
+    'autoLandAfterRepair',
   ],
   Checks: ['checks'],
 };

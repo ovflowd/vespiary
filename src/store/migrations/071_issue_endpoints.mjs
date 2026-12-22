@@ -20,36 +20,57 @@ export async function backfill(db) {
       typeof job.issue_links === 'string'
         ? JSON.parse(job.issue_links)
         : job.issue_links;
-    if (!Array.isArray(links?.issues)) {
-      continue;
-    }
-    let changed = false;
-    for (const item of links.issues) {
-      const account = byId.get(item?.connectionId);
-      if (
-        !account ||
-        item.endpoint !== undefined ||
-        account.host !== item.domain ||
-        account.host_type !== item.host ||
-        !(Number(account.updated_at) < item.refreshedAt)
-      ) {
-        continue;
-      }
-      const api = apiBase({
-        host: account.host,
-        hostType: account.host_type,
-        apiUrl: account.api_url,
-      });
-      if (api) {
-        item.endpoint = apiIdentity(api);
-        changed = true;
-      }
-    }
-    if (changed) {
+    if (bindEndpoints(byId, links)) {
       await db.run('UPDATE jobs SET issue_links = ? WHERE id = ?', [
         JSON.stringify(links),
         job.id,
       ]);
     }
   }
+
+  const outcomes = await db.all(
+    "SELECT key,value FROM kv WHERE namespace='issue.outcomes'"
+  );
+  for (const row of outcomes) {
+    const outcome = JSON.parse(row.value);
+    if (bindEndpoints(byId, outcome.job?.links)) {
+      await db.run(
+        "UPDATE kv SET value=? WHERE namespace='issue.outcomes' AND key=?",
+        [JSON.stringify(outcome), row.key]
+      );
+    }
+  }
+}
+
+/**
+ * @param {Map<string,import('../types.d.ts').Row>} byId - Accounts at upgrade
+ * @param {import('../../services/issues/types.d.ts').JobLinks|undefined} links - Independent snapshot at enqueue or outcome time
+ */
+function bindEndpoints(byId, links) {
+  if (!Array.isArray(links?.issues)) {
+    return false;
+  }
+  let changed = false;
+  for (const item of links.issues) {
+    const account = byId.get(item?.connectionId);
+    if (
+      !account ||
+      item.endpoint !== undefined ||
+      account.host !== item.domain ||
+      account.host_type !== item.host ||
+      !(Number(account.updated_at) < item.refreshedAt)
+    ) {
+      continue;
+    }
+    const api = apiBase({
+      host: account.host,
+      hostType: account.host_type,
+      apiUrl: account.api_url,
+    });
+    if (api) {
+      item.endpoint = apiIdentity(api);
+      changed = true;
+    }
+  }
+  return changed;
 }

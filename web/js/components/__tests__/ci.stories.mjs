@@ -55,3 +55,18 @@ export const Project = {
 export const Settings = {
   render: () => html`<${CiSettings} value=${settings} onChange=${fn()} />`,
 };
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const Unreadable = {
+  render: () =>
+    html`<${ProjectCi}
+      project=${{ ...project, ci: { settings, branch: 'main', last: { ...current, at: Date.now() - 36000000 }, problem: 'Could not read CI from GitHub. Retrying automatically.' } }}
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('CI unknown')).toBeVisible();
+    await expect(canvas.getByText(current.sha.slice(0, 12))).toBeVisible();
+    await expect(canvas.getByRole('status')).toHaveTextContent('Retrying');
+    await expect(canvas.queryByText('Create fix job')).toBeNull();
+  },
+};

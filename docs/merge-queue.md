@@ -1,7 +1,7 @@
 # Merge queue
 
 Use **Queue → Merge queue** for reviewed Git jobs. Each project and base has a queue. The
-leader processes one eligible entry at a time in arrival order within each priority.
+leader lands one eligible entry at a time in arrival order within each priority.
 The integration and check jobs run on the executor fleet.
 
 ## Configure a project
@@ -55,16 +55,88 @@ Use `--json` for complete records including history. Filter the dashboard by Wai
 Landing, Failed or Retired. Retired includes landed, equivalent and removed jobs.
 A newer approval in the same parent chain supersedes the previous job and redirects
 dependencies to its replacement. The old row links to the replacement.
+The replacement also covers the older reviewed range only when its review starts at
+the exact head approved before it. Commits between two reviews never join the range.
 
-Dependencies must already be queued and must land first. The executor resolves the
-target branch at setup and gives the integration job the exact SHA to verify.
-The next integration starts from the tip left by the preceding landing, including
-any intervening updates. By default the executor
-commits a squash with the source message. It can also replay a linear range or keep
-the reviewed head as a merge parent. Check jobs record results for the exact base and
+Dependencies must already be queued and must land first. If the reviewed head
+contains the base, the reviewed range starts at or below it and any required
+signatures verify, the queue fast-forwards to that head and preserves the original
+commits and signatures.
+Otherwise it uses the configured method (squash by default, rebase or keep both
+parents).
+
+Set `preparationConcurrency` from 1 to 16 per base (default 2). With the default,
+a second independent job can prepare on the first candidate's exact SHA while its
+checks run. If that commit lands, the second job keeps its results. If the first
+job fails, changes or leaves the queue, affected followers start over without
+spending retries. Set the limit to 1 to disable parallel preparation.
+
+Check jobs record results for the exact base and
 candidate. With baseline failures allowed, a failing check needs the same exit code and
 output fingerprint on both commits. Variable output may prevent a match. Inspect both
 logs. Set `waitForRequiredCI` for GitHub.com protected status checks.
+
+## Automatic replay and conflict repair
+
+With **Conflicts** enabled (the default), the executor applies the complete reviewed
+range to the current target. A squash keeps the approved tip's message and author.
+Rebase replays individual linear commits. Keep uses the resolved tree with both parents.
+Keep refuses work whose reviewed range starts at a commit the target does not contain,
+because the merge would add unreviewed commits to its history. Land that commit first
+or use squash or rebase.
+If the reviewed range changes after a candidate was built, the queue refuses to land it.
+Select **Retry** to build a new one.
+The original range includes changes that the target once contained and later reverted.
+Older jobs without a recorded range use the previous workflow. Set `conflicts` to
+false to use that workflow for all entries.
+
+Configure at least one check and choose providers allowed to see the project's code.
+For example, set these fields in the project's `mergeQueue` override.
+
+```json
+{
+  "checks": [["npm", "test"]],
+  "repairModels": ["ollama:local-coder", "codex:gpt-5.4-mini"],
+  "maxRepairAttempts": 2,
+  "requireLightweightReview": true,
+  "autoLandAfterRepair": false
+}
+```
+
+Git tries the changes first. The executor can combine Markdown list additions and
+migration registrations, renumber incoming migrations that collide, and recognize
+reordered imports or equivalent formatting when oxfmt is installed. For conflicts
+in generated files it starts with the target version. A separate executor job runs
+the configured commands. Only declared tracked outputs enter the new commit.
+The default `regenerate` rules cover the npm lockfile, third-party notices and API
+docs. Replace the list with records such as
+`{"paths":["docs/index.md"],"command":["npm","run","docs:index"]}`.
+Use commands only on repositories you trust.
+
+An empty model list inherits `swarm.mergeQueue.repair.models`. Otherwise the default
+order starts with a configured local Ollama worker, then inexpensive Codex and Claude
+models with available accounts, then the original worker. Each distinct target gets
+one attempt, up to four by default. Set an explicit order to control cost and disclosure.
+
+Workers run in scratch without a checkout. They receive unresolved hunks, nearby
+lines, commit messages and a diff summary. The executor accepts ordered replacements
+only inside conflict boundaries. Each worker has up to three minutes. Replies over
+16,000 characters or 4,096 reported output tokens fail verification.
+
+The queue compares patches without context or line numbers. Unless lightweight
+review is disabled, a changed patch needs an exact `APPROVED` verdict from a read-only
+worker that receives the original and resulting patches. Repairs still need checks on
+the target and candidate. The audit links the original review to the tested SHA.
+`autoLandAfterRepair` allows an existing standing grant to apply by default to
+equivalent patches and to the exact commit the lightweight review approved. With that
+review disabled, other repairs need a decision. Set `autoLandAfterRepair` to false to
+require one for every repair and for integrations written by an agent.
+Per-entry authorization always requires a fresh decision for the tested pair.
+
+Open **View repair** on a row for the diff or pending hunks, models, duration and
+usage. Rejected proposals and check regressions can advance to the next model.
+Unsupported conflicts, missing checks or exhausted attempts park the entry for
+owner inspection. Select **Retry** after correcting the problem.
 
 ## Authorize landing
 
@@ -79,7 +151,12 @@ policy can select a separate queue.
 
 ## How the update works
 
-Database leases serialize the worker and each base. Before sending a write the leader
+The CLI and dashboard show the landing job, lock owner and waiting positions.
+A database lease for each remote and base renews every minute. After ten minutes
+without renewal another worker can take over. Interrupted writes still require
+reconciliation. Waiting for the lease does not consume retries.
+
+Before sending a write the leader
 persists an in-progress marker, verifies the integration and check records, fetches the
 named branches, checks ancestry and verifies every incoming signature when required.
 It rechecks leadership, review and authorization. The update always names the immutable
@@ -101,7 +178,8 @@ candidate SHA. Repointing the integration branch cannot substitute another commi
 After every update attempt the leader reads the base back. Automatic confirmation
 requires that the tip equals the candidate, even when Git reports an error or the reply
 is lost. It saves the outcome before cleanup. For a landing it records both commits,
-the approver and checks, then tries to remove the integration branch under
+the approver and checks. Direct landings leave the reviewed branch intact.
+For integrated changes the leader tries to remove the integration branch under
 `vespiary/` with a lease on its exact tip. Cleanup failures produce warnings.
 
 ## Recover a queue
@@ -120,15 +198,22 @@ disappeared. Approvals expire after `mergeQueue.staleDays` (default 30).
 Each retirement has an audit record. Uncertain landings still require reconciliation.
 
 A moved target or checkout mismatch discards the old decision and triggers fresh
-integration and checks. The executor uses Git directly without launching an agent
-for these rebuilds. Retries back off from five seconds to two minutes while the base
-moves. A Git conflict queues one repair job. Only missing or rewritten candidates
-count toward `maxRetries` (three by default). After a write attempt, automatic retry
-requires an explicit stale Git lease rejection or GitHub non-fast-forward refusal
-(HTTP 422) and a read-back different from both the old base and the candidate.
+integration and checks, even when the changed files do not overlap. When the
+reviewed range is known, the executor uses Git directly without launching an
+agent for these rebuilds. Retries back off from five seconds to two minutes
+while the base moves. After a second move the entry goes behind other waiting
+work and takes the lowest priority among it. Target changes and rewritten or
+missing candidates each have a separate `maxRetries` budget (default 3). After a
+write attempt, automatic retry requires an explicit stale Git lease rejection or
+GitHub non-fast-forward refusal (HTTP 422) and a read-back different from both the
+old base and the candidate.
 
-The queue retries GitHub login refresh after one minute and again two minutes
-later. Three failed attempts raise one account alert per node. The queue row
+If the remote is unreachable, a range verified earlier stays valid. An entry whose
+combined range is still unverified waits for a retry.
+
+Checkout mismatches, network errors and GitHub login failures retry after one
+minute and again two minutes later. Three failed login attempts raise one
+account alert per node. The queue row
 shows the attempt, reason and time until retry. For a conflict, policy failure
 or exhausted retries, open the job, correct the problem and review the fix or
 use `vespiary merge-queue retry j_first`. Landing, removal or replacement

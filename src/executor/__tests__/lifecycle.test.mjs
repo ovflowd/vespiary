@@ -258,7 +258,15 @@ describe('executor lifecycle', () => {
     assert.equal(done.state, 'succeeded', done.error ?? '');
     assert.equal(done.metadata.committed, true);
     assert.equal(done.metadata.pushed, false);
-    assert.equal(done.pushError, 'git transport failed: rejected (GH013)');
+    const pin = `refs/vespiary/unpushed/${job.id}/${done.metadata.commit}`;
+    assert.equal(
+      git(h.paths.repo('demo'), ['rev-parse', pin]),
+      done.metadata.commit
+    );
+    assert.match(
+      done.pushError ?? '',
+      /pre-receive hook declined.*GH013: Commits must have verified signatures/
+    );
     assert.doesNotMatch(JSON.stringify(done.metadata), /leaked/);
     assert.equal(
       git(source, ['branch', '--list', `vespiary/${job.id}`]),
@@ -269,11 +277,72 @@ describe('executor lifecycle', () => {
     await assert.rejects(pushJob(h.ctx, job.id), /GH013/);
     const rejected = await h.services.jobs.get(job.id);
     assert.doesNotMatch(JSON.stringify(rejected.metadata), /leaked/);
+    for (const [message, expected] of /** @type {const} */ ([
+      [
+        'refusing to allow a GitHub App to create or update workflow .github/workflows/test.yml without workflows permission',
+        /Workflows read and write.*workflow.*test.yml/,
+      ],
+      [
+        'GH006: Protected branch update failed. Changes must be made through a pull request.',
+        /GH006: Protected branch.*pull request/,
+      ],
+    ])) {
+      await writeFile(hook, `#!/bin/sh\necho "${message}" >&2\nexit 1\n`);
+      await assert.rejects(pushJob(h.ctx, job.id), expected);
+      const refused = await h.services.jobs.get(job.id);
+      assert.equal(refused.metadata.commit, done.metadata.commit);
+      assert.match(refused.pushError ?? '', expected);
+    }
     await chmod(hook, 0o644);
     const sent = await pushJob(h.ctx, job.id);
+    assert.equal(git(h.paths.repo('demo'), ['for-each-ref', pin]), '');
     assert.equal(sent.pushError, null);
     assert.equal(sent.metadata.pushed, true);
   });
+
+  for (const legacy of [false, true]) {
+    it(`recovers a ${legacy ? 'legacy' : 'managed'} Fix when the remote parent moved`, async t => {
+      const h = await createExecutorHarness();
+      const source = await createSourceRepo();
+      h.track(source);
+      const executor = h.executor();
+      t.after(async () => {
+        await executor.stop();
+        await h.cleanup();
+      });
+      await h.services.projects.create({
+        name: 'demo',
+        sourceKind: 'git',
+        source: `file://${source}`,
+        pushBranches: false,
+        setupCommand: 'echo work > changes',
+      });
+      const job = await h.services.queue.enqueue(
+        { project: 'demo', title: 'Fix', prompt: 'Go.', provider: 'claude' },
+        { by: 'test' }
+      );
+      await executor.start();
+      const done = await waitForState(h.services, job.id, ['succeeded']);
+      const root = 'j_0000000000000000000001';
+      const parent = legacy ? `vespiary/${root}-r2` : `vespiary/${root}`;
+      git(source, ['switch', '-c', parent]);
+      git(source, ['commit', '--allow-empty', '-m', 'refresh']);
+      const refreshed = git(source, ['rev-parse', 'HEAD']);
+      git(source, ['switch', 'main']);
+      await h.store.run('UPDATE jobs SET branch=?, review_root=? WHERE id=?', [
+        parent,
+        legacy ? null : root,
+        job.id,
+      ]);
+      const sent = await pushJob(h.ctx, job.id);
+      assert.equal(sent.branch, `vespiary/${job.id}-r1`);
+      assert.equal(
+        git(source, ['rev-parse', String(sent.branch)]),
+        done.metadata.commit
+      );
+      assert.equal(git(source, ['rev-parse', parent]), refreshed);
+    });
+  }
 
   it('a clean push clears the push error an earlier run left', async t => {
     const h = await createExecutorHarness();

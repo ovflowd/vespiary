@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
-import { parseFindings } from '#src/review/contract.mjs';
+import { validateFindings } from '#src/review/contract.mjs';
 import { classify, describe } from '#src/review/convergence.mjs';
 
 import { RESULT_TEXT_MAX } from '../constants.mjs';
-import { parseVerdict, sha } from './verdict.mjs';
+import { parseVerdict } from './verdict.mjs';
 
 const finalLine =
   /^VERDICT: (APPROVED|CHANGES REQUESTED) ([0-9a-f]{40}(?:[0-9a-f]{24})?)$/;
@@ -37,20 +37,16 @@ export function structuredVerdict(raw, expected, actual) {
 
 /** Converge-mode reviewers end with a findings block instead of a verdict
  * line. Without round history every finding is judged as a full review.
- * @param {unknown} raw - Whole provider response
+ * @param {string} raw - Whole provider response
  * @param {unknown} expected - Parent commit
  * @param {unknown} actual - Executor checkout
  * @param {unknown} paths - Executor diff */
 export function findingsVerdict(raw, expected, actual, paths) {
-  const text = report.safeParse(raw).data;
-  const reviewedSha = sha.safeParse(expected).data;
-  if (!text || !reviewedSha || actual !== reviewedSha) {
-    return;
-  }
-  const findings = parseFindings(text, reviewedSha, paths);
+  const { findings, reason } = validateFindings(raw, expected, paths, actual);
   if (!findings) {
-    return;
+    return { ...parseVerdict('', expected, actual), reviewFailure: reason };
   }
+  const reviewedSha = String(expected);
   const decisions = findings.map(item => classify(item, true, []));
   const blockers = decisions.filter(item => item.blocks).map(describe);
   return {

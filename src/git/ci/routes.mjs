@@ -196,6 +196,7 @@ async function currentFailure(services, p, sha) {
   if (
     !settingsFor(p)?.observe ||
     snapshot?.config !== fingerprint(p) ||
+    snapshot.problem ||
     current?.state !== 'failing' ||
     current.sha !== sha
   ) {

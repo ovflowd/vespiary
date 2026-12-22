@@ -134,12 +134,14 @@ export const writeLaunchSpec = async (runtime, item, input) => {
     version: 1,
     ...(job.createdBy === 'merge-queue' &&
     job.mode === 'rw' &&
-    job.metadata.deterministic === true
+    job.metadata.deterministic === true &&
+    !job.metadata.generateFrom
       ? { checks: [], queueIntegration: true }
       : {}),
     gate: input.gate,
     workspaceRoot: workspace.isGit && !review ? workspace.root : undefined,
-    ...(job.createdBy === 'merge-queue' && job.mode === 'ro'
+    ...(job.createdBy === 'merge-queue' &&
+    (job.mode === 'ro' || job.metadata.generateFrom)
       ? {
           checks: job.metadata.checks,
           checksEnv: [

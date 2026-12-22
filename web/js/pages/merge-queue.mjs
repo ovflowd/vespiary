@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { confirmAction } from '../components/dialog.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
@@ -16,7 +16,7 @@ import { html } from '../lib/html.mjs';
 import { afterRow } from '../lib/list-focus.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { href } from '../lib/router.mjs';
+import { href, location } from '../lib/router.mjs';
 import { signIn } from '../lib/session.mjs';
 import {
   MergeTable,
@@ -63,7 +63,12 @@ function MergeLane({ lane, project, approvals, reload }) {
   const blocked = all.some(needsReconciliation);
   const paused = blocked || lane.paused;
   const landing = all.some(e => e.state === 'landing');
-  const [filter, setFilter] = useState('Active');
+  const { query } = location.value;
+  const target = query.get('base') === lane.base ? query.get('entry') : null;
+  const linked = lane.entries.find((/** @type {any} */ e) => e.id === target);
+  const category = linked?.category ?? 'Active';
+  const [filter, setFilter] = useState(category);
+  useEffect(() => setFilter(category), [target, category]);
   const retired = /** @type {any[]} */ (lane.entries)
     .filter(e => e.category === 'Retired')
     .map(e => ({ ...e, commitRoot: lane.commitRoot, target: lane.base }));
@@ -238,7 +243,9 @@ function Toolbar({
 }) {
   const pause = paused ? 'Resume' : 'Pause';
 
-  const status = landing ? 'Landing' : 'Active';
+  const owner = lane.landingLock?.owner;
+  const updating = owner ? `Landing · ${owner}` : 'Landing';
+  const status = landing ? updating : 'Active';
   const tone = landing ? 'info' : 'ok';
   return html` <div class="row control-row merge-toolbar" data-size="small">
     <h2 class="job-line">

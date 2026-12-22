@@ -1,5 +1,5 @@
 import { every } from '#core/schedule.mjs';
-import { settingsFor, fingerprint } from '#services/ci.mjs';
+import { settingsFor, fingerprint, stale } from '#services/ci.mjs';
 
 import { accessHint, Limited, MissingAccess } from './client.mjs';
 import { github } from './github.mjs';
@@ -9,6 +9,7 @@ import { github } from './github.mjs';
 
 const deadline = 7200000;
 const discover = 300000;
+const registration = 600000;
 
 /** @param {Snapshot} previous - Same branch
  * @param {Result} current - New observation
@@ -27,11 +28,19 @@ export function transition(previous, current, now) {
   const history = [...recent, ...older]
     .toSorted((a, b) => (b.start ?? 0) - (a.start ?? 0))
     .slice(0, 10);
-  const next = { ...previous, current, history, problem: undefined };
+  const next = {
+    ...previous,
+    current,
+    history,
+    observedAt: now,
+    last: undefined,
+    problem: undefined,
+    retries: undefined,
+  };
   if (state === 'passing') {
     next.green = sha;
-    delete next.red;
-  } else if (state === 'failing') {
+  }
+  if (state === 'failing') {
     const run = runs.find(r => r.state === 'failing');
     const job = run?.failures[0]?.name;
     next.red = {
@@ -41,6 +50,8 @@ export function transition(previous, current, now) {
       url: current.url,
       detail: [run?.name, job].filter(Boolean).join(' / '),
     };
+  } else {
+    delete next.red;
   }
   return next;
 }
@@ -48,6 +59,15 @@ export function transition(previous, current, now) {
 /** @param {Snapshot} s - Current observation */
 const active = s =>
   s.current?.state === 'queued' || s.current?.state === 'running';
+
+/** GitHub can register the runs of a new branch tip after the first read.
+ * @param {Snapshot} s - Current observation */
+const registering = ({ branch, current, observedAt, started }) =>
+  branch !== undefined &&
+  current?.state === 'none' &&
+  observedAt !== undefined &&
+  started !== undefined &&
+  observedAt - started < registration;
 
 /** @param {Context} ctx - Daemon
  * @param {Project} p - Current project
@@ -98,7 +118,7 @@ function advance(w, old, result, { now, same, tip }) {
       ? old
       : { source: old.source, config: old.config };
   const next = w.target
-    ? { ...old, current: result, problem: undefined }
+    ? { ...old, current: result, problem: undefined, retries: undefined }
     : transition(previous, result, now);
   next.branch = tip.branch;
   const started = same ? old.started : undefined;
@@ -106,9 +126,10 @@ function advance(w, old, result, { now, same, tip }) {
   next.polls = started !== undefined ? (old.polls ?? 0) + 1 : 0;
   const delay = [15000, 60000][next.polls] ?? discover;
   const idle = w.target ? null : now + discover;
-  const due = active(next)
-    ? Math.min(next.started + deadline, now + delay)
-    : idle;
+  const due =
+    active(next) || registering(next)
+      ? Math.min(next.started + deadline, now + delay)
+      : idle;
   return { next, due };
 }
 
@@ -127,22 +148,36 @@ async function processWatch(ctx, w) {
     w.snapshot.config === config ? w.snapshot : { source: p.source, config };
   const old =
     w.due === 0
-      ? { ...matching, started: undefined, polls: undefined }
+      ? {
+          ...matching,
+          retries: undefined,
+          started: undefined,
+          polls: undefined,
+        }
       : matching;
   try {
     await observe(ctx, p, w, { old, workflows: settings.workflows });
   } catch (error) {
     const now = ctx.host.now();
-    if (error instanceof MissingAccess) {
-      await ci.save(w, { ...old, problem: accessHint }, null);
-      return;
-    }
+    const denied = error instanceof MissingAccess;
     const limited = error instanceof Limited;
     const problem = limited
-      ? 'GitHub rate limited CI.'
-      : 'Could not read CI from GitHub.';
-    const due = limited ? error.until : now + discover;
-    await ci.save(w, { ...old, problem }, due);
+      ? 'GitHub rate limited CI. Retrying automatically.'
+      : 'Could not read CI from GitHub. Retrying automatically.';
+    const failed = w.target
+      ? { ...old, problem }
+      : stale(matching, denied ? accessHint : problem);
+    if (denied) {
+      await ci.save(w, failed, null);
+      return;
+    }
+    const retries =
+      old.problem === problem ? Math.min((old.retries ?? 0) + 1, 5) : 1;
+    const delay = Math.min(discover * 2 ** (retries - 1), 3600000);
+    const due = limited
+      ? Math.max(error.until, retries > 1 ? now + delay : 0)
+      : now + delay;
+    await ci.save(w, { ...failed, retries }, due);
   }
 }
 
@@ -152,7 +187,11 @@ async function seed({ services }) {
   const projects = await services.projects.list();
   const mains = await services.ci.mains();
   for (const p of projects) {
-    if (settingsFor(p)?.observe && mains.get(p.id)?.config !== fingerprint(p)) {
+    const saved = mains.get(p.id);
+    if (
+      settingsFor(p)?.observe &&
+      (saved?.config !== fingerprint(p) || (saved.problem && saved.current))
+    ) {
       await services.ci.schedule(p.id);
     }
   }
@@ -220,5 +259,8 @@ async function backfill(host, next, workflows) {
 /** @param {Snapshot} previous - Last successful read
  * @param {boolean} expired - Run deadline passed */
 function stopped(previous, expired) {
-  return expired || (!previous.problem && !active(previous));
+  return (
+    expired ||
+    (!previous.problem && !active(previous) && !registering(previous))
+  );
 }

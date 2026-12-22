@@ -164,3 +164,6 @@ export const DEFAULT_SCOPES = {
   github: 'repo read:user',
   gitlab: 'read_user write_repository',
 };
+
+export const WORKFLOW_PERMISSION =
+  'Grant the project account Workflows read and write on GitHub (classic PAT or OAuth scope: workflow).';

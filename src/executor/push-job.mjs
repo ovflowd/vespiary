@@ -8,12 +8,18 @@ import { hostDeps } from '#git/host-deps.mjs';
 import { watchPush } from '#git/ownership.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { DEFAULT_BRANCH_PREFIX } from '#services/constants.mjs';
 import { scrubText } from '#services/logs.mjs';
 import { isFileProject } from '#services/projects.mjs';
 
 import { HARDENED_GIT } from './constants.mjs';
-import { git, gitEnvironmentFrom } from './git.mjs';
-import { publish, repositoryIdentity, UNKNOWN_REPOSITORY } from './publish.mjs';
+import { git, gitEnvironmentFrom, recoveryRef } from './git.mjs';
+import {
+  DIVERGED,
+  publish,
+  repositoryIdentity,
+  UNKNOWN_REPOSITORY,
+} from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -24,9 +30,10 @@ import { PushSecurityError } from './push.mjs';
  * whose metadata cannot be trusted to have the expected types.
  *
  * @param {Job} job - Job to publish
+ * @param {string} nodeId - Current node
  * @returns {string} Full commit id
  */
-const savedCommit = job => {
+const savedCommit = (job, nodeId) => {
   const { commit, commits, pushed } = job.metadata;
   if (
     job.state !== 'succeeded' ||
@@ -39,6 +46,10 @@ const savedCommit = job => {
     !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)
   ) {
     throw conflict('job has no unpushed commit');
+  }
+  if (job.leaseNode !== nodeId) {
+    const node = job.leaseNode;
+    throw conflict(`push this branch on the node that ran the job: ${node}`);
   }
   return commit;
 };
@@ -116,6 +127,35 @@ const checkDestination = (job, project, destination) => {
 };
 
 /**
+ * Keep a refreshed series branch intact and continue on a fresh round ref.
+ * @param {Parameters<typeof publish>[0]} target - Verified saved object
+ * @param {string} id - Job requesting recovery
+ */
+async function retryTarget(target, id) {
+  const branch = `${DEFAULT_BRANCH_PREFIX}${id}-r1`;
+  try {
+    await publish(target);
+    return target.branch;
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      error.message !== DIVERGED ||
+      (target.id === id && !target.branch?.match(/-r[1-9]\d*$/)) ||
+      target.branch === branch
+    ) {
+      throw error;
+    }
+    await publish({
+      ...target,
+      branch,
+      recordedBranch: branch,
+      createOnly: true,
+    });
+    return branch;
+  }
+}
+
+/**
  * Publishes the recorded object even after worktree cleanup. Never use HEAD
  * here, since the clone or a later job can be on a different commit.
  *
@@ -131,16 +171,13 @@ const pushOnce = async (ctx, id, destination) => {
   if (destination === undefined && pushed) {
     return job;
   }
-  const commit = savedCommit(job);
-  if (job.leaseNode !== ctx.nodeId) {
-    const node = job.leaseNode;
-    throw conflict(`push this branch on the node that ran the job: ${node}`);
-  }
+  const commit = savedCommit(job, ctx.nodeId);
   const project = await services.projects.get(job.projectId);
   checkDestination(job, project, destination);
+  let branch, options;
   const deps = { services, host: hostDeps(ctx), log };
   try {
-    const options = await pushTarget(ctx, project, commit);
+    options = await pushTarget(ctx, project, commit);
     let identity = job.metadata.repositoryIdentity;
     if (destination !== undefined) {
       identity = await repositoryIdentity(project, options);
@@ -156,7 +193,7 @@ const pushOnce = async (ctx, id, destination) => {
       if (!grant.pushProject || !grant.branchRules) {
         throw conflict('missing project or branch rules for push');
       }
-      await publish({
+      const target = {
         project: grant.pushProject,
         observe: watchPush(services, project.id, id, grant),
         branchRules: grant.branchRules,
@@ -168,12 +205,13 @@ const pushOnce = async (ctx, id, destination) => {
         commit,
         options,
         env: { ...options.env, ...transport.env },
-      });
+      };
+      branch = await retryTarget(target, id);
     } finally {
       await transport.dispose();
     }
   } catch (error) {
-    const message = scrubText(/** @type {Error} */ (error).message);
+    const message = scrubText(/** @type {Error} */ (error).message, 1000);
     if (error instanceof PushSecurityError) {
       await securityAlert(ctx, id, message);
     }
@@ -182,7 +220,9 @@ const pushOnce = async (ctx, id, destination) => {
   } finally {
     await releaseGrants(deps, id);
   }
-  return services.jobs.recordPush(job, null);
+  const recorded = await services.jobs.recordPush(job, null, branch);
+  await recoveryRef(options, id, commit, true);
+  return recorded;
 };
 
 const pushes = createKeyedLocks();

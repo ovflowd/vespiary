@@ -1,5 +1,6 @@
 /** @param {any} e - Queue entry */
-const rank = e => (pending(e) ? Number(e.state === 'waiting') : 2);
+const rank = e =>
+  pending(e) ? Number(e.state === 'waiting' || !!e.stackedOn) : 2;
 /** @param {any} entry - Queue entry */
 export const pending = entry =>
   ![
@@ -45,6 +46,9 @@ export function mergeBadge(e) {
   }
   if (state === 'failed') {
     return { label: 'Merge failed', title: e.reason, link };
+  }
+  if (e.queuedBehind) {
+    return { label: e.status, title: e.status, link };
   }
   if (state === 'landing') {
     return { label: 'Landing', title: `Updating ${e.target}`, link };
@@ -93,3 +97,7 @@ export function approval(e, lane) {
   }
   return 'Pending';
 }
+
+/** @param {{diff?:string,hunks:unknown[]}} report - Conflict evidence */
+export const repairText = report =>
+  report.diff || JSON.stringify(report.hunks, null, 2);

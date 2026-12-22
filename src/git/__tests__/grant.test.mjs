@@ -178,11 +178,37 @@ describe('git grants', () => {
     assert.equal(host.calls.length, 0);
   });
 
+  it('warns before work when the checked GitHub token lacks workflow scope', async () => {
+    await using t = await withProject();
+    const { services, projectId } = t;
+    await services.projects.update(projectId, { pushBranches: true });
+    const account = await services.git.createAccount({
+      label: 'gh',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: 'test',
+      isDefault: true,
+    });
+    await services.git.recordAccountCheck(account.id, {
+      check: { status: 'ok', detail: 'ok', at: 1, scopes: ['repo'] },
+    });
+    const grant = await buildGrant(
+      {
+        services,
+        host: { fetch: createFakeHost({}).fetch, now: Date.now },
+        log: silent,
+      },
+      { jobId: 'j_1', projectId, purpose: 'job', mode: 'rw' }
+    );
+    assert.match(grant.notes.join(' '), /Workflows read and write/);
+  });
+
   it('mints a GitHub App token for the one repository, keeps it in the daemon and revokes both transport grants', async () => {
     await using t = await withProject();
     const host = createFakeHost({
       'GET https://api.github.com/repos/acme/web/installation': {
-        body: { id: 7 },
+        body: { id: 7, permissions: { workflows: 'write' } },
       },
       'POST https://api.github.com/app/installations/7/access_tokens':
         call => ({
@@ -274,6 +300,7 @@ describe('git grants', () => {
       .filter(call => call.url.endsWith('/access_tokens'))
       .at(-1);
     assert.deepEqual(pushMint?.body.permissions, {
+      workflows: 'write',
       contents: 'write',
       metadata: 'read',
     });

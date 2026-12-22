@@ -1,7 +1,7 @@
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { currentBranchRules } from '#services/job-branch.mjs';
 
-import { MINTED_NAMESPACE } from './constants.mjs';
+import { MINTED_NAMESPACE, WORKFLOW_PERMISSION } from './constants.mjs';
 import { apiCredential, transportFor } from './credentials.mjs';
 import {
   matchesAccountHost,
@@ -141,7 +141,7 @@ export { matchesAccountHost } from './hosts.mjs';
  * @param {GrantDeps} deps - Services and host access
  * @param {{ jobId: string, account: GitAccountRecord, repo: RepoRef, purpose: GrantPurpose }} input
  * - The job, its account and repository
- * @returns {Promise<{ transport: Transport, minted: boolean, checkCurrent?:()=>Promise<void> }>} The
+ * @returns {Promise<{ transport: Transport, minted: boolean, workflows?:boolean, checkCurrent?:()=>Promise<void> }>} The
  * credential, and whether a token was minted for it
  */
 const grantTransport = async (deps, { jobId, account, repo, purpose }) => {
@@ -150,7 +150,12 @@ const grantTransport = async (deps, { jobId, account, repo, purpose }) => {
       `Git account ${account.label} is for ${account.host}, not ${repo.host}`
     );
   }
-  const result = await transportFor(deps, account, repo, purpose === 'push');
+  const result = await transportFor(
+    deps,
+    account,
+    repo,
+    purpose === 'push' ? 'push' : false
+  );
   if (result.minted && result.transport.kind === 'https') {
     await remember(deps, jobId, {
       kind: 'github',
@@ -200,6 +205,32 @@ const unmappedGrant = (grant, resolution) => {
   return grant;
 };
 
+/** Warn only on reported permissions. Fine-grained tokens may omit scopes.
+ * @param {GitAccountRecord} account - Selected project account
+ * @param {GitGrant} grant - Preparation diagnostics
+ * @param {boolean} [workflows] - Live installation permission
+ */
+function workflowNote(account, grant, workflows) {
+  const scopes = account.lastCheck?.scopes;
+  if (account.hostType !== 'github') {
+    return;
+  }
+  const missing =
+    account.method === 'github-app'
+      ? workflows === false ||
+        (workflows === undefined &&
+          scopes?.length &&
+          !scopes.includes('workflows:write'))
+      : scopes &&
+        (scopes.includes('repo') || scopes.includes('public_repo')) &&
+        !scopes.includes('workflow');
+  if (missing) {
+    grant.notes.push(
+      `The project account lacks workflow access. For .github/workflows changes: ${WORKFLOW_PERMISSION}`
+    );
+  }
+}
+
 /**
  * Build the executor's transport, identity and signing grant on the primary.
  * The legacy tools field stays null for satellites running older releases.
@@ -209,7 +240,7 @@ const unmappedGrant = (grant, resolution) => {
  * request - The job, its project, what the grant is for and the job's mode
  * @returns {Promise<GitGrant>} The grant
  */
-export const buildGrant = async (deps, { jobId, projectId, purpose }) => {
+export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
   const project = await deps.services.projects.find(projectId);
   if (!project) {
     throw notFound(`project ${projectId} not found`);
@@ -252,12 +283,14 @@ export const buildGrant = async (deps, { jobId, projectId, purpose }) => {
     return grant;
   }
 
-  const { transport, minted, checkCurrent } = await grantTransport(deps, {
-    jobId,
-    account,
-    repo,
-    purpose,
-  });
+  const request = { jobId, account, repo, purpose };
+  const { transport, minted, checkCurrent, workflows } = await grantTransport(
+    deps,
+    request
+  );
+  if (purpose === 'job' && mode === 'rw' && project.pushBranches) {
+    workflowNote(account, grant, workflows);
+  }
   grant.transport = transport;
 
   await deps.services.audit.record({

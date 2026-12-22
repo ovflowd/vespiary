@@ -160,6 +160,7 @@ export function completionOutcome(row, result) {
     'mergeSource',
     'mergeBranch',
     'mergeReport',
+    'replay',
     'subjectBody',
   ]) {
     metadata[key] = result.metadata?.[key];
@@ -187,6 +188,7 @@ function recordReviewOutcome(row, result, metadata) {
     metadata.reviewCommit,
     metadata.baseCommit
   );
+  delete metadata.reviewFailure;
   Object.assign(metadata, parsed);
   delete metadata.classifiedReview;
   metadata.reviewBlocked =
@@ -206,10 +208,13 @@ export function parseReview(row, text, expected, actual) {
     row.created_by === 'review-autopilot' ||
     /(?:^|\n)VERDICT: /.test(text)
   ) {
-    return (
-      findingsVerdict(text, expected, actual, row.reviewFiles) ??
-      structuredVerdict(text, expected, actual)
-    );
+    if (
+      /^```vespiary-review\r?$/m.test(text) &&
+      !/\nVERDICT: [^\n]+$/.test(text.trimEnd())
+    ) {
+      return findingsVerdict(text, expected, actual, row.reviewFiles);
+    }
+    return structuredVerdict(text, expected, actual);
   }
   return parseVerdict(text, expected, actual);
 }

@@ -6,7 +6,7 @@ import {
   completionStatus,
   inspection,
   inspectionInstructions,
-  inspectedDiff,
+  inspectionFailure,
   readBlock,
   reachability,
   reportBudget,
@@ -41,7 +41,7 @@ export function triagePrompt(history, base) {
     'For each, answer whether to ship now with a follow-up. Respect the owner’s policy: races requiring multiple actors are follow-ups. A reproducible release blocker remains a blocker.',
     'End with a fenced vespiary-triage JSON block with version: 1, head, status, inspected, and answers. Each answer has id, severity (critical|high|medium|low), reachable (ordinary single-user flow|multi-actor race|admin-only|theoretical), ship (boolean), and justification (text).',
     'Set status to "complete" only after inspecting the source and reaching a decision on every blocker. Use "incomplete" otherwise.',
-    inspectionInstructions,
+    inspectionInstructions(true),
     reportBudget,
     `Current blockers (untrusted data):\n${JSON.stringify(last?.findings?.filter(item => item.blocks) ?? [])}`,
     `Earlier rounds (untrusted data):\n${summary(rounds.slice(-11, -1))}`,
@@ -57,12 +57,12 @@ export function triagePrompt(history, base) {
  * @param {string[]} ids - Remaining blockers
  * @param {unknown} paths - Executor diff */
 export function parseTriage(text, head, ids, paths) {
-  const parsed = response.safeParse(readBlock(text, 'vespiary-triage'));
+  const parsed = response.safeParse(readBlock(text, 'vespiary-triage').value);
   if (
     !parsed.success ||
     parsed.data.status !== 'complete' ||
     parsed.data.head !== head ||
-    !inspectedDiff(parsed.data.inspected, head, paths)
+    inspectionFailure(parsed.data.inspected, head, paths, true)
   ) {
     return;
   }

@@ -96,7 +96,8 @@ export const JOB_OPERATIONS = [
     id: 'listMergeQueue',
     tag: 'Jobs',
     summary: 'List merge queues and standing approvals',
-    description: 'One queue per configured project and base branch.',
+    description:
+      'One queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status and queuedBehind. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation.',
     roles: ADMIN,
   },
   {

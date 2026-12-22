@@ -16,6 +16,8 @@ import { hostDeps } from './host-deps.mjs';
 import { assertLease, leaseKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { readLane, reviewed } from './queue-state.mjs';
+import { allowGrant } from './repair-policy.mjs';
+import { assertPolicy } from './repair.mjs';
 import { requiredCheckReader } from './required-reader.mjs';
 import { prepareTransport } from './transport.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -69,15 +71,12 @@ async function authorize(ctx, project, lane, { entry, options }) {
     active.actor !== entry.actor ||
     review.id !== entry.review ||
     job.metadata.commit !== entry.head ||
-    approver(
-      state,
-      active,
-      ctx.clock.now(),
-      policy.approvalMode === 'standing'
-    ) !== entry.actor
+    approver(state, active, ctx.clock.now(), allowGrant(policy, active)) !==
+      entry.actor
   ) {
     throw conflict('Landing authorization changed');
   }
+  await assertPolicy(ctx, active, policy, true);
   const { branch, tip } = await reviewedTip(fresh.source, job, options);
   if (tip !== entry.head) {
     await services.reviews.observe(project.id, branch, tip);
@@ -88,7 +87,7 @@ async function authorize(ctx, project, lane, { entry, options }) {
  * @param {string} source - Project remote
  * @param {{id:string,branch:string|null,metadata:{commit?:unknown}}} job - Reviewed work
  * @param {import('#executor/types.d.ts').GitOptions} options - Private repo */
-async function reviewedTip(source, job, options) {
+export async function reviewedTip(source, job, options) {
   if (job.branch) {
     const tip = await readBase(source, job.branch, options);
     return { branch: job.branch, tip };
@@ -166,19 +165,20 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
   if (!head || !branch || !entry.actor) {
     throw conflict('Missing candidate');
   }
-  const settings = await ctx.services.settings.get('executor');
   const policy = await policyFor(ctx, project);
   const target = { source, base: lane.base, head, expected };
+  const publicKey = await signer(ctx, grant);
   const result = await fastForward(
     options,
     {
       ...target,
       transport: grant.transport,
       branch,
-      method: policy.mergeMethod,
+      method: entry.direct ? 'direct' : policy.mergeMethod,
       reviewed: entry.head,
+      reviewedBase: entry.reviewedBase,
       verify: policy.requireSignature,
-      publicKey: grant.signing?.publicKey ?? settings.signing.publicKey,
+      publicKey,
     },
     () => authorize(ctx, project, lane, { entry, options })
   );
@@ -192,6 +192,9 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
   if (!result.confirmed) {
     entry.reason = `landed (read-back), ${result.status}`;
   }
+  if (entry.direct) {
+    return head;
+  }
   cleanup.defer(() =>
     cleanupBranch(ctx, { grant, options }, lane, {
       source,
@@ -201,6 +204,13 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
     })
   );
   return head;
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Awaited<ReturnType<typeof access>>['grant']} grant - Project access */
+export async function signer(ctx, grant) {
+  const { signing } = await ctx.services.settings.get('executor');
+  return grant.signing?.publicKey ?? signing.publicKey;
 }
 
 /** Never resend an update after losing its outcome. */

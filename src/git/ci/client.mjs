@@ -8,7 +8,7 @@ import { parseJsonOrNull } from '#core/text.mjs';
 
 import { HOST_TIMEOUT_MS } from '../constants.mjs';
 import { httpsToken } from '../credentials.mjs';
-import { hasRateLimitMessage } from '../github-rate-limit.mjs';
+import { refusal } from '../github-rate-limit.mjs';
 import { resolveProject } from '../grant.mjs';
 import { apiBase } from '../hosts.mjs';
 import { HostHttpError } from '../http.mjs';
@@ -38,20 +38,14 @@ export class Limited extends Error {
 const cache = new Map();
 
 /** @param {Response|HostHttpError['response']} response - GitHub API
- * @param {number} now - Wall time */
-async function cooldown(response, now) {
+ * @param {number} now - Wall time
+ * @param {boolean} limited - Message indicates throttling */
+function cooldown(response, now, limited) {
   const h = response.headers;
   const retry = h.get('retry-after');
   const empty = h.get('x-ratelimit-remaining') === '0';
   if (!retry && !empty && response.status !== 429) {
-    if (response.status !== 403) {
-      return 0;
-    }
-    if ('rateLimitMessage' in response) {
-      return response.rateLimitMessage ? now + MINUTE_MS : 0;
-    }
-    const text = await bounded(response, 16 * 1024).catch(() => '');
-    return hasRateLimitMessage(parseJsonOrNull(text)) ? now + MINUTE_MS : 0;
+    return limited ? now + MINUTE_MS : 0;
   }
   const after =
     retry && !Number.isFinite(Number(retry))
@@ -144,7 +138,16 @@ async function checkLimit(ctx, id) {
  * @param {Response|HostHttpError['response']} response - GitHub API
  * @param {Error|null} failure - Original failure or null for a usable result */
 async function checkResponse(ctx, id, response, failure) {
-  const until = await cooldown(response, ctx.host.now());
+  let flags;
+  if (response.status === 403) {
+    if ('rateLimitMessage' in response) {
+      flags = response;
+    } else {
+      const text = await bounded(response, 16 * 1024).catch(() => '');
+      flags = refusal(parseJsonOrNull(text));
+    }
+  }
+  const until = cooldown(response, ctx.host.now(), !!flags?.rateLimitMessage);
   if (until) {
     await ctx.services.kv.set('ci.limit', id, until);
   }
@@ -155,7 +158,7 @@ async function checkResponse(ctx, id, response, failure) {
     throw new Limited(until);
   }
   // GitHub also returns 404 for resources that have not appeared yet.
-  if ([401, 403].includes(response.status)) {
+  if (response.status === 401 || flags?.denied) {
     throw new MissingAccess();
   }
   throw failure;

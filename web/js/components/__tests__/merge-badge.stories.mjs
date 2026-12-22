@@ -45,9 +45,27 @@ const entries = [
     ]).get(state) ?? 'Landing',
   status:
     new Map([
-      [4, 'Next up'],
+      [3, 'landing: j_work_3'],
+      [4, 'queued behind 1'],
+      [5, 'queued behind 2'],
       [0, 'In progress · rebasing'],
     ]).get(i) ?? '',
+  queuedBehind: state === 'waiting' ? i - 3 : 0,
+  repair:
+    i === 0
+      ? {
+          stage: 'reviewing',
+          attempts: [
+            {
+              target: 'codex:mini',
+              status: 'proposed',
+              tokens: 610,
+              duration: 1540,
+            },
+          ],
+          report: { diff: '+ Combined list entries' },
+        }
+      : undefined,
   reviewedAt: Date.now() - 600000,
   parentId: i === 1 ? 'j_parent' : undefined,
   verdict: 'APPROVED',
@@ -67,6 +85,7 @@ const lane = {
   project: 'project',
   name: 'Dashboard',
   base: 'main',
+  landingLock: { owner: 'worker' },
   checks: [['npm', 'test']],
   entries,
   requireSignature: true,
@@ -101,6 +120,8 @@ export const Several = {
   render: () => panel(lane),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByText('Landing · worker')).toBeVisible();
+    await expect(canvas.getByText('queued behind 1')).toBeVisible();
     const verdicts = canvas.getAllByText('Approved', { selector: '.badge' });
     for (const badge of verdicts) {
       await expect(getComputedStyle(badge).textTransform).not.toBe('uppercase');
@@ -136,7 +157,14 @@ export const Several = {
   },
 };
 export const Paused = { render: () => panel({ ...lane, paused: true }) };
+/** @type {import('@storybook/preact-vite').StoryObj} */
 export const Rebasing = {
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await userEvent.click(view.getByText(/View repair/));
+    await expect(view.getByText(/610 tokens/)).toBeVisible();
+    await expect(view.getByText(/Combined list entries/)).toBeVisible();
+  },
   render: () => panel({ ...lane, entries: [entries[0]] }),
 };
 export const Blocked = {

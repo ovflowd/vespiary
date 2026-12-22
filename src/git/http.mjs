@@ -3,7 +3,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 
 import { HOST_TIMEOUT_MS } from './constants.mjs';
-import { hasRateLimitMessage } from './github-rate-limit.mjs';
+import { refusal } from './github-rate-limit.mjs';
 
 /** @import { FetchLike } from './types.d.ts' */
 
@@ -207,8 +207,7 @@ export class HostHttpError extends VespiaryError {
     this.response = {
       status: response.status,
       headers,
-      rateLimitMessage:
-        response.status === 403 && hasRateLimitMessage(response.body),
+      ...refusal(response.status === 403 ? response.body : null),
     };
   }
 }

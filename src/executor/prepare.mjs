@@ -3,6 +3,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
+import { checkWorker, hunkJob } from '#git/repair-policy.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
@@ -27,6 +28,7 @@ import {
 } from './launch-files.mjs';
 import { promptText } from './prompt.mjs';
 import { repositoryIdentity } from './publish.mjs';
+import { repairWorkspace } from './repair-workspace.mjs';
 import { parentReview, reviewCwd } from './review-export.mjs';
 import { attemptScratch } from './review-scratch.mjs';
 import { bestEffort } from './runtime.mjs';
@@ -163,37 +165,21 @@ const prepareScratch = async (
     }
   }
 
-  let context = item.state.job.agent?.context ?? '';
-  if (!item.state.job.agent) {
-    context = await runtime.ctx.services.memories.context(item.state.job);
+  if (hunkJob(item.state.job)) {
+    await writeFileAtomic(
+      files.prompt,
+      item.state.job.prompt,
+      runtime.isolated ? { mode: 0o640 } : {}
+    );
+    return { gpu, scratch, reviewExport };
   }
-  let issueData = item.state.job.agent?.issueData;
-  if (!item.state.job.agent && item.state.job.links?.issues.length) {
-    try {
-      issueData = await runtime.ctx.services.issues.context(
-        item.state.job,
-        project
-      );
-    } catch {
-      runtime.log.warn({ jobId: item.id }, 'Could not load issue context');
-    }
-  }
-  const prompt = promptText(runtime.paths, {
+  await writePrompt(runtime, item, {
     scratch,
-    job: { ...item.state.job, prompt: context + item.state.job.prompt },
     project,
     workspace,
-    push: item.state.push,
     commits,
     gpu,
-    issueData,
   });
-  await writeFileAtomic(
-    files.prompt,
-    prompt,
-    runtime.isolated ? { mode: 0o640 } : {}
-  );
-
   return { gpu, scratch, reviewExport };
 };
 
@@ -209,6 +195,9 @@ const prepareScratch = async (
  * the workspace
  */
 const gitWorkspace = async (runtime, item, project) => {
+  if (hunkJob(item.state.job)) {
+    return repairWorkspace(runtime.paths.job(item.id).scratch);
+  }
   const grant = await runtime.git.grant(item, 'job');
   for (const note of grant.notes) {
     runtime.log.warn({ jobId: item.id }, note);
@@ -241,7 +230,9 @@ const gitWorkspace = async (runtime, item, project) => {
 const resolveJob = async (runtime, item, all) => {
   const { services, config } = runtime.ctx;
   const { job } = item.state;
-  item.state.timeoutMin = all.swarm.jobTimeoutMin;
+  item.state.timeoutMin = hunkJob(job)
+    ? Math.min(3, all.swarm.jobTimeoutMin)
+    : all.swarm.jobTimeoutMin;
   await saveState(runtime.paths, item);
   const detected = await runtime.detector.detect(job.provider, all.providers, {
     force: job.provider === 'claude' && all.security.gate.enabled,
@@ -252,6 +243,9 @@ const resolveJob = async (runtime, item, all) => {
     project = await services.projects.get(job.projectId);
   }
 
+  if (hunkJob(job)) {
+    checkWorker(job, project, all);
+  }
   const account = await selectAccount(runtime, item);
   item.state.accountId = account?.id ?? null;
   job.project = project;
@@ -344,7 +338,10 @@ async function prepareInvocation(
     workspace,
     commits: adapter.canCommit?.(settings) ?? true,
   });
-  const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
+  let endpoint = null;
+  if (!hunkJob(job)) {
+    endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
+  }
   const gate = await gateCommand(runtime, endpoint, job.provider);
 
   const files = runtime.paths.job(job.id);
@@ -416,16 +413,28 @@ export const prepare = async (runtime, item) => {
   } = await prepareInvocation(runtime, item, resolved, all);
   const signing = await agentSigning(runtime, item, grant, all);
   item.state.hookCommands = commandsOf({ gateCommand: gate });
-  await deliver(runtime, item, invocation, detected?.version);
+  if (!hunkJob(job)) {
+    await deliver(runtime, item, invocation, detected?.version);
+  }
   await writeAgentFiles(runtime, item, invocation);
-  const setup = await setupSpec(runtime, { job, project, workspace });
+  let setup = null;
+  if (
+    !hunkJob(job) &&
+    !(
+      isIntegration(job) &&
+      job.metadata.replayChange &&
+      !job.metadata.generateFrom
+    )
+  ) {
+    setup = await setupSpec(runtime, { job, project, workspace });
+  }
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
   await writeLaunchSpec(runtime, item, {
     invocation,
     gate: completionGate,
     workspace,
     setup,
-    jobTimeoutMin: all.swarm.jobTimeoutMin,
+    jobTimeoutMin: item.state.timeoutMin ?? all.swarm.jobTimeoutMin,
   });
   const env = await agentEnv(runtime, {
     workspace,
@@ -441,3 +450,44 @@ export const prepare = async (runtime, item) => {
 
   return { env: { ...env, ...gpuEnv(gpu) }, account, workspace };
 };
+
+/** @param {ExecutorRuntime} runtime - Worker
+ * @param {TrackedJob} item - Active job
+ * @param {{scratch:string,project:Project,workspace:Workspace,commits:boolean,gpu:GpuGrant|null|undefined}} input - Prompt context */
+async function writePrompt(
+  runtime,
+  item,
+  { scratch, project, workspace, commits, gpu }
+) {
+  const files = runtime.paths.job(item.id);
+  let context = item.state.job.agent?.context ?? '';
+  if (!item.state.job.agent) {
+    context = await runtime.ctx.services.memories.context(item.state.job);
+  }
+  let issueData = item.state.job.agent?.issueData;
+  if (!item.state.job.agent && item.state.job.links?.issues.length) {
+    try {
+      issueData = await runtime.ctx.services.issues.context(
+        item.state.job,
+        project
+      );
+    } catch {
+      runtime.log.warn({ jobId: item.id }, 'Could not load issue context');
+    }
+  }
+  const prompt = promptText(runtime.paths, {
+    scratch,
+    job: { ...item.state.job, prompt: context + item.state.job.prompt },
+    project,
+    workspace,
+    push: item.state.push,
+    commits,
+    gpu,
+    issueData,
+  });
+  await writeFileAtomic(
+    files.prompt,
+    prompt,
+    runtime.isolated ? { mode: 0o640 } : {}
+  );
+}

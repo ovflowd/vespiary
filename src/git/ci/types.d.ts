@@ -38,6 +38,9 @@ export interface Snapshot {
   branch?: string;
   problem?: string;
   current?: Result;
+  observedAt?: number;
+  last?: { sha: string; state: State; at?: number };
+  retries?: number;
   history?: (Run & { sha: string })[];
   red?: {
     sha: string;

@@ -140,7 +140,7 @@ export const PushBranch = ({
   job,
   reload,
   labelled,
-  label = 'Push branch',
+  label = job.pushError ? 'Push again' : 'Push branch',
 }) => {
   if (!canPush(job)) {
     return null;

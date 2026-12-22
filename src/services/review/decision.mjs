@@ -79,15 +79,15 @@ export async function verifyFix(ctx) {
 
 /** @param {Context} ctx - Locked series
  * @param {Round} round - Parsed attempt */
-function validRulings({ data }, round) {
+function rulingFailure({ data }, round) {
   const previous = data.history.findLast(r => r.reviewedSha);
   const disputes =
     previous?.responses?.filter(item => item.status === 'disputed') ?? [];
   if (!disputes.length) {
-    return true;
+    return;
   }
   if (!previous || !independentReviewer(previous, round)) {
-    return false;
+    return 'Disputes require an independent reviewer.';
   }
   round.rulings = outcomes(
     round.report,
@@ -97,10 +97,14 @@ function validRulings({ data }, round) {
   const reported =
     round.findings?.filter(item => item.blocking).length ??
     round.blockers.length;
-  return (
-    round.rulings &&
-    round.rulings.filter(item => item.status === 'upheld').length <= reported
-  );
+  if (!round.rulings) {
+    return 'Expected one dismissal or upheld ruling per disputed blocker.';
+  }
+  if (
+    round.rulings.filter(item => item.status === 'upheld').length > reported
+  ) {
+    return 'More disputes upheld than blockers reported.';
+  }
 }
 
 /** @param {Context} ctx - Locked work
@@ -122,7 +126,8 @@ export async function decide(ctx, job) {
   if (job.error?.startsWith('blocked: stale base')) {
     return refreshReview(ctx, job);
   }
-  if (!validReview(sent, job, round)) {
+  round.reviewFailure = reviewFailure(sent, job, round);
+  if (round.reviewFailure) {
     return failedReview(ctx, job, round);
   }
   if (round.findings) {
@@ -193,18 +198,28 @@ async function afterReview(ctx, job, round) {
 /** @param {Context} ctx - Locked work
  * @param {Job} job - Latest reviewer
  * @param {Round} round - Parsed attempt */
-function validReview(ctx, job, round) {
+function reviewFailure(ctx, job, round) {
   const { work, policy } = ctx;
   const head = work.metadata.commit;
-  return (
-    job.state === 'succeeded' &&
-    Boolean(round.reviewedSha) &&
-    (policy.convergence === 'converge' || job.metadata.reviewedSha === head) &&
-    job.metadata.reviewCommit === head &&
-    (!work.metadata.mergeSource ||
-      job.metadata.mergeSource === work.metadata.mergeSource) &&
-    validRulings(ctx, round)
-  );
+  if (job.state !== 'succeeded') {
+    return `Reviewer job state is ${job.state}.`;
+  }
+  if (!round.reviewedSha) {
+    return round.reviewFailure ?? 'Invalid strict review verdict.';
+  }
+  if (policy.convergence !== 'converge' && job.metadata.reviewedSha !== head) {
+    return 'Recorded reviewedSha differs from the pinned head.';
+  }
+  if (job.metadata.reviewCommit !== head) {
+    return 'Reviewer reviewCommit differs from the pinned head.';
+  }
+  if (
+    work.metadata.mergeSource &&
+    job.metadata.mergeSource !== work.metadata.mergeSource
+  ) {
+    return 'Reviewer mergeSource differs from the work source.';
+  }
+  return rulingFailure(ctx, round);
 }
 
 /** @param {string} report - Fix outcome

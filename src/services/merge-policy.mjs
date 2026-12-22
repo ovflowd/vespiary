@@ -65,7 +65,7 @@ export async function latestReview({ store }, id) {
       [job.id, id]
     );
     const parsed = parseReview(
-      { ...row, reviewFiles: fromJson(evidence?.metadata, {}).reviewFiles },
+      { ...row, reviewFiles: job.metadata.reviewFiles },
       evidence?.text ?? job.resultSummary ?? '',
       fromJson(evidence?.metadata, {}).commit,
       job.metadata.baseCommit

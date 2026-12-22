@@ -1,4 +1,4 @@
-import { parseFindings } from '#src/review/contract.mjs';
+import { validateFindings } from '#src/review/contract.mjs';
 import {
   classify,
   describe,
@@ -41,10 +41,16 @@ export function readRound({ work, data, policy }, job, report) {
   }
   const valid = data.history.filter(item => item.reviewedSha);
   const previous = valid.at(-1)?.findings ?? [];
-  const findings = parseFindings(report, head, job.metadata.reviewFiles);
+  const { findings, reason } = validateFindings(
+    report,
+    head,
+    job.metadata.reviewFiles,
+    job.metadata.baseCommit
+  );
+  round.reviewFailure = reason;
   round.reviewedSha = null;
   round.verdict = 'review failed';
-  if (findings && head === job.metadata.baseCommit) {
+  if (findings) {
     const prior = previous.filter(item => item.blocks);
     const first = !valid.some(item => item.findings);
     const decisions = findings.map(item => classify(item, first, prior));

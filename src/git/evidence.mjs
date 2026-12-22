@@ -97,14 +97,14 @@ function evaluate(e, reports, policy) {
  * @param {Entry} e - Expected range
  * @param {string} method - History policy */
 function verifyRange(m, e, method) {
+  const deterministic = m.deterministic === true;
+  // The range can shrink after a candidate was built from the wider one.
+  const mismatched =
+    (deterministic || m.reviewedBase) &&
+    (m.reviewedBase !== e.reviewedBase || m.mergeHead !== e.head);
   // A rebuild started before the upgrade may have used Git's inferred base.
-  if (
-    method === 'squash' &&
-    m.deterministic === true &&
-    (!e.reviewedBase ||
-      m.reviewedBase !== e.reviewedBase ||
-      m.mergeHead !== e.head)
-  ) {
-    throw conflict('Missing or mismatched reviewed squash range');
+  const inferred = method === 'squash' && deterministic && !e.reviewedBase;
+  if (mismatched || inferred) {
+    throw conflict('Missing or mismatched reviewed range');
   }
 }

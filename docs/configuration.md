@@ -393,7 +393,9 @@ See [issue settings](issues.md#issue-writes) for per-project forge writes and li
 
 The [merge queue](merge-queue.md) is off by default. Override defaults with
 `providerOverrides.mergeQueue` on a Git project. Configured `mergeQueue.baseBranches`
-remain protected from executor pushes. Only group size 1 is supported in 0.3.0.
+remain protected from executor pushes. The queue lands one candidate at a time per base.
+Set `mergeQueue.preparationConcurrency` from 1 to 16 (default 2) to control how many
+candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 
 - Enrollment and authorization include `mergeQueue.enabled`, `mergeQueue.queueReviewedWork`,
   `mergeQueue.approvalMode`, `mergeQueue.approvalHours` and `mergeQueue.requireSignature`.
@@ -403,6 +405,12 @@ remain protected from executor pushes. Only group size 1 is supported in 0.3.0.
 - Recovery includes `mergeQueue.requeueOnMovedBase`, `mergeQueue.maxRetries` and
   `mergeQueue.queueFixOnFailure`. Set `mergeQueue.staleDays` to retire approvals after
   1 to 3650 days (default 30).
+- Conflict repair includes `mergeQueue.conflicts` (on by default), `mergeQueue.repairModels`
+  (cheap defaults when empty), `mergeQueue.maxRepairAttempts` (default 4) and
+  `mergeQueue.requireLightweightReview` (on by default). `mergeQueue.autoLandAfterRepair`
+  (on by default) lets standing approval land a verified repair; turn it off to decide on
+  each repaired candidate. `mergeQueue.regenerate` lists commands that rebuild conflicted
+  generated files. Repair sends the conflicting hunks to the selected providers.
 
 ### security
 

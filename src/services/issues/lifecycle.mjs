@@ -4,11 +4,12 @@ import { randomToken } from '#core/ids.mjs';
 import { createKvService, setValue } from '../kv.mjs';
 import { createLeasesService } from '../leases.mjs';
 import { closingRefs } from './references.mjs';
+import { appliesTo, policyOf } from './writes.mjs';
 
 /** @import {Job, ServiceDeps} from '../types.d.ts' */
 /** @import {IssueDeps} from './types.d.ts' */
 /** @typedef {Pick<Job, 'id'|'projectId'|'links'|'metadata'>} OutcomeJob */
-/** @typedef {{job:OutcomeJob,when:'finish'|'landing',commit:string,refs:string[]}} Pending */
+/** @typedef {{job:OutcomeJob,when:'finish'|'landing',commit:string,refs:string[],needsVerification?:boolean}} Pending */
 
 const namespace = 'issue.outcomes';
 
@@ -67,6 +68,11 @@ export const drainOutcomes = async (deps, completed, discover) => {
     const lease = `${namespace}:${key}`;
     const holder = randomToken(12);
     try {
+      /** @type {Pending|undefined} */
+      const saved = await kv.get(namespace, key);
+      if (!saved || saved.needsVerification) {
+        continue;
+      }
       const claim = await leases.acquire(lease, holder, 10 * MINUTE_MS);
       if (!claim.acquired || !claim.lease) {
         continue;
@@ -74,13 +80,28 @@ export const drainOutcomes = async (deps, completed, discover) => {
       try {
         /** @type {Pending|undefined} */
         const outcome = await kv.get(namespace, key);
-        if (!outcome) {
+        if (!outcome || outcome.needsVerification) {
           continue;
         }
         const { job, when, commit, refs } = outcome;
         await completed(job, when, commit);
         if (when === 'finish') {
           await discoverOutcome(deps, job, refs, discover);
+        }
+        // A legacy snapshot may need manual resolution. Never infer its
+        // destination from the current job or account.
+        const unverified = await hasUnverified(deps, job, when);
+        if (unverified) {
+          await setValue(deps, {
+            namespace,
+            key,
+            value: { ...outcome, needsVerification: true },
+          });
+          deps.log.warn(
+            { jobId: job.id, when },
+            'Pending issue outcome needs endpoint verification'
+          );
+          continue;
         }
         await kv.delete(namespace, key);
       } finally {
@@ -91,6 +112,40 @@ export const drainOutcomes = async (deps, completed, discover) => {
     }
   }
 };
+
+/**
+ * Check whether only a missing endpoint prevented an enabled delivery.
+ * @param {IssueDeps} deps - Issue services
+ * @param {OutcomeJob} job - Associations at the time of the outcome
+ * @param {'finish'|'landing'} when - Confirmed operation
+ */
+async function hasUnverified({ projects, provider }, job, when) {
+  const items = (job.links?.issues ?? []).filter(
+    item =>
+      item.authorized === true &&
+      item.kind === 'issue' &&
+      item.endpoint === undefined
+  );
+  if (!items.length) {
+    return false;
+  }
+  const project = await projects.get(job.projectId);
+  const policy = policyOf(project);
+  const comment =
+    when === 'finish' ? policy.commentOnFinish : policy.commentOnLanding;
+  const enabled =
+    (comment && policy.comments === 'send') ||
+    (when === 'landing' && policy.closeOnLanding);
+  if (!policy.writes || !enabled) {
+    return false;
+  }
+  const adapter = await provider(project);
+  return items.some(
+    item =>
+      adapter &&
+      appliesTo(adapter.repo, { ...item, endpoint: adapter.repo.endpoint })
+  );
+}
 
 /**
  * Keep discovery failures independent of confirmed issue deliveries.

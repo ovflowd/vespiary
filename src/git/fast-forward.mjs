@@ -7,13 +7,16 @@ import { git, gitTry } from '#executor/git.mjs';
 import { swap } from './swap.mjs';
 /** @import {GitOptions} from '#executor/types.d.ts' */
 
+export const unreviewedParents =
+  'Keeping both parents would add commits outside the reviewed range to the target';
+
 /**
  * Rejects unsigned commits and incomplete revision listings.
  * @param {GitOptions & {cwd:string}} options - Private repo
  * @param {string} range - Entire incoming range
  * @param {string|null|undefined} publicKey - SSH signer
  */
-const verifyRange = async (options, range, publicKey) => {
+export const verifyRange = async (options, range, publicKey) => {
   const config = [];
   if (publicKey?.startsWith('ssh-')) {
     const file = join(options.cwd, 'allowed');
@@ -37,7 +40,7 @@ const verifyRange = async (options, range, publicKey) => {
  * Fetches two exact refs into a fresh private repository. Only the pinned
  * object ID can reach receive-pack.
  * @param {GitOptions & {cwd:string}} options - Private directory and transport
- * @param {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,verify:boolean,publicKey?:string|null,transport?:import("./types.d.ts").Transport|null}} target - Approved refs
+ * @param {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,reviewedBase?:string,verify:boolean,publicKey?:string|null,transport?:import("./types.d.ts").Transport|null}} target - Approved refs
  * @param {()=>Promise<void>} authorize - Last check before push
  * @returns Swap result or null if a ref changed before the attempt
  */
@@ -101,8 +104,22 @@ export const fastForward = async (options, target, authorize) => {
   }
 };
 /** @param {GitOptions} options - Private repository
- * @param {{expected:string,head:string,method?:string,reviewed?:string}} target - Approved history */
-async function checkParents(options, { expected, head, method, reviewed }) {
+ * @param {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string}} target - Approved history */
+async function checkParents(
+  options,
+  { expected, head, method, reviewed, reviewedBase }
+) {
+  if (method === 'direct') {
+    if (reviewed !== head) {
+      throw conflict('Reviewed head changed');
+    }
+    if (!reviewedBase) {
+      throw conflict('Missing reviewed range');
+    }
+    await git(['merge-base', '--is-ancestor', reviewedBase, expected], options);
+    await git(['merge-base', '--is-ancestor', expected, head], options);
+    return;
+  }
   const parents = await git(['show', '-s', '--format=%P', head], options);
   if (method === 'rebase') {
     const mergeBase = await git(['merge-base', expected, head], options);
@@ -116,6 +133,15 @@ async function checkParents(options, { expected, head, method, reviewed }) {
   } else if (method === 'keep') {
     if (parents.trim() !== `${expected} ${reviewed}`) {
       throw conflict('Expected the tested base and reviewed head as parents');
+    }
+    if (reviewedBase) {
+      const landed = await gitTry(
+        ['merge-base', '--is-ancestor', reviewedBase, expected],
+        options
+      );
+      if (landed === null) {
+        throw conflict(unreviewedParents);
+      }
     }
   } else if (parents.trim() !== expected) {
     throw conflict('Expected exactly one commit on the tested base');
