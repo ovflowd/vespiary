@@ -295,6 +295,17 @@ export type ProvidersRoleQuery = Omit<RoleQuery, 'settings'> & {
 export interface PaneHints {
   composer?: 'codex' | 'claude';
   busy: RegExp[];
+  /**
+   * A row under the input box that shows only while the CLI works. A provider
+   * that sets it draws `busy` right above the box, so neither counts elsewhere.
+   */
+  busyFooter?: RegExp[];
+  /** The line that ends a turn. */
+  done?: RegExp[];
+  /** The row under a message that waits for the running turn. */
+  queued?: RegExp[];
+  /** What the empty input box shows while messages wait. */
+  queuedPrompt?: RegExp[];
   ready: RegExp[];
   dialog: RegExp[];
   /** The first line of a usage-limit notice in a reply. */

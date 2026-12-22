@@ -1,8 +1,10 @@
-import { turnEvidence } from './composer.mjs';
+import { transcriptOf } from './composer.mjs';
 import { markTyped } from './guard.mjs';
 import { paneSignature } from './pane.mjs';
+import { turnWatch } from './turn-watch.mjs';
 
 /** @import { Reader } from './tmux-input.mjs' */
+/** @import { TurnEvidence } from './turn-watch.mjs' */
 /** @import { Wake } from './types.d.ts' */
 
 const RECEIPT_WAIT_MS = 120_000;
@@ -10,6 +12,7 @@ const RECEIPT_WAIT_MS = 120_000;
 /**
  * The composer may look idle during a redraw before the provider reports
  * a terminal failure. Confirm the same completed reply on the next capture.
+ * What someone types meanwhile is not part of it.
  * @param {Reader} pane - Terminal
  * @param {Wake} wake - Delivery receipt
  */
@@ -18,14 +21,14 @@ const replyCheck = (pane, wake) => {
   let previous = null;
   /**
    * @param {string} snapshot - Display after Enter
-   * @param {ReturnType<typeof turnEvidence>} evidence - Submitted turn
-   * @param {boolean} busy - Whether the provider is working
+   * @param {TurnEvidence} evidence - Submitted turn
+   * @param {ReturnType<Reader['classify']>} view - Its controls
    */
-  return (snapshot, evidence, busy) => {
+  return (snapshot, evidence, view) => {
     if (pane.hints.failed?.length) {
       const current =
-        evidence === 'answered' && pane.idle(snapshot)
-          ? paneSignature(snapshot)
+        evidence === 'answered' && view.ready && !pane.blocked(view)
+          ? transcriptOf(snapshot, pane.hints).lines.join('\n').trimEnd()
           : null;
       const ready = current !== null && current === previous;
       previous = current;
@@ -35,10 +38,26 @@ const replyCheck = (pane, wake) => {
       evidence === 'answered' ||
       pane.usageRetry ||
       !pane.hints.limited.length ||
-      (wake.kind === 'direct' && busy)
+      (wake.kind === 'direct' && view.busy)
     );
   };
 };
+
+/**
+ * A dialog in the middle of a turn holds it until a human answers.
+ * @param {ReturnType<Reader['classify']>} view - Current controls
+ */
+const asksHuman = view =>
+  (view.dialog || view.prompt !== null) &&
+  view.screen === null &&
+  view.limited === null;
+
+/**
+ * @param {ReturnType<Reader['classify']>} view - Current controls
+ * @param {string} result - What the receipt check returned
+ */
+const turnHeld = (view, result) =>
+  view.busy || (result === 'pending' && asksHuman(view));
 
 /**
  * History can precede a usage refusal by any number of redraws. Keep
@@ -48,23 +67,29 @@ const replyCheck = (pane, wake) => {
  * @param {{before:string,text:string,chip:string}} input - Expected submission
  * @param {Wake} wake - Delivery receipt
  */
-const receiptCheck = (pane, { before, text, chip }, wake) => {
-  const { classify, runtime, hints, leading, refused } = pane;
+const receiptCheck = (pane, input, wake) => {
+  const { classify, runtime, leading, refused } = pane;
   const session = runtime.session;
   const replied = replyCheck(pane, wake);
+  const turn = turnWatch(pane, input);
   /** @param {string} snapshot - Display after Enter */
   return async snapshot => {
     const view = classify(snapshot);
-    if (!leading() || runtime.session !== session || refused(view)) {
+    if (!leading() || runtime.session !== session) {
       return 'stop';
     }
-    const evidence =
-      turnEvidence(before, snapshot, text, hints) ||
-      (chip && turnEvidence(before, snapshot, chip, hints));
+    if (refused(view)) {
+      return turn.accepted && asksHuman(view) ? 'pending' : 'stop';
+    }
+    const evidence = turn.read(snapshot, view);
+    // The CLI shows an error it is still retrying under its spinner.
+    if (evidence === 'queued' || (evidence === 'failed' && view.busy)) {
+      return 'pending';
+    }
     if (evidence === 'failed') {
       return 'failed';
     }
-    const ready = replied(snapshot, evidence || null, view.busy);
+    const ready = replied(snapshot, evidence, view);
     if (!evidence) {
       return 'missing';
     }
@@ -111,18 +136,20 @@ const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
 };
 
 /** @typedef {{before:string,text:string,input:string,chip:string}} TypedInput */
+/** @typedef {ReturnType<typeof receiptCheck>} ReceiptCheck */
 
 /**
  * Continue watching an accepted echo or an unclear redraw. Bound the wait
  * for proof at an idle prompt, in the composer or during a redraw.
  * @param {Reader} pane - Terminal
- * @param {TypedInput} input - Expected submission
+ * @param {TypedInput & { check?: ReceiptCheck }} input - Expected submission
  * @param {Wake} wake - Delivery receipt
  * @param {(pane: Reader, input: string) => Promise<boolean>} pressEnter - Recheck ownership and submit
  */
 export const followTurn = (pane, input, wake, pressEnter) => {
   const { driver, runtime } = pane;
-  const check = receiptCheck(pane, input, wake);
+  // What was seen right after Enter still counts once it has scrolled away.
+  const check = input.check ?? receiptCheck(pane, input, wake);
   let waitingSince = runtime.clock.now();
   let retried = false;
   /**
@@ -169,7 +196,7 @@ export const followTurn = (pane, input, wake, pressEnter) => {
       return false;
     }
     const now = runtime.clock.now();
-    if (result !== 'failed' && pane.classify(snapshot).busy) {
+    if (turnHeld(pane.classify(snapshot), result)) {
       waitingSince = now;
       return true;
     }
@@ -181,7 +208,8 @@ export const followTurn = (pane, input, wake, pressEnter) => {
       await uncertainDelivery(pane, wake);
       return false;
     }
-    return !pane.observe(snapshot) || Boolean(runtime.guard.outstanding);
+    const typed = pane.observe(snapshot);
+    return result === 'pending' || !typed || Boolean(runtime.guard.outstanding);
   };
 };
 
@@ -221,7 +249,7 @@ export const confirmation = async (pane, input, wake, pressEnter) => {
   const watch =
     wake.kind === 'direct' || (wake.kind === 'queued' && !unchanged);
   if (recorded || watch) {
-    followTurn(pane, input, wake, pressEnter);
+    followTurn(pane, { ...input, check }, wake, pressEnter);
     return { sent: false, after: null };
   }
   return { sent: false, after };

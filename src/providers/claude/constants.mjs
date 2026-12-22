@@ -90,6 +90,18 @@ const CLAUDE_THEME_PICKER = [
 export const CLAUDE_LIMIT_MENU = 'usage-limit';
 
 /**
+ * Its spinner, at the left margin where a reply never puts one it quotes:
+ * "· Pondering…", "✻ Pondering… (5s · ↓ 214 tokens · thought for 1s)", or
+ * "✶ Running tests… (12s · esc to interrupt)" in older releases.
+ */
+export const CLAUDE_SPINNER =
+  /^[·✢✳✶✻✽*] \S.*…(?: \((?:[^()]* · )?(?:\d+(?:\.\d+)?[smhd](?: \d+[smhd])*|[↑↓] ?[\d.,]+k? tokens|thinking|esc to interrupt)(?: · [^()]*)?\))?\s*$/mu;
+
+/** "✻ Worked for 1m 5s", "✻ Sautéed for 7s · done 12:25 PM". */
+export const CLAUDE_DONE =
+  /^[·✢✳✶✻✽*] \S+ for \d+(?:\.\d+)?[smhd](?: \d+[smhd])*(?: · done .+)?\s*$/u;
+
+/**
  * A prompt it took shows as `> text` in its history, and its reply starts with
  * ⏺ (● on some terminals) or, for a notice, ⎿. A usage-limit notice is a ⎿
  * line that starts with the limit, e.g. "⎿  You've hit your weekly limit ·
@@ -100,7 +112,14 @@ export const CLAUDE_PANE_HINTS = Object.freeze({
   busy: [
     /^\s*esc to (?:interrupt|cancel)\s*$/im,
     /^\s*[·✢✳✶✻✽*] .+\([^()\n]*\besc to (?:interrupt|cancel)\b[^()\n]*\)\s*$/imu,
+    CLAUDE_SPINNER,
   ],
+  // "⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+  busyFooter: [/(?:^\s*|· |\s{2})esc to interrupt(?=\s*$| ·|\s{2})/iu],
+  done: [CLAUDE_DONE],
+  // "⎿  Queued · ctrl+x ctrl+s to send now"
+  queued: [/^\s+⎿\s+Queued(?: ·.*)?\s*$/u],
+  queuedPrompt: [/^Press up to edit queued messages\s*$/u],
   ready: [/\? for shortcuts/i, /^\s*[>❯]\s*$/m],
   dialog: [
     /^\s*[│┃|]?\s*Do you want to (?:proceed|use this API key)\?/m,
@@ -112,8 +131,9 @@ export const CLAUDE_PANE_HINTS = Object.freeze({
     /^\s*⎿\s+(?:You've|You have) (?:hit|reached) your\b.*\blimit\b/i,
     /^\s*⎿\s+(?:Claude (?:AI )?usage|[\w-]+) limit reached\b/i,
   ],
-  prompt: [/^[>❯] \S/],
-  reply: [/^\s*[⏺●⎿]/],
+  prompt: [/^[>❯][ \u00a0]\S/],
+  // A tool summary loses its ● while the tools run and once they are done.
+  reply: [/^\s*[⏺●⎿]/, /^ {2}\S.* \(ctrl\+o to expand\)\s*$/u],
   failed: [/^\s*(?:[⏺●⎿]\s*)?API Error\b/i],
   // Without a usable login the TUI asks how to sign in, then waits on the
   // OAuth page's code; on a first run it asks for a theme, shows its security

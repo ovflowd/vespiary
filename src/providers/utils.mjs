@@ -195,6 +195,10 @@ export const accountEnv = (credentialEnvFor, account) =>
 export const copyPaneHints = hints => ({
   ...(hints.composer && { composer: hints.composer }),
   busy: [...hints.busy],
+  ...(hints.busyFooter && { busyFooter: [...hints.busyFooter] }),
+  ...(hints.done && { done: [...hints.done] }),
+  ...(hints.queued && { queued: [...hints.queued] }),
+  ...(hints.queuedPrompt && { queuedPrompt: [...hints.queuedPrompt] }),
   ready: [...hints.ready],
   dialog: [...hints.dialog],
   limited: [...hints.limited],

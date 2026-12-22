@@ -1,0 +1,181 @@
+/**
+ * What became of a message after Enter, once the pane may no longer show it.
+ */
+
+import {
+  boxText,
+  inputBox,
+  matchesAny,
+  PROMPT_PREFIX,
+  recordedTurns,
+  transcriptOf,
+  turnEvidence,
+  withoutCode,
+} from './composer.mjs';
+
+/** @import { PaneHints } from '#providers/types.d.ts' */
+/** @import { Reader } from './tmux-input.mjs' */
+/** @typedef {ReturnType<typeof turnEvidence>} TurnEvidence */
+
+/** Rows that tell the end of one transcript from another. */
+const ENDING_ROWS = 3;
+
+/**
+ * A resized pane wraps its rows elsewhere, even inside words.
+ * @param {string} text - Terminal rows
+ */
+const unwrapped = text => text.replaceAll(/\s+/gu, '');
+
+/**
+ * @param {string[]} lines - Transcript above the composer
+ * @returns {string[]} The newest turn, or every row without a prompt
+ */
+const newestTurn = lines =>
+  lines.slice(
+    Math.max(
+      0,
+      lines.findLastIndex(row => PROMPT_PREFIX.test(row))
+    )
+  );
+
+/**
+ * Whether the newest turn is still the one that ended before Enter. A message
+ * stands right under that ending, so both scroll out or neither does.
+ * @param {string[]} earlier - Transcript before Enter
+ * @param {string[]} lines - Later transcript, notices below the turn included
+ */
+const sameTurn = (earlier, lines) => {
+  const rows = newestTurn(earlier).filter(row => row.trim());
+  const ending = unwrapped(rows.slice(-ENDING_ROWS).join(''));
+  return (
+    ending !== '' && unwrapped(newestTurn(lines).join('')).includes(ending)
+  );
+};
+
+/**
+ * @param {string} pane - Snapshot with a live composer
+ * @param {string[]} texts - Ways the message can show
+ * @param {PaneHints} hints - Provider markers
+ */
+const backInBox = (pane, texts, hints) => {
+  const lines = pane.split('\n');
+  const box = inputBox(lines, hints.composer);
+  const input = box ? unwrapped(boxText(lines, box)) : '';
+  return texts.some(text => unwrapped(text) === input);
+};
+
+/**
+ * The CLI puts a message interrupted before any reply back in the box. An
+ * equal older message can then be the newest one the transcript shows.
+ * @param {string} before - Idle snapshot
+ * @param {string} after - Later snapshot with a live composer
+ * @param {string[]} texts - Ways the message can show
+ * @param {PaneHints} hints - Provider markers
+ */
+const takenBack = (before, after, texts, hints) =>
+  backInBox(after, texts, hints) &&
+  sameTurn(transcriptOf(before, hints).lines, transcriptOf(after, hints).lines);
+
+/**
+ * @param {string} before - Idle snapshot
+ * @param {string} after - Later snapshot
+ * @param {PaneHints} hints - Provider markers
+ * @returns {boolean} Whether a turn ended that had not before Enter
+ */
+const endedSince = (before, after, hints) => {
+  const done = transcriptOf(after, hints).lines.findLast(line =>
+    matchesAny(hints.done ?? [], line)
+  );
+  return done !== undefined && !unwrapped(before).includes(unwrapped(done));
+};
+
+/**
+ * What a ready pane shows of a turn already seen accepted, whose message or
+ * an equal older one may have scrolled out of the capture since. A message
+ * back in the box, or missing under the turn it followed, was taken back.
+ * @param {string} before - Idle snapshot
+ * @param {string} after - Later snapshot with a live composer
+ * @param {string[]} texts - Ways the message can show
+ * @param {PaneHints} hints - Provider markers
+ * @returns {'answered'|'history'|'queued'|'failed'|'scrolled'|'displaced'|null} Evidence, if any
+ */
+export const laterEvidence = (before, after, texts, hints) => {
+  const { lines, hasComposer } = transcriptOf(after, hints);
+  if (!lines.some(line => line.trim())) {
+    return null;
+  }
+  if (
+    backInBox(after, texts, hints) ||
+    sameTurn(transcriptOf(before, hints).lines, lines)
+  ) {
+    return 'displaced';
+  }
+  const newest = texts.map(text =>
+    recordedTurns(lines, text, hints, hasComposer).at(-1)
+  );
+  if (newest[0] !== undefined) {
+    return newest.find(Boolean) || 'displaced';
+  }
+  const visible = withoutCode(lines);
+  if (visible.some(line => matchesAny(hints.failed ?? [], line))) {
+    return 'failed';
+  }
+  return visible.some(line => matchesAny(hints.limited, line))
+    ? null
+    : 'scrolled';
+};
+
+/**
+ * Follow one submission: from being accepted, through a turn long enough to
+ * push it out of the capture, to its end.
+ * @param {Reader} pane - Terminal
+ * @param {{before:string,text:string,chip:string}} input - Expected submission
+ */
+export const turnWatch = ({ hints }, { before, text, chip }) => {
+  const texts = chip ? [text, chip] : [text];
+  let worked = false;
+  let answered = false;
+  let displaced = false;
+  /**
+   * @param {string} snapshot - Display with a live composer
+   * @param {boolean} busy - Whether the provider works
+   * @returns {TurnEvidence} Evidence once the message itself is not shown
+   */
+  const readLater = (snapshot, busy) => {
+    const later = laterEvidence(before, snapshot, texts, hints);
+    displaced ||= later === 'displaced';
+    if (displaced || later === 'displaced') {
+      return null;
+    }
+    worked ||= busy && later !== null;
+    if (later !== 'scrolled' && later !== 'answered') {
+      return later;
+    }
+    // A message that is gone, or an equal older one, proves nothing alone.
+    const replied = answered || endedSince(before, snapshot, hints);
+    return worked && replied ? 'answered' : null;
+  };
+  const watch = {
+    accepted: false,
+    /**
+     * @param {string} snapshot - Display after Enter
+     * @param {ReturnType<Reader['classify']>} view - Its controls
+     * @returns {TurnEvidence} Evidence for the submitted turn
+     */
+    read(snapshot, { busy, ready }) {
+      const [shown] = texts
+        .map(shape => turnEvidence(before, snapshot, shape, hints))
+        .filter(Boolean);
+      if (shown && !takenBack(before, snapshot, texts, hints)) {
+        displaced = false;
+        answered ||= shown === 'answered';
+        watch.accepted ||= shown !== 'queued';
+        worked ||= watch.accepted && busy;
+        return shown;
+      }
+      // Without a live composer the newest message reads as the input box.
+      return watch.accepted && ready ? readLater(snapshot, busy) : null;
+    },
+  };
+  return watch;
+};

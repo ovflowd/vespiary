@@ -30,7 +30,8 @@ const INPUT_DECORATIONS = [
   CODEX_CONTEXT,
   CODEX_KEYS,
   /^(?:5h \d+%(?: · week \d+%)?|week \d+%)$/u,
-  /^⏵⏵ (?:auto mode on|accept edits on|bypass permissions on)(?: \(shift\+tab to cycle\))?$/iu,
+  /^⏵⏵ (?:auto mode on|accept edits on|bypass permissions on)(?: \(shift\+tab to cycle\))?(?: · esc to interrupt)?(?: · ← for agents)?$/iu,
+  /^(?:esc to interrupt|paste again to expand)$/iu,
   /^(?:tab agents\s+)?ctrl\+p commands$|^tab agents$/iu,
 ];
 
@@ -289,6 +290,17 @@ export const boxText = (lines, box) => {
 };
 
 /**
+ * Claude Code hints at its queue inside the empty box. The same words without
+ * a queued message above them are someone's draft.
+ * @param {string[]} lines - Rows of a captured pane
+ * @param {InputBox} box - Live composer
+ * @param {PaneHints} [hints] - Provider markers
+ */
+export const queuedPlaceholder = (lines, box, hints) =>
+  matchesAny(hints?.queuedPrompt ?? [], boxText(lines, box)) &&
+  lines.slice(0, box.start).some(line => matchesAny(hints?.queued ?? [], line));
+
+/**
  * @param {string[]} lines - Transcript rows
  * @returns {string[]} Rows outside Markdown code fences
  */
@@ -318,17 +330,24 @@ export const withoutCode = lines => {
  * @param {string[]} response - Provider rows up to the next turn
  */
 const replyEvidence = (hints, response) => {
+  const first = response.find(line => line.trim()) ?? '';
+  if (matchesAny(hints.queued ?? [], first)) {
+    return 'queued';
+  }
   const visible = withoutCode(response);
   if (visible.some(line => matchesAny(hints.failed ?? [], line))) {
     return 'failed';
   }
-  return response.some(
+  const answered = response.some(
     line =>
       matchesAny(hints.reply, line) &&
       !matchesAny([...hints.busy, ...hints.limited], line)
-  )
-    ? 'answered'
-    : 'history';
+  );
+  // A turn can end without a word: only its done line follows the message.
+  const ended =
+    response.some(line => matchesAny(hints.done ?? [], line)) &&
+    !response.some(line => matchesAny(hints.limited, line));
+  return answered || ended ? 'answered' : 'history';
 };
 
 /**
@@ -340,6 +359,14 @@ const responseRows = lines => {
   return lines.slice(0, next === -1 ? undefined : next);
 };
 
+/** @param {PaneHints} hints - Provider markers */
+const activityHints = hints => [
+  ...hints.busy,
+  ...hints.reply,
+  ...(hints.failed ?? []),
+  ...(hints.done ?? []),
+];
+
 /**
  * Match up to the next prompt or reply. A quoted prompt in a multi-line
  * paste belongs to the message until we have seen the whole paste.
@@ -348,10 +375,10 @@ const responseRows = lines => {
  * @param {PaneHints} hints - Provider markers
  * @param {boolean} hasComposer - A live composer follows the transcript
  */
-const recordedTurns = (lines, text, hints, hasComposer) => {
-  const activity = [...hints.busy, ...hints.reply, ...(hints.failed ?? [])];
+export const recordedTurns = (lines, text, hints, hasComposer) => {
+  const activity = activityHints(hints);
   const boundaries = [PROMPT_PREFIX, ...activity];
-  /** @type {(false|'answered'|'history'|'failed')[]} */
+  /** @type {(false|'answered'|'history'|'queued'|'failed')[]} */
   const turns = [];
   for (let i = 0; i < lines.length; i++) {
     if (!PROMPT_PREFIX.test(lines[i])) {
@@ -377,31 +404,41 @@ const recordedTurns = (lines, text, hints, hasComposer) => {
 };
 
 /**
+ * The rows above the live composer, or all of them without one.
+ * @param {string} pane - Captured turns
+ * @param {PaneHints} hints - Provider markers
+ */
+export const transcriptOf = (pane, hints) => {
+  const activity = activityHints(hints);
+  const lines = pane.split('\n');
+  const box = inputBox(lines, hints.composer);
+  // A bare prompt followed by a left-margin provider response has
+  // become history. Never scan for responses within a live input box.
+  const answered =
+    box &&
+    !box.framed &&
+    /^>\s*\S/u.test(lines[box.start]) &&
+    lines
+      .slice(box.start + 1, box.end)
+      .some(line => /^\S/u.test(line) && matchesAny(activity, line));
+  if (box && !answered) {
+    lines.length = box.framed ? box.start - 1 : box.start;
+  }
+  return { lines, hasComposer: Boolean(box && !answered) };
+};
+
+/**
  * @param {string} before - Idle snapshot
  * @param {string} after - Snapshot following Enter
  * @param {string} text - Submitted message or wake
  * @param {PaneHints} [hints] - Provider activity and reply markers
- * @returns {'answered'|'history'|'failed'|null} Evidence for this new turn only
+ * @returns {'answered'|'history'|'queued'|'failed'|null} Evidence for this new turn only
  */
 export const turnEvidence = (before, after, text, hints = NO_PANE_HINTS) => {
-  const activity = [...hints.busy, ...hints.reply, ...(hints.failed ?? [])];
   /** @param {string} pane - Captured turns */
   const turns = pane => {
-    const lines = pane.split('\n');
-    const box = inputBox(lines, hints.composer);
-    // A bare prompt followed by a left-margin provider response has
-    // become history. Never scan for responses within a live input box.
-    const answered =
-      box &&
-      !box.framed &&
-      /^>\s*\S/u.test(lines[box.start]) &&
-      lines
-        .slice(box.start + 1, box.end)
-        .some(line => /^\S/u.test(line) && matchesAny(activity, line));
-    if (box && !answered) {
-      lines.length = box.framed ? box.start - 1 : box.start;
-    }
-    return recordedTurns(lines, text, hints, Boolean(box && !answered));
+    const { lines, hasComposer } = transcriptOf(pane, hints);
+    return recordedTurns(lines, text, hints, hasComposer);
   };
   const submitted = turns(after);
   const newest = submitted.at(-1);

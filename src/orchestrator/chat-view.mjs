@@ -7,6 +7,10 @@
  * it asks), comes back as it was.
  */
 
+import { CLAUDE_DONE, CLAUDE_SPINNER } from '#providers/claude/constants.mjs';
+
+import { statusRow } from './activity.mjs';
+import { matchesAny } from './composer.mjs';
 import { classifyPane } from './pane.mjs';
 
 /** @import { PaneHints, ProviderAdapter } from '#providers/types.d.ts' */
@@ -15,9 +19,7 @@ import { classifyPane } from './pane.mjs';
  * @typedef {object} Chrome
  * @property {(lines: string[], hints: PaneHints) => number} box - Where the
  * input box starts, or -1 when the bottom of the pane is not one
- * @property {RegExp} spinner - The working or done line above the box
- * @property {RegExp} [hint] - A line the CLI hangs under its spinner: a tip,
- * or an item of its todo list
+ * @property {RegExp[]} status - The working or done line above the box
  */
 
 /** The most lines a box may hold, typed input included. */
@@ -113,17 +115,12 @@ const codexBox = lines => {
 const CHROME = Object.freeze({
   claude: {
     box: claudeBox,
-    // "✢ Thinking… (5s · esc to interrupt)", "✶ Running tests… (12s · ↓ 312
-    // tokens · esc to interrupt · ctrl+t to hide todos)", "✻ Worked for 1m 5s",
-    // "✻ Sautéed for 7s · done 12:25 PM"
-    spinner:
-      /^[·✢✳✶✻✽*] (?:\S.*… \((?:\d+(?:\.\d+)?[smh](?: \d+[smh])* · [^()]*)?esc to interrupt\b[^()]*\)|\S+ for \d+(?:\.\d+)?[smh](?: \d+[smh])*(?: · done .+)?)\s*$/u,
-    hint: /^\s*⎿\s+Tip:|^\s*(?:⎿\s+)?[☐☒◻◼✓✔]\s/u,
+    status: [CLAUDE_SPINNER, CLAUDE_DONE],
   },
   codex: {
     box: codexBox,
     // "• Working (12s • esc to interrupt)", "• Exploring (1m 05s • esc to interrupt)"
-    spinner: /^• \S[^()]*\(\d+[smh]\b[^()]*\besc to interrupt\)\s*$/u,
+    status: [/^• \S[^()]*\(\d+[smh]\b[^()]*\besc to interrupt\)\s*$/u],
   },
 });
 
@@ -173,13 +170,9 @@ export const chatView = (text, { provider, hints }) => {
   }
 
   let end = contentEnd(lines, box);
-  let above = end;
-  while (above > 0 && chrome.hint?.test(lines[above - 1] ?? '')) {
-    above -= 1;
-  }
-
-  if (above > 0 && chrome.spinner.test(lines[above - 1] ?? '')) {
-    end = contentEnd(lines, above - 1);
+  const status = statusRow(lines, box);
+  if (status > 0 && matchesAny(chrome.status, lines[status])) {
+    end = contentEnd(lines, status);
   }
 
   return lines.slice(0, end).join('\n');

@@ -5,6 +5,7 @@ import { parseResetsAt } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 import { terminalRows } from '#web/lib/terminal.mjs';
 
+import { dialogTail, liveTail, paneBusy } from './activity.mjs';
 import {
   boxText,
   CODEX_FRAME,
@@ -15,14 +16,10 @@ import {
   matchesAny,
   matchesTurn,
   PROMPT_PREFIX,
+  queuedPlaceholder,
   withoutCode,
 } from './composer.mjs';
-import {
-  LIVE_LINES,
-  MAX_LINE,
-  NOTICE_LINES,
-  PANE_LINES,
-} from './constants.mjs';
+import { MAX_LINE, NOTICE_LINES, PANE_LINES } from './constants.mjs';
 
 export { submittedLine } from './composer.mjs';
 
@@ -35,15 +32,6 @@ export { submittedLine } from './composer.mjs';
  * } from '#providers/types.d.ts'
  */
 /** @import { PanePrompt, PaneView } from './types.d.ts' */
-
-/**
- * The bottom of a pane snapshot, where a live dialog or spinner is.
- *
- * @param {string} text - A `capture-pane` snapshot
- * @returns {string} Its last lines
- */
-const liveTail = text =>
-  text.trimEnd().split('\n').slice(-LIVE_LINES).join('\n');
 
 /**
  * @param {string[]} lines - Transcript above the composer
@@ -334,43 +322,6 @@ export const describePrompt = ({ title, options }) => {
 };
 
 /**
- * A live composer puts indented reply continuations in the transcript.
- * Ignore permission questions quoted there while keeping menu controls,
- * spinners and anything below the frame visible.
- * @param {string[]} lines - Pane with editable content removed
- * @param {number} start - Live prompt marker
- * @param {PaneHints} hints - Provider markers
- */
-const dialogTail = (lines, start, hints) => {
-  let reply = false;
-  for (let i = 0; i < start; i++) {
-    if (reply && !lines[i].trim()) {
-      continue;
-    }
-    if (reply && /^ {2,}[^\s❯│┃|]/u.test(lines[i])) {
-      lines[i] = '';
-    } else {
-      reply = matchesAny(hints.reply, lines[i]);
-    }
-  }
-  return liveTail(lines.join('\n'));
-};
-
-/**
- * Busy status can appear above a composer or in the footer. The reply's
- * indented continuations and fenced code cannot supply terminal controls.
- * @param {string[]} lines - Pane with editable content removed
- * @param {number | undefined} start - Live composer marker, when visible
- * @param {PaneHints} hints - Provider markers
- */
-const busyTail = (lines, start, hints) => {
-  const controls = withoutCode(lines);
-  return start === undefined
-    ? liveTail(controls.join('\n'))
-    : dialogTail(controls, start, hints);
-};
-
-/**
  * @param {PaneHints} hints - Provider markers
  * @param {string} tail - Visible controls
  * @param {ReturnType<typeof inputBox>} box - Apparent composer bounds
@@ -398,31 +349,28 @@ export const classifyPane = (text, hints, now = Date.now()) => {
   // Keep the marker and status rows so live controls still block typing.
   if (box?.framed) {
     lines.splice(box.start, box.end - box.start, lines[box.start][0]);
+    box.end = box.start + 1;
   }
   const tail = liveTail(lines.join('\n'));
   const ready = readyComposer(hints, tail, box);
-  const transcript =
-    box && (box.framed || (ready && lines[box.start].startsWith('›')));
+  const transcript = Boolean(
+    box && (box.framed || (ready && lines[box.start].startsWith('›')))
+  );
   const dialog = matchesAny(
     hints.dialog,
-    transcript ? dialogTail([...lines], box.start, hints) : tail
+    box && transcript ? dialogTail([...lines], box.start, hints) : tail
   );
   const known = namedPrompt(hints, tail, ready);
   const screen = setupScreen(hints, tail, { ready, dialog, known });
   const prompt = ready
     ? null
     : selectPrompt(hints, tail, { dialog, screen, known });
-  // The cancel hint on a quoted select menu above a live prompt is not a spinner.
-  const controls = busyTail(lines, transcript ? box.start : undefined, hints);
-  const activityTail = ready
-    ? controls.replaceAll(/enter to confirm · esc to cancel/giu, '')
-    : controls;
   // A named offer's own options can read as a dialog (the renderer offer's
   // "❯ 1. Yes, try it"); it is the prompt, not a confirmation dialog.
   const offer = known !== null && known.screen === undefined;
 
   return {
-    busy: prompt === null && matchesAny(hints.busy, activityTail),
+    busy: prompt === null && paneBusy(lines, box, hints, { ready, transcript }),
     ready,
     dialog: dialog && !offer,
     screen,
@@ -641,7 +589,10 @@ export const inputReader = tmux => {
 export const promptInput = (pane, hints) => {
   const lines = inputPane(pane, hints).split('\n');
   const box = inputBox(lines, hints?.composer);
-  return box && !box.ambiguous ? boxText(lines, box) : null;
+  if (!box || box.ambiguous) {
+    return null;
+  }
+  return queuedPlaceholder(lines, box, hints) ? '' : boxText(lines, box);
 };
 
 /**
