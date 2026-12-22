@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { accountDisabled } from '../../components/account-status.mjs';
+import { AccountChoice } from '../../components/account-status.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
 import { Fieldset, SelectField, TextField } from '../../components/fields.mjs';
 import { ModelPicker } from '../../components/model-picker.mjs';
@@ -22,6 +22,9 @@ import { markSkipped, StepFooter } from './steps.mjs';
 /**
  * @typedef {object} AgentsDraft
  * @property {string} orchestratorProvider - Provider of the orchestrator
+ * @property {string} swarmAccount - Worker pin
+ * @property {string} swarmFailover - Worker fallback
+ * @property {string} orchestratorFailover - Orchestrator fallback
  * @property {string} orchestratorAccount - Pinned account or automatic
  * @property {string} orchestratorEffort - Reasoning level
  * @property {string} orchestratorModel - Its model, empty for the default
@@ -49,6 +52,9 @@ const MODE_OPTIONS = [
  * @returns {AgentsDraft} The form values
  */
 const draftOf = (orchestrator, swarm) => ({
+  orchestratorFailover: orchestrator.value.accountFailover ? 'yes' : '',
+  swarmFailover: swarm.value.accountFailover ? 'yes' : '',
+  swarmAccount: swarm.value.account ?? '',
   orchestratorProvider: orchestrator.value.provider,
   orchestratorAccount: orchestrator.value.account ?? '',
   orchestratorEffort: orchestrator.value.effort ?? '',
@@ -68,12 +74,15 @@ const patchOf = (patch, capacity) => {
     orchestrator: {
       orchestratorProvider: 'provider',
       orchestratorAccount: 'account',
+      orchestratorFailover: 'accountFailover',
       orchestratorEffort: 'effort',
       orchestratorModel: 'model',
       mode: 'mode',
     },
     swarm: {
       swarmProvider: 'provider',
+      swarmAccount: 'account',
+      swarmFailover: 'accountFailover',
       swarmEffort: 'effort',
       swarmModel: 'model',
       maxConcurrentJobs: 'maxConcurrentJobs',
@@ -87,43 +96,26 @@ const patchOf = (patch, capacity) => {
           key,
           key === 'maxConcurrentJobs'
             ? numberInput(patch[field], capacity)
-            : patch[field].trim() || null,
+            : fieldValue(key, patch[field]),
         ]);
       return entries.length ? [[section, Object.fromEntries(entries)]] : [];
     })
   );
 };
 
-/** @param {{draft:AgentsDraft,set:DraftSetter}} props - Main orchestrator defaults */
-const AccountChoice = ({ draft, set }) => {
-  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
-  const value = draft.orchestratorAccount;
-  const options = (accounts.data?.accounts ?? [])
-    .filter((/** @type {any} */ a) => a.provider === draft.orchestratorProvider)
-    .flatMap((/** @type {any} */ account) => {
-      const disabled = accountDisabled(account);
-      if (disabled && account.id !== value) {
-        return [];
-      }
-      const label = disabled ? `${account.label} (disabled)` : account.label;
-      return [{ value: account.id, label, disabled }];
-    });
-  if (
-    value &&
-    !options.some((/** @type {any} */ item) => item.value === value)
-  ) {
-    options.push({ value, label: value, disabled: true });
-  }
-  return html`<${ErrorNotice}
-      error=${accounts.error}
-      retry=${accounts.reload}
-    /><${SelectField}
-      label="Account"
-      value=${value}
-      onChange=${set('orchestratorAccount')}
-      options=${[{ value: '', label: 'Automatic' }, ...options]}
-    />`;
-};
+/** @param {{draft:AgentsDraft,set:DraftSetter,role:'orchestrator'|'swarm'}} props - Agent defaults */
+function AgentAccount({ draft, set, role }) {
+  const provider = draft[`${role}Provider`];
+  const account = draft[`${role}Account`];
+  const accountFailover = draft[`${role}Failover`] === 'yes';
+  return html`<${AccountChoice}
+    target=${{ provider, account, accountFailover }}
+    onChange=${(/** @type {any} */ next) => {
+      set(`${role}Account`)(next.account ?? '');
+      set(`${role}Failover`)(next.accountFailover ? 'yes' : '');
+    }}
+  />`;
+}
 
 /**
  * The orchestrator's provider, model and mode.
@@ -141,6 +133,7 @@ const OrchestratorFields = ({ draft, set }) =>
       onProvider=${(/** @type {string} */ id) => {
         set('orchestratorProvider')(id);
         set('orchestratorAccount')('');
+        set('orchestratorFailover')('');
         set('orchestratorModel')('');
         set('orchestratorEffort')('');
       }}
@@ -149,7 +142,7 @@ const OrchestratorFields = ({ draft, set }) =>
       value=${draft.orchestratorModel}
       onInput=${set('orchestratorModel')}
       ><small>Applies to the main orchestrator.</small>
-      <${AccountChoice} draft=${draft} set=${set} />
+      <${AgentAccount} role="orchestrator" draft=${draft} set=${set} />
     <//>
     <${SelectField}
       label="Runs as"
@@ -175,6 +168,8 @@ const SwarmFields = ({ draft, set }) =>
       provider=${draft.swarmProvider}
       onProvider=${(/** @type {string} */ id) => {
         set('swarmProvider')(id);
+        set('swarmAccount')('');
+        set('swarmFailover')('');
         set('swarmModel')('');
         set('swarmEffort')('');
       }}
@@ -182,10 +177,9 @@ const SwarmFields = ({ draft, set }) =>
       onEffort=${set('swarmEffort')}
       value=${draft.swarmModel}
       onInput=${set('swarmModel')}
-      ><small
-        >Default for swarm jobs. Accounts are selected automatically.</small
-      ><//
-    >
+      ><small>Default for swarm jobs.</small
+      ><${AgentAccount} role="swarm" draft=${draft} set=${set}
+    /><//>
     <${TextField}
       label="Jobs at once per node"
       type="number"
@@ -316,3 +310,10 @@ export const AgentsStep = () => {
     />
   </form>`;
 };
+
+/** @param {string} key - Setting
+ * @param {string} value - Draft value
+ */
+function fieldValue(key, value) {
+  return key === 'accountFailover' ? value === 'yes' : value.trim() || null;
+}

@@ -54,6 +54,7 @@ export interface DoctorState {
   since: number;
   lastStatusAt: number | null;
   blocked: boolean;
+  blockedReason?: string;
   episodeKeys?: string[];
   waiting: Record<string, number>;
 }

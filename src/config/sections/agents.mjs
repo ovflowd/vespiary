@@ -45,6 +45,7 @@ export const orchestratorInstanceSchema = z
     effort,
     model: modelId.nullable().default(null),
     account: z.string().min(1).nullable().default(null),
+    accountFailover: z.boolean().optional(),
     mode: z.enum(['tmux', 'headless']).default('tmux'),
     enabled: z.boolean().default(true),
   })
@@ -56,6 +57,7 @@ export const orchestratorSchema = z
     effort,
     model: modelId.nullable().default(null),
     account: z.string().min(1).nullable().default(null),
+    accountFailover: z.boolean().optional(),
     mode: z.enum(['tmux', 'headless']).default('tmux'),
     enabled: z.boolean().default(true),
     promptAppend: z.string().max(20_000).default(''),
@@ -118,6 +120,8 @@ export const swarmSchema = z
       .record(z.string().min(1).max(128), modelId)
       .default({}),
     provider: providerId.default('codex'),
+    account: z.string().min(1).nullish(),
+    accountFailover: z.boolean().optional(),
     effort,
     nodeModels: z
       .array(
@@ -169,6 +173,8 @@ export const swarmSchema = z
       .strictObject({
         enabled: z.boolean().default(true),
         provider: providerId.nullable().default(null),
+        account: z.string().min(1).nullish(),
+        accountFailover: z.boolean().optional(),
         paused: z.boolean().default(false),
         maxRounds: positiveInt.max(MAX_REVIEW_ROUNDS).default(7),
         autoExtend: z.boolean().default(true),
@@ -292,3 +298,27 @@ export const providersSchema = z
       .prefault({}),
   })
   .prefault({});
+
+/** Keep pins local to their provider and failover local to its pin.
+ * @param {{provider?:unknown,account?:unknown,accountFailover?:boolean}} current - Saved target
+ * @param {Record<string,unknown>} patch - Mutable target changes
+ * @param {boolean} [providerChanged] - Whether the effective provider changed
+ */
+export function applyAccountPatch(
+  current,
+  patch,
+  providerChanged = patch.provider !== undefined &&
+    patch.provider !== current.provider
+) {
+  if (providerChanged && patch.account === undefined && current.account) {
+    patch.account = null;
+  }
+  if (
+    patch.account !== undefined &&
+    patch.account !== current.account &&
+    current.accountFailover &&
+    patch.accountFailover === undefined
+  ) {
+    patch.accountFailover = false;
+  }
+}

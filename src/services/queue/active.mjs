@@ -8,7 +8,7 @@ import { suggestMemories } from '../memories.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { onCompletion } from '../review/completion.mjs';
 import { retainUsageLease, startUsage } from '../usage-lease.mjs';
-import { toJson } from '../utils.mjs';
+import { fromJson, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
 import { recordMemory } from './memory.mjs';
 import { references } from './relations.mjs';
@@ -59,7 +59,7 @@ export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
  * @param {QueueDeps} deps - The store, transactor, clock and lease TTL
  * @param {string} id - The job id
  * @param {string} token - The lease token
- * @param {{ attempt?: string, limits?: import('zod').output<typeof import('#executor/controls.mjs').launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
+ * @param {{ usedAccountId?:string|null,attempt?: string, limits?: import('zod').output<typeof import('#executor/controls.mjs').launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
  * agent's pid and the branch it works on
  * @returns {Promise<Job>} The job
  */
@@ -79,10 +79,24 @@ export const markRunning = async (deps, id, token, info = {}) => {
     const now = clock.now();
 
     await store.run(
-      `UPDATE jobs SET state = 'running', pid = ?, branch = COALESCE(?, branch), started_at = COALESCE(started_at, ?),
+      `UPDATE jobs SET state = 'running', metadata=?, pid = ?, branch = COALESCE(?, branch), started_at = COALESCE(started_at, ?),
          lease_expires_at = ?, updated_at = ?
        WHERE id = ? AND lease_token = ?`,
-      [pid, branch, now, now + leaseTtlMs, now, id, token]
+      [
+        info.usedAccountId === undefined
+          ? row.metadata
+          : toJson({
+              ...fromJson(row.metadata, {}),
+              usedAccountId: info.usedAccountId,
+            }),
+        pid,
+        branch,
+        now,
+        now + leaseTtlMs,
+        now,
+        id,
+        token,
+      ]
     );
 
     if (row.state === 'leased') {

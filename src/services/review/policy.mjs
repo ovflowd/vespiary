@@ -4,11 +4,14 @@ import { MAX_REVIEW_ROUNDS, PROVIDER_IDS } from '#config/constants.mjs';
 import { effort, validEffort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 
+import { accountFields } from '../queue/account.mjs';
+
 export const triage =
   'Release blockers include security or access-control flaws, data leaks or loss, upgrade breakage, wrong results, crashes or wedges on the main path, broken builds or tests, failing checks and violations of a recorded decision. Treat stale concurrent edits requiring two tabs, simultaneous writers or a refresh coinciding with save as MINOR. Treat style, naming, rare edge hardening, extra tests and performance as MINOR follow-ups. MINOR findings never cause another round.';
 
 const target = z
   .strictObject({
+    ...accountFields,
     provider: z.enum(PROVIDER_IDS).optional(),
     model: modelId.optional(),
     effort,

@@ -7,6 +7,7 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
+import { RepeatAccount } from './account-status.mjs';
 import { confirmAction, Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { PriorityDialog } from './job-priority.mjs';
@@ -263,10 +264,13 @@ export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
   }
   /** @param {boolean} sameCommit - Pin the original base */
   const run = async sameCommit => {
-    if (held) {
+    /** @type {{accountId?:string|null,accountFailover?:boolean}} */
+    const choice = {};
+    const ask = isAdmin() && job.provider;
+    if (held || ask) {
       const ok = await confirmAction({
         title: 'Run again?',
-        body: 'This releases the job without waiting for runner approval.',
+        body: html`${held ? 'This releases the job without waiting for runner approval.' : ''}${ask && html`<${RepeatAccount} job=${job} choice=${choice} />`}`,
         confirmLabel: 'Run again',
       });
       if (!ok) {
@@ -275,7 +279,7 @@ export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
     }
     const { mode, job: next } = await api.post(
       `/jobs/${encodeURIComponent(job.id)}/run-again`,
-      sameCommit ? { sameCommit } : {}
+      { ...choice, ...(sameCommit && { sameCommit }) }
     );
     toast(rerunMessage(mode, next), 'ok');
     if (mode === 'new' && onRerun) {

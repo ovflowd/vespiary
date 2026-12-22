@@ -111,6 +111,9 @@ const registerStateChanges = (io, queue) => {
       command.alias(alias);
     }
 
+    if (name === 'resume' || name === 'retry') {
+      accountOptions(command);
+    }
     if (name === 'cancel') {
       command.option(
         '--reason <text>',
@@ -121,7 +124,9 @@ const registerStateChanges = (io, queue) => {
     bind(io, clientOptions(command), async (ctx, id) => {
       const client = await ctx.client();
       const body =
-        name === 'cancel' && ctx.opts.reason ? { reason: ctx.opts.reason } : {};
+        name === 'cancel' && ctx.opts.reason
+          ? { reason: ctx.opts.reason }
+          : accountBody(ctx.opts);
       const job = await client.post(`/jobs/${enc(id)}/${name}`, body);
 
       ctx.out.result(job, () => ctx.out.success(`${job.id} ${job.state}`));
@@ -141,9 +146,12 @@ const registerRerun = (io, queue) => {
     .command('again')
     .argument('<id>', JOB_ID)
     .description('run again, keeping the job when possible');
-  bind(io, clientOptions(again), async (ctx, id) => {
+  bind(io, clientOptions(accountOptions(again)), async (ctx, id) => {
     const client = await ctx.client();
-    const result = await client.post(`/jobs/${enc(id)}/run-again`, {});
+    const result = await client.post(
+      `/jobs/${enc(id)}/run-again`,
+      accountBody(ctx.opts)
+    );
     ctx.out.result(result, () =>
       ctx.out.success(`${result.mode} job ${result.job.id}`)
     );
@@ -155,9 +163,12 @@ const registerRerun = (io, queue) => {
       'deprecated, use again: queue a succeeded, failed or cancelled job again as a new job (same project, prompt and options)'
     );
 
-  bind(io, clientOptions(rerun), async (ctx, id) => {
+  bind(io, clientOptions(accountOptions(rerun)), async (ctx, id) => {
     const client = await ctx.client();
-    const job = await client.post(`/jobs/${enc(id)}/rerun`, {});
+    const job = await client.post(
+      `/jobs/${enc(id)}/rerun`,
+      accountBody(ctx.opts)
+    );
 
     ctx.out.result(job, () => {
       ctx.out.success(`${job.id} queued as a rerun of ${id}`);
@@ -196,10 +207,11 @@ export const registerQueueChanges = (io, queue) => {
     .argument('<id>', JOB_ID)
     .argument('<provider[:model]>', 'new target', parseProviderSpec)
     .description('change a queued job’s provider and model');
-  bind(io, clientOptions(model), async (ctx, id, spec) => {
+  bind(io, clientOptions(accountOptions(model)), async (ctx, id, spec) => {
     const client = await ctx.client();
     const job = await client.post(`/jobs/${enc(id)}/model`, {
       ...spec,
+      ...accountBody(ctx.opts),
       model: spec.model ?? null,
       effort: ctx.opts.effort,
     });
@@ -244,3 +256,18 @@ export const registerQueueChanges = (io, queue) => {
 
   bind(io, clientOptions(clear, { yes: true }), clearQueue);
 };
+
+/** @param {Command} command - Job command */
+export const accountOptions = command =>
+  command
+    .option('--account <id|auto>', 'provider account or automatic selection')
+    .option('--account-failover', 'allow another account of the provider');
+
+/** @param {Record<string,any>} opts - Command flags */
+export const accountBody = opts =>
+  opts.account
+    ? {
+        accountId: opts.account === 'auto' ? null : opts.account,
+        ...(opts.accountFailover && { accountFailover: true }),
+      }
+    : {};

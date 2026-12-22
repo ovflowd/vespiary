@@ -1268,24 +1268,28 @@ export const EnqueueNodes = {
   },
 };
 
+/** @param {boolean} pinned - Existing account policy */
+function orchestratorDraft(pinned) {
+  const [status, refresh] = useState({
+    provider: 'codex',
+    ...(pinned && { account: 'work', accountFailover: true }),
+    model: '',
+    mode: 'tmux',
+    enabled: false,
+  });
+  return html`<${SwitchForm}
+    id="main"
+    status=${status}
+    onSaved=${async () => {
+      const saved = await api.get('/orchestrators/main');
+      refresh({ ...status, ...saved });
+    }}
+  />`;
+}
+
 /** @type {StoryObj<typeof ModelPicker>} */
 export const OrchestratorDraft = {
-  render: () => {
-    const [status, refresh] = useState({
-      provider: 'codex',
-      model: '',
-      mode: 'tmux',
-      enabled: false,
-    });
-    return html`<${SwitchForm}
-      id="main"
-      status=${status}
-      onSaved=${async () => {
-        const saved = await api.get('/orchestrators/main');
-        refresh({ ...status, ...saved });
-      }}
-    />`;
-  },
+  render: () => orchestratorDraft(false),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const real = globalThis.fetch;
@@ -1336,6 +1340,12 @@ export const OrchestratorDraft = {
       globalThis.fetch = real;
     }
   },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const OrchestratorPinnedDraft = {
+  render: () => orchestratorDraft(true),
+  play: OrchestratorDraft.play,
 };
 
 /** @type {StoryObj<typeof ModelPicker>} */

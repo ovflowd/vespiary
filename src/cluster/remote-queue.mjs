@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { unavailable } from '#core/errors.mjs';
 
 import {
+  ACCOUNT_USE_FEATURE,
   LEASE_HEARTBEAT_TIMEOUT_MS,
   LEASE_PROTOCOL,
   ROLLOUT_FEATURE,
@@ -75,11 +76,12 @@ const remoteRecorder = (primary, path) => ({
  * @param {PrimaryClient} primary - The primary's client
  * @param {() => boolean} bindsUsage - Whether the primary accepts an attempt on settlement
  * @param {() => boolean} memorySupported - Whether the primary accepts memory reports
+ * @param {() => boolean} recordsAccount - Whether the primary accepts the account used
  * @returns
  * {Pick<RemoteQueueClient, 'heartbeat' | 'markRunning' | 'complete' | 'fail'>}
  * The calls
  */
-const leaseCalls = (primary, bindsUsage, memorySupported) => ({
+const leaseCalls = (primary, bindsUsage, memorySupported, recordsAccount) => ({
   /**
    * Extends a lease on the primary, with the heartbeat's short timeout.
    *
@@ -97,15 +99,18 @@ const leaseCalls = (primary, bindsUsage, memorySupported) => ({
    *
    * @param {string} id - The job
    * @param {string} leaseToken - The lease's fencing token
-   * @param {{ attempt?: string, pid?: number | null, branch?: string | null }} [info] - The
+   * @param {{ usedAccountId?: string | null, attempt?: string, pid?: number | null, branch?: string | null }} [info] - The
    * agent's pid and branch
    * @returns {Promise<Job>} The job
    */
-  markRunning: (id, leaseToken, info = {}) =>
+  markRunning: (id, leaseToken, { usedAccountId, ...info } = {}) =>
     primary.request(
       'POST',
       '/cluster/running',
-      leaseBody(id, leaseToken, info)
+      leaseBody(id, leaseToken, {
+        ...info,
+        ...(recordsAccount() && { usedAccountId }),
+      })
     ),
 
   /**
@@ -349,7 +354,8 @@ export const createRemoteQueueClient = options => {
     ...leaseCalls(
       primary,
       () => seen.features?.includes(USAGE_SETTLEMENT_FEATURE) === true,
-      memorySupported
+      memorySupported,
+      () => seen.features?.includes(ACCOUNT_USE_FEATURE) === true
     ),
 
     /**

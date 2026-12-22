@@ -42,6 +42,7 @@ export const enqueueSchema = z.strictObject({
   provider: z.enum(PROVIDER_IDS).optional(),
   model: modelId.nullable().optional(),
   effort,
+  accountFailover: z.boolean().optional(),
   accountId: z.string().min(1).nullable().optional(),
   mode: z.enum(['rw', 'ro']).optional(),
   baseRef: z.string().min(1).max(200).nullable().optional(),
@@ -117,7 +118,11 @@ export const enqueue = async (deps, input, actor) => {
       actor.by,
       now,
       now,
-      toJson(initialMetadata(data.metadata)),
+      toJson({
+        ...initialMetadata(data.metadata),
+        ...(data.accountId &&
+          data.accountFailover && { accountFailover: true }),
+      }),
       actor.personId ?? null,
       linked.reviewSeries,
       links,
@@ -221,6 +226,13 @@ async function prepare(deps, data) {
   const swarm = await deps.settings.get('swarm');
   const defaults = data.kind === 'review' ? swarm.review : swarm;
   const provider = data.provider ?? defaults.provider ?? swarm.provider;
+  if (
+    data.accountId === undefined &&
+    provider === (defaults.provider ?? swarm.provider)
+  ) {
+    data.accountId = defaults.account;
+    data.accountFailover = defaults.accountFailover;
+  }
   const prefs = project.providerOverrides;
   data.labels = jobLabels(data, project.labels);
   const mode = data.mode ?? (data.kind === 'review' ? 'ro' : swarm.defaultMode);

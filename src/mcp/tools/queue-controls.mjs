@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { enqueueWatched } from '#runners/hold.mjs';
+import { accountFields } from '#services/queue/account.mjs';
 import { runAgain } from '#services/queue/rerun.mjs';
 
 import { assertNoUnauthorizedAsk } from './request-checks.mjs';
@@ -42,9 +43,13 @@ export const queueControlTools = [
     name: 'job_run_again',
     title: 'Run again',
     description:
-      'Resume a waiting job in place, retry with remaining attempts or queue a new job. New jobs omit account pins and follow queue_enqueue approval rules.',
+      'Resume a waiting job in place, retry with remaining attempts or queue a new job. New jobs default to automatic selection and follow queue_enqueue approval rules.',
     access: 'steer',
-    input: z.strictObject({ id: jobId }),
+    input: z.strictObject({
+      id: jobId,
+      account_id: accountFields.accountId,
+      account_failover: accountFields.accountFailover,
+    }),
     annotations: { destructiveHint: false, openWorldHint: false },
     /** Run again with the same restrictions as queue_enqueue.
      * @param args - Job id
@@ -54,7 +59,7 @@ export const queueControlTools = [
       const { mode, job, approvalRef } = await runAgain(
         call.services,
         args.id,
-        { actor: call.actor, keepAccount: false },
+        { actor: call.actor, keepAccount: false, ...choice(args) },
         async input => {
           if (call.auth.role !== 'admin') {
             await assertNoUnauthorizedAsk(call, input.project);
@@ -85,7 +90,11 @@ export const queueControlTools = [
     description:
       'Put a parked or cancelled job back in the queue at its old place, with its attempts reset.',
     access: 'steer',
-    input: z.strictObject({ id: jobId }),
+    input: z.strictObject({
+      id: jobId,
+      account_id: accountFields.accountId,
+      account_failover: accountFields.accountFailover,
+    }),
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `queue_resume`.
@@ -95,7 +104,11 @@ export const queueControlTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      const job = await call.services.queue.resume(args.id, call.actor);
+      const job = await call.services.queue.resume(
+        args.id,
+        call.actor,
+        choice(args)
+      );
       await audit(call, 'job.resume', job.id);
 
       return result(`Resumed ${job.id}.`, { job: jobSummary(job) });
@@ -108,7 +121,11 @@ export const queueControlTools = [
     description:
       'Queue a failed, parked or cancelled job again at the end of its priority, with a fresh attempt count.',
     access: 'steer',
-    input: z.strictObject({ id: jobId }),
+    input: z.strictObject({
+      id: jobId,
+      account_id: accountFields.accountId,
+      account_failover: accountFields.accountFailover,
+    }),
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `job_retry`.
@@ -118,7 +135,11 @@ export const queueControlTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      const job = await call.services.queue.retry(args.id, call.actor);
+      const job = await call.services.queue.retry(
+        args.id,
+        call.actor,
+        choice(args)
+      );
       await audit(call, 'job.retry', job.id);
 
       return result(`Requeued ${job.id}.`, { job: jobSummary(job) });
@@ -130,11 +151,15 @@ export const queueControlTools = [
     title: 'Rerun a finished job',
     description:
       'Queue a succeeded, failed or cancelled job again as a new job with the same project, prompt and options ' +
-      '(metadata.rerunOf names the original), except for an account pin, which queue_enqueue cannot set either. ' +
+      '(metadata.rerunOf names the original), with automatic account selection unless pinned. ' +
       'Unlike job_retry, the original job and its result stay as they are. The same checks as queue_enqueue ' +
       'without request_id apply, and a rerun can wait for a runner approval like any job you queue.',
     access: 'steer',
-    input: z.strictObject({ id: jobId }),
+    input: z.strictObject({
+      id: jobId,
+      account_id: accountFields.accountId,
+      account_failover: accountFields.accountFailover,
+    }),
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `job_rerun`.
@@ -144,9 +169,9 @@ export const queueControlTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      // queue_enqueue cannot pin an account, so neither can a rerun from here.
       const input = await call.services.queue.rerunInput(args.id, {
         keepAccount: false,
+        ...choice(args),
       });
 
       if (call.auth.role !== 'admin') {
@@ -185,3 +210,8 @@ export const queueControlTools = [
     },
   }),
 ];
+
+/** @param {{account_id?:string|null,account_failover?:boolean}} args - Tool options */
+function choice(args) {
+  return { accountId: args.account_id, accountFailover: args.account_failover };
+}

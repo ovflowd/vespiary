@@ -607,12 +607,13 @@ describe('executor lifecycle', () => {
       { by: 'test' }
     );
     await executor.start();
-    const done = await waitForState(h.services, job.id, [
-      'parked',
-      'failed',
-      'succeeded',
-    ]);
-    assert.notEqual(done.state, 'succeeded');
+    await waitUntil(() => h.eventsOf('job.requeued').length > 0, {
+      what: 'rate limit requeue',
+    });
+    const done = await h.services.jobs.get(job.id);
+    assert.equal(done.state, 'queued');
+    assert.equal(done.attempts, 0);
+    assert.equal(done.metadata.usedAccountId, account.id);
     const after = await h.services.accounts.get(account.id);
     assert.match(after.lastError ?? '', /rate limited/);
   });

@@ -77,6 +77,32 @@ describe('orchestrator instances', () => {
     assert.equal(orchestratorOfActor('passkey:alice'), null);
   });
 
+  it('resets only inherited failover on provider and pin changes', () => {
+    for (const id of ['main', 'night']) {
+      for (const accountFailover of [undefined, true]) {
+        const pin = {
+          account: 'old',
+          ...(accountFailover && { accountFailover }),
+        };
+        const value = section({ ...pin, instances: [{ id: 'night', ...pin }] });
+        for (const change of /** @type {const} */ ([
+          { provider: 'codex' },
+          { account: 'new' },
+          { account: null },
+        ])) {
+          const updated = section({
+            ...value,
+            ...updateInstancePatch(value, id, change),
+          });
+          assert.equal(
+            settingsFor(updated, id).accountFailover,
+            accountFailover ? false : undefined
+          );
+        }
+      }
+    }
+  });
+
   it('clears inherited account pins on provider changes', () => {
     const pinned = { provider: 'claude', account: 'old' };
     const value = section({

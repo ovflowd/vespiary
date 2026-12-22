@@ -94,5 +94,6 @@ export const doctorSummary = state =>
         since: state.since,
         lastStatusAt: state.lastStatusAt,
         blocked: state.blocked,
+        ...(state.blockedReason && { blockedReason: state.blockedReason }),
       }
     : null;

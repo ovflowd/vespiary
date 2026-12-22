@@ -20,7 +20,7 @@ export const decisionAction = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('set_model'),
     job: reference,
-    target: modelSchema,
+    target: modelSchema.omit({ accountId: true, accountFailover: true }),
   }),
   z.strictObject({ type: z.literal('cancel'), job: reference }),
   z.strictObject({ type: z.literal('reauthorize'), connection: reference }),

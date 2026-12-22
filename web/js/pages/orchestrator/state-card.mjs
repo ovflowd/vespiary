@@ -111,7 +111,7 @@ const StateFacts = ({ data }) =>
     <${Entry} term="State"><${StateBadges} data=${data} /><//>
     ${data.since ? html`<${Entry} term="Since"><${Time} at=${data.since} /><//>` : null}
     <${Entry} term="Agent"
-      >${data.provider ? html`<${AgentLabel} agent=${data} />` : DASH}<//
+      >${data.provider ? html`<${AgentLabel} agent=${data} />` : DASH}${data.modelChange ? ` · ${data.modelChange}` : ''}<//
     >
     <${Entry} term="Mode"
       >${data.mode ?? DASH}${data.modeChange ? ` · ${data.modeChange}` : ''}<//
@@ -125,7 +125,7 @@ const StateFacts = ({ data }) =>
     <${Entry} term="Tokens today">${tokensToday(data)}<//>
     <${Entry} term="Node">${nodeOf(data)}<//>
     ${typeof data.idleSec === 'number' ? html`<${Entry} term="Idle">${duration(data.idleSec * 1000)}<//>` : null}
-    ${data.doctor ? html`<${Entry} term="Doctor">${data.doctor.phase}${data.doctor.blocked ? ' · waiting for a safe prompt' : ''}${data.doctor.lastStatusAt ? html` · last status <${Time} at=${data.doctor.lastStatusAt} />` : null}<//>` : null}
+    ${data.doctor ? html`<${Entry} term="Doctor">${data.doctor.phase}${data.doctor.blocked ? ` · ${data.doctor.blockedReason ?? 'waiting for a safe prompt'}` : ''}${data.doctor.lastStatusAt ? html` · last status <${Time} at=${data.doctor.lastStatusAt} />` : null}<//>` : null}
     <${StateHistory} data=${data} />
   <//>`;
 

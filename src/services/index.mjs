@@ -129,7 +129,10 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
     git,
     secretsService,
   });
-  const accounts = createAccountsService(deps, { secrets: secretsService });
+  const accounts = createAccountsService(
+    { ...deps, paths },
+    { secrets: secretsService }
+  );
   const services = { settings, projects, accounts };
   /** @type {import('./types.d.ts').ApprovalsDeps['queue']} */
   const queueActions = {

@@ -10,6 +10,8 @@ import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 
 const INITIAL = {
   id: '',
+  account: '',
+  accountFailover: false,
   provider: 'claude',
   model: '',
   effort: '',
@@ -41,11 +43,12 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
       const saved = await edits.save(
         async ({ values }) => {
           await api.post('/orchestrators', {
+            ...values,
             id,
-            provider: values.provider,
+            account: values.account || null,
+
             effort: values.effort || null,
             model: values.model?.trim() || null,
-            mode: values.mode,
           });
         },
         { reset: true }

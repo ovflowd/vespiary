@@ -1,3 +1,4 @@
+import { ActionButton } from '../../components/buttons.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { LongValue } from '../../components/long-value.mjs';
@@ -14,6 +15,7 @@ import { api } from '../../lib/api.mjs';
 import { bytes, DASH, dateTime, duration } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
 /** @import { Markup, TimelineEntry, TimelineKind } from '../../types.d.ts' */
@@ -189,6 +191,7 @@ export const JobDetailsCard = ({ job, reload, project, nodeName = null }) =>
             /><//>`
           : null
       }
+      <${JobAccount} job=${job} reload=${reload} />
       <${Entry} term="Model"
         ><${JobModelButton} key=${job.id} job=${job} reload=${reload}
       /><//>
@@ -325,3 +328,26 @@ export const JobTimeline = ({ job }) => {
     }
   <//> `;
 };
+
+/** @param {{job:any,reload?:()=>void}} props - Policy and last attempt */
+const JobAccount = ({ job, reload }) => html`
+  <${Entry} term="Account"
+    >${job.accountId ?? 'Automatic'}${job.metadata?.accountFailover ? ' (failover allowed)' : ''}
+    ${job.accountHold && html`<p class="error">${job.accountHold}</p>`}
+    ${
+      isAdmin() &&
+      job.state === 'queued' &&
+      job.accountId &&
+      html`<${ActionButton}
+        onClick=${async () => {
+          await api.patch(`/jobs/${encodeURIComponent(job.id)}/model`, {
+            accountId: null,
+          });
+          reload?.();
+        }}
+        >Switch to Automatic<//
+      >`
+    }
+  <//>
+  ${job.metadata?.usedAccountId && html`<${Entry} term="Account used">${job.metadata.usedAccountId}<//>`}
+`;

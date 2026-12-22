@@ -363,6 +363,7 @@ export interface SettingsDeps extends ServiceDeps {
 }
 
 export interface AccountsDeps extends ServiceDeps {
+  paths: Paths;
   secretsService: SecretsService;
   testers: Map<string, AccountTester>;
 }

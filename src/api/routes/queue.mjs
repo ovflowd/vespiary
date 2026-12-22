@@ -8,6 +8,7 @@ import {
   RELATION_FILTERS,
 } from '#services/constants.mjs';
 import { bulkFields } from '#services/jobs.mjs';
+import { accountFields } from '#services/queue/account.mjs';
 import { modelPatchSchema, modelSchema } from '#services/queue/model.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
@@ -31,6 +32,7 @@ import {
 import { expectedVersion } from '../revision.mjs';
 import {
   againJob,
+  checkAccount,
   assertMayChangeJob,
   mutationResult,
 } from './queue-again.mjs';
@@ -62,7 +64,7 @@ export const cancelBody = z.strictObject({
 
 export { againBody } from './queue-again.mjs';
 
-export const rerunBody = z.strictObject({});
+export const rerunBody = z.strictObject(accountFields);
 
 export const moveBody = z.strictObject({
   to: z.enum(['up', 'down', 'top', 'bottom']),
@@ -106,6 +108,7 @@ const listQueue = async (ctx, request) => {
  */
 const OWNER_FIELDS = /** @type {const} */ ([
   'accountId',
+  'accountFailover',
   'nodeAffinity',
   'labels',
   'gpu',
@@ -172,6 +175,8 @@ const enqueue = async (ctx, request, reply) => {
 
   if (auth.via === 'web' && auth.role !== 'admin') {
     await assertPersonMayEnqueue(ctx, auth, body);
+    delete body.accountId;
+    delete body.accountFailover;
   }
 
   const actor = await enqueueActor(ctx, request, auth, body);
@@ -269,10 +274,16 @@ const control = action =>
 
     // Only an admin may release a job held for a remote runner's approval.
     const release = authOf(request).role === 'admin';
+    const choice =
+      action === 'park' ? {} : validate(rerunBody, request.body ?? {}, 'body');
+    checkAccount(request, choice);
     const pending =
       action === 'park'
         ? ctx.services.queue.park(id, actorOf(request))
-        : ctx.services.queue[action](id, actorOf(request), { release });
+        : ctx.services.queue[action](id, actorOf(request), {
+            release,
+            ...choice,
+          });
     const job = await pending;
 
     await audit(ctx.services, request, {
@@ -297,11 +308,13 @@ const control = action =>
 const rerunJob = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
 
-  validate(rerunBody, request.body, 'body');
+  const choice = validate(rerunBody, request.body, 'body');
+  checkAccount(request, choice);
   await assertMayChangeJob(ctx, request, id);
 
   const auth = authOf(request);
   const input = await ctx.services.queue.rerunInput(id, {
+    ...choice,
     release: auth.role === 'admin',
   });
   const { job, approvalRef } = await enqueueFor(
@@ -370,6 +383,7 @@ const setModel = async (ctx, request) => {
 
   await assertMayChangeJob(ctx, request, id);
 
+  checkAccount(request, data);
   const job = await ctx.services.queue.setModel(id, data, {
     ...actorOf(request),
     partial,

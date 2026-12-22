@@ -9,12 +9,18 @@ import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 
 import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { fromJson, parseInput, toJson } from '../utils.mjs';
-import { assertProviderEditable, schedulingMetadata } from './metadata.mjs';
+import { accountFields, changeAccount } from './account.mjs';
+import {
+  resetProviderWait,
+  assertProviderEditable,
+  schedulingMetadata,
+} from './metadata.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Actor, Job, QueueDeps } from '../types.d.ts' */
 
 export const modelSchema = z.strictObject({
+  ...accountFields,
   provider: z.enum(PROVIDER_IDS),
   model: modelId.nullable().optional(),
   effort,
@@ -436,19 +442,13 @@ export const setModel = async (deps, id, input, { by, partial, revision }) => {
     }
     const metadata = schedulingMetadata(row);
     assertProviderEditable(row, metadata, provider);
-    const {
-      model,
-      effort: level,
-      targets,
-    } = await resolveModelEdit(deps, row, provider, { patch, partial });
-    let available = row.available_at;
-    if (row.provider !== provider) {
-      if (metadata.usageLimitUntil === Number(available)) {
-        available = null;
-      }
-      delete metadata.usageLimitUntil;
-      delete metadata.usageLimitRequeues;
-    }
+    await changeAccount(deps, id, metadata, patch);
+    const edit = await resolveModelEdit(deps, row, provider, {
+      patch,
+      partial,
+    });
+    const { model, effort: level, targets } = edit;
+    const available = resetProviderWait(row, metadata, provider);
     await deps.store.run(
       'UPDATE jobs SET provider = ?, model = ?, effort = ?, node_targets = ?, available_at = ?, metadata = ?, updated_at = ? WHERE id = ?',
       [

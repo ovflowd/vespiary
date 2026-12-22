@@ -25,7 +25,10 @@ export const termsOffer = async ({ accounts, providerLimits }, supported) => {
     if (!ready) {
       pendingTerms.push(key);
     } else if (supported) {
-      pendingTerms.push(`ready:${key}`);
+      const selected = await accounts.resolve(provider, { pinned: id });
+      if (!selected.reason) {
+        pendingTerms.push(`ready:${key}`);
+      }
     }
   }
   if (supported) {

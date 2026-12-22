@@ -6,7 +6,8 @@ import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { toAccount, setError, setCooldown, verify } from './account-health.mjs';
-import { exhausted, limitedNow } from './account-limits.mjs';
+import { exhausted, limitedNow, nextReset } from './account-limits.mjs';
+import { resolveAccounts, preferredAccount } from './account-selection.mjs';
 import * as terms from './account-terms.mjs';
 import { record } from './audit.mjs';
 import {
@@ -437,8 +438,7 @@ const pinnedAccount = async (deps, id, provider) => {
  * The best account to use: `prefer` while it is a candidate, else the best
  * candidate, else, when every account is cooling down after an error, the
  * one past or nearest its usage-limit reset, then with the oldest error,
- * rather than none. The executor holds a provider's jobs while every account
- * waits for a reset, so only the orchestrator gets here then.
+ * for legacy terms checks. Jobs and orchestrators require a usable login.
  *
  * @param {AccountsDeps} deps - The store, clock and secrets service
  * @param {string} provider - The provider
@@ -448,34 +448,12 @@ const pinnedAccount = async (deps, id, provider) => {
 const bestAccount = async (deps, provider, options) => {
   const free = await candidates(deps, provider, options);
   const ranked = await terms.preferReviewed(deps, free);
-  const best =
-    ranked.find(candidate => candidate.id === options.prefer) ??
-    (options.preferSubscription
-      ? ranked.find(candidate => candidate.authKind !== 'api_key')
-      : undefined) ??
-    ranked[0];
-
-  if (best) {
-    return best;
+  if (ranked.length) {
+    return preferredAccount(ranked, options);
   }
 
   const enabled = await list(deps, { provider, enabled: true });
-  const now = deps.clock.now();
-  /**
-   * When an account's usage limit resets, or 0 when it has none now.
-   *
-   * @param {Account} account - The account
-   * @returns {number} The reset
-   */
-  const resetOf = account =>
-    limitedNow(account, now)
-      ? /** @type {number} */ (account.cooldownUntil)
-      : 0;
-
-  return enabled.toSorted(
-    (a, b) =>
-      resetOf(a) - resetOf(b) || (a.lastErrorAt ?? 0) - (b.lastErrorAt ?? 0)
-  )[0];
+  return nextReset(enabled, deps.clock.now());
 };
 
 /**
@@ -491,9 +469,7 @@ const bestAccount = async (deps, provider, options) => {
  * has no enabled account
  */
 const pick = async (deps, provider, options = {}) => {
-  const account = await (options.pinned
-    ? pinnedAccount(deps, options.pinned, provider)
-    : bestAccount(deps, provider, options));
+  const account = await choose(deps, provider, options);
   const ready = await terms.loginReviewed(deps, provider, account);
   if (!ready) {
     throw unavailable('Waiting for terms acknowledgement in the dashboard');
@@ -566,7 +542,7 @@ const test = async (deps, id, stage) => {
  * Provider accounts (API keys, OAuth tokens, CLI logins) and how runs pick
  * one.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {ServiceDeps & Pick<AccountsDeps,"paths">} deps - The store, paths, transactor and clock
  * @param {{ secrets: SecretsService }} services - The secrets service
  * @returns The accounts service
  */
@@ -585,9 +561,36 @@ export const createAccountsService = (deps, { secrets }) =>
       setCooldown,
       exhausted,
       candidates,
+      resolve,
       pick,
       ready,
       registerTester,
       test,
     }
   );
+
+/** @param {AccountsDeps} deps - Local logins
+ * @param {string} provider - Provider
+ * @param {PickOptions} [options] - Selection
+ */
+async function resolve(deps, provider, options = {}) {
+  const all = await list(deps, { provider });
+  return resolveAccounts(deps, provider, options, all);
+}
+
+/** @param {AccountsDeps} deps - Local logins
+ * @param {string} provider - Provider
+ * @param {PickOptions} options - Selection
+ */
+async function choose(deps, provider, options) {
+  if (!options.availableOnly && !options.accountFailover) {
+    return options.pinned
+      ? pinnedAccount(deps, options.pinned, provider)
+      : bestAccount(deps, provider, options);
+  }
+  const selection = await resolve(deps, provider, options);
+  if (selection.reason) {
+    throw conflict(selection.reason);
+  }
+  return selection.account;
+}

@@ -12,7 +12,7 @@ import { bind, clientOptions } from '../context.mjs';
 import { readValueArg } from '../input.mjs';
 import { printJobTable, fetchProjectNames, showJob } from '../jobs.mjs';
 import { parseProviderSpec } from '../values.mjs';
-import { JOB_ID, registerQueueChanges } from './queue-changes.mjs';
+import { accountBody, JOB_ID, registerQueueChanges } from './queue-changes.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
@@ -45,6 +45,7 @@ const optionalFields = opts => ({
   followUpOf: opts.followUpOf,
   ...(opts.reviewOf ? { kind: 'review', parentId: opts.reviewOf } : {}),
   ...providerFields(opts.provider),
+  ...accountBody(opts),
   effort: opts.effort,
   ...(opts.issue || opts.board || opts.milestone
     ? {
@@ -119,6 +120,8 @@ const registerAdd = (io, queue) => {
     .option('--issue <ref>', 'link an issue (repeatable)', collect)
     .option('--board <ref>', 'link an issue board or project')
     .option('--milestone <ref>', 'link a milestone')
+    .option('--account <id|auto>', 'provider account or automatic selection')
+    .option('--account-failover', 'allow another account of the provider')
     .option(
       '--provider <provider[:model]>',
       'agent for this job (default: swarm.provider)',

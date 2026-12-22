@@ -149,10 +149,16 @@ export class OrchestratorRuntime {
     if (!this.session) {
       return settings;
     }
-    const { provider, model, effort, mode } = this.session;
+    const { provider, model, effort, mode, account, accountFailover } =
+      this.session;
     return {
       ...settings,
-      provider: /** @type {typeof settings.provider} */ (provider),
+      account: account ?? null,
+      accountFailover:
+        provider === settings.provider && account === settings.account
+          ? settings.accountFailover
+          : accountFailover,
+      provider,
       model,
       effort,
       mode,

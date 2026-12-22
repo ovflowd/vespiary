@@ -17,6 +17,7 @@ import {
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { AccountChoice } from '../account-status.mjs';
 import { DraftStatus } from '../draft-status.mjs';
 import {
   CheckField,
@@ -111,6 +112,8 @@ const JobOptions = ({ draft, set, errors, labels, node, model }) =>
       value=${draft.model}
       onProvider=${(/** @type {string} */ id) => {
         set('provider')(id);
+        set('account')('');
+        set('accountFailover')('');
         set('model')('');
         set('effort')('');
       }}
@@ -121,6 +124,7 @@ const JobOptions = ({ draft, set, errors, labels, node, model }) =>
       onInput=${set('model')}
       error=${model.error || errors.model}
     />
+    <${JobAccount} draft=${draft} set=${set} />
     <${SelectField}
       label="Mode"
       value=${draft.mode}
@@ -217,6 +221,10 @@ export const jobBody = (draft, labels, gpu = false) => {
     priority: numberInput(draft.priority ?? '', 0),
     labels,
     ...(draft.provider ? { provider: draft.provider } : {}),
+    ...(draft.account && {
+      accountId: draft.account === 'auto' ? null : draft.account,
+      accountFailover: draft.accountFailover === 'yes',
+    }),
     ...jobModel(draft),
     ...(draft.nodeAffinity ? { nodeAffinity: draft.nodeAffinity } : {}),
     ...(draft.mode ? { mode: draft.mode } : {}),
@@ -230,6 +238,8 @@ const JOB_DEFAULTS = {
   prompt: '',
   board: '',
   milestone: '',
+  account: '',
+  accountFailover: '',
   provider: '',
   model: '',
   effort: '',
@@ -400,3 +410,18 @@ function useJobDraft(projects) {
     fields: draftFields(initial),
   });
 }
+
+/** @param {{draft:Record<string,string>,set:(key:string)=>(value:string)=>void}} props - New job */
+const JobAccount = ({ draft, set }) => html`
+  ${
+    isAdmin() &&
+    html`<${AccountChoice}
+      inherit
+      target=${{ provider: draft.provider, account: draft.account === 'auto' ? null : draft.account || undefined, accountFailover: draft.accountFailover === 'yes' }}
+      onChange=${(/** @type {any} */ next) => {
+        set('account')(next.account === null ? 'auto' : (next.account ?? ''));
+        set('accountFailover')(next.accountFailover ? 'yes' : '');
+      }}
+    />`
+  }
+`;

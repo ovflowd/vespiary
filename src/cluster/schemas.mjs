@@ -73,6 +73,7 @@ export const runningBody = z.strictObject({
   ...leaseRef,
   attempt: z.string().uuid().optional(),
   limits: launchLimits.optional(),
+  usedAccountId: z.string().max(128).nullish(),
   pid: z.number().int().min(0).nullable().optional(),
   branch: z.string().min(1).max(200).nullable().optional(),
 });

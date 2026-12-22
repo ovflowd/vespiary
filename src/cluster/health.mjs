@@ -267,7 +267,11 @@ async function checkQueue(ctx, nodes) {
   if (counts.queued) {
     const held = await queue.holds(nodes);
     if (held.total) {
-      message = `Queue held for over 15 minutes: ${Object.keys(held.reasons).join(', ')}`;
+      // Alerts reach chat channels: leave account names out.
+      const reasons = Object.keys(held.reasons).map(reason =>
+        reason.replace(/^account .+ (is|belongs) /, 'account $1 ')
+      );
+      message = `Queue held for over 15 minutes: ${[...new Set(reasons)].join(', ')}`;
     } else if (!counts.running && !counts.leased) {
       const capacities = await jobCapacities(ctx, nodes);
       if (

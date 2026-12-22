@@ -57,8 +57,12 @@ export const accountReasons = async (service, reasons) => {
       reasons.set(provider, 'has no enabled accounts');
       continue;
     }
-    const free = await service.candidates(provider);
-    if (free.length) {
+    const { reason } = await service.resolve(provider);
+    if (!reason) {
+      continue;
+    }
+    if (reason.endsWith('signed out')) {
+      reasons.set(provider, 'is signed out');
       continue;
     }
     const weekly = accounts.some(
@@ -212,14 +216,7 @@ const routeUnavailable = async (deps, candidate, options) => {
       : 'hit its usage limit';
   }
   if (candidate.account_id) {
-    const pinned = await deps.store.get(
-      'SELECT cooldown_until FROM accounts WHERE id = ?',
-      [candidate.account_id]
-    );
-    if (
-      Number(pinned?.cooldown_until) > now ||
-      reasons.has(candidate.provider)
-    ) {
+    if (reasons.has(candidate.provider)) {
       return null;
     }
     if (!rejected(candidate, metadata)) {

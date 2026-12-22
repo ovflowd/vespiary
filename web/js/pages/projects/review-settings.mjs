@@ -1,3 +1,4 @@
+import { AccountChoice } from '../../components/account-status.mjs';
 import {
   CheckField,
   SelectField,
@@ -20,8 +21,9 @@ const Target = ({ label, value = {}, change }) =>
       value=${value.model ?? ''}
       effort=${value.effort}
       summary
-      apply=${(/** @type {import('../../components/model-popover.mjs').Selection} */ { model, effort }) => change({ provider: value.provider, model: model || undefined, effort: effort || undefined })}
+      apply=${(/** @type {import('../../components/model-popover.mjs').Selection} */ { model, effort }) => change({ ...value, provider: value.provider, model: model || undefined, effort: effort || undefined })}
     />
+    ${value.provider && html`<${AccountChoice} inherit target=${{ provider: value.provider, account: value.accountId, accountFailover: value.accountFailover }} onChange=${(/** @type {any} */ next) => change({ ...value, accountId: next.account, accountFailover: next.accountFailover })} />`}
   </fieldset>`;
 
 /** @param {{values:any,onChange:(values:any)=>void}} props - Project overrides */

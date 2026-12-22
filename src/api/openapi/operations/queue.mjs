@@ -20,7 +20,7 @@ const HELD =
   'A job the orchestrator queues while a remote runner\'s request is open is parked behind a `runner.job` approval (see "Jobs that follow a runner\'s request need approval" in the runners guide).';
 
 /**
- * Parking, resuming and retrying share their shape, and read no body.
+ * Resume and retry accept account overrides.
  *
  * @param {'park' | 'resume' | 'retry'} action - The control
  * @param {string} summary - What it does
@@ -39,7 +39,7 @@ const control = (action, summary, description) => ({
   roles: ADMIN,
   action: 'queue',
   params: idParams,
-  body: 'none',
+  body: action === 'park' ? 'none' : rerunBody,
 });
 
 const RELEASES =
@@ -117,7 +117,7 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary:
       'Queue a finished job again as a new job (deprecated, use run-again)',
-    description: `Copies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` leaves the account pin out, as \`queue_enqueue\` cannot set one.
+    description: `Copies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` uses Automatic unless an account is specified.
 
 ${HELD} A job held for such an approval that was never granted can be rerun only by an admin.`,
     roles: ORCHESTRATOR,

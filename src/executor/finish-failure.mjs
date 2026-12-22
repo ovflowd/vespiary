@@ -5,6 +5,7 @@ import {
   SHORT_RATE_LIMIT_PATTERN,
   usageLimitOf,
 } from '#providers/limits.mjs';
+import { classifyFailure } from '#services/account-failure.mjs';
 
 import { RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
 import { describeFailure, failureLog } from './failure.mjs';
@@ -42,6 +43,12 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
           until: cooldownUntil(limit, now),
           error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS, item.token)}`,
         })
+    );
+  } else if (classifyFailure(output) === 'auth') {
+    await bestEffort(
+      runtime,
+      { what: 'mark the account signed out', jobId: item.id },
+      () => accounts.setError(accountId, 'Authentication failed')
     );
   } else if (SHORT_RATE_LIMIT_PATTERN.test(output)) {
     await bestEffort(
@@ -115,21 +122,23 @@ export const fail = async (runtime, item, status) => {
   const now = runtime.ctx.clock.now();
   const gateFailed = status?.error?.startsWith('blocked: gate failing');
   const agentFailed =
-    !gateFailed && !resource && status && item.stopping === null;
+    !gateFailed &&
+    !resource &&
+    status?.reason === 'exit' &&
+    item.stopping === null;
   const limit = agentFailed ? usageLimitOf(output, now) : null;
-  if (!resource && !gateFailed) {
+  if (agentFailed) {
     await coolAccount(runtime, item, { failure, output, limit, now });
   }
 
+  const usageLimited = agentFailed
+    ? accountWait(item.state.accountId, limit, output, now)
+    : undefined;
   const done = await settle(runtime, item, usage =>
     runtime.queue.fail(item.id, item.token, {
       ...usage,
       error: failure,
-      modelRejected: Boolean(
-        agentFailed &&
-        status.reason !== 'setup-error' &&
-        MODEL_REJECTION.test(output)
-      ),
+      modelRejected: Boolean(agentFailed && MODEL_REJECTION.test(output)),
       retryable:
         !resource &&
         item.stopping !== 'timeout' &&
@@ -140,15 +149,28 @@ export const fail = async (runtime, item, status) => {
         peak: Math.max(item.memoryPeak ?? 0, status?.memoryPeak ?? 0),
         oom,
       },
-      // Without an account to cool down, the job itself waits for the reset.
-      ...(limit && {
-        usageLimited: {
-          availableAt: item.state.accountId ? now : cooldownUntil(limit, now),
-        },
-      }),
+      ...(usageLimited && { usageLimited }),
     })
   );
   runtime.log.warn({ jobId: item.id, error: failure }, 'job failed');
 
   return done;
 };
+
+/** @param {string|null} id - Selected account
+ * @param {UsageLimit|null} limit - Provider reset
+ * @param {string} output - Diagnostic
+ * @param {number} now - Failure time
+ */
+function accountWait(id, limit, output, now) {
+  if (limit) {
+    return { availableAt: id ? now : cooldownUntil(limit, now) };
+  }
+  if (
+    id &&
+    (SHORT_RATE_LIMIT_PATTERN.test(output) ||
+      classifyFailure(output) === 'auth')
+  ) {
+    return { availableAt: now };
+  }
+}

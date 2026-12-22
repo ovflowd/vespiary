@@ -1,6 +1,7 @@
 import { unavailable } from '#core/errors.mjs';
 import { commandsOf } from '#security/deployed-hooks.mjs';
 
+import { observeAccount } from './account.mjs';
 import {
   ADOPTED,
   EXIT_LINES,
@@ -427,8 +428,7 @@ export class TmuxDriver {
       settings: settings.guard,
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
-    runtime.guard = beforeDelivery(runtime.guard, result);
-    await runtime.publishUsageLimit();
+    await observeAccount(runtime, beforeDelivery(runtime.guard, result));
     runtime.observe(result.idleMs, gathered, {
       busy: view.busy,
       dialog: view.dialog || view.prompt !== null,

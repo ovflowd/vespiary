@@ -299,6 +299,7 @@ const useProvider = async (ctx, spec) => {
     model: spec.model,
     effort: ctx.opts.effort ?? null,
     ...(mode ? { mode } : {}),
+    ...(ctx.opts.accountFailover && { accountFailover: true }),
     ...(account ? { account: account === 'auto' ? null : account } : {}),
   });
 
@@ -334,6 +335,7 @@ const registerUse = (io, orchestrator) => {
       'tmux (interactive, long-lived) or headless (one turn per wake)',
       choice(['tmux', 'headless'], 'mode')
     )
+    .option('--account-failover', 'allow another account of this provider')
     .option('--account <id>', 'pin an account ("auto" = pick by weight)')
     .description(
       "switch the orchestrator's provider/model (takes effect on the next restart)"

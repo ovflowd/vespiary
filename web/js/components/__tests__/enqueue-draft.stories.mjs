@@ -32,6 +32,16 @@ export default {
     };
     globalThis.fetch = async (input, config) => {
       const url = new URL(String(input), window.location.href);
+      if (url.pathname.endsWith('/accounts')) {
+        return Response.json({
+          accounts: [
+            { id: 'ac_team', provider: 'codex', label: 'Team', enabled: true },
+          ],
+        });
+      }
+      if (url.pathname.endsWith('/settings/swarm')) {
+        return Response.json({ value: { provider: 'codex' } });
+      }
       if (url.pathname.endsWith('/nodes')) {
         return Response.json({
           nodes: [
@@ -60,6 +70,9 @@ export default {
 /** @type {import('@storybook/preact-vite').StoryObj<typeof EnqueueForm>} */
 export const GpuKeepsPin = {
   play: async ({ canvas }) => {
+    const team = await canvas.findByRole('option', { name: 'Team' });
+    await userEvent.selectOptions(canvas.getByLabelText('Account'), team);
+    await userEvent.click(canvas.getByLabelText(/Allow failover/));
     const node = await canvas.findByLabelText('Node');
     await userEvent.selectOptions(node, 'n1');
     await userEvent.click(canvas.getByLabelText('GPU'));
@@ -77,6 +90,8 @@ export const GpuKeepsPin = {
     await waitFor(() =>
       expect(enqueue).toHaveBeenCalledWith(
         expect.objectContaining({
+          accountId: 'ac_team',
+          accountFailover: true,
           nodeAffinity: 'n1',
           gpu: true,
           labels: ['large'],

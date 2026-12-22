@@ -126,14 +126,14 @@ async function holdReason(deps, row, { live, paused, limits, now, fallbacks }) {
  * @param {number} now - Snapshot time
  */
 async function providerLimits(deps, now) {
-  const accounts = await deps.accounts.list({ enabled: true });
+  const accounts = await deps.accounts.list();
   const limited = new Set(
     accounts.filter(a => limitedNow(a, now)).map(a => a.id)
   );
   const reasons = new Map();
   for (const provider of new Set(accounts.map(a => a.provider))) {
-    const free = await deps.accounts.candidates(provider);
-    if (!free.length) {
+    const { reason } = await deps.accounts.resolve(provider);
+    if (reason) {
       const cooling = accounts.some(
         a =>
           a.provider === provider &&
@@ -141,10 +141,13 @@ async function providerLimits(deps, now) {
           a.lastErrorAt !== null &&
           now - a.lastErrorAt < ACCOUNT_COOLDOWN_MS
       );
-      reasons.set(provider, cooling ? 'provider cooldown' : 'usage limit');
+      const unavailable =
+        reason.endsWith('signed out') || reason.endsWith('disabled');
+      const detail = unavailable ? reason : 'usage limit';
+      reasons.set(provider, cooling ? 'provider cooldown' : detail);
     }
   }
-  return { limited, reasons };
+  return { limited, reasons, accountHold: accountHolds(deps) };
 }
 
 /** Allow an eligible fallback to bypass a primary provider hold.
@@ -157,7 +160,12 @@ async function providerHold(deps, row, policy) {
   const { limited, reasons, now, nodeId, fallbacks } = policy;
   const metadata = schedulingMetadata(row);
   let reason = reasons.get(row.provider) ?? null;
-  if (limited.has(row.account_id) || Number(metadata.usageLimitUntil) > now) {
+  const hold = await policy.accountHold(row, metadata.accountFailover === true);
+  const limitedPin = limited.has(row.account_id) && !metadata.accountFailover;
+  if (hold && (!reason || !limitedPin)) {
+    return hold;
+  }
+  if (limitedPin || Number(metadata.usageLimitUntil) > now) {
     reason = 'usage limit';
   } else if (Number(metadata.providerCooldowns?.[row.provider]) > now) {
     reason = 'provider cooldown';
@@ -167,4 +175,30 @@ async function providerHold(deps, row, policy) {
   }
   const decision = await routeJob(deps, row, nodeId, { ...policy, skip: [] });
   return decision && !('park' in decision) ? null : reason;
+}
+
+/** Share credential and window reads across all jobs in a queue snapshot.
+ * @param {QueueDeps} deps - Queue services
+ */
+function accountHolds(deps) {
+  const cache = new Map();
+  /** @param {Row} row - Job
+   * @param {boolean} accountFailover - Soft pin
+   * @returns {Promise<string|undefined>} Blocking reason
+   */
+  return async (row, accountFailover) => {
+    // Unpinned jobs already have the provider-wide resolution.
+    if (!row.account_id) {
+      return undefined;
+    }
+    const key = JSON.stringify([row.provider, row.account_id, accountFailover]);
+    if (!cache.has(key)) {
+      const selected = await deps.accounts.resolve(row.provider, {
+        pinned: row.account_id,
+        accountFailover,
+      });
+      cache.set(key, selected.reason);
+    }
+    return cache.get(key);
+  };
 }

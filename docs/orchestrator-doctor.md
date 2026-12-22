@@ -26,7 +26,10 @@ not start stopped or disabled sessions and does not run in headless mode.
 
 Read `GET /api/v1/orchestrator/doctor` or `GET /api/v1/orchestrators/:id/doctor` on the leader.
 The CLI and these routes only report state. The `doctor` field includes the phase, when it began,
-whether the prompt blocked action and the last board update. It is null before a tmux observation.
+the last board update and, when blocked, a `blockedReason` without pane contents. It is null
+before a tmux observation. During escalation the doctor suppresses ordinary nudges and restarts.
+Use `vespiary orchestrator attach` to inspect a blocked prompt. Recovery retries on the next
+check once the blocker clears.
 The MCP tool `get_live_status` includes the main orchestrator’s doctor state.
 Audit actions under `orchestrator.doctor.*` identify wake, recovery and alert attempts without
 recording pane contents.

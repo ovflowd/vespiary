@@ -253,6 +253,8 @@ export interface AccountTestResult {
 export type { AccountTester } from '#providers/types.d.ts';
 
 export interface PickOptions {
+  accountFailover?: boolean;
+  availableOnly?: boolean;
   preferSubscription?: boolean;
   /** An account the run must use. */
   pinned?: string | null;
@@ -401,5 +403,7 @@ export interface Actor {
 
 /** Whether a caller may queue again a job held for a remote runner's approval: its approval, or an admin. */
 export interface ReleaseOptions {
+  accountId?: string | null;
+  accountFailover?: boolean;
   release?: boolean;
 }

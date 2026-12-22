@@ -1,11 +1,14 @@
+import { useState } from 'preact/hooks';
+
 import { api } from '../lib/api.mjs';
 import { SECOND_MS } from '../lib/constants.mjs';
 import { dateTime } from '../lib/format.mjs';
-import { useTick } from '../lib/hooks.mjs';
+import { useResource, useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
 import { toast } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
+import { CheckField, SelectField } from './fields.mjs';
 import { Icon } from './icons.mjs';
 import { Badge } from './ui.mjs';
 
@@ -230,3 +233,63 @@ export const AccountStatus = ({ account, onLogin, reload, badgeOnly }) => {
     ${!badgeOnly && state.action === 'test' ? html`<${TestButton} account=${account} reload=${reload} />` : null}
   </div>`;
 };
+/** @param {{target:any,onChange:(value:any)=>void,inherit?:boolean}} props - Same-provider selection */
+export function AccountChoice({ target, onChange, inherit }) {
+  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const swarm = useResource(
+    signal =>
+      target.provider
+        ? Promise.resolve(null)
+        : api.get('/settings/swarm', { signal }),
+    [target.provider]
+  );
+  const provider = target.provider || swarm.data?.value?.provider;
+  const options = (accounts.data?.accounts ?? [])
+    .filter(
+      (/** @type {any} */ a) =>
+        a.provider === provider &&
+        (!accountDisabled(a) || a.id === target.account)
+    )
+    .map((/** @type {any} */ a) => ({
+      value: a.id,
+      label: a.label + (accountDisabled(a) ? ' (disabled)' : ''),
+      disabled: accountDisabled(a),
+    }));
+  if (
+    target.account &&
+    !options.some((/** @type {any} */ a) => a.value === target.account)
+  ) {
+    options.push({
+      value: target.account,
+      label: target.account,
+      disabled: true,
+    });
+  }
+  const value =
+    target.account ??
+    (inherit && target.account === undefined ? 'inherit' : '');
+  return html`<${SelectField}
+      label="Account"
+      value=${value}
+      error=${accounts.error?.message}
+      options=${[...(inherit ? [{ value: 'inherit', label: 'Use swarm setting' }] : []), { value: '', label: 'Automatic (failover)' }, ...options]}
+      onChange=${(/** @type {string} */ id) => onChange({ ...target, account: id === 'inherit' ? undefined : id || null, accountFailover: false })}
+    />
+    ${target.account && html`<${CheckField} label="Allow failover to another account of this provider" checked=${Boolean(target.accountFailover)} onChange=${(/** @type {boolean} */ accountFailover) => onChange({ ...target, accountFailover })} />`} `;
+}
+/** @param {{job:any,choice:any}} props - Run-again override */
+export function RepeatAccount({ job, choice }) {
+  const [target, set] = useState({
+    provider: job.provider,
+    account: job.accountId ?? null,
+    accountFailover: job.metadata?.accountFailover,
+  });
+  return html`<${AccountChoice}
+    target=${target}
+    onChange=${(/** @type {any} */ next) => {
+      set(next);
+      choice.accountId = next.account;
+      choice.accountFailover = next.accountFailover;
+    }}
+  />`;
+}

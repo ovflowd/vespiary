@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { AccountChoice } from './account-status.mjs';
 import { Fieldset, SelectField } from './fields.mjs';
 import { ModelPicker, PreferenceList } from './model-picker.mjs';
 
@@ -66,14 +67,14 @@ export const modelSetting = (path, key, value, onChange) => {
   const change = next => onChange({ ...value, [key]: next });
   if (path === 'swarm.review' && key === 'provider') {
     return html`<${ModelPicker}
-      summary
-      inherit
-      providerOnly
-      label="Review provider"
-      provider=${value.provider ?? ''}
-      value=""
-      onProvider=${(/** @type {string} */ id) => change(id || null)}
-    />`;
+        summary
+        inherit
+        providerOnly
+        label="Review provider"
+        provider=${value.provider ?? ''}
+        value=""
+        onProvider=${(/** @type {string} */ id) => onChange({ ...value, provider: id || null, account: null, accountFailover: false })}
+      /><${AccountChoice} target=${value} onChange=${onChange} />`;
   }
   if (path === 'swarm' && key === 'memorySuggestionModels') {
     return html`<${SuggestionModels}

@@ -141,7 +141,13 @@ export const toLeasedJob = row => ({
  * @param {Row} row - Leased job
  * @param {import('./types.d.ts').JobResult} result - Executor outcome */
 export function completionOutcome(row, result) {
-  const metadata = { ...fromJson(row.metadata, {}), ...result.metadata };
+  const previous = fromJson(row.metadata, {});
+  const metadata = {
+    ...previous,
+    ...result.metadata,
+    accountFailover: previous.accountFailover,
+    usedAccountId: previous.usedAccountId,
+  };
   metadata.model = modelId.safeParse(result.metadata?.model).data;
   for (const key of [
     'commit',

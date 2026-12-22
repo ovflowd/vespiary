@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 
 import {
+  applyAccountPatch,
   MAIN_ORCHESTRATOR,
   orchestratorInstanceSchema,
 } from '#config/sections/agents.mjs';
@@ -26,6 +27,7 @@ const OWN_FIELDS = /** @type {const} */ ([
   'model',
   'effort',
   'account',
+  'accountFailover',
   'mode',
   'enabled',
 ]);
@@ -46,6 +48,9 @@ export const orchestratorSpecs = section => [
     model: section.model,
     ...(section.effort !== undefined ? { effort: section.effort } : {}),
     account: section.account,
+    ...(section.accountFailover !== undefined && {
+      accountFailover: section.accountFailover,
+    }),
     mode: section.mode,
     enabled: section.enabled,
   },
@@ -67,7 +72,12 @@ export const settingsFor = (section, id) => {
     return { ...section, enabled: false };
   }
 
-  return { ...section, ...spec, effort: spec.effort };
+  return {
+    ...section,
+    ...spec,
+    accountFailover: spec.accountFailover,
+    effort: spec.effort,
+  };
 };
 
 /**
@@ -159,14 +169,7 @@ export const updateInstancePatch = (section, id, patch) => {
       patch[key],
     ])
   );
-  // Account pins belong to a single provider.
-  if (
-    patch.provider !== undefined &&
-    patch.account === undefined &&
-    patch.provider !== settingsFor(section, id).provider
-  ) {
-    own.account = null;
-  }
+  applyAccountPatch(settingsFor(section, id), own);
   if (id === MAIN_ORCHESTRATOR) {
     return own;
   }
@@ -215,11 +218,18 @@ export const removeInstancePatch = (section, id) => {
  * @param {OrchestratorSection} settings - Session settings
  * @returns {Pick<OrchestratorSpec,'provider'|'model'|'effort'|'mode'>} Active target
  */
-export const launchTarget = ({ provider, model, effort, mode }) => ({
+const displayTarget = ({ provider, model, effort, mode }) => ({
   provider,
   model,
   effort,
   mode,
+});
+
+/** @param {OrchestratorSection} settings - Target and policy at launch */
+export const launchTarget = settings => ({
+  ...displayTarget(settings),
+  account: settings.account,
+  accountFailover: settings.accountFailover,
 });
 
 /**
@@ -231,7 +241,17 @@ export const statusTarget = (settings, session) => ({
   provider: session?.provider ?? settings.provider,
   model: session ? session.model : settings.model,
   effort: session ? session.effort : settings.effort,
-  configured: launchTarget(settings),
+  configured: {
+    ...displayTarget(settings),
+    ...(settings.account && {
+      account: settings.account,
+      accountFailover: settings.accountFailover,
+    }),
+  },
+  ...(session &&
+    session.model !== settings.model && {
+      modelChange: `restart to apply ${settings.model ?? 'the provider default model'}`,
+    }),
   ...(session &&
     session.mode !== settings.mode && {
       modeChange: `mode change pending: ${settings.mode} (applies on restart)`,

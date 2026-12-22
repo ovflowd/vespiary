@@ -117,6 +117,8 @@ export const NODE_NAME_FEATURE = 'node-name-from-host';
 
 /** Completion and failure calls can bind a wrapper for usage reconciliation. */
 export const USAGE_SETTLEMENT_FEATURE = 'usage-settlement';
+/** The primary records which account a job ran on. */
+export const ACCOUNT_USE_FEATURE = 'account-use';
 
 /**
  * What this primary serves beyond the base satellite API, so a newer
@@ -137,4 +139,5 @@ export const PRIMARY_FEATURES = Object.freeze([
   USAGE_SETTLEMENT_FEATURE,
   MEMORY_POOL_FEATURE,
   TERMS_FEATURE,
+  ACCOUNT_USE_FEATURE,
 ]);

@@ -1679,6 +1679,55 @@ for (const driver of DRIVERS) {
       assert.equal(wait, null);
     });
 
+    it('counts a limited soft pin when the other login is unsigned', async () => {
+      const { queue, accounts } = t.services;
+      const a = await reviewedAccount(t.services, {
+        provider: 'codex',
+        label: 'primary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      await accounts.create({
+        provider: 'codex',
+        label: 'other',
+        authKind: 'cli_login',
+      });
+      await accounts.setCooldown(a.id, {
+        until: t.clock.now() + 60000,
+        error: 'usage limit',
+      });
+      await enqueue('soft', { accountId: a.id, accountFailover: true });
+      const held = await queue.holds([]);
+      assert.deepEqual(held.reasons, { 'account primary is usage limited': 1 });
+    });
+
+    describe('signed-out fallback routing', () => {
+      for (const skipFirst of [true, false]) {
+        it(`routes around signed-out accounts after cooldown (skip first fallback: ${skipFirst})`, async () => {
+          const { queue, accounts, settings } = t.services;
+          await settings.update('swarm', { fallbacks: ['claude', 'grok'] });
+          for (const provider of /** @type {const} */ (['codex', 'claude'])) {
+            const a = await reviewedAccount(t.services, {
+              provider,
+              label: provider,
+              authKind: 'api_key',
+              secret: 'test',
+            });
+            if (provider === 'codex' || skipFirst) {
+              await accounts.setError(a.id, 'Authentication failed');
+            }
+            if (provider === 'codex') {
+              await enqueue('strict', { accountId: a.id });
+            }
+          }
+          t.clock.advance(3600000);
+          const job = await enqueue('auto');
+          const leased = await queue.lease({ nodeId: 'n1' });
+          assert.equal(leased?.id, job.id);
+          assert.equal(leased.provider, skipFirst ? 'grok' : 'claude');
+        });
+      }
+    });
     it('uses satellite account eligibility with primary policy', async () => {
       const { queue, settings, accounts } = t.services;
       await settings.update('swarm', { fallbacks: ['claude', 'grok'] });
@@ -1829,17 +1878,160 @@ for (const driver of DRIVERS) {
       const wait = await queue.lease({ nodeId: 'n1' });
       assert.equal(wait, null);
     });
+    describe('account pin routing', () => {
+      for (const { mode, kept } of [
+        { mode: 'inherit', kept: false },
+        { mode: 'replace', kept: false },
+        { mode: 'keep', kept: true },
+        { mode: 'explicit', kept: true },
+      ]) {
+        it(`leases reviews after a swarm provider change (${mode})`, async () => {
+          const { queue, settings } = t.services;
+          const key = {
+            authKind: /** @type {const} */ ('api_key'),
+            secret: 'test',
+          };
+          const codex = await reviewedAccount(t.services, {
+            ...key,
+            provider: 'codex',
+            label: 'first',
+          });
+          const claude = await reviewedAccount(t.services, {
+            ...key,
+            provider: 'claude',
+            label: 'second',
+          });
+          await settings.update('swarm', {
+            review: {
+              provider: mode === 'keep' ? 'codex' : null,
+              account: codex.id,
+              accountFailover: true,
+            },
+          });
+          await settings.update('swarm', {
+            provider: 'claude',
+            ...(mode === 'replace' && { review: { account: claude.id } }),
+            ...(mode === 'explicit' && { review: { provider: 'codex' } }),
+          });
+          const replacement = mode === 'replace' ? claude.id : null;
+          const expected = kept ? codex.id : replacement;
+          const swarm = await settings.get('swarm');
+          assert.equal(swarm.review.account, expected);
+          assert.equal(swarm.review.accountFailover, kept);
+          const job = await enqueue('inspect', { kind: 'review' });
+          assert.equal(job.accountId, expected);
+          const lease = await queue.lease({ nodeId: 'n1' });
+          assert.equal(lease?.id, job.id);
+          assert.equal(lease?.provider, kept ? 'codex' : 'claude');
+        });
+      }
+
+      for (const disabled of [true, false]) {
+        it(`reports the strict pin's hold when all accounts are blocked (disabled: ${disabled})`, async () => {
+          const { queue, accounts } = t.services;
+          for (const label of ['first', 'second']) {
+            const account = await accounts.create({
+              provider: 'codex',
+              label,
+              authKind: 'cli_login',
+            });
+            if (label === 'second') {
+              await enqueue('strict', { accountId: account.id });
+            }
+            if (disabled) {
+              await accounts.update(account.id, { enabled: false });
+            }
+          }
+          const held = await queue.holds([]);
+          const reason = disabled ? 'disabled' : 'signed out';
+          assert.deepEqual(held.reasons, {
+            [`account second is ${reason}`]: 1,
+          });
+        });
+      }
+    });
+
+    it('retains the role pin on resume and accepts an explicit rerun override', async () => {
+      const { queue, settings } = t.services;
+      await settings.update('swarm', {
+        review: { account: 'review-team', accountFailover: true },
+      });
+      const review = await enqueue('inspect', { kind: 'review' });
+      assert.equal(review.accountId, 'review-team');
+      await queue.park(review.id, by);
+      const resumed = await queue.resume(review.id, by);
+      assert.equal(resumed.metadata.accountFailover, true);
+      await queue.cancel(review.id, by);
+      const input = await queue.rerunInput(review.id, { accountId: null });
+      assert.equal(input.accountId, null);
+      const retried = await queue.retry(review.id, by, {
+        accountId: 'replacement',
+      });
+      assert.equal(retried.accountId, 'replacement');
+      assert.equal(retried.metadata.accountFailover, false);
+    });
+
+    it('holds disabled pins until switched, and permits same-provider failover', async () => {
+      const { queue, accounts, settings } = t.services;
+      const a = await reviewedAccount(t.services, {
+        provider: 'codex',
+        label: 'primary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      const b = await reviewedAccount(t.services, {
+        provider: 'codex',
+        label: 'secondary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      await settings.update('swarm', { account: a.id });
+      const pinned = await enqueue('strict');
+      const soft = await enqueue('soft', {
+        accountId: a.id,
+        accountFailover: true,
+      });
+      await accounts.update(a.id, { enabled: false });
+      const held = await queue.holds([]);
+      assert.deepEqual(held.reasons, { 'account primary is disabled': 1 });
+      const first = await queue.lease({ nodeId: 'n1' });
+      assert.equal(first?.id, soft.id);
+      const chosen = await accounts.pick('codex', {
+        availableOnly: true,
+        pinned: a.id,
+        accountFailover: true,
+      });
+      assert.equal(chosen?.id, b.id);
+      const running = await queue.markRunning(
+        soft.id,
+        String(first?.leaseToken),
+        { usedAccountId: b.id }
+      );
+      assert.equal(running.metadata.usedAccountId, b.id);
+      assert.equal(running.accountId, a.id);
+      const changed = await queue.setModel(
+        pinned.id,
+        { accountId: null },
+        { ...by, partial: true }
+      );
+      assert.equal(changed.attempts, 0);
+      const next = await queue.lease({ nodeId: 'n1' });
+      assert.equal(next?.id, pinned.id);
+    });
+
     it('holds an upgrade review without consuming a job attempt', async () => {
       const { accounts, queue, kv } = t.services;
       const account = await accounts.create({
         provider: 'codex',
         label: 'legacy',
-        authKind: 'cli_login',
+        authKind: 'api_key',
+        secret: 'test',
       });
       await reviewedAccount(t.services, {
         provider: 'codex',
         label: 'current',
-        authKind: 'cli_login',
+        authKind: 'api_key',
+        secret: 'test',
       });
       const job = await enqueue('waiting', {
         provider: 'codex',
@@ -1863,12 +2055,14 @@ for (const driver of DRIVERS) {
       const a = await reviewedAccount(t.services, {
         provider: 'claude',
         label: 'a',
-        authKind: 'cli_login',
+        authKind: 'api_key',
+        secret: 'test',
       });
       const b = await reviewedAccount(t.services, {
         provider: 'claude',
         label: 'b',
-        authKind: 'cli_login',
+        authKind: 'api_key',
+        secret: 'test',
       });
       const until = t.clock.now() + 3_600_000;
       await accounts.setCooldown(a.id, { until, error: 'usage limit' });

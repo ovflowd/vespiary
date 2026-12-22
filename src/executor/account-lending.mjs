@@ -89,6 +89,9 @@ const lendAccount = async (runtime, item, { credential, loginFiles }) => {
   return { ...credential, home };
 };
 
+/** Account holds that waiting does not end. */
+const LASTING_HOLD = / is disabled$| is unavailable for /;
+
 /**
  * Picks the account a job runs with, honouring the job's pinned account and the
  * cooldown after a rate limit.
@@ -105,16 +108,19 @@ export const selectAccount = async (runtime, item) => {
   try {
     account = await services.accounts.pick(job.provider, {
       pinned: job.accountId,
+      availableOnly: true,
+      accountFailover: job.metadata.accountFailover === true,
       preferSubscription:
         job.kind === 'review' && job.createdBy === 'review-autopilot',
       cooldownMs: runtime.timings.accountCooldownMs,
     });
   } catch (error) {
     // A pinned account that is disabled or belongs to another provider stays so
-    // on a retry.
+    // on a retry. A limit or cooldown that began after the lease does not.
     if (
       isVespiaryError(error) &&
-      (error.code === 'E_CONFLICT' || error.code === 'E_INVALID')
+      (error.code === 'E_INVALID' ||
+        (error.code === 'E_CONFLICT' && LASTING_HOLD.test(error.message)))
     ) {
       throw new PermanentJobError(error.message, { cause: error });
     }

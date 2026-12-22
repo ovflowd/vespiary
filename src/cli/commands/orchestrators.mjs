@@ -83,6 +83,7 @@ const specFields = (ctx, spec) => {
     ...(spec ? { provider: spec.provider, model: spec.model } : {}),
     ...(spec || ctx.opts.effort ? { effort: ctx.opts.effort ?? null } : {}),
     ...(mode ? { mode } : {}),
+    ...(ctx.opts.accountFailover && { accountFailover: true }),
     ...(account ? { account: account === 'auto' ? null : account } : {}),
     ...(enabled === undefined ? {} : { enabled }),
   };
@@ -102,6 +103,7 @@ const withSpecOptions = command =>
       'tmux (interactive, long-lived) or headless (one turn per wake)',
       choice(['tmux', 'headless'], 'mode')
     )
+    .option('--account-failover', 'allow another account of this provider')
     .option('--account <id>', 'pin an account ("auto" = pick by weight)')
     .option('--enabled <on|off>', 'run it or keep it stopped', parseBoolean);
 

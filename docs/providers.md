@@ -59,10 +59,10 @@ no preference applies. Other providers have no effort control.
 
 ## Accounts
 
-An account is one credential for one provider, and a provider can have several. Each job takes the
+An account is one credential for one provider, and a provider can have several. Automatic picks a signed-in,
 enabled account with the highest `weight`, among equals the one with the most
 [usage left](#usage-windows), then the least recently used. An account sits out for 15 minutes after
-a job hits its rate limit (the job fails as retryable), or after a failed `accounts test`, and until
+a job hits its rate limit, or after a failed `accounts test`, and until
 the reset after a usage limit. `vespiary usage --by account` shows tokens and costs per account.
 
 ```sh
@@ -72,6 +72,28 @@ vespiary accounts add codex --label me --cli-login --login   # signs it in right
 vespiary accounts login codex/me                            # sign it in again later
 vespiary accounts test <id>
 ```
+
+Choose **Account** on a new job or **Run again**. A pin waits for that account unless you
+enable **Allow failover**. If it is disabled, signed out or limited, job details show why
+and **Switch to Automatic** clears the pin. The account used by the latest attempt is
+recorded separately. Automatic stays within the provider. Providers without managed
+accounts can still use their default CLI login.
+
+Set defaults with `account` and `accountFailover` in `orchestrator`, individual orchestrator
+instances, `swarm` and `swarm.review`. Existing pins stay strict. An orchestrator checks
+its account on guard ticks. Changing accounts starts a new conversation. A blocked pin
+appears in orchestrator status and can be switched to Automatic on its settings form.
+
+```sh
+vespiary queue add -p web --provider claude --account ac_example --account-failover "Review logs"
+vespiary queue again j_example --account auto
+```
+
+For REST, send `accountId` and optional `accountFailover: true` on enqueue or run-again.
+Omit the ID to inherit the default on enqueue or retain the choice on run-again. Send
+`accountId: null` for Automatic, including on `PATCH /jobs/:id/model` for a queued job.
+MCP uses `account_id` and `account_failover`. Worker-created jobs inherit their parent’s
+account policy.
 
 - **API key:** stored encrypted and passed in the CLI's environment variable, never written to disk.
   `accounts test` checks it against the vendor's model list, which costs no tokens. OpenCode keys

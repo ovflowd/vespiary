@@ -141,7 +141,7 @@ export interface PrimaryInfo {
 export interface LeaseRequest {
   accounts?: Pick<
     import('#services/types.d.ts').AccountsService,
-    'ready' | 'list'
+    'ready' | 'list' | 'resolve'
   >;
   memory?: import('#services/types.d.ts').LeaseRequest['memory'];
   memoryBlocked?: import('#services/types.d.ts').LeaseRequest['memoryBlocked'];
@@ -199,6 +199,7 @@ export interface RemoteQueueClient {
       limits?: import('zod').output<
         typeof import('#executor/controls.mjs').launchLimits
       >;
+      usedAccountId?: string | null;
       pid?: number | null;
       branch?: string | null;
     }

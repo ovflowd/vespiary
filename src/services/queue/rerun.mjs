@@ -101,7 +101,7 @@ export const rerunInput = async (deps, id, options = {}) => {
     ),
     model: job.model,
     effort: job.effort,
-    accountId: options.keepAccount === false ? null : job.accountId,
+    ...repeatAccount(job, options),
     mode: job.mode,
     baseRef: job.baseRef,
     branch: requestedBranch(job),
@@ -183,3 +183,22 @@ export const runAgain = async (services, id, { actor, ...options }, submit) => {
   const result = await submit(input);
   return { mode: 'new', ...result };
 };
+
+/** @param {Job} job - Original job
+ * @param {ReleaseOptions & {keepAccount?:boolean}} options - Override
+ */
+function repeatAccount(job, options) {
+  if (options.accountId !== undefined) {
+    return {
+      accountId: options.accountId,
+      accountFailover: options.accountFailover,
+    };
+  }
+  if (options.keepAccount === false) {
+    return { accountId: null };
+  }
+  return {
+    accountId: job.accountId,
+    accountFailover: job.metadata.accountFailover === true,
+  };
+}

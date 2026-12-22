@@ -6,6 +6,7 @@ import { describe, it, mock } from 'node:test';
 
 import { unavailable, VespiaryError } from '#core/errors.mjs';
 import { pathExists, readJson } from '#core/fs.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import * as limits from '../limits.mjs';
@@ -423,6 +424,36 @@ describe('executor resilience', () => {
       assert.doesNotMatch(text, /\[vespiary\] setup|installing|resolving/);
     }
   });
+
+  for (const diagnostic of ['HTTP 401', 'HTTP 429 rate limited']) {
+    it(`counts setup failures without blaming the account for ${diagnostic}`, async t => {
+      const h = await createExecutorHarness();
+      const executor = h.executor();
+      t.after(async () => {
+        await executor.stop();
+        await h.cleanup();
+      });
+      const account = await reviewedAccount(h.services, {
+        provider: 'claude',
+        label: 'primary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      const job = await enqueueJob(
+        h,
+        {},
+        {
+          setupCommand: `echo 'package registry ${diagnostic}' >&2; exit 1`,
+          maxAttempts: 1,
+        }
+      );
+      await executor.start();
+      const done = await waitForState(h.services, job.id, ['failed', 'parked']);
+      assert.equal(done.attempts, 1);
+      const after = await h.services.accounts.get(account.id);
+      assert.equal(after.lastError, null);
+    });
+  }
 
   it('names what the setup command printed when it fails', async t => {
     const h = await createExecutorHarness();

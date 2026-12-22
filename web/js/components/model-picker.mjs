@@ -8,6 +8,7 @@ import { jobRole } from '../lib/provider-hosts.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
+import { AccountChoice } from './account-status.mjs';
 import { useModelName } from './agent-label.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { FilterChips } from './filter-chips.mjs';
@@ -331,15 +332,15 @@ export const PreferredModels = ({ provider, close }) => {
  */
 export const TargetFields = ({ target, onChange, node, role }) =>
   html`<${ModelPicker}
-    summary
-    role=${role}
-    node=${node}
-    provider=${target.provider}
-    value=${target.model ?? ''}
-    effort=${target.effort}
-    onProvider=${(/** @type {string} */ provider) => onChange({ ...target, provider, model: null, effort: null })}
-    apply=${(/** @type {Selection} */ next) => onChange({ ...target, ...next })}
-  />`;
+      summary
+      role=${role}
+      node=${node}
+      provider=${target.provider}
+      value=${target.model ?? ''}
+      effort=${target.effort}
+      onProvider=${(/** @type {string} */ provider) => onChange({ ...target, provider, model: null, effort: null, ...(role && { account: null, accountFailover: false }) })}
+      apply=${(/** @type {Selection} */ next) => onChange({ ...target, ...next })}
+    />${role && html`<${AccountChoice} target=${target} onChange=${onChange} />`}`;
 
 /**
  * Edit one provider's defaults while retaining the other providers.

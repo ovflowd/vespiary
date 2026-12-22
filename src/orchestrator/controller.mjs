@@ -6,6 +6,7 @@ import { localUrl } from '#core/net.mjs';
 import { every } from '#core/schedule.mjs';
 import { getProvider as lookup } from '#providers/registry.mjs';
 
+import { reconcileAccount } from './account.mjs';
 import { chatViewOf } from './chat-view.mjs';
 import {
   DISABLED,
@@ -172,7 +173,9 @@ export class Orchestrator {
     if (current.state === 'unknown') {
       return;
     }
-    const ready = await providerReady(this.runtime, settings);
+    const ready = await reconcileAccount(this, settings, () =>
+      this.#launch('account changed')
+    );
     if (!ready) {
       return;
     }
@@ -233,10 +236,13 @@ export class Orchestrator {
   /**
    * The orchestrator's settings, refusing an action while it is disabled.
    *
+   * @param {boolean} [active] - Check a running session for a nudge
    * @returns {Promise<Settings['orchestrator']>} The settings
    */
-  async #enabledSettings() {
-    const settings = await this.runtime.orchestratorSettings();
+  async #enabledSettings(active = false) {
+    const settings = await (active
+      ? this.runtime.activeSettings()
+      : this.runtime.orchestratorSettings());
     if (!settings.enabled) {
       throw conflict(DISABLED);
     }
@@ -467,7 +473,7 @@ export class Orchestrator {
   async nudge({ by, text }) {
     this.#ensureActive();
     await this.runtime.serial(async () => {
-      await this.#enabledSettings();
+      await this.#enabledSettings(true);
       if (this.runtime.manualStop) {
         throw conflict(STOPPED);
       }

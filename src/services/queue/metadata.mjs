@@ -11,6 +11,8 @@ import { fromJson } from '../utils.mjs';
  */
 export const initialMetadata = input => {
   const metadata = { ...input };
+  delete metadata.accountFailover;
+  delete metadata.usedAccountId;
   delete metadata.providerCooldowns;
   delete metadata.attemptedTargets;
   delete metadata.usageLimitUntil;
@@ -102,3 +104,20 @@ export const assertProviderEditable = (row, metadata, provider) => {
       : 'Worker job is pinned to its provider'
   );
 };
+
+/** A provider cooldown belongs to the old target.
+ * @param {Row} row - Current schedule
+ * @param {Row} metadata - Mutable routing history
+ * @param {string} provider - Requested provider
+ */
+export function resetProviderWait(row, metadata, provider) {
+  let available = row.available_at;
+  if (row.provider !== provider) {
+    if (metadata.usageLimitUntil === Number(available)) {
+      available = null;
+    }
+    delete metadata.usageLimitUntil;
+    delete metadata.usageLimitRequeues;
+  }
+  return available;
+}

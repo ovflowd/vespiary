@@ -5,13 +5,14 @@ import { z } from 'zod';
 import { storedMergeQueue } from '#config/sections/merge-queue.mjs';
 import {
   assertSection,
+  mergeSection,
   defaultSettings,
   isSettingsSection,
   secretPaths,
   SECTION_SCHEMAS,
   SETTINGS_SECTIONS,
 } from '#config/settings.mjs';
-import { isPlainObject, mergePatch } from '#config/utils.mjs';
+import { isPlainObject } from '#config/utils.mjs';
 import {
   conflict,
   invalid,
@@ -369,7 +370,7 @@ const prepare = async (deps, section, patch, options) => {
 
   const merged = options.replace
     ? structuredClone(patch)
-    : mergePatch(current.value, patch, SECTION_SCHEMAS[section]);
+    : mergeSection(section, current.value, patch);
 
   await storeSecrets(deps.secretsService, section, {
     previous: current.value,

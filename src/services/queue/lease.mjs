@@ -17,6 +17,7 @@ import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
 import { reviewHold } from './holds.mjs';
 import { estimateMemory } from './memory.mjs';
+import { schedulingMetadata } from './metadata.mjs';
 import { parkBlocked } from './relations.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { claim, jobSubject } from './rows.mjs';
@@ -56,13 +57,11 @@ const HAS_GPU_LABEL = {
 /**
  * Holds a job while its account waits for a usage limit to reset: every
  * enabled account of its provider (a provider without accounts runs on the
- * CLI's own login), or the account it is pinned to. Binds the time twice.
+ * CLI's own login). Individual pins are checked before claiming.
  */
 const NOT_LIMITED = `jobs.provider NOT IN (
          SELECT provider FROM accounts WHERE enabled = 1
-         GROUP BY provider HAVING MIN(COALESCE(cooldown_until, 0)) > ?)
-       AND (jobs.account_id IS NULL OR jobs.account_id NOT IN (
-         SELECT id FROM accounts WHERE cooldown_until > ?))`;
+         GROUP BY provider HAVING MIN(COALESCE(cooldown_until, 0)) > ?)`;
 
 /**
  * The job an earlier request with the same id leased, when the node still
@@ -242,7 +241,7 @@ const findCandidates = (
   }
 
   if (!routing) {
-    params.push(now, now);
+    params.push(now);
   }
 
   let gpuFilter = '';
@@ -323,17 +322,29 @@ const exceedsMemory = (request, estimate) => {
 
 /** @param {QueueDeps} deps - Local accounts
  * @param {LeaseRequest} request - Executing node's offer
- * @param {Row} target - Routed job
+ * @param {Row} row - Routed job
  */
-const termsCheck = (deps, request, { provider, account_id: pinned }) => {
+const termsCheck = async (deps, request, row) => {
+  const { provider, account_id: pinned } = row;
+  const accountFailover = schedulingMetadata(row).accountFailover === true;
   if (request.satelliteReady) {
-    return request.satelliteReady(provider, pinned);
+    return (
+      request.satelliteReady(provider, pinned) ||
+      (accountFailover && request.satelliteReady(provider, null))
+    );
   }
   // Legacy satellites cannot confirm a pin from their own store.
-  if (request.noFileProjects && pinned) {
-    return false;
+  if (request.noFileProjects) {
+    return !pinned;
   }
-  return deps.accounts.ready(provider, pinned);
+  const selected = await deps.accounts.resolve(provider, {
+    pinned,
+    accountFailover,
+  });
+  return (
+    !selected.reason &&
+    deps.accounts.ready(provider, selected.account?.id ?? null)
+  );
 };
 
 /**

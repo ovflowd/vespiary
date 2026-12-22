@@ -61,9 +61,14 @@ it('preserves drafts and grey suggestions across wake and recovery, then alerts 
   await orchestrator.tick();
   tmux.state.pane = 'Claude\n\n> \x1b[2mtry this\x1b[0m\n';
   await orchestrator.tick();
+  const blocked = await orchestrator.status();
+  assert.equal(blocked.doctor?.blockedReason, 'draft or suggestion in prompt');
   assert.deepEqual(tmux.typed, []);
   tmux.state.pane = READY_PANE;
   await orchestrator.tick();
+  const woke = await orchestrator.status();
+  assert.equal(woke.doctor?.blocked, false);
+  assert.equal(woke.doctor?.blockedReason, undefined);
   assert.equal(tmux.typed.length, 2);
   clock.advance(RESPONSE_MS);
   tmux.state.pane = 'Claude\n\n> draft\n';
@@ -114,6 +119,7 @@ it('rechecks the composer before killing tmux and resets after a board update', 
   assert.equal(tmux.typed.length, 2);
   const blocked = await orchestrator.status();
   assert.equal(blocked.doctor?.blocked, true);
+  assert.equal(blocked.doctor?.blockedReason, 'draft or suggestion in prompt');
   await services.board.set(
     'checking work',
     { by: 'orchestrator' },

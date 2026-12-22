@@ -1,6 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 
 import {
+  applyAccountPatch,
   orchestratorSchema,
   providersSchema,
   swarmSchema,
@@ -19,6 +20,7 @@ import {
   securitySchema,
 } from './sections/system.mjs';
 import { updatesSchema } from './sections/updates.mjs';
+import { isPlainObject, mergePatch } from './utils.mjs';
 
 /** @import { Settings, SettingsSection, ValuePath } from './types.d.ts' */
 
@@ -117,3 +119,33 @@ export const secretPaths = (section, value) => {
 
   return paths;
 };
+
+/** @param {SettingsSection} section - Section being updated
+ * @param {any} current - Stored settings
+ * @param {unknown} patch - User edits
+ */
+export function mergeSection(section, current, patch) {
+  const schema = SECTION_SCHEMAS[section];
+  if (
+    (section !== 'orchestrator' && section !== 'swarm') ||
+    !isPlainObject(patch)
+  ) {
+    return mergePatch(current, patch, schema);
+  }
+  const changes = { ...patch };
+  applyAccountPatch(current, changes);
+  if (
+    section === 'swarm' &&
+    (changes.review === undefined || isPlainObject(changes.review))
+  ) {
+    const review = { ...changes.review };
+    const before = current.review.provider ?? current.provider;
+    const after =
+      { ...current.review, ...review }.provider ??
+      changes.provider ??
+      current.provider;
+    applyAccountPatch(current.review, review, before !== after);
+    changes.review = review;
+  }
+  return mergePatch(current, changes, schema);
+}

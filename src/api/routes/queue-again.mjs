@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
+import { forbidden } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
+import { accountFields } from '#services/queue/account.mjs';
 import { runAgain } from '#services/queue/rerun.mjs';
 
 import { assertMayIn } from '../auth/rights.mjs';
@@ -47,7 +49,23 @@ export const mutationResult = async (ctx, request, job) => {
   return visible;
 };
 
-export const againBody = z.strictObject({ sameCommit: z.boolean().optional() });
+/** @param {FastifyRequest} request - Queue request
+ * @param {{accountId?:string|null,accountFailover?:boolean}} body - Override
+ */
+export function checkAccount(request, body) {
+  const auth = authOf(request);
+  if (
+    auth.via === 'web' &&
+    auth.role !== 'admin' &&
+    (body.accountId !== undefined || body.accountFailover !== undefined)
+  ) {
+    throw forbidden('Only an owner can change accounts');
+  }
+}
+export const againBody = z.strictObject({
+  ...accountFields,
+  sameCommit: z.boolean().optional(),
+});
 
 /** Run a job again within the caller's project scope.
  * @param {RouteContext} ctx - Services
@@ -56,6 +74,7 @@ export const againBody = z.strictObject({ sameCommit: z.boolean().optional() });
 export const againJob = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const body = validate(againBody, request.body ?? {}, 'body');
+  checkAccount(request, body);
   await assertMayChangeJob(ctx, request, id);
   const auth = authOf(request);
   const actor = actorOf(request);

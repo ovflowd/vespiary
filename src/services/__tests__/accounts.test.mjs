@@ -14,6 +14,43 @@ beforeEach(async () => {
 afterEach(() => t.cleanup());
 
 describe('accounts service', () => {
+  it('skips missing CLI logins, rejected credentials and quota holds within the provider', async () => {
+    const { accounts } = t.services;
+    const login = await reviewedAccount(t.services, {
+      provider: 'claude',
+      authKind: 'cli_login',
+      label: 'unsigned',
+    });
+    const key = await reviewedAccount(t.services, {
+      provider: 'claude',
+      authKind: 'api_key',
+      label: 'key',
+      secret: 'test',
+    });
+    await reviewedAccount(t.services, {
+      provider: 'codex',
+      authKind: 'api_key',
+      label: 'other',
+      secret: 'test',
+    });
+    const strict = await accounts.resolve('claude', { pinned: login.id });
+    assert.equal(strict.reason, 'account unsigned is signed out');
+    const automatic = await accounts.resolve('claude');
+    assert.equal(automatic.account?.id, key.id);
+    await accounts.setError(key.id, 'invalid api key');
+    const rejected = await accounts.resolve('claude', {
+      pinned: key.id,
+      accountFailover: true,
+    });
+    assert.equal(rejected.account, undefined);
+    await accounts.setCooldown(key.id, {
+      until: t.clock.now() + 3600000,
+      error: 'quota',
+    });
+    const limited = await accounts.resolve('claude', { pinned: key.id });
+    assert.match(String(limited.reason), /usage limited/);
+  });
+
   it('removes URL credentials from legacy errors, checks and logs before storage', async () => {
     const { accounts, git } = t.services;
     const { id } = await reviewedAccount(t.services, {
@@ -525,6 +562,21 @@ describe('accounts service', () => {
     await accounts.update(a.id, { secret: 'a2' });
     const cleared = await accounts.get(a.id);
     assert.equal(cleared.cooldownUntil, null);
+  });
+
+  it('leaves unpinned runs on the CLI login when every account is disabled', async () => {
+    const { accounts } = t.services;
+    const off = await reviewedAccount(t.services, {
+      provider: 'claude',
+      authKind: 'api_key',
+      label: 'off',
+      secret: 'test',
+    });
+    await accounts.update(off.id, { enabled: false });
+    const unpinned = await accounts.resolve('claude');
+    assert.deepEqual(unpinned, {});
+    const pinned = await accounts.resolve('claude', { pinned: off.id });
+    assert.equal(pinned.reason, 'account off is disabled');
   });
 
   it('tests an account through the provider tester', async () => {

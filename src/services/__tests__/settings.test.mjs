@@ -17,6 +17,20 @@ for (const driver of DRIVERS) {
     });
     afterEach(() => t.cleanup());
 
+    it('clears inherited failover when replacing an account in settings', async () => {
+      const { settings } = t.services;
+      const pin = { account: 'first', accountFailover: true };
+      const next = { account: 'second' };
+      await settings.update('orchestrator', pin);
+      await settings.update('swarm', { ...pin, review: pin });
+      await settings.update('orchestrator', next);
+      await settings.update('swarm', { ...next, review: next });
+      const { swarm, orchestrator } = await settings.getAll();
+      for (const target of [swarm, swarm.review, orchestrator]) {
+        assert.equal(target.accountFailover, false);
+      }
+    });
+
     it('returns defaults at version 0 until written', async () => {
       const entry = await t.services.settings.entry('swarm');
       assert.equal(entry.version, 0);

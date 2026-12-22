@@ -128,6 +128,8 @@ export const queueTools = [
       parent_id: jobId
         .optional()
         .describe('the job this one reviews or follows up'),
+      account_id: enqueueSchema.shape.accountId,
+      account_failover: enqueueSchema.shape.accountFailover,
       provider: enqueueSchema.shape.provider,
       model: enqueueSchema.shape.model,
       effort: enqueueSchema.shape.effort,
@@ -178,6 +180,8 @@ export const queueTools = [
           prompt: args.prompt,
           kind: args.kind,
           parentId: args.parent_id,
+          accountId: args.account_id,
+          accountFailover: args.account_failover,
           provider: args.provider,
           model: args.model,
           effort: args.effort,

@@ -740,6 +740,9 @@ describe('orchestrator controller (tmux mode)', () => {
       label: 'login',
       authKind: 'cli_login',
     });
+    const initial = accountHome(h.paths.home, account.id);
+    await mkdir(initial, { recursive: true });
+    await writeFile(join(initial, '.credentials.json'), '{}');
     await h.orchestrator.tick();
     const status = await h.orchestrator.status();
     assert.equal(status.session?.accountId, account.id);
@@ -777,9 +780,13 @@ describe('orchestrator controller (tmux mode)', () => {
       label: 'login',
       authKind: 'cli_login',
     });
+    const home = accountHome(h.paths.home, own.id);
+    await mkdir(home, { recursive: true });
+    await writeFile(join(home, '.credentials.json'), '{}');
+    const start = new Date(h.clock.now());
+    await utimes(join(home, '.credentials.json'), start, start);
     await h.orchestrator.tick();
-    h.tmux.state.pane =
-      ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
+    h.tmux.state.pane = '⏺ Ready.\n\n❯ \n  ? for shortcuts\n';
     h.clock.advance(10 * MIN);
     await h.orchestrator.tick();
     const other = await addAccount(h, 'main');
@@ -1641,7 +1648,10 @@ describe('orchestrator controller (tmux mode)', () => {
     });
     await h.orchestrator.tick();
     assert.equal(h.tmux.sessions.length, 2);
-    await h.orchestrator.restart({ by: 'user:admin' });
+    const pending = await h.orchestrator.status();
+    assert.equal(pending.modelChange, 'restart to apply fake-2');
+    const restarted = await h.orchestrator.restart({ by: 'user:admin' });
+    assert.equal(restarted.modelChange, undefined);
     assert.equal(h.provider.builds[2]?.effort, 'high');
     assert.equal(h.provider.builds[2]?.resume, true);
     await waitUntil(() => h.tmux.sessions.length === 3, {
@@ -2294,7 +2304,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     assert.equal(usage[0]?.inputTokens, 25);
   });
 
-  it('refuses a disabled pinned account and falls back to the oldest error when every account cools down', async () => {
+  it('holds a disabled pin and waits while every account cools down', async () => {
     await open({}, 'tmux');
     const pinned = await addAccount(h, 'pinned');
     await h.services.accounts.update(pinned.id, { enabled: false });
@@ -2311,8 +2321,74 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     await h.services.accounts.setError(older.id, 'rate limited');
     h.clock.advance(60_000);
     await h.services.accounts.setError(newer.id, 'rate limited');
-    await h.orchestrator.startSession({ by: 'user:admin' });
+    await h.orchestrator.tick();
+    assert.equal(h.provider.builds.length, 0);
+    await h.services.accounts.setError(older.id, null);
+    await h.orchestrator.tick();
     assert.equal(h.provider.builds[0]?.account?.id, older.id);
+  });
+
+  for (const provider of /** @type {const} */ (['claude', 'codex'])) {
+    it(`applies a strict ${provider} pin only on restart`, async () => {
+      await open({}, 'tmux');
+      const first = await addAccount(h, 'first');
+      await h.services.settings.update('orchestrator', { account: first.id });
+      await h.orchestrator.tick();
+      const next = await reviewedAccount(h.services, {
+        provider,
+        label: 'next',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      await h.services.settings.update('orchestrator', {
+        provider,
+        account: next.id,
+      });
+      await h.orchestrator.tick();
+      const running = await h.orchestrator.status();
+      assert.equal(running.session?.accountId, first.id);
+      assert.equal(running.error, null);
+      h.provider.id = provider;
+      const restarted = await h.orchestrator.restart({ by: 'admin' });
+      assert.equal(restarted.session?.accountId, next.id);
+      assert.equal(restarted.session?.provider, provider);
+    });
+  }
+
+  it('keeps its session through a limit no other account can take over', async () => {
+    await open({}, 'tmux');
+    const only = await addAccount(h, 'only');
+    await h.orchestrator.tick();
+    await h.services.accounts.setCooldown(only.id, {
+      until: h.clock.now() + 60 * MIN,
+      error: 'usage limit',
+    });
+    await h.orchestrator.tick();
+    const status = await h.orchestrator.status();
+    assert.equal(status.session?.accountId, only.id);
+    assert.equal(h.tmux.sessions.length, 1);
+  });
+
+  it('moves a running orchestrator off a disabled soft pin and reports a strict hold', async () => {
+    await open({}, 'tmux');
+    const pin = await addAccount(h, 'primary');
+    const other = await addAccount(h, 'other');
+    await h.services.settings.update('orchestrator', {
+      account: pin.id,
+      accountFailover: true,
+    });
+    await h.orchestrator.tick();
+    await h.services.accounts.update(pin.id, { enabled: false });
+    await h.orchestrator.tick();
+    const moved = await h.orchestrator.status();
+    assert.equal(moved.session?.accountId, other.id);
+    await h.services.settings.update('orchestrator', {
+      accountFailover: false,
+    });
+    await h.orchestrator.tick();
+    const held = await h.orchestrator.status();
+    assert.match(String(held.error), /account primary is disabled/);
+    assert.equal(held.session, null);
   });
 
   it('continues a tmux conversation only under the account that holds it', async () => {

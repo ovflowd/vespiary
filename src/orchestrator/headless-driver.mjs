@@ -68,7 +68,7 @@ export class HeadlessDriver {
   lastTurn = null;
 
   /** @type {ReturnType<typeof usageLimitOf>} The limit its last turn hit. */
-  #limited = null;
+  limited = null;
 
   /** A turn got through since the last guard pass. */
   #activity = false;
@@ -104,7 +104,7 @@ export class HeadlessDriver {
     const { runtime } = this;
     if (!result.error) {
       runtime.lastError = null;
-      this.#limited = null;
+      this.limited = null;
       this.#activity = true;
       await runtime.setState('idle');
 
@@ -117,13 +117,13 @@ export class HeadlessDriver {
       'headless orchestrator turn failed'
     );
 
-    this.#limited = usageLimitOf(result.error, runtime.clock.now());
+    this.limited = usageLimitOf(result.error, runtime.clock.now());
     if (resumed && !result.sessionId) {
       // The CLI could not open the saved session, which says nothing about the
       // account: the next turn starts afresh.
       await runtime.kvDelete(headlessSessionKey(runtime, providerId));
     } else if (account) {
-      await runtime.blameAccount(account.id, result.error, this.#limited);
+      await runtime.blameAccount(account.id, result.error, this.limited);
     }
 
     await runtime.setState('failed', { error: result.error });
@@ -402,6 +402,7 @@ export class HeadlessDriver {
   async launch(current, reason) {
     const { runtime } = this;
     const security = await runtime.services.settings.get('security');
+    this.limited = null;
     runtime.session = {
       ...launchTarget(current),
       accountId: null,
@@ -462,7 +463,7 @@ export class HeadlessDriver {
 
     this.#wakePending = false;
     const session = runtime.session;
-    const queueFirst = !this.#guardFirst && !this.#limited;
+    const queueFirst = !this.#guardFirst && !this.limited;
     this.#guardFirst = false;
     if (queueFirst) {
       const queued = await deliverQueued(this);
@@ -476,7 +477,7 @@ export class HeadlessDriver {
       busy: false,
       dialog: false,
       signature: `turn:${this.#turns}`,
-      limited: this.#limited,
+      limited: this.limited,
       activity: this.#activity,
     });
     this.#activity = false;
@@ -484,7 +485,7 @@ export class HeadlessDriver {
       await this.#perform(action, session, result.state);
     }
 
-    if (!this.#turn && !queueFirst && !this.#limited) {
+    if (!this.#turn && !queueFirst && !this.limited) {
       await deliverQueued(this);
     }
     if (!this.#turn) {

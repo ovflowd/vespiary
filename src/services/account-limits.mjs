@@ -31,3 +31,24 @@ export const exhausted = async ({ store, clock }) => {
     until: Number(row.until),
   }));
 };
+
+/** @param {Account[]} enabled - Accounts on cooldown
+ * @param {number} now - Check time
+ */
+export function nextReset(enabled, now) {
+  /**
+   * When an account's usage limit resets, or 0 when it has none now.
+   *
+   * @param {Account} account - The account
+   * @returns {number} The reset
+   */
+  const resetOf = account =>
+    limitedNow(account, now)
+      ? /** @type {number} */ (account.cooldownUntil)
+      : 0;
+
+  return enabled.toSorted(
+    (a, b) =>
+      resetOf(a) - resetOf(b) || (a.lastErrorAt ?? 0) - (b.lastErrorAt ?? 0)
+  )[0];
+}

@@ -240,6 +240,12 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
         );
       }
     }
+    if (
+      ['swarm', 'orchestrator', 'swarm.review'].includes(path) &&
+      ['account', 'accountFailover'].includes(key)
+    ) {
+      return null;
+    }
     const picker = modelSetting(path, key, value, onChange);
     if (picker) {
       return html`<${Matched} path=${`${path}.${key}`}>${picker}<//>`;

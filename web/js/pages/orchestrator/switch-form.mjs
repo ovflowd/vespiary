@@ -1,3 +1,4 @@
+import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
 import {
@@ -109,6 +110,19 @@ export const SwitchForm = ({ id, status, onSaved }) => {
   return html`<form class="form orchestrator-switch" onSubmit=${form.onSubmit}>
     <${FormLock} busy=${form.busy}>
       <p class="muted">Each change takes effect on restart.</p>
+      ${
+        initial.account &&
+        html`<${ActionButton}
+          onClick=${async () => {
+            await api.patch(`/orchestrators/${encodeURIComponent(id)}`, {
+              account: null,
+              accountFailover: false,
+            });
+            onSaved();
+          }}
+          >Switch to Automatic<//
+        >`
+      }
       <${SwitchFields} setDraft=${edits.replace} draft=${draft} set=${set} />
       <${DraftStatus} form=${edits} />
       <${FormError}
@@ -142,7 +156,15 @@ function useOrchestratorSave(id, edits, onSaved) {
       saved = await edits.save(
         async ({ patch, values, revision }) => {
           if (revision === undefined) {
-            Object.assign(patch, values);
+            for (const key of [
+              'provider',
+              'model',
+              'effort',
+              'mode',
+              'enabled',
+            ]) {
+              patch[key] = values[key];
+            }
           }
           for (const key of ['effort', 'model']) {
             if (key in patch) {
@@ -183,6 +205,8 @@ function useOrchestratorSave(id, edits, onSaved) {
 function configured(status) {
   const current = status?.configured ?? status;
   return {
+    account: current?.account ?? null,
+    accountFailover: current?.accountFailover ?? false,
     provider: current?.provider,
     effort: current?.effort ?? '',
     model: current?.model ?? '',

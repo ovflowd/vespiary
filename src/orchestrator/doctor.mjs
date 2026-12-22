@@ -1,6 +1,6 @@
 import { doctorAction, observeDoctor } from './doctor-policy.mjs';
 import { nudgeText } from './messages.mjs';
-import { blocksTyping, classifyPane, emptyPrompt } from './pane.mjs';
+import { classifyPane, promptInput } from './pane.mjs';
 
 /** @import { TmuxDriver } from './tmux-driver.mjs' */
 /** @import { PendingWork, Session, DoctorState, GuardResult } from './types.d.ts' */
@@ -11,17 +11,42 @@ import { blocksTyping, classifyPane, emptyPrompt } from './pane.mjs';
  * @param {TmuxDriver} driver - Active session
  * @param {Session} session - Running provider
  */
-const safePrompt = async (driver, session) => {
+const promptBlocker = async (driver, session) => {
   const { runtime } = driver;
   const hints = runtime.getProvider(session.provider).paneHints;
   const text = await driver.captureInput(hints, true);
   const view = classifyPane(text, hints, runtime.clock.now());
-  return (
-    view.ready &&
-    !blocksTyping(view) &&
-    !view.limited &&
-    emptyPrompt(text, hints)
-  );
+  if (view.busy) {
+    return 'agent busy';
+  }
+  if (view.dialog || view.prompt) {
+    return 'dialog or selection open';
+  }
+  if (view.screen) {
+    return view.screen;
+  }
+  if (view.limited) {
+    return 'usage limit';
+  }
+  const input = promptInput(text, hints);
+  if (input) {
+    return 'draft or suggestion in prompt';
+  }
+  return view.ready && input === '' ? undefined : 'no readable prompt';
+};
+
+/**
+ * Keep the legacy flag in sync when a later check clears the blocker.
+ * @param {DoctorState} state - Current episode
+ * @param {string} [reason] - Public description without terminal contents
+ */
+const setBlocker = (state, reason) => {
+  state.blocked = Boolean(reason);
+  if (reason) {
+    state.blockedReason = reason;
+  } else {
+    delete state.blockedReason;
+  }
 };
 
 /**
@@ -96,18 +121,18 @@ const intervene = async (driver, pending, state, action) => {
     await wakeDoctor(driver, pending);
   } else if (action === 'recover') {
     await driver.sleep(500);
-    const ready = await safePrompt(driver, session);
+    const reason = await promptBlocker(driver, session);
     if (
-      ready &&
+      !reason &&
       runtime.active &&
       runtime.ctx.isLeader() &&
       epoch === runtime.ctx.leaderEpoch()
     ) {
       await recover(driver);
-    } else if (!ready) {
+    } else if (reason) {
       state.phase = 'wake attempted';
       state.since = priorSince;
-      state.blocked = true;
+      setBlocker(state, reason);
     }
   } else {
     await runtime.alert(
@@ -119,14 +144,35 @@ const intervene = async (driver, pending, state, action) => {
 };
 
 /** @param {import('./types.d.ts').GuardState} guard - Provider and receipt state */
-const guardOccupied = guard =>
-  Boolean(
-    guard.usageLimit ||
-    guard.screen ||
-    guard.prompt ||
-    guard.dialog ||
-    guard.submission
-  );
+const guardBlocker = guard => {
+  if (guard.usageLimit) {
+    return 'usage limit';
+  }
+  if (guard.screen) {
+    return guard.screen.kind;
+  }
+  if (guard.prompt || guard.dialog) {
+    return 'dialog or selection open';
+  }
+  if (guard.submission) {
+    return 'nudge pending submit';
+  }
+  return undefined;
+};
+
+/**
+ * @param {TmuxDriver} driver - Active session
+ * @param {boolean} active - Provider busy or consuming tokens
+ */
+const turnBlocker = (driver, active) => {
+  if (active) {
+    return 'provider activity';
+  }
+  if (driver.pendingTurn) {
+    return 'waiting for turn confirmation';
+  }
+  return driver.runtime.guard.outstanding ? 'unconfirmed input' : undefined;
+};
 
 /**
  * Take ownership of automatic nudges during escalation. Keep the guard's
@@ -150,16 +196,11 @@ export const manageDoctor = async (driver, result, pending, active) => {
   const state = observeDoctor(previous, pending, lastStatusAt, now);
   guard.doctor = state;
   result.state.doctor = state;
-  if (guardOccupied(guard)) {
-    return;
-  }
-  const action = doctorAction(
-    state,
-    now,
-    !active && !driver.pendingTurn && !guard.outstanding
-  );
-  state.blocked = action === 'blocked';
-  if (action === 'watch') {
+  const occupied = guardBlocker(guard);
+  const reason = occupied ?? turnBlocker(driver, active);
+  const action = doctorAction(state, now, !reason);
+  setBlocker(state, action === 'blocked' ? reason : undefined);
+  if (occupied || action === 'watch') {
     return;
   }
   result.actions = result.actions.filter(
@@ -175,12 +216,11 @@ export const manageDoctor = async (driver, result, pending, active) => {
     return;
   }
   if (action !== 'alert') {
-    state.blocked = true;
-    const ready = await safePrompt(driver, session);
-    if (!ready) {
+    const blocker = await promptBlocker(driver, session);
+    setBlocker(state, blocker);
+    if (blocker) {
       return;
     }
-    state.blocked = false;
   }
   await intervene(driver, pending, state, action);
 };

@@ -19,7 +19,8 @@ for (const provider of /** @type {const} */ (['codex', 'claude'])) {
     const input = /** @type {const} */ ({
       provider,
       label: 'legacy',
-      authKind: 'cli_login',
+      authKind: 'api_key',
+      secret: 'test',
     });
     const pin = await primary.services.accounts.create(input);
     const { accounts, kv } = satellite.services;

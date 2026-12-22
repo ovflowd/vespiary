@@ -252,13 +252,16 @@ export class SessionSetup {
    * with, else any usable one.
    *
    * @param {ProviderAdapter} adapter - The provider's adapter
-   * @param {{ pinned: string | null, prefer: string | null }} choice - The
+   * @param {{ accountFailover?:boolean, pinned: string | null, prefer: string | null }} choice - The
    * pinned and the preferred account
    * @returns {Promise<Prepared['account']>} Its credential, or null when the
    * provider runs without one
    */
   async #account(adapter, choice) {
-    const picked = await this.services.accounts.pick(adapter.id, choice);
+    const picked = await this.services.accounts.pick(adapter.id, {
+      ...choice,
+      availableOnly: true,
+    });
     if (!picked) {
       return null;
     }
@@ -353,6 +356,7 @@ export class SessionSetup {
     });
     const account = await this.#account(adapter, {
       pinned: settings.account,
+      accountFailover: settings.accountFailover,
       prefer: options.preferAccount ?? null,
     });
     const bearer = await this.#orchestratorToken();
@@ -411,7 +415,7 @@ export class SessionSetup {
  */
 export async function providerReady(runtime, settings) {
   const { services, session } = runtime;
-  const provider = session?.provider ?? settings.provider;
+  const { provider } = settings;
   const providers = await services.settings.get('providers');
   const config = providers[/** @type {keyof typeof providers} */ (provider)];
   if (config?.enabled === false) {
@@ -420,9 +424,22 @@ export async function providerReady(runtime, settings) {
     });
     return false;
   }
+  const selected = await services.accounts.resolve(provider, {
+    pinned: settings.account,
+    accountFailover: settings.accountFailover,
+    prefer: session?.provider === provider ? session.accountId : null,
+  });
+  if (selected.reason) {
+    runtime.lastError = selected.reason;
+    await runtime.setState(
+      selected.reason.endsWith('signed out') ? 'needs_setup' : 'failed',
+      { reason: selected.reason }
+    );
+    return false;
+  }
   const ready = await services.accounts.ready(
     provider,
-    session?.accountId ?? settings.account
+    selected.account?.id ?? null
   );
   if (!ready) {
     await runtime.setState('needs_setup', {

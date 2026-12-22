@@ -433,7 +433,7 @@ export const Agents = {
       await expect(account).toHaveValue(choice);
       await expect(
         options.getAllByRole('option').map(item => item.textContent)
-      ).toEqual(['Automatic', 'work']);
+      ).toEqual(['Automatic (failover)', 'work']);
     }
   },
 };

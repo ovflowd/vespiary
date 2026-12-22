@@ -21,12 +21,16 @@ const part = z.strictObject({
   reason,
   depends_on: dependsOn,
 });
+const configurable = part.extend({
+  account_id: enqueueSchema.shape.accountId,
+  account_failover: enqueueSchema.shape.accountFailover,
+});
 const id = z.string().min(1).max(100);
 const annotations = { destructiveHint: false, openWorldHint: true };
 
 /** @param {import('../types.d.ts').ToolCall} call - Authenticated tool call
  * @param {string} origin - Source
- * @param {z.output<typeof part>[]} parts - Requested work
+ * @param {z.output<typeof configurable>[]} parts - Requested work
  * @param {boolean} follow - Independent work */
 async function spawn(call, origin, parts, follow) {
   const { services, auth } = call;
@@ -41,12 +45,14 @@ async function spawn(call, origin, parts, follow) {
     ? { ...call.actor, by: `job:${origin}`, personId: job.requesterPersonId }
     : call.actor;
   const created = [];
-  for (const { depends_on, ...fields } of parts) {
+  for (const { depends_on, account_id, account_failover, ...fields } of parts) {
     if (worker) {
       checkScope(job, fields);
     }
     const input = {
       ...fields,
+      accountId: account_id,
+      accountFailover: account_failover,
       project: project.id,
       dependsOn: depends_on,
       ...(follow ? { followUpOf: origin } : { parent: origin }),
@@ -56,6 +62,7 @@ async function spawn(call, origin, parts, follow) {
         metadata: { providerLocked: true },
         model: fields.model ?? job.model,
         accountId: job.accountId,
+        accountFailover: job.metadata.accountFailover === true,
         nodeAffinity: job.nodeAffinity,
       }),
     };
@@ -125,7 +132,7 @@ export const spawnTools = [
     description: 'Queue independent work in the source project.',
     access: 'orchestrator',
     annotations,
-    input: part.extend({ from_job: id }),
+    input: configurable.extend({ from_job: id }),
     /** @param input - Work
      * @param call - Caller
      */
@@ -140,7 +147,10 @@ export const spawnTools = [
     description: 'Queue related parts in the same project.',
     access: 'orchestrator',
     annotations,
-    input: z.strictObject({ job: id, parts: z.array(part).min(1).max(100) }),
+    input: z.strictObject({
+      job: id,
+      parts: z.array(configurable).min(1).max(100),
+    }),
     /** @param args - Work
      * @param call - Caller */
     run(args, call) {
