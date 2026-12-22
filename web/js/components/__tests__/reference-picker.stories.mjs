@@ -1,9 +1,11 @@
+import { useState } from 'preact/hooks';
 import { expect, fireEvent, fn, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { CommandList } from '../chat/command-picker.mjs';
 import { Composer } from '../chat/composer.mjs';
 import { ReferenceSuggestions } from '../chat/reference-suggestions.mjs';
+import { JobLinkFields, linkFields } from '../forms/job-links.mjs';
 import { IssuePicker } from '../reference-picker.mjs';
 import { ReferenceTextarea } from '../reference-textarea.mjs';
 
@@ -23,7 +25,12 @@ const item = {
 export default {
   title: 'Components/ReferencePicker',
   component: IssuePicker,
-  subcomponents: { CommandList, ReferenceSuggestions, ReferenceTextarea },
+  subcomponents: {
+    CommandList,
+    JobLinkFields,
+    ReferenceSuggestions,
+    ReferenceTextarea,
+  },
   args: { selected: [], onPick: () => {}, load: async () => [item] },
 };
 
@@ -101,5 +108,40 @@ export const DebouncedSearch = {
     await canvas.findByRole('option');
     await expect(debounceSearch).toHaveBeenCalledTimes(1);
     await expect(debounceSearch.mock.calls[0]?.[0]).toMatchObject({ q: '42' });
+  },
+};
+
+/** The issue and grouping fields, with the links they add to a queued job. */
+const LinkForm = () => {
+  const [draft, setDraft] = useState({
+    project: 'demo',
+    board: '',
+    milestone: '',
+  });
+  const [issues, setIssues] = useState(/** @type {Reference[]} */ ([item]));
+  /** @param {string} key - Draft field */
+  const set = key => (/** @type {string} */ value) =>
+    setDraft(current => ({ ...current, [key]: value }));
+  return html`<${JobLinkFields}
+      draft=${draft}
+      set=${set}
+      form=${{ issues, setIssues }}
+    />
+    <output>${JSON.stringify(linkFields(draft, issues))}</output>`;
+};
+
+export const JobLinks = {
+  render: () => html`<${LinkForm} />`,
+  play: async (/** @type {{canvas:any}} */ { canvas }) => {
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: 'Board (optional)' }),
+      'Roadmap'
+    );
+    const output = canvas.getByRole('status');
+    await expect(output).toHaveTextContent('"board":"Roadmap"');
+    await userEvent.click(
+      canvas.getByRole('button', { name: /^Remove .*demo#42$/ })
+    );
+    await expect(output).toHaveTextContent('"issues":[]');
   },
 };

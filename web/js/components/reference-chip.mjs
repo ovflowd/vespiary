@@ -211,7 +211,6 @@ const ReferenceAnchor = ({
     <a
       class=${item ? `reference-chip ref-${item.state ?? 'unknown'}` : undefined}
       href=${href}
-      title=${item ? undefined : href}
       target=${external ? '_blank' : undefined}
       rel=${external ? 'noopener noreferrer' : undefined}
       aria-describedby=${tooltip ? id : undefined}

@@ -614,10 +614,16 @@ for (const scenario of [
       version: 1,
       head,
       status: 'complete',
+      inspected: {
+        sha: head,
+        files: ['file.txt'],
+        checks: [{ command: 'git diff', result: 'clean' }],
+      },
       findings: [],
     });
     await finish(['Checked', '```vespiary-review', report, '```'].join('\n'), {
       baseCommit: head,
+      reviewFiles: ['file.txt'],
     });
     await reviews.tick();
     await control(ctx, { action: 'add', id: work.id }, 'owner', true);

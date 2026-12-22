@@ -1,10 +1,29 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
+import * as network from '#src/githosts/network.mjs';
 
-import { exportIssue } from '../followup-issue.mjs';
 import { digest } from '../queue-policy.mjs';
+
+// The daemon reaches hosts through the address-checked client, not the global
+// fetch: hand its requests to the fake each case installs.
+mock.module('#src/githosts/network.mjs', {
+  namedExports: {
+    ...network,
+    /** Stands in for the guarded client. */
+    guardedFetch:
+      () =>
+      /**
+       * @param {string} url - Endpoint
+       * @param {RequestInit} init - Request
+       */
+      (url, init) =>
+        globalThis.fetch(url, init),
+  },
+});
+
+const { createTestServices } = await import('#test/services.mjs');
+const { exportIssue } = await import('../followup-issue.mjs');
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 

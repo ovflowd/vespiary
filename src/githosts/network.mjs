@@ -200,7 +200,9 @@ export const guardedFetch = allow => async (value, init) => {
         if (
           response.statusCode &&
           response.statusCode >= 300 &&
-          response.statusCode < 400
+          response.statusCode < 400 &&
+          // Not a redirect: the answer to a conditional request.
+          response.statusCode !== 304
         ) {
           response.destroy();
           reject(invalid('Git host redirected the request'));
