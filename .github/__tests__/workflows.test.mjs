@@ -104,7 +104,22 @@ describe('GitHub workflows', () => {
       (job.steps ?? []).map((/** @type {any} */ step) => step.run)
     );
     assert.ok(runs.includes('node --run storybook:build'));
-    assert.ok(runs.includes('node --run test:storybook'));
+    assert.ok(
+      runs.includes(
+        'node --run test:storybook -- --project "storybook-$PROJECT"'
+      )
+    );
+    assert.deepEqual(storybook.jobs.shard.strategy.matrix.project, [
+      'light-small',
+      'light-large',
+      'dark-small',
+      'dark-large',
+    ]);
+    assert.equal(storybook.jobs.stories.needs, 'shard');
+    assert.equal(
+      storybook.jobs.stories.name,
+      'Component stories and accessibility'
+    );
     // The runner image has the libraries Chromium needs; `--with-deps` would
     // need the sudo Harden-Runner takes away.
     const installs = runs.filter(line => /playwright install/.test(line ?? ''));
@@ -262,6 +277,39 @@ describe('GitHub workflows', () => {
         set.size,
         1,
         `${repo} is pinned to ${set.size} different SHAs`
+      );
+    }
+  });
+
+  it('shards the same Node files and checks the original thresholds after merging', async () => {
+    const ci = await readYaml('.github/workflows/ci.yml');
+    const raw = await readText('package.json');
+    const { scripts } = JSON.parse(raw);
+    const [coverage, options] = scripts['test:ci'].split(' node --test ');
+    assert.equal(
+      scripts['test:ci:shard'],
+      `node --test --test-shard="$SHARD/4" ${options}`
+    );
+    assert.equal(
+      scripts['test:ci:report'],
+      coverage.replace('c8 ', 'c8 report ')
+    );
+    assert.deepEqual(ci.jobs.test.strategy.matrix.shard, [1, 2, 3, 4]);
+    assert.equal(ci.jobs.coverage.needs, 'test');
+    assert.equal(ci.jobs.coverage.name, 'Node ${{ matrix.node }}');
+    assert.deepEqual(
+      ci.jobs.coverage.strategy.matrix.node,
+      ci.jobs.test.strategy.matrix.node
+    );
+    for (const [job, script] of [
+      ['test', 'test:ci:shard'],
+      ['coverage', 'test:ci:report'],
+    ]) {
+      const steps = ci.jobs[job].steps;
+      assert.ok(
+        steps.some((/** @type {any} */ step) =>
+          step.run?.includes(`node --run ${script}`)
+        )
       );
     }
   });

@@ -17,8 +17,12 @@ jobs:
   # The dashboard ships without a build step; Storybook is a dev tool only. This builds the component catalog and
   # renders every story in headless Chromium, light and dark, at a phone and a desktop width, failing on an error or
   # an axe violation.
-  stories:
-    name: Component stories and accessibility
+  shard:
+    name: Stories ${{ matrix.project }}
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [light-small, light-large, dark-small, dark-large]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -56,6 +60,28 @@ jobs:
       - name: Install Chromium
         run: npx --no-install playwright install --only-shell chromium
       - name: Build Storybook
+        if: matrix.project == 'light-large'
         run: node --run storybook:build
       - name: Test the stories
-        run: node --run test:storybook
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: node --run test:storybook -- --project "storybook-$PROJECT"
+
+  stories:
+    name: Component stories and accessibility
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: api.github.com:443
+      - name: Require all projects
+        env:
+          RESULT: ${{ needs.shard.result }}
+        run: test "$RESULT" = success
