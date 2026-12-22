@@ -13,12 +13,14 @@ import { KEY_CHECKS, KEY_CHECK_TIMEOUT_MS } from './constants.mjs';
 /** @import {Account} from '#services/types.d.ts' */
 
 const claude = [
+  'claude-opus-5-6',
   'claude-opus-5-5',
   'claude-opus-5',
   'claude-opus-4-8',
   'claude-opus-4-7',
   'claude-opus-4-6',
   'claude-opus-4-5',
+  'claude-sonnet-5-6',
   'claude-sonnet-5-5',
   'claude-sonnet-5',
   'claude-sonnet-4-6',
