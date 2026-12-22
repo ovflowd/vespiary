@@ -2,7 +2,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
-import { runCommand } from '#core/process.mjs';
 import { git, gitEnvironmentFrom } from '#executor/git.mjs';
 import {
   DEFAULT_BRANCH_PREFIX,
@@ -16,9 +15,11 @@ import { hostDeps } from './host-deps.mjs';
 import { assertLease, leaseKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { readLane, reviewed } from './queue-state.mjs';
+import { assertApprovals } from './range-approval.mjs';
 import { allowGrant } from './repair-policy.mjs';
 import { assertPolicy } from './repair.mjs';
 import { requiredCheckReader } from './required-reader.mjs';
+import { includesCommit, landingMethod } from './reviewed-range.mjs';
 import { prepareTransport } from './transport.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -68,6 +69,7 @@ async function authorize(ctx, project, lane, { entry, options }) {
     active.inFlight !== entry.inFlight ||
     active.candidate !== entry.candidate ||
     active.base !== entry.base ||
+    active.reviewedBase !== entry.reviewedBase ||
     active.actor !== entry.actor ||
     review.id !== entry.review ||
     job.metadata.commit !== entry.head ||
@@ -76,6 +78,7 @@ async function authorize(ctx, project, lane, { entry, options }) {
   ) {
     throw conflict('Landing authorization changed');
   }
+  await assertApprovals(ctx, fresh, state, active);
   await assertPolicy(ctx, active, policy, true);
   const { branch, tip } = await reviewedTip(fresh.source, job, options);
   if (tip !== entry.head) {
@@ -174,9 +177,10 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
       ...target,
       transport: grant.transport,
       branch,
-      method: entry.direct ? 'direct' : policy.mergeMethod,
+      method: landingMethod(entry, policy.mergeMethod),
       reviewed: entry.head,
       reviewedBase: entry.reviewedBase,
+      repaired: Boolean(entry.repair && !entry.repair.report.equivalent),
       verify: policy.requireSignature,
       publicKey,
     },
@@ -367,35 +371,6 @@ export async function inspectCandidate(ctx, project, lane, entry) {
     explanation:
       'The branch advanced beyond the candidate. The tip descends from both the candidate and the recorded base. Marking it landed keeps later commits and prevents replay.',
   };
-}
-
-/** @param {import('#executor/types.d.ts').GitOptions} options - Private repository
- * @param {string} tip - Verified remote base
- * @param {string} candidate - Commit to locate */
-export async function includesCommit(options, tip, candidate) {
-  const probe = await runCommand(
-    'git',
-    ['cat-file', '--batch-check=%(objecttype)'],
-    { ...options, input: `${candidate}\n` }
-  );
-  if (probe.code !== 0) {
-    throw conflict('Cannot inspect candidate');
-  }
-  if (probe.stdout.trim() === `${candidate} missing`) {
-    return false;
-  }
-  if (probe.stdout.trim() !== 'commit') {
-    throw conflict('Invalid candidate');
-  }
-  const ancestry = await runCommand(
-    'git',
-    ['merge-base', '--is-ancestor', candidate, tip],
-    options
-  );
-  if (ancestry.code !== 0 && ancestry.code !== 1) {
-    throw conflict('Cannot verify remote ancestry');
-  }
-  return ancestry.code === 0;
 }
 
 /** @param {import('#executor/types.d.ts').GitOptions} options - Private repository

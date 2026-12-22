@@ -13,6 +13,7 @@ import { policyFor } from './queue-policy.mjs';
 import { requeue, retryTransient } from './queue-retry.mjs';
 import { allowGrant } from './repair-policy.mjs';
 import { assertPolicy, retryRepair, verifyRepair } from './repair.mjs';
+import { landingMethod } from './reviewed-range.mjs';
 import { restack, prepareFollowers } from './train.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -37,8 +38,9 @@ async function land(ctx, p, work) {
   }
   const fresh = { ...e };
   if (e.direct) {
-    if (e.head !== e.candidate) {
-      throw conflict('Reviewed candidate changed');
+    // Entries from before the upgrade can hold a rejected commit.
+    if (e.head !== e.candidate || e.reworked) {
+      throw conflict('Reviewed candidate changed. Retry to build a new one');
     }
   } else {
     const integration = await jobs.get(e.integration ?? '');
@@ -46,7 +48,7 @@ async function land(ctx, p, work) {
       integration,
       fresh,
       source.metadata.mergeSource,
-      policy.mergeMethod
+      landingMethod(e, policy.mergeMethod)
     );
     if (fresh.candidate !== e.candidate || fresh.branch !== e.branch) {
       return requeue(work, policy, ctx.clock.now(), true);

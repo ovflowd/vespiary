@@ -71,6 +71,12 @@ export async function saveLane(ctx, old, next) {
     }
   });
 }
+/** The branch holding the reviewed head. A recovery push can leave the branch
+ * the executor recorded behind.
+ * @param {Job} job - Reviewed work */
+export const sourceBranch = job =>
+  job.branch ?? job.metadata.mergeBranch ?? undefined;
+
 /** Require a published head on the current round before accepting it for landing.
  * @param {Project} p - Target
  * @param {Job} job - Source job
@@ -101,7 +107,17 @@ export async function landingHead(p, job, latestRound) {
  * @param {Job} job - Latest work
  * @param {Enrollment} [expected] - Approval that triggered automatic enrollment */
 export async function reviewed(ctx, p, job, expected) {
-  const m = await landingHead(p, job, ctx.services.jobs.latestRound);
+  await landingHead(p, job, ctx.services.jobs.latestRound);
+  return currentApproval(ctx, p, job, expected);
+}
+
+/** The approval of one head, even if later work continues its branch.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Project
+ * @param {Job} job - Reviewed work
+ * @param {Enrollment} [expected] - Approval that triggered automatic enrollment */
+export async function currentApproval(ctx, p, job, expected) {
+  const m = job.metadata;
   const review = await ctx.services.jobs.latestReview(job.id);
   if (!review || review.projectId !== p.id || review.mode !== 'ro') {
     throw conflict('Missing read-only review');

@@ -127,6 +127,8 @@ export function waitingEntry(entry) {
     alerted: entry.alerted,
     reviewedBase: entry.reviewedBase,
     range: entry.range,
+    netRange: entry.netRange,
+    reworked: entry.reworked,
     account: entry.account,
     author: entry.author,
     requester: entry.requester,

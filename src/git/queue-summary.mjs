@@ -1,5 +1,7 @@
 /** @import {Lane,Entry} from './merge.mjs' */
 
+const pausedStatus = 'Blocked · paused';
+
 /** @param {Entry} entry - Persisted queue row */
 export function group({ state, stackedOn }) {
   if (
@@ -47,7 +49,7 @@ export function summary(lane, now) {
     } else if (category === 'Landing') {
       status = `In progress · ${e.state}`;
     } else if (category === 'Waiting' && lane.paused) {
-      status = 'Blocked · paused';
+      status = pausedStatus;
     } else if (category === 'Waiting') {
       status = 'Next up';
     } else if (e.state === 'landed-equivalent') {
@@ -76,6 +78,6 @@ function position(entry, ahead, status) {
   if (!ahead) {
     return status;
   }
-  const delay = entry.retryAt ? ` · ${status}` : '';
-  return `queued behind ${ahead}${delay}`;
+  const detail = entry.retryAt || status === pausedStatus ? ` · ${status}` : '';
+  return `queued behind ${ahead}${detail}`;
 }

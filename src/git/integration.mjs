@@ -2,26 +2,25 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { git } from '#executor/git.mjs';
 
-import {
-  equivalent,
-  cleanIntegration,
-  completeReport,
-  contains,
-} from './equivalence.mjs';
+import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
-import { unreviewedParents, verifyRange } from './fast-forward.mjs';
+import { verifyRange } from './fast-forward.mjs';
 import {
   access,
   readBase,
   fetchHistory,
   reviewedTip,
-  includesCommit,
   signer,
 } from './land.mjs';
 import { trainKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { requeue } from './queue-retry.mjs';
 import { inspectReplay, response } from './repair.mjs';
+import {
+  assertRange,
+  includesCommit,
+  landingMethod,
+} from './reviewed-range.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
 
@@ -60,7 +59,8 @@ export async function integrate(ctx, p, work, source) {
     Object.assign(e, { direct: true, branch, candidate: e.head });
     return enqueueChecks(ctx, p, e, policy.checks);
   }
-  await assertParents(options, e, base, policy.mergeMethod);
+  const method = landingMethod(e, policy.mergeMethod);
+  await assertRange(options, e, base, method);
   if (e.reviewedBase && e.reviewedBase !== base) {
     const changed = await git(
       ['diff', '--no-renames', '--name-only', '-z', e.reviewedBase, base],
@@ -100,8 +100,9 @@ async function signed(options, range, publicKey) {
 /** @param {import('#executor/types.d.ts').GitOptions} options - Private repo
  * @param {import('./merge.mjs').Entry} e - Reviewed work
  * @param {string} base - Target tip */
-async function coversRange(options, { head, reviewedBase }, base) {
-  if (!reviewedBase) {
+async function coversRange(options, { head, reviewedBase, reworked }, base) {
+  // The history of a fix can hold a rejected commit.
+  if (!reviewedBase || reworked) {
     return false;
   }
   const descends = await includesCommit(options, head, base);
@@ -109,21 +110,6 @@ async function coversRange(options, { head, reviewedBase }, base) {
     return false;
   }
   return includesCommit(options, base, reviewedBase);
-}
-
-/** A merge brings in every ancestor of the reviewed head.
- * @param {import('#executor/types.d.ts').GitOptions} options - Private repo
- * @param {import('./merge.mjs').Entry} e - Reviewed work
- * @param {string} base - Target tip
- * @param {string} method - History policy */
-async function assertParents(options, { reviewedBase }, base, method) {
-  if (method !== 'keep' || !reviewedBase) {
-    return;
-  }
-  const landed = await includesCommit(options, base, reviewedBase);
-  if (!landed) {
-    throw conflict(unreviewedParents);
-  }
 }
 
 /** @param {ModuleContext} ctx - Leader
@@ -147,10 +133,7 @@ async function enqueueIntegration(ctx, work, policy, { source, answers }) {
     }
   }
   e.started ??= ctx.clock.now();
-  const replayChange = policy.conflicts && Boolean(e.reviewedBase);
-  const range = e.reviewedBase
-    ? `Inspect the full diff from ${e.reviewedBase} to ${e.head}, including any changes reverted on the target.`
-    : 'Establish the original reviewed range from the work history. Report BLOCKER if uncertain.';
+  const mergeMethod = landingMethod(e, policy.mergeMethod);
   const integration = await ctx.services.queue.enqueue(
     {
       project: source.projectId,
@@ -159,17 +142,15 @@ async function enqueueIntegration(ctx, work, policy, { source, answers }) {
       title: `Integrate ${e.id}`,
       mode: 'rw',
       baseRef: e.base,
-      prompt:
-        policy.mergeMethod !== 'squash'
-          ? `Inspect the reviewed change at ${e.head} for integration onto the pinned base. Leave the checkout clean. The executor will perform the ${policy.mergeMethod} operation. Start your answer with INTEGRATED alone on a line or BLOCKER if unsafe.`
-          : `Apply the complete reviewed change at ${e.head} onto this checkout of the pinned base as a single squash. ${range} Preserve both sides' intent including fixes. Leave changes uncommitted. Only if the entire change is already present, leave the checkout clean and reply with exactly these two lines:\n${completeReport}\nIf unresolved, report BLOCKER on the first line. Otherwise start your final answer with INTEGRATED on a line by itself.`,
+      // The executor applies the range with Git. No agent reads this.
+      prompt: `Apply the reviewed range ${e.reviewedBase}..${e.head} onto ${e.base} (${mergeMethod}).`,
       metadata: {
-        deterministic: replayChange || Boolean(e.rebases && e.reviewedBase),
-        replayChange,
+        deterministic: true,
+        replayChange: policy.conflicts,
         targetBranch: lane.base,
         regenerate: policy.regenerate,
         answers,
-        mergeMethod: policy.mergeMethod,
+        mergeMethod,
         mergeHead: e.head,
         reviewedBase: e.reviewedBase,
         mergeMessage: source.metadata.subjectBody ?? source.title,
@@ -249,7 +230,8 @@ function pinCheckout(e, job, current) {
  * @param {{options:import('#executor/types.d.ts').GitOptions,p:Project}} remote - Remote access */
 async function schedule(request, job, work, { options, p }) {
   const { ctx, source, e, policy } = request;
-  const { checks, mergeMethod } = policy;
+  const { checks } = policy;
+  const mergeMethod = landingMethod(e, policy.mergeMethod);
   const current = e.base ?? '';
   if (
     !e.stackedOn &&
@@ -270,13 +252,18 @@ async function schedule(request, job, work, { options, p }) {
       equivalent(e, current);
       return;
     }
+    if (verified === undefined) {
+      throw conflict('Reviewed head temporarily unavailable');
+    }
+    throw conflict(
+      'Applying the reviewed range changes nothing, but the queue cannot confirm that the target contains it. Inspect the target'
+    );
   }
   const pending = await inspectReplay(request, job);
   if (pending) {
     return;
   }
   validateIntegration(job, e, source.metadata.mergeSource, mergeMethod);
-  e.agentMade = job.metadata.deterministic !== true;
   await enqueueChecks(ctx, p, e, checks);
 }
 /** @param {ModuleContext} ctx - Leader

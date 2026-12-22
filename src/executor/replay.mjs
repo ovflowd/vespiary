@@ -5,6 +5,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { renumber, resolveHunks, rewrite } from './conflict-hunks.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
+import { assertReverts, compare } from './replay-compare.mjs';
 
 /** @import {FinalizeInput,GitOptions,WorkspaceContext} from './types.d.ts' */
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
@@ -62,28 +63,6 @@ async function conflicts({ run, root, report, generated, answers }) {
   }
 }
 
-/** @param {Run} run - Protected Git
- * @param {string} from - Range start
- * @param {string} to - Range end */
-const patch = (run, from, to) =>
-  run([
-    'diff',
-    '--binary',
-    '--no-renames',
-    '--no-textconv',
-    '--no-ext-diff',
-    '-U0',
-    from,
-    to,
-    '--',
-  ]);
-/** Keep changed bytes, modes and paths, ignoring only hunk positions and blob identifiers.
- * @param {string} diff - Zero context patch */
-export const patchKey = diff =>
-  diff
-    .replaceAll(/^@@ .*? @@.*$/gm, '@@')
-    .replaceAll(/^index [a-f0-9]+\.\.[a-f0-9]+/gm, 'index');
-
 /** @param {Session} session - Executor checkout
  * @param {{base:string,head:string,fork:string,method:string}} range - Original boundary and current destination */
 async function applyRange(session, { base, head, fork, method }) {
@@ -107,16 +86,37 @@ async function applyRange(session, { base, head, fork, method }) {
     if (staged || report.generate) {
       if (method === 'keep') {
         const tree = await run(['write-tree']);
-        await run(['reset', '--hard', base]);
-        await run(['merge', '--no-ff', '--no-commit', '-s', 'ours', head]);
-        await run(['read-tree', '--reset', '-u', tree.trim()]);
+        await commitMerge(run, { base, head, tree });
+      } else {
+        await run(['commit', '--allow-empty', '-C', linear ? commit : head]);
+        if (linear) {
+          report.applied = [...(report.applied ?? []), commit];
+        }
       }
-      await run(['commit', '--allow-empty', '-C', linear ? commit : head]);
     }
   }
   if (answers.length) {
     throw conflict('Mismatched repair answers');
   }
+}
+
+/** `git merge` refuses a head the target already contains, even if the target
+ * reverted it. Amending keeps both parents and applies the signing config.
+ * @param {Run} run - Protected Git
+ * @param {{base:string,head:string,tree:string}} merge - Parents and content */
+async function commitMerge(run, { base, head, tree }) {
+  const merge = await run([
+    'commit-tree',
+    tree.trim(),
+    '-p',
+    base,
+    '-p',
+    head,
+    '-m',
+    'Reviewed range',
+  ]);
+  await run(['reset', '--hard', merge.trim()]);
+  await run(['commit', '--amend', '--allow-empty', '-C', head]);
 }
 
 /** @param {Session} session - Provisional checkout
@@ -189,6 +189,47 @@ export async function replay(context, input, options) {
   }
   return compare(run, report, { base, head, fork });
 }
+/** Apply only the approved range when conflict repair is off. Git's inferred
+ * range would include every unlanded commit below it.
+ * @param {WorkspaceContext} context - Worktree Git access
+ * @param {FinalizeInput} input - Commit identity and job
+ * @param {GitOptions} options - Worktree options
+ * @returns {Promise<boolean>} Whether anything was committed */
+export async function applyApproved(context, input, options) {
+  const { metadata: m } = input.job;
+  const head = sha.parse(m.mergeHead);
+  const fork = sha.parse(m.reviewedBase);
+  const run = runner(context, input, options);
+  const start = await run(['rev-parse', 'HEAD']);
+  const base = start.trim();
+  await run(['merge-base', '--is-ancestor', fork, head]);
+  if (m.mergeMethod === 'rebase') {
+    const commits = await replayCommits(run, true, head, fork);
+    for (const commit of commits) {
+      await run(['cherry-pick', '--no-commit', commit]);
+      const staged = await run(['diff', '--cached', '--raw']);
+      if (staged) {
+        await run(['commit', '-C', commit]);
+      }
+    }
+  } else {
+    const tree = await run([
+      'merge-tree',
+      '--write-tree',
+      `--merge-base=${fork}`,
+      base,
+      head,
+    ]);
+    await assertReverts(run, { base, head, fork, result: tree.trim() });
+    const current = await run(['rev-parse', `${base}^{tree}`]);
+    if (tree.trim() !== current.trim()) {
+      await commitMerge(run, { base, head, tree });
+    }
+  }
+  const end = await run(['rev-parse', 'HEAD']);
+  return end.trim() !== base;
+}
+
 /** Merge from the original boundary even if the target reverted a prefix.
  * @param {WorkspaceContext} context - Worktree Git access
  * @param {FinalizeInput} input - Commit identity and job
@@ -203,6 +244,13 @@ export async function squash(context, input, options, commitLeftovers) {
     options
   );
   const tree = sha.parse(merged.trim());
+  const start = await context.run(['rev-parse', 'HEAD'], options);
+  await assertReverts(args => context.run(args, options), {
+    base: start.trim(),
+    head,
+    fork: base,
+    result: tree,
+  });
   await context.run(['read-tree', '-m', '-u', 'HEAD', tree], options);
   const committed = await commitLeftovers(context, input, options);
   const actual = await context.run(['rev-parse', 'HEAD^{tree}'], options);
@@ -238,31 +286,6 @@ function runner(context, input, options) {
       }
     );
   return run;
-}
-
-/** @param {Run} run - Protected Git
- * @param {ReplayReport} report - Hunk evidence
- * @param {{base:string,head:string,fork:string}} range - Original and new range */
-async function compare(run, report, { base, head, fork }) {
-  const approved = await patch(run, fork, head);
-  const actual = await patch(run, base, 'HEAD');
-  if (/^\+(?:<<<<<<<|>>>>>>>)(?: |$)/m.test(actual)) {
-    throw conflict('New conflict markers');
-  }
-  report.equivalent = patchKey(approved) === patchKey(actual);
-  if (!actual && !report.generate) {
-    await run(['reset', '--hard', base]);
-  } else if (!report.equivalent && !report.generate) {
-    if (approved.length + actual.length > 48000) {
-      throw conflict('Replay exceeds review budget');
-    }
-    report.comparison = JSON.stringify({ approved, actual });
-  }
-  if (report.files.length) {
-    const diff = await run(['diff', base, 'HEAD', '--', ...report.files]);
-    report.diff = diff.slice(0, 48000);
-  }
-  return report;
 }
 
 /** @param {Run} run - Protected Git

@@ -14,6 +14,8 @@ export async function repository(home) {
       env: {
         PATH: process.env.PATH ?? '',
         HOME: home,
+        // Signing writes temporary files, and /tmp can be read-only.
+        TMPDIR: home,
         // The competing commit contains 401, which can look like an HTTP error.
         GIT_AUTHOR_DATE: '1700000044 +0000',
         GIT_COMMITTER_DATE: '1700000044 +0000',

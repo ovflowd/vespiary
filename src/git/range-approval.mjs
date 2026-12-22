@@ -1,0 +1,142 @@
+import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { reviewBase } from '#src/review/contract.mjs';
+
+import { policyFor } from './queue-policy.mjs';
+import { currentApproval } from './queue-state.mjs';
+/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {Project, Job} from '#services/types.d.ts' */
+/** @import {Entry,Lane} from './merge.mjs' */
+/** @typedef {{base:string,net:boolean,reworked:boolean}} Origin */
+
+/** @param {Lane} lane - Stored replacement links
+ * @param {Entry} entry - Latest approved work */
+export function replaced(lane, entry) {
+  const ids = new Set([entry.id]);
+  // An entry can only be replaced by newer work.
+  return lane.entries
+    .toSorted((a, b) => b.id.localeCompare(a.id))
+    .filter(row => {
+      const linked = Boolean(row.supersededBy && ids.has(row.supersededBy));
+      if (linked) {
+        ids.add(row.id);
+      }
+      return linked;
+    });
+}
+
+/** Replacing an entry must not revive an approval that expired or was revoked.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {Entry} row - Replaced work */
+async function approvalStands(ctx, p, row) {
+  const { staleDays } = await policyFor(ctx, p);
+  if (ctx.clock.now() - row.reviewedAt > staleDays * 86400000) {
+    return false;
+  }
+  try {
+    const job = await ctx.services.jobs.get(row.id);
+    const review = await currentApproval(ctx, p, job);
+    return review.id === row.review && job.metadata.commit === row.head;
+  } catch (error) {
+    if (
+      !isVespiaryError(error) ||
+      !['E_NOT_FOUND', 'E_CONFLICT'].includes(error.code)
+    ) {
+      throw error;
+    }
+    return false;
+  }
+}
+
+/** Extend a review only onto the exact head approved before it. Anything
+ * between the two was never reviewed, even if both belong to one series.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {Entry} entry - Latest approved work
+ * @param {Entry[]} rows - Work it replaced
+ * @returns {Promise<{bases:string[],net:boolean,reworked:boolean}>} Range starts, newest first */
+export async function contiguous(ctx, p, entry, rows) {
+  const { jobs } = ctx.services;
+  const pending = new Set(rows);
+  /** @type {string[]} */
+  const bases = [];
+  let net = false;
+  let reworked = false;
+  /** @type {Entry|undefined} */
+  let row = entry;
+  while (row) {
+    /** @type {Job|null} */
+    const job = await jobs.get(row.id).catch(() => null);
+    /** @type {Origin|undefined} */
+    let origin;
+    if (job) {
+      origin = await originalBase(ctx, job);
+    }
+    if (!origin) {
+      return { bases: [], net: false, reworked: false };
+    }
+    const { base } = origin;
+    bases.push(base);
+    net ||= origin.net;
+    reworked ||= origin.reworked;
+    row = [...pending].find(item => item.head === base);
+    if (row) {
+      pending.delete(row);
+      const stands = await approvalStands(ctx, p, row);
+      if (!stands) {
+        break;
+      }
+    }
+  }
+  return { bases, net, reworked };
+}
+
+/** An approval inside a combined range can expire or be revoked while the
+ * candidate waits, even if the newest one still stands.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {Lane} lane - Current replacement links
+ * @param {Entry} entry - Work about to land */
+export async function assertApprovals(ctx, p, lane, entry) {
+  if (!entry.range) {
+    return;
+  }
+  const { bases } = await contiguous(ctx, p, entry, replaced(lane, entry));
+  if (bases.join() !== entry.range.bases.join()) {
+    throw conflict('An earlier approval in the reviewed range no longer holds');
+  }
+}
+
+/** A fix may have checked out a later target than the original work.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Job} job - Reviewed work
+ * @returns {Promise<Origin|undefined>} Start of the reviewed diff */
+async function originalBase(ctx, job) {
+  // Only rounds in the same review series share a diff boundary. A
+  // separately reviewed job can also continue a branch via fixOf.
+  const root = job.autopilot?.root ?? job.id;
+  let work = job;
+  if (root !== job.id) {
+    const parent = await ctx.services.jobs.get(root).catch(() => null);
+    if (!parent || parent.projectId !== job.projectId) {
+      return;
+    }
+    work = parent;
+  }
+  const { baseCommit: base, fixOf, fixCommit } = work.metadata;
+  // Its reviewer must have started at the same commit.
+  if (
+    typeof base !== 'string' ||
+    !/^[a-f0-9]{40}$/.test(base) ||
+    reviewBase(work) !== base
+  ) {
+    return;
+  }
+  // A continuation starts at the target, below the work it continues. Its diff
+  // omits files that work added and this one deleted, so an unchanged target
+  // cannot prove that both landed.
+  const net = Boolean(fixOf && (fixOf !== work.parentId || fixCommit !== base));
+  // The approval covers a later round. The head an earlier one rejected is
+  // still among the commits below it.
+  return { base, net, reworked: net || root !== job.id };
+}

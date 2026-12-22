@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
 import { confirmAction } from '../components/dialog.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
@@ -57,6 +57,20 @@ export function MergeList({ resource, projects = [], approvals = false }) {
   </div>`;
 }
 
+/** The chosen filter, until a link targets another entry or category. Resetting
+ * it in an effect would discard a choice made before the effect runs.
+ * @param {string|null} target - Linked entry
+ * @param {string} category - Its category
+ * @returns {[string,(value:string)=>void]} Filter and setter */
+function useFilter(target, category) {
+  const scope = `${target}:${category}`;
+  const [choice, choose] = useState({ scope, filter: category });
+  return [
+    choice.scope === scope ? choice.filter : category,
+    filter => choose({ scope, filter }),
+  ];
+}
+
 /** @param {{lane:any, project:any, approvals:boolean,reload:()=>Promise<void>}} props - One target branch */
 function MergeLane({ lane, project, approvals, reload }) {
   const all = mergeEntries([lane]);
@@ -67,8 +81,7 @@ function MergeLane({ lane, project, approvals, reload }) {
   const target = query.get('base') === lane.base ? query.get('entry') : null;
   const linked = lane.entries.find((/** @type {any} */ e) => e.id === target);
   const category = linked?.category ?? 'Active';
-  const [filter, setFilter] = useState(category);
-  useEffect(() => setFilter(category), [target, category]);
+  const [filter, setFilter] = useFilter(target, category);
   const retired = /** @type {any[]} */ (lane.entries)
     .filter(e => e.category === 'Retired')
     .map(e => ({ ...e, commitRoot: lane.commitRoot, target: lane.base }));

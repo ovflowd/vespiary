@@ -15,7 +15,8 @@ export const regressions = (baseline, result) =>
  * @param {string} method - History policy */
 export function validateIntegration(job, e, sourceHash, method) {
   const m = job.metadata;
-  verifyRange(m, e, method);
+  verifyRange(m, e);
+  verifyComparison(m, method);
   if (
     job.state !== 'succeeded' ||
     !/^INTEGRATED(?:\r?\n|$)/.test(job.resultSummary ?? '') ||
@@ -93,18 +94,30 @@ function evaluate(e, reports, policy) {
   e.state = 'needs decision';
 }
 
-/** @param {import('#services/types.d.ts').Job['metadata']} m - Integration evidence
- * @param {Entry} e - Expected range
+/** An older executor compared only the net change of a repaired rebase.
+ * @param {import('#services/types.d.ts').Job['metadata']} m - Integration evidence
  * @param {string} method - History policy */
-function verifyRange(m, e, method) {
-  const deterministic = m.deterministic === true;
-  // The range can shrink after a candidate was built from the wider one.
-  const mismatched =
-    (deterministic || m.reviewedBase) &&
-    (m.reviewedBase !== e.reviewedBase || m.mergeHead !== e.head);
-  // A rebuild started before the upgrade may have used Git's inferred base.
-  const inferred = method === 'squash' && deterministic && !e.reviewedBase;
-  if (mismatched || inferred) {
-    throw conflict('Missing or mismatched reviewed range');
+function verifyComparison({ replay }, method) {
+  if (method === 'rebase' && replay?.equivalent === false && !replay.applied) {
+    throw conflict(
+      'The repair was not compared commit by commit. Retry to build a new candidate'
+    );
+  }
+}
+
+/** @param {import('#services/types.d.ts').Job['metadata']} m - Integration evidence
+ * @param {Entry} e - Expected range */
+function verifyRange(m, e) {
+  // Entries from before the upgrade may hold a candidate written by an agent,
+  // and the range can shrink after a candidate was built from the wider one.
+  if (
+    m.deterministic !== true ||
+    !e.reviewedBase ||
+    m.reviewedBase !== e.reviewedBase ||
+    m.mergeHead !== e.head
+  ) {
+    throw conflict(
+      'Missing or mismatched reviewed range. Retry to build a new candidate'
+    );
   }
 }

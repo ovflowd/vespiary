@@ -1,5 +1,8 @@
+import { scrubText } from '#core/scrub.mjs';
+
 import { waitingEntry } from './edit-entry.mjs';
 import { check, integrate } from './integration.mjs';
+import { transient } from './queue-retry.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -20,6 +23,7 @@ export function restack(lane) {
       (previous?.state === 'landed' && previous.candidate === e.base)
     ) {
       delete e.stackedOn;
+      delete e.deferred;
       continue;
     }
     if (
@@ -78,30 +82,54 @@ export async function prepareFollowers(
       !e ||
       e.retryAt ||
       e.unverified ||
+      e.deferred === parent.candidate ||
       (!e.stackedOn && e.state !== 'waiting')
     ) {
       break;
     }
     if (e.state !== 'checking') {
-      const prepared = { ...e, stackedOn: parent.id, base: parent.candidate };
-      const work = { lane, entry: prepared, cleanup };
-      try {
-        const source = await ctx.services.jobs.get(e.id);
-        if (e.state === 'waiting') {
-          await integrate(ctx, p, work, source);
-        } else {
-          await check(ctx, p, source, work);
-        }
-        Object.assign(e, prepared);
-      } catch (err) {
-        // The failure may disappear if the earlier candidate never lands.
-        ctx.log.warn(
-          { err, job: e.id },
-          'Deferring speculative failure until promotion'
-        );
+      const ready = await prepare(ctx, p, { lane, entry: e, cleanup }, parent);
+      if (!ready) {
         break;
       }
     }
     parent = e;
+  }
+}
+
+/** Commit speculative state only on success, including nested repair records.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {QueueWork} work - Follower
+ * @param {import('./merge.mjs').Entry} parent - Predecessor with a candidate
+ * @returns {Promise<boolean>} Whether the follower advanced */
+async function prepare(ctx, p, { lane, entry: e, cleanup }, parent) {
+  const prepared = {
+    ...structuredClone(e),
+    stackedOn: parent.id,
+    base: parent.candidate,
+  };
+  const work = { lane, entry: prepared, cleanup };
+  try {
+    const source = await ctx.services.jobs.get(e.id);
+    if (e.state === 'waiting') {
+      await integrate(ctx, p, work, source);
+    } else {
+      await check(ctx, p, source, work);
+    }
+    Object.assign(e, prepared);
+    delete e.deferred;
+    return true;
+  } catch (err) {
+    // The failure may disappear if the earlier candidate never lands. Until
+    // then a repeat would dispatch the same workers again.
+    if (!transient(scrubText(String(err)))) {
+      e.deferred = parent.candidate;
+    }
+    ctx.log.warn(
+      { err, job: e.id },
+      'Deferring speculative failure until promotion'
+    );
+    return false;
   }
 }

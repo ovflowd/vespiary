@@ -13,11 +13,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { assertCandidate } from '#git/reviewed-range.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 
 import { resolveHunks, rewrite } from '../conflict-hunks.mjs';
-import { git as run } from '../git.mjs';
-import { replay, patchKey } from '../replay.mjs';
+import { finalizeWorkspace } from '../finalize.mjs';
+import { git as run, gitTry } from '../git.mjs';
+import { patchKey } from '../replay-compare.mjs';
+import { replay } from '../replay.mjs';
 
 /** @param {import('node:test').TestContext} t - Cleanup
  * @param {string} path - Conflicting path */
@@ -183,7 +186,8 @@ for (const [side, mergeMethod] of [
     await apply({ mergeHead, mergeMethod, answers: ['both\n'] });
     assert.match(command('ls-tree', 'HEAD', 'change.txt'), /^100755 /);
     const file = await stat(join(root, 'change.txt'));
-    assert.equal(file.mode & 0o111, 0o111);
+    // Git applies the umask to the checkout, so only the owner bit is certain.
+    assert.equal(file.mode & 0o100, 0o100);
     assert.equal(command('status', '--porcelain'), '');
   });
 }
@@ -322,3 +326,200 @@ it('rewrites below a linked home but refuses links inside the checkout', async (
     await assert.rejects(rewrite(join(home, root), path, replaced), /Unsafe/);
   }
 });
+
+/** @param {string} root - Checkout
+ * @param {string} baseCommit - Target tip
+ * @param {object} metadata - Reviewed range and method */
+function integrate(root, baseCommit, metadata) {
+  const env = { PATH: process.env.PATH ?? '', HOME: root };
+  return finalizeWorkspace(
+    /** @type {any} */ ({ run, probe: gitTry, worktreeEnv: () => env }),
+    /** @type {any} */ ({
+      workspace: { root, isGit: true, branch: 'work', baseCommit },
+      job: {
+        id: 'j_integration',
+        title: 'Integrate',
+        createdBy: 'merge-queue',
+        provider: 'claude',
+        metadata: {
+          deterministic: true,
+          replayChange: false,
+          mergeMessage: 'approved',
+          ...metadata,
+        },
+      },
+      gitUser: { name: 'Queue', email: 'queue@example.org' },
+    })
+  );
+}
+
+for (const mergeMethod of ['squash', 'rebase', 'keep']) {
+  it(`applies only the approved range without conflict repair (${mergeMethod})`, async t => {
+    const { command, root, baseCommit, mergeHead } = await fixture(t);
+    command('switch', '-q', 'topic');
+    await writeFile(join(root, 'approved'), 'approved');
+    command('add', 'approved');
+    command('commit', '-qm', 'approved');
+    const head = command('rev-parse', 'HEAD');
+    let start = baseCommit;
+    if (mergeMethod === 'keep') {
+      // The parent landed and was reverted, so its change stays out.
+      command('switch', '-qc', 'landed', mergeHead);
+      command('revert', '--no-edit', 'HEAD');
+      start = command('rev-parse', 'HEAD');
+    } else {
+      command('switch', '-q', 'main');
+    }
+    const result = await integrate(root, start, {
+      mergeMethod,
+      mergeHead: head,
+      reviewedBase: mergeHead,
+    });
+    assert.equal(result.error, null);
+    assert.equal(result.committed, true);
+    assert.equal(command('diff', '--name-only', start, 'HEAD'), 'approved');
+    assert.equal(
+      command('log', '-1', '--format=%P'),
+      mergeMethod === 'keep' ? `${start} ${head}` : start
+    );
+    assert.equal(command('status', '--porcelain'), '');
+  });
+}
+
+it('keeps both parents after the target reverted the reviewed commit', async t => {
+  const { apply, command, root, reviewedBase, mergeHead } = await fixture(t);
+  command('switch', '-qc', 'reverted', mergeHead);
+  command('revert', '--no-edit', 'HEAD');
+  const expected = command('rev-parse', 'HEAD');
+  const report = await apply({ mergeMethod: 'keep' });
+  assert.equal(report.equivalent, true);
+  assert.equal(command('log', '-1', '--format=%P'), `${expected} ${mergeHead}`);
+  assert.equal(command('log', '-1', '--format=%an %s'), 'Test incoming');
+  assert.equal(command('show', 'HEAD:change.txt'), 'before\nincoming\nafter');
+  await assertCandidate(
+    { cwd: root, env: { PATH: process.env.PATH ?? '', HOME: root } },
+    {
+      expected,
+      head: command('rev-parse', 'HEAD'),
+      method: 'keep',
+      reviewed: mergeHead,
+      reviewedBase,
+    }
+  );
+});
+
+it('compares every replayed commit with its original', async t => {
+  const { apply, command, root, reviewedBase } = await fixture(t);
+  command('switch', '-qc', 'series', reviewedBase);
+  for (const [line, subject] of [
+    ['attempt', 'first'],
+    ['original', 'second'],
+  ]) {
+    await writeFile(join(root, 'change.txt'), `before\n${line}\nafter\n`);
+    await writeFile(join(root, 'extra'), subject);
+    command('add', '.');
+    command('commit', '-qm', subject);
+  }
+  const mergeHead = command('rev-parse', 'HEAD');
+  command('switch', '-q', 'main');
+  const report = await apply({
+    mergeMethod: 'rebase',
+    mergeHead,
+    answers: ['target\nunapproved\n', 'target\n'],
+  });
+  // The second commit removes the line again, so the net change is as approved.
+  const comparison = JSON.parse(String(report.comparison));
+  assert.equal(patchKey(comparison.approved), patchKey(comparison.actual));
+  assert.equal(report.equivalent, false);
+  assert.equal(comparison.commits.length, 2);
+  assert.match(comparison.commits[0].actual, /^\+unapproved$/m);
+  assert.doesNotMatch(comparison.commits[0].approved, /unapproved/);
+  assert.match(String(report.diff), /^\+unapproved$/m);
+});
+
+it('rejects an answer that restores lines only the base has', async () => {
+  const text = marked('target', 'wanted\nunapproved', '\n', ['unapproved']);
+  /** @type {import('../conflict-hunks.mjs').Hunk[]} */
+  const hunks = [];
+  await resolveHunks(text, 'x.ini', hunks, []);
+  assert.equal(hunks[0].base, 'unapproved\n');
+  for (const answer of [
+    'target\nwanted\nunapproved',
+    'target\nwanted\n  unapproved',
+  ]) {
+    await assert.rejects(
+      resolveHunks(text, 'x.ini', [], [answer]),
+      /neither the target nor the reviewed change/
+    );
+  }
+  const out = await resolveHunks(text, 'x.ini', [], ['target\nwanted']);
+  assert.equal(out, 'target\nwanted\nkept=1\n');
+  // Both a line the target kept and one the review repeats may stay.
+  for (const [main, incoming] of [
+    ['same\ntarget', 'same\nwanted'],
+    ['target', 'same\nwanted\nsame'],
+  ]) {
+    const kept = marked(main, incoming, '\n', ['same']);
+    await resolveHunks(kept, 'x.ini', [], ['same\ntarget\nwanted']);
+  }
+});
+
+for (const mergeMethod of ['squash', 'keep']) {
+  it(`never restores a target change reverted after the work merged it (${mergeMethod})`, async t => {
+    const { apply, command, root, reviewedBase } = await fixture(t);
+    /** @param {string} file - Added path */
+    async function add(file) {
+      await writeFile(join(root, file), `${file}\n`);
+      command('add', file);
+      command('commit', '-qm', file);
+    }
+    command('switch', '-qc', 'upstream', reviewedBase);
+    await add('other');
+    command('switch', '-qc', 'work', reviewedBase);
+    await add('approved');
+    command('merge', '-q', '--no-edit', 'upstream');
+    const mergeHead = command('rev-parse', 'HEAD');
+    const range = { mergeMethod, mergeHead, reviewedBase };
+    command('switch', '-q', 'upstream');
+    await add('later');
+    const kept = command('rev-parse', 'HEAD');
+    const landed = await integrate(root, kept, range);
+    assert.equal(landed.error, null);
+    assert.equal(command('diff', '--name-only', kept, 'HEAD'), 'approved');
+
+    command('reset', '-q', '--hard', kept);
+    command('revert', '--no-edit', 'HEAD~1');
+    const reverted = command('rev-parse', 'HEAD');
+    const refused = await integrate(root, reverted, range);
+    assert.match(String(refused.error), /restore a change the target removed/);
+    command('reset', '-q', '--hard', reverted);
+    await assert.rejects(apply(range), /restore a change the target removed/);
+
+    // The leader repeats the check for a candidate from an older executor.
+    const parents =
+      mergeMethod === 'keep'
+        ? ['-p', reverted, '-p', mergeHead]
+        : ['-p', reverted];
+    const tree = command(
+      'merge-tree',
+      '--write-tree',
+      `--merge-base=${reviewedBase}`,
+      reverted,
+      mergeHead
+    );
+    const head = command('commit-tree', tree, ...parents, '-m', 'work');
+    await assert.rejects(
+      assertCandidate(
+        { cwd: root, env: { PATH: process.env.PATH ?? '', HOME: root } },
+        {
+          expected: reverted,
+          head,
+          method: mergeMethod,
+          reviewed: mergeHead,
+          reviewedBase,
+        }
+      ),
+      /restore a change the target removed/
+    );
+  });
+}

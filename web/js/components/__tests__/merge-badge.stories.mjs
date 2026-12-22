@@ -239,6 +239,29 @@ export const Selection = {
 };
 
 /** @type {import('@storybook/preact-vite').StoryObj} */
+export const FilterOnMount = {
+  render: () => {
+    const [open, show] = useState(false);
+    return open
+      ? panel(lane)
+      : html`<button onClick=${() => show(true)}>Open queue</button>`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole('button', { name: 'Open queue' }).click();
+    // Rendering takes a microtask, while effects wait for the next frame.
+    await Promise.resolve();
+    canvas.getByRole('button', { name: /Retired/ }).click();
+    // An effect left over from mounting must not restore the default filter.
+    const commits = await canvas.findAllByText('26dab48');
+    await expect(commits.length).toBeGreaterThan(0);
+    await expect(
+      canvas.getByRole('button', { name: /Retired/ })
+    ).toHaveAttribute('aria-pressed', 'true');
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
 export const ConcurrentPolicies = {
   render: () => {
     const [open, show] = useState(false);

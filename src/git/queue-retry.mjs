@@ -71,14 +71,16 @@ export function requeue({ lane, entry: e }, policy, now, candidate = false) {
   });
 }
 
+const login = /gh could not refresh the login on ([^,\n]+)/i;
+const network =
+  /git transport failed: network error|ECONNRESET|ETIMEDOUT|temporarily unavailable|could not resolve host|connection timed out|connection reset|landing lease lost|base moved during reconciliation|integration checkout mismatch/i;
+
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Failed work
  * @param {string} reason - Scrubbed error
  * @param {number} now - Leader time */
 function retryLogin(lane, e, reason, now) {
-  const node = reason
-    .match(/gh could not refresh the login on ([^,\n]+)/i)?.[1]
-    ?.trim();
+  const node = reason.match(login)?.[1]?.trim();
   if (!node) {
     return false;
   }
@@ -99,6 +101,10 @@ function retryLogin(lane, e, reason, now) {
   return true;
 }
 
+/** Failures that may pass without a change to the work or its base.
+ * @param {string} reason - Scrubbed failure */
+export const transient = reason => login.test(reason) || network.test(reason);
+
 /** Retry only before a write or an ambiguous outcome.
  * @param {Lane} lane - Current queue
  * @param {Entry} e - Active work
@@ -108,11 +114,7 @@ export function retryTransient(lane, e, reason, now) {
   if (retryLogin(lane, e, reason, now)) {
     return true;
   }
-  if (
-    !/git transport failed: network error|ECONNRESET|ETIMEDOUT|temporarily unavailable|could not resolve host|connection timed out|connection reset|landing lease lost|base moved during reconciliation|integration checkout mismatch/i.test(
-      reason
-    )
-  ) {
+  if (!network.test(reason)) {
     return false;
   }
   const count = (e.transportRetries ?? 0) + 1;

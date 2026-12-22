@@ -2,9 +2,12 @@ import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
-import { access, includesCommit, fetchHistory } from './land.mjs';
+import { access, fetchHistory } from './land.mjs';
 import { live, prune, retire, supersede } from './queue-hygiene.mjs';
+import { sourceBranch } from './queue-state.mjs';
 import { group } from './queue-summary.mjs';
+import { contiguous, replaced } from './range-approval.mjs';
+import { includesCommit } from './reviewed-range.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
@@ -51,7 +54,7 @@ export async function contains(options, { source, tip }, entry) {
   if (tip === head) {
     return true;
   }
-  if (!reviewedBase) {
+  if (!reviewedBase || entry.netRange) {
     return false;
   }
   const present = await includesCommit(options, head, head);
@@ -86,73 +89,27 @@ export async function contains(options, { source, tip }, entry) {
   return merged?.trim() === target.trim();
 }
 
-/** @param {Lane} lane - Stored replacement links
- * @param {Entry} entry - Latest approved work */
-function replaced(lane, entry) {
-  const ids = new Set([entry.id]);
-  // An entry can only be replaced by newer work.
-  return lane.entries
-    .toSorted((a, b) => b.id.localeCompare(a.id))
-    .filter(row => {
-      const linked = Boolean(row.supersededBy && ids.has(row.supersededBy));
-      if (linked) {
-        ids.add(row.id);
-      }
-      return linked;
-    });
-}
-
-/** Extend a review only onto the exact head approved before it. Anything
- * between the two was never reviewed, even if both belong to one series.
- * @param {ModuleContext} ctx - Leader
- * @param {Entry} entry - Latest approved work
- * @param {Entry[]} rows - Work it replaced
- * @returns {Promise<string[]>} Range starts, newest first */
-async function contiguous(ctx, entry, rows) {
-  const { jobs } = ctx.services;
-  const pending = new Set(rows);
-  const bases = [];
-  /** @type {Entry|undefined} */
-  let row = entry;
-  while (row) {
-    /** @type {Job|null} */
-    const job = await jobs.get(row.id).catch(() => null);
-    /** @type {string|undefined} */
-    let base;
-    if (job) {
-      base = await originalBase(ctx, job);
-    }
-    if (!base) {
-      return [];
-    }
-    bases.push(base);
-    row = [...pending].find(item => item.head === base);
-    if (row) {
-      pending.delete(row);
-      const review = await jobs.latestReview(row.id);
-      if (review?.id !== row.review) {
-        break;
-      }
-    }
-  }
-  return bases;
-}
-
 /** Derive ranges from jobs and trust a combined range only with the
  * boundaries that produced it.
  * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
  * @param {Lane} lane - Persisted replacement links
  * @param {Entry[]} entries - Live work */
-async function boundaries(ctx, lane, entries) {
+async function boundaries(ctx, p, lane, entries) {
   /** @type {Map<Entry,string[]>} */
   const unproven = new Map();
   for (const entry of entries) {
     delete entry.unverified;
     const rows = replaced(lane, entry);
-    if (!rows.length && entry.reviewedBase) {
+    // Entries from before the upgrade have no record of rejected rounds.
+    if (
+      !rows.length &&
+      entry.reviewedBase &&
+      typeof entry.reworked === 'boolean'
+    ) {
       continue;
     }
-    const bases = await contiguous(ctx, entry, rows);
+    const { bases, net, reworked } = await contiguous(ctx, p, entry, rows);
     /** @type {string|undefined} */
     let base;
     if (bases.length < 2) {
@@ -170,6 +127,8 @@ async function boundaries(ctx, lane, entries) {
       delete entry.inspected;
     }
     entry.reviewedBase = base;
+    entry.netRange = net || undefined;
+    entry.reworked = reworked;
   }
   return unproven;
 }
@@ -224,7 +183,7 @@ async function combine(options, head, ranges) {
  * @param {Lane} lane - Current queue
  * @param {Entry[]} entries - Work to inspect */
 async function inspect(ctx, p, lane, entries) {
-  const unproven = await boundaries(ctx, lane, entries);
+  const unproven = await boundaries(ctx, p, lane, entries);
   await using cleanup = new AsyncDisposableStack();
   try {
     const { options } = await access(ctx, p, cleanup, entries[0]);
@@ -277,32 +236,6 @@ async function inspect(ctx, p, lane, entries) {
   }
 }
 
-/** A fix may have checked out a later target than the original work.
- * @param {ModuleContext} ctx - Daemon
- * @param {Job} job - Reviewed work */
-async function originalBase(ctx, job) {
-  // Only rounds in the same review series share a diff boundary. A
-  // separately reviewed job can also continue a branch via fixOf.
-  const root = job.autopilot?.root ?? job.id;
-  let work = job;
-  if (root !== job.id) {
-    const parent = await ctx.services.jobs.get(root).catch(() => null);
-    if (!parent || parent.projectId !== job.projectId) {
-      return;
-    }
-    work = parent;
-  }
-  const { baseCommit: base, fixOf, fixCommit } = work.metadata;
-  // The target checkout and the continued branch can differ. Without a
-  // confirmed starting commit, leave the range to integration.
-  if (fixOf && (fixOf !== work.parentId || fixCommit !== base)) {
-    return;
-  }
-  return typeof base === 'string' && /^[a-f0-9]{40}$/.test(base)
-    ? base
-    : undefined;
-}
-
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} lane - Queue including new entry
@@ -320,8 +253,7 @@ export async function rejectDuplicate(ctx, p, lane, job) {
     }
     if (!e.sourceBranch && added.sourceBranch) {
       const source = await ctx.services.jobs.get(e.id);
-      e.sourceBranch =
-        source.metadata.mergeBranch ?? source.branch ?? undefined;
+      e.sourceBranch = sourceBranch(source);
     }
     if (
       e.head === added.head ||

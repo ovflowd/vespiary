@@ -56,12 +56,14 @@ Landing, Failed or Retired. Retired includes landed, equivalent and removed jobs
 A newer approval in the same parent chain supersedes the previous job and redirects
 dependencies to its replacement. The old row links to the replacement.
 The replacement also covers the older reviewed range only when its review starts at
-the exact head approved before it. Commits between two reviews never join the range.
+the exact head approved before it and that approval has neither expired nor been revoked.
+Commits between two reviews never join the range. The queue checks those approvals again
+right before the push.
 
 Dependencies must already be queued and must land first. If the reviewed head
 contains the base, the reviewed range starts at or below it and any required
 signatures verify, the queue fast-forwards to that head and preserves the original
-commits and signatures.
+commits and signatures. Work that needed another review round never fast-forwards.
 Otherwise it uses the configured method (squash by default, rebase or keep both
 parents).
 
@@ -69,7 +71,8 @@ Set `preparationConcurrency` from 1 to 16 per base (default 2). With the default
 a second independent job can prepare on the first candidate's exact SHA while its
 checks run. If that commit lands, the second job keeps its results. If the first
 job fails, changes or leaves the queue, affected followers start over without
-spending retries. Set the limit to 1 to disable parallel preparation.
+spending retries. If a follower fails to prepare, the queue tries it again only
+when the first job lands or its candidate changes. Set the limit to 1 to disable parallel preparation.
 
 Check jobs record results for the exact base and
 candidate. With baseline failures allowed, a failing check needs the same exit code and
@@ -85,10 +88,35 @@ Keep refuses work whose reviewed range starts at a commit the target does not co
 because the merge would add unreviewed commits to its history. Land that commit first
 or use squash or rebase.
 If the reviewed range changes after a candidate was built, the queue refuses to land it.
-Select **Retry** to build a new one.
-The original range includes changes that the target once contained and later reverted.
-Older jobs without a recorded range use the previous workflow. Set `conflicts` to
-false to use that workflow for all entries.
+Select **Retry** to build a new one. This also applies to candidates an agent wrote
+before the upgrade.
+If the work's own commits landed and were later reverted, the range applies them again.
+If the work merged the target and the target has since removed one of those merged changes,
+the queue parks the entry, because landing it would bring that change back. Commits the work
+took from the target by fast-forward, without a merge commit, count as its own.
+
+Set `conflicts` to false to park conflicting work instead of repairing it. The executor
+still applies only the reviewed range, whatever the merge method. **Queue fix** starts a
+job that resolves the conflict and needs its own review.
+
+### Work without a known range
+
+The queue lands only commits a review covered. The range starts at the commit the
+reviewer compared against, which for a separately reviewed fix is its own checkout of the
+target. The queue parks an entry with **Cannot establish the reviewed range** when the job
+has no recorded starting commit, the reviewed head does not contain it, or consecutive
+reviews changed the same files. Queue a fix or submit the complete change for a new review.
+
+Work approved after an earlier round was rejected lands as a single commit with every merge
+method and never by fast-forward, because the commits below it can contain rejected content.
+This covers later rounds of a review loop and separately reviewed fixes, including those from
+**Queue fix**. If you merge a separately reviewed fix on the Git host yourself, remove its
+entry. The queue cannot confirm that it landed.
+
+Before each push the leader checks the candidate itself. A rebase may contain only
+commits with the author, date and subject of a reviewed commit, in the same order.
+Unless a verified repair changed the patch, each of those commits, or the whole squash
+or merge, must also match the reviewed change.
 
 Configure at least one check and choose providers allowed to see the project's code.
 For example, set these fields in the project's `mergeQueue` override.
@@ -120,17 +148,19 @@ one attempt, up to four by default. Set an explicit order to control cost and di
 
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
 lines, commit messages and a diff summary. The executor accepts ordered replacements
-only inside conflict boundaries. Each worker has up to three minutes. Replies over
+only inside conflict boundaries. It rejects a replacement that restores a line the
+target removed or that belongs to an unlanded parent. Each worker has up to three minutes. Replies over
 16,000 characters or 4,096 reported output tokens fail verification.
 
-The queue compares patches without context or line numbers. Unless lightweight
+The queue compares patches without context or line numbers. For a rebase it compares every
+commit, because each one lands. Unless lightweight
 review is disabled, a changed patch needs an exact `APPROVED` verdict from a read-only
 worker that receives the original and resulting patches. Repairs still need checks on
 the target and candidate. The audit links the original review to the tested SHA.
 `autoLandAfterRepair` allows an existing standing grant to apply by default to
 equivalent patches and to the exact commit the lightweight review approved. With that
 review disabled, other repairs need a decision. Set `autoLandAfterRepair` to false to
-require one for every repair and for integrations written by an agent.
+require one for every repair.
 Per-entry authorization always requires a fresh decision for the tested pair.
 
 Open **View repair** on a row for the diff or pending hunks, models, duration and
@@ -198,9 +228,8 @@ disappeared. Approvals expire after `mergeQueue.staleDays` (default 30).
 Each retirement has an audit record. Uncertain landings still require reconciliation.
 
 A moved target or checkout mismatch discards the old decision and triggers fresh
-integration and checks, even when the changed files do not overlap. When the
-reviewed range is known, the executor uses Git directly without launching an
-agent for these rebuilds. Retries back off from five seconds to two minutes
+integration and checks, even when the changed files do not overlap. The executor
+uses Git directly without launching an agent. Retries back off from five seconds to two minutes
 while the base moves. After a second move the entry goes behind other waiting
 work and takes the lowest priority among it. Target changes and rewritten or
 missing candidates each have a separate `maxRetries` budget (default 3). After a

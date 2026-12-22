@@ -3,8 +3,8 @@ import { basename, dirname, resolve, sep } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
 
-/** @typedef {{path:string,main:string,incoming:string,before:string,after:string,resolution?:string}} Hunk */
-/** @typedef {{files:string[],hunks:Hunk[],intent:string,equivalent?:boolean,diff?:string,comparison?:string,generate?:boolean}} ReplayReport */
+/** @typedef {{path:string,main:string,incoming:string,base?:string,before:string,after:string,resolution?:string}} Hunk */
+/** @typedef {{files:string[],hunks:Hunk[],intent:string,equivalent?:boolean,diff?:string,comparison?:string,generate?:boolean,applied?:string[]}} ReplayReport */
 /** @typedef {(args:string[])=>Promise<string>} Run */
 
 /** Reject ambiguous paths, links and lossy text decoding. Only the directories
@@ -110,6 +110,29 @@ function dropsMain({ main, incoming }, base) {
   return !added.isSubsetOf(reviewed) || !removed.isDisjointFrom(reviewed);
 }
 
+/** @param {string} text - Side of a conflict */
+const trimmed = text =>
+  text
+    .split('\n')
+    .map(s => s.trim())
+    .filter(Boolean);
+
+/** Lines only the base has were removed by the target, or come from an
+ * unlanded parent nobody approved. The reviewed side shows them as context.
+ * @param {string} resolution - Proposed replacement
+ * @param {Hunk} h - Two conflicting edits
+ * @param {string} base - What both sides changed */
+function restoresBase(resolution, { main, incoming }, base) {
+  const target = new Set(trimmed(main));
+  const before = Map.groupBy(trimmed(base), s => s);
+  const reviewed = Map.groupBy(trimmed(incoming), s => s);
+  return trimmed(resolution).some(line => {
+    const known = before.get(line)?.length ?? 0;
+    const approved = (reviewed.get(line)?.length ?? 0) > known;
+    return known > 0 && !target.has(line) && !approved;
+  });
+}
+
 /** Refuse a proposal that discards either side.
  * @param {string} resolution - Proposed replacement
  * @param {Hunk} h - Two conflicting edits
@@ -126,6 +149,11 @@ function checkAnswer(resolution, h, base) {
   }
   if (answer === h.incoming.trim() && dropsMain(h, base)) {
     throw conflict('Repair dropped the target change');
+  }
+  if (restoresBase(resolution, h, base)) {
+    throw conflict(
+      'Repair restored lines that neither the target nor the reviewed change adds'
+    );
   }
 }
 
@@ -149,6 +177,7 @@ export async function resolveHunks(text, path, hunks, answers) {
       path,
       main,
       incoming,
+      base,
       before: text.slice(0, match.index).split('\n').slice(-4).join('\n'),
       after: text.slice(end).split('\n').slice(0, 3).join('\n'),
     };

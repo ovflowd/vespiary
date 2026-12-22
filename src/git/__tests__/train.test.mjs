@@ -15,6 +15,7 @@ import { processProject } from '../processor.mjs';
 import { incidents } from '../queue-alerts.mjs';
 import { leased, leaseKey, trainKey } from '../queue-lease.mjs';
 import { digest } from '../queue-policy.mjs';
+import { summary } from '../queue-summary.mjs';
 import { allowGrant } from '../repair-policy.mjs';
 import { repository } from './merge-repo.mjs';
 
@@ -197,7 +198,8 @@ it('checks the full reviewed range after a pre-enrollment revert', async () => {
       });
     }
     const result = await step();
-    assert.equal(result.state, path === 'report' ? 'failed' : 'rebasing', path);
+    const refused = ['report', 'missing base'].includes(path);
+    assert.equal(result.state, refused ? 'failed' : 'rebasing', path);
   }
 });
 
@@ -261,21 +263,24 @@ it('keeps the full reviewed range when a continuation supersedes queued work', a
       t.clock.advance(5000);
       entry = await step(id);
     }
+    if (path === 'unknown') {
+      assert.equal(entry.state, 'failed');
+      assert.match(String(entry.reason), /Cannot establish the reviewed/);
+      assert.equal(entry.reviewedBase, undefined);
+      assert.equal(entry.integration, undefined);
+      continue;
+    }
     assert.equal(entry.state, path === 'report' ? 'failed' : 'rebasing', path);
     const job = await t.services.jobs.get(String(entry.integration));
-    assert.equal(
-      job.metadata.reviewedBase,
-      path === 'unknown' ? undefined : base
-    );
-    assert.equal(job.metadata.deterministic, path !== 'unknown');
+    assert.equal(job.metadata.reviewedBase, base);
+    assert.equal(job.metadata.deterministic, true);
   }
 });
 
 /** @param {Awaited<ReturnType<typeof patches>>} repo - Reviewed parent
- * @param {boolean} queued - Parent already admitted
- * @param {boolean} retry - Start on a divergent target */
-async function deletion(repo, queued, retry) {
-  const { add, reviewed, base, run, input, actor, finish, moved } = repo;
+ * @param {boolean} queued - Parent already admitted */
+async function deletion(repo, queued) {
+  const { add, reviewed, base, run, input, actor, finish } = repo;
   let parentId;
   if (queued) {
     parentId = await add(reviewed);
@@ -287,7 +292,7 @@ async function deletion(repo, queued, retry) {
     await finish('Done', { commit: reviewed, baseCommit: base });
     parentId = parent.id;
   }
-  await run('branch', '-f', 'main', retry ? moved : reviewed);
+  await run('branch', '-f', 'main', reviewed);
   const blob = await run('rev-parse', `${reviewed}:new`);
   await run('read-tree', base);
   await run('update-index', '--add', '--cacheinfo', '100644', blob, 'second');
@@ -322,22 +327,14 @@ it('preserves independently reviewed deletions across fixOf links', async () => 
     'uncertain',
     'queued',
     'persisted',
-    'queued report',
-    'retry',
   ]) {
     await using t = await createTestServices();
     const repo = await patches(t);
-    const { add, step, finish, reviewed, base, run, ctx, p, moved } = repo;
-    const queued = ['queued', 'persisted', 'queued report', 'retry'].includes(
-      path
-    );
-    const { parentId, head, tip } = await deletion(
-      repo,
-      queued,
-      path === 'retry'
-    );
-    const report = path.endsWith('report');
-    if (['enrollment', 'queued', 'report', 'queued report'].includes(path)) {
+    const { add, step, finish, reviewed, base, run, ctx, p } = repo;
+    const queued = ['queued', 'persisted'].includes(path);
+    const { parentId, head, tip } = await deletion(repo, queued);
+    const report = path === 'report';
+    if (['enrollment', 'queued', 'report'].includes(path)) {
       await run('branch', '-f', 'main', tip);
     }
     const id = await add(
@@ -355,30 +352,26 @@ it('preserves independently reviewed deletions across fixOf links', async () => 
         await saveLane(ctx, lane, saved);
       }
     }
-    if (report || path === 'retry') {
+    if (report) {
       await step(id);
-      const checkout = report ? tip : moved;
       await finish('INTEGRATED\nEQUIVALENCE: COMPLETE', {
-        baseCommit: checkout,
-        commit: checkout,
+        baseCommit: tip,
+        commit: tip,
         committed: false,
         commits: 0,
       });
     }
     await run('branch', '-f', 'main', tip);
-    let result = await step(id);
-    if (path === 'retry') {
-      t.clock.advance(5000);
-      result = await step(id);
-      const job = await t.services.jobs.get(String(result.integration));
-      assert.equal(job.metadata.deterministic, false);
-      assert.equal(job.metadata.reviewedBase, undefined);
+    const result = await step(id);
+    assert.equal(result.state, report || queued ? 'failed' : 'rebasing', path);
+    if (queued) {
+      // The two reviews touch the same path, so no single diff covers both.
+      assert.equal(result.reviewedBase, undefined);
+      assert.match(String(result.reason), /Cannot establish the reviewed/);
+      assert.equal(result.integration, undefined);
+    } else {
+      assert.equal(result.reviewedBase, path === 'uncertain' ? base : reviewed);
     }
-    assert.equal(result.state, report ? 'failed' : 'rebasing', path);
-    assert.equal(
-      result.reviewedBase,
-      queued || path === 'uncertain' ? undefined : reviewed
-    );
   }
 });
 
@@ -645,8 +638,9 @@ it('links successive approved heads and retains just one live round', async () =
   assert.equal(old.state, 'superseded');
   assert.equal(old.supersededBy, second);
   const next = await step(second);
-  // A manual continuation has no provable range, so it is integrated.
-  assert.equal(next.state, 'rebasing');
+  // Its own review started at the target, so the range needs no other proof.
+  assert.equal(next.state, 'rebasing', next.reason);
+  assert.equal(next.direct, undefined);
   await assert.rejects(
     control(ctx, { action: 'add', id: first }, 'owner', true),
     /Already queued|Superseded/
@@ -1239,6 +1233,94 @@ it('refuses to keep parents that bring unreviewed commits', async () => {
   }
 });
 
+for (const mergeMethod of ['squash', 'rebase', 'keep']) {
+  it(`lands a fix of rejected work as one commit (${mergeMethod})`, async () => {
+    await using t = await createTestServices();
+    const repo = await setup(t, { mergeMethod });
+    const { add, step, run, finish, base, input, actor } = repo;
+    const rejected = await addFile(repo, base, 'secret');
+    const work = await t.services.queue.enqueue(
+      { ...input, branch: 'secret' },
+      actor
+    );
+    await finish('Done', { commit: rejected, baseCommit: base, pushed: true });
+    const tree = await run('rev-parse', `${base}^{tree}`);
+    const drop = await run('commit-tree', tree, '-p', rejected, '-m', 'drop');
+    const fixed = await addFile(repo, drop, 'fixed');
+    // The reviewer compares against the target, where the file never appears.
+    const id = await add(fixed, 'fixed', base, { parentId: work.id });
+    const entry = await step(id);
+    assert.equal(entry.direct, undefined);
+    assert.equal(entry.state, 'rebasing', entry.reason);
+    const job = await t.services.jobs.get(String(entry.integration));
+    assert.equal(job.metadata.mergeMethod, 'squash');
+    await run('branch', '-f', 'fixed', fixed);
+    const squashed = await addFile(repo, base, 'candidate');
+    await finish('INTEGRATED', {
+      baseCommit: base,
+      commit: squashed,
+      committed: true,
+      pushed: true,
+      commits: 1,
+      mergeBranch: 'candidate',
+      replay: { equivalent: true, files: [], hunks: [], intent: '' },
+    });
+    const checking = await step(id);
+    assert.equal(checking.state, 'checking', checking.reason);
+  });
+}
+
+it('does not extend a range over a predecessor whose approval expired', async () => {
+  await using t = await createTestServices();
+  const repo = await setup(t);
+  const { add, step, base } = repo;
+  const a = await addFile(repo, base, 'a');
+  const c = await addFile(repo, a, 'c');
+  const parentId = await add(a, 'a');
+  t.clock.advance(31 * 86400000);
+  const expired = await step(parentId);
+  assert.equal(expired.state, 'retired');
+  const id = await add(c, 'c', a, { parentId });
+  const entry = await step(id);
+  assert.equal(entry.reviewedBase, a);
+  assert.equal(entry.direct, undefined);
+});
+
+it('refuses a repaired rebase that was compared only as a whole', () => {
+  const [base, head, commit] = ['a', 'b', 'c'].map(s => s.repeat(40));
+  const entry = /** @type {import('../merge.mjs').Entry} */ (
+    /** @type {unknown} */ ({ base, head, reviewedBase: base })
+  );
+  const replay = { files: [], hunks: [], intent: '', equivalent: false };
+  /** @param {object} report - Replay evidence */
+  const validate = report =>
+    validateIntegration(
+      /** @type {any} */ ({
+        state: 'succeeded',
+        resultSummary: 'INTEGRATED',
+        metadata: {
+          deterministic: true,
+          reviewedBase: base,
+          mergeHead: head,
+          committed: true,
+          pushed: true,
+          commits: 2,
+          commit,
+          baseCommit: base,
+          mergeBranch: 'candidate',
+          mergeSource: 'source',
+          replay: report,
+        },
+      }),
+      entry,
+      'source',
+      'rebase'
+    );
+  assert.throws(() => validate(replay), /not compared commit by commit/);
+  validate({ ...replay, applied: [head] });
+  assert.equal(entry.candidate, commit);
+});
+
 it('does not extend a range over a predecessor whose approval was revoked', async () => {
   await using t = await createTestServices();
   const repo = await setup(t);
@@ -1389,36 +1471,6 @@ it('limits standing grants to vetted repairs', () => {
   assert.equal(allowGrant(strict, entry), true);
 });
 
-for (const autoLandAfterRepair of [true, false]) {
-  it(`applies standing grants to agent integrations (${autoLandAfterRepair})`, async () => {
-    await using t = await createTestServices();
-    const { ctx, p, add, step, finish, head, base } = await setup(t, {
-      approvalMode: 'standing',
-      autoLandAfterRepair,
-    });
-    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
-    const id = await add(head, 'topic', null);
-    const active = await step(id);
-    const job = await t.services.jobs.get(String(active.integration));
-    assert.equal(job.metadata.deterministic, false);
-    await finish('INTEGRATED', {
-      baseCommit: base,
-      commit: head,
-      committed: true,
-      pushed: true,
-      commits: 1,
-      mergeBranch: 'topic',
-    });
-    await step(id);
-    const entry = await step(id);
-    assert.equal(
-      entry.state,
-      autoLandAfterRepair ? 'landing' : 'needs decision',
-      entry.reason
-    );
-  });
-}
-
 it('keeps an entry behind other work after repeated target moves', async () => {
   await using t = await createTestServices();
   const { ctx, p, add, step, finish, base, moved, run } = await diverged(t);
@@ -1484,4 +1536,237 @@ it('records a regeneration as the integration worker of its entry', async () => 
   const key = trainKey(digest(p.source), 'main', id);
   const worker = await t.services.kv.get('merge.train', key);
   assert.equal(worker, entry.integration);
+});
+
+for (const mergeMethod of /** @type {const} */ (['squash', 'rebase', 'keep'])) {
+  for (const conflicts of [true, false]) {
+    const name = `${mergeMethod}, conflicts ${conflicts}`;
+    it(`refuses work whose reviewed range is unknown (${name})`, async () => {
+      for (const work of ['single', 'replacement', 'follower']) {
+        await using t = await createTestServices();
+        const repo = await setup(t, { mergeMethod, conflicts });
+        const { add, step, run, base, moved, ctx, p } = repo;
+        const prerequisite = await addFile(repo, base, 'prerequisite');
+        const a = await addFile(repo, prerequisite, 'a');
+        /** @type {string|undefined} */
+        let parentId;
+        /** @type {string} */
+        let id;
+        if (work === 'replacement') {
+          // Both reviews touch the same path.
+          const tree = await run('rev-parse', `${prerequisite}^{tree}`);
+          const head = await run('commit-tree', tree, '-p', a, '-m', 'undo a');
+          await run('branch', 'fix', head);
+          parentId = await add(a, 'a', prerequisite);
+          id = await add(head, 'fix', a, { parentId });
+        } else {
+          if (work === 'follower') {
+            await add();
+          }
+          id = await add(a, 'a', null);
+        }
+        if (work !== 'follower') {
+          await run('branch', '-f', 'main', moved);
+        }
+        const tip = await run('rev-parse', 'main');
+        const entry = await step(id);
+        assert.equal(entry.integration, undefined);
+        assert.equal(entry.candidate, undefined);
+        if (work === 'follower') {
+          assert.equal(entry.state, 'waiting');
+          assert.equal(entry.deferred, repo.head);
+          const lane = await readLane(ctx, p);
+          const [front] = lane.entries;
+          await control(ctx, { action: 'remove', id: front.id }, 'owner', true);
+        }
+        const refused = await step(id);
+        assert.equal(refused.state, 'failed', work);
+        assert.match(String(refused.reason), /Cannot establish the reviewed/);
+        const main = await run('rev-parse', 'main');
+        assert.equal(main, tip);
+      }
+    });
+  }
+}
+
+for (const scenario of ['unlanded parent', 'before upgrade']) {
+  it(`refuses a rebased candidate without conflict repair (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const repo = await setup(t, {
+      approvalMode: 'standing',
+      conflicts: false,
+      mergeMethod: 'rebase',
+    });
+    const { add, step, run, base, moved, finish, ctx, p } = repo;
+    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+    const b = await addFile(repo, base, 'b');
+    const c = await addFile(repo, b, 'c');
+    await run('branch', '-f', 'main', moved);
+    const id = await add(c, 'c', b);
+    const active = await step(id);
+    const job = await t.services.jobs.get(String(active.integration));
+    assert.equal(job.metadata.reviewedBase, b);
+    assert.equal(job.metadata.deterministic, true);
+    await run('branch', '-D', 'b', 'c');
+    await run('branch', 'c', c);
+    const parent = await addFile(repo, moved, 'b');
+    const commit = await run(
+      'commit-tree',
+      `${c}^{tree}`,
+      '-p',
+      parent,
+      '-m',
+      'c'
+    );
+    await run('branch', 'candidate', commit);
+    await finish('INTEGRATED', {
+      baseCommit: moved,
+      commit,
+      committed: true,
+      pushed: true,
+      commits: 2,
+      mergeBranch: 'candidate',
+    });
+    await step(id);
+    const landing = await step(id);
+    assert.equal(landing.state, 'landing', landing.reason);
+    if (scenario === 'before upgrade') {
+      const { metadata } = await t.services.jobs.get(job.id);
+      metadata.deterministic = false;
+      await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+        JSON.stringify(metadata),
+        job.id,
+      ]);
+    }
+    const refused = await step(id);
+    assert.equal(refused.state, 'failed');
+    assert.match(
+      String(refused.reason),
+      scenario === 'before upgrade'
+        ? /mismatched reviewed range/
+        : /outside the reviewed range/
+    );
+    const main = await run('rev-parse', 'main');
+    assert.equal(main, moved);
+  });
+}
+
+it('defers a rejected speculative repair until its predecessor changes', async () => {
+  await using t = await createTestServices();
+  const { add, step, finish, base, head, moved, run, ctx, p } = await setup(t, {
+    checks: [['npm', 'test']],
+    repairModels: ['claude'],
+    maxRepairAttempts: 1,
+  });
+  await run('branch', 'other', moved);
+  const first = await add();
+  const id = await add(moved, 'other');
+  await step(id);
+  for (const baseCommit of [base, head]) {
+    await finish('', { baseCommit, mergeReport: ['ok'] });
+  }
+  const hunk = {
+    path: 'a',
+    before: '',
+    after: '',
+    main: 'one',
+    incoming: 'two',
+  };
+  const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
+  await finish('INTEGRATED', { baseCommit: head, committed: false, replay });
+  await step(id);
+  await finish('["one two"]', {});
+  await step(id);
+  await finish('INTEGRATED', {
+    baseCommit: head,
+    commit: moved,
+    committed: true,
+    pushed: true,
+    commits: 1,
+    mergeBranch: 'candidate',
+    replay: {
+      ...replay,
+      hunks: [{ ...hunk, resolution: 'one two' }],
+      comparison: 'combined',
+      equivalent: false,
+    },
+  });
+  const reviewing = await step(id);
+  assert.ok(reviewing.repair?.review, reviewing.reason);
+  await finish('BLOCKER', {});
+  for (let i = 0; i < 3; i++) {
+    const entry = await step(id);
+    assert.equal(entry.state, 'rebasing');
+    assert.equal(entry.deferred, head);
+    // The rejected review stays recorded for the verdict after promotion.
+    assert.equal(entry.repair?.active, reviewing.repair.review);
+    const next = await t.services.queue.lease({ nodeId: 'node' });
+    assert.equal(next, null, 'dispatched another worker');
+  }
+  await control(
+    ctx,
+    { action: 'approve', id: first, candidate: head, expected: base },
+    'operator',
+    true
+  );
+  await step(first);
+  const landed = await step(first);
+  assert.equal(landed.state, 'landed', landed.reason);
+  const failed = await step(id);
+  assert.equal(failed.state, 'failed');
+  assert.match(String(failed.reason), /attempts exhausted/);
+  await control(ctx, { action: 'retry', id }, 'owner', true);
+  const lane = await readLane(ctx, p);
+  const retried = lane.entries.find(e => e.id === id);
+  assert.equal(retried?.deferred, undefined);
+  assert.equal(retried?.repair, undefined);
+});
+
+it('follows a recovered fix to the branch that holds it', async () => {
+  for (const stored of ['recovered', 'before upgrade']) {
+    await using t = await createTestServices();
+    const { step, run, base, head, input, actor, finish, ctx } = await setup(t);
+    const { jobs, queue } = t.services;
+    const work = await queue.enqueue({ ...input, branch: 'parent' }, actor);
+    await run('branch', 'parent', base);
+    await finish('Done', {
+      commit: head,
+      baseCommit: base,
+      pushed: false,
+      mergeBranch: 'parent',
+    });
+    const done = await jobs.get(work.id);
+    const sent = await jobs.recordPush(done, null, 'topic');
+    assert.equal(sent.branch, 'topic');
+    assert.equal(sent.metadata.mergeBranch, 'topic');
+    if (stored === 'before upgrade') {
+      await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+        JSON.stringify({ ...sent.metadata, mergeBranch: 'parent' }),
+        work.id,
+      ]);
+    }
+    await queue.enqueue(
+      { ...input, kind: 'review', parentId: work.id, mode: 'ro' },
+      actor
+    );
+    await finish('APPROVED', { baseCommit: head });
+    await control(ctx, { action: 'add', id: work.id }, 'owner', true);
+    const entry = await step(work.id);
+    assert.equal(entry.sourceBranch, 'topic', stored);
+    assert.equal(entry.state, 'checking', entry.reason);
+  }
+});
+
+it('shows every waiting entry of a paused queue as blocked', async () => {
+  await using t = await createTestServices();
+  const { add, ctx, p, moved, run } = await setup(t);
+  await run('branch', 'other', moved);
+  await add();
+  await add(moved, 'other');
+  await control(ctx, { action: 'pause', id: p.id }, 'owner', true);
+  const lane = await readLane(ctx, p);
+  assert.deepEqual(
+    summary(lane, t.clock.now()).map(e => e.status),
+    ['Blocked · paused', 'queued behind 1 · Blocked · paused']
+  );
 });

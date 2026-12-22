@@ -5,6 +5,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { trainKey } from './queue-lease.mjs';
 import { fingerprint, targets } from './repair-policy.mjs';
+import { landingMethod } from './reviewed-range.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Job} from '#services/types.d.ts' */
@@ -15,6 +16,8 @@ import { fingerprint, targets } from './repair-policy.mjs';
 /** @typedef {{policy:string,models:string[],stage:string,report:ReplayReport,attempts:Attempt[],pending?:Hunk[],prefix?:string[],active?:string,review?:string,approved?:string,verified?:{head:string,base:string,parent:string,reason:string}}} Repair */
 /** @typedef {{ctx:ModuleContext,source:Job,e:Entry,policy:Policy & {bases:string[]}}} Request */
 const actor = { by: 'merge-queue' };
+const baseRule =
+  'Each hunk includes the base both sides started from. Lines in incoming that base also has are not part of the approved change. If main lacks them, leave them out.';
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Entry} e - Active work
@@ -51,8 +54,8 @@ async function dispatch({ ctx, e, source }, r, target, review) {
   const [provider, ...model] = target.split(':');
   const { intent, hunks, comparison } = r.report;
   const instruction = review
-    ? 'Check the resulting patch against both sides and the approved intent. Reply exactly APPROVED or BLOCKER.'
-    : 'Return a JSON array with one replacement string per hunk in order, preserving both sides. No markers. Limit output to 3000 tokens.';
+    ? `Check the resulting patch against both sides and the approved intent. ${baseRule} If the comparison lists commits, check each one, because all of them land. Reply exactly APPROVED or BLOCKER.`
+    : `Return a JSON array with one replacement string per hunk in order, preserving what each side changed. ${baseRule} No markers. Limit output to 3000 tokens.`;
   const payload = review
     ? { intent, hunks, comparison }
     : { intent, hunks: r.pending };
@@ -303,7 +306,7 @@ function validateReplay({ policy, source, e }, job) {
     m.mergeHead !== e.head ||
     m.reviewedBase !== e.reviewedBase ||
     m.baseCommit !== e.base ||
-    m.mergeMethod !== policy.mergeMethod ||
+    m.mergeMethod !== landingMethod(e, policy.mergeMethod) ||
     JSON.stringify(m.regenerate) !== JSON.stringify(policy.regenerate)
   ) {
     throw conflict('Invalid replay evidence');
@@ -339,7 +342,7 @@ async function generate({ ctx, policy, source, e }, job, r) {
         replayChange: true,
         mergeHead: e.head,
         reviewedBase: e.reviewedBase,
-        mergeMethod: policy.mergeMethod,
+        mergeMethod: landingMethod(e, policy.mergeMethod),
         generateFrom: e.base,
         targetBranch: m.targetBranch,
         regenerate: policy.regenerate,

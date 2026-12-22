@@ -4,11 +4,10 @@ import { join } from 'node:path';
 import { conflict } from '#core/errors.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
+import { assertCandidate } from './reviewed-range.mjs';
 import { swap } from './swap.mjs';
 /** @import {GitOptions} from '#executor/types.d.ts' */
-
-export const unreviewedParents =
-  'Keeping both parents would add commits outside the reviewed range to the target';
+/** @typedef {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:boolean,verify:boolean,publicKey?:string|null,transport?:import("./types.d.ts").Transport|null}} Target */
 
 /**
  * Rejects unsigned commits and incomplete revision listings.
@@ -40,7 +39,7 @@ export const verifyRange = async (options, range, publicKey) => {
  * Fetches two exact refs into a fresh private repository. Only the pinned
  * object ID can reach receive-pack.
  * @param {GitOptions & {cwd:string}} options - Private directory and transport
- * @param {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,reviewedBase?:string,verify:boolean,publicKey?:string|null,transport?:import("./types.d.ts").Transport|null}} target - Approved refs
+ * @param {Target} target - Approved refs
  * @param {()=>Promise<void>} authorize - Last check before push
  * @returns Swap result or null if a ref changed before the attempt
  */
@@ -77,13 +76,7 @@ export const fastForward = async (options, target, authorize) => {
   if (old.trim() !== expected || pushed.trim() !== head) {
     return null;
   }
-  await checkParents(options, target);
-  if (old.trim() === head) {
-    throw conflict('Job head changed or already landed');
-  }
-  if (target.verify) {
-    await verifyRange(options, `${old.trim()}..${head}`, target.publicKey);
-  }
+  await verifyTarget(options, target);
   const refs = await git(
     ['ls-remote', '--refs', '--', source, ref, topic],
     options
@@ -103,47 +96,19 @@ export const fastForward = async (options, target, authorize) => {
     return { status: 'exit unavailable', refused: false, confirmed: false };
   }
 };
-/** @param {GitOptions} options - Private repository
- * @param {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string}} target - Approved history */
-async function checkParents(
-  options,
-  { expected, head, method, reviewed, reviewedBase }
-) {
-  if (method === 'direct') {
-    if (reviewed !== head) {
-      throw conflict('Reviewed head changed');
-    }
-    if (!reviewedBase) {
-      throw conflict('Missing reviewed range');
-    }
-    await git(['merge-base', '--is-ancestor', reviewedBase, expected], options);
-    await git(['merge-base', '--is-ancestor', expected, head], options);
-    return;
+
+/** @param {GitOptions & {cwd:string}} options - Private repository
+ * @param {Target} target - Fetched refs */
+async function verifyTarget(options, target) {
+  const { source, head, expected, reviewed } = target;
+  if (reviewed && reviewed !== head) {
+    await git(['fetch', '--no-tags', '--', source, reviewed], options);
   }
-  const parents = await git(['show', '-s', '--format=%P', head], options);
-  if (method === 'rebase') {
-    const mergeBase = await git(['merge-base', expected, head], options);
-    const merges = await git(
-      ['rev-list', '--merges', `${expected}..${head}`],
-      options
-    );
-    if (mergeBase.trim() !== expected || merges.trim()) {
-      throw conflict('Expected a linear range on the tested base');
-    }
-  } else if (method === 'keep') {
-    if (parents.trim() !== `${expected} ${reviewed}`) {
-      throw conflict('Expected the tested base and reviewed head as parents');
-    }
-    if (reviewedBase) {
-      const landed = await gitTry(
-        ['merge-base', '--is-ancestor', reviewedBase, expected],
-        options
-      );
-      if (landed === null) {
-        throw conflict(unreviewedParents);
-      }
-    }
-  } else if (parents.trim() !== expected) {
-    throw conflict('Expected exactly one commit on the tested base');
+  await assertCandidate(options, target);
+  if (expected === head) {
+    throw conflict('Job head changed or already landed');
+  }
+  if (target.verify) {
+    await verifyRange(options, `${expected}..${head}`, target.publicKey);
   }
 }

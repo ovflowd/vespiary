@@ -35,6 +35,7 @@ export const recordPush = async (deps, job, error, branch = job.branch) => {
       pushed: error === null,
       gitError: error,
       pushSkipped: null,
+      ...(error === null && branch && { mergeBranch: branch }),
     };
     await deps.store.run(
       'UPDATE jobs SET metadata = ?, branch = ?, updated_at = ? WHERE id = ?',

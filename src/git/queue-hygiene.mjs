@@ -1,7 +1,7 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { needsReconciliation } from './edit-entry.mjs';
-import { reviewed } from './queue-state.mjs';
+import { reviewed, sourceBranch } from './queue-state.mjs';
 import { group } from './queue-summary.mjs';
 /** @import {Entry,Lane} from './merge.mjs' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -102,7 +102,7 @@ export async function prune(ctx, p, lane) {
       if (!e.series) {
         e.series = await root(ctx, job);
       }
-      e.sourceBranch ??= job.metadata.mergeBranch ?? job.branch ?? undefined;
+      e.sourceBranch ??= sourceBranch(job);
       const replacement = newest.get(e.series);
       if (replacement) {
         replace(lane, e, replacement);

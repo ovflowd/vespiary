@@ -14,7 +14,7 @@ import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 import { recoveryRef } from './git.mjs';
 import { publishFinalCommit, UNKNOWN_REPOSITORY } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
-import { replay, squash } from './replay.mjs';
+import { applyApproved, replay, squash } from './replay.mjs';
 
 /**
  * @import {
@@ -332,7 +332,7 @@ function publishWorkspaceCommit(context, input, commit, options) {
  * @param {FinalizeInput} input - Commit identity and job
  * @param {GitOptions} options - Worktree options */
 async function integrate(context, input, options) {
-  const { mergeMethod, mergeHead } = input.job.metadata ?? {};
+  const { mergeMethod } = input.job.metadata ?? {};
   if (
     input.job.createdBy !== 'merge-queue' ||
     (!['rebase', 'keep'].includes(String(mergeMethod)) &&
@@ -340,33 +340,18 @@ async function integrate(context, input, options) {
   ) {
     return commitLeftovers(context, input, options);
   }
-  const head = z
-    .string()
-    .regex(/^[a-f0-9]{40}$/)
-    .parse(mergeHead);
   const status = await context.run(['status', '--porcelain'], options);
-  if (status.trim()) {
+  const start = await context.run(['rev-parse', 'HEAD'], options);
+  if (status.trim() || start.trim() !== input.workspace.baseCommit) {
     throw new Error('Integration requires a clean checkout');
   }
   try {
-    const identity = configArgs([
-      ['user.name', input.gitUser.name],
-      ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
-      ...(input.signing ?? []),
-    ]);
     if (mergeMethod === 'squash') {
-      return squash(context, input, options, commitLeftovers);
+      const committed = await squash(context, input, options, commitLeftovers);
+      return committed;
     }
-    const args =
-      mergeMethod === 'keep'
-        ? ['merge', '--no-ff', '--no-edit', head]
-        : ['cherry-pick', `HEAD..${head}`];
-    await context.run([...identity, ...args], {
-      ...options,
-      env: { ...options.env, ...input.commitEnv },
-      timeoutMs: GIT_TIMEOUTS.commit,
-    });
-    return true;
+    const merged = await applyApproved(context, input, options);
+    return merged;
   } catch (error) {
     const unmerged = await context.run(['ls-files', '--unmerged'], options);
     if (unmerged.trim()) {

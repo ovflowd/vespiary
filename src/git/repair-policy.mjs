@@ -109,12 +109,11 @@ export function checkWorker(job, project, settings) {
   }
 }
 
-/** A waived review leaves a changed patch to the owner. Agent integrations have
- * no comparison, so they need the same consent as repairs.
+/** A waived review leaves a changed patch to the owner.
  * @param {Policy} policy - Queue requirements
  * @param {import('./merge.mjs').Entry} entry - Tested work */
 export function allowGrant(policy, entry) {
-  const { repair, agentMade, candidate } = entry;
+  const { repair, candidate } = entry;
   const vetted =
     !repair ||
     repair.report.equivalent === true ||
@@ -122,6 +121,6 @@ export function allowGrant(policy, entry) {
   return (
     policy.approvalMode === 'standing' &&
     vetted &&
-    (policy.autoLandAfterRepair || (!repair && !agentMade))
+    (policy.autoLandAfterRepair || !repair)
   );
 }

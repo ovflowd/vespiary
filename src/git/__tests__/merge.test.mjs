@@ -596,6 +596,8 @@ it('rejects unsigned candidates and fences a concurrent update at push time', as
     branch: 'topic',
     expected: base,
     head,
+    reviewed: head,
+    reviewedBase: base,
     verify: true,
   };
   const options = {
