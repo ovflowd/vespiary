@@ -4318,6 +4318,19 @@ td .error {
 .grid.wide.approvals {
   grid-template-columns: minmax(0, 1fr);
 }
+.bulk-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.bulk-card > input {
+  margin-block: 0.55rem 0;
+}
+.bulk-card > :last-child {
+  flex: 1;
+  min-width: 0;
+}
 .card.approval {
   position: relative;
   container-type: inline-size;

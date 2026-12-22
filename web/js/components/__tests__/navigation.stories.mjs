@@ -8,6 +8,13 @@ import { Navigation, navGroups } from '../navigation.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
+/** Lets the shell's page focus, which a route change defers a frame, land. */
+const settleFocus = async () => {
+  for (let frame = 0; frame < 3; frame++) {
+    await new Promise(requestAnimationFrame);
+  }
+};
+
 /** Counts the sidebar badges read: 8 active jobs, 3 requests, 3 approvals. */
 const BUSY = {
   jobs: { queued: 5, running: 3, leased: 0 },
@@ -192,6 +199,8 @@ export const FullSidebarCollapsed = {
         links.getByRole('link', { name: new RegExp(label) })
       ).toBeVisible();
     }
+    await settleFocus();
+    canvas.getByRole('button', { name: 'Expand sidebar' }).focus();
     await userEvent.tab();
     await expect(links.getByRole('link', { name: 'Overview' })).toHaveFocus();
     const tip = await links.findByRole('tooltip');
