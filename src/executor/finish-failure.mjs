@@ -22,11 +22,11 @@ import { settle } from './settle.mjs';
 const signInFailed = (provider, output) => {
   switch (provider) {
     case 'claude':
-      return /(?:not logged in|invalid api key|oauth token (?:has )?expired)[ ·.:–-]+(?:please )?run \/login\b|API Error: 401\b.*\b(?:authentication_error|invalid x-api-key)\b/i.test(
+      return /(?:not logged in|invalid api key|oauth token (?:(?:has )?expired|(?:has been )?revoked))[ ·.:–-]+(?:(?:please )?run \/login|fix external api key)\b|API Error: 401\b.*\b(?:authentication_error|invalid x-api-key|invalid authentication credentials)\b/i.test(
         output
       );
     case 'codex':
-      return /\bincorrect api key provided\b.*platform\.openai\.com|\bunexpected status 401\b.*(?:api\.openai\.com|chatgpt\.com\/backend-api\/codex)|\byour access token could not be refreshed because your refresh token was already used/i.test(
+      return /\bincorrect api key provided\b.*platform\.openai\.com|\bunexpected status 401\b.*(?:api\.openai\.com|chatgpt\.com\/backend-api\/codex)|\byour access token could not be refreshed because your refresh token (?:was already used|was revoked|has expired)/i.test(
         output
       );
     case 'copilot':
@@ -38,18 +38,50 @@ const signInFailed = (provider, output) => {
   }
 };
 
+/** A run's own error event, which no tool writes. A 403 can be a refused model
+ * or region, so it does not prove a bad login.
+ */
+const REPORTED_SIGN_IN =
+  /\b(?:HTTP|status|error)(?: code)?\s*[:=]?\s*401\b|\b401 unauthori[sz]ed\b|\bauthentication[ _](?:error|failed|required)\b|\b(?:invalid|incorrect) (?:x-)?api[ -]key\b|\bnot (?:logged|signed) in\b|\b(?:oauth|access|refresh) token (?:has |was |is )?(?:been )?(?:expired|revoked|invalid)\b|\byour access token could not be refreshed\b/i;
+
+/** Claude Code's own wording, only at the start of a result: later on it can
+ * quote another service.
+ */
+const CLAUDE_SIGN_IN =
+  /^\s*(?:Failed to authenticate[.:]|(?:Login|Session) expired\b.*(?:\/login\b|\bsign in again\b)|API Error: 401\b)/i;
+
+/** @param {string|null|undefined} text - Failed result */
+const claudeSignIn = text =>
+  CLAUDE_SIGN_IN.test(text ?? '') && !/\b403\b/.test(text ?? '');
+
+/**
+ * What the provider's output stream said, apart from stderr. Claude Code ends a
+ * refused login with a result instead of an error event.
+ * @param {string} provider - Agent CLI
+ * @param {JobStatus} status - Wrapper exit record
+ */
+const reportedSignIn = (provider, { error, isError, resultText }) =>
+  REPORTED_SIGN_IN.test(error ?? '') ||
+  (provider === 'claude' &&
+    isError &&
+    (signInFailed(provider, resultText) || claudeSignIn(resultText)));
+
 /**
  * Requeue without spending an attempt only when a provider limit or sign-in
  * failure prevents this account from running the job.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
- * @param {{ failure: string, output: string, limit: UsageLimit | null, now: number }}
- * failed - Why it failed, the output that said so, the usage limit if it was
- * one, and the time
+ * @param {{ failure: string, output: string, signedOut: boolean, limit: UsageLimit | null, now: number }}
+ * failed - Why it failed, the output that said so, whether the provider
+ * refused the login, the usage limit if it was one, and the time
  * @returns {Promise<{availableAt:number}|undefined>} When to retry on another account
  */
-const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
+const coolAccount = async (
+  runtime,
+  item,
+  { failure, output, signedOut, limit, now }
+) => {
   const { accountId } = item.state;
   if (!accountId) {
     return limit ? { availableAt: cooldownUntil(limit, now) } : undefined;
@@ -66,7 +98,7 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
           error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS, item.token)}`,
         })
     );
-  } else if (signInFailed(item.state.job.provider, output)) {
+  } else if (signedOut) {
     await bestEffort(
       runtime,
       { what: 'mark the account signed out', jobId: item.id },
@@ -155,9 +187,12 @@ export const fail = async (runtime, item, status) => {
   /** @type {Awaited<ReturnType<typeof coolAccount>>} */
   let usageLimited;
   if (agentFailed) {
+    const { provider } = item.state.job;
     usageLimited = await coolAccount(runtime, item, {
       failure,
       output,
+      signedOut:
+        signInFailed(provider, output) || reportedSignIn(provider, status),
       limit,
       now,
     });

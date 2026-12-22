@@ -6,7 +6,7 @@ import {
   markRunning,
   reclaimExpired,
 } from './queue/active.mjs';
-import { holds } from './queue/holds.mjs';
+import { holds, jobHold } from './queue/holds.mjs';
 import { lease } from './queue/lease.mjs';
 import { list, page } from './queue/listing.mjs';
 import {
@@ -67,6 +67,7 @@ export const createQueueService = (deps, services, options = {}) =>
       list,
       page,
       holds,
+      jobHold,
       lease,
       heartbeat,
       markRunning,

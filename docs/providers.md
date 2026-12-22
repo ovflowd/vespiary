@@ -76,12 +76,16 @@ vespiary accounts test <id>
 Choose **Account** on a new job or **Run again**. A pin waits for that account unless you
 enable **Allow failover**. If it is disabled, signed out or limited, job details show why
 and **Switch to Automatic** clears the pin. The account used by the latest attempt is
-recorded separately. Automatic stays within the provider. Providers without managed
-accounts can still use their default CLI login.
+recorded separately. Automatic stays within the provider. Providers with no enabled managed
+account use their default CLI login for Automatic jobs, never for pinned ones. When no live node
+can run a job, for example because no satellite has a usable account for its pin, job details and
+queue holds show the reason.
 
 Set defaults with `account` and `accountFailover` in `orchestrator`, individual orchestrator
 instances, `swarm` and `swarm.review`. Existing pins stay strict. An orchestrator checks
-its account on guard ticks. Changing accounts starts a new conversation. A blocked pin
+its account on guard ticks. Changing accounts starts a new conversation, so it waits until the
+agent is idle and its prompt is empty; orchestrator status shows what it waits for, and unsent text
+raises an alert after five minutes. A blocked pin
 appears in orchestrator status and can be switched to Automatic on its settings form.
 
 ```sh
@@ -90,7 +94,8 @@ vespiary queue again j_example --account auto
 ```
 
 For REST, send `accountId` and optional `accountFailover: true` on enqueue or run-again.
-Omit the ID to inherit the default on enqueue or retain the choice on run-again. Send
+Omit the ID to inherit the default on enqueue or retain the choice on run-again; the flag then
+applies to that account. Send
 `accountId: null` for Automatic, including on `PATCH /jobs/:id/model` for a queued job.
 MCP uses `account_id` and `account_failover`. Worker-created jobs inherit their parent’s
 account policy.

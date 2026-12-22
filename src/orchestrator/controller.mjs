@@ -173,7 +173,7 @@ export class Orchestrator {
     if (current.state === 'unknown') {
       return;
     }
-    const ready = await reconcileAccount(this, settings, () =>
+    const ready = await reconcileAccount(this, settings, current, () =>
       this.#launch('account changed')
     );
     if (!ready) {

@@ -167,7 +167,7 @@ export const resume = async (deps, id, actor, options = {}) => {
 
     await assertReviewActive(deps, row.kind, row.id);
     const metadata = releaseHold(row, options);
-    await changeAccount(deps, id, metadata, options);
+    await changeAccount(deps, row, metadata, options);
 
     await store.run(
       `UPDATE jobs SET state = 'queued', attempts = 0, available_at = NULL, error = NULL, finished_at = NULL,
@@ -210,7 +210,7 @@ export const retry = async (deps, id, actor, options = {}) => {
 
     await assertReviewActive(deps, row.kind, row.id);
     const metadata = releaseHold(row, options);
-    await changeAccount(deps, id, metadata, options);
+    await changeAccount(deps, row, metadata, options);
     const rank = await endRank(deps, Number(row.priority));
 
     await store.run(

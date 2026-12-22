@@ -1,13 +1,19 @@
+import { changeAccount, WAITING } from './replacement.mjs';
 import { providerReady } from './setup.mjs';
 
 /** Check a persistent session before the guard sends another prompt.
  * @param {import('./controller.mjs').Orchestrator} controller - Active instance
  * @param {import('#config/types.d.ts').Settings['orchestrator']} settings - Policy
+ * @param {import('./types.d.ts').TmuxProbe | {state:'headless'}} current - What runs now
  * @param {()=>Promise<void>} launch - Start a fresh session
  */
-export async function reconcileAccount(controller, settings, launch) {
+export async function reconcileAccount(controller, settings, current, launch) {
   const { runtime } = controller;
-  const { session } = runtime;
+  const { session, draftWait } = runtime;
+  runtime.draftWait = null;
+  if (runtime.lastError?.startsWith(WAITING)) {
+    runtime.lastError = null;
+  }
   const active = await runtime.activeSettings();
   if (!session?.accountId) {
     return providerReady(runtime, active);
@@ -35,16 +41,12 @@ export async function reconcileAccount(controller, settings, launch) {
   if (selected.account?.id === session.accountId) {
     return providerReady(runtime, active);
   }
-  await controller.stopCurrent();
-  if (runtime.session) {
-    return false;
-  }
-  runtime.guard.usageLimit = null;
-  const runnable = await providerReady(runtime, settings);
-  if (runnable) {
-    await launch();
-  }
-  return false;
+  return changeAccount(controller, settings, {
+    session,
+    current,
+    launch,
+    draftWait,
+  });
 }
 
 /** @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session

@@ -86,6 +86,9 @@ const CLAUDE_THEME_PICKER = [
   /^\s*(?:❯\s*)?(?:✔\s*)?Dark mode \(ANSI colors only\)\s*\n\s*(?:❯\s*)?(?:✔\s*)?Light mode \(ANSI colors only\)\s*$[\s\S]*^\s*↑\/↓ to navigate · enter to continue\s*$/m,
 ];
 
+/** The menu Claude Code can open on a usage limit. */
+export const CLAUDE_LIMIT_MENU = 'usage-limit';
+
 /**
  * A prompt it took shows as `> text` in its history, and its reply starts with
  * ⏺ (● on some terminals) or, for a notice, ⎿. A usage-limit notice is a ⎿
@@ -182,6 +185,13 @@ export const CLAUDE_PANE_HINTS = Object.freeze({
       // borrows the title does not read as it.
       match: [
         /^\s*Try the new fullscreen renderer\?\s*$[\s\S]*^\s*(?:❯\s*)?1\.\s+Yes, try it\s*\n\s*(?:❯\s*)?2\.\s+Not now\s*$(?![\s\S]*^\s*(?:❯\s*)?3\.)[\s\S]*^\s*enter to confirm · esc to cancel\s*$/m,
+      ],
+    },
+    {
+      id: CLAUDE_LIMIT_MENU,
+      title: 'What do you want to do?',
+      match: [
+        /^\s*(?:❯\s*)?(?:\d\.\s+)?(?:Stop and wait|Wait) for limit to reset\s*$[\s\S]*^\s*enter to confirm · esc to (?:cancel|exit)\s*$/im,
       ],
     },
   ],

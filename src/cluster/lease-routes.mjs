@@ -202,6 +202,7 @@ const leaseJob = async (ctx, request) => {
     requestId: body.requestId,
     noFileProjects: true,
     satelliteReady,
+    pendingTerms: body.pendingTerms,
   });
 
   const reviews = held.size ? { heldTerms: [...held] } : {};

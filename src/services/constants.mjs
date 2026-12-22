@@ -302,6 +302,8 @@ export const BACKOFF_MAX_MS = 15 * MINUTE_MS;
  * `{ requestId, jobId, agentTokenId? }`.
  */
 export const LEASE_REQUESTS = 'cluster-lease-requests';
+/** kv namespace, per node: what its last lease request could run. */
+export const LEASE_OFFERS = 'cluster-lease-offers';
 /** The most of a job's result.md the store keeps (characters). */
 export const RESULT_TEXT_MAX = 64 * 1024;
 export const JOB_PROMPT_MAX = 200_000;

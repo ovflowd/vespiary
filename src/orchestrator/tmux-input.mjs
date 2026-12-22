@@ -1,7 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 
 import { matchesTurn } from './composer.mjs';
-import { MAX_TYPED_LINE, PASTE_WAITS } from './constants.mjs';
+import { MAX_TYPED_LINE, PASTE_WAITS, REDRAW_MS } from './constants.mjs';
 import {
   blocksTyping,
   classifyPane,
@@ -307,7 +307,7 @@ const prepare = async (
   if (!safe(first)) {
     return false;
   }
-  await driver.sleep(500);
+  await driver.sleep(REDRAW_MS);
   const before = await capture();
   if (!safe(before)) {
     return false;

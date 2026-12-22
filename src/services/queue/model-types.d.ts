@@ -10,7 +10,13 @@ export interface LeaseRequest {
   labels?: string[];
   projects?: string[];
   signedOut?: string[];
-  satelliteReady?: (provider: string, pinned: string | null) => boolean;
+  /** A satellite's account targets, kept to explain the jobs it refuses. */
+  pendingTerms?: string[];
+  satelliteReady?: (
+    provider: string,
+    pinned: string | null,
+    accountFailover?: boolean
+  ) => boolean;
   unavailable?: Record<string, string>;
   /**
    * Most jobs of a provider the node runs at once, such as one per GPU for a

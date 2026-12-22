@@ -199,6 +199,7 @@ function repeatAccount(job, options) {
   }
   return {
     accountId: job.accountId,
-    accountFailover: job.metadata.accountFailover === true,
+    accountFailover:
+      options.accountFailover ?? job.metadata.accountFailover === true,
   };
 }

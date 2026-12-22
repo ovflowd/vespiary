@@ -24,15 +24,20 @@ mock.module('../limits.mjs', {
   },
 });
 
-const { createExecutorHarness, createSourceRepo, isAlive, waitForState } =
-  await import('#test/executor.mjs');
+const {
+  FAKE_AGENT,
+  createExecutorHarness,
+  createSourceRepo,
+  isAlive,
+  waitForState,
+} = await import('#test/executor.mjs');
 
 const LEASE_TTL_MS = 60_000;
 
 /**
  * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
  * @param {Record<string, string>} agentEnv
- * @param {{ maxAttempts?: number, setupCommand?: string }} [options]
+ * @param {{ maxAttempts?: number, setupCommand?: string, provider?: 'claude' | 'codex' }} [options]
  */
 async function enqueueJob(h, agentEnv, options = {}) {
   const source = await createSourceRepo();
@@ -49,7 +54,7 @@ async function enqueueJob(h, agentEnv, options = {}) {
       project: 'demo',
       title: 'Job',
       prompt: 'x',
-      provider: 'claude',
+      provider: options.provider ?? 'claude',
       maxAttempts: options.maxAttempts ?? 3,
     },
     { by: 'test' }
@@ -424,6 +429,134 @@ describe('executor resilience', () => {
       assert.doesNotMatch(text, /\[vespiary\] setup|installing|resolving/);
     }
   });
+
+  for (const [
+    name,
+    event,
+    signedOut,
+    provider = 'claude',
+  ] of /** @type {const} */ ([
+    ['only a tool failed', { type: 'system' }, false],
+    [
+      'the provider refused a model',
+      { type: 'error', message: 'HTTP 403 Forbidden' },
+      false,
+    ],
+    [
+      'its result quotes another service',
+      {
+        type: 'result',
+        is_error: true,
+        result: 'The registry answered HTTP 401 Unauthorized',
+      },
+      false,
+    ],
+    [
+      'the provider sent an auth error',
+      { type: 'error', message: 'HTTP 401: invalid API key' },
+      true,
+    ],
+    [
+      'the provider ended on a refused key',
+      {
+        type: 'result',
+        is_error: true,
+        result: 'Invalid API key · Fix external API key',
+      },
+      true,
+    ],
+    [
+      'its result quotes a sign-in failure further on',
+      {
+        type: 'result',
+        is_error: true,
+        result: 'The deploy said: Failed to authenticate. API Error: 401',
+      },
+      false,
+    ],
+    [
+      'the provider refused access with a 403',
+      {
+        type: 'result',
+        is_error: true,
+        result: 'Failed to authenticate. API Error: 403 Request not allowed',
+      },
+      false,
+    ],
+    ...[
+      'Failed to authenticate: OAuth session expired and could not be refreshed',
+      'Failed to authenticate: OAuth token revoked. Set CLAUDE_CODE_OAUTH_TOKEN to a new token from `claude setup-token`',
+      'Failed to authenticate: this login reached its time limit and cannot be renewed.',
+      'Failed to authenticate: your claude.ai login expired.',
+      'Login expired · Please run /login',
+      'Session expired. Please run /login to sign in again.',
+      'API Error: 401 Invalid bearer token',
+    ].map(
+      result =>
+        /** @type {const} */ ([
+          `the provider ended on "${result}"`,
+          { type: 'result', is_error: true, result },
+          true,
+        ])
+    ),
+    ...[
+      'Your access token could not be refreshed because you have since logged out or signed in to another account. Please sign in again.',
+      'Your access token could not be refreshed. Please log out and sign in again.',
+    ].map(
+      message =>
+        /** @type {const} */ ([
+          `Codex reported "${message}"`,
+          { type: 'turn.failed', error: { message } },
+          true,
+          'codex',
+        ])
+    ),
+  ])) {
+    it(`${signedOut ? 'signs the account out' : 'keeps the account'} when ${name}`, async t => {
+      const h = await createExecutorHarness();
+      const executor = h.executor();
+      t.after(async () => {
+        await executor.stop();
+        await h.cleanup();
+      });
+      const account = await reviewedAccount(h.services, {
+        provider,
+        label: 'primary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      const lines = join(h.paths.home, 'stream.jsonl');
+      await h.services.settings.update('providers', {
+        codex: {
+          command: FAKE_AGENT,
+          env: { FAKE_AGENT_EXIT: '1', FAKE_AGENT_LINES_FILE: lines },
+        },
+      });
+      await writeFile(lines, `${JSON.stringify(event)}\n`);
+      const job = await enqueueJob(
+        h,
+        {
+          FAKE_AGENT_EXIT: '1',
+          FAKE_AGENT_STDERR:
+            'git fetch origin: HTTP 403 repository access denied',
+          FAKE_AGENT_LINES_FILE: lines,
+        },
+        { maxAttempts: 1, provider }
+      );
+      await executor.start();
+      if (signedOut) {
+        await waitUntil(() => h.eventsOf('job.requeued').length > 0, {
+          what: 'the free retry',
+        });
+      } else {
+        await waitForState(h.services, job.id, ['failed', 'parked']);
+      }
+      const done = await h.services.jobs.get(job.id);
+      assert.equal(done.attempts, signedOut ? 0 : 1);
+      const after = await h.services.accounts.get(account.id);
+      assert.equal(after.lastError, signedOut ? 'Authentication failed' : null);
+    });
+  }
 
   for (const diagnostic of ['HTTP 401', 'HTTP 429 rate limited']) {
     it(`counts setup failures without blaming the account for ${diagnostic}`, async t => {

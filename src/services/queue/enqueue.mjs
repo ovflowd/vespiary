@@ -231,7 +231,7 @@ async function prepare(deps, data) {
     provider === (defaults.provider ?? swarm.provider)
   ) {
     data.accountId = defaults.account;
-    data.accountFailover = defaults.accountFailover;
+    data.accountFailover ??= defaults.accountFailover;
   }
   const prefs = project.providerOverrides;
   data.labels = jobLabels(data, project.labels);

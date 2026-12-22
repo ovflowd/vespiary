@@ -18,6 +18,7 @@ import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
 import { reviewHold } from './holds.mjs';
 import { estimateMemory } from './memory.mjs';
 import { schedulingMetadata } from './metadata.mjs';
+import { recordOffer } from './node-holds.mjs';
 import { parkBlocked } from './relations.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { claim, jobSubject } from './rows.mjs';
@@ -328,10 +329,7 @@ const termsCheck = async (deps, request, row) => {
   const { provider, account_id: pinned } = row;
   const accountFailover = schedulingMetadata(row).accountFailover === true;
   if (request.satelliteReady) {
-    return (
-      request.satelliteReady(provider, pinned) ||
-      (accountFailover && request.satelliteReady(provider, null))
-    );
+    return request.satelliteReady(provider, pinned, accountFailover);
   }
   // Legacy satellites cannot confirm a pin from their own store.
   if (request.noFileProjects) {
@@ -386,13 +384,13 @@ const claimFirst = async (deps, request, filter) => {
       const target = decision
         ? { ...candidate, provider: decision.provider }
         : candidate;
-      const estimate = await candidateEstimate(deps, target, request.memory);
-      if (exceedsMemory(request, estimate)) {
-        return undefined;
-      }
       const ready = await termsCheck(deps, request, target);
       if (!ready) {
         continue;
+      }
+      const estimate = await candidateEstimate(deps, target, request.memory);
+      if (exceedsMemory(request, estimate)) {
+        return undefined;
       }
       const claimed = await claim(deps, candidate, {
         ...lease,
@@ -440,6 +438,7 @@ const leaseInTx = async (deps, request) => {
     return stopped ? null : toLeasedJob(replayed);
   }
 
+  await recordOffer(deps, request);
   const node = await nodeRow(deps, request.nodeId);
   const room = await hasRoom(deps, request, node);
 

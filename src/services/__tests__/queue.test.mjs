@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { satelliteReadiness } from '#cluster/lease-terms.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
+import { accountReasons } from '../queue/fallbacks.mjs';
 import { runAgain } from '../queue/rerun.mjs';
 
 /** @import { Project } from '../types.d.ts' */
@@ -1971,6 +1973,39 @@ for (const driver of DRIVERS) {
       assert.equal(retried.metadata.accountFailover, false);
     });
 
+    it('applies a failover-only change to the pin the job keeps', async () => {
+      const { queue, settings } = t.services;
+      const on = { accountFailover: true };
+      const pinned = await enqueue('strict', { accountId: 'primary' });
+      const edit = { ...by, partial: true };
+      const edited = await queue.setModel(pinned.id, on, edit);
+      assert.equal(edited.accountId, 'primary');
+      assert.equal(edited.metadata.accountFailover, true);
+      await queue.park(pinned.id, by);
+      const resumed = await queue.resume(pinned.id, by, {
+        accountFailover: false,
+      });
+      assert.equal(resumed.metadata.accountFailover, false);
+      await queue.cancel(pinned.id, by);
+      const copy = await queue.rerunInput(pinned.id, on);
+      assert.equal(copy.accountId, 'primary');
+      assert.equal(copy.accountFailover, true);
+      const strict = await queue.rerunInput(pinned.id);
+      assert.equal(strict.accountFailover, false);
+      const retried = await queue.retry(pinned.id, by, on);
+      assert.equal(retried.accountId, 'primary');
+      assert.equal(retried.metadata.accountFailover, true);
+
+      await settings.update('swarm', { account: 'team' });
+      const inherited = await enqueue('inherited', on);
+      assert.equal(inherited.accountId, 'team');
+      assert.equal(inherited.metadata.accountFailover, true);
+      await settings.update('swarm', { accountFailover: true });
+      const refused = await enqueue('refused', { accountFailover: false });
+      assert.equal(refused.accountId, 'team');
+      assert.equal(refused.metadata.accountFailover ?? false, false);
+    });
+
     it('clears the old account and failover when switching providers', async () => {
       const job = await enqueue('switch', {
         provider: 'codex',
@@ -2032,6 +2067,139 @@ for (const driver of DRIVERS) {
       assert.equal(changed.attempts, 0);
       const next = await queue.lease({ nodeId: 'n1' });
       assert.equal(next?.id, pinned.id);
+    });
+
+    it('runs Automatic on the CLI login once every managed account is disabled', async () => {
+      const { queue, accounts, settings } = t.services;
+      await settings.update('swarm', { fallbacks: ['claude'] });
+      const account = await reviewedAccount(t.services, {
+        provider: 'codex',
+        label: 'primary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      const strict = await enqueue('strict', { accountId: account.id });
+      const soft = await enqueue('soft', {
+        accountId: account.id,
+        accountFailover: true,
+      });
+      const auto = await enqueue('auto');
+      await accounts.update(account.id, { enabled: false });
+      /** @type {Map<string, string>} */
+      const reasons = new Map();
+      await accountReasons(accounts, reasons);
+      const unavailable = Object.fromEntries(reasons);
+      const leased = await queue.lease({ nodeId: 'n1', unavailable });
+      assert.equal(leased?.id, auto.id);
+      assert.equal(leased.provider, 'codex');
+      const picked = await accounts.pick('codex', { availableOnly: true });
+      assert.equal(picked, null);
+      const none = await queue.lease({ nodeId: 'n1', unavailable });
+      assert.equal(none, null);
+      const held = await queue.holds([]);
+      assert.equal(held.total, 2);
+      for (const { id } of [strict, soft]) {
+        const waiting = await t.services.jobs.get(id);
+        assert.equal(waiting.accountId, account.id);
+        assert.equal(waiting.attempts, 0);
+      }
+    });
+
+    /** @param {string} id @param {'member'|'satellite'} role */
+    const join = (id, role) =>
+      t.services.nodes.register({ id, name: id, role, version: '1' });
+
+    describe('jobs every live node refuses', () => {
+      it('says why a failover pin waits on a satellite without a usable account', async () => {
+        const { queue, accounts, jobs } = t.services;
+        const satellite = await join('sat', 'satellite');
+        const pin = await reviewedAccount(t.services, {
+          provider: 'codex',
+          label: 'primary',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        const job = await enqueue('soft', {
+          accountId: pin.id,
+          accountFailover: true,
+        });
+        const auto = await enqueue('auto', { nodeAffinity: 'elsewhere' });
+        const reason = 'no node has a usable account for this pin';
+        /** @param {readonly string[] | undefined} terms @param {Record<string,string>} [unavailable] */
+        const poll = (terms, unavailable = {}) => {
+          const pendingTerms = terms && [...terms];
+          return queue.lease({
+            nodeId: 'sat',
+            noFileProjects: true,
+            unavailable,
+            pendingTerms,
+            satelliteReady: satelliteReadiness(pendingTerms).satelliteReady,
+          });
+        };
+        const unknown = await queue.holds([satellite]);
+        assert.equal(unknown.total, 0, 'it has not asked for work yet');
+        for (const [pendingTerms, unavailable] of /** @type {const} */ ([
+          [[], {}],
+          [undefined, {}],
+          [[], { codex: 'is signed out' }],
+        ])) {
+          const refused = await poll(pendingTerms, unavailable);
+          assert.equal(refused, null);
+          const held = await queue.holds([satellite]);
+          assert.deepEqual(held, { total: 1, reasons: { [reason]: 1 } });
+          const hold = await queue.jobHold(job.id, [satellite]);
+          assert.equal(hold, reason);
+        }
+        const other = await queue.jobHold(auto.id, [satellite]);
+        assert.equal(other, null, 'no live node matches it');
+
+        await poll(['codex', 'codex:theirs']);
+        const terms = await queue.holds([satellite]);
+        assert.deepEqual(terms.reasons, {
+          'codex account terms need review on its node': 1,
+        });
+
+        const member = await join('member', 'member');
+        const both = await queue.holds([satellite, member]);
+        assert.equal(both.total, 0, 'another node may still take it');
+
+        const leased = await poll(['ready:codex:theirs']);
+        assert.equal(leased?.id, job.id);
+        const after = await queue.jobHold(job.id, [satellite]);
+        assert.equal(after, null);
+        const current = await jobs.get(job.id);
+        assert.equal(current.attempts, 0);
+        const kept = await accounts.get(pin.id);
+        assert.equal(kept.lastError, null);
+      });
+
+      it('says why Automatic waits when accounts are disabled and the CLI is signed out', async () => {
+        const { queue, accounts, settings } = t.services;
+        const node = await join('n1', 'member');
+        const account = await reviewedAccount(t.services, {
+          provider: 'codex',
+          label: 'primary',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        await accounts.update(account.id, { enabled: false });
+        const job = await enqueue('auto');
+        const unavailable = { codex: 'is signed out' };
+        const refused = await queue.lease({ nodeId: 'n1', unavailable });
+        assert.equal(refused, null);
+        const reason =
+          'every managed codex account is disabled and its CLI is signed out';
+        const held = await queue.holds([node]);
+        assert.deepEqual(held, { total: 1, reasons: { [reason]: 1 } });
+        const hold = await queue.jobHold(job.id, [node]);
+        assert.equal(hold, reason);
+
+        await settings.update('swarm', { fallbacks: ['claude'] });
+        const routed = await queue.holds([node]);
+        assert.equal(routed.total, 0, 'a fallback can run it');
+        const leased = await queue.lease({ nodeId: 'n1', unavailable });
+        assert.equal(leased?.provider, 'claude');
+      });
     });
 
     it('holds an upgrade review without consuming a job attempt', async () => {

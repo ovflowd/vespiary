@@ -51,14 +51,6 @@ export const fallbackPolicy = async (deps, request) => {
 export const accountReasons = async (service, reasons) => {
   const accounts = await service.list();
   for (const provider of new Set(accounts.map(a => a.provider))) {
-    if (
-      !accounts.some(
-        account => account.provider === provider && account.enabled
-      )
-    ) {
-      reasons.set(provider, 'has no enabled accounts');
-      continue;
-    }
     const { reason } = await service.resolve(provider);
     if (!reason) {
       continue;

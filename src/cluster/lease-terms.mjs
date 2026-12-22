@@ -2,6 +2,20 @@ import { PROVIDER_IDS } from '#config/constants.mjs';
 
 /** @import { LeaseRequest } from './types.d.ts' */
 
+/** Check the terms of the account a run would pick, not of a better ranked one
+ * that is signed out or limited.
+ * @param {NonNullable<LeaseRequest['accounts']>} accounts - Satellite account picker
+ * @param {string} provider - Provider
+ * @param {boolean} recordUse - Record an actual attempt
+ */
+const automaticReady = async (accounts, provider, recordUse) => {
+  const { account, reason } = await accounts.resolve(provider);
+  if (reason) {
+    return false;
+  }
+  return accounts.ready(provider, account?.id ?? null, recordUse);
+};
+
 /** Preview automatic and pinned targets without turning polling into use.
  * @param {LeaseRequest} request - Satellite account picker and capacity
  * @param {boolean} [supported] - Primary accepts per-target holds
@@ -12,7 +26,7 @@ export const termsOffer = async ({ accounts, providerLimits }, supported) => {
   }
   const pendingTerms = [];
   for (const provider of PROVIDER_IDS) {
-    const ready = await accounts.ready(provider, null, false);
+    const ready = await automaticReady(accounts, provider, false);
     if (!ready) {
       pendingTerms.push(provider);
     }
@@ -20,15 +34,18 @@ export const termsOffer = async ({ accounts, providerLimits }, supported) => {
   // Keep the existing wire format. Older primaries ignore ready markers.
   const enabled = await accounts.list({ enabled: true });
   for (const { provider, id } of enabled) {
+    if (supported) {
+      const { reason } = await accounts.resolve(provider, { pinned: id });
+      if (reason) {
+        continue;
+      }
+    }
     const ready = await accounts.ready(provider, id, false);
     const key = `${provider}:${id}`;
     if (!ready) {
       pendingTerms.push(key);
     } else if (supported) {
-      const selected = await accounts.resolve(provider, { pinned: id });
-      if (!selected.reason) {
-        pendingTerms.push(`ready:${key}`);
-      }
+      pendingTerms.push(`ready:${key}`);
     }
   }
   if (supported) {
@@ -48,12 +65,24 @@ export const termsOffer = async ({ accounts, providerLimits }, supported) => {
  */
 export const satelliteReadiness = keys => {
   const offered = new Set(keys);
+  /** @param {string} prefix - Target */
+  const offers = prefix => keys?.some(key => key.startsWith(prefix)) ?? false;
   /** @type {Set<string>} */
   const held = new Set();
   /** @param {string} provider - Effective provider
-   * @param {string|null} pinned - Job pin */
-  const check = (provider, pinned) => {
-    const key = pinned ? `${provider}:${pinned}` : provider;
+   * @param {string|null} pinned - Job pin
+   * @param {boolean} [accountFailover] - Another managed account may run it */
+  const check = (provider, pinned, accountFailover = false) => {
+    let key = pinned ? `${provider}:${pinned}` : provider;
+    if (pinned && accountFailover) {
+      // A pinned run never falls back to the CLI's own login.
+      if (offers(`ready:${provider}:`)) {
+        return true;
+      }
+      if (!offered.has(key) && offers(`${provider}:`)) {
+        key = provider;
+      }
+    }
     if (!offered.has(key)) {
       return !pinned || offered.has(`ready:${key}`);
     }
@@ -70,9 +99,14 @@ export const satelliteReadiness = keys => {
  */
 export const recordHeldTerms = async ({ accounts }, pending, held) => {
   for (const key of pending ?? []) {
-    if (!key.startsWith('ready:') && held?.includes(key)) {
-      const [provider, pinned] = key.split(':');
-      await accounts?.ready(provider, pinned ?? null);
+    if (!accounts || key.startsWith('ready:') || !held?.includes(key)) {
+      continue;
+    }
+    const [provider, pinned] = key.split(':');
+    if (pinned) {
+      await accounts.ready(provider, pinned);
+    } else {
+      await automaticReady(accounts, provider, true);
     }
   }
 };

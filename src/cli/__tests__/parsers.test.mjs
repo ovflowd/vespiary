@@ -10,6 +10,7 @@ import { imageCommand } from '#updates/system.mjs';
 
 import { capabilityList } from '../arguments.mjs';
 import { attachArgs } from '../commands/orchestrator.mjs';
+import { accountBody } from '../commands/queue-changes.mjs';
 import { actionCell, printItems } from '../commands/updates-items.mjs';
 import { uncheckedNames } from '../commands/updates.mjs';
 import {
@@ -460,4 +461,14 @@ describe('updates action cell', () => {
       'newer than the latest release 0.2.0'
     );
   });
+});
+
+it('sends --account-failover without --account', () => {
+  const accountFailover = true;
+  assert.deepEqual(accountBody({ accountFailover }), { accountFailover });
+  assert.deepEqual(accountBody({ account: 'auto', accountFailover }), {
+    accountId: null,
+    accountFailover,
+  });
+  assert.deepEqual(accountBody({}), {});
 });

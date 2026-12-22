@@ -852,7 +852,8 @@ for (const provider of /** @type {const} */ (['codex', 'claude'])) {
     const account = await accounts.create({
       provider,
       label: 'legacy',
-      authKind: 'cli_login',
+      authKind: 'api_key',
+      secret: 'test',
     });
     const key = `${provider}:${account.id}`;
     await kv.set('integration.terms', key, { version: 'old' });
@@ -882,6 +883,18 @@ for (const provider of /** @type {const} */ (['codex', 'claude'])) {
     const waiting = await primary.services.jobs.get(job.id);
     assert.equal(waiting.state, 'queued');
     assert.equal(waiting.attempts, 0);
+    const nodes = await primary.services.nodes.list();
+    for (const { id } of nodes) {
+      if (id !== 'n_terms') {
+        await primary.services.nodes.setDraining(id, true, { by: 'test' });
+      }
+    }
+    const response = await primary.adminFetch(`/api/v1/jobs/${job.id}`);
+    const detail = await response.json();
+    assert.equal(
+      detail.accountHold,
+      `${provider} account terms need review on its node`
+    );
     const pending = await pendingReviews(satellite.services);
     assert.deepEqual(
       pending.map(item => item.id),

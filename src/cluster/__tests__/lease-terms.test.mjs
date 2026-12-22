@@ -93,3 +93,101 @@ for (const provider of /** @type {const} */ (['codex', 'claude'])) {
     assert.equal(picked?.id, pin.id);
   });
 }
+
+it('checks the terms of the satellite account that would run', async () => {
+  await using satellite = await createTestServices();
+  const { accounts, kv } = satellite.services;
+  const signedOut = await accounts.create({
+    provider: 'codex',
+    label: 'signed out',
+    authKind: 'cli_login',
+  });
+  const usable = await accounts.create({
+    provider: 'codex',
+    label: 'usable',
+    authKind: 'api_key',
+    secret: 'test',
+  });
+  const receipt = { version: TERMS.codex.version };
+  await kv.set('integration.terms', `codex:${signedOut.id}`, receipt);
+  await kv.set('integration.terms', `codex:${usable.id}`, { version: 'old' });
+
+  for (const pinned of [null, 'primary']) {
+    const { pendingTerms } = await termsOffer({ accounts }, true);
+    const { satelliteReady, held } = satelliteReadiness(pendingTerms);
+    assert.equal(satelliteReady?.('codex', pinned, true), false);
+    assert.deepEqual([...held], ['codex']);
+    await recordHeldTerms({ accounts }, pendingTerms, [...held]);
+    const pending = await pendingReviews(satellite.services);
+    assert.deepEqual(
+      pending.map(item => item.id),
+      [`agent:${usable.id}`]
+    );
+  }
+
+  await kv.set('integration.terms', `codex:${usable.id}`, receipt);
+  const { pendingTerms } = await termsOffer({ accounts }, true);
+  const { satelliteReady } = satelliteReadiness(pendingTerms);
+  assert.equal(satelliteReady?.('codex', null), true);
+  assert.equal(satelliteReady?.('codex', 'primary', true), true);
+  assert.equal(satelliteReady?.('codex', 'primary', false), false);
+  const picked = await accounts.pick('codex', { availableOnly: true });
+  assert.equal(picked?.id, usable.id);
+});
+
+it('leases a failover pin only to a satellite with a usable managed account', async () => {
+  await using primary = await createTestServices();
+  await using satellite = await createTestServices();
+  await createProject(primary.services);
+  const input = /** @type {const} */ ({
+    provider: 'claude',
+    label: 'team',
+    authKind: 'api_key',
+    secret: 'test',
+  });
+  const pin = await primary.services.accounts.create(input);
+  const { queue, jobs } = primary.services;
+  const job = await queue.enqueue(
+    {
+      project: 'demo',
+      title: 'soft',
+      prompt: 'run',
+      provider: 'claude',
+      accountId: pin.id,
+      accountFailover: true,
+      maxAttempts: 1,
+    },
+    { by: 'test' }
+  );
+  const { accounts, kv } = satellite.services;
+  const lease = async () => {
+    const { pendingTerms } = await termsOffer({ accounts }, true);
+    return queue.lease({
+      nodeId: 'sat',
+      noFileProjects: true,
+      unavailable: {},
+      satelliteReady: satelliteReadiness(pendingTerms).satelliteReady,
+    });
+  };
+  const standalone = await lease();
+  assert.equal(standalone, null, 'its CLI login cannot stand in for a pin');
+  const waiting = await jobs.get(job.id);
+  assert.equal(waiting.attempts, 0);
+
+  const other = await accounts.create(input);
+  await kv.set('integration.terms', `claude:${other.id}`, {
+    version: TERMS.claude.version,
+  });
+  await accounts.update(other.id, { enabled: false });
+  const disabled = await lease();
+  assert.equal(disabled, null);
+  await accounts.update(other.id, { enabled: true });
+  const leased = await lease();
+  assert.equal(leased?.id, job.id);
+  const picked = await accounts.pick('claude', {
+    pinned: pin.id,
+    accountFailover: true,
+    availableOnly: true,
+  });
+  assert.equal(picked?.id, other.id);
+});

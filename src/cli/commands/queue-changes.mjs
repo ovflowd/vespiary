@@ -264,10 +264,9 @@ export const accountOptions = command =>
     .option('--account-failover', 'allow another account of the provider');
 
 /** @param {Record<string,any>} opts - Command flags */
-export const accountBody = opts =>
-  opts.account
-    ? {
-        accountId: opts.account === 'auto' ? null : opts.account,
-        ...(opts.accountFailover && { accountFailover: true }),
-      }
-    : {};
+export const accountBody = opts => ({
+  ...(opts.account && {
+    accountId: opts.account === 'auto' ? null : opts.account,
+  }),
+  ...(opts.accountFailover && { accountFailover: true }),
+});

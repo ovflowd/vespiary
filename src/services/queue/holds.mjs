@@ -7,6 +7,7 @@ import { childRoot } from '../review/children.mjs';
 import { fromJson, inProjects, jobSearch, whereClause } from '../utils.mjs';
 import { routeJob } from './fallbacks.mjs';
 import { schedulingMetadata } from './metadata.mjs';
+import { nodeHold, offerReader } from './node-holds.mjs';
 
 /** @import { NodeInfo, QueueDeps } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -36,6 +37,41 @@ const matching = (nodes, row) => {
       (!row.node_affinity || node.id === row.node_affinity) &&
       runsProviderJobs(node.platform, row.provider) &&
       labels.every(label => node.labels.includes(label))
+  );
+};
+
+/**
+ * @param {NodeInfo[]} nodes - Node heartbeats
+ * @param {number} now - Snapshot time
+ */
+const liveNodes = (nodes, now) =>
+  nodes.filter(
+    node => runsAgents(node) && now - node.lastSeenAt <= STALE_AFTER_MS
+  );
+
+/**
+ * Why every live node leaves one queued job, when none of them can run it.
+ * @param {QueueDeps} deps - Queue services
+ * @param {string} id - Job
+ * @param {NodeInfo[]} nodes - Node heartbeats
+ */
+export const jobHold = async (deps, id, nodes) => {
+  const row = await deps.store.get(
+    "SELECT * FROM jobs WHERE id = ? AND state = 'queued'",
+    [id]
+  );
+  if (!row) {
+    return null;
+  }
+  const now = deps.clock.now();
+  const targets = matching(liveNodes(nodes, now), row);
+  const { fallbacks } = await deps.settings.get('swarm');
+  const accounts = await deps.accounts.list();
+  return nodeHold(
+    deps,
+    row,
+    targets.filter(node => !node.draining),
+    { offerOf: offerReader(deps), accounts, fallbacks, now }
   );
 };
 
@@ -71,9 +107,7 @@ export async function holds(deps, nodes, query = {}) {
     return held;
   }
   const now = deps.clock.now();
-  const live = nodes.filter(
-    node => runsAgents(node) && now - node.lastSeenAt <= STALE_AFTER_MS
-  );
+  const live = liveNodes(nodes, now);
   const { review, fallbacks } = await deps.settings.get('swarm');
   const limits = await providerLimits(deps, now);
   for (const row of rows) {
@@ -113,12 +147,13 @@ async function holdReason(deps, row, { live, paused, limits, now, fallbacks }) {
   ) {
     return 'memory pressure';
   }
-  return providerHold(deps, row, {
+  const provider = await providerHold(deps, row, {
     ...limits,
     now,
     fallbacks,
     nodeId: ready[0]?.id ?? row.node_affinity ?? '',
   });
+  return provider ?? nodeHold(deps, row, ready, { ...limits, now, fallbacks });
 }
 
 /** Distinguish recent errors from account and usage-window resets.
@@ -147,7 +182,13 @@ async function providerLimits(deps, now) {
       reasons.set(provider, cooling ? 'provider cooldown' : detail);
     }
   }
-  return { limited, reasons, accountHold: accountHolds(deps) };
+  return {
+    limited,
+    reasons,
+    accounts,
+    accountHold: accountHolds(deps),
+    offerOf: offerReader(deps),
+  };
 }
 
 /** Allow an eligible fallback to bypass a primary provider hold.

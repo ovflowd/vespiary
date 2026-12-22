@@ -22,6 +22,12 @@ export const MAX_WORK_CLAIM_TTL_MIN = 24 * 60;
 /** How often the guard looks at the session. */
 export const TICK_MS = 10_000;
 
+/** How long to wait before trusting an empty prompt on a second look. */
+export const REDRAW_MS = 500;
+
+/** How long unsent text may hold an account change before an alert. */
+export const ACCOUNT_WAIT_ALERT_MS = 5 * 60_000;
+
 /**
  * The pause between typing a line and pressing Enter, so the TUI has drawn it.
  */

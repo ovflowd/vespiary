@@ -64,6 +64,13 @@ export class OrchestratorRuntime {
   /** @type {string | null} */
   lastError = null;
 
+  /**
+   * Unsent text that holds an account change.
+   *
+   * @type {{ since: number, alerted: boolean } | null}
+   */
+  draftWait = null;
+
   /** @type {Observation} */
   lastObservation = {
     busy: false,

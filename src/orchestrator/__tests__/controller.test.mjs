@@ -786,7 +786,7 @@ describe('orchestrator controller (tmux mode)', () => {
     const start = new Date(h.clock.now());
     await utimes(join(home, '.credentials.json'), start, start);
     await h.orchestrator.tick();
-    h.tmux.state.pane = '⏺ Ready.\n\n❯ \n  ? for shortcuts\n';
+    h.tmux.state.pane = READY_PANE;
     h.clock.advance(10 * MIN);
     await h.orchestrator.tick();
     const other = await addAccount(h, 'main');
@@ -2367,6 +2367,73 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     const status = await h.orchestrator.status();
     assert.equal(status.session?.accountId, only.id);
     assert.equal(h.tmux.sessions.length, 1);
+  });
+
+  for (const [kind, pane, blocker] of [
+    ['a draft', '> my draft\n  second line', 'draft in prompt'],
+    ['a collapsed paste', '> [Pasted text #1 +5 lines]', 'draft in prompt'],
+    ['a dialog', DIALOG_PANE, 'dialog or selection open'],
+    ['an unreadable prompt', 'redrawing', 'no readable prompt'],
+  ]) {
+    it(`keeps ${kind} until the prompt is empty before changing accounts`, async () => {
+      await open({}, 'tmux');
+      const pin = await addAccount(h, 'primary');
+      const other = await addAccount(h, 'other');
+      await h.services.settings.update('orchestrator', {
+        account: pin.id,
+        accountFailover: true,
+      });
+      await h.orchestrator.tick();
+      h.tmux.state.pane = String(pane);
+      await h.services.accounts.setCooldown(pin.id, {
+        until: h.clock.now() + 60 * MIN,
+        error: 'usage limit',
+      });
+      await h.orchestrator.tick();
+      const waiting = await h.orchestrator.status();
+      assert.equal(waiting.session?.accountId, pin.id);
+      assert.equal(waiting.error, `Account change is waiting: ${blocker}`);
+      assert.equal(h.tmux.state.pane, pane);
+      assert.deepEqual(h.tmux.typed, []);
+      // A strict pin that stops working ends its session the same way.
+      await h.services.settings.update('orchestrator', {
+        accountFailover: false,
+      });
+      await h.services.accounts.update(pin.id, { enabled: false });
+      await h.orchestrator.tick();
+      assert.equal(h.tmux.state.kills, 0);
+      await h.services.settings.update('orchestrator', {
+        accountFailover: true,
+      });
+
+      h.tmux.state.pane = READY_PANE;
+      await h.orchestrator.tick();
+      const moved = await h.orchestrator.status();
+      assert.equal(moved.session?.accountId, other.id);
+      assert.equal(moved.error, null);
+    });
+  }
+
+  it('leaves a sign-in screen for another account, and forgets a change that is no longer due', async () => {
+    await open({}, 'tmux');
+    const first = await addAccount(h, 'first');
+    await h.orchestrator.tick();
+    const other = await addAccount(h, 'other');
+    h.tmux.state.pane = '> my draft';
+    await h.services.accounts.update(first.id, { enabled: false });
+    await h.orchestrator.tick();
+    await h.services.accounts.update(first.id, { enabled: true });
+    await h.orchestrator.tick();
+    const kept = await h.orchestrator.status();
+    assert.equal(kept.session?.accountId, first.id);
+    assert.equal(kept.error, null);
+
+    h.tmux.state.pane =
+      'Select login method:\n❯ 1. Claude account with subscription\n  2. Anthropic Console account\n';
+    await h.services.accounts.update(first.id, { enabled: false });
+    await h.orchestrator.tick();
+    const moved = await h.orchestrator.status();
+    assert.equal(moved.session?.accountId, other.id);
   });
 
   it('moves a running orchestrator off a disabled soft pin and reports a strict hold', async () => {

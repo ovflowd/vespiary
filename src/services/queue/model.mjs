@@ -440,7 +440,7 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
     }
     const metadata = schedulingMetadata(row);
     const account = accountEdit(row, metadata, { provider, patch }, actor);
-    await changeAccount(deps, id, metadata, account);
+    await changeAccount(deps, row, metadata, account);
     const edit = await resolveModelEdit(deps, row, provider, {
       patch,
       partial: actor.partial,

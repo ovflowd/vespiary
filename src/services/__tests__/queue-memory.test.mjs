@@ -74,6 +74,44 @@ for (const driver of DRIVERS) {
     assert.equal(history.profiles, 2048);
   });
 
+  it(`does not hold memory for a job whose account cannot run (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const project = await createProject(t.services);
+    const { accounts, queue } = t.services;
+    const disabled = await accounts.create({
+      provider: 'codex',
+      label: 'primary',
+      authKind: 'api_key',
+      secret: 'test',
+      enabled: false,
+    });
+    const blocked = await queue.enqueue(
+      {
+        project: project.id,
+        title: 'Design',
+        prompt: 'Design',
+        provider: 'codex',
+        accountId: disabled.id,
+        priority: 10,
+      },
+      { by: 'test' }
+    );
+    await t.store.run('UPDATE jobs SET memory_retry = ? WHERE id = ?', [
+      3 * gib,
+      blocked.id,
+    ]);
+    const ready = await queue.enqueue(
+      { project: project.id, title: 'Build', prompt: 'Build' },
+      { by: 'test' }
+    );
+    const lease = await queue.lease({
+      nodeId: 'n1',
+      memory: { ...offer, free: 2 * gib },
+      memoryBlocked: () => assert.fail('A held pin reserved memory'),
+    });
+    assert.equal(lease?.id, ready.id);
+  });
+
   it(`retries a confirmed OOM once without using an attempt (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const project = await createProject(t.services);

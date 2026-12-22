@@ -146,8 +146,10 @@ export function SpawnAction({ job, sub, finding, findingKey, label }) {
     while (titles.length) {
       await api.post('/queue', {
         project: job.projectId,
-        accountId: choice.account,
-        accountFailover: choice.accountFailover,
+        ...(choice.account !== undefined && {
+          accountId: choice.account,
+          accountFailover: choice.accountFailover,
+        }),
         title: titles[0],
         prompt: sub ? `${titles[0]}\n${prompt}` : prompt,
         mode,

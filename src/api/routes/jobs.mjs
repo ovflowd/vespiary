@@ -193,16 +193,21 @@ const getJob = async (ctx, request) => {
     };
   }
   const stack = await ctx.services.jobs.tree(job);
-  let selected;
+  let accountHold;
   if (auth.role === 'admin' && job.state === 'queued') {
-    selected = await ctx.services.accounts.resolve(job.provider, {
+    const { reason } = await ctx.services.accounts.resolve(job.provider, {
       pinned: job.accountId,
       accountFailover: job.metadata.accountFailover === true,
     });
+    accountHold = reason;
+    if (!accountHold) {
+      const nodes = await ctx.services.nodes.list();
+      accountHold = await ctx.services.queue.jobHold(id, nodes);
+    }
   }
   return {
     ...decorated,
-    ...(selected?.reason && { accountHold: selected.reason }),
+    ...(accountHold && { accountHold }),
     stack,
     resources,
     ...(catalog ? { catalog } : {}),
