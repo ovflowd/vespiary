@@ -77,6 +77,34 @@ export const latestVersion = async (lib, timeoutMs) => {
 };
 
 /**
+ * Drops messages that the phone hands over later, because the phone chooses
+ * their sender. Only the `requestId` key marks one: the phone also chooses its
+ * value, and Baileys' event buffer drops it before any listener runs.
+ *
+ * @param {WASocket['ev']} ev - The socket's events
+ * @param {Logger} logger - Logger
+ * @returns {void}
+ */
+const dropPhoneMessages = (ev, logger) => {
+  const emit = ev.emit.bind(ev);
+
+  /**
+   * Emits an event, unless it is a message from the phone.
+   *
+   * @type {typeof ev.emit}
+   */
+  ev.emit = (event, data) => {
+    if (event === 'messages.upsert' && 'requestId' in data) {
+      logger.warn('whatsapp message handed over by the phone ignored');
+
+      return false;
+    }
+
+    return emit(event, data);
+  };
+};
+
+/**
  * Creates a linked-device socket over a stored session.
  *
  * @param {any} lib - Baileys
@@ -89,7 +117,7 @@ export const makeSocket = (lib, { auth, version, logger }) => {
     ? lib.makeCacheableSignalKeyStore(auth.state.keys, logger)
     : auth.state.keys;
 
-  return lib.makeWASocket({
+  const socket = lib.makeWASocket({
     ...(version ? { version } : {}),
     auth: { creds: auth.state.creds, keys },
     logger,
@@ -105,4 +133,8 @@ export const makeSocket = (lib, { auth, version, logger }) => {
      */
     getMessage: async () => undefined,
   });
+
+  dropPhoneMessages(socket.ev, logger);
+
+  return socket;
 };

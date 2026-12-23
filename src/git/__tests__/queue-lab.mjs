@@ -90,10 +90,13 @@ export async function lab(t, policy) {
     return work('rev-parse', 'HEAD');
   }
   /** @param {string} resultSummary - Reply
-   * @param {object} metadata - Git evidence */
+   * @param {{mergeBranch?:string,[key:string]:unknown}} metadata - Git evidence */
   async function finish(resultSummary, metadata) {
     const job = await queue.lease({ nodeId: 'node' });
     assert.ok(job);
+    await queue.markRunning(job.id, job.leaseToken, {
+      branch: metadata.mergeBranch,
+    });
     await queue.complete(job.id, job.leaseToken, {
       resultSummary,
       metadata: { mergeSource: digest(source), ...metadata },

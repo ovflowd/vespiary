@@ -1,4 +1,5 @@
 import { testAccount } from '#git/checks.mjs';
+import { signInExpiry } from '#git/credentials.mjs';
 import { parseRemote } from '#git/remote.mjs';
 
 import { integration, joinDetail, stampOf, usersOfKind } from '../shared.mjs';
@@ -172,7 +173,8 @@ const list = async (services, { now }) => {
   const accounts = await services.git.listAccounts();
   const users = await usersByAccount(services);
 
-  return accounts.map(account => {
+  return accounts.map(record => {
+    const account = { ...record, expiresAt: signInExpiry(record, now) };
     const { status, detail } = accountStatus(account, now);
 
     return integration({

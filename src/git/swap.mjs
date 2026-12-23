@@ -1,4 +1,3 @@
-import { conflict } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import { hostRequest } from './http.mjs';
@@ -20,7 +19,13 @@ export async function swap(options, target, request = globalThis.fetch) {
   const token = hostToken(transport, repo?.host);
   const ref = `refs/heads/${base}`;
   if (token && repo && /^[\w.-]+(?:\/[\w.-]+)+$/.test(repo.path)) {
-    const api = await canFastForward(request, { ...repo, base, method, token });
+    // Nothing is sent yet, so a failed lookup only rules out the API.
+    const api = await canFastForward(request, {
+      ...repo,
+      base,
+      method,
+      token,
+    }).catch(() => false);
     if (api) {
       const response = await hostRequest(
         request,
@@ -28,16 +33,6 @@ export async function swap(options, target, request = globalThis.fetch) {
         { token, method: 'PATCH', body: { sha: head, force: false } }
       );
       return githubResult(response, head);
-    }
-    if (repo.host === 'gitlab.com') {
-      const branch = await hostRequest(
-        request,
-        `https://gitlab.com/api/v4/projects/${encodeURIComponent(repo.path)}/repository/branches/${encodeURIComponent(base)}`,
-        { token }
-      );
-      if (branch.status !== 200 || branch.body?.commit?.id !== expected) {
-        throw conflict('GitLab base changed or unavailable');
-      }
     }
   }
   const result = await runCommand(

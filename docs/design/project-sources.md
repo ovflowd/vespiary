@@ -133,8 +133,8 @@ modified, deleted, from the git diff against the snapshot commit) and opens an a
 3. A new snapshot is pulled and committed, so the next job starts from what is now there.
 
 A denied or expired approval leaves the remote untouched and the branch in place. Read-only jobs
-never push. "Rollback" for a file project is a job (or `vespiary projects push --revert <job>`)
-that writes the snapshot's previous contents back, through the same approval.
+never push. "Rollback" for a file project is a job that writes the snapshot's
+previous contents back, through the same approval.
 
 ## Credentials
 

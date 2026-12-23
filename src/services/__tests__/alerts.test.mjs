@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
 import { setup, finish, awaitRetry } from './review-fixtures.mjs';
@@ -184,13 +185,13 @@ it('tracks overlapping account resets without model windows', async () => {
             usedPercent: 95,
             observedAt: now,
             windowMinutes: null,
-            resetsAt: now + 100 * (index + 1),
+            resetsAt: now + 2 * MINUTE_MS * (index + 1),
           },
         ],
       });
     }
     for (const expected of [1, 0]) {
-      t.clock.advance(100);
+      t.clock.advance(2 * MINUTE_MS);
       await t.services.eventsLog.sweepAlerts();
       const alerts = await t.services.eventsLog.recent({ types: ['alert'] });
       assert.equal(alerts.filter(e => !e.data.resolved).length, expected);

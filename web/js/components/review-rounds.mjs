@@ -121,7 +121,7 @@ function Attempt({ round, next, label, commitRoot, job }) {
     ${round.rulings?.map((/** @type {any} */ item) => html`<p>${item.id} ${item.status} · ${item.detail}</p>`)}
     ${rows.map(row => html`<${Finding} commitRoot=${commitRoot} row=${row} round=${round} job=${job} />`)}
     ${links.map(id => html`<${FollowUp} id=${id} />`)}
-    ${round.triage && html`<p><a href=${href(jobPath(round.triage.jobId))}>Independent triage</a><${RelatedRunAgain} id=${round.triage.jobId} /></p>`}
+    ${round.triage && html`<p><a href=${href(jobPath(round.triage.jobId))}>Independent triage</a></p>`}
   <//>`;
 }
 

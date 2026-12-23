@@ -38,3 +38,29 @@ VALUES(?,?,'work','task',?,?,'codex','ro',1,'queued',1,'tester',1,1,?)`,
     );
   });
 }
+
+// The API waits for the migrations, so they must not read every job again for
+// each job.
+it('looks up linked jobs by key while it upgrades SQLite', async () => {
+  await using t = await createTestStore('sqlite', { migrate: false });
+  const { store } = t;
+  const steps = [];
+  for (const migration of MIGRATIONS) {
+    if (!/^0(?:54|67)_/.test(migration.id)) {
+      await migrate(store, { migrations: [migration] });
+      continue;
+    }
+    const statements = migration.sqlite.split(/;\n/);
+    for (const sql of statements.filter(part => part.trim())) {
+      const plan = await store.all(`EXPLAIN QUERY PLAN ${sql}`);
+      steps.push(...plan.map(step => step.detail));
+      await store.exec(sql);
+    }
+  }
+  const plan = steps.join('\n');
+  assert.match(
+    plan,
+    /RECURSIVE STEP\nSCAN s\nSEARCH child USING .*\(parent=\?\)/
+  );
+  assert.match(plan, /SCAN l\nSEARCH p USING .*\bid=\?\)/);
+});

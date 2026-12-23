@@ -66,23 +66,24 @@ export const drainOutcomes = async (deps, completed, discover) => {
   const pending = await kv.keys(namespace);
   for (const key of pending) {
     const lease = `${namespace}:${key}`;
-    const holder = randomToken(12);
     try {
       /** @type {Pending|undefined} */
       const saved = await kv.get(namespace, key);
       if (!saved || saved.needsVerification) {
         continue;
       }
-      const claim = await leases.acquire(lease, holder, 10 * MINUTE_MS);
-      if (!claim.acquired || !claim.lease) {
+      // A failed try keeps its lease, which is the pause before the next one.
+      const claim = await leases.acquire(
+        lease,
+        randomToken(12),
+        10 * MINUTE_MS
+      );
+      if (!claim.acquired) {
         continue;
       }
-      try {
-        /** @type {Pending|undefined} */
-        const outcome = await kv.get(namespace, key);
-        if (!outcome || outcome.needsVerification) {
-          continue;
-        }
+      /** @type {Pending|undefined} */
+      const outcome = await kv.get(namespace, key);
+      if (outcome && !outcome.needsVerification) {
         const { job, when, commit, refs } = outcome;
         await completed(job, when, commit);
         if (when === 'finish') {
@@ -101,12 +102,11 @@ export const drainOutcomes = async (deps, completed, discover) => {
             { jobId: job.id, when },
             'Pending issue outcome needs endpoint verification'
           );
-          continue;
+        } else {
+          await kv.delete(namespace, key);
         }
-        await kv.delete(namespace, key);
-      } finally {
-        await leases.release(lease, holder, claim.lease.epoch);
       }
+      await leases.forget(lease);
     } catch {
       deps.log.warn('Will retry pending issue outcome');
     }
@@ -129,7 +129,10 @@ async function hasUnverified({ projects, provider }, job, when) {
   if (!items.length) {
     return false;
   }
-  const project = await projects.get(job.projectId);
+  const project = await projects.find(job.projectId);
+  if (!project) {
+    return false;
+  }
   const policy = policyOf(project);
   const comment =
     when === 'finish' ? policy.commentOnFinish : policy.commentOnLanding;

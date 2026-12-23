@@ -55,7 +55,7 @@ export const STATUS_REASONS = /** @type {const} */ ([
 ]);
 
 export const TEST_TEXT =
-  'Messages from Vespiary arrive here: progress, questions, approvals and the daily brief.';
+  'This group works: mention me here to ask something, or send /status. What I send on my own goes by private message.';
 
 /**
  * An owner's chat message is the owner talking in the session: it jumps the

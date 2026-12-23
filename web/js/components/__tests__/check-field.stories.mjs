@@ -42,8 +42,8 @@ export const Unchecked = { args: { checked: false } };
 /** @type {StoryObj<typeof CheckField>} */
 export const WithHint = {
   args: {
-    label: 'Prefers direct messages',
-    hint: 'The orchestrator writes to them in private, not in the group.',
+    label: 'observer',
+    hint: 'Can read the dashboard and ask questions.',
   },
 };
 

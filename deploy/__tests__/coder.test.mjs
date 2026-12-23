@@ -292,6 +292,8 @@ describe('Coder template for Azure VMs', async () => {
         );
         assert.deepEqual(vm.get(key), expected, key);
       }
+      // Not shipped in any of them, since bubblewrap fails under it.
+      assert.equal(vm.get('RestrictSUIDSGID'), undefined);
     });
   }
 

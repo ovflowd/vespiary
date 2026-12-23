@@ -159,6 +159,7 @@ export const useResource = (loader, deps, options = {}) => {
   /** @param {T} value - Data returned by a successful write */
   const replace = value => {
     controller.current?.abort();
+    controller.current = null;
     setData(value);
     setError(null);
     setLoading(false);

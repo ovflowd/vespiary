@@ -111,13 +111,18 @@ it('names the files and the way on if only an agent could resolve a conflict', a
   const [{ entries }] = await lanes(ctx);
   const fix = await t.services.jobs.get(String(entries[0].fix));
   assert.equal(fix.baseRef, 'main');
+  // The approved work stays while its fix runs, and goes on without it.
+  await processProject(ctx, p);
+  const retry = { action: /** @type {const} */ ('retry'), id };
+  await assert.rejects(control(ctx, retry, 'owner', true), /fix round/);
+  await t.services.queue.cancel(fix.id, { by: 'owner' });
 
   // Another target or other settings can change the outcome.
   await commit('later', { later: 'later\n' });
   await publish('HEAD');
   same = await settled();
   assert.equal(same, false);
-  await control(ctx, { action: 'retry', id }, 'owner', true);
+  await control(ctx, retry, 'owner', true);
   await repo.drain(id);
   same = await settled();
   assert.equal(same, true);

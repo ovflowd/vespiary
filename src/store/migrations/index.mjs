@@ -74,6 +74,7 @@ import * as grokPermissions from './073_grok_permissions.mjs';
 import * as memoryVersions from './074_memory_versions.mjs';
 import * as alertLifecycle from './077_alert_lifecycle.mjs';
 import * as followupTriage from './078_followup_triage.mjs';
+import * as approvalsInDm from './079_approvals_in_dm.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -155,4 +156,5 @@ export const MIGRATIONS = [
   memoryVersions,
   alertLifecycle,
   followupTriage,
+  approvalsInDm,
 ];

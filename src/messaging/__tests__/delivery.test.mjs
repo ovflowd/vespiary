@@ -539,7 +539,7 @@ describe('notifications', () => {
     assert.deepEqual(groups(h), []);
   });
 
-  it('sends a question for someone who prefers DMs privately and tells no group', async () => {
+  it('sends a question privately and tells no group', async () => {
     h = await createHarness();
     await notify(h, { kind: 'question', text: 'Which branch?', to: ['carol'] });
     const [dm] = dms(h);

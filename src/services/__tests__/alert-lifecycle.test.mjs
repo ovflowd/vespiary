@@ -400,13 +400,16 @@ for (const driver of DRIVERS) {
       await using t = await createTestServices({ driver });
       const failed = await raise(t, 'orchestrator.failed');
       const dialog = await raise(t, 'orchestrator.dialog');
+      const prompt = await raise(t, 'orchestrator.prompt');
       await enter(t, 'idle');
       let now = await outcomes(t);
       assert.equal(now[dialog], null);
+      assert.equal(now[prompt], null);
       await enter(t, 'working');
       await enter(t, 'idle');
       now = await outcomes(t);
       assert.equal(now[dialog], 'Orchestrator recovered');
+      assert.equal(now[prompt], 'Orchestrator recovered');
       // The orchestrator ends this one itself once a session lasts.
       assert.equal(now[failed], null);
     });

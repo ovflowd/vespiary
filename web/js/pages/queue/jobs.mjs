@@ -49,13 +49,24 @@ export const matchingIds = async (query, signal) => {
 
 /**
  * @param {QueueQuery} query - Applied filters
+ * @param {boolean} [merging] - The Merge queue tab is open, which shows no jobs
  */
-export const useJobs = query => {
+export const useJobs = (query, merging = false) => {
   const { view, project, state, q } = query;
-  const key = JSON.stringify([view, project, state, q, query.relation]);
+  const key = JSON.stringify([
+    view,
+    project,
+    state,
+    q,
+    query.relation,
+    merging,
+  ]);
   const { size, offset } = readPage(location.value.query);
   const resource = useResource(
     signal => {
+      if (merging) {
+        return Promise.resolve(undefined);
+      }
       const params = jobsParams(query);
       if (view === 'active') {
         return activeJobs(params, signal);

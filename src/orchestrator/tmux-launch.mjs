@@ -11,7 +11,7 @@ import { startCursor, transcriptDir } from './transcripts.mjs';
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Invocation, ProviderAdapter } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
-/** @import { Prepared, Tmux, TranscriptCursor } from './types.d.ts' */
+/** @import { Prepared, ResumeOptions, Tmux, TranscriptCursor } from './types.d.ts' */
 
 /**
  * How a provider's last session on this node was started.
@@ -79,24 +79,20 @@ export const describeQuickExit = (exitStatus, text) => {
  *
  * @param {OrchestratorRuntime} runtime - The shared runtime
  * @param {Prepared} prepared - The prepared session
- * @param {{ reason: string, continued: boolean, requests?:import('./types.d.ts').PendingWork['requests'] }} start - Why it starts, and
- * whether it continues the last conversation
+ * @param {Pick<ResumeOptions, 'reason' | 'continued' | 'pending'>} start - Why it
+ * starts, whether it continues the last conversation, and its waiting work
  * @returns {Promise<Invocation>} The invocation
  */
 export const buildInteractiveInvocation = async (
   runtime,
   { adapter, build },
-  { reason, continued, requests }
+  start
 ) => {
-  const prompt = await resumePromptFor(runtime, {
-    reason,
-    continued,
-    requests,
-  });
+  const prompt = await resumePromptFor(runtime, start);
   const invocation = adapter.buildInteractive({
     ...build,
     initialPrompt: prompt,
-    resume: continued,
+    resume: start.continued,
   });
   await writeInvocationFiles(invocation.files);
 

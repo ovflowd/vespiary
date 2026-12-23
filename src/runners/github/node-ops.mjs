@@ -19,6 +19,9 @@ import { githubInstall } from './units.mjs';
 /** The longest cleanup detail reported. */
 const MAX_DETAIL = 200;
 
+/** The longest reason a runner was not fetched the primary takes. */
+const MAX_ERROR = 500;
+
 /**
  * What a call needs on this node: the runners module's collaborators and
  * the root-owned manifest, the ceiling of what the primary may drive. A node
@@ -163,7 +166,8 @@ const fetchRunner = async (deps, { root, download, state, log }) => {
 
     await deps.host.installRunner(root, download);
   } catch (error) {
-    state.error = error instanceof Error ? error.message : String(error);
+    const message = error instanceof Error ? error.message : String(error);
+    state.error = message.slice(0, MAX_ERROR);
     log.warn({ err: error }, 'fetching the GitHub runner failed');
   } finally {
     state.done = true;

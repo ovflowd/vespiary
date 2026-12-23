@@ -48,11 +48,18 @@ export interface WorktreeRequest {
   worktree: string;
   remote: boolean;
   commonDir: string;
+  /** The job's git credential, which only a fetch may use. */
+  auth?: Record<string, string>;
 }
 
 export interface GuardSnapshot {
   /** Protected keys of the shared repository config, in file order. */
   config: GitConfigPair[];
+  /**
+   * The same of its `config.worktree`. Left out where agents run as another
+   * user, and by earlier releases.
+   */
+  worktreeConfig?: GitConfigPair[];
   shallow: boolean;
 }
 
@@ -165,6 +172,8 @@ export interface WorkspaceContext {
   isolated: boolean;
   /** The git dir of each repository the daemon runs git in, by its directory. */
   gitDirs: Map<string, string>;
+  /** The project's URL of each shared clone. The one in its config can be a job's. */
+  sources: Map<string, string>;
   run(args: string[], options: GitOptions): Promise<string>;
   probe(args: string[], options: GitOptions): Promise<string | null>;
   at(repoDir: string, timeoutMs?: number): GitOptions;

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
+import { WAIT_TIMEOUT_MS } from '#test/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -89,20 +91,57 @@ for (const driver of DRIVERS) {
       // never replayed.
       await get.mock.calls[0]?.result;
       get.mock.restore();
+      // The tail may be faster than the two writes.
+      const heard = t.events.waitFor(
+        'alert',
+        event => Boolean(event.remote),
+        WAIT_TIMEOUT_MS
+      );
       await t.store.run(
         'INSERT INTO events (at, type, node_id, data) VALUES (?, ?, ?, ?)',
         [1, 'alert', 'n_other', '{"text":"hi"}']
       );
       await t.services.eventsLog.append('alert', { data: { text: 'local' } });
+      const remote = await heard;
+      stop();
+      assert.equal(remote?.nodeId, 'n_other');
+      assert.deepEqual(remote?.data, { text: 'hi' });
+      assert.equal(t.recorded.filter(event => event.remote).length, 1);
+    });
+
+    it('misses nothing another node wrote while its first read was slow', async () => {
+      const read = t.store.get.bind(t.store);
+      const written = Promise.withResolvers();
+      let reads = 0;
+      const get = mock.method(
+        t.store,
+        'get',
+        async (/** @type {Parameters<typeof read>} */ ...query) => {
+          reads += 1;
+          if (reads === 1) {
+            const row = await read(...query);
+            await written.promise;
+            return row;
+          }
+          await written.promise;
+          return read(...query);
+        }
+      );
+      const stop = t.services.eventsLog.startRemoteTail({ intervalMs: 5 });
+      await sleep(30);
+      await t.store.run(
+        'INSERT INTO events (at, type, node_id, data) VALUES (?, ?, ?, ?)',
+        [1, 'alert', 'n_other', '{"text":"early"}']
+      );
+      written.resolve(undefined);
       const remote = await t.events.waitFor(
         'alert',
         event => Boolean(event.remote),
         2000
       );
       stop();
-      assert.equal(remote?.nodeId, 'n_other');
-      assert.deepEqual(remote?.data, { text: 'hi' });
-      assert.equal(t.recorded.filter(event => event.remote).length, 1);
+      get.mock.restore();
+      assert.deepEqual(remote?.data, { text: 'early' });
     });
 
     it(

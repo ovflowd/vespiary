@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { confirmAction } from '../../components/dialog.mjs';
 import { safeHref } from '../../components/markdown/urls.mjs';
 import { Card } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
@@ -34,6 +35,36 @@ export function download(name, bundle) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
+
+/** What removing an item deletes, by kind. */
+const REMOVED = /** @type {Record<string, string>} */ ({
+  servers:
+    'Its project settings, tool policies and approval are deleted. To use it again, you must add and approve it again.',
+  skills: 'Its project settings and approval are deleted.',
+  hubs: 'Its address, key and trust setting are deleted. Installed servers and skills stay.',
+});
+
+/**
+ * Runs owner actions, asking first before one that removes something.
+ *
+ * @param {(input: any) => Promise<void>} apply - Runs an action
+ * @returns {(input: any) => Promise<void>} Runs it unless the owner backs out
+ */
+export const confirmRemovals = apply => async input => {
+  if (input.action === 'remove') {
+    const ok = await confirmAction({
+      title: `Remove ${input.name}?`,
+      body: REMOVED[input.kind],
+      confirmLabel: 'Remove',
+      danger: true,
+    });
+    if (!ok) {
+      return;
+    }
+  }
+  await apply(input);
+};
+
 /** @param {{initial:any,entityId?:string,apply:(input:any)=>void}} props - Owner action */
 export const Editor = ({ initial, apply, entityId }) => {
   const { text, action, editText, conflict } = useCatalogDraft(

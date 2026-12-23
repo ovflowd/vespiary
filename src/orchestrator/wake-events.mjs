@@ -243,9 +243,11 @@ export const resumeHeadlessTurn = async (
     return { sessionId, text: prompt };
   }
 
+  const pending = await runtime.gatherPending();
   const preamble = await resumePromptFor(runtime, {
     reason: 'its previous session could not be resumed',
     continued: false,
+    pending,
   });
 
   return { sessionId, text: `${preamble}\n\n${prompt}` };
@@ -260,13 +262,13 @@ export const resumeHeadlessTurn = async (
 export const startResume = async (driver, reason, wake, continued) => {
   // Only tmux has a doctor, so nothing here would end its last episode.
   delete driver.runtime.guard.doctor;
-  const { requests } = await driver.runtime.gatherPending();
+  const pending = await driver.runtime.gatherPending();
   const prompt = await resumePromptFor(driver.runtime, {
     reason,
     continued,
-    requests,
+    pending,
   });
-  driver.startTurn(prompt, wake, { requests });
+  driver.startTurn(prompt, wake, { requests: pending.requests });
 };
 
 /**

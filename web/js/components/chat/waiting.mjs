@@ -17,7 +17,6 @@ const REASONS = /** @type {const} */ ({
   limit: 'The orchestrator is paused by its usage limit.',
   stale: 'The orchestrator is not responding.',
   busy: 'The orchestrator is busy.',
-  owner: 'The orchestrator passed it to an owner.',
 });
 
 /**
@@ -43,7 +42,7 @@ export const delayText = waiting => {
   const sent = `your ${clock(since)} message`;
 
   if (cause === 'owner') {
-    return `Waiting for a person to answer ${sent}. ${REASONS.owner}`;
+    return `Waiting for a person to answer ${sent}.`;
   }
 
   if (delivered) {

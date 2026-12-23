@@ -1,4 +1,5 @@
 import { MINUTE_MS } from '#core/constants.mjs';
+import { assertNoUnauthorizedAsk } from '#mcp/tools/request-checks.mjs';
 
 /** @import { Auth } from '#api/types.d.ts' */
 /** @import { Actor, Job, Services } from '#services/types.d.ts' */
@@ -39,8 +40,9 @@ export const enqueueWatched = async (services, input, actor) => {
 
 /**
  * Queues a job for a REST caller. The orchestrator's job waits as
- * `enqueueWatched` says; people's own, on the dashboard or the CLI, are
- * never held.
+ * `enqueueWatched` says and, as over MCP, is refused while someone who may
+ * not request it there waits for an answer; people's own, on the dashboard
+ * or the CLI, are never held.
  *
  * @param {Services} services - The service layer
  * @param {Auth} auth - The caller
@@ -54,6 +56,11 @@ export const enqueueFor = async (services, auth, input, actor) => {
     const job = await services.queue.enqueue(input, actor);
 
     return { job, approvalRef: null };
+  }
+
+  // The queue checks the raw body later, and refuses one with no project.
+  if (typeof input.project === 'string') {
+    await assertNoUnauthorizedAsk({ services }, input.project);
   }
 
   return enqueueWatched(services, input, actor);

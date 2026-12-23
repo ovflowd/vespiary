@@ -158,18 +158,24 @@ export const expectNoOverflow = async root => {
   await expect(page.scrollWidth, 'page').toBeLessThanOrEqual(page.clientWidth);
   const cards = [...root.querySelectorAll('.merge-lane')];
   await expect(cards.length).toBeGreaterThan(0);
+  // One assertion for all boxes: each awaited one is a step Storybook records, which made these the slowest stories.
+  const outside = [];
   for (const card of cards) {
     const edge = card.getBoundingClientRect();
     for (const box of card.querySelectorAll(
       '.table-wrap, .page-scroll, .merge-toolbar, .filter-chips, .pagination, tbody :is(td, .merge-line)'
     )) {
-      const name = `${box.className} in ${Math.round(edge.width)}px: ${box.textContent?.trim().slice(0, 60)}`;
       const rect = box.getBoundingClientRect();
-      await expect(box.scrollWidth, name).toBeLessThanOrEqual(
-        box.clientWidth + 1
-      );
-      await expect(rect.right, name).toBeLessThanOrEqual(edge.right + 0.5);
-      await expect(rect.left, name).toBeGreaterThanOrEqual(edge.left - 0.5);
+      if (
+        box.scrollWidth > box.clientWidth + 1 ||
+        rect.right > edge.right + 0.5 ||
+        rect.left < edge.left - 0.5
+      ) {
+        outside.push(
+          `${box.className} in ${Math.round(edge.width)}px: ${box.textContent?.trim().slice(0, 60)}`
+        );
+      }
     }
   }
+  await expect(outside).toEqual([]);
 };

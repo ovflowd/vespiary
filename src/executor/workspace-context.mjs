@@ -31,6 +31,8 @@ export const createWorkspaceContext = ({
   const prefix = isolated ? HARDENED_GIT : [];
   /** @type {Map<string, string>} */
   const gitDirs = new Map();
+  /** @type {Map<string, string>} */
+  const sources = new Map();
 
   return {
     paths,
@@ -38,6 +40,7 @@ export const createWorkspaceContext = ({
     log,
     isolated,
     gitDirs,
+    sources,
 
     /**
      * Runs git, failing on a non-zero exit.

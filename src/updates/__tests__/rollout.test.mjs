@@ -128,6 +128,7 @@ it('bounds draining and cancels without installing', async () => {
       await f.act('cancel');
     }
     f.clock.advance(16 * 60000);
+    await f.services.nodes.heartbeat(first);
     await f.tick();
     const end = await f.act('status');
     assert.equal(end.status, cancel ? 'cancelled' : 'failed');
@@ -135,6 +136,124 @@ it('bounds draining and cancels without installing', async () => {
     const node = await f.services.nodes.get(first);
     assert.equal(node.draining, false);
   }
+});
+
+it('skips a satellite that is offline and updates it once it is back', async () => {
+  await using f = await fixture();
+  f.clock.advance(2 * 60000);
+  await f.services.nodes.heartbeat(second);
+  await f.services.settings.update('updates', {
+    cluster: { auto: 'after-primary', window: '23:30-01:00' },
+  });
+  await f.tick();
+  const plan = await f.act('status');
+  assert.deepEqual(
+    plan.nodes.map(row => row.state),
+    ['waiting', 'offline', 'waiting']
+  );
+  assert.deepEqual(plan.nodes[1]?.steps, []);
+
+  for (let round = 0; round < 4; round += 1) {
+    await f.tick();
+  }
+  const task = await exchange(f.ctx, second, worker);
+  assert.ok(task);
+  await exchange(f.ctx, second, {
+    ...worker,
+    id: task.id,
+    state: 'healthy',
+    version: VERSION,
+  });
+  await f.services.nodes.register({
+    id: second,
+    name: second,
+    role: 'satellite',
+    version: VERSION,
+  });
+  for (let round = 0; round < 3; round += 1) {
+    await f.tick();
+  }
+  const end = await f.act('status');
+  assert.equal(end.status, 'complete', 'no new plan while it is away');
+  const away = await f.services.nodes.get(first);
+  assert.equal(away.draining, false);
+
+  await f.services.nodes.heartbeat(first);
+  await f.tick();
+  const next = await f.act('status');
+  assert.deepEqual(
+    next.nodes.map(row => row.state),
+    ['waiting', 'waiting', 'current']
+  );
+});
+
+it('skips a satellite that goes to sleep during the plan', async () => {
+  for (const state of ['waiting', 'draining']) {
+    await using f = await fixture();
+    if (state === 'waiting') {
+      await f.act('start');
+      await f.tick();
+      await f.tick();
+    } else {
+      await f.begin();
+    }
+    // The satellites of a primary that just restarted look the same.
+    f.clock.advance(2 * 60000);
+    await f.tick();
+    const asleep = await f.act('status');
+    assert.equal(asleep.nodes[1]?.state, state);
+    f.clock.advance(14 * 60000);
+    await f.services.nodes.heartbeat(second);
+    await f.tick();
+    await f.tick();
+    const next = await f.act('status');
+    assert.equal(next.status, 'running');
+    assert.deepEqual(
+      next.nodes.map(row => row.state),
+      ['healthy', 'offline', 'draining']
+    );
+    const node = await f.services.nodes.get(first);
+    assert.equal(node.draining, false);
+  }
+});
+
+it('waits for a satellite that reports again after the primary restarted', async () => {
+  await using f = await fixture();
+  await f.act('start');
+  await f.tick();
+  await f.tick();
+  f.clock.advance(2 * 60000);
+  await f.tick();
+  await f.services.nodes.heartbeat(first);
+  await f.tick();
+  const plan = await f.act('status');
+  assert.equal(plan.nodes[1]?.state, 'draining');
+});
+
+it('never skips the primary, even when its own heartbeat is late', async () => {
+  await using f = await fixture();
+  await f.services.kv.set('updates', `report:${f.nodeId}`, {
+    items: [{ id: 'vespiary', latest: '999.0.0' }],
+  });
+  const plan = await f.act('preview');
+  Object.assign(plan.nodes[0] ?? {}, { channel: 'docker', state: 'waiting' });
+  await f.services.kv.set('updates', 'rollout', { ...plan, status: 'running' });
+  await f.tick();
+  f.clock.advance(16 * 60000);
+  await f.tick();
+  const end = await f.act('status');
+  assert.equal(end.status, 'failed');
+  assert.equal(end.nodes[0]?.state, 'timeout');
+});
+
+it('refuses to start an update for one satellite that is offline', async () => {
+  await using f = await fixture();
+  f.clock.advance(2 * 60000);
+  const start = () => control(f.ctx, { action: 'start', node: first }, 'owner');
+  await assert.rejects(start, { code: 'E_CONFLICT', message: /is offline/ });
+  await f.services.nodes.heartbeat(first);
+  const plan = await start();
+  assert.equal(plan.status, 'running');
 });
 
 it('halts on failed health and only restores a verified rollback', async () => {
@@ -317,6 +436,7 @@ it('reconciles the original attempt after leader failover', async () => {
       await control(leader, { action: 'cancel' }, 'owner');
     } else if (outcome === 'timeout') {
       f.clock.advance(16 * 60000);
+      await f.services.nodes.heartbeat(first);
     } else {
       await tick();
       const task = await exchange(leader, first, worker);

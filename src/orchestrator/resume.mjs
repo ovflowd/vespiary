@@ -188,27 +188,11 @@ const eventsSection = (recent, now) => {
   return `Recent events:\n${lines}`;
 };
 
-/** @param {ResumeOptions['services']} services - Queue source
- * @param {number} now - Snapshot time
- * @param {PendingWork['requests']} [requests] - Queue assigned to this session
- */
-const resumeRequests = async (services, now, requests) => {
-  if (requests) {
-    return requests;
-  }
-  const open = await services.requests.unanswered(0);
-  return open.map(row => ({
-    id: row.id,
-    title: row.title,
-    ageMs: now - row.updatedAt,
-  }));
-};
-
 /**
  * The first message of a (re)started orchestrator. On failover the new node
  * has no transcript of the old one, so the state it needs is rebuilt from
- * the database: open requests, the queue,
- * unacknowledged results, pending approvals and recent events.
+ * the database: its share of the open requests and unacknowledged results, the
+ * queue, pending approvals and recent events.
  *
  * @param {ResumeOptions} options - Why it started, and where the state comes
  * from
@@ -220,15 +204,15 @@ export const buildResumePrompt = async ({
   reason,
   nodeId,
   continued,
-  requests,
+  pending,
 }) => {
   const node = validNode(nodeId) ? nodeId : '(unknown node)';
-  const waiting = await resumeRequests(services, now, requests);
   const running = await services.jobs.list({
     state: [...ACTIVE_STATES],
     limit: RESUME_JOB_LIMIT,
   });
   const queued = await services.queue.list({ state: 'queued' });
+  const mine = new Set(pending.jobs.map(job => job.id));
   const unacked = await services.jobs.unacked({ limit: RESUME_JOB_LIMIT });
   const approvals = await services.approvals.pending();
   const counts = await services.jobs.counts();
@@ -241,9 +225,9 @@ export const buildResumePrompt = async ({
   return [
     `AUTOMATIC RESUME: Vespiary (re)started this orchestrator session on node ${node} because ${startReason(reason)}. Jobs run as separate processes and survive restarts; nothing on disk is lost. ${memory}`,
     'Read your published board with get_status.',
-    requestsSection(waiting),
+    requestsSection(pending.requests),
     queueSection(counts, running, queued),
-    unackedSection(unacked),
+    unackedSection(unacked.filter(job => mine.has(job.id))),
     approvalsSection(approvals),
     eventsSection(withoutLeaderRepeats(recent), now),
     RESUME_NEXT_STEPS,
@@ -253,7 +237,7 @@ export const buildResumePrompt = async ({
 
 /**
  * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
- * @param {Pick<ResumeOptions,'reason'|'continued'|'requests'>} options - Why and what to resume
+ * @param {Pick<ResumeOptions,'reason'|'continued'|'pending'>} options - Why and what to resume
  */
 export const resumePromptFor = ({ services, clock, nodeId }, options) =>
   buildResumePrompt({ services, now: clock.now(), nodeId, ...options });

@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { describe, it } from 'node:test';
 
+import { HARDENED_GIT } from '../constants.mjs';
 import { git, gitConfigEnv, gitEnv } from '../git.mjs';
 
 describe('gitEnv', () => {
@@ -42,6 +43,15 @@ describe('gitConfigEnv', () => {
   it('sets nothing without pairs', () => {
     assert.deepEqual(gitConfigEnv([]), {});
   });
+});
+
+it('names the command that failed, not the settings before it', async () => {
+  await assert.rejects(
+    git([...HARDENED_GIT, 'rev-parse', '--verify', 'missing'], {
+      env: gitEnv(process.env),
+    }),
+    { message: /^git rev-parse failed: / }
+  );
 });
 
 it('scrubs credentials from git diagnostics before reporting them', async () => {

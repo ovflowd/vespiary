@@ -1,5 +1,5 @@
 import { spawnPolicy } from '#config/sections/agents.mjs';
-import { conflict, invalid } from '#core/errors.mjs';
+import { conflict, hasErrorCode, invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
 import { toJob } from '../job-model.mjs';
@@ -185,6 +185,24 @@ export async function recordRelations(
   }
 }
 
+/** Whether a failed sub-job parks its parent. One project with damaged settings
+ * must not stop the jobs of all others.
+ * @param {QueueDeps} deps - Lease transaction
+ * @param {string} id - Project */
+async function parksOnFailure({ projects, settings }, id) {
+  let project;
+  try {
+    project = await projects.get(id, { idOnly: true });
+  } catch (error) {
+    if (hasErrorCode(error, 'E_INVALID')) {
+      return false;
+    }
+    throw error;
+  }
+  const { spawn } = await settings.get('swarm');
+  return policy(project, spawn).parkOnFailure;
+}
+
 /** Park blocked jobs before scanning eligible candidates.
  * @param {QueueDeps} deps - Lease transaction */
 export async function parkBlocked(deps) {
@@ -194,11 +212,8 @@ export async function parkBlocked(deps) {
   );
   for (const item of rows) {
     if (item.relation === 'parent') {
-      const project = await deps.projects.get(item.project_id, {
-        idOnly: true,
-      });
-      const swarm = await deps.settings.get('swarm');
-      if (!policy(project, swarm.spawn).parkOnFailure) {
+      const parks = await parksOnFailure(deps, item.project_id);
+      if (!parks) {
         continue;
       }
     }

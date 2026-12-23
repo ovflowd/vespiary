@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { pathExists, readJson, writeJsonAtomic } from '#core/fs.mjs';
+import { authorize } from '#mcp/tool-decision.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
@@ -96,9 +97,24 @@ describe('executor restart', () => {
     // must not stop the job before recovery had its turn.
     const file = stateFile(h.paths, job.id);
     const state = await readJson(file, null);
-    await writeJsonAtomic(file, { ...state, memoryPausedAt: 1 });
+    const catalogRoot = join(h.paths.job(job.id).dir, 'catalog');
+    await mkdir(catalogRoot);
+    await writeFile(join(catalogRoot, 'gate'), '');
+    await writeJsonAtomic(file, {
+      ...state,
+      memoryPausedAt: 1,
+      catalogRoot,
+      catalogServers: [
+        {
+          revision: 'v1',
+          server: { name: 'docs', tools: [{ name: 'read', policy: 'allow' }] },
+        },
+      ],
+    });
 
     await second.start();
+    const allowed = await authorize(catalogRoot, 'docs', 'read', {});
+    assert.equal(allowed, true, 'its MCP calls are answered again');
     const status = await second.status();
     assert.deepEqual(
       status.jobs.map(entry => [entry.id, entry.pid]),

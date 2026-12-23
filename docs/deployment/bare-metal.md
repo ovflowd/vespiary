@@ -83,19 +83,12 @@ script, which npm 12 otherwise blocks, and no other.
 
 Ubuntu 24.04 and later let only programs with an AppArmor profile create user namespaces
 (`kernel.apparmor_restrict_unprivileged_userns=1`), and bubblewrap has none. Every Codex command
-then fails with `bwrap: setting up uid map: Permission denied`. As root, from the clone, install the
-profile in [`deploy/apparmor/bwrap`](../../deploy/apparmor/bwrap), which lets `/usr/bin/bwrap`
-create them and changes nothing else:
+then fails with `bwrap: setting up uid map: Permission denied`. Run `vespiary doctor`: where that
+happens, it prints the two commands that install the profile
+[`deploy/apparmor/bwrap`](../../deploy/apparmor/bwrap) from the installed package. Run them as root.
+The profile lets `/usr/bin/bwrap` create user namespaces and changes nothing else.
 
-```sh
-if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-  install -m 0644 deploy/apparmor/bwrap /etc/apparmor.d/bwrap
-  apparmor_parser -r /etc/apparmor.d/bwrap
-fi
-```
-
-Skip it where that file doesn't exist: the kernel has no such restriction, or no AppArmor. The
-profile needs AppArmor 4 (`abi <abi/4.0>`), which every distribution with the restriction has.
+The profile needs AppArmor 4 (`abi <abi/4.0>`), which every distribution with the restriction has.
 `vespiary doctor` runs bubblewrap as the agent user, through the agent launcher, and says whether
 it works.
 
@@ -307,9 +300,8 @@ For per-project access, omit `--default` and run `vespiary git map set <project>
 with the account name (`mine` or `lab`).
 
 The account has its own login directory. You can also use a deploy key, token or GitHub App
-([CLI](../cli.md#git)). To let a read-write job use gh or glab, check which
-[accounts support project tools](../security.md#git-accounts-and-signing) before enabling them.
-Protect the default branch on the remote to require review.
+([CLI](../cli.md#git)). Jobs themselves get no gh or glab login: Vespiary pushes and opens pull
+requests for them. Protect the default branch on the remote to require review.
 
 ## Commit signing
 

@@ -58,6 +58,9 @@ const REMOVED = 'the client was removed: register again';
 const APPROVER_GONE =
   'the person who authorized this client was removed or limited to some projects: sign in again';
 
+/** What a token request is told when a replay revoked its grant meanwhile. */
+const REVOKED = 'the sign-in was revoked: sign in again';
+
 /**
  * The role a grant still carries: the one approved, while the person who
  * approved it may give it. Only an owner gives more than `observer`, so a
@@ -97,10 +100,12 @@ const roleNow = async (services, grant) => {
 /**
  * Issues an access token, an API token with the role the grant still
  * carries (`roleNow`) that works on `/mcp` only, and a refresh token that
- * replaces itself on every use. A grant whose person was removed ends. A
- * client removed while this runs gets nothing: it is checked before, and
- * again once both tokens exist, when a removal that missed them has already
- * deleted the client, so they are taken back here.
+ * replaces itself on every use. A grant whose person was removed ends. The
+ * client and the person are checked before, and again once both tokens are
+ * stored: a removal or a change of access in between may have come too early
+ * to find them. Then both are taken back and issuing starts over, so the
+ * client is refused or gets tokens in its new role, not one that is already
+ * revoked.
  *
  * @param {GrantDeps} deps - The services, store and clock
  * @param {OAuthClient} client - The client
@@ -146,12 +151,19 @@ const issue = async ({ services, store, clock }, client, grant) => {
   });
 
   const still = await store.getClient(client.id);
+  const roleAfter = await roleNow(services, grant);
 
-  if (!still) {
-    await store.deleteRefresh(refresh);
+  if (!still || roleAfter !== role) {
+    const held = await store.deleteRefresh(refresh);
     await revokeQuietly(services, access.id);
 
-    throw new OAuthError('invalid_client', REMOVED, 401);
+    // The client and the person may still have tokens, so a replay revoked
+    // the grant: starting over would bring it back.
+    if (!held && still && roleAfter) {
+      throw new OAuthError('invalid_grant', REVOKED);
+    }
+
+    return issue({ services, store, clock }, client, grant);
   }
 
   await store.prune();

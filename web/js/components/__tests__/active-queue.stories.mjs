@@ -1,4 +1,5 @@
-import { expect, within } from 'storybook/test';
+import { useState } from 'preact/hooks';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { LIVE_RELOAD_DEBOUNCE_MS } from '../../lib/constants.mjs';
@@ -8,12 +9,21 @@ import { useJobs } from '../../pages/queue/jobs.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
-/** Shows the jobs returned by the Active Queue loader. */
-const Queue = () => {
-  const { jobs } = useJobs({ view: 'active', project: '', state: '', q: '' });
-  return html`<ul>
-    ${jobs.data?.jobs.map((/** @type {{title:string}} */ job) => html`<li>${job.title}</li>`)}
-  </ul>`;
+/**
+ * Shows the jobs returned by the Active Queue loader.
+ *
+ * @param {{ merge?: boolean }} props - Whether the Merge queue tab is open first
+ */
+const Queue = ({ merge = false }) => {
+  const [merging, setMerging] = useState(merge);
+  const { jobs } = useJobs(
+    { view: 'active', project: '', state: '', q: '' },
+    merging
+  );
+  return html`${merge && html`<button onClick=${() => setMerging(!merging)}>Switch tab</button>`}
+    <ul>
+      ${jobs.data?.jobs.map((/** @type {{title:string}} */ job) => html`<li>${job.title}</li>`)}
+    </ul>`;
 };
 
 /** Simulates an update while the Active Queue is loading its second page. */
@@ -69,6 +79,8 @@ const mockQueue = () => {
       return loads;
     },
     finishPage: secondPage.resolve,
+    /** How often the queue was asked for. */
+    loads: () => loads,
   };
 };
 
@@ -95,5 +107,21 @@ export const SlowPage = {
     await expect(loads).toBe(1);
     await expect(canvas.findByText('Second page')).resolves.toBeVisible();
     await expect(canvas.findByText('First page 2')).resolves.toBeVisible();
+  },
+};
+
+/** The Merge queue tab shows no jobs, so it asks for none.
+ * @type {StoryObj<typeof Queue>} */
+export const MergeTab = {
+  args: { merge: true },
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Switch tab' });
+    await expect(queue.loads()).toBe(0);
+    queue.finishPage(undefined);
+    await userEvent.click(button);
+    await canvas.findByText('First page 1');
+    await userEvent.click(button);
+    await waitFor(() => expect(canvas.queryByText('First page 1')).toBeNull());
+    await expect(queue.loads()).toBe(1);
   },
 };

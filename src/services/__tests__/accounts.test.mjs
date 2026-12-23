@@ -520,6 +520,25 @@ describe('accounts service', () => {
     ]);
   });
 
+  it('offers no account whose credential the provider refused, however long ago', async () => {
+    const { accounts } = t.services;
+    const refused = await accounts.create({
+      provider: 'codex',
+      label: 'refused',
+      authKind: 'api_key',
+      secret: 'a',
+    });
+    await accounts.create({
+      provider: 'codex',
+      label: 'unsigned',
+      authKind: 'cli_login',
+    });
+    await accounts.setError(refused.id, 'invalid api key');
+    t.clock.advance(3_600_000);
+    const offered = await accounts.candidates('codex');
+    assert.deepEqual(offered, []);
+  });
+
   it('scrubs provider cooldown errors in storage and legacy listings', async () => {
     const { accounts } = t.services;
     const a = await accounts.create({

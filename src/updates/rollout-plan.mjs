@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { nodeHealth } from '#cluster/health.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
@@ -78,6 +79,12 @@ const planNode = async (ctx, node, version) => {
   }
   if (kind === 'coder' && !current) {
     state = 'template';
+  } else if (
+    !self &&
+    !current &&
+    nodeHealth(node, ctx.clock.now()) !== 'online'
+  ) {
+    state = 'offline';
   }
   /** @type {Step} */
   const row = {
@@ -87,7 +94,9 @@ const planNode = async (ctx, node, version) => {
     channel: kind,
     attempt: randomUUID(),
     state,
-    steps: state === 'current' ? [] : steps(kind, version, !current),
+    steps: ['current', 'offline'].includes(state)
+      ? []
+      : steps(kind, version, !current),
     since: 0,
     restore: false,
   };

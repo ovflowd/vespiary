@@ -186,6 +186,26 @@ async function fails(args, options = {}) {
   return result.stderr;
 }
 
+/**
+ * Adds a file remote and a project on it.
+ * @param {TestDaemon} daemon
+ */
+async function addFileProject(daemon) {
+  await daemon.services.fileRemotes.create({
+    name: 'box',
+    kind: 'sftp',
+    host: 'files.example',
+    user: 'deploy',
+    password: 'p',
+  });
+  await daemon.services.projects.create({
+    name: 'from-box',
+    sourceKind: 'sftp',
+    remote: 'box',
+    source: 'www',
+  });
+}
+
 before(async () => {
   d = await startTestDaemon({
     modules: [
@@ -472,6 +492,39 @@ describe('config', () => {
   });
 });
 
+describe('config export to another instance', () => {
+  it('leaves out file projects, but keeps the people limited to them', async t => {
+    const from = await startTestDaemon();
+    t.after(() => from.stop());
+    const to = await startTestDaemon();
+    t.after(() => to.stop());
+    await addFileProject(from);
+    await from.services.people.create({
+      name: 'Client',
+      permissions: { projects: ['from-box'], actions: ['ask'] },
+    });
+    const file = join(from.home, 'seed.yaml');
+    const written = await ok(['config', 'export', '-o', file], {
+      env: { VESPIARY_SOCKET: from.socket },
+    });
+    assert.match(
+      written.stderr,
+      /file remote left out: from-box\. .*before you import/
+    );
+    const text = await readFile(file, 'utf8');
+    assert.match(text, /^projects: \[\]$/m);
+
+    await addFileProject(to);
+    const report = await json(['config', 'import', file], {
+      env: { VESPIARY_SOCKET: to.socket },
+    });
+    assert.deepEqual(report.people, ['Client']);
+    const people = await to.services.people.list();
+    const client = people.find(person => person.name === 'Client');
+    assert.deepEqual(client?.permissions?.projects, ['from-box']);
+  });
+});
+
 describe('projects, people and accounts', () => {
   it('manages projects', async () => {
     const created = await json([
@@ -642,6 +695,8 @@ describe('projects, people and accounts', () => {
     ]);
     assert.match(noCredential, /--api-key|--oauth-token|--cli-login/);
     await ok(['accounts', 'disable', 'codex/work']);
+    const shown = await json(['accounts', 'show', 'codex/work']);
+    assert.equal(shown.id, account.id);
     const list = await json(['accounts', 'ls']);
     const work = list.accounts.find(
       (/** @type {any} */ a) => a.label === 'work'

@@ -3,6 +3,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { unavailable } from '#core/errors.mjs';
 import { backfill } from '#store/migrations/063_merge_queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
@@ -18,6 +19,7 @@ import { incidents } from '../queue-alerts.mjs';
 import { leased, leaseKey, trainKey } from '../queue-lease.mjs';
 import { digest } from '../queue-policy.mjs';
 import { summary } from '../queue-summary.mjs';
+import { prepare } from '../train.mjs';
 import { repository } from './merge-repo.mjs';
 
 /** @param {import('#test/types.d.ts').TestServices} t - Manual clock and store
@@ -456,6 +458,44 @@ it('retries a transient login failure silently', async () => {
     t.eventsOf('alert').some(e => e.data.level === 'warn'),
     false
   );
+});
+it('retries when the Git host is away for a moment', async () => {
+  await using t = await createTestServices();
+  const { add, step } = await diverged(t);
+  await add();
+  const { git } = t.services;
+  const { getMapping } = git;
+  git.getMapping = async () => {
+    throw unavailable('api.github.com did not answer');
+  };
+  const retry = await step();
+  assert.equal(retry.state, 'waiting', retry.reason);
+  assert.match(String(retry.reason), /did not answer/);
+  git.getMapping = getMapping;
+  t.clock.advance(60000);
+  const active = await step();
+  assert.equal(active.state, 'rebasing', active.reason);
+});
+it('prepares a follower again only after a failure that can pass', async () => {
+  await using t = await createTestServices();
+  const { add, ctx, p, head } = await setup(t);
+  await add();
+  const lane = await readLane(ctx, p);
+  const parent = { ...lane.entries[0], candidate: head };
+  await using cleanup = new AsyncDisposableStack();
+  for (const [error, deferred] of /** @type {const} */ ([
+    // Only the type says that another try can work.
+    [unavailable('the git login changed, retry'), undefined],
+    [new Error('Conflicts with main'), head],
+  ])) {
+    t.services.jobs.get = async () => {
+      throw error;
+    };
+    const entry = structuredClone(lane.entries[0]);
+    const ready = await prepare(ctx, p, { lane, entry, cleanup }, parent);
+    assert.equal(ready, false);
+    assert.equal(entry.deferred, deferred);
+  }
 });
 it('sweeps a waiting ancestor', async () => {
   await using t = await createTestServices();

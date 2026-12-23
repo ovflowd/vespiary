@@ -38,29 +38,17 @@ export const HTTPS_USERNAMES = Object.freeze({
 });
 
 /**
- * What a credential needs on each host type, shown when a test finds it
- * missing. The first list is for cloning and pushing, the second for gh or
- * glab in jobs.
+ * What a credential needs on each host type to clone and push, shown when a
+ * test finds it missing.
  */
 export const REQUIRED_PERMISSIONS = Object.freeze({
-  'github-app': [
-    ['Contents: read and write', 'Metadata: read'],
-    ['Pull requests: read and write'],
-  ],
+  'github-app': ['Contents: read and write', 'Metadata: read'],
   'github-token': [
-    ['fine-grained: Contents read and write, Metadata read (classic: repo)'],
-    ['fine-grained: Pull requests read and write (classic: repo)'],
+    'fine-grained: Contents read and write, Metadata read (classic: repo)',
   ],
-  gitlab: [
-    ['scope write_repository', 'role Developer or higher'],
-    [
-      'scope api',
-      'role Maintainer (mints a project access token per job)',
-      'on gitlab.com: Premium or Ultimate (project access tokens)',
-    ],
-  ],
-  gitea: [['scope write:repository'], []],
-  generic: [['read and write access to the repository'], []],
+  gitlab: ['scope write_repository', 'role Developer or higher'],
+  gitea: ['scope write:repository'],
+  generic: ['read and write access to the repository'],
 });
 
 /**

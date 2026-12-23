@@ -31,6 +31,7 @@ const deliver = async (kind, denied) => {
   const open = lab
     ? {
         iid: 12,
+        sha: commit,
         source_branch: branch,
         target_branch: 'main',
         source_project_id: 1,
@@ -167,14 +168,14 @@ const deliver = async (kind, denied) => {
     return;
   }
   const created = await deliverNativePull(client, args);
-  assert.deepEqual(created, {
+  assert.partialDeepStrictEqual(created, {
     number: 12,
     branch,
     base: 'main',
     state: 'open',
   });
   const closed = await readNativePull(client, 12);
-  assert.deepEqual(closed, {
+  assert.partialDeepStrictEqual(closed, {
     number: 12,
     branch,
     base: 'main',
@@ -188,6 +189,55 @@ describe('native pull delivery', () => {
       await deliver(kind, false);
     });
   }
+  it('names the last commit of a merged request, not a later push', async () => {
+    const late = 'b'.repeat(40);
+    const rows = {
+      gitlab: {
+        iid: 12,
+        sha: commit,
+        source_branch: branch,
+        target_branch: 'main',
+        source_project_id: 1,
+        target_project_id: 1,
+        state: 'merged',
+      },
+      gitea: {
+        number: 12,
+        head: { ref: branch, repo_id: 1, sha: late },
+        base: { ref: 'main', repo_id: 1 },
+        state: 'closed',
+        merged: true,
+      },
+    };
+    for (const kind of /** @type {const} */ (['gitlab', 'gitea'])) {
+      const client = /** @type {Parameters<typeof deliverNativePull>[0]} */ ({
+        kind,
+        /** @param {string} path - Repository resource */
+        request: async path => {
+          /** @type {unknown} */
+          let body = [rows[kind]];
+          if (path.includes('/branches/')) {
+            body = { commit: { id: late, message: 'Late' } };
+          } else if (path === '/pulls/12/commits?limit=1') {
+            body = [{ sha: commit }];
+          }
+          return { status: 200, headers: new Headers(), body };
+        },
+      });
+      const pull = await deliverNativePull(client, {
+        branch,
+        commit: late,
+        publicUrl: null,
+        job: /** @type {import('#services/types.d.ts').Job} */ ({ id: 'j' }),
+        project: /** @type {import('#services/types.d.ts').Project} */ ({
+          defaultBranch: 'main',
+        }),
+        options: defaultSettings().gitPolicy.pullRequest,
+      });
+      assert.equal(pull.state, 'merged');
+      assert.equal(pull.head, commit, kind);
+    }
+  });
   it('marks a denied pull request operation for re-authorization', async () => {
     await deliver('gitlab', true);
   });

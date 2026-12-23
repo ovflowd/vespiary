@@ -4,9 +4,10 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { pathExists, readTextFile, writeFileAtomic } from '#core/fs.mjs';
 
-import { GIT_TIMEOUTS, PROTECTED_CONFIG } from './constants.mjs';
+import { PROTECTED_CONFIG } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow, shareTree } from './files.mjs';
+import { fetchBranches, readShallow } from './origin-fetch.mjs';
 
 /**
  * @import {
@@ -16,6 +17,9 @@ import { chmodNoFollow, shareTree } from './files.mjs';
  *   WorkspaceContext,
  * } from './types.d.ts'
  */
+
+/** With it, git also reads a `config.worktree` in the git dir of a worktree. */
+const WORKTREE_CONFIG = 'extensions.worktreeConfig';
 
 /**
  * Parses `git config --get-regexp` output ("key value" lines, the value may
@@ -58,6 +62,29 @@ const protectedConfig = async (context, configFile) => {
 };
 
 /**
+ * The protected keys in `config.worktree`. Git reads that file too once a
+ * sparse checkout has turned `extensions.worktreeConfig` on, and copies it to
+ * new worktrees. The keys of a sparse checkout itself are left out: in a
+ * project folder, its owner can set them while a job runs.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} commonDir - The shared git dir
+ * @returns {Promise<GitConfigPair[] | undefined>} Keys and values, or undefined
+ * when isolated: git does not read the file then, and an agent can put a link to
+ * one of the daemon's files there
+ */
+const worktreeConfig = async (context, commonDir) => {
+  if (context.isolated) {
+    return undefined;
+  }
+
+  const file = join(commonDir, 'config.worktree');
+  const pairs = await protectedConfig(context, file);
+
+  return pairs.filter(([key]) => !key.startsWith('core.sparse'));
+};
+
+/**
  * What a job must leave as it found it in the shared repository.
  *
  * @param {WorkspaceContext} context - The workspace context
@@ -72,9 +99,44 @@ export const snapshotRepo = async (context, commonDir) => {
   }
 
   const config = await protectedConfig(context, join(commonDir, 'config'));
+  const forWorktree = await worktreeConfig(context, commonDir);
   const shallow = await pathExists(join(commonDir, 'shallow'));
 
-  return { config, shallow };
+  return { config, worktreeConfig: forWorktree, shallow };
+};
+
+/**
+ * Puts the protected keys of a config file back, and keeps a copy of the file
+ * as the job left it.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {RepairInput & { commonDir: string }} input - The repository and where
+ * the copy goes
+ * @param {string} name - The file's name in the git dir
+ * @param {{ before: GitConfigPair[], now: GitConfigPair[] }} keys - The
+ * protected keys before the job and now
+ * @returns {Promise<void>}
+ */
+const restoreKeys = async (context, input, name, { before, now }) => {
+  const { env } = context;
+  const configFile = join(input.commonDir, name);
+  const polluted = await readTextFile(configFile);
+  await writeFileAtomic(
+    join(input.evidenceDir, `git-${name}.polluted`),
+    polluted ?? ''
+  );
+
+  for (const key of new Set(now.map(([changed]) => changed))) {
+    await context.probe(['config', '-f', configFile, '--unset-all', key], {
+      env,
+    });
+  }
+
+  for (const [key, value] of before) {
+    await context.run(['config', '-f', configFile, '--add', key, value], {
+      env,
+    });
+  }
 };
 
 /**
@@ -88,33 +150,30 @@ export const snapshotRepo = async (context, commonDir) => {
  * changed
  */
 const restoreConfig = async (context, input) => {
-  const { env } = context;
-  const configFile = join(input.commonDir, 'config');
-  const current = await protectedConfig(context, configFile);
-  if (isDeepStrictEqual(current, input.snapshot.config)) {
+  const { commonDir, snapshot } = input;
+  const config = await protectedConfig(context, join(commonDir, 'config'));
+  const forWorktree = await worktreeConfig(context, commonDir);
+  let changed = false;
+  for (const { name, before, now } of [
+    { name: 'config', before: snapshot.config, now: config },
+    {
+      name: 'config.worktree',
+      before: snapshot.worktreeConfig,
+      now: forWorktree,
+    },
+  ]) {
+    if (before && now && !isDeepStrictEqual(now, before)) {
+      await restoreKeys(context, input, name, { before, now });
+      changed = true;
+    }
+  }
+
+  if (!changed) {
     return null;
   }
 
-  const polluted = await readTextFile(configFile);
-  await writeFileAtomic(
-    join(input.evidenceDir, 'git-config.polluted'),
-    polluted ?? ''
-  );
-
-  for (const key of new Set(current.map(([name]) => name))) {
-    await context.probe(['config', '-f', configFile, '--unset-all', key], {
-      env,
-    });
-  }
-
-  for (const [key, value] of input.snapshot.config) {
-    await context.run(['config', '-f', configFile, '--add', key, value], {
-      env,
-    });
-  }
-
   context.log.warn(
-    { commonDir: input.commonDir },
+    { commonDir },
     'job changed the shared git config; restored'
   );
 
@@ -138,7 +197,7 @@ const restoreHistory = async (context, input) => {
     return null;
   }
 
-  const shallow = await readTextFile(shallowFile);
+  const shallow = await readShallow(input.commonDir);
   await writeFileAtomic(
     join(input.evidenceDir, 'shallow.polluted'),
     shallow ?? ''
@@ -152,13 +211,13 @@ const restoreHistory = async (context, input) => {
     return 'the project repository was made shallow by this job: run git fetch --unshallow there';
   }
 
-  const fixed = await context.probe(
-    ['fetch', '--quiet', '--unshallow', 'origin'],
-    context.at(dirname(input.commonDir), GIT_TIMEOUTS.unshallow)
-  );
+  // The job's login is not at hand here. Without it, this works for a public
+  // project, and the next fetch with the login does it for the others.
+  await fetchBranches(context, dirname(input.commonDir), {}).catch(() => {});
+  const cut = await pathExists(shallowFile);
 
-  return fixed === null
-    ? 'the shared repository was made shallow by this job and could not be restored (git fetch --unshallow failed)'
+  return cut
+    ? 'the shared repository was made shallow by this job: the next fetch of this project tries to restore its full history'
     : 'the shared repository was made shallow by this job and full history has been restored';
 };
 
@@ -209,6 +268,12 @@ export const lockDown = async (context, commonDir) => {
     await shareTree(commonDir);
   }
 
+  // A sparse checkout from before isolation can have left it on. Git would
+  // then take settings from files in the worktrees that an agent can write.
+  await context.probe(
+    ['config', '-f', configFile, '--unset-all', WORKTREE_CONFIG],
+    { env: context.env }
+  );
   await chmodNoFollow(commonDir, 0o3770);
   await chmodNoFollow(configFile, 0o640);
 
@@ -221,12 +286,13 @@ export const lockDown = async (context, commonDir) => {
  * Isolated, a job may run on the operator's own repository only if the agent
  * user cannot change what git executes.
  *
+ * @param {WorkspaceContext} context - The workspace context
  * @param {string} commonDir - The repository's git dir
  * @returns {Promise<void>}
  * @throws {PermanentJobError} When other users can change its config, hooks or
- * info
+ * info, or git takes settings from the worktrees
  */
-export const assertLockedDown = async commonDir => {
+export const assertLockedDown = async (context, commonDir) => {
   const writable = [];
   for (const name of ['config', 'hooks', 'info']) {
     const info = await stat(join(commonDir, name)).catch(() => null);
@@ -244,6 +310,18 @@ export const assertLockedDown = async commonDir => {
     throw new PermanentJobError(
       `${commonDir} lets other users change ${writable.join(', ')}: with executor.agentUser, a project folder's ` +
         'git config, hooks and info must be writable by its owner only (and the git dir sticky if group-writable)'
+    );
+  }
+
+  const configFile = join(commonDir, 'config');
+  const own = await context.probe(
+    ['config', '-f', configFile, '--type=bool', WORKTREE_CONFIG],
+    { env: context.env }
+  );
+  if (own?.trim() === 'true') {
+    throw new PermanentJobError(
+      `${configFile} has ${WORKTREE_CONFIG} on, as after \`git sparse-checkout\`: with executor.agentUser, an agent ` +
+        `could then set what the daemon's git runs. Turn it off there with \`git config --unset ${WORKTREE_CONFIG}\`, which also ends its sparse checkouts`
     );
   }
 };

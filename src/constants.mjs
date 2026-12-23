@@ -1,4 +1,4 @@
-import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 
 /** The daemon's periodic tasks. */
 export const DEFAULT_INTERVALS = {
@@ -17,6 +17,9 @@ export const DEFAULT_INTERVALS = {
 export const CLOCK_WARN_MS = 2_000;
 
 export const PIDFILE_MODE = 0o600;
+
+/** How long after its lease ended a job's last usage report still counts. */
+export const USAGE_RECEIPT_TTL_MS = 30 * DAY_MS;
 
 /** How long a module's stop may take before the registry moves on. */
 export const STOP_TIMEOUT_MS = 10_000;

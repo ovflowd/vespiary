@@ -102,9 +102,9 @@ const SecretFields = ({ info, channel, values, onChange }) =>
 /** The switches of a channel, in the order they show. */
 const BEHAVIOURS = [
   { key: 'enabled', label: 'Enabled' },
-  { key: 'progress', label: 'Post progress (job and approval updates)' },
+  { key: 'progress', label: 'Send progress and the daily brief' },
   { key: 'commands', label: 'Accept commands (/status, /queue, …)' },
-  { key: 'dm', label: 'Allow direct messages' },
+  { key: 'dm', label: 'Direct messages and approvals' },
 ];
 
 /**

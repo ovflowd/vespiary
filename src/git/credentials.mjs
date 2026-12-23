@@ -20,7 +20,7 @@ import { expectOk, hostRequest } from './http.mjs';
 import { mintInstallationToken } from './minting.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
-/** @import { GitAccountRecord, HostDeps, Transport } from './types.d.ts' */
+/** @import { GitAccount, GitAccountRecord, HostDeps, Transport } from './types.d.ts' */
 
 /** What an `oauth` account keeps in its secret. */
 const oauthSecretSchema = z.strictObject({
@@ -159,6 +159,26 @@ const refreshed = async (deps, account, secret) => {
 };
 
 /**
+ * The expiry a person has to act on. An OAuth sign-in renews at its next use,
+ * except on GitHub, where that takes a client secret it may not have. A CLI
+ * login renews all the time, so it is dead once its expiry has passed.
+ *
+ * @param {Pick<GitAccount, 'method' | 'hostType' | 'clientId' | 'expiresAt'>} account - The account
+ * @param {number} now - The time
+ * @returns {number | null} When to sign in again, or null
+ */
+export const signInExpiry = (
+  { method, hostType, clientId, expiresAt },
+  now
+) => {
+  const renews =
+    method === 'cli'
+      ? expiresAt !== null && expiresAt > now
+      : method === 'oauth' && Boolean(clientId) && hostType !== 'github';
+  return renews ? null : expiresAt;
+};
+
+/**
  * An HTTPS token for an account: the stored one, a refreshed OAuth token,
  * the one its gh or glab holds, or a GitHub App installation token minted
  * for the one repository.
@@ -248,22 +268,13 @@ export const httpsUsername = account => {
 };
 
 /**
- * Pair the API bearer with its guarded fetch for CLI logins.
+ * A current API bearer and the fetch it goes with.
  *
  * @param {CredentialDeps} deps - Services and host
  * @param {GitAccountRecord} account - Token, OAuth or CLI account
  * @returns {Promise<{token:string, apiHost:HostDeps}>} API access
  */
-export const apiCredential = async (deps, account) => {
-  if (account.method === 'cli') {
-    return cliAccountToken(deps, account);
-  }
-  const secret = await accountSecret(deps.services, account);
-  const token =
-    account.method === 'oauth' ? parseOauthSecret(secret).accessToken : secret;
-  const apiHost = deps.host;
-  return { token, apiHost };
-};
+export const apiCredential = (deps, account) => httpsToken(deps, account);
 
 /**
  * Build a Git credential scoped to its installation and operation.

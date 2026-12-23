@@ -282,7 +282,8 @@ export async function lockForResume(deps, id) {
   const row = await lockJob(deps, id);
   assertRetryFix(root, row);
   if (row.kind === 'review') {
-    await startReview(deps, id, toJob(row));
+    const triage = row.created_by === 'review-triage';
+    await startReview(deps, id, toJob(row), triage);
   }
   if (root) {
     await resumeSeries(deps, root, id);

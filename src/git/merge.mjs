@@ -248,6 +248,10 @@ export async function control(ctx, input, actor, owner) {
     addReviewed(entries, job, review, { ...input, requester: actor });
     await rejectDuplicate(ctx, p, lane, job);
   } else {
+    if (action === 'retry') {
+      // The next pass would retire it while its fix is still open.
+      await reviewed(ctx, p, job);
+    }
     edit(entries, input, actor);
   }
   settleBatches(lane);

@@ -342,10 +342,6 @@ export const classifyTool = (tool, input, rules, cwd) => {
     return null;
   }
 
-  if (tool === 'mcp__vespiary__merge_queue_add') {
-    return { decision: 'deny', why: 'merge queue controls are disabled' };
-  }
-
   if (SHELL_TOOLS.has(tool)) {
     return classifyBash(
       typeof input.command === 'string' ? input.command : '',

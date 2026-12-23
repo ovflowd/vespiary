@@ -44,7 +44,11 @@ const SUBJECTS = Object.entries({
 const ELSEWHERE = new Set(['job', 'request']);
 
 /** Problems an orchestrator is past once it works again, or is stopped. */
-const passing = new Set(['orchestrator.dialog', 'orchestrator.nudge_pending']);
+const passing = new Set([
+  'orchestrator.dialog',
+  'orchestrator.nudge_pending',
+  'orchestrator.prompt',
+]);
 
 /** Each of these names the whole problem, so a newer one replaces the last. */
 const replaced = new Set([
@@ -190,9 +194,10 @@ const subjectOutcome = ({ at, kind, ref, data }, subjects) => {
       return row.waiting_on === 'human' ? null : 'No longer needs an answer';
     case 'file-remote':
       return pinnedSince(row, at) ? 'Host key pinned again' : null;
-    // A daemon checks its hooks at every start and raises what is still wrong.
+    // A daemon checks these at every start and raises what is still wrong.
     case 'node':
-      return data.kind === 'hooks' && Number(row.started_at) > at
+      return ['hooks', 'master_key'].includes(data.kind) &&
+        Number(row.started_at) > at
         ? 'Checked again at start'
         : null;
     default:

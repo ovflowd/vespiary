@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { ROOT, readText } from '#test/repo.mjs';
 import { socketPath } from '#test/socket.mjs';
 
 import { sandboxCheck } from '../doctor/sandbox.mjs';
@@ -82,10 +83,20 @@ describe('doctor: Codex sandbox', () => {
       settings: codex,
       env: { PATH: path.denied },
       platform: 'linux',
+      exists: async () => false,
     });
     assert.equal(check.status, 'fail');
     assert.ok(check.detail.includes(UID_MAP));
-    assert.match(check.detail, /deploy\/apparmor\/bwrap/);
+    const profile = /install -m 0644 (\S+) \/etc\/apparmor\.d\/bwrap/.exec(
+      check.detail
+    )?.[1];
+    assert.equal(profile, join(ROOT, 'deploy/apparmor/bwrap'));
+    assert.match(check.detail, /apparmor_parser -r \/etc\/apparmor\.d\/bwrap/);
+    const manifest = await readText('package.json');
+    assert.ok(
+      JSON.parse(manifest).files.includes('deploy/apparmor/bwrap'),
+      'the release package contains the profile'
+    );
     const unused = await sandboxCheck({
       config: config(null),
       settings: claude,
@@ -93,6 +104,19 @@ describe('doctor: Codex sandbox', () => {
       platform: 'linux',
     });
     assert.equal(unused.status, 'warn');
+  });
+
+  it('sends a container to the guide for its host instead of printing commands', async () => {
+    const check = await sandboxCheck({
+      config: config(null),
+      settings: codex,
+      env: { PATH: path.denied },
+      platform: 'linux',
+      exists: async file => file === '/.dockerenv',
+    });
+    assert.equal(check.status, 'fail');
+    assert.match(check.detail, /docs\/deployment\/docker\.md#review-isolation/);
+    assert.doesNotMatch(check.detail, /apparmor/);
   });
 
   it('gives the exit code of a bwrap that fails silently, without the AppArmor hint', async () => {

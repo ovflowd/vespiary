@@ -159,13 +159,15 @@ export async function supersede(ctx, lane, job, added) {
   }
 }
 
-/** @param {ModuleContext} ctx - Leader
+/** A failed entry waits for its own fix, which is a newer round of the same
+ * work. It cannot land, and the approved fix replaces it.
+ * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {Lane} lane - Leased queue */
 export async function prune(ctx, p, lane) {
   const newest = new Map();
   const entries = lane.entries
-    .filter(live)
+    .filter(e => live(e) && !(e.state === 'failed' && e.fix))
     .toSorted((a, b) => b.id.localeCompare(a.id));
   for (const e of entries) {
     try {

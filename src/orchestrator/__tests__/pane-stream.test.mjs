@@ -4,8 +4,10 @@ import { it } from 'node:test';
 import { setImmediate as flush } from 'node:timers/promises';
 
 import { authOfSession } from '#api/auth/rights.mjs';
+import { EVENT_SCOPE_RECHECK_MS } from '#api/constants.mjs';
 import { openSse } from '#api/sse.mjs';
 import { createTestServices } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { streamPane } from '../pane-stream.mjs';
 
@@ -142,8 +144,13 @@ it('shares a capture, limits admission and revokes before an in-flight frame res
   assert.equal(captures, 3);
 });
 
-it('ends an owner stream immediately on demotion while idle', async () => {
-  await using fixture = await createTestServices();
+/**
+ * Opens the stream of an owner signed in with the passkey `cred`.
+ *
+ * @param {import('node:test').TestContext} t
+ */
+const openAsOwner = async t => {
+  const fixture = await createTestServices();
   const ctx = /** @type {RouteContext} */ (
     /** @type {unknown} */ ({ ...fixture, streams: new Set() })
   );
@@ -163,15 +170,35 @@ it('ends an owner stream immediately on demotion while idle', async () => {
   const session = await webSessions.verify(sessionId, { ttlMs: 60000 });
   assert.ok(session);
   const c = client();
+  t.after(() => c.raw.emit('close'));
   c.request.auth = authOfSession(session);
   await streamPane(c.request, c.reply, ctx, {
     id: 'main',
     capture: async () => ({ text: 'start', mode: 'tmux' }),
   });
   assert.equal(ctx.streams.size, 1);
-  await people.update(person.id, { roles: ['member'] });
+  return { fixture, ctx, person, response: c.response };
+};
+
+it('ends an owner stream immediately on demotion while idle', async t => {
+  const { fixture, ctx, person, response } = await openAsOwner(t);
+  await using _ = fixture;
+  await fixture.services.people.update(person.id, { roles: ['member'] });
   assert.equal(ctx.streams.size, 0);
-  assert.ok(c.response.writableEnded);
+  assert.ok(response.writableEnded);
+});
+
+it('ends an owner stream after its passkey moves to a member', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
+  const { fixture, ctx, response } = await openAsOwner(t);
+  await using _ = fixture;
+  const { people, webSessions } = fixture.services;
+  const member = await people.create({ name: 'member', roles: ['member'] });
+  await webSessions.updateCredential('cred', { personId: member.id });
+  t.mock.timers.tick(EVENT_SCOPE_RECHECK_MS);
+  t.mock.timers.reset();
+  await waitUntil(() => ctx.streams.size === 0, { what: 'the stream closed' });
+  assert.ok(response.writableEnded);
 });
 
 it('debounces viewer changes and restores only after the last disconnect', async t => {

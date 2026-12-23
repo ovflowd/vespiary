@@ -18,8 +18,8 @@ import { every } from '#core/schedule.mjs';
 import { createSecrets, loadMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
 import { checkBootstrapTerms } from '#integrations/terms.mjs';
-import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 import { createServices } from '#services/index.mjs';
+import { namespace as usageLeases } from '#services/usage-lease.mjs';
 import { createStoreFilesWatch } from '#store/files-watch.mjs';
 import { openStore, readStoreTime } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
@@ -29,9 +29,11 @@ import {
   DEFAULT_INTERVALS,
   PIDFILE_MODE,
   SHUTDOWN_SIGNALS,
+  USAGE_RECEIPT_TTL_MS,
 } from './constants.mjs';
 import { createDefaultModules, createModuleRegistry } from './modules.mjs';
 import { Shutdown } from './shutdown.mjs';
+import { checkStart } from './start-checks.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { LeaderElector } from '#cluster/types.d.ts' */
@@ -211,6 +213,10 @@ const startTimers = (ctx, core) => {
     await services.webSessions.pruneExpired();
     await services.tokens.revokeOrphans();
     await services.tokens.prune();
+    await services.kv.prune(
+      usageLeases,
+      ctx.clock.now() - USAGE_RECEIPT_TTL_MS
+    );
   });
   periodic('request-maintenance', 60_000, async () => {
     await services.requests.closeObsolete();
@@ -439,25 +445,6 @@ const attachLogSink = (sink, services, shutdown) => {
   }
 };
 
-/**
- * @param {import('./types.d.ts').ModuleContext} ctx - Daemon services
- */
-const checkHooks = async ({ paths, config, services, log, nodeId }) => {
-  const problems = await deployedProblems(
-    paths.home,
-    null,
-    config.executor.agentUser
-  );
-  for (const problem of problems) {
-    const text = [problem, RECOVERY].join(' ');
-    log.error(text);
-    await services.eventsLog.append('alert', {
-      subject: { kind: 'node', id: nodeId },
-      data: { level: 'error', kind: 'hooks', text },
-    });
-  }
-};
-
 /** @param {import('#services/types.d.ts').Services} services - Request queue */
 const prepareRequests = async ({ requests }) => {
   await requests.closeObsolete();
@@ -534,7 +521,7 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
   const intervals = { ...DEFAULT_INTERVALS, ...options.intervals };
   const checkFiles = createStoreFilesWatch(store, log);
 
-  await checkHooks(ctx);
+  await checkStart(ctx);
   await prepareRequests(services);
   startTimers(ctx, { store, storeClock, intervals, shutdown, checkFiles });
   await startLeadership(elector, registry, { log, shutdown });

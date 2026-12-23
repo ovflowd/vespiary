@@ -1,5 +1,3 @@
-import { scrubText } from '#core/scrub.mjs';
-
 import {
   candidateFor,
   dissolve,
@@ -12,7 +10,7 @@ import { compare, failedGate } from './evidence.mjs';
 import { enqueueCheck, enqueueChecks } from './integration.mjs';
 import { approver, ciReady, UnknownSwap } from './land.mjs';
 import { requestLanding } from './landing-decision.mjs';
-import { transient } from './queue-retry.mjs';
+import { reasonOf, transient } from './queue-retry.mjs';
 import { prepare } from './train.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -70,8 +68,8 @@ export async function advanceBatch(ctx, p, work, inputs) {
  * @param {Policy} policy - Base requirements
  * @param {unknown} error - Failure outside the checks of one member */
 export function failBatch({ lane, entry: e }, policy, error) {
-  const reason = scrubText(String(error)).slice(0, 500);
-  if (error instanceof UnknownSwap || transient(reason)) {
+  const reason = reasonOf(error);
+  if (error instanceof UnknownSwap || transient(error)) {
     throw error;
   }
   if (
@@ -239,7 +237,7 @@ async function verdict(ctx, p, { lane, view }, { policy, sourceHash }) {
  * @param {unknown} error - Failed comparison
  * @returns {string} Reason, if the tested commits caused it */
 function failure(error) {
-  const reason = scrubText(String(error)).slice(0, 500);
+  const reason = reasonOf(error);
   if (!failedGate(error) && !/^\w+: Required CI failed/.test(reason)) {
     throw error;
   }

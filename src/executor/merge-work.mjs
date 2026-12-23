@@ -3,9 +3,11 @@ import { join } from 'node:path';
 import { conflict, VespiaryError } from '#core/errors.mjs';
 import { lstatOrNull, readJson, writeFileAtomic } from '#core/fs.mjs';
 
+import { mergeBases } from './branches.mjs';
+import { loadFiles } from './clone.mjs';
 import { MergeConflictError } from './git.mjs';
 
-/** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
+/** @import {GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
 
 /** Pending work that needs another agent pass. */
 export class UnresolvedMerge extends VespiaryError {
@@ -24,6 +26,24 @@ export const identity = [
 ];
 /** A full commit or tree id. */
 export const objectId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+
+/** Load the files a merge of two commits reads, which gets no credential.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {Workspace} workspace - Job worktree
+ * @param {string[]} commits - The commits, by any name
+ * @param {Record<string,string>} [auth] - Transport environment */
+export async function loadMerge(context, workspace, commits, auth) {
+  const { repoDir, root } = workspace;
+  if (!repoDir || !auth) {
+    return;
+  }
+  const options = { cwd: root, env: context.worktreeEnv(workspace) };
+  // The shared clone has a HEAD of its own.
+  const tips = await context.run(['rev-parse', ...commits], options);
+  const shared = await mergeBases(context, options, commits);
+  // An empty line would end the list.
+  await loadFiles(context, repoDir, [tips.trim(), ...shared], auth);
+}
 
 /** Compute a merge without moving the branch or touching the index.
  * @param {WorkspaceContext} context - Git runner

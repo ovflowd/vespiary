@@ -151,7 +151,7 @@ const registerFields = (io, messaging) => {
       '<group>',
       'group/channel id from `messaging groups` (none to clear)'
     )
-    .description('set the group used for progress, commands and approvals');
+    .description('set the group used for commands and mentions');
 
   bind(io, clientOptions(useGroup), async (ctx, id, group) => {
     const client = await ctx.client();

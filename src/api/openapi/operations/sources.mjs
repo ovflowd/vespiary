@@ -83,7 +83,7 @@ const PROJECTS = [
     id: 'listGitSources',
     tag: 'Projects',
     summary: 'List the Git accounts projects can be imported from',
-    description: `With \`lists\`, whether the account lists its repositories, and \`jobTools\`, the CLI its projects' jobs can get. ${ADMINS_ONLY}`,
+    description: `With \`lists\`, whether the account lists its repositories. \`jobTools\` belongs to a retired feature: jobs get no \`gh\` or \`glab\` login. ${ADMINS_ONLY}`,
     roles: ADMIN,
   },
   {
@@ -116,7 +116,7 @@ const PROJECTS = [
     tag: 'Projects',
     summary: 'Import a project from a Git account',
     description:
-      "Creates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `pushBranches` defaults to off unless a fresh check confirms write access. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
+      "Creates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `pushBranches` defaults to off unless a fresh check confirms write access. Leave out `tools`: jobs no longer get a `gh` or `glab` login, and it is still refused for an account that could not have given them one.",
     roles: ADMIN,
     body: importSchema,
     status: 201,

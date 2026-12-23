@@ -1,12 +1,15 @@
+import { withTimeout } from '#core/schedule.mjs';
 import { readyForUse } from '#services/terms.mjs';
 
 import {
+  PLATFORM_STOP_MS,
   RESTART_BASE_MS,
   RESTART_MAX_DOUBLINGS,
   RESTART_MAX_MS,
 } from './constants.mjs';
 import { runAfter } from './utils.mjs';
 
+/** @import { Logger } from 'pino' */
 /**
  * @import {
  *   ChannelConfig,
@@ -100,6 +103,49 @@ export const createRuntime = (config, now) => ({
   restarts: 0,
   restartAt: null,
 });
+
+/**
+ * Marks a channel as starting. A stop or a newer start ends this one, also
+ * before it has an adapter to stop.
+ *
+ * @param {ChannelRuntime} runtime - The channel
+ * @returns {() => boolean} Whether this start still counts
+ */
+export const beginStart = runtime => {
+  const start = Symbol(runtime.id);
+
+  runtime.start = start;
+
+  return () => runtime.start === start;
+};
+
+/**
+ * Takes a channel's adapter away and stops it within a bounded wait. A start
+ * under way ends.
+ *
+ * @param {ChannelRuntime} runtime - The channel
+ * @param {Logger} log - Hears of an adapter that did not stop
+ * @returns {Promise<void>}
+ */
+export const stopAdapter = async (runtime, log) => {
+  const { platform } = runtime;
+
+  runtime.platform = null;
+  runtime.start = undefined;
+
+  if (!platform) {
+    return;
+  }
+
+  try {
+    await withTimeout(platform.stop(), PLATFORM_STOP_MS);
+  } catch (error) {
+    log.warn(
+      { err: error, channel: runtime.id },
+      'messaging channel did not stop cleanly'
+    );
+  }
+};
 
 /**
  * How long the supervisor waits before restarting a channel in error: 30 s,

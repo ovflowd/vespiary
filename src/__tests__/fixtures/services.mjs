@@ -1,4 +1,4 @@
-import { mkdtempDisposable } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -30,14 +30,14 @@ export const createTestServices = async (options = {}) => {
   const testStore = await createTestStore(options.driver ?? 'sqlite', {
     migrate: options.migrate,
   });
-  const home = await mkdtempDisposable(join(tmpdir(), 'vespiary-home-'));
+  const home = await mkdtemp(join(tmpdir(), 'vespiary-home-'));
   const { store } = testStore;
   const clock = createManualClock();
   const events = createEventBus();
   /** @type {VespiaryEvent[]} */
   const recorded = [];
   events.on('*', event => recorded.push(event));
-  const paths = createPaths(home.path);
+  const paths = createPaths(home);
   const nodeId = options.nodeId ?? TEST_NODE_ID;
 
   const services = createServices({
@@ -60,7 +60,8 @@ export const createTestServices = async (options = {}) => {
    */
   const cleanup = async () => {
     await testStore.cleanup();
-    await home.remove();
+    // The process of a stopped job may still write its last file.
+    await rm(home, { recursive: true, force: true, maxRetries: 5 });
   };
 
   return {

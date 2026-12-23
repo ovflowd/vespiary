@@ -374,21 +374,65 @@ describe('messaging router', () => {
       assert.equal(decided.decidedBy, 'Carol');
     });
 
-    it('refuses answers in a private chat unless approvals.inDm is set', async () => {
+    it('takes the answer in the private chat where the approval arrives', async () => {
+      const chat = {
+        from: PHONES.alice,
+        chatKind: /** @type {const} */ ('dm'),
+        chatId: PHONES.alice,
+      };
+      const typed = await announced(h);
+      assert.match(
+        lastDm(h),
+        new RegExp(`Answer \`yes ${typed.approval.ref}\` .* quote this message`)
+      );
+      await h.receive({ ...chat, text: `yes ${typed.approval.ref}` });
+      const quoted = await announced(h);
+      await h.receive({
+        ...chat,
+        text: 'no',
+        quoted: { messageId: quoted.messageId, text: '', fromBot: true },
+      });
+      const reacted = await announced(h);
+      await h.react({
+        ...chat,
+        messageId: reacted.messageId,
+        emoji: '\u{1F44D}',
+      });
+      const states = [];
+      for (const { approval } of [typed, quoted, reacted]) {
+        const stored = await h.services.approvals.get(approval.id);
+        states.push(stored.state);
+      }
+      assert.deepEqual(states, ['approved', 'denied', 'approved']);
+    });
+
+    it('sends people to the group when private answers are off', async () => {
+      await h.services.settings.update('messaging', {
+        approvals: { inDm: false },
+      });
+      await h.hub.reconcile();
       const { approval } = await announced(h);
+      const { ref } = approval;
+      const notice = lastDm(h);
+      assert.ok(
+        notice.includes(
+          `Answer \`yes ${ref}\` or \`no ${ref}\` in the group, or open Approvals.`
+        )
+      );
+      assert.doesNotMatch(notice, /quote|react/);
+      const write = await announcedWrite(h);
+      assert.ok(
+        write.text.includes(`\`no ${write.approval.ref}\` in the group`)
+      );
       await h.receive({
         from: PHONES.alice,
         chatKind: 'dm',
         chatId: PHONES.alice,
-        text: `yes ${approval.ref}`,
+        text: `yes ${ref}`,
       });
       const stored = await h.services.approvals.get(approval.id);
       assert.equal(stored.state, 'pending');
-      const dm = h
-        .sent()
-        .filter(item => item.type === 'dm')
-        .at(-1);
-      assert.match(dm?.text ?? '', /answered in the group/);
+      assert.match(lastDm(h), /answered in the group/);
     });
 
     it('ignores messages from strangers entirely', async () => {

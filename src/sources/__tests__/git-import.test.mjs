@@ -401,6 +401,8 @@ describe('importing from Git accounts', () => {
       `#!${process.execPath}\n` +
         "const args = process.argv.slice(2).join(' ');\n" +
         "if (!args.startsWith('ls-remote --symref -- https://git.example/team/r.git')) process.exit(2);\n" +
+        // The tests run in Vespiary's own repository, whose settings are not the account's.
+        "if (require('node:child_process').spawnSync('git', ['config', '--local', '--list']).status === 0) process.exit(3);\n" +
         "process.stdout.write('ref: refs/heads/dev\\tHEAD\\n' + 'a'.repeat(40) + '\\trefs/heads/dev\\n');\n",
       { mode: 0o755 }
     );

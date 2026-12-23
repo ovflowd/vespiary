@@ -18,7 +18,13 @@ import { parseChangelog, releaseOrder } from '../../lib/release-notes.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, href, jobPath } from '../../lib/router.mjs';
 import { Activity } from './activity.mjs';
-import { download, Editor, sourceLink, unsignedWarning } from './hubs.mjs';
+import {
+  confirmRemovals,
+  download,
+  Editor,
+  sourceLink,
+  unsignedWarning,
+} from './hubs.mjs';
 import { actionFor, listings, removalFor, starters } from './listings.mjs';
 import { Policies } from './policies.mjs';
 import { publicationInfo } from './publication-info.mjs';
@@ -195,7 +201,7 @@ function useCatalogAction(reload) {
       setPending('');
     }
   };
-  return { message, pending, apply };
+  return { message, pending, apply: confirmRemovals(apply) };
 }
 
 /** @param {{id?:string}} props - Optional detail */
@@ -260,6 +266,26 @@ export const SkillUpdates = () => {
     : null;
 };
 
+/** @param {{project:string,moves:boolean}} props - Chosen project, and whether a change replaces the installed version */
+const ScopeNote = ({ project, moves }) => {
+  const warning =
+    moves &&
+    html`<p class="muted">
+      A project cannot stay on the installed version: any change here moves
+      every project that uses it to this one.
+    </p>`;
+  if (project) {
+    return (
+      warning || html`<p>This setting applies only to the selected project.</p>`
+    );
+  }
+  return html`<p>
+      This default applies to all projects unless you choose a different setting
+      for a project.
+    </p>
+    ${warning}`;
+};
+
 /** @param {{scope?:any,initial:any,apply:(input:any)=>void}} props - Reviewed pin or server */
 const Scope = ({ scope, initial, apply }) => {
   const { data } = useResource(signal => api.get('/projects', { signal }), []);
@@ -268,6 +294,7 @@ const Scope = ({ scope, initial, apply }) => {
   const active = project
     ? (target.projects?.[project] ?? target.global)
     : target.global;
+  const moves = Boolean(scope) && initial.action === 'install';
   const options = (data?.projects ?? []).map((/** @type {any} */ row) => ({
     value: row.id,
     label: row.name,
@@ -283,10 +310,7 @@ const Scope = ({ scope, initial, apply }) => {
     }
     apply(next);
   };
-  return html`<p>
-      ${project ? 'This setting applies only to the selected project.' : 'This default applies to all projects unless you choose a different setting for a project.'}
-    </p>
-    ${scope && initial.action === 'install' ? html`<p class="muted">A project cannot stay on the installed version: any change here moves every project that uses it to this one.</p>` : null}
+  return html`<${ScopeNote} project=${project} moves=${moves} />
     <form class="row control-row">
       <${SelectField}
         label="Scope"
@@ -294,7 +318,7 @@ const Scope = ({ scope, initial, apply }) => {
         onChange=${set}
         options=${[{ value: '', label: 'All projects (default)' }, ...options]}
       />
-      ${scope && initial.action === 'install' ? html`<button type="button" onClick=${() => apply(initial)}>Install version with current settings</button>` : null}
+      ${moves ? html`<button type="button" onClick=${() => apply(initial)}>Install version with current settings</button>` : null}
       <button type="button" class="primary" onClick=${toggle}>
         ${active ? 'Disable' : 'Enable'}${initial.server ? ' and request approval' : ' pinned version'}
       </button>

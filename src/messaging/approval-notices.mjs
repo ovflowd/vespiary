@@ -121,12 +121,13 @@ export const approvableInChat = approval => {
  * be denied here, and the line says where to read and approve it.
  *
  * @param {Approval} approval - The approval
- * @param {{ timezone: string, reactions: boolean }} options - Instance time
- * zone, and whether reactions answer it
+ * @param {{ timezone: string, inDm: boolean, reactions: boolean }} options - The
+ * instance's time zone, and whether private messages and reactions answer it
  * @returns {string} The line
  */
-const answerLine = (approval, { timezone, reactions }) => {
+const answerLine = (approval, { timezone, inDm, reactions }) => {
   const expires = `Expires at ${stamp(approval.expiresAt, timezone)}.`;
+  const where = inDm ? '' : ' in the group';
 
   if (
     approval.kind === 'approval' &&
@@ -135,12 +136,15 @@ const answerLine = (approval, { timezone, reactions }) => {
     const yes =
       Array.isArray(approval.detail.choices) &&
       approval.detail.choices.includes('another')
-        ? `Use \`yes ${approval.ref}\` for one more round. `
+        ? `Use \`yes ${approval.ref}\`${where} for one more round. `
         : '';
-    return `${yes}Use \`no ${approval.ref}\` to cancel. All options are in Approvals. ${expires}`;
+    return `${yes}Use \`no ${approval.ref}\`${where} to cancel. All options are in Approvals. ${expires}`;
   }
   if (!approvableInChat(approval)) {
-    return `Chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`. ${expires}`;
+    return `Chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`${where}. ${expires}`;
+  }
+  if (!inDm) {
+    return `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\` in the group, or open Approvals. ${expires}`;
   }
 
   const how = reactions
@@ -155,8 +159,8 @@ const answerLine = (approval, { timezone, reactions }) => {
  * may not approve comes first: masking can hide all that follows a word.
  *
  * @param {Approval} approval - The approval
- * @param {{ timezone: string, reactions: boolean }} options - Instance time
- * zone, and whether reactions answer it
+ * @param {{ timezone: string, inDm: boolean, reactions: boolean }} options - The
+ * instance's time zone, and whether private messages and reactions answer it
  * @returns {string} The announcement as Markdown
  */
 const announcement = (approval, options) => {
@@ -217,7 +221,7 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
     ? decisionNotice(approval, instance.publicUrl, event.data.reminder === true)
     : announcement(approval, {
         timezone: instance.timezone,
-        reactions: hub.messagingSettings().approvals.reactions,
+        ...hub.messagingSettings().approvals,
       });
 
   const recipientIds = await approvers(services, approval);

@@ -103,7 +103,7 @@ describe('dashboard chat state', () => {
     }
     assert.match(
       delayText({ ...wait, cause: 'owner' }),
-      /passed it to an owner/
+      /^Waiting for a person to answer your .* message\.$/
     );
   });
 

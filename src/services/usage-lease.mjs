@@ -8,7 +8,7 @@ import { findLockedJob } from './queue/rows.mjs';
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { ServiceDeps } from './types.d.ts' */
 
-const namespace = 'usage-leases';
+export const namespace = 'usage-leases';
 
 /**
  * Keep the verifier private, independent of the job's next lease.

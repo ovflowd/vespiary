@@ -9,6 +9,7 @@ import {
   noPairing,
 } from './channel-refusals.mjs';
 import {
+  beginStart,
   canPair,
   channelView,
   createRuntime,
@@ -18,6 +19,7 @@ import {
   resolveSecrets,
   restartDelay,
   statusOf,
+  stopAdapter,
 } from './channel-runtime.mjs';
 import {
   CHANNEL_KV_PREFIX,
@@ -214,33 +216,23 @@ export class ChannelSet {
     }
 
     runtime.restartAt = null;
-    await this.stopPlatform(runtime);
-    await this.#startPlatform(runtime);
+    const stopped = this.stopPlatform(runtime);
+    // Before the wait, so another stop during it also ends this start.
+    const current = beginStart(runtime);
+
+    await stopped;
+    await this.#startPlatform(runtime, current);
   }
 
   /**
-   * Stops a channel's adapter (within a bounded wait) and records it as
-   * stopped.
+   * Stops a channel's adapter, or the start that has none yet, and records it
+   * as stopped.
    *
    * @param {ChannelRuntime} runtime - The channel
    * @returns {Promise<void>}
    */
   async stopPlatform(runtime) {
-    const { platform } = runtime;
-
-    runtime.platform = null;
-
-    if (platform) {
-      try {
-        await withTimeout(platform.stop(), PLATFORM_STOP_MS);
-      } catch (error) {
-        this.#deps.log.warn(
-          { err: error, channel: runtime.id },
-          'messaging channel did not stop cleanly'
-        );
-      }
-    }
-
+    await stopAdapter(runtime, this.#deps.log);
     await this.#setStatus(
       runtime,
       'stopped',
@@ -467,7 +459,7 @@ export class ChannelSet {
 
     this.#runtimes.set(config.id, runtime);
     runDetached(
-      () => this.#startPlatform(runtime),
+      () => this.#startPlatform(runtime, beginStart(runtime)),
       error =>
         this.#deps.log.error(
           { err: error, channel: config.id },
@@ -537,12 +529,14 @@ export class ChannelSet {
 
   /**
    * Starts a channel's adapter. Missing secrets or a failed start leave the
-   * channel in error, for the supervisor.
+   * channel in error, for the supervisor. A channel stopped meanwhile keeps no
+   * adapter and stays stopped.
    *
    * @param {ChannelRuntime} runtime - The channel
+   * @param {() => boolean} current - Whether this start still counts
    * @returns {Promise<void>}
    */
-  async #startPlatform(runtime) {
+  async #startPlatform(runtime, current) {
     const { config } = runtime;
     const ready = await channelReady(this.#deps.ctx.services, runtime);
     if (!ready) {
@@ -567,6 +561,10 @@ export class ChannelSet {
 
     const platform = await this.#createPlatform(runtime, secrets);
 
+    if (!current()) {
+      return;
+    }
+
     runtime.platform = platform;
 
     try {
@@ -576,11 +574,21 @@ export class ChannelSet {
         { err: error, channel: config.id },
         'messaging channel failed to start'
       );
-      await this.#setStatus(
-        runtime,
-        'error',
-        String(/** @type {Error} */ (error)?.message ?? error)
-      );
+
+      if (current()) {
+        await this.#setStatus(
+          runtime,
+          'error',
+          String(/** @type {Error} */ (error)?.message ?? error)
+        );
+      }
+
+      return;
+    }
+
+    // The stop may have come before the adapter had a connection to close.
+    if (!current()) {
+      await withTimeout(platform.stop(), PLATFORM_STOP_MS);
 
       return;
     }

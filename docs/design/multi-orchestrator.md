@@ -36,9 +36,9 @@ item, so when all controllers hear the same event, the first decides and the res
 - An orchestrator that pauses on a usage limit, fails to start, is stopped or is disabled is not
   healthy. The next look at any of its items releases the claim and hands it to a healthy one, with
   an `orchestrator.handoff` event. When nobody is healthy, claims stay where they are.
-- Each controller's waiting work (nudges, the dashboard's counts) is only its share. `list_requests`
-  shows an orchestrator its own requests and the unclaimed ones, and `reply` refuses a request
-  another orchestrator holds.
+- Each controller's waiting work (nudges, the resume prompt, the dashboard's counts) is only its
+  share. `list_requests` shows an orchestrator its own requests and the unclaimed ones, and `reply`
+  refuses a request another orchestrator holds.
 - The owner's chat lines are typed into the holder's session only.
 - Planning is claimed by the orchestrators themselves with `claim_work` and `release_work`, which
   take leases named `orchestrator.work:<key>`, so two never plan the same feature.
@@ -58,4 +58,3 @@ them and carry on. With one orchestrator nothing is leased and nothing changes.
 
 - Usage per orchestrator is a daily tally in its key-value namespace, not a column of the usage
   table: grouping `vespiary usage` by orchestrator would need a migration.
-- The resume prompt still lists every open request; the instructions and `list_requests` narrow it.

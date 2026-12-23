@@ -142,6 +142,23 @@ async function keepsAccount({ services }, { provider, accountId }, policy) {
   return ready;
 }
 
+/** Someone signed in inside the session itself: its account needs no attention
+ * any more. After a failover that account can have an error of its own, which
+ * stays.
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ */
+async function clearRefusal({ services, session }) {
+  if (!session?.accountId) {
+    return;
+  }
+  const { account } = await services.accounts.resolve(session.provider, {
+    pinned: session.accountId,
+  });
+  if (account?.lastErrorClass === 'auth') {
+    await services.accounts.setError(account.id, null);
+  }
+}
+
 /** @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
  * @param {import('./types.d.ts').GuardState} next - Updated guard
  * @param {import('./types.d.ts').PaneObservation} observation - What the pane
@@ -152,8 +169,11 @@ async function observeSignIn(runtime, next, { account, unconfirmed = false }) {
   const waited = before?.kind === 'login';
   const { screen } = next;
   const waits = screen?.kind === 'login';
-  if (waited && !waits && runtime.lastError?.endsWith(SIGNED_OUT)) {
-    runtime.lastError = null;
+  if (waited && !waits) {
+    if (runtime.lastError?.endsWith(SIGNED_OUT)) {
+      runtime.lastError = null;
+    }
+    await clearRefusal(runtime);
   }
   if (!waits || (waited && !before.unconfirmed)) {
     return;

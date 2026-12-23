@@ -27,8 +27,9 @@ Local repositories have no host API.
 If stored project overrides are unreadable or invalid, Vespiary refuses new jobs, push
 grants, delivery and cleanup for that project. Run `vespiary doctor` to identify it.
 
-The default is `branch`. On the primary, `pull-request` opens a GitHub PR after an
-executor push using the project's HTTPS account. Set `pullRequest.base` or the project
+The default is `branch`. On the primary, `pull-request` opens a pull request on GitHub or
+Gitea, or a merge request on GitLab, after an executor push using the project's HTTPS account
+([what each host supports](git-hosts.md#delivery-and-ci)). Set `pullRequest.base` or the project
 default branch. GitHub updates the PR when the same head is pushed. The job shows the
 state recorded at delivery, refreshed every 30 minutes until closed. The template accepts `{why}` (job title), `{job}` (link
 when a public URL exists), `{reviews}` and `{trailers}`. Vespiary scrubs credentials and neutralizes mentions in PR titles and bodies.
@@ -101,4 +102,5 @@ without a ref update stream. Manual retry pushes are blocked when hooks require 
 
 A queue delivery raises an alert. Use the [merge queue](merge-queue.md) to enroll
 reviewed jobs. It has its own settings. Git policy stores landing preferences,
-auto-merge, retention expiry and pre/post-merge hooks for planning only.
+auto-merge and pre/post-merge hooks for planning only. Its retention is active: branches of
+landed work are deleted as [Cleanup](#cleanup) describes.

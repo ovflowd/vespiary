@@ -88,7 +88,7 @@ const voicePatch = async (ctx, transcriber) => {
 const registerProgress = (io, messaging) => {
   const brief = messaging
     .command('brief')
-    .option('--send', 'post it to the groups now')
+    .option('--send', 'send it to the owners now')
     .description('the daily brief (preview or send)');
 
   bind(io, clientOptions(brief), async ctx => {
@@ -118,7 +118,7 @@ const registerProgress = (io, messaging) => {
       choice(['quiet', 'normal', 'verbose'], 'level')
     )
     .option('--brief <time>', 'daily brief time HH:MM, or off')
-    .description('how much job progress is posted to groups');
+    .description('how much job progress is sent to chat');
 
   bind(io, clientOptions(progress), async (ctx, level) => {
     /** @type {Record<string, unknown>} */

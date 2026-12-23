@@ -1667,7 +1667,7 @@
           "Events"
         ],
         "summary": "List the newest events",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, in the shape the stream sends, filtered by exact types. `alerts=open` lists only alerts that still hold, `alerts=history` notices and alerts that are over. An alert is `stale` once it is old, and `resolved` with its `resolution` once it is over. Pass opaque `next` as `before` with the same filters even on empty pages until `next` is null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. 20 by default, at most 100.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, in the shape the stream sends. `types` takes exact types or prefixes such as `job.`. `alerts=open` lists only alerts that still hold, `alerts=history` notices and alerts that are over. An alert is `stale` once it is old, and `resolved` with its `resolution` once it is over. Pass opaque `next` as `before` with the same filters even on empty pages until `next` is null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. 20 by default, at most 100.",
         "parameters": [
           {
             "name": "before",
@@ -1686,7 +1686,7 @@
             "schema": {
               "default": 20,
               "type": "integer",
-              "minimum": 10,
+              "minimum": 1,
               "maximum": 100
             }
           },
@@ -7831,7 +7831,7 @@
                             "maximum": 86400
                           },
                           "inDm": {
-                            "default": false,
+                            "default": true,
                             "type": "boolean"
                           },
                           "reactions": {
@@ -12194,7 +12194,7 @@
           "Projects"
         ],
         "summary": "List the Git accounts projects can be imported from",
-        "description": "Roles: `admin`.\n\nWith `lists`, whether the account lists its repositories, and `jobTools`, the CLI its projects' jobs can get. Admins only: it shows what the account's credential reaches, which Vespiary does not limit further.",
+        "description": "Roles: `admin`.\n\nWith `lists`, whether the account lists its repositories. `jobTools` belongs to a retired feature: jobs get no `gh` or `glab` login. Admins only: it shows what the account's credential reaches, which Vespiary does not limit further.",
         "responses": {
           "200": {
             "description": "OK",
@@ -12369,7 +12369,7 @@
           "Projects"
         ],
         "summary": "Import a project from a Git account",
-        "description": "Roles: `admin`.\n\nCreates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `pushBranches` defaults to off unless a fresh check confirms write access. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
+        "description": "Roles: `admin`.\n\nCreates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `pushBranches` defaults to off unless a fresh check confirms write access. Leave out `tools`: jobs no longer get a `gh` or `glab` login, and it is still refused for an account that could not have given them one.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17354,7 +17354,7 @@
           "Git"
         ],
         "summary": "Read the git overview",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nAccounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`), with the `gh` or `glab` its jobs can get with that account (`jobTools`).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nAccounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`). `jobTools` belongs to a retired feature: jobs get no `gh` or `glab` login.",
         "responses": {
           "200": {
             "description": "OK",
@@ -17384,7 +17384,7 @@
           "Git"
         ],
         "summary": "List git accounts",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nNever a secret: public keys, fingerprints, expiry and the last check. `jobTools` names the CLI its projects' jobs can get, `gh` or `glab`, or why neither and what would fix that (`connect` another account, `grant` what its last test found missing, or `test` it).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nNever a secret: public keys, fingerprints, expiry and the last check. `expiresAt` is null for a sign-in that renews itself. `jobTools` belongs to a retired feature: jobs get no `gh` or `glab` login.",
         "responses": {
           "200": {
             "description": "OK",
@@ -18493,7 +18493,7 @@
           "Git"
         ],
         "summary": "List the project mappings",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nEach project's account and profile, and in `jobTools` the `gh` or `glab` its jobs get with that account when `tools` is on, or why neither.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nEach project's account and profile. `tools` and `jobTools` belong to a retired feature: jobs get no `gh` or `glab` login.",
         "responses": {
           "200": {
             "description": "OK",
@@ -18523,7 +18523,7 @@
           "Git"
         ],
         "summary": "Set a project's account and profile",
-        "description": "Roles: `admin`.\n\nAnd whether its jobs get `gh` or `glab` signed in (`tools`), which the account it resolves to must allow: a GitHub App, or a GitLab token that can create project access tokens, on the host of the project's repository. Refused otherwise, with the reason.",
+        "description": "Roles: `admin`.\n\nLeave out `tools`: jobs no longer get a `gh` or `glab` login, and it is still refused for an account that could not have given them one.",
         "parameters": [
           {
             "name": "project",

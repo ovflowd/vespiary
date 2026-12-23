@@ -1,4 +1,5 @@
 import { jobFileSource } from '#cluster/job-files.mjs';
+import { DEFAULT_TAIL_BYTES } from '#core/constants.mjs';
 import { every } from '#core/schedule.mjs';
 import { FINISHED_STATES } from '#services/constants.mjs';
 
@@ -38,7 +39,11 @@ export const follow = async (
     paged ? Number.MAX_SAFE_INTEGER : undefined
   );
   const holds = await accessHolds(ctx.services, authOf(request));
-  const stream = openSse(request, reply, { streams: ctx.streams });
+  const stream = openSse(request, reply, {
+    streams: ctx.streams,
+    // The first frame is a whole tail, and JSON escapes make it longer.
+    maxBytes: 4 * DEFAULT_TAIL_BYTES,
+  });
 
   if (initial.text || initial.olderUnavailable) {
     stream.send({
@@ -66,7 +71,7 @@ export const follow = async (
       stream.close();
     }
 
-    if (stream.closed()) {
+    if (!stream.ready()) {
       return;
     }
 

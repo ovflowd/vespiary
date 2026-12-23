@@ -96,7 +96,13 @@ export const registerAlertCommands = (io, program) => {
     /** @param {string} right - What an action takes */
     const may = right => admin || actions.includes(right);
     ctx.out.result(page, ({ events, next }) => {
-      const groups = groupAlerts(events, new Map(), '', may);
+      // The dashboard expands this group. A table needs a row, and so an id to
+      // dismiss, for each job that waits to land.
+      const groups = groupAlerts(events, new Map(), '', may).flatMap(group =>
+        group.ready
+          ? group.events.map(event => ({ ...group, events: [event] }))
+          : [group]
+      );
       ctx.out.table(groups.map(rowOf), ALERT_COLUMNS, { empty: 'no alerts' });
       if (next) {
         ctx.out.line(

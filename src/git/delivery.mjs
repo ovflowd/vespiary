@@ -30,6 +30,7 @@ const pull = z
     number: row.number,
     branch: row.head.ref,
     base: row.base.ref,
+    head: row.head.sha,
     state: row.merged_at ? /** @type {const} */ ('merged') : row.state,
   }));
 
@@ -134,9 +135,24 @@ const openPull = async (ctx, job, branch, commit) => {
     'git-created',
     JSON.stringify([project.id, project.source, branch])
   );
-  if (receipt?.commit !== commit || receipt.jobId !== job.id) {
+  // It names the first push. Both hosts compare the tip with this commit.
+  if (!receipt) {
     throw conflict('Unverified delivery branch');
   }
+  const result = await hostPull(ctx, { job, project, branch, commit, policy });
+  if (result?.state === 'merged' && result.head !== commit) {
+    throw conflict('The pull request was merged before this commit');
+  }
+  return result;
+};
+
+/**
+ * Find or open the pull request with the project's kind of host.
+ * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
+ * @param {Parameters<typeof openGitHubPull>[1]} input - Job with a verified publication receipt
+ */
+const hostPull = async (ctx, input) => {
+  const { job, project, branch, commit, policy } = input;
   const native = await alternateProjectClient(ctx, project);
   if (native) {
     if (policy.delivery !== 'pull-request') {
@@ -153,7 +169,7 @@ const openPull = async (ctx, job, branch, commit) => {
     });
     return { ...opened, native: native.kind };
   }
-  return openGitHubPull(ctx, { job, project, branch, commit, policy });
+  return openGitHubPull(ctx, input);
 };
 
 /**
@@ -247,6 +263,10 @@ export const refreshPulls = async ctx => {
   }
   const { kv, projects, jobs, eventsLog } = ctx.services;
   const ids = await kv.keys('git-pulls');
+  /** @type {(() => Promise<unknown>)[]} */
+  const branchReads = [];
+  // Every review round has a record of the one pull request.
+  const announced = new Set();
   for (const id of ids) {
     try {
       const record = await kv.get('git-pulls', id);
@@ -254,21 +274,25 @@ export const refreshPulls = async ctx => {
       if (project.source !== record.source) {
         continue;
       }
-      const state = await currentPullState(ctx, project, record);
+      const state = await currentPullState(ctx, project, record, branchReads);
       if (!state || state === 'open') {
         continue;
       }
       const changed = await jobs.recordPullState(id, record.number, state);
       if (changed) {
-        await eventsLog.append('alert', {
-          subject: { kind: 'job', id },
-          data: {
-            kind: 'job',
-            jobId: id,
-            level: state === 'merged' ? 'info' : 'warn',
-            text: `Job ${id} PR #${record.number} ${state}`,
-          },
-        });
+        const pullId = `${project.id}#${record.number}`;
+        if (!announced.has(pullId)) {
+          await eventsLog.append('alert', {
+            subject: { kind: 'job', id },
+            data: {
+              kind: 'job',
+              jobId: id,
+              level: state === 'merged' ? 'info' : 'warn',
+              text: `Job ${id} PR #${record.number} ${state}`,
+            },
+          });
+          announced.add(pullId);
+        }
         await eventsLog.endAlerts(
           { kind: 'review.autopilot', workId: id, status: 'approved' },
           `Pull request ${state}`
@@ -279,6 +303,11 @@ export const refreshPulls = async ctx => {
       ctx.log.warn({ jobId: id }, 'Could not refresh job pull request');
     }
   }
+  // A missing branch ends the approvals of its work, unless a merge is on
+  // record. So this waits until every merge is.
+  for (const read of branchReads) {
+    await read().catch(() => null);
+  }
 };
 
 /**
@@ -286,9 +315,10 @@ export const refreshPulls = async ctx => {
  * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
  * @param {import('#services/types.d.ts').Project} project - Saved source
  * @param {{branch:string,base?:string,number:number,native?:string}} record - Verified delivery
+ * @param {(() => Promise<unknown>)[]} branchReads - Gets the check of the source branch
  * @returns {Promise<'open'|'closed'|'merged'|null>} Host state
  */
-const currentPullState = async (ctx, project, record) => {
+const currentPullState = async (ctx, project, record, branchReads) => {
   let current;
   if (record.native) {
     const client = await alternateProjectClient(ctx, project);
@@ -298,11 +328,11 @@ const currentPullState = async (ctx, project, record) => {
     current = await readNativePull(client, record.number);
   } else {
     const { get } = await githubRepository(ctx, project, true);
-    await get(`/branches/${encodeURIComponent(record.branch)}`).catch(
-      () => null
-    );
     const response = await get(`/pulls/${record.number}`);
     current = pull.parse(response);
+    branchReads.push(() =>
+      get(`/branches/${encodeURIComponent(record.branch)}`)
+    );
   }
   return matchesPull(current, record.branch, record.base) &&
     current.number === record.number

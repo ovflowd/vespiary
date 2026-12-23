@@ -459,7 +459,8 @@ export interface OrchestratorStatus {
 }
 
 export interface ResumeOptions {
-  requests?: PendingWork['requests'];
+  /** The waiting work this orchestrator handles. */
+  pending: Pick<PendingWork, 'requests' | 'jobs'>;
   services: Services;
   /** The current time. */
   now: number;

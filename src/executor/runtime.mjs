@@ -1,6 +1,6 @@
 import { getQueue, getUsage } from '#cluster/queue.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
-import { createDetector } from '#providers/detector.mjs';
+import { createDetector, detectorOf } from '#providers/detector.mjs';
 import { createSourceTools } from '#sources/tools.mjs';
 
 import { EXECUTOR_DEFAULTS, KILL_SLACK_MS } from './constants.mjs';
@@ -123,7 +123,7 @@ export const createRuntime = (ctx, options, { release }) => {
       log,
       isolated: isolation !== null,
     }),
-    detector: createDetector({ env: baseEnv }),
+    detector: detectorOf(ctx) ?? createDetector({ env: baseEnv }),
     timings: resolveTimings(options),
     apiUrl: options.apiUrl,
     wrapperArgv: options.wrapperArgv ?? defaultWrapperArgv,

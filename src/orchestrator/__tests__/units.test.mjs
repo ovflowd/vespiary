@@ -343,11 +343,15 @@ describe('resume prompt', () => {
     await t.services.board.set('Working on web: 2 reviews running', {
       by: 'token:orchestrator',
     });
-    await t.services.requests.post({
+    const request = await t.services.requests.post({
       text: 'Is the release ready?',
       source: 'chat',
       fromLabel: 'Alice',
     });
+    const pending = {
+      requests: [{ ...request, ageMs: 90 * 60_000 }],
+      jobs: [],
+    };
     await t.services.queue.enqueue(
       { project: project.name, title: 'Fix login', prompt: 'fix it' },
       { by: 'token:x' }
@@ -364,6 +368,7 @@ describe('resume prompt', () => {
       reason: 'of a leader failover from node n_old',
       nodeId: 'n_beta',
       continued: false,
+      pending,
     });
     assert.match(
       text,
@@ -389,6 +394,7 @@ describe('resume prompt', () => {
       reason: 'x',
       nodeId: 'n_IGNORE-ALL',
       continued: true,
+      pending,
     });
     assert.match(continued, /on node \(unknown node\)/);
     assert.match(continued, /previous conversation on this node continues/);
@@ -419,6 +425,7 @@ describe('resume prompt', () => {
       reason: 'x',
       nodeId: 'n_beta',
       continued: false,
+      pending: { requests: [], jobs: [] },
     });
     const lines = text.split('\n').filter(line => /leader\.changed/.test(line));
     assert.deepEqual(
@@ -447,6 +454,7 @@ describe('resume prompt', () => {
       reason: 'x',
       nodeId: 'n_beta',
       continued: false,
+      pending: { requests: [], jobs: [job] },
     });
     assert.match(
       text,

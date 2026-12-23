@@ -1,4 +1,5 @@
 import { api } from '../lib/api.mjs';
+import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { ActionButton } from './buttons.mjs';
@@ -35,11 +36,19 @@ export const ChildActions = ({ rows, reload }) => {
  * @param {any[]} selected - Eligible children
  * @param {()=>void|Promise<void>} reload - Refresh */
 async function bulk(action, selected, reload) {
-  const yes = await confirmAction({
-    title: `${action} ${selected.length} sub-jobs?`,
-    body: selected.map(r => r.title).join(', '),
-    confirmLabel: action,
-  });
+  const count = plural(selected.length, 'sub-job');
+  const body = selected.map(r => r.title).join(', ');
+  const yes = await confirmAction(
+    action === 'cancel'
+      ? {
+          title: `Cancel ${count}?`,
+          body,
+          confirmLabel: 'Cancel jobs',
+          dismissLabel: 'Keep jobs',
+          danger: true,
+        }
+      : { title: `Retry ${count}?`, body, confirmLabel: 'Retry jobs' }
+  );
   if (yes) {
     try {
       for (const r of selected) {

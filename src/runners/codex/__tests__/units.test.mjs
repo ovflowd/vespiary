@@ -10,6 +10,9 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { FAKE_CODEX } from '#test/codex-driver.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { MAX_SLOTS } from '../../constants.mjs';
+import { githubInstallOptions, githubManifest } from '../../github/install.mjs';
+import { installManifest, installOptions } from '../../install.mjs';
 import { kindOptions, runnerKind } from '../../kinds.mjs';
 import { START_MARKER } from '../constants.mjs';
 import {
@@ -187,6 +190,20 @@ describe('codex runner units', () => {
 
       assert.equal(step?.kind === 'write' && step.mode, 0o755, script);
     }
+  });
+
+  it('gives its users no uid that Claude or GitHub slots on the same node have', () => {
+    const count = MAX_SLOTS;
+    const uids = [
+      ...installManifest(installOptions({ instances: count })).slots,
+      ...(githubManifest(githubInstallOptions({ maxSlots: count }, null), null)
+        .github?.slots ?? []),
+      ...codexInstallManifest(codexInstallOptions({ instances: count }))
+        .instances,
+    ].map(entry => entry.uid);
+
+    assert.equal(uids.length, 3 * count);
+    assert.equal(new Set(uids).size, uids.length);
   });
 
   it('refuses a root under /tmp and other unsafe options', () => {

@@ -384,6 +384,11 @@ it('repairs missing inspection evidence and files a downgraded finding against t
   });
   const afterExport = await followups.counts(scope);
   assert.equal(afterExport.agents, 1);
+  const unexported = await followups.list(scope, { limit: 2 });
+  assert.deepEqual(
+    unexported.items.map(entry => entry.id),
+    [item.id]
+  );
   await assert.rejects(followups.get({ projects: [] }, item.id), /not found/);
   assert.equal(item.issueUrl, null);
   const queued = await followups.queueJob(scope, [item.id], { by: 'owner' });
@@ -391,6 +396,8 @@ it('repairs missing inspection evidence and files a downgraded finding against t
   assert.ok(job.prompt.includes(item.finding.suggestion));
   const afterQueue = await followups.counts(scope);
   assert.equal(afterQueue.agents, 0);
+  const unclaimed = await followups.list(scope, { limit: 2 });
+  assert.deepEqual(unclaimed.items, []);
   await assert.rejects(
     followups.queueJob(scope, [item.id], { by: 'owner' }),
     /open/
@@ -404,11 +411,6 @@ it('repairs missing inspection evidence and files a downgraded finding against t
   assert.ok(dismissed.dismissedAt);
   const count = await followups.counts(scope);
   assert.equal(count.agents, 0);
-  const remaining = await followups.list(scope, { limit: 1 });
-  assert.deepEqual(
-    remaining.items.map(entry => entry.id),
-    [exported.id]
-  );
 });
 
 /** @param {TestServices} t - Replay store
@@ -808,6 +810,46 @@ async function startTriage(t, options = {}, fallback = true) {
   await reviews.tick();
   return { root, original, item };
 }
+
+it('keeps the round and the owner request when a triage job runs again', async () => {
+  await using t = await createTestServices();
+  const { reviews, queue, approvals, jobs } = t.services;
+  const { root, original } = await startTriage(t);
+  const [triage] = await queue.list({ state: 'queued' });
+  assert.equal(triage.createdBy, 'review-triage');
+  const pilot = async () => {
+    const job = await jobs.get(root.id);
+    assert.ok(job.autopilot);
+    return job.autopilot;
+  };
+
+  await queue.park(triage.id, by);
+  await queue.resume(triage.id, by);
+  await reviews.tick();
+  const resumed = await pilot();
+  assert.equal(resumed.status, 'triage');
+  assert.equal(resumed.triageId, triage.id);
+  assert.equal(resumed.reviewId, original.id);
+
+  await queue.cancel(triage.id, by);
+  await reviews.tick();
+  const waiting = await pilot();
+  assert.equal(waiting.status, 'needs owner');
+  await assert.rejects(queue.rerun(triage.id, by), {
+    code: 'E_CONFLICT',
+    message: /review loop starts triage itself/,
+  });
+  await queue.resume(triage.id, by);
+  await reviews.tick();
+  const after = await pilot();
+  assert.equal(after.status, 'needs owner');
+  assert.deepEqual(
+    after.history?.map(round => round.reviewId),
+    [original.id]
+  );
+  const approval = await approvals.get(String(waiting.approvalId));
+  assert.equal(approval.state, 'pending');
+});
 
 it('requires complete, consistent evidence from review and triage', async t => {
   for (const stage of ['review', 'triage']) {

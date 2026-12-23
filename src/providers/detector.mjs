@@ -5,6 +5,7 @@ import { resolveLogin } from './login.mjs';
 import { getProvider } from './registry.mjs';
 
 /** @import { Account } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
 /**
  * @import {
  *   DetectOptions,
@@ -17,6 +18,29 @@ import { getProvider } from './registry.mjs';
  *   StatusOptions,
  * } from './types.d.ts'
  */
+
+/** @type {WeakMap<ModuleContext['config'], Detector>} */
+const detectors = new WeakMap();
+
+/**
+ * Shares this daemon's detector, so a sign-in, an account test or a newly
+ * installed CLI is seen at once by everything that asks for a status.
+ *
+ * @param {Pick<ModuleContext, 'config'>} ctx - The daemon's configuration
+ * @param {Detector} detector - The detector
+ */
+export const registerDetector = (ctx, detector) => {
+  detectors.set(ctx.config, detector);
+};
+
+/**
+ * This daemon's shared detector.
+ *
+ * @param {Pick<ModuleContext, 'config'>} ctx - The daemon's configuration
+ * @returns {Detector | undefined} The detector, once the providers module
+ * started
+ */
+export const detectorOf = ctx => detectors.get(ctx.config);
 
 /**
  * What a cached detection depends on: the provider's command, backend, env and

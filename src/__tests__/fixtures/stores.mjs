@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtempDisposable } from 'node:fs/promises';
+import { mkdtempDisposable, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { SQLITE_FILE_MODE } from '#store/constants.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
 
@@ -46,6 +47,25 @@ const disposableStore = (store, path, cleanup) => ({
 });
 
 /**
+ * Migrates one sqlite store, whose file every migrated store of this test
+ * process starts from: running the migrations for each took most of the time.
+ *
+ * @returns {Promise<Buffer>} The closed database file
+ */
+const migrateTemplate = async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vespiary-store-'));
+  const path = join(dir.path, 'template.db');
+  const store = openStore({ driver: 'sqlite', path });
+  await migrate(store);
+  await store.close();
+  const bytes = await readFile(path);
+  return bytes;
+};
+
+/** @type {Promise<Buffer> | undefined} */
+let template;
+
+/**
  * Opens a sqlite store in a fresh temp directory.
  *
  * @param {TestStoreOptions} options - Whether to migrate
@@ -55,11 +75,14 @@ const disposableStore = (store, path, cleanup) => ({
 const createSqliteStore = async options => {
   const dir = await mkdtempDisposable(join(tmpdir(), 'vespiary-store-'));
   const path = join(dir.path, 'test.db');
-  const store = openStore({ driver: 'sqlite', path });
 
   if (options.migrate ?? true) {
-    await migrate(store);
+    template ??= migrateTemplate();
+    const bytes = await template;
+    await writeFile(path, bytes, { mode: SQLITE_FILE_MODE });
   }
+
+  const store = openStore({ driver: 'sqlite', path });
 
   return disposableStore(store, path, async () => {
     await store.close();

@@ -69,7 +69,7 @@ new orchestrator continues the work, not the conversation.
 ## Node health
 
 Every node heartbeats every 15 seconds. A node silent for 60 seconds is `stale`, and the leader
-posts an alert to the chat groups, and another when it comes back. A node with neither `agents` nor
+sends an alert by private message, and another when it comes back. A node with neither `agents` nor
 `runners`, such as a laptop that only shares files, is `asleep` instead and raises no alert.
 `vespiary nodes ls`, or the dashboard's Nodes page, shows each node's health, capacity and running
 jobs, and which one leads.
@@ -104,9 +104,9 @@ vespiary nodes undrain <node-id>
 vespiary nodes rm <node-id>          # forget a node that is gone for good
 ```
 
-`nodes rm` refuses while the node still holds jobs. To retire a satellite, also revoke its token
-(`vespiary tokens ls`, then `vespiary tokens revoke <id>`), or it joins again the next time it
-starts.
+`nodes rm` refuses while the node still holds jobs. To retire a satellite, revoke its token first
+(`vespiary tokens ls`, then `vespiary tokens revoke <id>`) and then remove the node. While its token
+is valid, a running satellite is back within seconds as a new node, without its drain.
 
 ### Housekeeping
 
@@ -277,8 +277,8 @@ What stays where:
   and the daemon's log warn about the default email.
 - **Job files:** `output.jsonl` and the logs stay on the satellite. The primary gets the summary,
   `result.md` (up to 64 KB, kept in the store so every node serves it), usage and samples. While
-  the satellite's tunnel is up, the primary's `vespiary jobs output` and `log`, follow included, and
-  the dashboard read the files from the satellite through it.
+  the satellite's tunnel is up, the primary's `vespiary jobs logs`, follow included, and the
+  dashboard read the files from the satellite through it.
 
 If the primary is unreachable, running jobs keep going and the satellite keeps retrying. When it
 cannot renew a job's lease for most of the lease's life, it stops the job itself, so two nodes never

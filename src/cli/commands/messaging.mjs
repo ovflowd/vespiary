@@ -177,7 +177,7 @@ const registerListAndAdd = (io, messaging) => {
     .option('--label <label>', 'display label')
     .option(
       '--group <id>',
-      'group/channel id for progress and commands (see `messaging groups`)'
+      'group/channel id for commands and mentions (see `messaging groups`)'
     )
     .option(
       '--bot-token [value]',
@@ -187,9 +187,9 @@ const registerListAndAdd = (io, messaging) => {
       '--app-token [value]',
       'Slack app-level token (Socket Mode): -, @file or env:NAME'
     )
-    .option('--no-progress', 'do not post job progress to the group')
+    .option('--no-progress', 'do not send job progress through this channel')
     .option('--no-commands', 'ignore /commands')
-    .option('--no-dm', 'ignore direct messages')
+    .option('--no-dm', 'ignore direct messages and send none')
     .option(
       '--option <key=value>',
       'platform-specific option (repeatable)',
@@ -226,10 +226,10 @@ const registerNotify = (io, messaging) => {
     )
     .option(
       '--to <names>',
-      'people or role:owner etc. to mention (comma-separated)',
+      'people or role:owner etc. who get it (comma-separated; default: the owners)',
       list
     )
-    .option('--dm', 'send privately to --to instead of the groups')
+    .option('--dm', 'require --to; every message goes out privately')
     .option('--channel <id>', 'only this channel')
     .option('--title <text>', 'a short heading')
     .description('send a message to the humans, as the orchestrator does');

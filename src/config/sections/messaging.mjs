@@ -60,7 +60,7 @@ const progressSchema = z
 const approvalsSchema = z
   .strictObject({
     timeoutSec: positiveInt.max(86_400).default(600),
-    inDm: z.boolean().default(false),
+    inDm: z.boolean().default(true),
     reactions: z.boolean().default(true),
   })
   .prefault({});

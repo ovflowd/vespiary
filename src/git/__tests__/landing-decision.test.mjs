@@ -46,12 +46,22 @@ it('binds a landing choice to the checked candidate and requires a distinct owne
   const lane = { ...before, entries: [entry] };
   await landingDecision(ctx, lane, entry);
   await saveLane(ctx, before, lane);
+  /** The only request that waits for an answer. */
+  const asked = async () => {
+    await landingDecision(ctx, lane, entry);
+    const pending = await approvals.pending();
+    assert.deepEqual(
+      pending.map(({ ref }) => ref),
+      [entry.decisionRef]
+    );
+    return entry.decisionRef;
+  };
+  const first = await asked();
+  t.clock.advance(25 * 3600000);
+  await approvals.expireDue();
+  const second = await asked();
+  assert.notEqual(second, first);
   assert.ok(entry.decisionRef);
-  const pending = await approvals.pending();
-  assert.deepEqual(
-    pending.map(({ ref }) => ref),
-    [entry.decisionRef]
-  );
   const approval = await approvals.get(entry.decisionRef);
   const choice = 'Land tested commit';
   await assert.rejects(checkLandingChoice(ctx, approval, choice, actor), {
@@ -82,4 +92,13 @@ it('binds a landing choice to the checked candidate and requires a distinct owne
   assert.equal(entry.approved, decision.by);
   assert.equal(entry.approvedHead, entry.candidate);
   assert.equal(entry.approvedBase, entry.base);
+  // A person's answer stands for good, unlike a request nobody answered.
+  const parked = { ...entry, candidate: 'e'.repeat(40), decisionRef: '' };
+  await landingDecision(ctx, lane, parked);
+  const { decisionRef } = parked;
+  await approvals.decide(decisionRef, { ...decision, option: 'Keep parked' });
+  t.clock.advance(25 * 3600000);
+  await approvals.expireDue();
+  await landingDecision(ctx, lane, parked);
+  assert.equal(parked.decisionRef, decisionRef);
 });

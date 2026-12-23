@@ -6,7 +6,7 @@ import {
 import { PermanentJobError } from './errors.mjs';
 
 /** @import { Job } from '#services/types.d.ts' */
-/** @import { WorkspaceContext } from './types.d.ts' */
+/** @import { GitOptions, WorkspaceContext } from './types.d.ts' */
 
 /**
  * Refs on the path of `branch`: git keeps refs as files, so `a/b` cannot exist
@@ -38,6 +38,46 @@ export const resolveCommit = async (context, repoDir, candidate) => {
   );
 
   return out?.trim() || null;
+};
+
+/**
+ * The common ancestors a merge reads: the merge bases of its commits and, as
+ * git first merges several of those with each other, theirs in turn. Which of
+ * them meet depends on git's order, so this takes every pair.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {GitOptions} options - The repository
+ * @param {string[]} commits - The commits to merge
+ * @returns {Promise<string[]>} The ancestors, none for unrelated commits
+ */
+export const mergeBases = async (context, options, commits) => {
+  const bases = [];
+  /** @type {Map<string, string[]>} */
+  const known = new Map();
+  let merged = commits;
+  while (merged.length > 1) {
+    const pairs = merged.flatMap((commit, i) =>
+      merged.slice(i + 1).map(other => [commit, other])
+    );
+    const found = [];
+    for (const pair of pairs) {
+      const key = pair.toSorted().join(' ');
+      let shared = known.get(key);
+      if (!shared) {
+        const out = await context.probe(
+          ['merge-base', '--all', ...pair],
+          options
+        );
+        shared = out?.trim().split('\n') ?? [];
+        known.set(key, shared);
+      }
+      found.push(...shared);
+    }
+    merged = [...new Set(found)];
+    bases.push(...merged);
+  }
+
+  return bases;
 };
 
 /**

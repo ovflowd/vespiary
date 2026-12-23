@@ -36,7 +36,7 @@ const connectedActions = (channel, leave) => {
   if (!channel.group) {
     return {
       next: { action: 'groups', label: 'Pick group' },
-      hint: 'Pick the group for progress, commands and approvals.',
+      hint: 'Pick the group for commands and mentions.',
       more: leave,
     };
   }

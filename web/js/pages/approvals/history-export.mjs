@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { Icon } from '../../components/icons.mjs';
-import { actorOf, headline } from '../../lib/approvals.mjs';
+import { actorOf, headline, REVIEW_CHOICES } from '../../lib/approvals.mjs';
 import { collectRows } from '../../lib/bulk.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
@@ -9,15 +9,6 @@ import { redactText } from '../../lib/redact.mjs';
 import { toastError } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
-
-/** @type {ReadonlyMap<string, string>} */
-const REVIEW_CHOICES = new Map([
-  ['another', 'One more round'],
-  ['three', 'Three more rounds'],
-  ['sweep', 'Class sweep'],
-  ['land', 'Accept findings and file follow-ups'],
-  ['cancel', 'Cancel loop'],
-]);
 
 /** @param {any} approval - Decided approval
  * @returns {string|null} The recorded choice */
@@ -27,7 +18,7 @@ function choiceOf(approval) {
     return null;
   }
   if (approval.kind === 'approval') {
-    return REVIEW_CHOICES.get(choice) ?? null;
+    return REVIEW_CHOICES.get(choice) ?? redactText(choice);
   }
   return approval.kind === DECISION_KIND ? redactText(choice) : null;
 }

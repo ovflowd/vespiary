@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ago } from '#core/time.mjs';
+import { signInExpiry } from '#git/credentials.mjs';
 import { resolveProject } from '#git/grant.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
@@ -215,6 +216,7 @@ export const fleetTools = [
       const profiles = await call.services.git.listProfiles();
       const projects = await call.services.projects.list();
       const defaults = await call.services.settings.get('gitPolicy');
+      const now = call.ctx.clock.now();
       const rows = [];
 
       for (const project of projects) {
@@ -241,7 +243,10 @@ export const fleetTools = [
       ];
 
       return result(lines.join('\n'), {
-        accounts: accounts.map(publicView),
+        accounts: accounts.map(account => ({
+          ...publicView(account),
+          expiresAt: signInExpiry(account, now),
+        })),
         profiles: profiles.map(publicView),
         projects: rows,
       });

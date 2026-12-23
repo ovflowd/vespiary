@@ -6,7 +6,7 @@ import { it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-import { collectCalls, deliver } from '#executor/catalog.mjs';
+import { collectCalls, deliver, openToolGate } from '#executor/catalog.mjs';
 import { changeCatalog, serverSchema } from '#services/catalog.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -89,13 +89,19 @@ it(
     await deliver(runtime, item, run, undefined);
     const entry = JSON.parse(run.files[0].content).mcpServers.demo;
     await exercise(entry.args);
+    // A restarted daemon knows only what the saved state holds.
+    await item.state.closeCatalog();
+    const saved = JSON.stringify(item.state);
+    item.state = JSON.parse(saved);
+    await openToolGate(runtime, item);
+    await exercise(entry.args);
     const calls = await readFile(
       join(item.state.catalogRoot, 'demo.json.calls'),
       'utf8'
     );
-    assert.equal(calls, 'read\n');
+    assert.equal(calls, 'read\nread\n');
     await collectCalls(runtime, item);
     const snapshot = await services.kv.get('catalog-jobs', id);
-    assert.deepEqual(snapshot.servers[0].used, ['read']);
+    assert.deepEqual(snapshot.servers[0].used, ['read', 'read']);
   }
 );

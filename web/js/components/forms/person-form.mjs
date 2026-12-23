@@ -150,7 +150,7 @@ const PermissionsField = ({ roles, permissions, onChange, form }) => {
  * props - Chosen roles, change handler and the inline error
  * @returns {Markup} The fieldset
  */
-const RolesField = ({ roles, onChange, error }) => {
+export const RolesField = ({ roles, onChange, error }) => {
   /**
    * Adds or removes one role.
    *
@@ -209,7 +209,6 @@ const AboutFields = ({ draft, set, error, form }) =>
  * @property {string} description - What the orchestrator reads about them
  * @property {Permissions | null} permissions - Own permissions, or null
  * @property {Record<string, string[]>} identities - Chat ids by platform
- * @property {boolean} preferDm - Questions by DM
  */
 
 /**
@@ -225,7 +224,6 @@ const initialDraft = person => ({
   description: person?.description ?? '',
   permissions: person?.permissions ? structuredClone(person.permissions) : null,
   identities: structuredClone(person?.identities ?? {}),
-  preferDm: Boolean(person?.preferDm),
 });
 
 /**
@@ -322,12 +320,6 @@ export const PersonForm = ({
       configured=${platforms ?? null}
       chatSetup=${chatSetup}
       onChange=${set('identities')}
-    />
-    <${CheckField}
-      label="Prefer direct messages"
-      checked=${draft.preferDm}
-      onChange=${set('preferDm')}
-      hint="Questions for this person go to a DM, with a copy in the group for reference."
     />
     <${DraftStatus} form=${edits} />
     <${FormFooter}

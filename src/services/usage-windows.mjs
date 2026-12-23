@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { MINUTE_MS } from '#core/constants.mjs';
+import { SAME_RESET_MS } from '#providers/constants.mjs';
 import { newestWindows } from '#providers/usage-windows.mjs';
 
 import {
@@ -314,7 +315,7 @@ const highUntil = (windows, now) =>
 async function usageAlert(deps, known, next, now) {
   const before = highUntil(known?.windows ?? [], now);
   const expiresAt = highUntil(next.windows, now);
-  if (before === expiresAt) {
+  if (Math.abs(before - expiresAt) < SAME_RESET_MS) {
     return;
   }
   const used = peakPercent(next.windows, now) ?? 0;

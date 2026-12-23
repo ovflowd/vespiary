@@ -295,21 +295,24 @@ async function startWork(deps, row, result) {
 }
 
 /** A branch whose work landed stops to matter once a fix left it, unless
- * somebody adds commits to it.
+ * somebody adds commits to it. Hosts also delete the branch of a merged pull
+ * request, which only the round that opened it may have on record.
  * @param {import('../types.d.ts').ServiceDeps} deps - Transaction
- * @param {string} root - Series
- * @param {string} branch - Ref the series no longer uses
+ * @param {Row} root - Series
+ * @param {string} branch - Ref that moved or disappeared
  * @param {string|null} head - Its commit, or null once it is deleted
  * @returns {Promise<boolean>} Whether nothing on it is missing from the target */
-async function leftLanded({ store }, root, branch, head) {
+async function hasLanded({ store }, root, branch, head) {
   const rounds = await store.all(
-    "SELECT metadata FROM jobs WHERE review_root=? AND mode='rw'",
-    [root]
+    "SELECT branch, metadata FROM jobs WHERE (id=? OR review_root=?) AND mode='rw'",
+    [root.id, root.id]
   );
+  const deleted = head === null && root.review_status === 'approved';
   return rounds.some(row => {
-    const { fixBranch, landedTip } = fromJson(row.metadata, {});
+    const { fixBranch, landedTip, pullRequest } = fromJson(row.metadata, {});
     return (
-      landedTip && fixBranch === branch && [null, landedTip].includes(head)
+      (deleted && row.branch === branch && pullRequest?.state === 'merged') ||
+      (landedTip && fixBranch === branch && [null, landedTip].includes(head))
     );
   });
 }
@@ -337,7 +340,7 @@ export async function dismiss(deps, project, branch, head) {
     if (metadata.pushed !== true && !data.approvedSha) {
       continue;
     }
-    const landed = await leftLanded(deps, row.id, branch, head);
+    const landed = await hasLanded(deps, row, branch, head);
     if (!landed && (data.approvedSha ?? metadata.commit) !== head) {
       await withdrawOwnerRequest(deps, data);
       delete data.approvedSha;

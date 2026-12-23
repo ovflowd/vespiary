@@ -8,7 +8,8 @@ For a container or Kubernetes, see [deployment/docker.md](deployment/docker.md) 
 ## What you need
 
 - Linux (x64 or arm64) with Node.js 24.12 or later, git and tmux
-- Bubblewrap (`bwrap`) for read-only reviews of completed Git jobs
+- Bubblewrap (`bwrap`) for read-only reviews of completed Git jobs. Ubuntu 24.04 and later also
+  need an [AppArmor profile](deployment/bare-metal.md#codexs-sandbox-on-ubuntu) for it
 - At least one agent CLI and an account for it ([providers.md](providers.md) lists what each
   provider needs)
 - Push access to the repository, if the agents should push branches
@@ -196,8 +197,8 @@ People can also link themselves: `vespiary people link-code alice` prints a code
 `/link <code>` to the bot. [messaging.md](messaging.md) has the steps for every platform, including
 WhatsApp's QR pairing.
 
-The group now gets progress, questions and approvals, and anything you write to the bot reaches the
-orchestrator.
+Progress, questions and approvals come by private message, so everyone who should get them must open
+the bot and press **Start**. In the group, mention the bot to ask something or send `/status`.
 
 ## Next
 

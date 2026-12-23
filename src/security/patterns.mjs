@@ -33,6 +33,9 @@ const SECRET_ENV =
   'XAI_API_KEY|PERPLEXITY_API_KEY|OPENROUTER_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|AWS_SECRET_ACCESS_KEY|' +
   'AWS_SESSION_TOKEN|VESPIARY_[A-Z_]+|[A-Z0-9_]*(?:TOKEN|API_KEY|SECRET|PASSWORD|PASSWD|PRIVATE_KEY)[A-Z0-9_]*)';
 
+/** The id of an account or a job in a path, or a wildcard for it. */
+const STORED_ID = String.raw`(?:[a-z]+_[0-9a-z*?]+|\*)`;
+
 export const SENSITIVE_PATH = new RegExp(
   [
     String.raw`hosts\.yml`,
@@ -40,9 +43,12 @@ export const SENSITIVE_PATH = new RegExp(
     String.raw`\.git-credentials\b`,
     String.raw`/\.netrc\b`,
     String.raw`\.credentials\.json`,
-    String.raw`/\.codex/auth\.json`,
+    String.raw`/\.(?:codex|grok)/auth\.json`,
     String.raw`/\.copilot/config\.json`,
     String.raw`/opencode/auth\.json`,
+    // Only the logins: Claude Code reads its own session files beside them.
+    String.raw`/(?:accounts/${STORED_ID}|jobs/${STORED_ID}/account)/(?:auth|config)\.json`,
+    String.raw`/glab(?:-cli)?/config\.yml`,
     String.raw`/\.docker/config\.json`,
     String.raw`/\.aws/credentials`,
     String.raw`/\.config/gcloud/`,
@@ -83,8 +89,11 @@ export const DENY = [
   [/\bgit\s+credential-[a-z]+\s+get\b/, 'git credential helper'],
   [
     new RegExp(
-      String.raw`(?<![\w.-])(?:printenv|env|set|export\s+-p|declare\s+-[a-z]*x)\b[^|;&]*\b${SECRET_ENV}\b|` +
-        String.raw`(?:echo|printf)\b[^|;&]*\$\{?${SECRET_ENV}\b`
+      String.raw`(?<![\w.-])(?:printenv|export\s+-p|declare\s+-[a-z]*x)\b[^|;&]*\b${SECRET_ENV}\b|` +
+        String.raw`(?:echo|printf)\b[^|;&]*\$\{?${SECRET_ENV}\b|` +
+        // PowerShell's `$env:NAME`, and jq's `env.NAME` and `$ENV["NAME"]`.
+        String.raw`\b[Ee]nv:${SECRET_ENV}\b|` +
+        String.raw`\bjq\b[^;&]*(?:\$ENV|(?<![\w.-])env)[.["'\\]+${SECRET_ENV}\b`
     ),
     'reading a token from the environment',
   ],
@@ -99,10 +108,9 @@ export const DENY = [
     'deciding an approval (only a human may)',
   ],
   [
-    /\bvespiary\b[^|;&]*\bmerge[-_]?queue\b|\/api\/v1\/(?:settings\/)?merge[-_]?queue\b|\b(?:mcp__vespiary__)?merge_queue_(?:add|settings)\b/i,
-    'merge queue controls are disabled',
+    /\bvespiary\b[^|;&]*\bmerge[-_]?queue\b|\/api\/v1\/(?:settings\/)?merge[-_]?queue\b/i,
+    'using the merge queue from a shell (use the merge_queue tools)',
   ],
-  [/\bland-grants?\b/i, 'managing experimental Land grants'],
   [/vespiary\.sock\b/, REASONS.adminSocket],
   // `mcp serve` relays MCP to the socket, as an operator or any role asked.
   [
@@ -119,7 +127,7 @@ export const ENV_DUMP =
   /^(?:env|printenv|export(?:\s+-p)?|declare\s+-[a-z]*x|set)$/;
 
 export const GH_API = /\bgh\s+api\b/;
-export const GH_API_DELETE = /(?:-X|--method)[ =]+DELETE/;
+export const GH_API_DELETE = /(?:-X|--method)[ =]*["']?DELETE/;
 export const GH_API_SENSITIVE = new RegExp(
   String.raw`(?:/?orgs/|/?user/(?:keys|gpg_keys|ssh_signing_keys|memberships|repos|emails)|` +
     String.raw`/?repos/[^/\s]+/[^/\s]+/(?:collaborators|invitations|hooks|keys|actions/(?:secrets|variables|runners|permissions)|rulesets|` +
@@ -127,7 +135,7 @@ export const GH_API_SENSITIVE = new RegExp(
     String.raw`/?applications|/?admin/|/?enterprises|/?teams/|/?user/(?:blocks|following|starred))`
 );
 export const GH_API_MUTATION =
-  /(?:-X|--method)[ =]+(?:POST|PUT|PATCH|DELETE)|\s-[fF]\s|--(?:raw-)?field\b|--input\b/;
+  /(?:-X|--method)[ =]*["']?(?:POST|PUT|PATCH|DELETE)|\s-[fF]\s|--(?:raw-)?field\b|--input\b/;
 
 /**
  * An HTTP client and GitHub's API host in the same command. With a credential
@@ -231,8 +239,10 @@ export const ASK = [
     /\bsystemctl\s+(?:--user\s+)?(?:stop|disable|mask|kill)\b[^|;&]*(?:vespiary|docker|tailscale|sshd?)\b/,
     'stopping an infrastructure service',
   ],
+  // Only the first target: line breaks count as spaces here, so looking further
+  // would ask about `rm -rf dist` with `ls /` on the next line.
   [
-    /\brm\s+-[a-zA-Z]*[rR][a-zA-Z]*\s+(?:--\s+)?(?:\/|~|\$HOME|\/home\/[^/\s]+|\/root|\/var\/lib\/vespiary)\/?(?:\s|$)/,
+    /\brm\s+(?=(?:-\S+\s+)*-(?:[a-zA-Z]*[rR]|-recursive))(?:-\S+\s+)+["']?(?:\/|~|\$\{?HOME\}?|\/home\/[^/\s"']+|\/root|\/var\/lib\/vespiary)["']?\/?\*?["']?(?:[\s;|&)]|$)/,
     'recursive delete of a home or root directory',
   ],
   [

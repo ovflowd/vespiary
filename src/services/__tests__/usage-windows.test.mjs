@@ -190,6 +190,24 @@ describe('usage windows service', () => {
     );
   });
 
+  it('raises one alert for a high window whose reset time wavers', async () => {
+    const { id } = await codexAccount('main');
+    const resetsAt = t.clock.now() + HOUR;
+    for (const jitter of [0, 700, -500, 800]) {
+      t.clock.advance(60_000);
+      await t.services.usageWindows.record({
+        provider: 'codex',
+        accountId: id,
+        windows: [seen('session', 95, { resetsAt: resetsAt + jitter })],
+      });
+    }
+    const alerts = await t.services.eventsLog.recent({ types: ['alert'] });
+    assert.deepEqual(
+      alerts.map(alert => alert.data.kind),
+      ['usage.high']
+    );
+  });
+
   it('keeps a full per-model window from taking the whole account out', async () => {
     const account = await codexAccount('opus-heavy');
     await t.services.usageWindows.record({

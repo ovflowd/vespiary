@@ -10,6 +10,7 @@ import {
   addWork,
   confirmationFile,
   identity,
+  loadMerge,
   mergeTree,
   objectId,
   protectIgnored,
@@ -152,16 +153,29 @@ export async function compareTarget(context, workspace, job, target) {
 /** Prepare the newest base without rewriting any existing commits.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
- * @param {CheckedJob} job - Job about to launch */
-export async function integrateBase(context, workspace, job) {
+ * @param {CheckedJob} job - Job about to launch
+ * @param {Record<string,string>} [auth] - Transport environment */
+export async function integrateBase(context, workspace, job, auth) {
   if (job.kind === 'review') {
     const target = await currentTarget(context, workspace, job);
-    return target ? prepareReview(context, workspace, job, target) : workspace;
+    if (target) {
+      return prepareReview(context, workspace, job, { target, auth });
+    }
+    // A review that only names a branch compares it with the default branch.
+    // Without one, there is nothing more to load.
+    await loadMerge(
+      context,
+      workspace,
+      ['refs/remotes/origin/HEAD', 'HEAD'],
+      auth
+    ).catch(() => {});
+    return workspace;
   }
   const base = await missingFromHead(context, workspace, job);
   if (!base) {
     return workspace;
   }
+  await loadMerge(context, workspace, [base, 'HEAD'], auth);
   const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
   const pending = await context.probe(
     ['rev-parse', '--verify', 'MERGE_HEAD'],
@@ -178,6 +192,7 @@ export async function integrateBase(context, workspace, job) {
   let integrated;
   const fix = String(job.metadata?.fixCommit);
   if (objectId.test(fix)) {
+    await loadMerge(context, workspace, [fix, target], auth);
     integrated = await mergeTree(context, options, fix, target);
   }
   return {

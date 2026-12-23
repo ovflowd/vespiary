@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { CLAIM_PREFIX } from '../constants.mjs';
@@ -277,6 +278,39 @@ describe('several orchestrators', () => {
     await f.controller('main').tick();
     await expectHolders(f, ['main', 'main', 'main', 'main']);
     await expectPending(f, 'main', 4);
+  });
+
+  it('lists in the resume prompt only the finished jobs it handles', async () => {
+    const project = await createProject(f.h.services);
+    /** @type {string[]} */
+    const jobs = [];
+    for (const actor of ['orchestrator', 'orchestrator:second']) {
+      const job = await f.h.services.queue.enqueue(
+        { project: project.name, title: actor, prompt: 'x' },
+        { by: `token:${actor}` }
+      );
+      const leased = await f.h.services.queue.lease({ nodeId: f.h.nodeId });
+      assert.equal(leased?.id, job.id);
+      await f.h.services.queue.markRunning(job.id, leased.leaseToken, {
+        pid: 1,
+      });
+      await f.h.services.queue.complete(job.id, leased.leaseToken, {});
+      jobs.push(job.id);
+    }
+    await f.tickAll();
+    for (const [index, id] of ['main', 'second'].entries()) {
+      await f.controller(id).restart({ by: 'test' });
+      const prompt = String(f.provider.builds.at(-1)?.initialPrompt);
+      const finished = prompt
+        .split('\n\n')
+        .find(part => part.startsWith('Finished jobs'));
+      assert.match(
+        String(finished),
+        new RegExp(
+          `^Finished jobs not acknowledged \\(1\\):\n  - ${jobs[index]} `
+        )
+      );
+    }
   });
 
   it('forgets the claim of a closed request', async () => {

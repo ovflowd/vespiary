@@ -265,8 +265,8 @@ export const MessagingStep = ({ onChange }) => {
 
   return html`<div class="stack">
     <p>
-      Vespiary posts progress, questions and approvals to a chat group, and you
-      can reply there.
+      Vespiary sends progress, questions and approvals by private message. In a
+      chat group it answers commands and mentions.
     </p>
     ${phase === 'form' ? html`<${ExistingChannels} channels=${existing} />` : null}
     <${PhaseView}

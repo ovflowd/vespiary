@@ -5,6 +5,7 @@ import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
 
+import { openToolGate } from './catalog.mjs';
 import { cleanup, failPreparation, removeReview } from './cleanup.mjs';
 import { finish } from './finish.mjs';
 import { newTrackedJob, readPid, readStatus } from './job-files.mjs';
@@ -191,6 +192,13 @@ const adopt = async (runtime, job) => {
   const stale = await stopIfStale(runtime, item);
   if (stale) {
     return;
+  }
+  if (!item.stopping) {
+    await bestEffort(
+      runtime,
+      { what: 'answer its MCP calls again', jobId: job.id },
+      () => openToolGate(runtime, item)
+    );
   }
   await watchResources(item);
 };

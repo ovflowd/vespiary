@@ -1,6 +1,8 @@
-import { conflict } from '#core/errors.mjs';
+import { conflict, hasErrorCode, isVespiaryError } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { waitingEntry } from './edit-entry.mjs';
+import { canAskAgain } from './http.mjs';
 import { digest } from './queue-policy.mjs';
 /** @import {Lane,Entry} from './merge.mjs' */
 /** @import {policyFor} from './queue-policy.mjs' */
@@ -73,8 +75,14 @@ export function requeue({ lane, entry: e }, policy, now, candidate = false) {
 }
 
 const login = /gh could not refresh the login on ([^,\n]+)/i;
+// A worker reports only text. Its protection check adds the cause after a colon
+// if the host may still answer, or if the login stopped working (401).
 const network =
-  /git transport failed: network error|ECONNRESET|ETIMEDOUT|temporarily unavailable|could not resolve host|connection timed out|connection reset|landing lease lost|base moved during reconciliation|integration checkout mismatch/i;
+  /git transport failed: network error|cannot verify branch protection for \S+: (?!HTTP 401)|did not answer|HTTP (?:429|5\d\d)|git fetch failed:.*?(?:failed to connect|hung up|timed out|returned error: 5\d\d)|ECONNRESET|ETIMEDOUT|temporarily unavailable|could not resolve host|connection timed out|connection reset|landing lease lost|base moved during reconciliation|integration checkout mismatch/is;
+
+/** @param {unknown} error - Failure
+ * @returns {string} What an entry and its alert say about it */
+export const reasonOf = error => scrubText(String(error)).slice(0, 500);
 
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Failed work
@@ -103,8 +111,21 @@ function retryLogin(lane, e, reason, now) {
 }
 
 /** Failures that may pass without a change to the work or its base.
- * @param {string} reason - Scrubbed failure */
-export const transient = reason => login.test(reason) || network.test(reason);
+ * @param {unknown} error - Failure
+ * @returns {boolean} Whether the same step can work later */
+export const transient = error => {
+  // An address the settings block reads like a host that is away.
+  if (hasErrorCode(error, 'E_UNAVAILABLE')) {
+    return canAskAgain(error);
+  }
+  const reason = reasonOf(error);
+  return (
+    login.test(reason) ||
+    network.test(reason) ||
+    // For any other error it says yes, even for a bug in this code.
+    (isVespiaryError(error) && canAskAgain(error))
+  );
+};
 
 /** Failures that follow from the target, the work and the settings alone. An
  * agent that ran out of attempts can still find another answer. */
@@ -131,13 +152,14 @@ export const unchanged = (e, policy) =>
 /** Retry only before a write or an ambiguous outcome.
  * @param {Lane} lane - Current queue
  * @param {Entry} e - Active work
- * @param {string} reason - Scrubbed failure
+ * @param {unknown} error - Failure
  * @param {number} now - Leader time */
-export function retryTransient(lane, e, reason, now) {
-  if (retryLogin(lane, e, reason, now)) {
-    return true;
+export function retryTransient(lane, e, error, now) {
+  const reason = reasonOf(error);
+  if (login.test(reason)) {
+    return retryLogin(lane, e, reason, now);
   }
-  if (!network.test(reason)) {
+  if (!transient(error)) {
     return false;
   }
   const count = (e.transportRetries ?? 0) + 1;

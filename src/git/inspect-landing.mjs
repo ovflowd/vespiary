@@ -114,7 +114,9 @@ export async function confirmLanding(ctx, project, lane, entry) {
     );
     return outcome === 'not-landed' ? undefined : tip;
   } catch (error) {
-    if (transient(String(error))) {
+    // Only the text tells an outage from an expired sign-in, which needs a
+    // person and so the alert.
+    if (transient(error) && transient(String(error))) {
       throw error;
     }
     ctx.log.warn({ err: error, job: entry.id }, 'Cannot confirm a landing');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { HOUR_MS } from '#core/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -370,6 +371,46 @@ for (const driver of DRIVERS) {
       await assert.rejects(secrets.assertUnowned(ref), { code: 'E_INVALID' });
       const original = await secrets.resolve(added.ref);
       assert.ok(original === 'old');
+    });
+
+    it('puts the accounts of a rotated key back to work', async () => {
+      await using t = await createTestServices({ driver });
+      const { accounts, secrets } = t.services;
+      const { ref, id } = await secrets.create({ kind: 'api', value: 'old' });
+      const user = await accounts.create({
+        provider: 'codex',
+        label: 'user',
+        authKind: 'api_key',
+        secret: ref,
+      });
+      const other = await accounts.create({
+        provider: 'codex',
+        label: 'other',
+        authKind: 'api_key',
+        secret: 'other',
+      });
+      for (const account of [user, other]) {
+        await accounts.setError(account.id, 'invalid api key');
+        await t.services.usageWindows.record({
+          provider: 'codex',
+          accountId: account.id,
+          windows: [
+            {
+              kind: 'session',
+              usedPercent: 100,
+              resetsAt: t.clock.now() + HOUR_MS,
+              windowMinutes: 300,
+              observedAt: t.clock.now(),
+            },
+          ],
+        });
+      }
+      await secrets.update(id, 'new');
+      const usable = await accounts.candidates('codex');
+      assert.deepEqual(
+        usable.map(account => account.label),
+        ['user']
+      );
     });
 
     it('keeps a shared bot token when a channel changes its token', async () => {

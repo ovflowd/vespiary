@@ -6,6 +6,7 @@ import {
 } from '../../components/model-catalogue.mjs';
 import { Empty } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
+import { releaseOrder } from '../../lib/release-notes.mjs';
 import { href, location, navigate } from '../../lib/router.mjs';
 import { IntegrationsList } from './overview.mjs';
 import { GROUP_TITLES } from './sections.mjs';
@@ -219,7 +220,7 @@ function installedPins(pins) {
           other.category === row.category &&
           other.name === row.name &&
           other.hub === row.hub &&
-          other.version.localeCompare(row.version, 'en', { numeric: true }) > 0
+          releaseOrder(other.version, row.version) > 0
       );
       return {
         ...row,

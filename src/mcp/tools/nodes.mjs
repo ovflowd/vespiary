@@ -2,10 +2,11 @@ import { z } from 'zod';
 
 import { clusterView } from '#cluster/health.mjs';
 import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
-import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
+import { forbidden, invalid, notFound } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
 import { jobCapacityText } from '#executor/capacity.mjs';
 import { capabilityChangeSchema } from '#services/nodes.mjs';
+import { assertMayUndrain } from '#updates/rollout.mjs';
 import { getRequest } from '#updates/state.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';
@@ -71,27 +72,6 @@ const findNode = async (call, ref) => {
 };
 
 /**
- * Refuses to take a node back into service while an update runs on it, as
- * the undrain route does: the node runs an update only while drained. One
- * that waits for its approval has not drained the node yet.
- *
- * @param {ToolCall} call - The caller and the services
- * @param {string} nodeId - The node
- * @returns {Promise<void>}
- */
-const assertNoUpdate = async (call, nodeId) => {
-  const pending = await getRequest(call.services, nodeId);
-
-  if (pending && pending.state !== 'approval') {
-    throw conflict(
-      `an update of ${pending.target} is pending on node ${nodeId}: the node takes jobs again once it finishes, or ` +
-        `cancel it (vespiary updates cancel --node ${nodeId})`,
-      { requestId: pending.id }
-    );
-  }
-};
-
-/**
  * The tool that drains or undrains a node.
  *
  * @param {boolean} draining - Whether it drains
@@ -122,7 +102,7 @@ const drainTool = draining =>
       const found = await findNode(call, args.node);
 
       if (!draining) {
-        await assertNoUpdate(call, found.id);
+        await assertMayUndrain(call.ctx, found.id);
       }
 
       const node = await call.services.nodes.setDraining(

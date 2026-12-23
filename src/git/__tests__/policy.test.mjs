@@ -9,6 +9,7 @@ import { instanceSchema } from '#config/sections/system.mjs';
 import { invalid } from '#core/errors.mjs';
 import { runGitHooks } from '#executor/git-hooks.mjs';
 import { checkProtection } from '#executor/push.mjs';
+import { deliverBranch } from '#executor/save-branch.mjs';
 import { createSupervisor } from '#executor/supervisor.mjs';
 import { cleanup } from '#git/cleanup.mjs';
 import { deliver, refreshPulls } from '#git/delivery.mjs';
@@ -359,6 +360,146 @@ it('opens one mention-free PR and follows the host merge', async () => {
     left.map(e => e.data.status),
     ['superseded']
   );
+});
+
+it('keeps one pull request and one notice for all rounds of a job', async () => {
+  await using t = await createTestServices();
+  const project = await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source,
+    defaultBranch: 'main',
+    providerOverrides: { gitPolicy: { delivery: 'pull-request' } },
+  });
+  await t.services.git.createAccount({
+    label: 'gh',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    secret: 'fake',
+    isDefault: true,
+  });
+  const root = 'https://api.github.com/repos/acme/demo';
+  const next = 'b'.repeat(40);
+  const late = 'c'.repeat(40);
+  let tip = sha;
+  /** @type {string | null} */
+  let merged = null;
+  let opened = 0;
+  /** The pull request as the host has it now. */
+  const pull = () => ({
+    number: 12,
+    state: merged ? 'closed' : 'open',
+    head: { sha: merged ?? tip, ref: name },
+    base: { ref: 'main' },
+    merged_at: merged ? '2026-12-19' : null,
+  });
+  const files = { body: { files: [{ filename: 'a', changes: 2 }] } };
+  const fake = createFakeHost({
+    [`GET ${root}/compare/main...${sha}`]: files,
+    [`GET ${root}/compare/main...${next}`]: files,
+    [`GET ${root}/compare/main...${late}`]: files,
+    [`GET ${root}/branches/${encodeURIComponent(name)}`]: () => ({
+      body: { commit: { sha: tip, commit: { message: 'Change' } } },
+    }),
+    [`GET ${root}/pulls`]: () => ({ body: opened ? [pull()] : [] }),
+    [`POST ${root}/pulls`]: () => {
+      opened += 1;
+      return { body: pull() };
+    },
+    [`GET ${root}/pulls/12`]: () => ({ body: pull() }),
+  });
+  const ctx = /** @type {Parameters<typeof cleanup>[0]} */ (
+    /** @type {unknown} */ ({
+      ...t,
+      host: hostDeps(t, fake),
+      isLeader: () => true,
+    })
+  );
+  const key = JSON.stringify([project.id, source, name]);
+  const rounds = [];
+  for (const commit of [sha, next]) {
+    const job = await t.services.queue.enqueue(
+      { project: 'demo', title: 'work', prompt: 'work', provider: 'claude' },
+      { by: 'cli' }
+    );
+    const lease = await t.services.queue.lease({ nodeId: 'n_git' });
+    assert.ok(lease);
+    if (!rounds.length) {
+      await t.services.kv.set('git-created', key, {
+        ...receipt,
+        jobId: job.id,
+      });
+    }
+    tip = commit;
+    const pullRequest = await deliver(ctx, job, name, commit);
+    assert.deepEqual(pullRequest, { number: 12, state: 'open' });
+    await t.services.queue.complete(job.id, lease.leaseToken, {
+      exitCode: 0,
+      metadata: { pullRequest },
+    });
+    rounds.push(job);
+  }
+  assert.equal(opened, 1);
+
+  merged = next;
+  const quick = await deliver(ctx, rounds[1], name, next);
+  assert.deepEqual(quick, { number: 12, state: 'merged' });
+  await refreshPulls(ctx);
+  for (const { id } of rounds) {
+    const { metadata } = await t.services.jobs.get(id);
+    assert.equal(metadata.pullRequest.state, 'merged');
+  }
+  const notices = await t.services.eventsLog.list({ types: ['alert'] });
+  assert.equal(notices.length, 1);
+
+  tip = late;
+  // A push that creates the branch again also writes a new receipt.
+  for (const commit of [sha, late]) {
+    await t.services.kv.set('git-created', key, { ...receipt, commit });
+    await assert.rejects(
+      deliver(ctx, rounds[1], name, late),
+      /merged before this commit/
+    );
+  }
+});
+
+it('opens no pull request for the merge queue’s own branches', async () => {
+  await using t = await createTestServices();
+  await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source,
+    providerOverrides: { gitPolicy: { delivery: 'pull-request' } },
+  });
+  const job = await t.services.queue.enqueue(
+    { project: 'demo', title: 'work', prompt: 'work' },
+    { by: 'cli' }
+  );
+  const runtime = /** @type {Parameters<typeof deliverBranch>[0]} */ (
+    /** @type {unknown} */ ({
+      ctx: { ...t, config: { cluster: { mode: 'standalone' } } },
+    })
+  );
+  // Nothing was pushed, so a try to deliver ends in an alert.
+  for (const [createdBy, alerts] of /** @type {const} */ ([
+    ['merge-queue', 0],
+    ['cli', 1],
+  ])) {
+    const item = /** @type {Parameters<typeof deliverBranch>[1]} */ (
+      /** @type {unknown} */ ({
+        id: job.id,
+        state: { job: { ...job, createdBy, metadata: { mergeHead: sha } } },
+      })
+    );
+    await deliverBranch(runtime, item, {
+      mergeBranch: name,
+      commit: sha,
+      pushed: true,
+    });
+    const raised = await t.services.eventsLog.list({ types: ['alert'] });
+    assert.equal(raised.length, alerts, createdBy);
+  }
 });
 
 it('refuses damaged settings before granting, enqueueing, delivering or deleting', async () => {

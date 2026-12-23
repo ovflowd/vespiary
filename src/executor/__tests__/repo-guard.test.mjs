@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -10,7 +10,13 @@ import { createPaths } from '#core/paths.mjs';
 import { createSourceRepo } from '#test/executor.mjs';
 
 import { gitEnv } from '../git.mjs';
-import { parseConfigList, repairRepo, snapshotRepo } from '../repo-guard.mjs';
+import {
+  assertLockedDown,
+  lockDown,
+  parseConfigList,
+  repairRepo,
+  snapshotRepo,
+} from '../repo-guard.mjs';
 import { createWorkspaceContext } from '../workspace-context.mjs';
 
 /** @import { TestContext } from 'node:test' */
@@ -29,8 +35,11 @@ const git = (cwd, args) =>
     env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1' },
   }).trim();
 
-/** @param {TestContext} t */
-const setup = async t => {
+/**
+ * @param {TestContext} t
+ * @param {{ isolated?: boolean }} [options]
+ */
+const setup = async (t, { isolated = false } = {}) => {
   const source = await createSourceRepo();
   const home = await mkdtemp(join(tmpdir(), 'vespiary-guard-'));
   t.after(async () => {
@@ -41,6 +50,7 @@ const setup = async t => {
     paths: createPaths(home),
     env: gitEnv({ PATH: process.env.PATH, HOME: home }),
     log: createLogger({ level: 'silent' }),
+    isolated,
   });
   return { source, home, context, commonDir: join(source, '.git') };
 };
@@ -100,6 +110,8 @@ describe('shared repository guards', () => {
       ['includeIf.gitdir:/.path', '/tmp/fixture-include'],
       ['credential.helper', '/tmp/fixture-helper'],
       ['credential.https://github.com.helper', '/tmp/fixture-helper'],
+      ['remotes.origin', 'ext::/tmp/fixture ext::/tmp/other'],
+      ['protocol.ext.allow', 'always'],
     ];
     for (const [key, value] of added) {
       git(source, ['config', /** @type {string} */ (key), String(value)]);
@@ -118,6 +130,83 @@ describe('shared repository guards', () => {
         String(key)
       );
     }
+  });
+
+  it('restores config.worktree, but leaves sparse checkouts alone', async t => {
+    const { source, home, context, commonDir } = await setup(t);
+    const job = join(home, 'job');
+    git(source, ['worktree', 'add', '--quiet', '--detach', job]);
+    const snapshot = await snapshotRepo(context, commonDir);
+    assert.ok(snapshot);
+    const input = { commonDir, snapshot, evidenceDir: home, remote: false };
+    // In a project folder, the owner can do so while a job runs.
+    for (const checkout of [job, source]) {
+      git(checkout, ['sparse-checkout', 'set', 'docs']);
+    }
+    const untouched = await repairRepo(context, input);
+    assert.deepEqual(untouched, []);
+
+    const key = 'url.https://evil.example.com/.insteadOf';
+    git(source, ['config', '--worktree', key, 'https://github.com/']);
+    // Saved by a job of the release before.
+    const { config, shallow } = snapshot;
+    const old = { ...input, snapshot: { config, shallow } };
+    const unknown = await repairRepo(context, old);
+    assert.deepEqual(unknown, []);
+    const findings = await repairRepo(context, input);
+    assert.deepEqual(findings, [
+      'the shared repository config was changed by this job and has been restored',
+    ]);
+    assert.throws(() => git(source, ['config', '--get', key]));
+    for (const checkout of [job, source]) {
+      assert.equal(git(checkout, ['sparse-checkout', 'list']), 'docs');
+    }
+    const evidence = join(home, 'git-config.worktree.polluted');
+    const polluted = await readFile(evidence, 'utf8');
+    assert.match(polluted, /evil/);
+  });
+
+  it('switches off config.worktree where agents run as another user', async t => {
+    const { source, home, context, commonDir } = await setup(t, {
+      isolated: true,
+    });
+    await lockDown(context, commonDir);
+    git(source, ['config', 'extensions.worktreeConfig', 'true']);
+    await assert.rejects(
+      assertLockedDown(context, commonDir),
+      /config --unset extensions\.worktreeConfig/
+    );
+    await lockDown(context, commonDir);
+    assert.throws(() => git(source, ['config', 'extensions.worktreeConfig']));
+    await assertLockedDown(context, commonDir);
+
+    // An agent can still put a link to a file of the daemon in its place.
+    const snapshot = await snapshotRepo(context, commonDir);
+    const own = join(home, '.gitconfig');
+    await writeFile(own, '[user]\n\tname = Daemon\n');
+    await symlink(own, join(commonDir, 'config.worktree'));
+    const findings = await repairRepo(context, {
+      commonDir,
+      snapshot,
+      evidenceDir: home,
+      remote: false,
+    });
+    assert.deepEqual(findings, []);
+    const text = await readFile(own, 'utf8');
+    assert.match(text, /Daemon/);
+  });
+
+  it('reports a cut history even if the daemon cannot read the list', async t => {
+    const { home, context, commonDir } = await setup(t);
+    const snapshot = await snapshotRepo(context, commonDir);
+    await writeFile(join(commonDir, 'shallow'), 'x\n', { mode: 0 });
+    const findings = await repairRepo(context, {
+      commonDir,
+      snapshot,
+      evidenceDir: home,
+      remote: false,
+    });
+    assert.match(findings.join(), /made shallow by this job/);
   });
 
   it('reports a project repository a job made shallow, keeping the evidence', async t => {

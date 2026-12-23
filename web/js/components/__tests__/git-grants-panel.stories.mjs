@@ -1,4 +1,4 @@
-import { fn } from 'storybook/test';
+import { expect, fn, within } from 'storybook/test';
 
 import { GitGrantsPanel } from '../git-grants-panel.mjs';
 
@@ -41,6 +41,14 @@ export const Missing = {
 };
 export const Expired = {
   args: { account: { ...account, expiresAt: now - 60 }, now },
+};
+/** @type {import('@storybook/preact-vite').StoryObj<typeof GitGrantsPanel>} */
+export const RenewsItself = {
+  args: { account: { ...account, expiresAt: null }, now },
+  play: async ({ canvasElement }) => {
+    const line = within(canvasElement).getByText(/^Last verified/);
+    await expect(line).not.toHaveTextContent(/·|expir/i);
+  },
 };
 export const ProbeOnly = {
   args: {

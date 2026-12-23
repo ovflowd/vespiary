@@ -38,8 +38,9 @@ Use **Refresh CI** after a rerun or a later registration.
 ## Respond to a failure
 
 Overview shows failing default branches you can read. The notification center keeps one
-incident per project until CI passes. A new failing commit updates the notice. In **Chat
-delivery**, select `ci` and your private channels. Job branch failures do not alert the project.
+incident per project until CI passes. A new failing commit updates the notice. To get it in chat
+too, open **Profile → Notifications**, choose your private channels and keep **Continuous
+integration** on. Job branch failures do not alert the project.
 
 Select **Open run** to inspect GitHub. With queue permission, select **Create fix job** to queue
 a read-write job on the default branch. If the branch moved, refresh first. The job follows

@@ -296,7 +296,7 @@ Limits of these sources:
   checked against a real Codex CLI: Codex is tested here only with synthetic logs.
 
 For the orchestrator's Claude Code TUI, Vespiary's `--settings` file sets a `statusLine` command
-(`node <vespiary>/src/providers/claude/status-line-entry.mjs --out
+(`<home>/bin/node <home>/bin/vespiary status-line --out
 <orchestrator>/.vespiary/status-line.json`), a small script that skips loading the CLI. It shows the
 two windows in the pane and saves them for the daemon, and replaces any status line of your own in
 that session only. To keep your own status line there, turn it off with
@@ -526,9 +526,8 @@ approvals. Vespiary's MCP server goes in `--additional-mcp-config`, its token in
   `config.json`. Their changes never
   go back to the account because the file also holds the folders Copilot trusts.
 
-Copilot prefers `GH_TOKEN` over its saved login. A job with a GitHub git grant gets `GH_TOKEN`, so
-on such projects a login account runs as the grant's token: use a token account there, since
-`COPILOT_GITHUB_TOKEN` comes first. Vespiary counts tokens when Copilot emits `assistant.usage`.
+Copilot prefers `GH_TOKEN` over its saved login, but Vespiary gives jobs no `GH_TOKEN`, also not in
+projects with a Git account. Vespiary counts tokens when Copilot emits `assistant.usage`.
 Versions that report only premium requests show no token usage. Flags and events were checked
 against GitHub's CLI reference and the changelog of `@github/copilot` 1.0.128. The device flow was
 checked with that CLI against a local mock server.

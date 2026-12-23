@@ -7,6 +7,7 @@ import {
   mkdtempDisposable,
   readFile,
   realpath,
+  rm,
   symlink,
   writeFile,
   stat,
@@ -17,8 +18,10 @@ import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
+import { DAY_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { namespace as usageLeases } from '#services/usage-lease.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { openStore } from '#store/index.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
@@ -166,6 +169,92 @@ describe('daemon', () => {
 
     await assert.rejects(access(test.socket), { code: 'ENOENT' });
     await assert.rejects(access(pidFile), { code: 'ENOENT' });
+  });
+
+  it('starts with another master key, deletes nothing and alerts until the original is back', async () => {
+    await using home = await tempDaemonHome();
+    const options = {
+      env: {
+        VESPIARY_HOME: home.path,
+        VESPIARY_LISTEN_PORT: '0',
+        VESPIARY_SOCKET: home.socket,
+      },
+      log: createLogger({ level: 'silent' }),
+      modules: [],
+      handleSignals: false,
+    };
+    const file = join(home.path, 'master.key');
+
+    /**
+     * Starts the daemon once and reads what it says about its key.
+     *
+     * @param {(services: import('#services/types.d.ts').Services) => Promise<unknown>} [use] -
+     * What to do before it stops
+     */
+    const start = async use => {
+      const daemon = await startDaemon(options);
+      const { services } = daemon.ctx;
+      try {
+        await use?.(services);
+        await services.eventsLog.sweepAlerts();
+        return await services.eventsLog.recent({ alerts: 'open' });
+      } finally {
+        await daemon.stop();
+      }
+    };
+
+    /** @type {string[]} */
+    const ids = [];
+    const before = await start(async ({ secrets }) => {
+      for (const kind of ['first', 'second']) {
+        const { id } = await secrets.create({ kind, value: 'stored' });
+        ids.push(id);
+      }
+    });
+    assert.deepEqual(before, []);
+    const original = await readFile(file);
+    await rm(file);
+    const text = `This master key does not open every stored secret. Put the original key back at ${file} and restart. If it is lost or already there, enter the credentials that stopped working again.`;
+    const lost = await start(({ secrets }) => secrets.update(ids[0], 'again'));
+    const partly = await start(({ secrets }) => secrets.remove(ids[0]));
+    for (const open of [lost, partly]) {
+      assert.deepEqual(
+        open.map(alert => alert.data.text),
+        [text]
+      );
+    }
+    await writeFile(file, original);
+    const after = await start(async services => {
+      const left = await services.secrets.list();
+      assert.deepEqual(
+        left.map(({ kind }) => kind),
+        ['second']
+      );
+    });
+    assert.deepEqual(after, []);
+  });
+
+  it('drops the usage receipts of leases that ended over a month ago', async () => {
+    await using test = await startTestDaemon({
+      intervals: { housekeepingMs: 20 },
+    });
+    const { kv } = test.services;
+    await kv.set(usageLeases, 'recent', { cancelled: true });
+    await kv.set(usageLeases, 'old', { cancelled: true });
+    const { url } = test.daemon.config.store;
+    const store = openStore({ driver: 'sqlite', url });
+    await store.run('UPDATE kv SET updated_at = ? WHERE key = ?', [
+      Date.now() - 31 * DAY_MS,
+      'old',
+    ]);
+    await store.close();
+    await waitUntil(
+      async () => {
+        const kept = await kv.keys(usageLeases);
+        return kept.join() === 'recent';
+      },
+      { what: 'the hourly sweep' }
+    );
   });
 
   it('applies the seed and mounts module routes under /api/v1 and at the root', async () => {

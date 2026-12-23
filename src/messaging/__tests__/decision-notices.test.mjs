@@ -5,7 +5,7 @@ import { notifications } from '#services/notifications.mjs';
 
 import { createHarness, PHONES } from './fixtures/harness.mjs';
 
-it('delivers decisions through the bell and configured approval channels with a private reminder', async () => {
+it('delivers decisions through the bell and private messages, with a private reminder', async () => {
   const h = await createHarness();
   try {
     await h.services.settings.update('instance', {

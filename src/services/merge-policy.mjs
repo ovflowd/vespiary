@@ -16,7 +16,8 @@ import { fromJson, toJson } from './utils.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Job,ServiceDeps} from './types.d.ts' */
 /** A fix branch may have a different job ID from the root of its series, and a
- * different name from the branch of the first round.
+ * different name from the branch of the first round. A round that failed or was
+ * cancelled left nothing to land, so the one before it still counts.
  * @param {ServiceDeps} deps - Job store
  * @param {Job} job - Any round */
 export async function latestRound({ store }, job) {
@@ -34,7 +35,7 @@ export async function latestRound({ store }, job) {
       : ['branch >= ? AND branch < ?', [root, `${root}-s`]];
   const first = job.autopilot?.root ?? job.id;
   const rows = await store.all(
-    `SELECT * FROM jobs WHERE kind = 'agent' AND id IN (
+    `SELECT * FROM jobs WHERE kind = 'agent' AND state NOT IN ('failed','cancelled') AND id IN (
        SELECT id FROM jobs WHERE project_id = ? AND ${series}
        UNION SELECT id FROM jobs WHERE review_root = ? AND project_id = ?
      ) ORDER BY id DESC`,

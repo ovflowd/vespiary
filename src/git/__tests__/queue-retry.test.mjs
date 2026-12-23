@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import {
+  conflict,
+  invalid,
+  unavailable,
+  VespiaryError,
+} from '#core/errors.mjs';
+import { checkProtection } from '#executor/push.mjs';
+
+import { HostHttpError } from '../http.mjs';
+import { transient } from '../queue-retry.mjs';
+
+/** @param {number} status - Answer of the host */
+const answered = status =>
+  new HostHttpError(
+    { status, body: null, headers: new Headers() },
+    'GitHub request'
+  );
+/** @param {string} text - What Git printed */
+const fetched = text =>
+  new VespiaryError('E_INTERNAL', `git fetch failed: ${text}`);
+
+for (const [name, error, expected] of /** @type {const} */ ([
+  ['no answer', unavailable('api.github.com did not answer'), true],
+  ['a broken host', answered(502), true],
+  ['a refused token', answered(401), false],
+  [
+    'an address the settings block',
+    unavailable('git.test did not answer', invalid('blocked')),
+    false,
+  ],
+  [
+    'a fetch the host could not answer',
+    fetched(
+      "fatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 502"
+    ),
+    true,
+  ],
+  [
+    'a fetch without a connection',
+    fetched(
+      "fatal: unable to access 'https://github.com/a/b/': Failed to connect to github.com port 443"
+    ),
+    true,
+  ],
+  [
+    'a fetch that broke off',
+    fetched('error: RPC failed\nfatal: the remote end hung up unexpectedly'),
+    true,
+  ],
+  ['a fetch that took too long', fetched('git timed out'), true],
+  [
+    'a fetch the host refused',
+    fetched(
+      "fatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 403"
+    ),
+    false,
+  ],
+  [
+    'a missing branch',
+    fetched("fatal: couldn't find remote ref refs/heads/x"),
+    false,
+  ],
+  [
+    'a login the host did not hand out to the worker',
+    conflict('api.github.com did not answer'),
+    true,
+  ],
+  [
+    'a login the host failed to renew for the worker',
+    conflict('refresh the OAuth token failed: HTTP 503'),
+    true,
+  ],
+  ['a conflict', conflict('Conflicts with main in a.mjs'), false],
+  ['a bug', new TypeError('e is undefined'), false],
+])) {
+  it(`${expected ? 'tries again' : 'stops'} after ${name}`, () => {
+    assert.equal(transient(error), expected);
+  });
+}
+
+for (const [name, answer, expected] of /** @type {const} */ ([
+  ['does not answer', () => Promise.reject(new Error('timeout')), true],
+  ['answers 502', async () => new Response(null, { status: 502 }), true],
+  [
+    'limits requests',
+    async () =>
+      new Response(null, { status: 403, headers: { 'retry-after': '60' } }),
+    true,
+  ],
+  ['refuses the login', async () => new Response(null, { status: 401 }), false],
+  ['refuses access', async () => new Response(null, { status: 403 }), false],
+])) {
+  it(`${expected ? 'tries again' : 'stops'} if the host ${name} before a worker pushes`, async () => {
+    const error = await checkProtection(
+      {
+        url: 'https://github.com/acme/demo.git',
+        branch: 'vespiary/j',
+        exists: true,
+        protection: { api: 'https://api.github.com', type: 'github' },
+        account: {
+          kind: 'https',
+          host: 'github.com',
+          password: 'fake',
+          username: 'x',
+          expiresAt: null,
+        },
+      },
+      answer
+    ).then(
+      () => assert.fail('The check passed'),
+      failure => failure
+    );
+    assert.match(error.message, /cannot verify branch protection/);
+    // The queue sees only the text that the worker stored.
+    assert.equal(transient(conflict(error.message)), expected);
+  });
+}

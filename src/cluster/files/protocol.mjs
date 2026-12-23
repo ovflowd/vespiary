@@ -31,7 +31,8 @@ const chunk = z
   .string()
   .max(Math.ceil(FILE_CHUNK_BYTES / 3) * 4)
   .regex(/^[A-Za-z0-9+/]*={0,2}$/);
-const time = z.number().min(0);
+// Negative for a file dated before 1970.
+const time = z.number();
 
 const entry = z.strictObject({
   path: relPath,

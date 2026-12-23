@@ -46,4 +46,4 @@ can and cannot reach, how approvals work, and the risk of the unofficial WhatsAp
 
 ## Supported versions
 
-Only the latest commit on `main`.
+The latest release. Fixes land on `main` first and ship in the next release.

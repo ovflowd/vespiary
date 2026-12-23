@@ -245,6 +245,34 @@ export const SearchFromFilter = {
   },
 };
 
+/** A busy browser draws late. The panel must not move the focus of a person who
+ * is already in it by then.
+ * @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const LateFrame = {
+  ...SmallScreen,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const bell = await canvas.findByRole('button', {
+      name: 'Notifications, 2 need attention',
+    });
+    const request = spyOn(
+      globalThis,
+      'requestAnimationFrame'
+    ).mockImplementation(frame => window.setTimeout(frame, 100));
+    try {
+      await userEvent.click(bell);
+      const expand = await canvas.findByRole('button', {
+        name: 'Search notifications',
+      });
+      expand.focus();
+      await new Promise(resolve => setTimeout(resolve, 400));
+      await expect(expand).toHaveFocus();
+    } finally {
+      request.mockRestore();
+    }
+  },
+};
+
 /** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
 export const Center = {
   ...SmallScreen,

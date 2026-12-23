@@ -77,6 +77,22 @@ it('groups pending landings and keeps earlier landed work in history', () => {
   assert.equal(groups.find(g => g.resolved)?.events[0].id, 1);
 });
 
+it('groups past repeats by how they ended', () => {
+  const past = { dedupeKey: 'usage', severity: 'warning', resolved: true };
+  const groups = groupAlerts(
+    [
+      event(3, { ...past, resolution: 'Dismissed' }),
+      event(2, { ...past, resolution: 'Recovered' }),
+      event(1, { ...past, resolution: 'Dismissed' }),
+    ],
+    new Map()
+  );
+  assert.deepEqual(
+    groups.map(g => g.events.map(e => e.id)),
+    [[3, 1], [2]]
+  );
+});
+
 it('hides machine references from legacy messages', () => {
   assert.equal(
     plain(`j_01ma97d2qz6h56e1km64vt Review ${'a'.repeat(40)}`),

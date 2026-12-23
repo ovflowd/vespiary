@@ -1,7 +1,11 @@
 import { z } from 'zod';
 
 import { conflict, invalid, isVespiaryError } from '#core/errors.mjs';
-import { accountSecret, parseOauthSecret } from '#git/credentials.mjs';
+import {
+  accountSecret,
+  httpsToken,
+  parseOauthSecret,
+} from '#git/credentials.mjs';
 import { apiBase } from '#git/hosts.mjs';
 
 import { adapters, presets, targetOf } from './adapters.mjs';
@@ -290,12 +294,28 @@ const preserveLegacyTools = (state, previous) => {
 };
 
 /**
- * Persist a fresh report only if its credential is still current.
+ * Renew a sign-in before it is inspected. One that cannot renew keeps its old
+ * token: the host rejects it, and the account asks to be re-authorized.
  * @param {ConnectionDeps} deps - Services and host
  * @param {GitAccountRecord} account - Account snapshot
+ * @returns {Promise<GitAccountRecord>} The account as it is now
+ */
+const renewed = async (deps, account) => {
+  if (account.method !== 'oauth') {
+    return account;
+  }
+  await httpsToken(deps, account).catch(() => null);
+  return deps.services.git.getAccount(account.id, { idOnly: true });
+};
+
+/**
+ * Persist a fresh report only if its credential is still current.
+ * @param {ConnectionDeps} deps - Services and host
+ * @param {GitAccountRecord} snapshot - Account snapshot
  * @returns {Promise<GitAccountRecord>} Updated account
  */
-export const verifyConnection = async (deps, account) => {
+export const verifyConnection = async (deps, snapshot) => {
+  const account = await renewed(deps, snapshot);
   const previous = account.connection;
   const target = previous ? connectionTarget(account) : legacyTarget(account);
   const secret = await accountSecret(deps.services, account);

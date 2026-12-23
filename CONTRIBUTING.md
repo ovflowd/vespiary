@@ -218,7 +218,9 @@ To release:
 
 1. Bump the version with `npm version 0.1.0 --no-git-tag-version`, which changes `package.json` and
    `package-lock.json`, set `appVersion` in `deploy/helm/vespiary/Chart.yaml` to the same version
-   (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries, and
+   (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries,
+   replace the old version in the install guides and `deploy/compose/.env.example`, which
+   `git grep -n <old version>` finds (links to the notes of an older release stay), and
    turn the Unreleased section of `CHANGELOG.md` into `## 0.1.0 (date)` above a new, empty
    Unreleased. Commit that to `main`.
 2. Run `npm run test:upgrade` with the `v0.3.0-rc.3` and `v0.3.0-rc.4` tags available locally. This

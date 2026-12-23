@@ -4,12 +4,14 @@ export const id = '054_durable_review_series';
  * Resolve legacy links before deleting the copied grants. An enqueue event
  * can establish the project of a deleted job. Its own ancestry may be gone,
  * so keep track of the gap for decisions on earlier work in that project.
+ * The links get a table with an index, because SQLite reads a common table
+ * expression in full again for each job of the recursive step.
  * @param {string} rerunOf - Source in legacy job metadata
  * @param {string} eventProject - Project in a retained enqueue event
  */
 const lineage = (rerunOf, eventProject) => `
-CREATE TEMP TABLE legacy_review_lineage AS
-WITH RECURSIVE candidates AS (
+CREATE TEMP TABLE legacy_review_links AS
+WITH candidates AS (
   SELECT j.id, j.project_id, j.kind,
     j.review_series_id, j.parent_id,
     CASE WHEN ${rerunOf} < j.id AND j.kind = 'review' THEN ${rerunOf} END AS rerun_of
@@ -26,22 +28,25 @@ WITH RECURSIVE candidates AS (
      WHERE e.subject_kind = 'job' AND e.subject_id = t.target AND e.type = 'job.queued'
      ORDER BY e.id LIMIT 1) AS event_project
   FROM targets t LEFT JOIN jobs p ON p.id = t.target
-), links AS (
-  SELECT id, project_id, target,
-    CASE WHEN parent_project = project_id AND
-      (review_series_id IS NOT NULL OR parent_id IS NOT NULL OR parent_kind = kind)
-      THEN existing_parent END AS parent,
-    CASE WHEN existing_parent IS NOT NULL THEN id
-      WHEN review_series_id IS NOT NULL OR event_project = project_id THEN target
-      ELSE id END AS root,
-    CASE WHEN existing_parent IS NULL AND (event_project IS NULL OR event_project = project_id)
-      THEN target END AS missing
-  FROM checked
-), series (id, project_id, root, missing) AS (
-  SELECT id, project_id, root, missing FROM links WHERE parent IS NULL
+)
+SELECT id, project_id,
+  CASE WHEN parent_project = project_id AND
+    (review_series_id IS NOT NULL OR parent_id IS NOT NULL OR parent_kind = kind)
+    THEN existing_parent END AS parent,
+  CASE WHEN existing_parent IS NOT NULL THEN id
+    WHEN review_series_id IS NOT NULL OR event_project = project_id THEN target
+    ELSE id END AS root,
+  CASE WHEN existing_parent IS NULL AND (event_project IS NULL OR event_project = project_id)
+    THEN target END AS missing
+FROM checked;
+CREATE INDEX legacy_review_links_parent ON legacy_review_links (parent);
+
+CREATE TEMP TABLE legacy_review_lineage AS
+WITH RECURSIVE series (id, project_id, root, missing) AS (
+  SELECT id, project_id, root, missing FROM legacy_review_links WHERE parent IS NULL
   UNION ALL
   SELECT child.id, s.project_id, s.root, s.missing
-  FROM series s JOIN links child ON child.parent = s.id
+  FROM series s JOIN legacy_review_links child ON child.parent = s.id
 )
 SELECT * FROM series;
 
@@ -68,6 +73,7 @@ SELECT DISTINCT s.root, s.project_id, s.missing
 FROM legacy_review_lineage s JOIN gaps g ON g.project_id = s.project_id
 WHERE s.missing IS NOT NULL OR s.root < g.newest_gap;
 DROP TABLE legacy_review_lineage;
+DROP TABLE legacy_review_links;
 
 `;
 

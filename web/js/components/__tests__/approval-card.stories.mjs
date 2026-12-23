@@ -113,6 +113,37 @@ export const ReviewLoop = {
   },
 };
 
+/**
+ * A decided review names the answer, and shows one it does not know as stored.
+ *
+ * @type {StoryObj<typeof ApprovalCard>}
+ */
+export const DecidedReviews = {
+  render: () =>
+    html`<div class="stack">
+      ${['three', 'land', 'cancel', 'later'].map(
+        choice =>
+          html`<${ApprovalCard}
+            approval=${approval({ ref: `D-${choice}`, kind: 'approval', summary: 'Review limit reached.', detail: { choice, head: 'a'.repeat(40) }, state: choice === 'cancel' ? 'denied' : 'approved', decidedBy: 'passkey:Claudio', decidedVia: 'dashboard', decidedAt: Date.now() - MINUTE })}
+          />`
+      )}
+    </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    for (const text of [
+      'Three more rounds',
+      'Findings accepted',
+      'Cancel loop',
+      'later',
+    ]) {
+      const badge = canvas.getByText(text, { selector: '.badge *, .badge' });
+      await expect(badge).toBeVisible();
+    }
+    for (const card of canvasElement.querySelectorAll('article')) {
+      await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+    }
+  },
+};
+
 /** @type {StoryObj<typeof ApprovalCard>} */
 export const ReviewLoopWithoutCurrentReview = {
   args: {

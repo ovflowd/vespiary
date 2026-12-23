@@ -3,6 +3,9 @@ import { it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { refreshPulls } from '#git/delivery.mjs';
+import { hostDeps } from '#git/host-deps.mjs';
+import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
 import { createServices } from '../index.mjs';
@@ -853,9 +856,13 @@ it('still reviews work that is on the target already', async () => {
 
 it('follows a fix to the branch of its own that it was pushed to', async () => {
   await using t = await createTestServices();
-  const work = await setup(t, {}, 'topic', {
-    checkout: { commit: head, pushed: true, mergeBranch: 'elsewhere' },
-  });
+  const checkout = {
+    commit: head,
+    pushed: true,
+    mergeBranch: 'elsewhere',
+    pullRequest: { number: 12, state: 'merged' },
+  };
+  const work = await setup(t, {}, 'topic', { checkout });
   const { reviews, queue, jobs } = t.services;
   await reviews.tick();
   await finish(t, changes);
@@ -899,10 +906,96 @@ it('follows a fix to the branch of its own that it was pushed to', async () => {
   const again = await queue.rerunInput(fix.id);
   assert.equal(again.branch, null);
 
-  await reviews.observe(work.projectId, own, head);
-  const moved = await jobs.get(work.id);
-  assert.equal(moved.autopilot?.status, 'superseded');
+  // The merged pull request was on the other branch.
+  await reviews.observe(work.projectId, own, null);
+  const gone = await jobs.get(work.id);
+  assert.equal(gone.autopilot?.status, 'superseded');
 });
+
+for (const [name, opened, mergedAt, status] of /** @type {const} */ ([
+  ['keeps the approval of a ', [true, true], '2026-12-19', 'approved'],
+  // A satellite pushes its fix, but has no pull request on record.
+  ['finds the work with the ', [true, false], '2026-12-19', 'approved'],
+  ['finds the fix with the ', [false, true, false], '2026-12-19', 'approved'],
+  ['dismisses the approval of an un', [true], null, 'superseded'],
+])) {
+  it(`${name}merged pull request once its branch is deleted`, async () => {
+    await using t = await createTestServices();
+    const { reviews, queue, jobs, kv, projects, git } = t.services;
+    const source = 'https://github.com/acme/demo.git';
+    const project = await projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source,
+      defaultBranch: 'main',
+      providerOverrides: { review: { convergence: 'strict' } },
+    });
+    await git.createAccount({
+      label: 'gh',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: 'fake',
+      isDefault: true,
+    });
+    const work = await queue.enqueue(
+      { project: project.id, title: 'work', prompt: 'edit', branch: 'topic' },
+      by
+    );
+    const pull = { number: 12, state: 'open' };
+    for (const [round, hasPull] of opened.entries()) {
+      const commit = String(round + 1).repeat(40);
+      const job = await finish(t, 'B1 fixed: opens job safely', {
+        commit,
+        pushed: true,
+        ...(hasPull && { pullRequest: pull }),
+      });
+      if (hasPull) {
+        await kv.set('git-pulls', job.id, {
+          source,
+          project: project.id,
+          branch: 'topic',
+          number: 12,
+        });
+      }
+      await reviews.tick();
+      const verdict =
+        round === opened.length - 1
+          ? `VERDICT: APPROVED ${commit}`
+          : changes.replace(head, commit);
+      await finish(t, verdict, { baseCommit: commit });
+      await reviews.tick();
+    }
+    const reviewed = await jobs.get(work.id);
+    assert.equal(reviewed.autopilot?.status, 'approved');
+
+    const api = 'https://api.github.com/repos/acme/demo';
+    const host = createFakeHost({
+      [`GET ${api}/branches/topic`]: { status: 404 },
+      [`GET ${api}/pulls/12`]: {
+        body: {
+          number: 12,
+          state: 'closed',
+          merged_at: mergedAt,
+          head: { sha: head, ref: 'topic' },
+          base: { ref: 'main' },
+        },
+      },
+    });
+    await refreshPulls(
+      /** @type {Parameters<typeof refreshPulls>[0]} */ (
+        /** @type {unknown} */ ({
+          ...t,
+          host: hostDeps(t, host),
+          isLeader: () => true,
+        })
+      )
+    );
+    assert.ok(host.calls.some(call => call.url.endsWith('/branches/topic')));
+    const done = await jobs.get(work.id);
+    assert.equal(done.autopilot?.status, status);
+  });
+}
 
 for (const [name, landedTip, tip] of /** @type {const} */ ([
   ['landed and then got a new commit', head, 'c'.repeat(40)],

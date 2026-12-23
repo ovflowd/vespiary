@@ -1,6 +1,5 @@
 import { enc, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
-import { jobToolsCell } from './git-accounts.mjs';
 import { profileOption } from './git-profiles.mjs';
 
 /** @import { Command } from 'commander' */
@@ -39,7 +38,6 @@ const ACCOUNT_COLUMNS = [
   { key: 'type', from: 'hostType' },
   { key: 'method' },
   { key: 'lists', format: 'yesNo' },
-  { key: 'tools', get: jobToolsCell },
 ];
 
 /**

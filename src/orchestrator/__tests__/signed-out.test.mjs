@@ -237,6 +237,8 @@ describe('an orchestrator whose login expired', () => {
   it('goes on in the same session once someone signs in there', async () => {
     h.tmux.state.pane = EXPIRED;
     await ticks(3);
+    const refused = await h.services.accounts.get(own.id);
+    assert.equal(refused.lastErrorClass, 'auth');
     await signIn(own.id);
     h.tmux.state.pane = IDLE;
     await ticks(3);
@@ -244,6 +246,8 @@ describe('an orchestrator whose login expired', () => {
     assert.equal(status.state, 'idle');
     assert.equal(status.error, null);
     assert.equal(h.tmux.sessions.length, 1);
+    const account = await h.services.accounts.get(own.id);
+    assert.equal(account.lastError, null);
   });
 
   it('holds the fresh session while the prompt has a draft', async () => {

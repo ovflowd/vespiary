@@ -103,12 +103,11 @@ gets a **ready to land** notification and can use the recorded commit.
 A fresh manual review can approve the current pushed commit after a loop stops or
 waits for manual fixes.
 
-A blocker that survives two claimed fixes triggers an owner decision before
-another fix, with related sites grouped by root cause. Two failed reviews or
-blockers at a limit without an automatic extension also put the item in **needs
-owner**. The decision request appears in Approvals, the notification center’s
-**Needs your action** section and configured approval channels. Check the blocker
-trend, recommendation and report. The daemon applies the owner's answer
+A blocker that survives two claimed fixes triggers an owner decision before another fix, with
+related sites grouped by root cause. Two failed reviews or blockers at a limit without an automatic
+extension also put the item in **needs owner**. The decision request appears in Approvals and the
+notification center’s **Needs attention** section, and goes by private message to the people who may
+answer it. Check the blocker trend, recommendation and report. The daemon applies the owner's answer
 automatically. Owners have 24 hours to choose.
 
 - **Three more rounds** (`vespiary approvals approve REF --three-rounds`) grants

@@ -183,6 +183,7 @@ export const PLATFORMS = [
       'Copy the token BotFather sends and paste it below.',
       'Optional, for groups: send /setprivacy to @BotFather, pick the bot and choose Disable so it can read group messages.',
       'Add the bot to your group, save the channel, then pick the group from the list.',
+      'Each person opens the bot and presses Start once. Until then, it cannot send them approvals, progress or alerts.',
     ],
   },
   {

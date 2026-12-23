@@ -8,7 +8,12 @@ import {
   PROBE_TIMEOUT_MS,
   REQUIRED_PERMISSIONS,
 } from './constants.mjs';
-import { accountSecret, httpsToken, transportFor } from './credentials.mjs';
+import {
+  accountSecret,
+  httpsToken,
+  signInExpiry,
+  transportFor,
+} from './credentials.mjs';
 import { matchesAccountHost, resolveProject } from './grant.mjs';
 import {
   apiBase,
@@ -46,14 +51,12 @@ import { prepareTransport } from './transport.mjs';
  *
  * @param {CheckDeps} deps - Services
  * @param {GitAccountRecord} account - The account
- * @returns {Promise<{ repos: RepoRef[], tools: boolean }>} The repositories
- * and whether any of them gives jobs gh/glab
+ * @returns {Promise<RepoRef[]>} The repositories
  */
 const servedRepos = async (deps, account) => {
   const projects = await deps.services.projects.list();
   /** @type {RepoRef[]} */
   const repos = [];
-  let tools = false;
   for (const project of projects) {
     const resolution = await resolveProject(deps.services, project);
     if (
@@ -62,11 +65,10 @@ const servedRepos = async (deps, account) => {
       matchesAccountHost(account.host, resolution.repo, account.method)
     ) {
       repos.push(resolution.repo);
-      tools ||= resolution.tools;
     }
   }
 
-  return { repos, tools };
+  return repos;
 };
 
 /**
@@ -98,6 +100,8 @@ const lsRemote = async (deps, account, repo) => {
         env: {
           ...minimalEnv(process.env),
           GIT_TERMINAL_PROMPT: '0',
+          // The daemon can have been started in a repository jobs work in.
+          GIT_DIR: '/dev/null',
           ...prepared.env,
         },
         timeoutMs: PROBE_TIMEOUT_MS,
@@ -113,14 +117,12 @@ const lsRemote = async (deps, account, repo) => {
 };
 
 /**
- * The permissions a test lists as missing for a method and host.
+ * What an account needs to clone and push, for a test that found it missing.
  *
  * @param {GitAccountRecord} account - The account
- * @param {{ write: boolean, tools: boolean }} need - Whether pushing and
- * gh/glab are missing
  * @returns {string[]} The permissions to grant
  */
-const missingFor = (account, need) => {
+const requiredFor = account => {
   /** @type {string} */
   let key = account.hostType;
   if (account.method === 'github-app') {
@@ -129,12 +131,11 @@ const missingFor = (account, need) => {
     key = 'github-token';
   }
 
-  const [write = [], tools = []] =
-    REQUIRED_PERMISSIONS[
+  return [
+    ...REQUIRED_PERMISSIONS[
       /** @type {keyof typeof REQUIRED_PERMISSIONS} */ (key)
-    ] ?? [];
-
-  return [...(need.write ? write : []), ...(need.tools ? tools : [])];
+    ],
+  ];
 };
 
 /**
@@ -207,16 +208,16 @@ const scopeSummary = scopes => {
  *
  * @param {CheckDeps} deps - Services and host access
  * @param {GitAccountRecord} account - A `token` or `oauth` account
- * @param {{ repos: RepoRef[], tools: boolean }} served - Its repositories
+ * @param {RepoRef[]} served - Its repositories
  * @returns {Promise<Omit<GitCheck, 'status' | 'at' | 'detail'> & { expiresAt: number | null }>}
  * What was found
  */
 const testToken = async (deps, account, served) => {
-  const { token, apiHost } = await httpsToken(deps, account);
+  const { token, apiHost, expiresAt } = await httpsToken(deps, account);
   const user = await whoami(apiHost, account, token);
   /** @type {NonNullable<GitCheck['repos']>} */
   const results = [];
-  for (const repo of served.repos) {
+  for (const repo of served) {
     const access = await repoAccess(
       apiHost,
       account,
@@ -238,18 +239,13 @@ const testToken = async (deps, account, served) => {
       scopes !== null &&
       !scopes.includes('write_repository') &&
       !scopes.includes('api'));
-  const lacksTools =
-    served.tools &&
-    account.hostType === 'gitlab' &&
-    scopes !== null &&
-    !scopes.includes('api');
 
   return {
     login: user.login,
     scopes,
-    missing: missingFor(account, { write: lacksWrite, tools: lacksTools }),
+    missing: lacksWrite ? requiredFor(account) : [],
     repos: results,
-    expiresAt: user.expiresAt ?? account.expiresAt,
+    expiresAt: user.expiresAt ?? expiresAt,
   };
 };
 
@@ -262,12 +258,12 @@ const testToken = async (deps, account, served) => {
  *
  * @param {CheckDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
- * @param {{ repos: RepoRef[], tools: boolean }} served - Its repositories
+ * @param {RepoRef[]} served - Its repositories
  * @returns {Promise<Found>} What was found
  */
 const probeAccount = async (deps, account, served) => {
   if (account.method === 'github-app') {
-    const found = await testApp(deps, account, served.repos);
+    const found = await testApp(deps, account, served);
 
     return found;
   }
@@ -280,7 +276,7 @@ const probeAccount = async (deps, account, served) => {
 
   /** @type {NonNullable<GitCheck['repos']>} */
   const repos = [];
-  for (const repo of served.repos) {
+  for (const repo of served) {
     const probe = await lsRemote(deps, account, repo);
     repos.push({ repo: repo.path, ...probe });
   }
@@ -357,7 +353,14 @@ export const testAccount = async (deps, idOrLabel) => {
     } else {
       ({ expiresAt } = found);
     }
-    check = summarize(found, { now, served: served.repos.length });
+    const expiry = signInExpiry(
+      { ...account, expiresAt: found.expiresAt ?? null },
+      now
+    );
+    check = summarize(
+      { ...found, expiresAt: expiry },
+      { now, served: served.length }
+    );
     if (check.scopes) {
       check.scopes = scopeSummary(check.scopes);
     }
@@ -373,9 +376,7 @@ export const testAccount = async (deps, idOrLabel) => {
       status: 'fail',
       at: now,
       detail: scrubError(error),
-      missing: isVespiaryError(error)
-        ? missingFor(account, { write: true, tools: served.tools })
-        : [],
+      missing: isVespiaryError(error) ? requiredFor(account) : [],
     };
   }
 

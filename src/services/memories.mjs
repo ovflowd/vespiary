@@ -1,4 +1,4 @@
-import { forbidden, invalid } from '#core/errors.mjs';
+import { forbidden, invalid, isVespiaryError } from '#core/errors.mjs';
 
 import {
   grant,
@@ -257,6 +257,40 @@ export const createMemoriesService = (deps, settings) =>
     }
   );
 
+/** A refused note, such as a repeated one, must not drop the others.
+ * @param {QueueDeps} deps - Services
+ * @param {Job} job - Successful job
+ * @param {{title:string,body:string}} item - Generated note
+ */
+const suggest = async (deps, job, item) => {
+  try {
+    await deps.tx.run(() =>
+      write(
+        deps,
+        {
+          actor: 'local-model',
+          via: 'job',
+          admin: false,
+          projects: [job.projectId],
+          job: job.id,
+          sourceJobId: job.id,
+          proposal: 'agent',
+        },
+        {
+          ...item,
+          action: 'create',
+          scope: 'project',
+          projectId: job.projectId,
+        }
+      )
+    );
+  } catch (error) {
+    if (!isVespiaryError(error)) {
+      throw error;
+    }
+  }
+};
+
 /** Keep generated project notes pending.
  * @param {QueueDeps} deps - Services
  * @param {Job} job - Successful job
@@ -265,30 +299,9 @@ export const createMemoriesService = (deps, settings) =>
 export const suggestMemories = async (deps, job, result) => {
   try {
     const items = await proposals(deps, job, result);
-    if (!items.length) {
-      return;
+    for (const item of items) {
+      await suggest(deps, job, item);
     }
-    await deps.tx.run(async () => {
-      for (const item of items) {
-        await write(
-          deps,
-          {
-            actor: 'local-model',
-            via: 'job',
-            admin: false,
-            projects: [job.projectId],
-            sourceJobId: job.id,
-            proposal: 'agent',
-          },
-          {
-            ...item,
-            action: 'create',
-            scope: 'project',
-            projectId: job.projectId,
-          }
-        );
-      }
-    });
   } catch {
     deps.log.warn({ jobId: job.id }, 'Memory suggestions unavailable');
   }

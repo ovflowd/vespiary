@@ -152,14 +152,14 @@ Everything else is an owner's: people, passkeys, invites and sessions, tokens, s
 integrations and their credentials, projects and remotes, nodes (adding, draining, removing,
 capabilities, files, housekeeping and updates), runners, the orchestrators' controls and pane,
 signing, clearing the queue and deleting jobs, answering requests and withdrawing approvals, and
-daemon errors and the audit log. The server decides on every request, from the person's roles as they are now: a role
-change applies to sessions already signed in. A stream that stays open, the live event feed or a
-followed job log, checks again every 15 seconds that its session is still signed in, of the same
-person with the same role and projects, and ends once that changes: signing out, `vespiary auth
-logout-all`, removing the person or their passkey, or changing their roles or projects. The browser
-reconnects under the new ones. A stream opened with a token ends the same way once the token is
-revoked. The dashboard hides or disables what the person may not do, and its owner-only pages show
-that they have no access.
+daemon errors and the audit log. The server decides on every request, from the person's roles as
+they are now: a role change applies to sessions already signed in. A stream that stays open, the
+live event feed, the orchestrator's live terminal or a followed job log, checks again every 15
+seconds that its session is still signed in, of the same person with the same role and projects, and
+ends once that changes: signing out, `vespiary auth logout-all`, removing the person or their
+passkey, or changing their roles or projects. The browser reconnects under the new ones. A stream
+opened with a token ends the same way once the token is revoked. The dashboard hides or disables
+what the person may not do, and its owner-only pages show that they have no access.
 
 **Someone limited to some projects reads only those, as in chat.** When a person's own permissions
 name projects, every read of their session is cut to them, with the same helper chat's `/jobs`,
@@ -486,14 +486,17 @@ write back to a [file remote](#file-remotes), and every
 `admin` MCP client (cancelling, clearing or deleting jobs, changing what a node does, ending a
 runner's live work) asks the person at the client, or files an approval when the client cannot ask
 ([confirmations](mcp.md#confirmations)); the client is believed when it says its person confirmed
-([MCP clients](#mcp-clients)). Each approval has a short reference and goes to the chat groups and
-the dashboard. It expires after `messaging.approvals.timeoutSec`, or the timeout the agent asked
-for, and expired means no.
+([MCP clients](#mcp-clients)). Each approval has a short reference and goes to the dashboard, and by
+private message to the people who may answer it. It expires after `messaging.approvals.timeoutSec`,
+or the timeout the agent asked for, and expired means no.
 
 Only people answer approvals: someone with the `approve` permission for the approval's project
-(an `owner` or `approver`, or a person given it of their own) in a chat group, or in a direct
-message when `messaging.approvals.inDm` is on. Web chat cards link to the Approvals page, which requires the same
-`approve` permission for the project. CLI admins may decide through the same service.
+(an `owner` or `approver`, or a person given it of their own) in a chat group or in a direct
+message. **This loosens a default:** before 0.3.0, a direct message could not answer unless
+`messaging.approvals.inDm` was on. Approvals now arrive there, so the upgrade turns it on, and
+identity, role and project are checked as in a group. Turn it off to accept answers only in the
+group. Web chat cards link to the Approvals page, which requires the same `approve` permission for
+the project. CLI admins may decide through the same service.
 No MCP tool approves. An `operator` or `admin` MCP client may deny an approval
 (`approval_deny`) or withdraw one (`approval_cancel`), which only ever refuses what waits on it. A
 confirmation form in an MCP client is the client's word, not Vespiary's check: a model holding the
@@ -666,8 +669,8 @@ The gate checks each Bash, Monitor and PowerShell command, file read and file ed
 
 - **Deny**, always: printing or reading credentials (`gh auth token`, git credential helpers, token
   variables, environment dumps, credential files and keys, `master.key`, `/proc/*/environ`),
-  deciding approvals through the CLI or API, talking to the admin socket (directly or through
-  `vespiary mcp serve`), and touching the gate's own `gate.json`.
+  deciding approvals or using the merge queue through the CLI or API, talking to the admin socket
+  (directly or through `vespiary mcp serve`), and touching the gate's own `gate.json`.
 - **Ask**, so a human approves first:
   - administrative GitHub calls: repository settings, rulesets, secrets, keys, deleting releases,
     merging
@@ -836,7 +839,9 @@ shared machine, keep other users out of the `vespiary` group.
 Two things are up to you:
 
 - For a `path` project, its `.git` config, hooks and info must not be group- or world-writable, or
-  its jobs fail.
+  its jobs fail. They also fail while its config has `extensions.worktreeConfig` on, as after
+  `git sparse-checkout`: the daemon's Git would then take commands to run from a file in the
+  worktree's Git folder, which agents can write.
 - Keep the kernel's `fs.protected_hardlinks` on, the default in every current distribution, so
   agents can't hard-link the daemon's files.
 
@@ -1222,13 +1227,19 @@ Who sees what:
   a credential helper scoped to the account's host (`credential.https://<host>.helper`) that reads
   the git process's environment. Every other helper, the user's and the repository's, is cleared
   for that command, so the token is neither read from nor stored in them, and a remote rewritten to
-  another host gets no token. A job cannot add URL rewrites, `http.*` settings, includes or
-  credential helpers to the shared repository's config: like identity and remotes, they are
-  restored when the job ends. An SSH key is written to a 0600 file in
-  `$VESPIARY_HOME/git/` for the one command and removed after it; the gate denies reading those
-  files. The first connection to a host
-  records its SSH host key in `$VESPIARY_HOME/git/known_hosts` (`StrictHostKeyChecking=accept-new`),
-  and a changed key fails later commands.
+  another host gets no token. In the clone that jobs share, a checkout or merge can run hooks and
+  filters an earlier job left there, so it never gets a credential: the files it needs are fetched
+  first. A fetch does not run in that clone either. It runs in a new repository, with hooks and
+  Git's automatic maintenance off, which names the project's own URL and shares only its objects and
+  refs with the clone. So a URL rewrite, proxy, submodule or command that a job sets in the clone
+  never gets the credential, not even while that job still runs. Settings of yours that fetches
+  need, such as a proxy, belong in the Git config of the daemon's user, not in the clone's. A job
+  cannot add URL rewrites, `http.*` or `protocol.*` settings, includes or credential helpers to the
+  shared repository's config or its `config.worktree`: like identity and remotes, they are restored
+  when the job ends. An SSH key is written to a 0600 file in `$VESPIARY_HOME/git/` for the one
+  command and removed after it; the gate denies reading those files. The first connection to a host
+  records its SSH host key in `$VESPIARY_HOME/git/known_hosts`
+  (`StrictHostKeyChecking=accept-new`), and a changed key fails later commands.
 - **Recovering commits from 0.3.0-rc.3** requires an owner's dashboard session. Jobs that
   started on rc.3 have no repository fingerprint, so both automatic and ordinary manual
   pushes are refused. Independently verify the intended repository before sending

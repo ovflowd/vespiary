@@ -237,3 +237,35 @@ it('identifies referenced reviews by target and retains their stored title', asy
   assert.equal(link.title, data.title);
   assert.equal(link.originalTitle, title);
 });
+
+it('leases other projects while a parent waits in one with damaged settings', async () => {
+  await using t = await createTestServices();
+  const { queue, jobs, eventsLog } = t.services;
+  const damaged = await createProject(t.services, 'damaged');
+  const good = await createProject(t.services, 'good');
+  const input = { title: 'Work', prompt: 'task' };
+  const parent = await queue.enqueue(
+    { ...input, project: damaged.id, provider: 'codex' },
+    actor
+  );
+  const child = await queue.enqueue(
+    { ...input, project: damaged.id, parent: parent.id },
+    actor
+  );
+  const ready = await queue.enqueue(
+    { ...input, project: good.id, priority: 1 },
+    actor
+  );
+  await t.store.run("UPDATE jobs SET state='failed' WHERE id=?", [child.id]);
+  await t.store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+    '[]',
+    damaged.id,
+  ]);
+
+  const leased = await queue.lease({ nodeId: 'n1' });
+  assert.equal(leased?.id, ready.id);
+  const waiting = await jobs.get(parent.id);
+  assert.equal(waiting.state, 'queued');
+  const alerts = await eventsLog.recent({ types: ['alert'] });
+  assert.match(JSON.stringify(alerts), /Invalid stored project settings/);
+});

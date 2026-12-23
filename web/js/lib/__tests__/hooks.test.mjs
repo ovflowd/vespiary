@@ -75,41 +75,72 @@ describe('pollLoop', () => {
   });
 });
 
+/**
+ * Loads the hooks with a component that renders once, and live events the test
+ * sends.
+ *
+ * @param {import('node:test').TestContext} t - The test
+ * @param {string} name - Makes the module fresh for this test
+ * @returns {Promise<{ useResource: any, state: unknown[], handlers: (() => void)[] }>}
+ * The hook, the state it set and its live event handlers
+ */
+const loadHooks = async (t, name) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  /** @type {unknown[]} */
+  const state = [];
+  /** @type {(() => void)[]} */
+  const handlers = [];
+  t.mock.module('preact/hooks', {
+    namedExports: {
+      useCallback: (/** @type {Function} */ callback) => callback,
+      useEffect: (/** @type {() => void} */ effect) => effect(),
+      useRef: (/** @type {unknown} */ current) => ({ current }),
+      useMemo: (/** @type {() => unknown} */ factory) => factory(),
+      useLayoutEffect: () => {},
+      useState: (/** @type {unknown} */ initial) => {
+        const index = state.push(initial) - 1;
+        return [
+          initial,
+          (/** @type {unknown} */ value) => (state[index] = value),
+        ];
+      },
+    },
+  });
+  t.mock.module(new URL('../live.mjs', import.meta.url), {
+    namedExports: {
+      subscribe: (
+        /** @type {string[]} */ _events,
+        /** @type {() => void} */ listener
+      ) => {
+        handlers.push(listener);
+        return () => handlers.pop();
+      },
+    },
+  });
+  const { useResource } = await import(`../hooks.mjs?test=${name}`);
+  return { useResource, state, handlers };
+};
+
+it('keeps refreshing after a replaced value interrupts a load', async t => {
+  const { useResource, state, handlers } = await loadHooks(t, 'replace');
+  const loader = t.mock.fn(async () => 'listed');
+  const { replace } = useResource(loader, [], {
+    events: ['ci.updated'],
+    debounceMs: 1,
+  });
+  replace('saved');
+  await settle();
+  assert.equal(state[0], 'saved');
+  handlers[0]?.();
+  t.mock.timers.tick(1);
+  await settle();
+  assert.equal(loader.mock.callCount(), 2);
+  assert.equal(state[0], 'listed');
+});
+
 for (const burst of [1, 4]) {
   it(`renders the in-flight response and coalesces ${burst} live refreshes`, async t => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
-    /** @type {unknown[]} */
-    const state = [];
-    /** @type {(() => void)[]} */
-    const handlers = [];
-    t.mock.module('preact/hooks', {
-      namedExports: {
-        useCallback: (/** @type {Function} */ callback) => callback,
-        useEffect: (/** @type {() => void} */ effect) => effect(),
-        useRef: (/** @type {unknown} */ current) => ({ current }),
-        useMemo: (/** @type {() => unknown} */ factory) => factory(),
-        useLayoutEffect: () => {},
-        useState: (/** @type {unknown} */ initial) => {
-          const index = state.push(initial) - 1;
-          return [
-            initial,
-            (/** @type {unknown} */ value) => (state[index] = value),
-          ];
-        },
-      },
-    });
-    t.mock.module(new URL('../live.mjs', import.meta.url), {
-      namedExports: {
-        subscribe: (
-          /** @type {string[]} */ _events,
-          /** @type {() => void} */ listener
-        ) => {
-          handlers.push(listener);
-          return () => handlers.pop();
-        },
-      },
-    });
-    const { useResource } = await import(`../hooks.mjs?test=${burst}`);
+    const { useResource, state, handlers } = await loadHooks(t, String(burst));
     const first = Promise.withResolvers();
     const next = Promise.withResolvers();
     let loads = 0;

@@ -30,7 +30,7 @@ const ACCOUNTS = [
     tag: 'Git',
     summary: 'List git accounts',
     projects: 'whole',
-    description: `${NO_SECRETS} \`jobTools\` names the CLI its projects' jobs can get, \`gh\` or \`glab\`, or why neither and what would fix that (\`connect\` another account, \`grant\` what its last test found missing, or \`test\` it).`,
+    description: `${NO_SECRETS} \`expiresAt\` is null for a sign-in that renews itself. \`jobTools\` belongs to a retired feature: jobs get no \`gh\` or \`glab\` login.`,
     roles: READ,
   },
   {
@@ -201,7 +201,7 @@ export const GIT_OPERATIONS = [
     tag: 'Git',
     summary: 'Read the git overview',
     description:
-      'Accounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`), with the `gh` or `glab` its jobs can get with that account (`jobTools`).',
+      'Accounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`). `jobTools` belongs to a retired feature: jobs get no `gh` or `glab` login.',
     roles: READ,
     projects: 'whole',
   },
@@ -214,7 +214,7 @@ export const GIT_OPERATIONS = [
     tag: 'Git',
     summary: 'List the project mappings',
     description:
-      "Each project's account and profile, and in `jobTools` the `gh` or `glab` its jobs get with that account when `tools` is on, or why neither.",
+      "Each project's account and profile. `tools` and `jobTools` belong to a retired feature: jobs get no `gh` or `glab` login.",
     roles: READ,
     projects: 'whole',
   },
@@ -225,7 +225,7 @@ export const GIT_OPERATIONS = [
     tag: 'Git',
     summary: "Set a project's account and profile",
     description:
-      "And whether its jobs get `gh` or `glab` signed in (`tools`), which the account it resolves to must allow: a GitHub App, or a GitLab token that can create project access tokens, on the host of the project's repository. Refused otherwise, with the reason.",
+      'Leave out `tools`: jobs no longer get a `gh` or `glab` login, and it is still refused for an account that could not have given them one.',
     roles: ADMIN,
     params: projectParams,
     body: mappingBody,

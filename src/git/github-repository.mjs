@@ -163,7 +163,7 @@ export const githubRepository = async (ctx, project, pulls = false) => {
         maxMinutes: policy.ownershipMaxAgeMinutes,
       });
     }
-    return expectOk(response, 'GitHub cleanup').body;
+    return expectOk(response, 'GitHub request').body;
   };
   const auth = { account, token, expiresAt };
   return { get, repo: { ...repo, path }, ...auth, target, fetch };

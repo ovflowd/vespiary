@@ -179,7 +179,8 @@ const list = async ({ store }, query = {}) => {
  * @param {ServiceDeps & { read: ReturnType<typeof createEventReader> }} deps
  * - The store and the event reader
  * @param {{ limit?: number, before?: number, types?: string[], alerts?: keyof typeof ALERT_VIEWS }} [query]
- * - A page cursor, exact types, and alerts still open or already over
+ * - A page cursor, exact types or prefixes, and alerts still open or already
+ * over
  * @returns {Promise<VespiaryEvent[]>} The events
  */
 const recent = async (deps, query = {}) => {
@@ -187,7 +188,7 @@ const recent = async (deps, query = {}) => {
   const { where, params } = whereClause([
     query.alerts && [ALERT_VIEWS[query.alerts]],
     query.before && ['id < ?', query.before],
-    query.types?.length && [`type IN ${sqlList(query.types)}`, ...query.types],
+    typeCondition(query.types),
   ]);
   const rows = await store.all(
     `SELECT * FROM events ${where} ORDER BY id DESC LIMIT ?`,
@@ -407,13 +408,17 @@ const startRemoteTail = (deps, options = {}) => {
     }
   };
 
+  const first = pollNow();
   const timer = every(
     options.intervalMs ?? EVENT_TAIL_INTERVAL_MS,
-    poll,
+    async () => {
+      // Next to a slow first read, another would set a newer baseline, and
+      // what other nodes wrote between the two would be lost.
+      await first;
+      await poll();
+    },
     onError
   );
-
-  void pollNow();
 
   return () => clearInterval(timer);
 };

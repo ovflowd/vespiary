@@ -128,6 +128,31 @@ for (const driver of DRIVERS) {
       );
     });
 
+    it('accepts approval answers in private messages after the upgrade', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, {
+        migrations: MIGRATIONS.filter(({ id }) => id < '079'),
+      });
+      const messaging = {
+        channels: [{ id: 'telegram', platform: 'telegram' }],
+        approvals: { timeoutSec: 300, inDm: false, reactions: false },
+      };
+      await store.run(
+        "INSERT INTO settings (key,value,version,updated_at) VALUES ('messaging',?,1,1)",
+        [JSON.stringify(messaging)]
+      );
+      await migrate(store);
+      const row = await store.get(
+        "SELECT value,version FROM settings WHERE key='messaging'"
+      );
+      assert.equal(row?.version, 2);
+      assert.deepEqual(
+        typeof row.value === 'string' ? JSON.parse(row.value) : row.value,
+        { ...messaging, approvals: { ...messaging.approvals, inDm: true } }
+      );
+    });
+
     it('expires week-old alerts and leaves the rest to the daemon', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
@@ -240,6 +265,7 @@ for (const driver of DRIVERS) {
         '074_memory_versions',
         '077_alert_lifecycle',
         '078_followup_triage',
+        '079_approvals_in_dm',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -316,7 +342,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '078_followup_triage');
+      assert.equal(applied.at(-1), '079_approvals_in_dm');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -403,7 +429,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '078_followup_triage']
+        ['030_audit_publication', '079_approvals_in_dm']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -474,6 +500,7 @@ for (const driver of DRIVERS) {
         '074_memory_versions',
         '077_alert_lifecycle',
         '078_followup_triage',
+        '079_approvals_in_dm',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -540,7 +567,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '078_followup_triage');
+          assert.equal(applied.at(-1), '079_approvals_in_dm');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

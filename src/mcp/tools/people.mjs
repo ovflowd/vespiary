@@ -6,7 +6,13 @@ import { enqueueNotification } from '#messaging/outbox.mjs';
 import { channelsWithWeb } from '#messaging/web-chat.mjs';
 import { clarify } from '#orchestrator/decisions.mjs';
 
-import { defineTool, result, senderLine, senderView } from './shared.mjs';
+import {
+  audit,
+  defineTool,
+  result,
+  senderLine,
+  senderView,
+} from './shared.mjs';
 
 const NOTIFY_KINDS = /** @type {const} */ ([
   'info',
@@ -61,8 +67,8 @@ export const peopleTools = [
     description:
       'The humans Vespiary talks to: name, aliases, roles (owner, approver, member, observer), what each may do ' +
       '(ask, request jobs, approve, steer the queue; in which projects and chats), a description an admin wrote ' +
-      '(their role, what they may ask for), which chat platforms reach them and whether they prefer DMs. Use names ' +
-      'or aliases with notify_humans.',
+      '(their role, what they may ask for) and which chat platforms reach them. Use names or aliases with ' +
+      'notify_humans.',
     access: 'read',
     input: z.strictObject({}),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -86,8 +92,7 @@ export const peopleTools = [
       }));
       const lines = view.map(
         person =>
-          `- ${senderLine(person)}; ${person.platforms.join(', ') || 'no chat identity'}` +
-          `${person.preferDm ? '; prefers DMs' : ''}`
+          `- ${senderLine(person)}; ${person.platforms.join(', ') || 'no chat identity'}`
       );
 
       return result(lines.join('\n') || 'No people registered.', {
@@ -100,9 +105,9 @@ export const peopleTools = [
     name: 'notify_humans',
     title: 'Message the humans',
     description:
-      'Send a message to the humans over the configured chat channels (the group, or DMs). kind: info (FYI), ' +
+      'Send a private message to people over the configured chat channels, never to the group. kind: info (FYI), ' +
       'question (needs an answer; replies come back as requests), blocked (you cannot continue without them), alert ' +
-      '(something is wrong), progress. to: person names or role:owner, role:approver etc. to mention (default: nobody in particular). ' +
+      '(something is wrong), progress. to: person names or role:owner, role:approver etc. who get it (default: the owners). ' +
       'Orchestrators use decision_request for all human decisions. Keep notices short and never ask for credentials.',
     access: 'steer',
     input: z.strictObject({
@@ -112,7 +117,7 @@ export const peopleTools = [
       dm: z
         .boolean()
         .default(false)
-        .describe('send to the named people directly instead of the group'),
+        .describe('require names or roles in to; every message is private'),
       channel: z
         .string()
         .min(1)
@@ -167,13 +172,7 @@ export const peopleTools = [
       const event = await call.services.eventsLog.append('messaging.notify', {
         data,
       });
-      await call.services.audit.record({
-        actor: call.auth.actor,
-        via: 'mcp',
-        action: 'messaging.notify',
-        target: queued.id,
-        data,
-      });
+      await audit(call, 'messaging.notify', queued.id, data);
       const delivery = enabled.length
         ? `Queued for delivery (${args.channel ?? enabled.map(channel => channel.id).join(', ')}).`
         : 'No messaging channel is enabled: the message is queued. Ask a human to add one.';

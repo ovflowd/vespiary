@@ -3,11 +3,17 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { nodeAvailability } from '#executor/leasing.mjs';
+import { createRuntime } from '#executor/runtime.mjs';
+import { identityOf } from '#orchestrator/instances.mjs';
+import { SessionSetup } from '#orchestrator/setup.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 
 import { accountHome } from '../accounts.mjs';
+import { detectorOf } from '../detector.mjs';
 import { createProvidersModule } from '../index.mjs';
+import { getProvider } from '../registry.mjs';
 
 describe('providers module', () => {
   it('finds missing sign-in tools and installs Copilot with the node installer', async () => {
@@ -97,7 +103,7 @@ printf '#!/bin/sh\\necho 1.0.0\\n' > "$HOME/.local/bin/copilot"
     assert.equal(refused.status, 400);
   });
 
-  it('reports a provider logged in through an account, on this node, once it is tested', async () => {
+  it('reports a provider logged in through an account, on this node and to its executor, once it is tested', async () => {
     await using daemon = await startTestDaemon({
       modules: [createProvidersModule()],
     });
@@ -136,6 +142,9 @@ printf '#!/bin/sh\\necho 1.0.0\\n' > "$HOME/.local/bin/copilot"
     assert.equal(before.login.needed, true);
     assert.equal(before.node.id, daemon.daemon.ctx.nodeId);
     assert.equal(before.node.capacity, 3);
+    const runtime = createRuntime(daemon.daemon.ctx, {}, { release() {} });
+    const held = await nodeAvailability(runtime);
+    assert.equal(held.codex, 'is signed out');
 
     // `codex login` in the account's home, then `accounts test`.
     const home = accountHome(daemon.home, account.id);
@@ -151,6 +160,8 @@ printf '#!/bin/sh\\necho 1.0.0\\n' > "$HOME/.local/bin/copilot"
     const after = await codexStatus();
     assert.equal(after.detected.authenticated, true);
     assert.deepEqual(after.login.account, { id: account.id, label: 'me' });
+    const free = await nodeAvailability(runtime);
+    assert.equal(free.codex, undefined);
 
     await daemon.services.accounts.update(account.id, { enabled: false });
     const list = await daemon.adminFetch('/api/v1/providers');
@@ -161,6 +172,26 @@ printf '#!/bin/sh\\necho 1.0.0\\n' > "$HOME/.local/bin/copilot"
       (/** @type {any} */ entry) => entry.id === 'codex'
     );
     assert.equal(listed.detected.authenticated, false);
+  });
+
+  it('shares one detector between the dashboard, the executor and the orchestrators', async () => {
+    await using daemon = await startTestDaemon({
+      modules: [createProvidersModule()],
+    });
+    const { ctx } = daemon.daemon;
+    const shared = detectorOf(ctx);
+    assert.ok(shared);
+    const runtime = createRuntime(ctx, {}, { release() {} });
+    assert.equal(runtime.detector, shared);
+    const setup = new SessionSetup({
+      ctx,
+      getProvider,
+      apiUrl: daemon.url,
+      env: {},
+      identity: identityOf('main', ctx.paths),
+      settingsOf: () => ctx.services.settings.get('orchestrator'),
+    });
+    assert.equal(setup.detector, shared);
   });
 
   it('does not need a login on a node that runs no jobs, except for its orchestrator', async () => {

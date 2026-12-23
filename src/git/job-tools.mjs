@@ -1,6 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
 
+import { signInExpiry } from './credentials.mjs';
 import { resolveAccount } from './grant.mjs';
 import { installationBase, installationRepository } from './hosts.mjs';
 import { parseRemote } from './remote.mjs';
@@ -195,14 +196,15 @@ export const assertJobTools = resolution => {
 };
 
 /**
- * An account as the API shows it: without its secret ref, and with what gh
- * or glab its projects' jobs can get.
+ * An account as the API shows it: without its secret ref, with the expiry a
+ * person has to act on, and with what gh or glab its test found it could mint.
  *
  * @param {GitAccountRecord} account - The account
  * @returns {GitAccount & { jobTools: JobTools }} The view
  */
 export const accountView = account => ({
   ...publicView(account),
+  expiresAt: signInExpiry(account, Date.now()),
   jobTools: jobTools(account),
 });
 

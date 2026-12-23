@@ -278,6 +278,7 @@ export async function deliverBranch(runtime, item, metadata) {
     typeof branch === 'string' &&
     metadata.pushed &&
     typeof metadata.commit === 'string' &&
+    !isIntegration(item.state.job) &&
     runtime.ctx.config.cluster.mode !== 'satellite'
   ) {
     try {

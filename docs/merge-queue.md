@@ -65,6 +65,9 @@ same way, the row offers **Queue fix** instead of Retry. Open the menu at the en
 to move an entry, change its priority, queue a fix or open the review and logs. Hover over or
 select an underlined status for the original message and the tested commits.
 
+An entry gets one fix job, and Retry is refused until that job fails or is cancelled. To try the
+fix again, open **Fix job** in the menu of the row and choose **Run again**.
+
 Retired lists the newest departures first. It says whether work landed, was already on
 the target, was replaced or was removed, and an earlier failure moves to the status details.
 Who removed an entry and when it left come from the audit log, so older rows can lack them.
@@ -197,7 +200,8 @@ before the upgrade. The leader and the nodes that run integrations need Git 2.43
 
 Set `conflicts` to false to park conflicting work instead of repairing it. The executor
 still applies only the reviewed range, whatever the merge method. **Queue fix** starts a
-job that resolves the conflict and needs its own review.
+job that resolves the conflict and needs its own review. The failed entry stays in the queue until
+the approved fix replaces it.
 
 ### What may land
 
@@ -326,8 +330,8 @@ review disabled, other repairs need a decision. Set `autoLandAfterRepair` to fal
 require one for every repair.
 Per-entry authorization always requires a fresh decision for the tested pair.
 
-Open **View repair** on a row for the diff or pending hunks, models, duration and
-usage. Rejected proposals and check regressions can advance to the next model.
+Open **Conflict in N files** or **Conflict repair** on a row for the diff or pending hunks,
+models, duration and usage. Rejected proposals and check regressions can advance to the next model.
 Unsupported conflicts or exhausted attempts park the entry for owner inspection. **Retry**
 appears once the target, the settings or a new attempt could change the outcome.
 
@@ -336,7 +340,8 @@ appears once the target, the settings or a new attempt could change the outcome.
 Inspect the two SHAs, review, integration log and check results. Select **Approve Land**
 and verify with an owner passkey. The requester cannot approve. The decision covers
 only that candidate and base. The CLI, agent tools, chat and bearer tokens cannot grant
-approval. To authorize a time window instead, select standing approval in settings,
+approval. If nobody answers the request within 24 hours, the queue asks again.
+To authorize a time window instead, select standing approval in settings,
 then grant it in **Approvals → Merge queue**. Only work reviewed during the window
 qualifies, and earlier approved work that lands with it needs a review from that window too.
 Revoke the grant there or with `vespiary merge-queue revoke demo`.
@@ -361,13 +366,10 @@ candidate SHA. Repointing the integration branch cannot substitute another commi
   when it locks the ref. A concurrent update after advertisement also fails that test.
 - For GitHub.com HTTPS grants and a single-parent squash, the ref API receives the
   candidate and `force: false` when branch protection prevents force pushes and deletion
-  and applies to administrators. Otherwise the leader uses the explicit Git lease. Any
-  competing forward change then puts the candidate off the new history. Fast-forward
-  alone does not detect a rewind or an intermediate commit in a longer range, so
+  and applies to administrators. Otherwise, or if the leader cannot read the protection, it
+  uses the explicit Git lease. Any competing forward change then puts the candidate off the new
+  history. Fast-forward alone does not detect a rewind or an intermediate commit in a longer range, so
   multi-commit updates use the explicit Git lease.
-- For GitLab.com HTTPS grants the leader checks the branch API and uses the Git lease
-  for the write. A merge request's source SHA alone cannot pin the target or guarantee
-  the resulting commit ID.
 
 After every update attempt the leader reads the base back. Automatic confirmation
 requires that the tip equals the candidate, even when Git reports an error or the reply
@@ -404,8 +406,8 @@ old base and the candidate.
 If the remote is unreachable, a range verified earlier stays valid. An entry whose
 combined range is still unverified waits for a retry.
 
-Checkout mismatches, network errors and GitHub login failures retry after one
-minute and again two minutes later. Three failed login attempts raise one
+Checkout mismatches, network errors, a Git host that does not answer and GitHub login failures
+retry after one minute and again two minutes later. Three failed login attempts raise one
 account alert per node. The queue row
 shows the attempt, reason and time until retry. For a conflict, policy failure
 or exhausted retries, open the job, correct the problem and review the fix or
@@ -418,7 +420,7 @@ The queue saves its state after every step. After a restart it continues with th
 integration, check and repair jobs. If the process stopped during a push, the next leader
 reads the target. When the target contains the tested commit with every reviewed change,
 the queue records the landing and continues. If the remote is unreachable, it asks again on
-the next pass. A push that failed because of the network is retried.
+the next pass. If the sign-in to the Git host expired, the queue pauses and raises an alert. A push that failed because of the network is retried.
 
 ### Uncertain updates
 

@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
+import { gitConfigEnv } from '#executor/git.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
+import { createTestServices } from '#test/services.mjs';
 
 import { reconcile, UnknownSwap } from '../land.mjs';
 import { swap } from '../swap.mjs';
+import { repository } from './merge-repo.mjs';
 
 const protection = {
   'GET https://api.github.com/repos/org/repo/branches/main/protection': {
@@ -32,6 +36,11 @@ const target = host => ({
   },
 });
 
+/** A host that cannot be reached. */
+const offline = async () => {
+  throw new Error('offline');
+};
+
 it('sends only the pinned SHA and a non-forcing GitHub update', async () => {
   const host = createFakeHost({
     ...protection,
@@ -42,17 +51,34 @@ it('sends only the pinned SHA and a non-forcing GitHub update', async () => {
   await swap({ env: {} }, target('github.com'), host.fetch);
   assert.deepEqual(host.calls[1].body, { sha: head, force: false });
 });
-it('refuses a changed GitLab target before receive-pack', async () => {
-  const host = createFakeHost({
-    'GET https://gitlab.com/api/v4/projects/org%2Frepo/repository/branches/main':
-      { body: { commit: { id: 'c'.repeat(40) } } },
+for (const name of ['github.com', 'gitlab.com']) {
+  it(`leaves the decision to the exact lease if ${name} does not answer`, async () => {
+    await using t = await createTestServices();
+    const {
+      source,
+      run,
+      base,
+      head: next,
+      moved,
+    } = await repository(t.paths.home);
+    const pair = { ...target(name), expected: base, head: next };
+    const options = {
+      cwd: fileURLToPath(source),
+      env: {
+        PATH: process.env.PATH ?? '',
+        ...gitConfigEnv([[`url.${source}.insteadOf`, pair.source]]),
+      },
+    };
+    await run('branch', '-f', 'main', moved);
+    const late = await swap(options, pair, offline);
+    assert.equal(late.refused, true, late.status);
+    await run('branch', '-f', 'main', base);
+    const landed = await swap(options, pair, offline);
+    assert.equal(landed.confirmed, true, landed.status);
+    const tip = await run('rev-parse', 'main');
+    assert.equal(tip, next);
   });
-  await assert.rejects(
-    swap({ env: {} }, target('gitlab.com'), host.fetch),
-    /base changed/
-  );
-  assert.equal(host.calls.length, 1);
-});
+}
 
 const refusal = 'Update is not a fast forward';
 const moved = 'c'.repeat(40);

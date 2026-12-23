@@ -696,6 +696,24 @@ async function alertRoutes() {
   assert.match(left.stdout, /Still wrong/);
   const past = await run(['alerts', 'ls', '--history'], { check: true });
   assert.match(past.stdout, /Dismissed +warning +2 .*Stuck twice/);
+  const landings = [];
+  for (const id of ['j_one', 'j_two']) {
+    const { id: alert } = await d.services.eventsLog.append('alert', {
+      subject: { kind: 'job', id },
+      data: {
+        level: 'info',
+        kind: 'review.autopilot',
+        status: 'approved',
+        cta: 'Land',
+        alertTitle: 'Ready to land',
+      },
+    });
+    landings.push(alert);
+  }
+  const ready = await run(['alerts', 'ls'], { check: true });
+  for (const id of landings) {
+    assert.match(ready.stdout, new RegExp(`${id} .* 1 .*Ready to land`));
+  }
 }
 
 describe('CLI parity with the dashboard', () => {

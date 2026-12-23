@@ -58,6 +58,7 @@ export default {
 /** @type {import('@storybook/preact-vite').StoryObj<typeof ChannelForm>} */
 export const CreateAndEdit = {
   play: async ({ canvas }) => {
+    await expect(canvas.getByText(/presses Start once/)).toBeVisible();
     await userEvent.type(canvas.getByLabelText('Bot token'), 'new-bot-token');
     await userEvent.click(
       canvas.getByRole('button', { name: 'Edit existing bot' })

@@ -5,6 +5,7 @@ import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { api } from '../../lib/api.mjs';
 import { batchOptions, exportAction } from '../../lib/bulk.mjs';
 import { ACTIVE_STATES } from '../../lib/constants.mjs';
+import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
@@ -71,7 +72,7 @@ function post(raw, path, options, priority) {
 async function execute({ ids, picked, selection, reload, priority }, path) {
   if (path === 'cancel') {
     const ok = await confirmAction({
-      title: `Cancel ${ids.length} jobs?`,
+      title: `Cancel ${plural(ids.length, 'job')}?`,
       body: 'Running work will stop and waiting jobs will leave the queue.',
       confirmLabel: 'Cancel jobs',
       danger: true,
@@ -111,7 +112,7 @@ async function execute({ ids, picked, selection, reload, priority }, path) {
         }
       };
       toast(
-        `${done.length} jobs updated.`,
+        `${plural(done.length, 'job')} updated.`,
         'ok',
         ['park', 'priority'].includes(path) ? undo : undefined
       );
@@ -120,7 +121,7 @@ async function execute({ ids, picked, selection, reload, priority }, path) {
   }
 }
 /** @param {{query:QueueQuery,project:string,ids:string[],clear:()=>void,reload:()=>Promise<void>}} scope - Filtered history */
-function removal({ query, project, ids, clear, reload }) {
+export function removal({ query, project, ids, clear, reload }) {
   return query.view === 'history' && isAdmin() && (!query.project || project)
     ? {
         description:
@@ -129,6 +130,10 @@ function removal({ query, project, ids, clear, reload }) {
           ids.length > 1000
             ? 'Select up to 1,000 individual jobs or choose all matching.'
             : undefined,
+        // The server cannot filter a deletion by relation.
+        allReason: query.relation
+          ? 'Clear the Relation filter to delete all matching jobs.'
+          : undefined,
         /** @param {boolean} all - Filter scope */
         preview: all =>
           previewJobs(deletionScope(ids, { ...query, project }, all)),

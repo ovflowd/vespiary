@@ -101,22 +101,18 @@ after(async () => {
 });
 
 describe('--tools in the CLI', () => {
-  it('lists what gh or glab each account gives jobs', async () => {
+  it('lists no gh or glab, which jobs never get', async () => {
     const accounts = await run(['git', 'accounts', 'ls']);
-    // Columns: label, host, method, default, tools.
     assert.match(
       accounts.stdout,
-      /\bapp\s+github\.com\s+github-app\s+-\s+gh\s/
-    );
-    assert.match(accounts.stdout, /\blab\s+gitlab\.com\s+token\s+-\s+glab\s/);
-    assert.match(accounts.stdout, /\bpat\s+github\.com\s+token\s+-\s+-\s/);
-    assert.match(
-      accounts.stdout,
-      /\bsignin\s+gitlab\.com\s+oauth\s+-\s+-\s/,
-      'an untested sign-in may lack api'
+      /\bapp\s+github\.com\s+github-app\s+-\s+unchecked\s/
     );
     const sources = await run(['projects', 'repos']);
-    assert.match(sources.stdout, /\blab\s.*\sglab\b/);
+    assert.match(sources.stdout, /\blab\s+gitlab\.com\s/);
+    assert.doesNotMatch(
+      accounts.stdout + sources.stdout,
+      /tools|\bgh\b|\bglab\b/i
+    );
   });
 
   it('refuses gh/glab on a project mapped to an account that mints no token', async () => {

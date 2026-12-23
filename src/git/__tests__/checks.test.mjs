@@ -362,6 +362,33 @@ describe('git account tests', () => {
     }
   );
 
+  it('takes no settings from the repository the daemon was started in', async () => {
+    await using t = await createTestServices();
+    await t.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: 'https://example.org/org/repo.git',
+    });
+    await t.services.git.createAccount({
+      label: 'generic',
+      host: 'example.org',
+      hostType: 'generic',
+      method: 'token',
+      username: 'test',
+      secret: 'test',
+      isDefault: true,
+    });
+    const deps = depsOf(t, createFakeHost({}));
+    const git = join(t.paths.home, 'fake-git');
+    // The tests run in Vespiary's own repository.
+    await writeFile(git, '#!/bin/sh\n! git config --local --list\n', {
+      mode: 0o700,
+    });
+    deps.host.git = git;
+    const check = await testAccount(deps, 'generic');
+    assert.equal(check.repos?.[0]?.ok, true);
+  });
+
   it('scrubs thrown account diagnostics before storage and display', async () => {
     await using t = await createTestServices();
     await t.services.git.createAccount({
@@ -477,7 +504,15 @@ describe('git account tests', () => {
 
   it("reads a GitLab sign-in's scopes from its token info, so glab follows them", async () => {
     await using t = await createTestServices();
+    const project = await t.services.projects.create({
+      name: 'web',
+      sourceKind: 'git',
+      source: 'https://gitlab.com/acme/web.git',
+    });
     const host = createFakeHost({
+      'GET https://gitlab.com/api/v4/projects/acme%2Fweb': {
+        body: { permissions: { project_access: { access_level: 40 } } },
+      },
       'GET https://gitlab.com/api/v4/user': {
         body: { username: 'octo', id: 7 },
       },
@@ -499,7 +534,14 @@ describe('git account tests', () => {
     });
     const untested = await t.services.git.getAccount('signin');
     assert.equal(jobTools(untested).fix, 'test');
+    await t.services.git.setMapping(project.id, {
+      accountId: untested.id,
+      tools: true,
+    });
     const check = await testAccount(depsOf(t, host), 'signin');
+    assert.equal(check.status, 'ok', 'a sign-in that renews does not expire');
+    assert.doesNotMatch(check.detail, /expires/);
+    assert.deepEqual(check.missing, [], 'glab in jobs needs no scope any more');
     assert.deepEqual(check.scopes, ['read_user', 'write_repository']);
     assert.equal(
       host.calls.find(call => call.url.endsWith('/oauth/token/info'))?.headers
@@ -513,6 +555,32 @@ describe('git account tests', () => {
     const tested = await t.services.git.getAccount('signin');
     assert.equal(jobTools(tested).cli, null);
     assert.match(jobTools(tested).reason ?? '', /without the api scope/);
+  });
+
+  it('keeps the new expiry of a sign-in that the test renewed', async () => {
+    await using t = await createTestServices();
+    const host = createFakeHost({
+      'POST https://github.com/login/oauth/access_token': {
+        body: { access_token: 'new', refresh_token: 'r2', expires_in: 28_800 },
+      },
+      'GET https://api.github.com/user': { body: { login: 'octo', id: 1 } },
+    });
+    const { id } = await t.services.git.createAccount({
+      label: 'app',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'oauth',
+      clientId: 'c',
+      expiresAt: NOW - 1,
+      secret: JSON.stringify({
+        accessToken: 'old',
+        refreshToken: 'r1',
+        clientSecret: 's',
+      }),
+    });
+    await testAccount(depsOf(t, host), id);
+    const { expiresAt } = await t.services.git.getAccount(id);
+    assert.equal(expiresAt, NOW + 28_800_000);
   });
 
   it('never tests a new token at the API URL the account had before', async () => {

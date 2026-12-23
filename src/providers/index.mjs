@@ -1,4 +1,4 @@
-import { createDetector } from './detector.mjs';
+import { createDetector, registerDetector } from './detector.mjs';
 import { createModelManager } from './local/manager.mjs';
 import { registerModelRoutes } from './local/model-routes.mjs';
 import { registerModelManager } from './local/registry.mjs';
@@ -127,6 +127,7 @@ export const createProvidersModule = (options = {}) => {
     async start(ctx) {
       const { services } = ctx;
 
+      registerDetector(ctx, detector);
       models = startModels(ctx, detector, options.fetch);
 
       // Tests bring their own terminals and leave the real tmux alone.

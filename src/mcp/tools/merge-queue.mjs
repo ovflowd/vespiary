@@ -7,7 +7,7 @@ import { invalid } from '#core/errors.mjs';
 import { controls, control, lanes } from '#git/merge.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';
-import { defineTool, result } from './shared.mjs';
+import { audit, defineTool, result } from './shared.mjs';
 
 const jobId = z.string().min(1).max(100);
 
@@ -110,7 +110,7 @@ export const mergeTools = [
       const { project, patch, approval_ref, wait_sec } = args;
       /** Apply only after a human confirms the exact patch. */
       const act = async () => {
-        const { settings, projects, audit } = call.services;
+        const { settings, projects } = call.services;
         let value;
         if (project) {
           const p = await projects.get(project);
@@ -128,12 +128,8 @@ export const mergeTools = [
           value = await settings.get('mergeQueue');
         }
         if (patch) {
-          await audit.record({
-            actor: call.actor.by,
-            via: 'mcp',
-            action: 'merge.settings',
-            target: project ?? 'global',
-            data: { keys: Object.keys(patch) },
+          await audit(call, 'merge.settings', project ?? 'global', {
+            keys: Object.keys(patch),
           });
         }
         return result(JSON.stringify(value), { value });

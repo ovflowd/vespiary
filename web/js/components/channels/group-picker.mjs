@@ -36,7 +36,7 @@ const groupLabel = group =>
 const GroupField = ({ list, manual, value, onChange, hint }) => {
   if (list.length > 0 && !manual) {
     return html`<${SelectField}
-      label="Group used for progress, commands and approvals"
+      label="Group for commands and mentions"
       value=${value}
       onChange=${onChange}
       options=${[

@@ -63,8 +63,8 @@ function fileUrl(row) {
   }
   const location = /** @type {Finding} */ (fromJson(row.finding, {})).location;
   const path = location.file.split('/').map(encodeURIComponent).join('/');
-  const separator = repo.host === 'github.com' ? '' : '-/';
-  return `${repoWebUrl(repo)}/${separator}blob/${row.head}/${path}#L${location.line}`;
+  // GitHub's address works on GitLab and Gitea too.
+  return `${repoWebUrl(repo)}/blob/${row.head}/${path}#L${location.line}`;
 }
 
 /** @typedef {ReturnType<typeof record>} Followup */
@@ -224,7 +224,7 @@ const makeList =
   async (scope, options) => {
     const { where, params } = whereClause([
       ...listed(deps, scope, options.for),
-      !options.dismissed && ['f.dismissed_at IS NULL'],
+      !options.dismissed && [openCondition],
       options.after && ['f.id>?', options.after],
     ]);
     const rows = await deps.store.all(

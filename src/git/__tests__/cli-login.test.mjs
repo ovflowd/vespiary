@@ -23,7 +23,7 @@ import {
 } from '#git/cli-login.mjs';
 import { checkCliLogin } from '#git/cli-sessions.mjs';
 import { refreshCliAccounts } from '#git/cli-tokens.mjs';
-import { apiCredential, httpsToken } from '#git/credentials.mjs';
+import { apiCredential, httpsToken, signInExpiry } from '#git/credentials.mjs';
 import { createDeviceFlows } from '#git/device.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
 import { accountInput } from '#git/inputs.mjs';
@@ -397,6 +397,13 @@ describe('git sign-in with gh or glab', () => {
       const shared = await httpsToken(peer, account);
       assert.equal(shared.token, 'gho_rotated');
       assert.equal(shared.expiresAt, NOW + 75 * 60_000);
+      const held = await services.git.getAccount('me');
+      assert.equal(signInExpiry(held, now), null);
+      assert.equal(
+        signInExpiry(held, shared.expiresAt),
+        shared.expiresAt,
+        'a login that missed its renewals is dead'
+      );
       const check = await testAccount(peer, 'me');
       assert.equal(check.status, 'ok', check.detail);
       assert.doesNotMatch(check.detail, /expires/);

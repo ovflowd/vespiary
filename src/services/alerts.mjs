@@ -20,6 +20,7 @@ const summaries = new Map([
   ['branch.unsaved', 'Branch not pushed'],
   ['hooks', 'Security hooks need repair'],
   ['integration.host_key_changed', 'Host key of a file remote changed'],
+  ['master_key', 'The master key does not open every stored secret'],
   [
     'orchestrator.account_waiting',
     'Unsent text keeps the orchestrator on its old account',

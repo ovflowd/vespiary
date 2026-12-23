@@ -4,6 +4,7 @@ import { DEFAULT_GIT_EMAIL } from '#executor/constants.mjs';
 
 import { cliHealth } from './cli-tokens.mjs';
 import { EXPIRY_WARNING_MS } from './constants.mjs';
+import { signInExpiry } from './credentials.mjs';
 import { keySource } from './key-check.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
@@ -76,7 +77,8 @@ const profileCheck = async (services, profile) => {
 const accountCheck = (account, now) => {
   const id = `git-account-${account.label}`;
   const label = `git account ${account.label}`;
-  const { expiresAt, lastCheck } = account;
+  const { lastCheck } = account;
+  const expiresAt = signInExpiry(account, now);
   if (expiresAt !== null && expiresAt <= now) {
     return { id, label, status: 'fail', detail: 'the token has expired' };
   }
@@ -165,22 +167,18 @@ export const doctorChecks = async (services, now) => {
   }
 
   for (const account of accounts) {
+    const check = accountCheck(account, now);
+    checks.push(check);
     if (account.method !== 'cli') {
-      checks.push(accountCheck(account, now));
       continue;
     }
-    const check = accountCheck({ ...account, expiresAt: null }, now);
     const problem = await cliHealth(services, account, now);
-    if (problem) {
-      check.detail =
-        check.status === 'fail' ? `${check.detail}, ${problem}` : problem;
-      check.status =
-        check.status === 'fail' ||
-        (account.expiresAt !== null && account.expiresAt <= now)
-          ? 'fail'
-          : 'warn';
+    if (problem && check.status === 'fail') {
+      check.detail += `, ${problem}`;
+    } else if (problem) {
+      check.status = 'warn';
+      check.detail = problem;
     }
-    checks.push(check);
   }
 
   const damaged = await services.projects.invalidSettings();

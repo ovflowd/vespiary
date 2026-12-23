@@ -338,6 +338,18 @@ describe('scripts/install.sh', () => {
     assert.doesNotMatch(result.stdout, /Installed\./);
   });
 
+  it('warns about the folders above the package that others can write, and still installs', async () => {
+    const lib = join(box.prefix, 'lib');
+    await chmod(box.prefix, 0o755);
+    await chmod(lib, 0o775);
+    const result = await box.run(['--no-init']);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /Installed\./);
+    assert.deepEqual(result.stderr.match(/chmod .*/g), [`chmod go-w '${lib}'`]);
+    const info = await stat(lib);
+    assert.equal(info.mode & 0o777, 0o775, 'the installer never changes modes');
+  });
+
   it('installs the requested release, checked against its SHA256SUMS, into the writable global prefix and runs init with the rest', async () => {
     const result = await box.run([
       '--version',

@@ -1,3 +1,4 @@
+import { nodeHealth } from '#cluster/health.mjs';
 import { conflict } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
@@ -8,6 +9,7 @@ import { getRequest, withNodeLock } from './state.mjs';
 import { compareVersions } from './versions.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {NodeInfo} from '#services/types.d.ts' */
 /** @import {ReleaseReport} from './rollout-node.mjs' */
 /** @import {Plan,Step,Control} from './rollout-plan.mjs' */
 const KEY = 'rollout';
@@ -57,6 +59,30 @@ export const guardRollout = async (ctx, id) => {
 };
 
 /**
+ * Refuses to undrain a node while an update is pending or running on it.
+ * The node runs an update only while drained, and an undrain in the middle
+ * would let the primary lease it jobs that use the CLI being replaced. The
+ * request takes the node back into service when it closes; cancel it to do
+ * so sooner.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {string} id - The node
+ * @returns {Promise<void>}
+ */
+export const assertMayUndrain = async (ctx, id) => {
+  await guardRollout(ctx, id);
+  const pending = await getRequest(ctx.services, id);
+
+  // One that waits for its approval has not drained the node yet.
+  if (pending && pending.state !== 'approval') {
+    throw conflict(
+      `an update of ${pending.target} is pending on node ${id}: the node takes jobs again once it finishes, or cancel it (vespiary updates cancel --node ${id})`,
+      { requestId: pending.id }
+    );
+  }
+};
+
+/**
  * Writes a transition together with the audit trail.
  * @param {ModuleContext} ctx - Primary
  * @param {Plan} plan - Rollout
@@ -77,6 +103,28 @@ const save = async (ctx, plan, action, row) => {
       detail: row?.detail,
     },
   });
+};
+
+/**
+ * Starts a plan, unless it could not update what was asked for.
+ * @param {ModuleContext} ctx - Primary
+ * @param {Control} input - Selection
+ * @param {string} actor - Operator
+ */
+const start = async (ctx, input, actor) => {
+  if (!ctx.isLeader()) {
+    throw conflict('Start a cluster update on the primary leader');
+  }
+  const plan = await preview(ctx, input, actor);
+  if (plan.nodes[0]?.state === 'template') {
+    throw conflict('Update the primary via its Coder template first');
+  }
+  if (input.node && plan.nodes.some(row => row.state === 'offline')) {
+    throw conflict('This satellite is offline. Update it once it is back');
+  }
+  plan.status = 'running';
+  await save(ctx, plan, 'start');
+  return plan;
 };
 
 /**
@@ -103,16 +151,7 @@ export const control = async (ctx, input, actor) =>
       if (busy) {
         throw conflict('Cluster update already active');
       }
-      if (!ctx.isLeader()) {
-        throw conflict('Start a cluster update on the primary leader');
-      }
-      const next = await preview(ctx, input, actor);
-      if (next.nodes[0]?.state === 'template') {
-        throw conflict('Update the primary via its Coder template first');
-      }
-      next.status = 'running';
-      await save(ctx, next, 'start');
-      return next;
+      return start(ctx, input, actor);
     }
     if (!busy || plan.status === 'cancelling') {
       throw conflict('No controllable update');
@@ -157,7 +196,8 @@ export const exchange = async (ctx, id, report) => {
 };
 
 /**
- * Restores only drains taken by this plan, stopping on any failure.
+ * Restores only drains taken by this plan, stopping on any failure. An
+ * offline satellite is skipped: nothing was installed on it.
  * @param {ModuleContext} ctx - Primary
  * @param {Plan} plan - Plan
  * @param {Step} row - Node
@@ -167,7 +207,7 @@ const finish = async (ctx, plan, row, ...outcome) => {
   const [state, detail] = outcome;
   row.state = state;
   row.detail = detail;
-  if (state !== 'healthy' && state !== 'cancelled') {
+  if (!['healthy', 'cancelled', 'offline'].includes(state)) {
     plan.status = 'failed';
   }
   if (state === 'cancelled') {
@@ -186,6 +226,56 @@ const finish = async (ctx, plan, row, ...outcome) => {
 };
 
 /**
+ * Whether a node still reports. The primary runs this check itself, and a
+ * satellite must not get ahead of it, so it always counts.
+ * @param {Plan} plan - Current plan
+ * @param {NodeInfo} node - Registered node
+ * @param {number} now - Epoch milliseconds
+ */
+const reports = (plan, node, now) =>
+  node.id === plan.primary || nodeHealth(node, now) === 'online';
+
+/**
+ * Takes the next node out of service, or skips one that stays offline.
+ * @param {ModuleContext} ctx - Primary
+ * @param {Plan} plan - Current plan
+ * @param {Step} row - Node
+ * @param {NodeInfo} node - Registered node
+ */
+const startDrain = async (ctx, plan, row, node) => {
+  const now = ctx.clock.now();
+  if (!reports(plan, node, now)) {
+    // No satellite can report while the primary restarts, so give it time.
+    if (now - node.lastSeenAt > DRAIN_MS) {
+      await finish(ctx, plan, row, 'offline');
+    }
+    return;
+  }
+  const pending = await getRequest(ctx.services, row.id);
+  if (
+    pending ||
+    node.version !== row.from ||
+    row.channel === 'unknown' ||
+    row.channel === 'unavailable' ||
+    compareVersions(row.from, plan.version) > 0
+  ) {
+    await finish(
+      ctx,
+      plan,
+      row,
+      'blocked',
+      'Pending update, changed version or missing update channel. Check node and preview again.'
+    );
+    return;
+  }
+  row.restore = !node.draining;
+  row.since = now;
+  row.state = 'draining';
+  await ctx.services.nodes.setDraining(row.id, true, { by: 'updates' });
+  await save(ctx, plan, 'drain', row);
+};
+
+/**
  * Checks capacity before issuing the only outstanding install command.
  * @param {ModuleContext} ctx - Primary
  * @param {Plan} plan - Current plan
@@ -200,37 +290,18 @@ const drain = async (ctx, plan, row) => {
     return finish(ctx, plan, row, 'blocked', 'Node left the cluster');
   }
   if (row.state === 'waiting') {
-    const pending = await getRequest(ctx.services, row.id);
-    if (
-      pending ||
-      node.version !== row.from ||
-      row.channel === 'unknown' ||
-      row.channel === 'unavailable' ||
-      compareVersions(row.from, plan.version) > 0
-    ) {
-      await finish(
-        ctx,
-        plan,
-        row,
-        'blocked',
-        'Pending update, changed version or missing update channel. Check node and preview again.'
-      );
-      return;
-    }
-    row.restore = !node.draining;
-    row.since = now;
-    row.state = 'draining';
-    await ctx.services.nodes.setDraining(row.id, true, { by: 'updates' });
-    await save(ctx, plan, 'drain', row);
-    return;
+    return startDrain(ctx, plan, row, node);
   }
   if (plan.status === 'cancelling') {
     return finish(ctx, plan, row, 'cancelled');
   }
+  const online = reports(plan, node, now);
   if (now - row.since > DRAIN_MS) {
-    return finish(ctx, plan, row, 'timeout', 'Drain timed out');
+    return online
+      ? finish(ctx, plan, row, 'timeout', 'Drain timed out')
+      : finish(ctx, plan, row, 'offline');
   }
-  if (plan.status === 'paused' || !node.draining) {
+  if (plan.status === 'paused' || !node.draining || !online) {
     return;
   }
   const jobs = await ctx.services.queue.leasedBy(row.id);

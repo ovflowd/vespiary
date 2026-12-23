@@ -1,6 +1,7 @@
 import { authOfSession } from '#api/auth/rights.mjs';
+import { accessHolds } from '#api/auth/scope.mjs';
 import { authOf } from '#api/helpers.mjs';
-import { openSse } from '#api/sse.mjs';
+import { closeWhenAccessEnds, openSse } from '#api/sse.mjs';
 import { VespiaryError } from '#core/errors.mjs';
 
 /** @import { Auth, RouteContext, SseStream } from '#api/types.d.ts' */
@@ -56,6 +57,10 @@ const watchAdmin = async (ctx, auth, stream) => {
     }
     expires = token.expiresAt ?? Infinity;
   }
+  // Another member of the cluster revokes without a word here, and so does
+  // moving a passkey to another person.
+  const holds = await accessHolds(services, auth);
+  closeWhenAccessEnds(stream, holds, () => stream.close());
   return () =>
     !stream.closed() && auth.role === 'admin' && clock.now() < expires;
 };

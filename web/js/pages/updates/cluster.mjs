@@ -140,6 +140,10 @@ const states = {
   healthy: ['ok', 'Passed the post-update checks.'],
   waiting: ['neutral', 'Waiting for its turn in the rollout.'],
   template: ['warn', 'Update the Coder workspace template and rebuild.'],
+  offline: [
+    'warn',
+    'Not connected, so it is skipped. Update it once it is back.',
+  ],
   draining: ['info', 'Waiting for jobs and runners to finish.'],
   installing: ['info', 'Installing the release and restarting the daemon.'],
   checking: ['info', 'Verifying the version, doctor checks and transport.'],

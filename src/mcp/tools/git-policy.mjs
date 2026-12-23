@@ -5,7 +5,7 @@ import { hostDeps } from '#git/host-deps.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 
 import { confirmIfPerson, confirmInput } from './confirm.mjs';
-import { defineTool, result } from './shared.mjs';
+import { audit, defineTool, result } from './shared.mjs';
 
 export const gitPolicyTools = [
   defineTool({
@@ -52,12 +52,8 @@ export const gitPolicyTools = [
               by: actor.by,
             });
           }
-          await services.audit.record({
-            actor: actor.by,
-            via: 'mcp',
-            action: 'git.policy.update',
-            target: project?.id ?? 'defaults',
-            data: { fields: Object.keys(args.set) },
+          await audit(call, 'git.policy.update', project?.id ?? 'defaults', {
+            fields: Object.keys(args.set),
           });
         }
         const defaults = await services.settings.get('gitPolicy');

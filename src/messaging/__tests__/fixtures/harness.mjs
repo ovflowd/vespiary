@@ -23,8 +23,8 @@ const HOUR = 3_600_000;
 
 /**
  * A hub over real services (sqlite, manual clock) whose every platform is the
- * in-memory one. People: Alice (owner), Bob (approver), Carol (member, prefers
- * DMs), Dave (observer), all on WhatsApp.
+ * in-memory one. People: Alice (owner), Bob (approver), Carol (member), Dave
+ * (observer), all on WhatsApp.
  * @param {{ channels?: any[], messaging?: Record<string, unknown>, people?: boolean,
  *   transcriber?: Transcriber }} [options]
  */
@@ -53,7 +53,6 @@ export async function createHarness(options = {}) {
       name: 'Carol',
       roles: ['member'],
       identities: { whatsapp: [PHONES.carol] },
-      preferDm: true,
     });
     await t.services.people.create({
       name: 'Dave',

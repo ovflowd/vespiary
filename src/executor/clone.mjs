@@ -8,9 +8,36 @@ import { safeSource } from '#git/remote.mjs';
 
 import { GIT_TIMEOUTS } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
+import { fetchBranches, fetchObjects } from './origin-fetch.mjs';
 import { lockDown } from './repo-guard.mjs';
 /** @import {Project} from '#services/types.d.ts' */
-/** @import {WorkspaceContext} from './types.d.ts' */
+/** @import {GitOptions,WorkspaceContext} from './types.d.ts' */
+
+/**
+ * The maintenance git starts by itself when a fetch in the clone is done.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {GitOptions} at - The shared clone
+ * @returns {Promise<void>}
+ */
+const maintain = async (context, at) => {
+  const auto = await context.probe(
+    ['config', '--type=bool', 'maintenance.auto'],
+    at
+  );
+  if (auto?.trim() === 'false') {
+    return;
+  }
+
+  const run = ['maintenance', 'run', '--auto', '--quiet'];
+  // Git before 2.47 refuses `--detach` and always leaves the work to the
+  // background.
+  const started = await context.probe([...run, '--detach'], at);
+  if (started === null) {
+    await context.probe(run, at);
+  }
+};
+
 /**
  * Creates a directory the daemon owns; isolated, the agent's group may pass
  * through it.
@@ -45,6 +72,7 @@ export const syncClone = async (context, project, auth = {}) => {
   const repoDir = context.paths.repo(project.name);
   const commonDir = join(repoDir, '.git');
   context.gitDirs.set(repoDir, commonDir);
+  context.sources.set(repoDir, project.source);
   const cloned = await pathExists(commonDir);
   if (cloned) {
     // Isolated, the clone's own directory is closed to the group before git
@@ -63,26 +91,18 @@ export const syncClone = async (context, project, auth = {}) => {
       );
     }
 
-    const url = await context.probe(
-      ['remote', 'get-url', 'origin'],
-      context.at(repoDir)
-    );
+    const at = context.at(repoDir, GIT_TIMEOUTS.fetch);
+    const url = await context.probe(['remote', 'get-url', 'origin'], at);
     if (url !== null && url.trim() !== project.source) {
-      await context.run(
-        ['remote', 'set-url', 'origin', project.source],
-        context.at(repoDir)
-      );
+      await context.run(['remote', 'set-url', 'origin', project.source], at);
     }
 
-    const at = context.at(repoDir, GIT_TIMEOUTS.fetch);
-    await context.run(['fetch', '--prune', 'origin'], {
-      ...at,
-      env: { ...at.env, ...auth },
-    });
+    await fetchBranches(context, repoDir, auth);
+    await maintain(context, at);
   } else {
     await mkdirShared(context, dirname(repoDir));
-    // Blobless and without a checkout: worktrees fetch the blobs they need, the
-    // shared clone stays small.
+    // Blobless and without a checkout: `loadFiles` fetches the files a job
+    // needs, the shared clone stays small.
     const shared = isolated ? ['--config', 'core.sharedRepository=group'] : [];
     await context.run(
       [
@@ -107,6 +127,44 @@ export const syncClone = async (context, project, auth = {}) => {
   }
 
   return repoDir;
+};
+
+/**
+ * Loads the files of some commits into the blobless clone. Otherwise Git asks
+ * for them in the middle of a checkout, merge or diff. Those can run hooks and
+ * filters a job has set up, or belong to its agent, so they never get the
+ * credential.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} repoDir - The shared clone
+ * @param {unknown[]} commits - The commits. Unknown ones are left out
+ * @param {Record<string, string>} [auth] - The job's git credential, empty for
+ * the node's own login. Left out for a repository that has all its files
+ * @returns {Promise<void>}
+ */
+export const loadFiles = async (context, repoDir, commits, auth) => {
+  if (!auth) {
+    return;
+  }
+
+  const at = context.at(repoDir, GIT_TIMEOUTS.fetch);
+  const missing = await context.probe(
+    [
+      'rev-list',
+      '--objects',
+      '--missing=print',
+      '--quiet',
+      '--no-walk',
+      '--ignore-missing',
+      '--stdin',
+    ],
+    { ...at, input: commits.filter(Boolean).join('\n') }
+  );
+  if (!missing) {
+    return;
+  }
+
+  await fetchObjects(context, repoDir, auth, missing.replaceAll('?', ''));
 };
 
 /**

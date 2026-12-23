@@ -7,6 +7,8 @@ import { commitMessage } from '#executor/finalize.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { access } from '../land.mjs';
+
 it('uses valid messages and adds trailers even on fallback', async () => {
   await using t = await createTestServices();
   const messagePath = join(t.paths.home, 'message');
@@ -162,4 +164,41 @@ it('blocks self-approval of a pending Land request from a previous build', async
     }),
     /unavailable/
   );
+});
+
+it('keeps reads of the merge queue out of the audit log', async () => {
+  await using t = await createTestServices();
+  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+    /** @type {unknown} */ ({ ...t, log: console })
+  );
+  const { projects, git, audit } = t.services;
+  const project = await projects.create({
+    name: 'web',
+    sourceKind: 'git',
+    source: 'https://github.com/acme/web.git',
+  });
+  await git.createAccount({
+    label: 'token',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    secret: 'fake',
+    isDefault: true,
+  });
+  for (const [state, rows] of /** @type {const} */ ([
+    ['checking', 0],
+    ['needs decision', 0],
+    ['failed', 0],
+    ['landing', 1],
+  ])) {
+    const entry = /** @type {import('../merge.mjs').Entry} */ ({
+      id: 'j_1',
+      state,
+    });
+    await using cleanup = new AsyncDisposableStack();
+    const { grant } = await access(ctx, project, cleanup, entry);
+    assert.equal(grant.transport?.kind, 'https');
+    const grants = await audit.list({ action: 'git.grant' });
+    assert.equal(grants.length, rows, state);
+  }
 });

@@ -38,8 +38,8 @@ export const GitGrantsPanel = ({
       ${inspection.repositories ?? 'Unknown'} repositories
     </div>
     <div class="muted small">
-      Last verified <${Time} at=${inspection.verifiedAt} /> ·
-      ${account.expiresAt ? html`Expires <${Time} at=${account.expiresAt} />` : 'Expiry unavailable'}
+      Last verified <${Time} at=${inspection.verifiedAt} />
+      ${account.expiresAt ? html` · Expires <${Time} at=${account.expiresAt} />` : null}
     </div>
     <ul class="stack">
       ${GROUPS.map(([id, title, read, write]) => {

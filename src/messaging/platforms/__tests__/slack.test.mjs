@@ -7,6 +7,7 @@ import {
   memoryKv,
   platformOptions,
   record,
+  tick,
 } from './fixtures/fakes.mjs';
 
 const USERS = new Map([
@@ -17,7 +18,7 @@ const USERS = new Map([
 const CHANNEL = 'C0123456789';
 const BOT_USER = 'U0BOT';
 
-/** @param {{ startError?: any, openError?: any }} [options] */
+/** @param {{ checked?: Promise<void>, startError?: any, openError?: any }} [options] */
 function fakeBolt(options = {}) {
   /** @type {any[]} */
   const calls = [];
@@ -36,6 +37,7 @@ function fakeBolt(options = {}) {
       this.config = config;
       /** @type {Record<string, (args: any) => Promise<void>>} */
       this.handlers = {};
+      this.started = false;
       this.stopped = false;
       this.webClientOptions = {
         /** @type {import('@slack/web-api').FetchFunction} */
@@ -121,10 +123,15 @@ function fakeBolt(options = {}) {
     error(fn) {
       this.onError = fn;
     }
+    async init() {
+      await options.checked;
+    }
     async start() {
       if (options.startError) {
         throw options.startError;
       }
+      this.started = true;
+      this.config.receiver.client.emit('connected');
     }
     async stop() {
       this.stopped = true;
@@ -134,18 +141,25 @@ function fakeBolt(options = {}) {
 }
 
 /**
+ * @param {any} [lib] the real Bolt when left out
+ * @param {ReturnType<typeof memoryKv>} [kv]
+ */
+const createSlack = (lib, kv = memoryKv()) =>
+  createPlatform(
+    platformOptions(
+      { platform: 'slack', group: CHANNEL },
+      { secrets: { botToken: 'xoxb-1', appToken: 'xapp-1' }, lib, kv }
+    )
+  );
+
+/**
  * @param {Parameters<typeof fakeBolt>[0]} [options]
  * @param {ReturnType<typeof memoryKv>} [kv] the channel's store, shared to
  * simulate a restart
  */
 async function setup(options, kv = memoryKv()) {
   const fake = fakeBolt(options);
-  const platform = createPlatform(
-    platformOptions(
-      { platform: 'slack', group: CHANNEL },
-      { secrets: { botToken: 'xoxb-1', appToken: 'xapp-1' }, lib: fake.lib, kv }
-    )
-  );
+  const platform = createSlack(fake.lib, kv);
   const seen = record(platform);
   await platform.start();
   return { fake, platform, seen, kv };
@@ -153,9 +167,14 @@ async function setup(options, kv = memoryKv()) {
 
 describe('slack platform', () => {
   it('starts in Socket Mode and reports the account', async () => {
-    const { fake, platform } = await setup();
-    assert.equal(platform.status().status, 'connected');
-    assert.equal(platform.status().account, 'vespiary@home');
+    const { fake, platform, seen } = await setup();
+    assert.deepEqual(
+      seen.statuses.map(({ status, account }) => [status, account]),
+      [
+        ['connecting', null],
+        ['connected', 'vespiary@home'],
+      ]
+    );
     assert.equal(fake.app().config.token, 'xoxb-1');
     assert.equal(fake.app().config.receiver.config.appToken, 'xapp-1');
     fake.app().config.receiver.client.emit('reconnecting');
@@ -180,6 +199,57 @@ describe('slack platform', () => {
       ],
       ['error', 'invalid bot or app token', 'credentials']
     );
+  });
+
+  it('survives a bot token that Slack refuses', async t => {
+    const fetched = t.mock.method(globalThis, 'fetch', async () =>
+      Response.json({ ok: false, error: 'invalid_auth' })
+    );
+    const platform = createSlack();
+    // With the real Bolt, whose own token check once ended the process.
+    await platform.start();
+    await tick();
+    assert.equal(platform.status().status, 'error');
+    assert.equal(platform.status().reason, 'credentials');
+    assert.deepEqual(
+      fetched.mock.calls.map(({ arguments: [url] }) => String(url)),
+      ['https://slack.com/api/auth.test']
+    );
+  });
+
+  it('opens no socket once stopped while the token is checked', async () => {
+    const checked = Promise.withResolvers();
+    const fake = fakeBolt({ checked: checked.promise });
+    const platform = createSlack(fake.lib);
+    const starting = platform.start();
+    await tick();
+    await platform.stop();
+    checked.resolve(undefined);
+    await starting;
+    assert.equal(fake.app().started, false);
+    assert.equal(platform.status().status, 'stopped');
+  });
+
+  it('gives the text as typed, without escapes and link markup', async () => {
+    const { fake, seen } = await setup();
+    for (const [text, typed] of [
+      ['a &amp;&amp; b &lt; c &gt; d', 'a && b < c > d'],
+      [
+        `<@${BOT_USER}> see <https://a.example/x?b=1&amp;c=2|a.example/x> and <https://b.example>`,
+        'see https://a.example/x?b=1&c=2 and https://b.example',
+      ],
+      [
+        'run <http://build.sh|build.sh> on <https://a.example/?b=1&amp;c=2|a.example/?b=1&amp;c=2>',
+        'run build.sh on a.example/?b=1&c=2',
+      ],
+      ['&lt;https://a.example|x&gt; &amp;lt;', '<https://a.example|x> &lt;'],
+      ['ask <@U3> in <#C2|alpha>', 'ask <@U3> in <#C2|alpha>'],
+    ]) {
+      await fake.app().handlers.message?.({
+        event: { channel: CHANNEL, user: 'U1', ts: '6', text },
+      });
+      assert.equal(seen.messages.at(-1).text, typed);
+    }
   });
 
   it('normalizes person messages and ignores bots, edits and other channels', async () => {

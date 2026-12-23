@@ -3,9 +3,10 @@ import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { toAccount, setError, setCooldown, verify } from './account-health.mjs';
-import { exhausted, limitedNow, nextReset } from './account-limits.mjs';
+import { exhausted, nextReset } from './account-limits.mjs';
 import { createSchema, updateSchema } from './account-schemas.mjs';
 import {
+  checkAccounts,
   inRotation,
   preferredAccount,
   resolveAccounts,
@@ -13,8 +14,7 @@ import {
 } from './account-selection.mjs';
 import * as terms from './account-terms.mjs';
 import { record } from './audit.mjs';
-import { ACCOUNT_COOLDOWN_MS } from './constants.mjs';
-import { refToId, secretRef } from './secrets.mjs';
+import { CREDENTIAL_RESET, refToId, secretRef } from './secrets.mjs';
 import { forgetAccountWindows, rankByHeadroom } from './usage-windows.mjs';
 import {
   forUpdate,
@@ -218,14 +218,7 @@ const credentialChange = async ({ secretsService }, row, value) => {
     params.push(refToId(ref));
   }
 
-  sets.push(
-    'credential_revision = credential_revision + 1',
-    'last_verified_at = NULL',
-    'last_error = NULL',
-    'last_error_class = NULL',
-    'last_error_at = NULL',
-    'cooldown_until = NULL'
-  );
+  sets.push(CREDENTIAL_RESET);
 
   return { sets, params };
 };
@@ -355,8 +348,9 @@ const markUsed = async ({ store, clock }, id) => {
 
 /**
  * The accounts Automatic runs of a provider may use, in the order drawn by
- * weight and usage left: enabled, no recent error inside `cooldownMs`, no
- * usage limit before its reset and no usage window reported full.
+ * weight and usage left: enabled, signed in, no recent error inside
+ * `cooldownMs`, no usage limit before its reset and no usage window reported
+ * full.
  *
  * @param {AccountsDeps} deps - The store, clock and secrets service
  * @param {string} provider - The provider
@@ -365,15 +359,13 @@ const markUsed = async ({ store, clock }, id) => {
  * @returns {Promise<Account[]>} The candidates
  */
 const candidates = async (deps, provider, options = {}) => {
-  const cooldownMs = options.cooldownMs ?? ACCOUNT_COOLDOWN_MS;
   const now = deps.clock.now();
   const accounts = await list(deps, { provider, enabled: true });
-  const free = accounts.filter(
-    account =>
-      inRotation(account) &&
-      (account.lastErrorAt === null ||
-        now - account.lastErrorAt >= cooldownMs) &&
-      !limitedNow(account, now)
+  const { free } = await checkAccounts(
+    deps,
+    accounts.filter(inRotation),
+    now,
+    options
   );
 
   return rankByHeadroom(deps, free, now);

@@ -7,10 +7,11 @@ import { renderBody } from '#git/policy.mjs';
 /** @import { Job, Project } from '#services/types.d.ts' */
 /** @typedef {Awaited<ReturnType<typeof import('./project-api.mjs').projectClient>>} Client */
 /** @typedef {import('#config/types.d.ts').Settings['gitPolicy']['pullRequest']} Options */
-/** @typedef {{number:number,branch:string,base:string,state:'open'|'closed'|'merged'}} Pull */
+/** @typedef {{number:number,branch:string,base:string,head?:string|null,state:'open'|'closed'|'merged'}} Pull */
 
 const labPull = z.object({
   iid: z.int().positive(),
+  sha: z.string().nullable(),
   source_branch: z.string(),
   target_branch: z.string(),
   source_project_id: z.int().nullable(),
@@ -42,6 +43,7 @@ const pullOf = (kind, value) => {
       number: row.iid,
       branch: row.source_branch,
       base: row.target_branch,
+      head: row.sha,
       state: state === 'locked' ? 'closed' : state,
     };
   }
@@ -186,6 +188,14 @@ export const deliverNativePull = async (
     throw conflict('Delivery tip changed');
   }
   const previous = await previousPull(client, branch, base);
+  if (previous?.state === 'merged' && !gitlab) {
+    // Gitea's head.sha is the tip of the branch, even after the merge.
+    const commits = await client.request(
+      `/pulls/${previous.number}/commits?limit=1`,
+      'pulls'
+    );
+    return { ...previous, head: commits.body?.[0]?.sha };
+  }
   if (previous) {
     return previous;
   }

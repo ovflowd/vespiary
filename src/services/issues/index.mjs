@@ -355,7 +355,10 @@ const completed = async (deps, job, when, commit) => {
   if (!/^[a-f0-9]{7,64}$/i.test(commit) || !job.links?.issues.length) {
     return;
   }
-  const project = await projects.get(job.projectId);
+  const project = await projects.find(job.projectId);
+  if (!project) {
+    return;
+  }
   const policy = policyOf(project);
   if (!policy.writes || !hasDeliveries(policy, when)) {
     return;

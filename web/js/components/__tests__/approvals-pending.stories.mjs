@@ -1,5 +1,6 @@
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { ApprovalsPage } from '../../pages/approvals.mjs';
 import { PendingView } from '../../pages/approvals/pending.mjs';
@@ -14,7 +15,14 @@ import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
  * @param {Record<string, any>} parameters - Story parameters
  * @param {number} i - Position in the list
  */
-const approvalShape = ({ review, questions }, i) => {
+const approvalShape = ({ review, questions, upgrades }, i) => {
+  if (upgrades) {
+    return {
+      kind: 'updates.system',
+      detail: {},
+      requesterPersonId: i ? 'person_other' : 'person_story',
+    };
+  }
   if (questions) {
     return {
       kind: 'orchestrator.decision',
@@ -215,6 +223,48 @@ export const CancelLoop = {
     );
     await expect(cancel).toBeEnabled();
     await expect(canvas.queryByRole('dialog')).toBeNull();
+  },
+};
+
+/**
+ * An owner's own upgrade needs a sign-in after the request, so the passkey
+ * comes before the approval. Another owner's needs none.
+ *
+ * @type {StoryObj<typeof PendingView>}
+ */
+export const OwnUpgrade = {
+  parameters: { pendingCount: 2, upgrades: true },
+  play: async ({ canvas }) => {
+    const post = spyOn(api, 'post').mockImplementation(async path => {
+      if (path === '/auth/login/options') {
+        throw new Error('Passkey cancelled');
+      }
+      return {};
+    });
+    /** @param {string} ref - Request to approve */
+    const approve = async ref => {
+      const button = await canvas.findByRole('button', {
+        name: `Approve ${ref}`,
+      });
+      await userEvent.click(button);
+      const dialog = await canvas.findByRole('dialog', {
+        name: `Approve ${ref}?`,
+      });
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Approve' })
+      );
+      await waitFor(() => expect(button).toBeEnabled());
+    };
+    try {
+      await approve('A100');
+      await approve('A101');
+      await expect(post.mock.calls.map(([path]) => path)).toEqual([
+        '/auth/login/options',
+        '/approvals/A101/approve',
+      ]);
+    } finally {
+      post.mockRestore();
+    }
   },
 };
 

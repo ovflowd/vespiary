@@ -403,6 +403,25 @@ export const Failed = {
 };
 
 /** @type {StoryObj<typeof JobActions>} */
+export const FinishedTriage = {
+  render: () =>
+    html`<${JobActions}
+      labelled
+      job=${{ ...job, state: 'succeeded', createdBy: 'review-triage', attempts: 1 }}
+      reload=${fn()}
+    />`,
+  play: async ({ canvas }) => {
+    const again = canvas.getByRole('button', { name: /^Run again:/ });
+    await expect(again).toHaveAttribute('aria-disabled', 'true');
+    again.focus();
+    const hint = await canvas.findByRole('tooltip');
+    await expect(hint).toHaveTextContent(
+      'The review loop starts triage itself.'
+    );
+  },
+};
+
+/** @type {StoryObj<typeof JobActions>} */
 export const Hover = {
   render: () =>
     html`<${JobActions}

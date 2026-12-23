@@ -10,6 +10,7 @@ import { parseJsonOrNull } from '#core/text.mjs';
 import { getAt } from '#core/value-path.mjs';
 
 import { SECRET_MAX_BYTES } from './constants.mjs';
+import { forgetAccountWindows } from './usage-windows.mjs';
 import { bindOperations, parseInput, toBuffer } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -29,6 +30,12 @@ const OWNERS = ['git_accounts', 'git_profiles', 'file_remotes', 'runner_pools'];
  */
 const LEGACY_RECORD =
   /^(?:git-\S+ git (?:account|profile) .*|file-remote file remote .*|runner-environment runner pool .*|account\.\w+ [^/]+\/.*|settings\.\w+ (?:voice|channels)\..*|(?:git-(?:ssh|gpg)-key|runner-environment) )$/s;
+
+/** What an account forgets once its credential changed. */
+export const CREDENTIAL_RESET =
+  'credential_revision = credential_revision + 1, last_verified_at = NULL, ' +
+  'last_error = NULL, last_error_class = NULL, last_error_at = NULL, ' +
+  'cooldown_until = NULL';
 
 const secretValueSchema = z.string().min(1).max(SECRET_MAX_BYTES);
 
@@ -284,25 +291,36 @@ const list = async deps => {
 };
 
 /**
- * Replaces a secret's value, keeping its id and ref.
+ * Replaces a secret's value, keeping its id and ref. Accounts that use it
+ * start over with the new one, so a refusal of the old one holds no job.
  *
- * @param {ServiceDeps} deps - The store, master key and clock
+ * @param {ServiceDeps} deps - The store, transactor, master key and clock
  * @param {string} id - The secret id
  * @param {string} value - The new plaintext
  * @returns {Promise<SecretMeta>} The updated metadata
  */
 const update = async (deps, id, value) => {
   const parsed = parseInput(secretValueSchema, value, 'secret value');
-  const row = await getRow(deps, id);
   const sealed = deps.secrets.seal(parsed, secretRef(id));
   const now = deps.clock.now();
 
-  await deps.store.run(
-    'UPDATE secrets SET nonce = ?, ciphertext = ?, tag = ?, updated_at = ? WHERE id = ?',
-    [sealed.nonce, sealed.ciphertext, sealed.tag, now, id]
-  );
+  return deps.tx.run(async () => {
+    // Accounts first: every other writer locks them before their secret.
+    const accounts = await deps.store.all(
+      `UPDATE accounts SET ${CREDENTIAL_RESET} WHERE secret_id = ? RETURNING id`,
+      [id]
+    );
+    const row = await getRow(deps, id);
+    await deps.store.run(
+      'UPDATE secrets SET nonce = ?, ciphertext = ?, tag = ?, updated_at = ? WHERE id = ?',
+      [sealed.nonce, sealed.ciphertext, sealed.tag, now, id]
+    );
+    for (const account of accounts) {
+      await forgetAccountWindows(deps, account.id);
+    }
 
-  return toMeta(deps, { ...row, updated_at: now }, parsed);
+    return toMeta(deps, { ...row, updated_at: now }, parsed);
+  });
 };
 
 /**
@@ -443,6 +461,26 @@ const scrubWithKnownSecrets = async (deps, data, activeToken) => {
 };
 
 /**
+ * Whether this master key opens every stored secret: one entered again under
+ * another key says nothing about the rest.
+ *
+ * @param {ServiceDeps} deps - The store and master key
+ * @returns {Promise<boolean>} True also when nothing is stored
+ */
+const opens = async deps => {
+  const rows = await deps.store.all('SELECT * FROM secrets');
+  try {
+    for (const row of rows) {
+      decrypt(deps, row);
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Encrypted secret storage. Plaintext only leaves through `reveal` and
  * `resolve`, which are for in-process use (executor, messaging adapters);
  * nothing that serves HTTP or MCP may return their result.
@@ -463,5 +501,6 @@ export const createSecretsService = deps =>
     release,
     reveal,
     resolve,
+    opens,
     scrubWithKnownSecrets,
   });

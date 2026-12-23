@@ -308,6 +308,8 @@ export interface ChannelRuntime {
   id: string;
   config: ChannelConfig;
   platform: Platform | null;
+  /** Marks the last start; a stop clears it, which ends a start under way. */
+  start?: symbol;
   /** What forces a reconnect when it changes. */
   fingerprint: string;
   status: StatusInfo;

@@ -50,15 +50,11 @@ export const jobNotices = async (
     before && ['id < ?', before],
   ]);
   const order = finished ? 'finished_at DESC, id DESC' : 'id DESC';
-  const reason =
-    store.driver === 'postgres'
-      ? "metadata ->> 'parkReason'"
-      : "json_extract(metadata, '$.parkReason')";
   // Picks the page before it looks anything up for its jobs. A cross join
   // keeps the order of the tables: SQLite would rather walk every job of the
   // project, or every relation of a kind, to find one row.
   const rows = await store.all(
-    `SELECT id,project_id,title,state,attempts,updated_at,finished_at,error, ${reason} AS reason,
+    `SELECT id,project_id,title,state,attempts,updated_at,finished_at,error, metadata ->> 'parkReason' AS reason, metadata ->> 'retries' AS retries,
     ${finished ? '' : failureColumns(store)}
     (SELECT parent.title FROM job_relations r CROSS JOIN jobs parent
       WHERE r.job_id=page.id AND r.relation='parent' AND parent.id=r.related_id AND parent.project_id=page.project_id LIMIT 1) AS origin
@@ -75,6 +71,7 @@ export const jobNotices = async (
     series: String(row.series ?? row.id),
     failures: Math.max(1, Number(row.failures)),
     attempts: Number(row.attempts),
+    retries: Number(row.retries),
     held: row.state === 'parked' && row.reason === 'held',
     at: Number(row.finished_at ?? row.updated_at),
   }));
@@ -101,13 +98,15 @@ export const requestNotices = async (
     before && ['id < ?', before],
   ]);
   const rows = await store.all(
-    `SELECT id,title,updated_at AS created_at,person_id,from_label FROM requests ${where} ORDER BY id DESC LIMIT 1000`,
+    `SELECT id,title,updated_at AS created_at,person_id,from_label,revision,waiting_on FROM requests ${where} ORDER BY id DESC LIMIT 1000`,
     params
   );
   return rows.map(row => ({
     id: String(row.id),
     title: String(row.title),
     createdAt: Number(row.created_at),
+    revision: Number(row.revision),
+    late: row.waiting_on === 'agent',
     personId: row.person_id ? String(row.person_id) : undefined,
     personName: row.person_id ? String(row.from_label) : undefined,
   }));

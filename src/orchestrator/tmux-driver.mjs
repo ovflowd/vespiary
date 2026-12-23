@@ -178,14 +178,14 @@ export class TmuxDriver {
     // another account cannot continue.
     const continued =
       resume && Boolean(started) && started.accountId === accountId;
-    const { requests } = await runtime.gatherPending();
+    const pending = await runtime.gatherPending();
     const invocation = await buildInteractiveInvocation(runtime, prepared, {
       reason,
       continued,
-      requests,
+      pending,
     });
     const cursor = await startTmuxSession(this, prepared, invocation);
-    this.#wakeRequests = requests;
+    this.#wakeRequests = pending.requests;
     const session = await this.#recordStart(prepared, { reason, continued });
     const env = prepared.envFor(invocation);
     await this.usage.start(prepared.adapter, accountId, { cursor, env });

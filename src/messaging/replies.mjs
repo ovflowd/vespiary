@@ -12,7 +12,7 @@ import {
 import { guardReply, lookupRecipient } from './direct-message.mjs';
 import { identityOn } from './model.mjs';
 import { createCoalescedRunner } from './utils.mjs';
-import { canUseWebChat } from './web-chat.mjs';
+import { canUseWebChat, channelsWithWeb } from './web-chat.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Person, Services } from '#services/types.d.ts' */
@@ -177,13 +177,21 @@ const recipientOf = async (services, platform, reply) => {
  *
  * @param {RelayDeps} deps - Relay dependencies
  * @param {PendingReply} reply - The reply
- * @returns {Promise<{ messageId: string } | 'drop' | 'later'>} Later when the channel is down
+ * @returns {Promise<{ messageId: string } | 'drop' | 'later'>} Later when the
+ * channel is down or switched off
  */
 const deliver = async (deps, reply) => {
   const { services, hub, log } = deps;
   const runtime = reply.channelId ? hub.runtime(reply.channelId) : null;
 
   if (!runtime) {
+    const channels = channelsWithWeb(hub.messagingSettings());
+
+    // Switched off or restarting: it may be back before the reply is too old.
+    if (channels.some(channel => channel.id === reply.channelId)) {
+      return 'later';
+    }
+
     log.warn(
       { requestId: reply.requestId, channel: reply.channelId },
       'reply for a channel that no longer exists'

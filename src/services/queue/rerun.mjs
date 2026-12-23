@@ -67,6 +67,12 @@ export const rerunInput = async (deps, id, options = {}) => {
     );
   }
 
+  if (job.createdBy === 'review-triage') {
+    throw conflict(
+      `The review loop starts triage itself, so job ${id} cannot run again`
+    );
+  }
+
   // A job cancelled because its runner approval was denied or expired must
   // not come back as a copy, or a rerun would get around the human.
   releaseHold(row, options);

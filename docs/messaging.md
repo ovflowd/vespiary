@@ -1,9 +1,14 @@
 # Chat: WhatsApp, Telegram, Discord, Slack and the dashboard
 
-Vespiary posts progress, questions and approvals to chat, and takes requests and commands from it.
+Vespiary sends progress, questions and approvals to chat, and takes requests and commands from it.
 Each external **channel** is one bot on one platform, with one **group** (a group chat, or a Discord or Slack
-channel) for commands, plus direct messages with the people it knows. You
-can add several channels. Only the cluster leader connects them.
+channel), plus direct messages with the people it knows. You can add several channels. Only the
+cluster leader connects them.
+
+The group is for commands, mentions and their answers. What Vespiary sends by itself (approvals,
+progress, alerts and the daily brief) goes by private message to people with access, never to the
+group. Turning direct messages off for a channel, or limiting a person to groups, stops it for that
+channel or person.
 
 This page uses the CLI. The dashboard's Integrations page does the same under Chat, with guided
 steps, a live WhatsApp QR code and group pickers; people are on its People page.
@@ -24,7 +29,7 @@ senders.
 
 ```sh
 vespiary people add alice --role owner
-vespiary people add bob --role approver --prefer-dm
+vespiary people add bob --role approver
 vespiary people link alice telegram 123456789
 ```
 
@@ -35,9 +40,6 @@ only message Vespiary reads from strangers. Everything else they send is dropped
 An identity on a platform with no channel reaches nothing until you add one. The dashboard's person
 form asks for ids only on platforms that have a channel, and marks an identity on any other, which
 can then only be removed; `people add --identity` and `people link` warn about it.
-
-`--prefer-dm` sends questions to that person privately, with only a receipt in the group. If
-the direct message cannot be delivered, the group mention still omits the question.
 
 A person can also have dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)). Their
 roles decide what those may do there too: an owner's passkey is an admin, and anyone else's reads
@@ -88,7 +90,7 @@ nobody locks themselves out. Vespiary enforces them itself, whatever the orchest
 - Without `ask` or `request`, a message to the bot gets a short reply and does not reach the
   orchestrator.
 - An approval answer needs `approve` for the approval's project; an approval tied to no job needs
-  every project. Approval messages mention everyone who may answer.
+  every project. Everyone who may answer gets the approval message.
 - `/cancel` and friends need `queue` for the job's project. `/status`, `/queue`, `/jobs` and
   `/job` need `ask`, and list only jobs of the projects the person may reach.
 - The orchestrator queues work for a chat request with `queue_enqueue request_id`, and Vespiary
@@ -123,14 +125,14 @@ Vespiary checks each message in this order:
 
 1. **Approvals:** `yes K7Q2`, `no K7Q2`, `/approve K7Q2`, `/deny K7Q2`, a reply to the approval
    message with yes or no, or a thumbs-up or thumbs-down reaction on it. Only from someone with the
-   `approve` permission for the approval's project (owners and approvers by default), only for a
-   pending approval that has not expired, and only in the group unless `messaging.approvals.inDm`
-   is on. To ignore reactions, set `messaging.approvals.reactions` off
-   (`vespiary messaging approvals --reactions off`). A file project's write back or a command that
-   the announcement does not show whole can only be denied here: read all of it on the dashboard or
-   with `vespiary approvals show`, and approve it there or with `vespiary approvals approve`. Text
-   acknowledgments in the group are generic. Receipt details go by DM while the sender still has
-   access.
+   `approve` permission for the approval's project (owners and approvers by default), and only for a
+   pending approval that has not expired. To accept answers only in the group, set
+   `messaging.approvals.inDm` off (`vespiary messaging approvals --in-dm off`). To ignore reactions,
+   set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`). A file
+   project's write back or a command that the announcement does not show whole can only be denied
+   here: read all of it on the dashboard or with `vespiary approvals show`, and approve it there or
+   with `vespiary approvals approve`. Text acknowledgments in the group are generic. Receipt details
+   go by DM while the sender still has access.
 2. **Commands:** `/help`, `/status`, `/queue`, `/jobs`, `/job <id>`, `/cancel <id>`,
    `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project]` (send the returned command to confirm),
    `/link <code>` and the owners' [people commands](#managing-people-from-chat), each allowed by
@@ -140,7 +142,7 @@ Vespiary checks each message in this order:
    on each delivery attempt. Other replies come back to the originating chat.
 
 Per channel, `--no-commands` turns `/commands` into ordinary messages and `--no-dm` ignores direct
-messages. Pass them to `messaging add`, or change them later with
+messages and sends none. Pass them to `messaging add`, or change them later with
 `vespiary messaging set <id> commands off` or `dm off`.
 
 Only an `owner` or `approver` can send files. Files from anyone else are dropped unread, except
@@ -150,6 +152,8 @@ Only an `owner` or `approver` can send files. Files from anyone else are dropped
 instructions.
 
 ## What Vespiary sends
+
+All of this goes by private message.
 
 - **Progress**, per `messaging.progress.level`. Turn it off for one channel with `--no-progress` at
   `messaging add` or `messaging set <id> progress off`, which also skips the daily brief there.
@@ -167,17 +171,19 @@ instructions.
   or is back on its own. They go out like the usage-limit notices.
 - **Approvals**, with a short reference such as `K7Q2`, go privately to people who may
   approve the underlying action. Vespiary creates approval notices from pending decisions.
-- **A daily brief** at `messaging.progress.dailyBrief` (11:00 by default, in `instance.timezone`).
+- **A daily brief** for the owners at `messaging.progress.dailyBrief` (11:00 by default, in
+  `instance.timezone`).
 
 ```sh
 vespiary messaging progress quiet --brief 09:00   # or --brief off
-vespiary messaging approvals --in-dm on --timeout 30m --reactions off
-vespiary messaging brief                          # preview the brief; --send posts it now
+vespiary messaging approvals --timeout 30m --reactions off
+vespiary messaging brief                          # preview the brief; --send sends it to the owners now
 ```
 
 `messaging.rateLimit.perHour` (30 by default) caps questions, information and blockers per channel.
 The rest wait for a free slot. Progress has its own budget of the same size, so it never crowds out
-questions. Approvals and alerts are never held back.
+questions. Approvals and alerts are never held back. Replies to people wait up to two days for a
+channel that is down or switched off.
 
 ## The dashboard's own chat
 
@@ -205,7 +211,8 @@ Notifications addressed to you appear in the notification center. The chat butto
 conversation messages, and reading them in one tab clears the count in your other tabs.
 Decisions require `approve` for the project. Open the approval link in the
 notification center to review and decide on the Approvals page. Requesters cannot approve or deny
-their own requests on any channel. See [access grants](access.md) for how recipients are chosen.
+their own requests on any channel. People's [permissions](#permissions) decide who receives an
+approval.
 
 Owners and approvers can attach files (Attach, a drop or a pasted image). Each is checked like any
 chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under
@@ -226,8 +233,8 @@ The quickest to set up, and the bot API is official.
    the token.
 2. Add the bot to your group and make it an **administrator**. In privacy mode (the default), a bot
    that is not an admin sees only commands, mentions and replies to its own messages, and gets no
-   reactions. A plain `yes K7Q2` then never arrives, but a reply to the approval message still
-   works.
+   reactions. A plain `yes K7Q2` in the group then never arrives. In the private chat with the bot
+   it does.
 3. Write something in the group so the bot learns it (Telegram cannot list a bot's groups), then add
    the channel:
 
@@ -241,7 +248,8 @@ The quickest to set up, and the bot API is official.
    The group is the numeric chat id (`-100…`) that `groups` lists. An `@username` is refused.
 
 4. Link people with `/link` codes. A Telegram identity is the numeric user id, not the `@name`.
-5. For direct messages, each person opens the bot and presses Start once. Bots cannot write first.
+5. Each person opens the bot and presses Start once, or gets no approvals, progress or alerts: bots
+   cannot write first.
 
 Telegram bots react from a fixed set of emoji, so the "received" mark is 👀.
 
@@ -424,6 +432,6 @@ the linked session ended, and `credentials` when the platform refused the token 
 - **Nothing arrives from a group:** the sender must be a known person (`vespiary people ls`), and
   the message must mention the bot or reply to it. The bot must see ordinary messages: an admin on
   Telegram, Message Content Intent on Discord, the `message.*` events and an invite on Slack.
-- **An approval answer is ignored:** check the [approval rules](#what-happens-to-a-message). For an
-  answer in a direct message, run `vespiary messaging approvals --in-dm on`.
+- **An approval answer is ignored:** check the [approval rules](#what-happens-to-a-message). If
+  direct messages are refused, run `vespiary messaging approvals --in-dm on`, which is the default.
 - **In a cluster**, only the leader connects. `vespiary nodes ls` shows which node that is.

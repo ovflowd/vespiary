@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
-import { useResource } from '../lib/hooks.mjs';
+import { useDebounced, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { Modal } from './dialog.mjs';
@@ -14,6 +14,7 @@ import { ErrorNotice, StateBadge, Time } from './ui.mjs';
  * @param {{close:()=>void}} props - Leaves the palette for a job's page */
 const JobCommands = ({ close }) => {
   const [query, setQuery] = useState('');
+  const term = useDebounced(query.trim(), 200);
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {Map<string,string>} */
   const projectNames = new Map(
@@ -24,13 +25,10 @@ const JobCommands = ({ close }) => {
   );
   const { data, error, reload } = useResource(
     signal =>
-      api.get(
-        `/jobs?view=summary&limit=8&q=${encodeURIComponent(query.trim())}`,
-        {
-          signal,
-        }
-      ),
-    [query],
+      api.get(`/jobs?view=summary&limit=8&q=${encodeURIComponent(term)}`, {
+        signal,
+      }),
+    [term],
     { events: ['job.*', 'queue.*'] }
   );
   return html`<input
@@ -38,6 +36,7 @@ const JobCommands = ({ close }) => {
       aria-label="Find a job"
       placeholder="Find a job"
       maxlength="200"
+      autofocus
       value=${query}
       onInput=${(/** @type {any} */ event) => setQuery(event.currentTarget.value)}
     />

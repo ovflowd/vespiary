@@ -29,7 +29,7 @@ export const streamQuery = z.object({
 
 export const recentQuery = z.object({
   before: z.string().min(1).max(256).optional(),
-  limit: z.coerce.number().int().min(10).max(100).default(20),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
   types: queryList,
   alerts: z.enum(['open', 'history']).optional(),
 });
@@ -112,9 +112,6 @@ const recentInScope = async (ctx, query, filter) => {
     const events = await ctx.services.eventsLog.recent({
       before,
       alerts: query.alerts,
-      ...(query.types?.length === 1 && query.types[0] === 'alert'
-        ? { types: query.types }
-        : {}),
       limit: REPLAY_PAGE,
       types: query.admin ? query.types : undefined,
     });
@@ -122,7 +119,7 @@ const recentInScope = async (ctx, query, filter) => {
     for (const event of events) {
       const shown = await filter(event);
 
-      if (shown && (!query.types?.length || query.types.includes(shown.type))) {
+      if (shown && matches(shown, query.types)) {
         kept.push(shown);
       }
 
@@ -147,10 +144,10 @@ const recentInScope = async (ctx, query, filter) => {
 };
 
 /**
- * The newest events (exact types), newest first, in the shape the stream
- * sends: the dashboard seeds its activity feed with them, since the stream
- * itself only replays from a known id. A caller limited to some projects
- * gets only those about them (`eventScope`).
+ * The newest events, newest first, in the shape the stream sends: the
+ * dashboard seeds its activity feed with them, since the stream itself only
+ * replays from a known id. A caller limited to some projects gets only those
+ * about them (`eventScope`).
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request

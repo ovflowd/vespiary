@@ -24,20 +24,34 @@ export { useSectionTabs } from './section-tabs.mjs';
 const NO_RESET = new Set(['messaging']);
 
 /**
- * What to tell the user when saving failed: a conflict, the invalid fields, or
+ * What a reset leaves alone, because it is set outside the section's form.
+ *
+ * @type {Record<string, { keys: string[], text: string }>}
+ */
+const RESET_KEEPS = {
+  orchestrator: { keys: ['instances'], text: 'the extra orchestrators' },
+  swarm: {
+    keys: ['nodeModels', 'memory', 'maxConcurrentJobs'],
+    text: 'the capacity and the models set for single nodes',
+  },
+};
+
+/**
+ * What to tell the user when a write failed: a conflict, the invalid fields, or
  * the error itself.
  *
- * @param {unknown} caught - What the save threw
+ * @param {unknown} caught - What the write threw
  * @param {string} section - The settings section
+ * @param {string} onConflict - What to do when the section changed elsewhere
  * @returns {string} The error text
  */
-const saveErrorText = (caught, section) => {
+const writeErrorText = (caught, section, onConflict) => {
   if (needsForce(caught)) {
     return /** @type {Error} */ (caught).message;
   }
 
   if (caught instanceof ApiError && caught.status === 409) {
-    return 'Settings changed elsewhere. Review your edits and save again.';
+    return `Settings changed elsewhere. ${onConflict}`;
   }
 
   if (caught instanceof ApiError && Array.isArray(caught.details)) {
@@ -58,18 +72,21 @@ const saveErrorText = (caught, section) => {
  * @returns {(caught: unknown) => string} Turns what the save threw into the
  * error text
  */
-const errorDescriber = section => caught => saveErrorText(caught, section);
+const errorDescriber = section => caught =>
+  writeErrorText(caught, section, 'Review your edits and save again.');
 
 /**
  * Resets a section to its defaults after a confirmation.
  *
  * @param {string} section - The settings section
+ * @param {SettingsEntry} entry - Its stored value and version
  * @returns {Promise<boolean>} True once reset
  */
-const resetSection = async section => {
+const resetSection = async (section, { value, version }) => {
+  const kept = RESET_KEEPS[section];
   const ok = await confirmAction({
     title: `Reset ${humanize(section)} to defaults?`,
-    body: 'Every value in this section goes back to its default.',
+    body: `Every value in this section goes back to its default${kept ? `, except ${kept.text}` : ''}.`,
     confirmLabel: 'Reset',
     danger: true,
   });
@@ -78,12 +95,20 @@ const resetSection = async section => {
   }
 
   try {
-    await api.put(`/settings/${encodeURIComponent(section)}`, {});
+    await api.put(
+      `/settings/${encodeURIComponent(section)}`,
+      Object.fromEntries(kept?.keys.map(key => [key, value[key]]) ?? []),
+      // An old page must not write back an old list of what it keeps.
+      { headers: { 'if-match': `"${version}"` } }
+    );
     toast(`${humanize(section)} settings reset.`, 'ok');
 
     return true;
   } catch (caught) {
-    toast(/** @type {Error} */ (caught).message, 'danger');
+    toast(
+      writeErrorText(caught, section, 'Review them and reset again.'),
+      'danger'
+    );
     return false;
   }
 };
@@ -234,10 +259,11 @@ export const SectionEditor = ({ section, tabs, matches, entry }) => {
       />${entry.error ? null : html`<${SkeletonCard} shape="form" />`}`;
   }
 
+  const stored = entry.data;
   /** Resets the section, then reloads it. */
   const reset = () =>
     form.run(async () => {
-      const done = await resetSection(section);
+      const done = await resetSection(section, stored);
       if (done) {
         draft.discard();
         await entry.reload();

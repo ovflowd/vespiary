@@ -61,6 +61,7 @@
     "CHANGELOG.md",
     "THIRD_PARTY_NOTICES",
     "bin/",
+    "deploy/apparmor/bwrap",
     "docs/review-prompt.md",
     "src/",
     "web/",

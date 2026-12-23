@@ -23,7 +23,7 @@ import { ErrorNotice } from '../ui.mjs';
  * error
  * @returns {() => void} Stops listening for status events
  */
-const followPairing = ({ channelId, signal, show, fail }) => {
+export const followPairing = ({ channelId, signal, show, fail }) => {
   const path = encodeURIComponent(channelId);
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -48,6 +48,15 @@ const followPairing = ({ channelId, signal, show, fail }) => {
       }
     }
   };
+  /** Schedules the next poll in place of any that waits, so one loop runs. */
+  const later = () => {
+    if (signal.aborted) {
+      return;
+    }
+
+    clearTimeout(timer);
+    timer = setTimeout(() => void poll(), PAIRING_POLL_MS);
+  };
   /** Fetches the current QR code, then schedules the next poll. */
   const poll = async () => {
     if (signal.aborted) {
@@ -57,17 +66,14 @@ const followPairing = ({ channelId, signal, show, fail }) => {
     await report(() =>
       api.get(`/messaging/channels/${path}/qr?format=svg`, { signal })
     );
-
-    if (!signal.aborted) {
-      timer = setTimeout(() => void poll(), PAIRING_POLL_MS);
-    }
+    later();
   };
   /** Starts pairing, then polls. */
   const start = async () => {
     await report(() =>
       api.post(`/messaging/channels/${path}/pair`, { format: 'svg' })
     );
-    timer = setTimeout(() => void poll(), PAIRING_POLL_MS);
+    later();
   };
 
   void start();

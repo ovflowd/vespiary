@@ -9,7 +9,7 @@ import { listIntegrations, visibleTo } from '#integrations/registry.mjs';
 import { capability, level } from '#src/githosts/catalogue.mjs';
 import { requestPermission } from '#src/githosts/requests.mjs';
 
-import { defineTool, result } from './shared.mjs';
+import { audit, defineTool, result } from './shared.mjs';
 
 /** @import { Integration } from '#integrations/types.d.ts' */
 
@@ -86,16 +86,10 @@ export const integrationTools = [
         access: args.access,
         now: call.ctx.clock.now(),
       });
-      await services.audit.record({
-        actor: call.actor.by,
-        via: 'mcp',
-        action: 'git.account.permission-request',
-        target: account.id,
-        data: {
-          project: project.id,
-          capability: args.capability,
-          access: args.access,
-        },
+      await audit(call, 'git.account.permission-request', account.id, {
+        project: project.id,
+        capability: args.capability,
+        access: args.access,
       });
       return result(
         'An administrator can re-authorize the git host connection in Integrations.',

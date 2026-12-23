@@ -406,8 +406,8 @@ describe('data behind the dashboard', () => {
     }
   });
 
-  it('rejects recent event limits outside the dashboard range', async () => {
-    for (const limit of [9, 101]) {
+  it('rejects recent event limits out of range', async () => {
+    for (const limit of [0, 101]) {
       const response = await daemon.adminFetch(
         `/api/v1/events/recent?limit=${limit}`
       );

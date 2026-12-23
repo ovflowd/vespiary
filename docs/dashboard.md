@@ -23,7 +23,7 @@ Activity groups related updates under **Today**, **Yesterday** and **Earlier**.
 Expand a group to see its updates. Search the feed or filter by kind and severity.
 Use **Mark all read**, or use an item's menu to mark it read or dismiss it.
 Activity is marked read after 24 hours. People see notices within their current
-[access grants](access.md).
+[permissions](messaging.md#permissions).
 
 Notifications and chat share a panel beside the sidebar. Opening either closes the other.
 Escape closes the panel. On phones the panel fills the screen.
@@ -42,6 +42,8 @@ change with daylight saving time. You can let critical alerts through during qui
 | Page         | What it is for                                                                                        |
 | ------------ | ----------------------------------------------------------------------------------------------------- |
 | Overview     | Job, request and approval counts, a live timeline, and what is left to set up                         |
+| Memory       | Notes that jobs receive, and suggestions to accept or discard ([memories.md](memories.md))            |
+| Follow-ups   | Defects that reviews left open, and what to do with them ([guide](review-convergence.md#follow-ups))  |
 | Queue        | Active jobs and a paged history, with every queue action ([below](#queue-and-jobs))                   |
 | Job          | One job's log, result, timeline, cost and resources ([below](#queue-and-jobs))                        |
 | Orchestrator | A tab per orchestrator (`#/orchestrator/<id>`): state, limits, controls, board and pane               |
@@ -81,7 +83,8 @@ It is one more chat channel, **Vespiary (web)** under Integrations → Chat
 
 What the dashboard lets you do follows your roles on the People page, as in chat
 ([security.md](security.md#the-dashboard)). An owner sees and does everything. Anyone else sees
-Overview, Queue and its jobs, Orchestrators (state and board), Requests, Approvals, Logs (without
+Overview, Memory, Follow-ups, Queue and its jobs, Orchestrators (state and board), Requests,
+Approvals, Logs (without
 daemon errors or the audit log), Usage, Nodes (their Info) and Projects, and takes the actions their roles or own permissions give:
 
 - **`queue`** (approvers, by default): queue a job, and move, reprioritize, park, resume, retry,

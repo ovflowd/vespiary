@@ -531,7 +531,8 @@ it('prefers an eligible subscription and falls back when it hits a usage limit',
   const subscription = await reviewedAccount(t.services, {
     provider: 'codex',
     label: 'plan',
-    authKind: 'cli_login',
+    authKind: 'oauth_token',
+    secret: 'test',
   });
   const selected = await accounts.pick('codex', { preferSubscription: true });
   assert.equal(selected?.id, subscription.id);

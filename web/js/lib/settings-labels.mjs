@@ -31,7 +31,7 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'gitPolicy.retentionDays':
     'Days to keep a branch after its work landed. Zero keeps them all.',
   'gitPolicy.delivery':
-    'Pull requests require a GitHub account. Queue delivery alerts the owner. Enroll reviewed jobs in the merge queue.',
+    'Pull requests need a GitHub, GitLab or Gitea account. Queue delivery alerts the owner. Enroll reviewed jobs in the merge queue.',
   'gitPolicy.prePush':
     'Run these commands as the isolated agent user before publication.',
   'gitPolicy.repoPrePush':
@@ -82,7 +82,7 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'messaging.progress.dailyBrief':
     'HH:MM in the instance time zone. Leave empty to turn the daily brief off.',
   'messaging.approvals.inDm':
-    'Also accept approval replies in direct messages, not only in the group.',
+    'Approvals arrive as direct messages. When this is off, answer them in the group or on the Approvals page.',
   'messaging.attachments.maxBytes': 'Larger attachments are refused.',
   'messaging.rateLimit.perHour': 'Outgoing messages per hour per channel.',
   'messaging.web.enabled':
@@ -137,7 +137,7 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   dashboard: 'Passkey relying party, allowed origins and session length.',
   executor: 'How jobs are launched and how their commits are authored.',
   gitPolicy:
-    'Delivery, landing preferences, branch cleanup and hooks. Queue delivery only raises an alert. Auto-merge, retention expiry and landing hooks are inactive.',
+    'Delivery, landing preferences, branch cleanup and retention, and hooks. Queue delivery only raises an alert. Auto-merge and landing hooks are inactive.',
   security: 'The command gate for agents.',
   janitor: 'Cleanup of worktrees, logs, events, samples and memories.',
   runners:

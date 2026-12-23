@@ -908,6 +908,23 @@ describe('GitHub Actions pools on a satellite', () => {
     assert.equal(refused.version, VERSION, 'the verified runner stays');
   });
 
+  it('reports a long fetch failure cut to what the primary takes', async () => {
+    const release = {
+      version: VERSION,
+      filename: `actions-runner-linux-x64-${VERSION}.tar.gz`,
+      sha256: 'a'.repeat(64),
+    };
+    const failure = `No space left on device\n${'tar: x\n'.repeat(200)}`;
+    satDeps.host.installRunner = async () => {
+      throw new Error(failure);
+    };
+
+    await tunnel.call(SATELLITE, 'ci.release', release);
+    const answer = await tunnel.call(SATELLITE, 'ci.release', release);
+
+    assert.equal(answer.error, failure.slice(0, 500));
+  });
+
   it('keeps Claude and Codex pools off satellites', async () => {
     await assert.rejects(
       t.services.runners.addPool({

@@ -1,19 +1,13 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
-import { PERSON_ROLES } from '../../lib/constants.mjs';
 import { dateTime, numberInput } from '../../lib/format.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { SecretOnce } from '../buttons.mjs';
-import {
-  CheckField,
-  Fieldset,
-  FormActions,
-  SelectField,
-  TextField,
-} from '../fields.mjs';
+import { FormActions, SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
+import { RolesField } from '../forms/person-form.mjs';
 import { Notice } from '../notice.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -29,35 +23,6 @@ const TTL_OPTIONS = [
 
 /** The select's value for a person who is not listed yet. */
 const NEW_PERSON = '';
-
-const ROLE_HINTS = /** @type {Record<string, string>} */ ({
-  owner: 'Full control from chat.',
-  approver: 'Can approve or deny risky actions and steer the queue from chat.',
-  member: 'Can ask questions and request work from chat.',
-  observer: 'Can ask questions from chat.',
-});
-
-/**
- * A checkbox per role, for a person the invite adds.
- *
- * @param
- * {{ roles: string[], onChange: (roles: string[]) => void, error?: string }}
- * props - The chosen roles, the change handler and the inline error
- * @returns {Markup} The fieldset
- */
-const RoleChecks = ({ roles, onChange, error }) =>
-  html`<${Fieldset} legend="Roles">
-    ${PERSON_ROLES.map(
-      role =>
-        html`<${CheckField}
-          label=${role}
-          checked=${roles.includes(role)}
-          onChange=${(/** @type {boolean} */ on) => onChange(on ? [...roles, role] : roles.filter(item => item !== role))}
-          hint=${ROLE_HINTS[role]}
-        />`
-    )}
-    ${error ? html`<span class="error">${error}</span>` : null}
-  <//>`;
 
 /**
  * Invites a person to add a dashboard passkey: someone listed here, or someone
@@ -100,7 +65,7 @@ export const InviteForm = ({ people, person, onCreated, onCancel }) => {
               error=${form.errors['person.name'] ?? form.errors.person}
               hint="They’re added to People with these roles now. The link adds their passkey."
             />
-            <${RoleChecks}
+            <${RolesField}
               roles=${roles}
               onChange=${setRoles}
               error=${form.errors['person.roles']}

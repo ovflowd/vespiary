@@ -117,12 +117,11 @@ export async function deliver(runtime, item, run, version) {
     await mkdir(home);
     await chmod(home, 0o2770);
   }
-  if (servers.length) {
-    item.state.closeCatalog = await listenForTools(
-      root,
-      toolGate(services, job.id, servers)
-    );
-  }
+  item.state.catalogServers = servers.map(({ server, revision }) => ({
+    server,
+    revision,
+  }));
+  await openToolGate(runtime, item);
   const entries = await materialize({ servers, root });
   const delivery = await deliverSkills(skills, root, home);
   configure(
@@ -132,6 +131,22 @@ export async function deliver(runtime, item, run, version) {
     entries
   );
   await recordSnapshot(services, job.id, servers, delivery);
+}
+
+/** Answers the job's tool calls, also after a restart: its running bridges
+ * ask over a socket whose listener ended with the previous daemon.
+ * @param {ExecutorRuntime} runtime - Local sandbox
+ * @param {TrackedJob} item - Attempt */
+export async function openToolGate(runtime, item) {
+  const { catalogRoot, catalogServers } = item.state;
+  if (!catalogRoot || !catalogServers?.length) {
+    return;
+  }
+  await rm(join(catalogRoot, 'gate'), { force: true });
+  item.state.closeCatalog = await listenForTools(
+    catalogRoot,
+    toolGate(runtime.ctx.services, item.id, catalogServers)
+  );
 }
 
 /** @param {import('#services/types.d.ts').Services} services - Daemon

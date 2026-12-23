@@ -118,13 +118,14 @@ export const park = async (deps, id, actor) => {
  *
  * @param {Row} row - The job's row
  * @param {ReleaseOptions} options - Whether the caller may release it
+ * @param {string} [by] - Who queues it again
  * @returns {Record<string, unknown>} The metadata to write, with the hold
  * marked released when it was
  * @throws {VespiaryError} `E_FORBIDDEN` for a held job the caller may not
  * release
  */
-export const releaseHold = (row, options) => {
-  const metadata = unparkedMetadata(row);
+export const releaseHold = (row, options, by) => {
+  const metadata = unparkedMetadata(row, by);
   const hold = /** @type {{ released?: boolean } | undefined} */ (
     metadata.runnerHold
   );
@@ -166,7 +167,7 @@ export const resume = async (deps, id, actor, options = {}) => {
     }
 
     await assertReviewActive(deps, row.kind, row.id);
-    const metadata = releaseHold(row, options);
+    const metadata = releaseHold(row, options, actor.by);
     await changeAccount(deps, row, metadata, options);
 
     await store.run(
@@ -209,7 +210,7 @@ export const retry = async (deps, id, actor, options = {}) => {
     }
 
     await assertReviewActive(deps, row.kind, row.id);
-    const metadata = releaseHold(row, options);
+    const metadata = releaseHold(row, options, actor.by);
     await changeAccount(deps, row, metadata, options);
     const rank = await endRank(deps, Number(row.priority));
 

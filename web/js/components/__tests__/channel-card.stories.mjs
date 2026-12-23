@@ -132,7 +132,7 @@ export const WhatsAppLoggedOut = {
 export const WhatsAppPairedWithoutGroup = {
   play: shows(
     ['*Pick group', 'Disconnect', 'Unlink', 'Disable', 'Edit', 'Remove team'],
-    'Pick the group for progress, commands and approvals.'
+    'Pick the group for commands and mentions.'
   ),
 };
 
@@ -252,7 +252,7 @@ export const TelegramWithoutGroup = {
   args: { channel: { ...TELEGRAM, group: null } },
   play: shows(
     ['*Pick group', 'Disconnect', 'Disable', 'Edit', 'Remove ops'],
-    'Pick the group for progress, commands and approvals.'
+    'Pick the group for commands and mentions.'
   ),
 };
 

@@ -5,6 +5,8 @@ function schema(pg) {
   const meta = pg
     ? 'j.metadata::jsonb'
     : "CASE WHEN json_valid(j.metadata) THEN j.metadata ELSE '{}' END";
+  // The cross join keeps the order of the tables: SQLite would rather pair
+  // every job with all jobs of its project.
   return `
 ALTER TABLE jobs ADD COLUMN stack_detached INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE job_relations (
@@ -28,7 +30,7 @@ WITH legacy AS (
  UNION ALL SELECT id,project_id,created_by,created_at,retry_id,'retryOf' FROM legacy
 )
 INSERT INTO job_relations SELECT l.id,p.id,l.kind,l.created_by,'Imported lineage',l.created_at FROM links l
-JOIN jobs p ON p.id=l.target AND p.project_id=l.project_id AND p.id<>l.id;
+CROSS JOIN jobs p WHERE p.id=l.target AND p.project_id=l.project_id AND p.id<>l.id;
 `;
 }
 export const sqlite = schema(false);

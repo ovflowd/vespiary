@@ -128,11 +128,17 @@ The rest are groups of subcommands:
   with `--before <id>` and `--after <id>` and says where the page sits, and searches as `queue ls`
   does. `rm <id>...` deletes succeeded, failed or cancelled jobs (and says how many it skipped),
   and `rm --all [--project <name>] [--state <states>]` every one that matches
+- `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
+  `clean-up`, `job`, `dismiss`, `export`, `metrics`
+- `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
   `add --kind question|info|blocker|approval`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`, `choose` for a [human decision](decisions.md)
 - `board`, the orchestrator's status board: `show`, `set`
 - `memory` to [search, export, import and manage notes](memories.md#cli-and-rest)
+- `notifications`, your notices and pending actions: lists them, marks them read or dismisses them
+  with `--action`, and sets private chat delivery with `--delivery`
+- `terms` shows the [service terms](legal.md) that `--accept-terms` acknowledges, for one kind or all
 - `integrations`, [everything Vespiary connects to](#integrations) in one place: `ls`, `kinds`,
   `show`, `test`, `rm`, and `add`, `login`, `repos` and `pin`, which hand off to the group
   commands below
@@ -209,6 +215,8 @@ The rest are groups of subcommands:
   input schemas), `serve --stdio [--role <role>]` is a local MCP server for clients that start one
   (an `operator` unless asked otherwise), and `clients` (`ls`, `rm`) the MCP clients that signed in
   with OAuth ([mcp.md](mcp.md))
+- `mcp-servers`, [MCP servers and skill hubs for jobs](mcp-servers.md): `ls`, `apply`, `import`,
+  `export`
 - `install`: `agents`, `service`, `gpu`, `completion` ([below](#services-and-completion)),
   `runners` as root ([runners.md](runners.md#set-up); `--kind github --max-slots <n>` for GitHub
   Actions slots, `--kind codex` for Codex remote control), and `system-updates` as root, the helper

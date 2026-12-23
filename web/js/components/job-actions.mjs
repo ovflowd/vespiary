@@ -251,19 +251,40 @@ const rerunMessage = (mode, next) => {
   return `${messages.get(mode) ?? 'Job queued again.'}${note}`;
 };
 
+/** @param {any} job - Job that may wait for a runner approval */
+const isHeld = job =>
+  job.metadata?.runnerHold && !job.metadata.runnerHold.released;
+
+/** Why a job cannot run again now.
+ * @param {any} job - The job
+ * @param {string} [project] - The name of its project
+ * @returns {string | null} The reason, or null when it can
+ */
+const againDenied = (job, project) => {
+  const denied = deniedReason('queue', { id: job.projectId, name: project });
+  if (denied) {
+    return denied;
+  }
+  if (isHeld(job) && !isAdmin()) {
+    return 'Waiting for runner approval.';
+  }
+  if (job.state !== 'parked' && !FINISHED.has(job.state)) {
+    return `Job is already ${job.state}.`;
+  }
+  // Without an attempt left this asks for a copy, which the server refuses.
+  return job.createdBy === 'review-triage' &&
+    ['succeeded', 'failed'].includes(job.state) &&
+    job.attempts >= job.maxAttempts
+    ? 'The review loop starts triage itself.'
+    : null;
+};
+
 /** Render the same control in tables, notices and job details.
  * @param {JobActionsProps} props - Job and refresh callbacks
  */
 export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
-  const hold = job.metadata?.runnerHold;
-  const held = hold && !hold.released;
-  let denied = deniedReason('queue', { id: job.projectId, name: project });
-  if (!denied && held && !isAdmin()) {
-    denied = 'Waiting for runner approval.';
-  }
-  if (!denied && job.state !== 'parked' && !FINISHED.has(job.state)) {
-    denied = `Job is already ${job.state}.`;
-  }
+  const held = isHeld(job);
+  const denied = againDenied(job, project);
   /** @param {boolean} sameCommit - Pin the original base */
   const run = async sameCommit => {
     /** @type {{accountId?:string|null,accountFailover?:boolean}} */

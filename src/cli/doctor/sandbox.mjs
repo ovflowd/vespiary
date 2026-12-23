@@ -1,5 +1,10 @@
+import { join } from 'node:path';
+
+import { pathExists } from '#core/fs.mjs';
+import { shellJoin } from '#core/shell.mjs';
 import { requestAgent } from '#executor/isolation.mjs';
 import { probeSandbox } from '#executor/sandbox-probe.mjs';
+import { inContainer } from '#updates/system.mjs';
 
 import { nodeRoles } from './agents.mjs';
 
@@ -8,6 +13,11 @@ import { nodeRoles } from './agents.mjs';
 /** @import { Check } from '../types.d.ts' */
 
 const SANDBOX_DOCS = 'docs/deployment/bare-metal.md#codexs-sandbox-on-ubuntu';
+const CONTAINER_DOCS = 'docs/deployment/docker.md#review-isolation';
+
+/** The AppArmor profile for bwrap in this package, and where it goes. */
+const PROFILE = join(import.meta.dirname, '../../../deploy/apparmor/bwrap');
+const INSTALLED_PROFILE = '/etc/apparmor.d/bwrap';
 
 /**
  * @typedef {object} SandboxCheckOptions
@@ -20,6 +30,7 @@ const SANDBOX_DOCS = 'docs/deployment/bare-metal.md#codexs-sandbox-on-ubuntu';
  * @property {number | null} [capacity] - How many jobs this node runs at
  * once, when known
  * @property {NodeJS.Platform} [platform] - The platform, for tests
+ * @property {(path: string) => Promise<boolean>} [exists] - For tests
  */
 
 /**
@@ -61,19 +72,28 @@ const runProbe = async (config, env) => {
 };
 
 /**
- * The fix for a bwrap that failed: the AppArmor profile when the kernel
- * refused the user namespace, else what bwrap said.
+ * The fix for a bwrap that the kernel refused the user namespace: the
+ * AppArmor profile, or in a container the guide to prepare its host.
  *
  * @param {string} stderr - What bwrap printed
+ * @param {boolean} container - Whether doctor runs in a container
  * @returns {string} The hint
  */
-const failureHint = stderr =>
-  /uid map|user namespace|Permission denied|Operation not permitted/i.test(
-    stderr
-  )
-    ? '; on Ubuntu 24.04 install deploy/apparmor/bwrap as ' +
-      `/etc/apparmor.d/bwrap (${SANDBOX_DOCS})`
-    : '';
+const failureHint = (stderr, container) => {
+  if (
+    !/uid map|user namespace|Permission denied|Operation not permitted/i.test(
+      stderr
+    )
+  ) {
+    return '';
+  }
+
+  return container
+    ? `; prepare the container's host (${CONTAINER_DOCS})`
+    : '; on Ubuntu 24.04 and later run as root: ' +
+        `${shellJoin(['install', '-m', '0644', PROFILE, INSTALLED_PROFILE])} && ` +
+        `apparmor_parser -r ${INSTALLED_PROFILE} (${SANDBOX_DOCS})`;
+};
 
 /**
  * Checks bubblewrap, Codex's sandbox, can create a user namespace as the user
@@ -90,6 +110,7 @@ export const sandboxCheck = async ({
   env,
   capacity = null,
   platform = process.platform,
+  exists = pathExists,
 }) => {
   const check = { id: 'sandbox', label: 'Codex sandbox and parent reviews' };
   if (platform !== 'linux') {
@@ -134,11 +155,12 @@ export const sandboxCheck = async ({
   }
 
   const said = probe.stderr.split('\n')[0] || `exit code ${probe.code}`;
+  const container = await inContainer({ env, exists });
 
   return {
     ...check,
     status: usesCodex ? 'fail' : 'warn',
-    detail: `bwrap fails as ${who}, blocking parent reviews: ${said}${failureHint(probe.stderr)}`,
+    detail: `bwrap fails as ${who}, blocking parent reviews: ${said}${failureHint(probe.stderr, container)}`,
     data: { ...probe },
   };
 };

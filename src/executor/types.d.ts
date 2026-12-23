@@ -4,9 +4,9 @@ import type { getQueue, getUsage } from '#cluster/queue.mjs';
 import type { Paths } from '#core/types.d.ts';
 import type { GitModuleOptions } from '#git/host-deps.mjs';
 import type { GitGrant } from '#git/types.d.ts';
-import type { createDetector } from '#providers/index.mjs';
 import type {
   AccountCredential,
+  Detector,
   DetectResult,
   Invocation,
 } from '#providers/types.d.ts';
@@ -95,6 +95,8 @@ export interface JobState {
   /** Written with credentials (MCP config): removed at the end. */
   secretFiles: string[];
   catalogRoot?: string;
+  /** Its approved MCP servers, kept here because an agent's user can write in the job directory. */
+  catalogServers?: import('./tool-policy.mjs').Declaration[];
   closeCatalog?: () => Promise<void>;
   lentLogin: LentLogin | null;
   /** The key of each login in the account's own home when a job that runs there chose it, by file (absent: a copy, or an older daemon's job). */
@@ -217,7 +219,7 @@ export interface ExecutorRuntime {
   /** sftp, scp and smbclient for file projects' snapshots and writes. */
   sourceTools: SourceTools;
   workspaces: WorkspaceManager;
-  detector: ReturnType<typeof createDetector>;
+  detector: Detector;
   timings: ExecutorTimings;
   apiUrl: string | null | undefined;
   wrapperArgv: (jobId: string, home: string) => string[];

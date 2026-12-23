@@ -1024,6 +1024,10 @@ describe('MCP server', () => {
       count: 1,
     });
     assert.match(String(event?.data.id), /^mo_/);
+    const [audited] = await d.services.audit.list({
+      action: 'messaging.notify',
+    });
+    assert.ok(audited?.data.client, 'names the MCP client');
     const emitted = await live;
     assert.deepEqual(emitted?.data, event?.data);
     const logs = await d.services.logs.list({

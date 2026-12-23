@@ -285,14 +285,14 @@ async function checkedLater(settings, project, target) {
  * The legacy tools field stays null for satellites running older releases.
  *
  * @param {GrantDeps} deps - Services and host access
- * @param {{ jobId: string, projectId: string, purpose: GrantPurpose, mode: Job['mode'], baseRef?: string | null }}
- * request - The job, its project, what the grant is for, the job's mode and
- * the branch its work is for
+ * @param {{ jobId: string, projectId: string, purpose: GrantPurpose, mode: Job['mode'], baseRef?: string | null, record?: boolean }}
+ * request - The job, its project, what the grant is for, the job's mode, the
+ * branch its work is for, and whether the audit log gets a row
  * @returns {Promise<GitGrant>} The grant
  */
 export const buildGrant = async (
   deps,
-  { jobId, projectId, purpose, mode, baseRef }
+  { jobId, projectId, purpose, mode, baseRef, record = true }
 ) => {
   const project = await deps.services.projects.find(projectId);
   if (!project) {
@@ -342,13 +342,15 @@ export const buildGrant = async (
   }
   grant.transport = transport;
 
-  await deps.services.audit.record({
-    actor: `job:${jobId}`,
-    via: 'executor',
-    action: 'git.grant',
-    target: account.id,
-    data: { projectId, purpose, minted, tools: false },
-  });
+  if (record) {
+    await deps.services.audit.record({
+      actor: `job:${jobId}`,
+      via: 'executor',
+      action: 'git.grant',
+      target: account.id,
+      data: { projectId, purpose, minted, tools: false },
+    });
+  }
 
   await checkCurrent?.();
   checkTransportExpiry(transport, deps.host.now());

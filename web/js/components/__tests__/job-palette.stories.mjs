@@ -1,4 +1,11 @@
-import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+import {
+  expect,
+  mocked,
+  spyOn,
+  userEvent,
+  waitFor,
+  within,
+} from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -14,6 +21,12 @@ export default {
 };
 
 const now = Date.now();
+
+/** @returns {string[]} What was searched for so far */
+const searches = () =>
+  mocked(api.get)
+    .mock.calls.map(([path]) => path.split('&q=')[1])
+    .filter(q => q !== undefined);
 
 /** @type {StoryObj<typeof JobPalette>} */
 export const SameTitle = {
@@ -61,6 +74,8 @@ export const SameTitle = {
       );
       return canvas.getByRole('dialog', { name: 'Run again' });
     });
+    const search = within(dialog).getByRole('searchbox');
+    await expect(search).toHaveFocus();
     const [first, second] = await within(dialog).findAllByRole('link', {
       name: /^Verify the deployment/,
     });
@@ -69,6 +84,9 @@ export const SameTitle = {
     await within(dialog).findByText(/acme-web/);
     await expect(second.parentElement).toHaveTextContent(/acme-api · 2 h ago/);
     await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    await expect(searches()).toEqual(['']);
+    await userEvent.keyboard('build');
+    await waitFor(() => expect(searches()).toEqual(['', 'build']));
     first.addEventListener('click', event => event.preventDefault());
     await userEvent.click(first);
     await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());

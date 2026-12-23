@@ -320,6 +320,8 @@ const lsRemoteBranches = async (deps, account, url) => {
         env: {
           ...minimalEnv(process.env),
           GIT_TERMINAL_PROMPT: '0',
+          // The daemon can have been started in a repository jobs work in.
+          GIT_DIR: '/dev/null',
           ...prepared.env,
         },
         timeoutMs: LS_REMOTE_TIMEOUT_MS,

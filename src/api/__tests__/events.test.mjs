@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { get } from 'node:http';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { cli } from '#cli/__tests__/fixtures/cli.mjs';
 import { createServices } from '#services/index.mjs';
@@ -10,6 +13,7 @@ import { transcriptRows } from '#web/lib/transcript.mjs';
 
 import {
   EVENT_SCOPE_RECHECK_MS,
+  FOLLOW_POLL_MS,
   SESSION_COOKIE_INSECURE,
 } from '../constants.mjs';
 
@@ -292,6 +296,19 @@ describe('SSE events', () => {
       await invalid.body?.cancel();
     }
   );
+
+  it('reads the newest events of a type prefix, down to one', async () => {
+    const appended = await d.services.eventsLog.append('job.progress', {
+      data: { text: 'by prefix' },
+    });
+    await d.services.eventsLog.append('board.updated', {});
+    const newest = await cli(
+      ['events', '--recent', '--type', 'job.', '--limit', '1', '--json'],
+      { env: { VESPIARY_SOCKET: d.socket } }
+    );
+    assert.equal(newest.code, 0, newest.stderr);
+    assert.equal(newest.json().id, appended.id);
+  });
 
   it('replays from the events table after `since`, then streams live events', async () => {
     await d.services.eventsLog.append('alert', {
@@ -615,3 +632,41 @@ it(
     );
   }
 );
+
+it('follows a job with large lines, also for a slow reader', async () => {
+  await d.services.projects.create({
+    name: 'large',
+    sourceKind: 'path',
+    source: '/srv/large',
+  });
+  const job = await d.services.queue.enqueue(
+    { project: 'large', title: 'large lines', prompt: 'p' },
+    { by: 'test' }
+  );
+  const files = d.services.jobs.files(job.id);
+  await mkdir(files.dir, { recursive: true });
+  await writeFile(files.output, `${'"'.repeat(10_000)}\n`.repeat(400));
+  await d.services.queue.cancel(job.id, { by: 'test' });
+
+  // A Unix socket holds far less than the first frame, so it stays unsent
+  // until the client reads.
+  const request = get({
+    socketPath: d.socket,
+    path: `/api/v1/jobs/${job.id}/output?follow=1&tail=500`,
+  });
+  const [response] = await once(request, 'response');
+  await appendFile(files.output, 'last\n');
+  await sleep(1.5 * FOLLOW_POLL_MS);
+
+  let sent = '';
+  for await (const part of response.setEncoding('utf8')) {
+    sent += part;
+  }
+  const chunks = sent
+    .split('\n')
+    .filter(line => line.startsWith('data: {"text"'))
+    .map(line => JSON.parse(line.slice('data: '.length)).text);
+  assert.equal(chunks[0].length, 400 * 10_001);
+  assert.equal(chunks[1], 'last\n');
+  assert.match(sent, /event: end/);
+});

@@ -30,9 +30,9 @@ const sanitize = value => {
  * @param {string} result - Job output
  */
 export const proposals = async ({ store, clock, settings }, job, result) => {
-  const { memorySuggestionModels } = await settings.get('swarm');
+  const { memorySuggestionModels, memoryTokens } = await settings.get('swarm');
   const model = memorySuggestionModels[job.projectId];
-  if (!model) {
+  if (!model || !memoryTokens) {
     return [];
   }
   let prompt;

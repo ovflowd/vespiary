@@ -21,7 +21,9 @@ import { codeBlocksOf } from '#scripts/docs/markdown.mjs';
 import { ROOT, readText } from '#test/repo.mjs';
 import { tarballDownloadSteps } from '#updates/system.mjs';
 
-const version = '0.1.0';
+const packageJson = await readText('package.json');
+/** The release that the install guides and the Compose example name. */
+const { version } = JSON.parse(packageJson);
 
 it('publishes only completed backups without replacing earlier copies', async t => {
   if (process.platform !== 'linux') {

@@ -93,6 +93,9 @@ export const Directory = {
     const inviteDialog = await canvas.findByRole('dialog', {
       name: 'Invite a person',
     });
+    await expect(
+      within(inviteDialog).getByRole('checkbox', { name: 'observer' })
+    ).toHaveAccessibleDescription('Can read the dashboard and ask questions.');
     await userEvent.click(
       within(inviteDialog).getByRole('button', { name: 'Cancel' })
     );
@@ -197,6 +200,34 @@ export const ConnectedProfile = {
       canvas.getByRole('button', { name: 'Add identity for Discord' })
     );
     await canvas.findByRole('dialog');
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const EditPerson = {
+  beforeEach: Profile.beforeEach,
+  render: Directory.render,
+  play: async ({ canvas, userEvent }) => {
+    const patch = spyOn(api, 'patch').mockResolvedValue(person);
+    const edit = await canvas.findByRole('button', {
+      name: `Edit person ${person.name}`,
+    });
+    await userEvent.click(edit);
+    const shown = await canvas.findByRole('dialog');
+    const dialog = within(shown);
+    await userEvent.type(dialog.getByLabelText(/^Name/), ' Jr');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patch).toHaveBeenCalledOnce());
+    const [path, body] = patch.mock.calls[0];
+    await expect(path).toBe(`/people/${person.id}`);
+    await expect(Object.keys(/** @type {object} */ (body)).toSorted()).toEqual([
+      'aliases',
+      'description',
+      'identities',
+      'name',
+      'roles',
+    ]);
+    patch.mockRestore();
   },
 };
 

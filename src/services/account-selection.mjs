@@ -74,7 +74,7 @@ export const resolveAccounts = async (deps, provider, options, all) => {
  * @param {number} now - Check time
  * @param {PickOptions} options - Cooldown
  */
-async function checkAccounts(deps, accounts, now, options) {
+export async function checkAccounts(deps, accounts, now, options) {
   /** @type {Map<string,AccountHold>} */
   const holds = new Map();
   /** @type {Account[]} */

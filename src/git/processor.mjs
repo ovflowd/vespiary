@@ -1,5 +1,4 @@
 import { conflict } from '#core/errors.mjs';
-import { scrubText } from '#core/scrub.mjs';
 
 import { advanceBatch, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
@@ -16,7 +15,12 @@ import { saveOutcome, deliver } from './queue-audit.mjs';
 import { leaseKey, leased } from './queue-lease.mjs';
 import { announce, notify } from './queue-notify.mjs';
 import { digest, policyFor } from './queue-policy.mjs';
-import { requeue, retryTransient, settledWith } from './queue-retry.mjs';
+import {
+  reasonOf,
+  requeue,
+  retryTransient,
+  settledWith,
+} from './queue-retry.mjs';
 import { assertPolicy, retryRepair, verifyRepair } from './repair.mjs';
 import { landingMethod } from './reviewed-range.mjs';
 import { restack, prepareFollowers } from './train.mjs';
@@ -157,9 +161,9 @@ export async function processProject(ctx, p, base) {
 }
 /** @param {Pick<QueueWork,'lane'|'entry'>} work - Failed work
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Lane safety
- * @param {unknown} error - Cause
- * @param {string} reason - Scrubbed cause */
-function park({ lane, entry }, policy, error, reason) {
+ * @param {unknown} error - Cause */
+function park({ lane, entry }, policy, error) {
+  const reason = reasonOf(error);
   const unknown = error instanceof UnknownSwap;
   if (
     unknown ||
@@ -228,17 +232,16 @@ async function processLane(ctx, p, { base, id }) {
     assertReady(entry);
     await advance(ctx, p, { lane, entry, cleanup });
   } catch (error) {
-    const reason = scrubText(String(error)).slice(0, 500);
     if (
       !(error instanceof UnknownSwap) &&
-      retryTransient(lane, entry, reason, ctx.clock.now())
+      retryTransient(lane, entry, error, ctx.clock.now())
     ) {
       restack(lane);
       await saveLane(ctx, old, lane);
       await announce(ctx, p, lane, stopped);
       return;
     }
-    park({ lane, entry }, policy, error, reason);
+    park({ lane, entry }, policy, error);
   }
   restack(lane);
   // A batch prepares its own followers.

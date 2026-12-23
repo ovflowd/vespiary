@@ -4,7 +4,7 @@ import { Modal } from '../../components/dialog.mjs';
 import { SelectField } from '../../components/fields.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { Mirror, download, sourceLink } from './hubs.mjs';
+import { confirmRemovals, Mirror, download, sourceLink } from './hubs.mjs';
 
 const defaults = [
   ['ollama', 'Models · Ollama Library', 'https://ollama.com/library'],
@@ -130,7 +130,7 @@ export const Sources = ({ data, reload, visible = true }) => {
       keepMounted
     >
       <div role="status">${message}</div>
-      <${HubSettings} data=${data} apply=${apply} />
+      <${HubSettings} data=${data} apply=${confirmRemovals(apply)} />
     <//>`;
 };
 

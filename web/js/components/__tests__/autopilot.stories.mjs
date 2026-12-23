@@ -372,6 +372,32 @@ export const Approved = {
       approvedSha: second.head,
     }),
 };
+/** Only the loop starts a triage, so it has no button of its own.
+ * @type {StoryObj} */
+export const Triaged = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path => ({
+      id: path.split('/').at(-1),
+      title: path,
+      state: 'succeeded',
+    }));
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${ReviewRounds}
+      pilot=${{ history: [{ ...first, triage: { jobId: 'j_triage' } }] }}
+    />`,
+  play: async ({ canvas }) => {
+    const review = await canvas.findByRole('button', { name: /^Run again/ });
+    await expect(review).toHaveAccessibleName('Run again: /jobs/j_review');
+    await expect(
+      canvas.getByRole('link', { name: 'Independent triage' })
+    ).toBeVisible();
+    await expect(
+      canvas.getAllByRole('button', { name: /^Run again/ })
+    ).toHaveLength(1);
+  },
+};
 export const StrictPolicy = {
   render: () => loop('fixing', { policy: 'strict' }),
 };

@@ -17,15 +17,7 @@ export const forgeUpdate = async (request, repo, key, patch) => {
     return;
   }
   if (repo.host === 'gitea' && labels) {
-    const available = await request('/labels?limit=50');
-    const ids = labels.map(
-      label =>
-        Array.isArray(available) &&
-        available.find(item => item.name === label)?.id
-    );
-    if (ids.some(id => !Number.isSafeInteger(id))) {
-      throw invalid('A Gitea label was not found');
-    }
+    const ids = await giteaLabels(request, labels);
     await request(`${path}/labels`, { method: 'PUT', body: { labels: ids } });
   }
   if (repo.host !== 'gitea' || state || assignee !== undefined) {
@@ -38,6 +30,36 @@ export const forgeUpdate = async (request, repo, key, patch) => {
       },
     });
   }
+};
+
+/**
+ * Gitea sets labels by ID, and lists at most 50 of them at a time.
+ * @param {ForgeRequest} request - Authenticated repository request
+ * @param {string[]} labels - Names
+ * @returns {Promise<number[]>} Their IDs
+ */
+const giteaLabels = async (request, labels) => {
+  const ids = new Map();
+  for (
+    let page = 1;
+    page <= 100 && labels.some(label => !ids.has(label));
+    page += 1
+  ) {
+    const found = await request(`/labels?limit=50&page=${page}`);
+    if (!Array.isArray(found) || !found.length) {
+      break;
+    }
+    for (const { name, id } of found) {
+      ids.set(name, id);
+    }
+  }
+  return labels.map(label => {
+    const id = ids.get(label);
+    if (!Number.isSafeInteger(id)) {
+      throw invalid('A Gitea label was not found');
+    }
+    return id;
+  });
 };
 
 /**

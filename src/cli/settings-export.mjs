@@ -3,6 +3,7 @@ import { secretPaths, SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { isPlainObject } from '#config/utils.mjs';
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
+import { isFileProject } from '#services/projects.mjs';
 import { isSecretRef } from '#services/secrets.mjs';
 
 /** @import { Client, ExportOptions } from './types.d.ts' */
@@ -154,11 +155,14 @@ const accountSeed = account => ({
  * instance: written settings sections, projects, people and accounts.
  * Secrets are never exported: they become `env:` placeholders, or stay
  * `secret:<id>` refs (only meaningful on the same instance) with
- * `withSecretRefs`.
+ * `withSecretRefs`. Projects with a file remote are left out: an import
+ * would stop at one, since its remote exists on this instance only. People
+ * limited to one keep its name, and an import stops at a name it does not
+ * know, so the warning says to add those projects first.
  *
  * @param {Client} client - The daemon
  * @param {ExportOptions} options - Whether to keep secret refs, and who hears
- * of a section left out
+ * of what is left out
  * @returns {Promise<Record<string, unknown>>} The seed document
  */
 export const exportSeed = async (client, options) => {
@@ -166,10 +170,21 @@ export const exportSeed = async (client, options) => {
   const projects = await client.get('/projects', { includeLegacyCi: true });
   const people = await client.get('/people');
   const accounts = await client.get('/accounts');
+  const files = projects.projects.filter(isFileProject);
+
+  if (files.length > 0) {
+    const names = files.map((/** @type {any} */ project) => project.name);
+
+    options.warn?.(
+      `projects with a file remote left out: ${names.join(', ')}. An import cannot create them: add the remote and these projects on the other instance before you import`
+    );
+  }
 
   return {
     settings,
-    projects: projects.projects.map(projectSeed),
+    projects: projects.projects
+      .filter((/** @type {any} */ project) => !isFileProject(project))
+      .map(projectSeed),
     people: people.people.map(personSeed),
     accounts: accounts.accounts.map(accountSeed),
   };

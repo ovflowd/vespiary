@@ -7,7 +7,8 @@ globalThis.window = /** @type {any} */ ({
   history: { replaceState() {} },
 });
 const { deletionScope } = await import('../history.mjs');
-const { activeCommands } = await import('../bulk.mjs');
+const { activeCommands, removal } = await import('../bulk.mjs');
+const { authState } = await import('../../../lib/session.mjs');
 const { confirmationText } =
   await import('../../../components/bulk-action-bar.mjs');
 
@@ -22,6 +23,23 @@ it('keeps explicit ids separate from matching history filters', () => {
     deletionScope(['one'], { project: '', state: '', q: '' }, true),
     { all: true }
   );
+});
+/** @param {string} relation - Relation filter */
+const reason = relation =>
+  removal({
+    query: { view: 'history', project: '', state: '', q: '', relation },
+    project: '',
+    ids: ['one'],
+    /** Nothing is selected here. */
+    clear() {},
+    /** Nothing is loaded here. */
+    reload: async () => {},
+  })?.allReason;
+it('refuses to delete all matching jobs of a relation, which the server cannot filter by', t => {
+  authState.value = /** @type {any} */ ({ user: { rights: { admin: true } } });
+  t.after(() => (authState.value = null));
+  assert.match(reason('reviewOf') ?? '', /Clear the Relation filter/);
+  assert.equal(reason(''), undefined);
 });
 it('requires the exact count only above 100 matching rows', () => {
   assert.equal(confirmationText(false, 1714), '');

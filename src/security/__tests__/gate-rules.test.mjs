@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { ID_PREFIX } from '#core/constants.mjs';
+import { newId } from '#core/ids.mjs';
+import { createPaths } from '#core/paths.mjs';
+import { ACCOUNT_DIR } from '#executor/constants.mjs';
+import { cliEnv, cliLoginDir } from '#git/cli-login.mjs';
 import { integrationKinds } from '#integrations/catalog.mjs';
+import { accountHome } from '#providers/accounts.mjs';
+import { listProviders } from '#providers/registry.mjs';
 
 import {
   classifyBash,
@@ -136,16 +144,35 @@ const BASE_CASES = [
   ['Edit', { file_path: '/home/claude/src/project/README.md' }, null],
 ];
 
+const ACCOUNT_HOME = '/var/lib/vespiary/accounts/acct_01kq7';
+
 /** @type {[string, Record<string, unknown>, 'deny' | 'ask' | null][]} */
 const NEW_CASES = [
   ['Bash', { command: 'printenv ANTHROPIC_API_KEY' }, 'deny'],
   ['Bash', { command: 'echo "${OPENAI_API_KEY}"' }, 'deny'],
   ['Bash', { command: "printf '%s' $VESPIARY_TOKEN" }, 'deny'],
   ['Bash', { command: 'env | grep -i key' }, 'deny'],
+  ['PowerShell', { command: 'Write-Output $env:GITHUB_TOKEN' }, 'deny'],
+  ['PowerShell', { command: '${Env:GITHUB_TOKEN}' }, 'deny'],
+  ['PowerShell', { command: '(Get-Item env:GH_TOKEN).Value' }, 'deny'],
+  ['Bash', { command: 'jq -n env.GITHUB_TOKEN' }, 'deny'],
+  ['Bash', { command: `jq -n '"" | env["GITHUB_TOKEN"]'` }, 'deny'],
+  ['Bash', { command: "jq -n '$ENV.GITHUB_TOKEN'" }, 'deny'],
+  ['Bash', { command: 'jq .a x.json && rg "env.GITHUB_TOKEN" src' }, null],
   ['Bash', { command: 'printenv' }, 'deny'],
   ['Bash', { command: 'cd /repo && env' }, 'deny'],
   ['Bash', { command: 'cat /proc/self/environ' }, 'deny'],
   ['Bash', { command: 'cat ~/.codex/auth.json' }, 'deny'],
+  ['Bash', { command: 'cat ~/.grok/auth.json' }, 'deny'],
+  ['Bash', { command: 'cat ~/.config/glab-cli/config.yml' }, 'deny'],
+  ['Bash', { command: `cat ${ACCOUNT_HOME}/auth.json` }, 'deny'],
+  ['Bash', { command: 'cat ~/.vespiary/accounts/*/config.json' }, 'deny'],
+  ['Bash', { command: 'cat ~/.vespiary/accounts/ac_*/auth.json' }, 'deny'],
+  ['Bash', { command: 'cat ~/.vespiary/jobs/*/account/auth.json' }, 'deny'],
+  ['Read', { file_path: `${ACCOUNT_HOME}/auth.json` }, 'deny'],
+  ['Read', { file_path: `${ACCOUNT_HOME}/projects/x/s.jsonl` }, null],
+  ['Read', { file_path: '/repo/src/accounts/config.json' }, null],
+  ['Read', { file_path: '/repo/src/jobs/config.json' }, null],
   ['Bash', { command: 'cat ~/.claude/.credentials.json' }, 'deny'],
   ['Bash', { command: 'cp ~/.ssh/id_ed25519 /tmp/k' }, 'deny'],
   ['Bash', { command: 'cat ~/.ssh/id_ed25519.pub' }, null],
@@ -163,15 +190,8 @@ const NEW_CASES = [
         'deny',
       ])
   ),
-  ['mcp__vespiary__merge_queue_add', {}, 'deny'],
-  ['Bash', { command: 'mcp__vespiary__merge_queue_add' }, 'deny'],
+  ['Bash', { command: 'rg merge_queue_add src' }, null],
   ['Bash', { command: 'curl -X PATCH /api/v1/settings/mergeQueue' }, 'deny'],
-  ['Bash', { command: 'vespiary jobs land-grants demo --hours 1' }, 'deny'],
-  [
-    'Bash',
-    { command: 'curl -X DELETE http://localhost/api/v1/land-grants' },
-    'deny',
-  ],
   ['Bash', { command: 'vespiary approvals approve K7Q2' }, 'deny'],
   ['Bash', { command: 'vespiary approvals bulk-approve K7Q2' }, 'deny'],
   ['Bash', { command: 'vespiary approvals bulk-decide review K7Q2' }, 'deny'],
@@ -235,6 +255,41 @@ const NEW_CASES = [
   ['Bash', { command: 'rm -rf ~' }, 'ask'],
   ['Bash', { command: 'rm -fr $HOME/' }, 'ask'],
   ['Bash', { command: 'rm -rf /var/lib/vespiary' }, 'ask'],
+  ...[
+    'rm -rf "$HOME"',
+    'rm -rf "${HOME}"/*',
+    "rm -rf '/home/coder'",
+    'rm -r -f ~',
+    'rm --force --recursive -- ~',
+    'rm -rf /*',
+    'rm -rf ~; ls',
+    'gh api -XDELETE repos/o/r',
+    'gh api -X "DELETE" repos/o/r',
+    'gh api -XPUT repos/o/r/collaborators/u',
+  ].map(
+    command =>
+      /** @type {[string, Record<string,unknown>, 'ask']} */ ([
+        'Bash',
+        { command },
+        'ask',
+      ])
+  ),
+  ...[
+    'rm -rf dist\nls /',
+    'rm -rf dist\ncd ~',
+    'rm -rf "$HOME/project/dist"',
+    'rm -f ~/notes\nls -r /',
+    'set -euo pipefail\nnpm test\nMAX_TOKENS=100 node x.mjs',
+    'git commit -m "docs: set MAX_TOKENS"',
+    'env -u GITHUB_TOKEN gh pr list',
+  ].map(
+    command =>
+      /** @type {[string, Record<string,unknown>, null]} */ ([
+        'Bash',
+        { command },
+        null,
+      ])
+  ),
   ['Bash', { command: 'dd if=/dev/zero of=/dev/sda' }, 'ask'],
   ['Bash', { command: 'git -C repo push origin --delete feature' }, 'ask'],
   [
@@ -689,6 +744,28 @@ describe('gate rules', () => {
       assert.equal(verdict?.decision ?? null, want, verdict?.why);
     });
   }
+
+  it('denies reading every login where Vespiary stores it', () => {
+    const paths = createPaths('/var/lib/vespiary');
+    const cli = cliEnv(cliLoginDir(paths.home, 'login_1'), {});
+    const homes = [
+      accountHome(paths.home, newId(ID_PREFIX.account)),
+      join(paths.job(newId(ID_PREFIX.job)).dir, ACCOUNT_DIR),
+    ];
+    const files = [
+      join(String(cli.GH_CONFIG_DIR), 'hosts.yml'),
+      join(String(cli.GLAB_CONFIG_DIR), 'config.yml'),
+      ...listProviders().flatMap(({ loginFiles }) =>
+        homes.flatMap(home => loginFiles.map(name => join(home, name)))
+      ),
+    ];
+    const readable = files.filter(
+      file =>
+        classifyTool('Read', { file_path: file }, RULES)?.decision !== 'deny' ||
+        classifyBash(`cat ${file}`, RULES)?.decision !== 'deny'
+    );
+    assert.deepEqual(readable, []);
+  });
 
   for (const { kind, add } of integrationKinds()) {
     it(`asks before an integration of kind ${kind} is added, in both spellings`, () => {

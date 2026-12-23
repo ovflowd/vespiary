@@ -287,6 +287,12 @@ describe('MCP for people: the operator role and its tools', () => {
     const blocked = await call(operator, 'node_undrain', { node: nodeId });
     assert.match(blocked.text, /E_CONFLICT: an update of claude is pending/);
     await d.services.kv.delete('updates', `request:${nodeId}`);
+    await d.services.kv.set('updates', 'rollout', {
+      nodes: [{ id: nodeId, state: 'installing' }],
+    });
+    const rolling = await call(operator, 'node_undrain', { node: nodeId });
+    assert.match(rolling.text, /E_CONFLICT: Cluster update in progress/);
+    await d.services.kv.delete('updates', 'rollout');
     const back = await ok(operator, 'node_undrain', { node: nodeId });
     assert.equal(back.data.node.draining, false);
 
@@ -415,7 +421,18 @@ describe('MCP for people: the operator role and its tools', () => {
     assert.equal(JSON.stringify(accounts.data).includes('sk-ant'), false);
     const limits = await ok(observer, 'usage_limits', {});
     assert.deepEqual(limits.data.limits, []);
+    // Its token ran out, but the sign-in renews itself at the next use.
+    await d.services.git.createAccount({
+      label: 'renews',
+      host: 'gitlab.example.test',
+      hostType: 'gitlab',
+      method: 'oauth',
+      clientId: 'app',
+      secret: JSON.stringify({ accessToken: 'old', refreshToken: 'next' }),
+      expiresAt: 1,
+    });
     const git = await ok(observer, 'git_overview', {});
+    assert.equal(git.data.accounts[0].expiresAt, null);
     assert.deepEqual(git.data.projects[0].project, 'demo');
     const updates = await ok(observer, 'updates_status', {});
     assert.equal(updates.data.nodes[0].id, d.daemon.ctx.nodeId);
@@ -470,6 +487,7 @@ describe('MCP for people: the operator role and its tools', () => {
       project: project.id,
       capability: 'pulls',
       access: 'write',
+      client: { name: 'node' },
     });
     await d.services.projects.remove(project.id);
     await d.services.git.removeAccount(account.id);
@@ -487,6 +505,13 @@ describe('MCP for people: the operator role and its tools', () => {
       approval_ref: asked.data.ref,
     });
     assert.equal(changed.data.policy.retentionDays, 27);
+    const [entry] = await d.services.audit.list({
+      action: 'git.policy.update',
+    });
+    assert.deepEqual(entry?.data, {
+      fields: ['retentionDays'],
+      client: { name: 'node' },
+    });
     const defaults = await ok(admin, 'git_policy', {});
     assert.equal(defaults.data.policy.retentionDays, 2);
   });

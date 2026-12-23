@@ -27,6 +27,7 @@ import {
 } from '../constants.mjs';
 import { supportsAnchoredWalk } from '../directory.mjs';
 import { requireAllowedFetch } from '../held.mjs';
+import { FILE_OP_RESULTS } from '../protocol.mjs';
 import { createFileHolds, createFileShare, shareState } from '../share.mjs';
 
 /** @import { FileHolds, FileShare, FilesConfig } from '../types.d.ts' */
@@ -322,6 +323,22 @@ describe('file share reads', () => {
 
     assert.equal(listing.entries.length, 500);
     assert.equal(listing.truncated, true);
+  });
+
+  it('answers for a file dated before 1970 as the primary accepts it', async () => {
+    await using node = await setup();
+    const old = new Date('1969-12-31T00:00:00Z');
+    await utimes(join(node.outbox, 'hello.txt'), old, old);
+    const pending = node.share['files.ls']({ root: 'outbox' });
+
+    if (!supported) {
+      await rejectsWith(pending, 'E_FORBIDDEN');
+      return;
+    }
+    const listed = await pending;
+    const { entries } = FILE_OP_RESULTS['files.ls'].parse(listed);
+
+    assert.equal(entries[0]?.mtime, old.getTime());
   });
 
   it('stats a file with its sha256', async () => {

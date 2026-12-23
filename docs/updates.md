@@ -335,7 +335,7 @@ not there fails with the key's id: refresh the keys, upgrade Vespiary and instal
 | Installed as                                      | Command                                                                                                                                                                                                                                                                         |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An agent CLI in a prefix root owns                | `sudo npm install --global --prefix <prefix> --no-fund --no-audit --allow-scripts=<package> <package>@<version>`                                                                                                                                                                |
-| An agent CLI baked into the image (`/opt/agents`) | Rebuild with `--build-arg CLAUDE_CODE_VERSION=<version>` (or `CODEX_VERSION`), or install a newer copy into the data volume with `vespiary install agents`                                                                                                                      |
+| An agent CLI baked into the image (`/opt/agents`) | Rebuild with `--build-arg CLAUDE_CODE_VERSION=<version>` (or `CODEX_VERSION`) and, once you reviewed the terms, `--build-arg ACCEPT_AGENT_TERMS=true`, or install a newer copy into the data volume with `vespiary install agents`                                              |
 | An agent CLI from somewhere else                  | None: update it the way it was installed                                                                                                                                                                                                                                        |
 | A system package                                  | `sudo apt-get update && sudo apt-get install --only-upgrade -y <package>`, `sudo pacman -Syu` (Arch does not support partial upgrades) or `sudo dnf upgrade -y <package>`                                                                                                       |
 | A runtime from its own installer (Ollama)         | None: update it the way it was installed                                                                                                                                                                                                                                        |
@@ -402,12 +402,14 @@ vespiary updates cluster cancel
 vespiary updates apply vespiary --node <id>
 ```
 
-The plan survives restarts in the primary store. The primary goes first and must pass health
-checks even when it needs no install. Satellites follow in ascending node ID order, one at a
-time. Current satellites are skipped. A pause prevents new installs. Cancel releases a pending
-drain and ends the plan after any in-flight install and recovery. Each control and transition is
-audited under `updates.cluster.*`. The admin endpoint is `POST /updates/cluster` with an `action`
-of `preview`, `start`, `status`, `pause`, `resume` or `cancel` and an optional `node`.
+The plan survives restarts in the primary store. The primary goes first and must pass health checks
+even when it needs no install. Satellites follow in ascending node ID order, one at a time. Current
+satellites are skipped. One that is offline is listed and skipped too, so update it once it is back.
+One that goes offline during the update gets 15 minutes to return before it is skipped. A pause
+prevents new installs. Cancel releases a pending drain and ends the plan after any in-flight install
+and recovery. Each control and transition is audited under `updates.cluster.*`. The admin endpoint
+is `POST /updates/cluster` with an `action` of `preview`, `start`, `status`, `pause`, `resume` or
+`cancel` and an optional `node`.
 
 1. The primary drains the node and waits up to 15 minutes for leases and runner slots to clear.
    A timeout stops the plan without killing work. A pre-existing drain is preserved.
@@ -423,8 +425,6 @@ of `preview`, `start`, `status`, `pause`, `resume` or `cancel` and an optional `
    the rollout. If recovery is unavailable, the node stays drained. After 37 minutes without a
    verified result the primary stops waiting. Inspect the card, node logs and doctor before
    repairing the node and starting a fresh preview. Package rollback does not revert store data.
-   A daemon of version 0.3.0-rc.4 or older cannot file review follow-ups in a store a newer one
-   has opened. Review loops with something to file then wait until the daemon is updated again.
 
 ### Deployment channels
 
@@ -436,6 +436,9 @@ of `preview`, `start`, `status`, `pause`, `resume` or `cancel` and an optional `
 - **Docker** uses the official image's daemon supervisor with a persistent writable data volume.
   It starts the new package in the container and remembers the healthy installation on the
   volume. It needs no Docker socket. Rebuild or pull the image for base OS and runtime changes.
+  To go back to an older version, stop the container, restore the backup, delete `.active-release`
+  from the data volume and then start the older image. With that file in place, the container
+  keeps running the newer version.
 - **Coder** nodes show the template path. Change the version in the workspace template and
   rebuild the workspace. Vespiary skips these installs.
 - Nodes predating this update protocol need a one-time bootstrap upgrade. A missing channel

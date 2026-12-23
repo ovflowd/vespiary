@@ -133,14 +133,20 @@ export class SlackPlatform extends PlatformBase {
     this.#app = app;
 
     try {
-      await app.start();
-
+      // Both check the bot token, before the socket opens.
+      await app.init();
       const auth = await app.client.auth.test();
+
+      // Stopped meanwhile: starting now would open a socket nobody closes.
+      if (this.#app !== app) {
+        return;
+      }
 
       this.#botUserId = auth.user_id ?? null;
       this.setAccount(
         auth.team ? `${auth.user}@${auth.team}` : (auth.user ?? null)
       );
+      await app.start();
       this.setStatus('connected');
     } catch (error) {
       const code = slackError(error);
@@ -357,6 +363,9 @@ export class SlackPlatform extends PlatformBase {
       token: this.#secrets.botToken ?? '',
       receiver,
       logger,
+      // Otherwise the constructor checks the token in a promise nobody
+      // handles, and a refused one ends the daemon.
+      deferInitialization: true,
     });
 
     app.event('message', async ({ event }) =>

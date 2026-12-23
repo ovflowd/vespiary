@@ -5,7 +5,7 @@ import { missingCliMessage } from '#core/cli-missing.mjs';
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
-import { createDetector } from '#providers/detector.mjs';
+import { createDetector, detectorOf } from '#providers/detector.mjs';
 import { describeReset } from '#providers/limits.mjs';
 import { homeLogins } from '#providers/login-files.mjs';
 import { adapterRoleProblem } from '#providers/roles.mjs';
@@ -171,7 +171,7 @@ export class SessionSetup {
     this.env = env;
     this.identity = identity;
     this.settingsOf = settingsOf;
-    this.detector = createDetector({ env, getProvider });
+    this.detector = detectorOf(ctx) ?? createDetector({ env, getProvider });
     this.gateConfigFile = join(ctx.paths.home, GATE_CONFIG_FILE);
     this.filesDir = join(identity.dir, '.vespiary');
   }

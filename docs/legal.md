@@ -27,8 +27,9 @@ matches the
 repository. Providers can change their terms independently.
 
 Owners can also open a pending review from the notification center. Terms notices stay unread
-until someone acknowledges that version. Choose **terms** in **Chat delivery** to include them
-in private digests. On Overview, **Review all** opens one dialog with a separate checkbox for each
+until someone acknowledges that version. Keep the category
+**Terms** on under **Profile → Notifications** to include them in private digests. On Overview,
+**Review all** opens one dialog with a separate checkbox for each
 connection. Each acknowledgement uses its own challenge.
 
 The CLI prompts interactively. For unattended creation and first installs, including through

@@ -35,7 +35,7 @@ function actionOf({ resolved, cta }, severity, may) {
   return resolved || notice || (right && !may(right)) ? '' : (cta ?? '');
 }
 
-/** Group repeats, with alerts that are over apart from open ones.
+/** Group repeats, with alerts that are over apart from open ones and by reason.
  * @param {LiveEvent[]} events - Newest first
  * @param {Map<string,string>} names - Visible subjects
  * @param {string} query - Search
@@ -48,6 +48,7 @@ export function groupAlerts(events, names, query = '', may = () => true) {
     const ref = d.accountId ?? d.orchestratorId ?? subject?.id ?? id;
     return JSON.stringify([
       Boolean(d.resolved),
+      d.resolution,
       d.dedupeKey ?? [d.kind, ref, d.alertTitle ?? d.text],
     ]);
   });

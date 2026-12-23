@@ -1,4 +1,5 @@
 import { forbidden, invalid, unavailable } from '#core/errors.mjs';
+import { redactUserinfo } from '#core/url.mjs';
 
 import { SUBMISSION_TIMEOUT_MS, TELEGRAM_API_ROOT } from '../constants.mjs';
 import { runDetached } from '../utils.mjs';
@@ -54,6 +55,16 @@ const PARSE_ERROR = /parse entities/i;
 const MENTION_UNSAFE = /[<>&"]/g;
 
 /**
+ * A native signal for grammY, which accepts it but types signals using
+ * abort-controller.
+ *
+ * @param {AbortSignal} signal - The signal
+ * @returns {Parameters<Bot['init']>[0]} The same signal
+ */
+const asGrammySignal = signal =>
+  /** @type {Parameters<Bot['init']>[0]} */ (/** @type {unknown} */ (signal));
+
+/**
  * Telegram through grammY, long polling (no public URL). The bot must be a
  * member of the group; reactions need it to be an administrator, and private
  * chats need the person to have started the bot once.
@@ -98,7 +109,11 @@ export class TelegramPlatform extends PlatformBase {
        */
       bot: () => this.#bot,
       token: secrets.botToken ?? '',
-      apiRoot: String(channel.options?.apiRoot ?? TELEGRAM_API_ROOT),
+      // grammY refuses a trailing slash.
+      apiRoot: String(channel.options?.apiRoot ?? TELEGRAM_API_ROOT).replace(
+        /\/+$/,
+        ''
+      ),
     };
   }
 
@@ -117,7 +132,9 @@ export class TelegramPlatform extends PlatformBase {
     this.setStatus('connecting');
 
     /** @type {Bot} */
-    const bot = new library.Bot(this.#files.token);
+    const bot = new library.Bot(this.#files.token, {
+      client: { apiRoot: this.#files.apiRoot },
+    });
 
     this.#bot = bot;
     bot.catch((/** @type {BotError} */ error) =>
@@ -300,26 +317,40 @@ export class TelegramPlatform extends PlatformBase {
    * Checks the token and learns the bot's account.
    *
    * @param {Bot} bot - The new bot
-   * @returns {Promise<boolean>} False when Telegram refused the token
+   * @returns {Promise<boolean>} False when the server refused the token or
+   * gave no usable answer, or the channel was stopped meanwhile
    */
   async #init(bot) {
+    // grammY retries without end, and the hub restarts one channel at a time:
+    // a wrong address would hold up the others.
+    const limit = AbortSignal.timeout(SUBMISSION_TIMEOUT_MS);
+
     try {
-      await bot.init();
+      await bot.init(asGrammySignal(limit));
     } catch (error) {
+      if (this.#bot !== bot) {
+        return false;
+      }
+
       // 401 is a well-formed token Telegram does not know; a malformed one
       // answers 404.
       const code = errorCode(error);
       const refused = code === 401 || code === 404;
+      let detail = String(error);
 
-      this.setStatus(
-        'error',
-        refused
-          ? 'invalid bot token (check it with @BotFather)'
-          : String(error),
-        refused ? 'credentials' : null
-      );
+      if (refused) {
+        detail = 'invalid bot token (check it with @BotFather)';
+      } else if (limit.aborted) {
+        detail = `no usable answer from ${redactUserinfo(this.#files.apiRoot)}`;
+      }
+
+      this.setStatus('error', detail, refused ? 'credentials' : null);
       this.#bot = null;
 
+      return false;
+    }
+
+    if (this.#bot !== bot) {
       return false;
     }
 
@@ -494,10 +525,7 @@ export class TelegramPlatform extends PlatformBase {
     }
 
     const deadline = AbortSignal.timeout(SUBMISSION_TIMEOUT_MS);
-    // grammY accepts native signals but types them using abort-controller.
-    const signal = /** @type {Parameters<Bot['api']['sendMessage']>[3]} */ (
-      /** @type {unknown} */ (deadline)
-    );
+    const signal = asGrammySignal(deadline);
     /**
      * Bounds the HTTP request while allowing a submitted message to finish.
      * @param {string} body - Text to submit

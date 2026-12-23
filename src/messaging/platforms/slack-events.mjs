@@ -180,6 +180,23 @@ const quotedOf = (event, { botUserId, isBotThread }) => {
 };
 
 /**
+ * A message's text as the person typed it: Slack wraps links in angle brackets
+ * and escapes `&`, `<` and `>`. It also links bare names such as `build.sh`,
+ * which stay as they are. Links come first, or a typed `<https://...>` would
+ * lose its brackets too.
+ *
+ * @param {string} text - Slack mrkdwn
+ * @returns {string} The text
+ */
+const typedText = text =>
+  text
+    .replaceAll(/<https?:\/\/([^|>]+)\|\1>/g, '$1')
+    .replaceAll(/<(https?:[^|>]+)(?:\|[^>]*)?>/g, '$1')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+
+/**
  * Normalizes a person's message event.
  *
  * @param {SlackMessage & { user: string }} event - The event
@@ -196,9 +213,11 @@ export const normalizeMessage = (event, context) => {
     chatId: event.channel,
     messageId: encodeId(event.channel, event.ts),
     sender: { platformId: event.user, displayName: null },
-    text: mention
-      ? raw.replace(new RegExp(String.raw`^\s*${mention}[\s,:]*`), '')
-      : raw,
+    text: typedText(
+      mention
+        ? raw.replace(new RegExp(String.raw`^\s*${mention}[\s,:]*`), '')
+        : raw
+    ),
     attachments: (event.files ?? []).map(file =>
       attachmentOf(file, context.botToken)
     ),

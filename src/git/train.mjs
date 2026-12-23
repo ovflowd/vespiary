@@ -1,5 +1,3 @@
-import { scrubText } from '#core/scrub.mjs';
-
 import { settleBatches } from './batch.mjs';
 import { resetEntry } from './edit-entry.mjs';
 import { check, integrate } from './integration.mjs';
@@ -128,7 +126,7 @@ export async function prepare(
   } catch (err) {
     // The failure may disappear if the earlier candidate never lands. Until
     // then a repeat would dispatch the same workers again.
-    if (!transient(scrubText(String(err)))) {
+    if (!transient(err)) {
       e.deferred = parent.candidate;
     }
     ctx.log.warn(

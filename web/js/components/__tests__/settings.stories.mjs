@@ -20,11 +20,13 @@ import {
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
+import { toasts } from '../../lib/toast.mjs';
 import { ProfileForm } from '../../pages/git/profile-form.mjs';
 import { SettingsPage } from '../../pages/settings.mjs';
 import { activityLimit } from '../../pages/settings/dashboard.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { ProviderTable } from '../providers.mjs';
+import { Toasts } from '../toasts.mjs';
 import {
   expectCardGaps,
   expectFooterPadding,
@@ -79,7 +81,7 @@ export default {
   title: 'Pages/Settings',
   component: SettingsPage,
   decorators: [main],
-  beforeEach: ({ args }) => {
+  beforeEach: ({ args, parameters }) => {
     const section = args.section ?? 'messaging';
     const schema = schemas[/** @type {keyof typeof schemas} */ (args.section)];
     const real = globalThis.fetch;
@@ -90,7 +92,7 @@ export default {
     });
     save.mockClear();
     const value = schema
-      ? schema.parse(undefined)
+      ? schema.parse(parameters.stored)
       : {
           channels: [],
           prefix: 'chat',
@@ -388,12 +390,11 @@ export const RunnersSearch = sectionSearch('runners', 'approval');
 /**
  * Holds each response in the reset flow so the form can be checked during both.
  * @param {'orchestrator' | 'swarm'} section - The section to reset
- * @param {string} label - The field to edit
- * @param {string} edit - The draft value
- * @param {string | number} defaultValue - The reset field value
+ * @param {{ label: string, edit: string, defaultValue: string | number }} field - The field to edit, its draft value and its value once reset
+ * @param {Record<string, unknown>} kept - Stored values the reset keeps
  * @returns {StoryObj<typeof SettingsPage>} The reset interaction
  */
-const resetPending = (section, label, edit, defaultValue) => {
+const resetPending = (section, { label, edit, defaultValue }, kept) => {
   const reset = fn();
   const reload = fn();
   let write = Promise.withResolvers();
@@ -401,6 +402,7 @@ const resetPending = (section, label, edit, defaultValue) => {
 
   return {
     args: { section, tab: '' },
+    parameters: { stored: kept },
     decorators: [story => html`${story()}<${ConfirmHost} />`],
     beforeEach: () => {
       const fetch = globalThis.fetch;
@@ -411,7 +413,10 @@ const resetPending = (section, label, edit, defaultValue) => {
       globalThis.fetch = async (input, init) => {
         if (String(input).endsWith(`/settings/${section}`)) {
           if (init?.method === 'PUT') {
-            reset();
+            reset(
+              JSON.parse(String(init.body)),
+              new Headers(init.headers).get('if-match')
+            );
             await write.promise;
           } else if (reset.mock.calls.length) {
             reload();
@@ -445,6 +450,11 @@ const resetPending = (section, label, edit, defaultValue) => {
       });
       await userEvent.click(confirm);
       await waitFor(() => expect(reset).toHaveBeenCalledTimes(1));
+      const stored = Object.entries(schemas[section].parse(kept));
+      await expect(reset).toHaveBeenCalledWith(
+        Object.fromEntries(stored.filter(([key]) => key in kept)),
+        '"0"'
+      );
       for (const control of [field, resetButton, saveButton, discard]) {
         await expect(control).toBeDisabled();
       }
@@ -466,9 +476,12 @@ const resetPending = (section, label, edit, defaultValue) => {
 
 export const SwarmResetPending = resetPending(
   'swarm',
-  'Memory Tokens',
-  '2600',
-  1500
+  { label: 'Memory Tokens', edit: '2600', defaultValue: 1500 },
+  {
+    nodeModels: [{ nodeId: 'n_demo', provider: 'claude' }],
+    memory: { maxTotal: '50%' },
+    maxConcurrentJobs: 6,
+  }
 );
 /** @type {StoryObj<typeof SettingsPage>} */
 export const ConsoleSettings = {
@@ -486,10 +499,52 @@ export const ConsoleSettings = {
 };
 export const OrchestratorResetPending = resetPending(
   'orchestrator',
-  'Prompt Append',
-  'New draft prompt',
-  ''
+  { label: 'Prompt Append', edit: 'New draft prompt', defaultValue: '' },
+  { instances: [{ id: 'docs', provider: 'codex' }] }
 );
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const ResetChangedElsewhere = {
+  args: { section: 'orchestrator', tab: '' },
+  decorators: [story => html`${story()}<${ConfirmHost} /><${Toasts} />`],
+  beforeEach: () => {
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) =>
+      init?.method === 'PUT'
+        ? Response.json(
+            {
+              error: {
+                code: 'E_CONFLICT',
+                message:
+                  'settings section orchestrator changed (version 2, expected 1)',
+              },
+            },
+            { status: 409 }
+          )
+        : fetch(input, init);
+    return () => {
+      globalThis.fetch = fetch;
+      toasts.value = [];
+    };
+  },
+  play: async ({ canvas }) => {
+    const reset = await canvas.findByRole('button', {
+      name: 'Reset to defaults',
+    });
+    await userEvent.type(canvas.getByLabelText('Prompt Append'), 'My draft');
+    await userEvent.click(reset);
+    const confirm = await canvas.findByRole('button', { name: 'Reset' });
+    await userEvent.click(confirm);
+    const refusal = await canvas.findByText(
+      'Settings changed elsewhere. Review them and reset again.'
+    );
+    await expect(refusal).toBeVisible();
+    await waitFor(() => expect(reset).toBeEnabled());
+    await expect(canvas.getByLabelText('Prompt Append')).toHaveValue(
+      'My draft'
+    );
+  },
+};
 
 /** @type {StoryObj<typeof SettingsPage>} */
 export const Dashboard = {

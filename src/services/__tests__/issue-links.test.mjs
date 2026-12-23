@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { issueContext, closingRefs } from '#services/issues/references.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -230,6 +231,7 @@ for (const discovery of ['overflow', 'error', 'pull', 'retry']) {
       const pending = await services.kv.keys('issue.outcomes');
       assert.deepEqual(pending, staged);
       offlineForge = false;
+      fixture.clock.advance(10 * MINUTE_MS);
       await services.issues.drain();
     }
     assert.equal(writes.length, issues.length);

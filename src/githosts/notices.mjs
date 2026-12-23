@@ -1,3 +1,4 @@
+import { signInExpiry } from '#git/credentials.mjs';
 import { item } from '#services/notification-sources.mjs';
 
 import { catalogue } from './catalogue.mjs';
@@ -31,7 +32,7 @@ export const gitHostNotices = async (services, now, rows) => {
         ])
       );
     }
-    const expiry = account.expiresAt;
+    const expiry = signInExpiry(account, now);
     if (state && expiry !== null && expiry - now <= week) {
       rows.push(
         item('account', `${account.id}:expiry:${expiry}`, [

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { apiCredential } from '#git/credentials.mjs';
 import { createDeviceFlows } from '#git/device.mjs';
+import { doctorChecks } from '#git/doctor.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
+import { accountView } from '#git/job-tools.mjs';
+import { gitIntegrations } from '#integrations/kinds/git.mjs';
 import { notifications } from '#services/notifications.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -21,6 +25,7 @@ import {
   inspect,
 } from '../inspection.mjs';
 import { addressAllowed, guardedFetch, targetUrl } from '../network.mjs';
+import { gitHostNotices } from '../notices.mjs';
 import { requestPermission } from '../requests.mjs';
 import { createManagedAccount, prepareDevice } from '../sign-in.mjs';
 
@@ -484,6 +489,87 @@ describe('git host connections', () => {
       }
     });
   }
+});
+
+it('leaves an idle GitLab sign-in alone, renews it on use and says when it is dead', async () => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  const baseUrl = presets.gitlab;
+  const fake = fakeHost({ kind: 'gitlab', baseUrl });
+  let now = NOW;
+  let issued = NOW;
+  let dead = false;
+  /** @type {typeof fake.fetch} */
+  const fetch = async (url, init) => {
+    if (url === `${baseUrl}/oauth/token`) {
+      if (dead) {
+        return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      }
+      issued = now;
+      return Response.json({
+        access_token: `token-${issued}`,
+        refresh_token: 'refresh-token',
+        expires_in: 7200,
+      });
+    }
+    const bearer = new Headers(init?.headers).get('authorization');
+    const live = bearer?.endsWith(`-${issued}`) && now < issued + 7200_000;
+    return bearer && !live
+      ? Response.json({}, { status: 401 })
+      : fake.fetch(url, init);
+  };
+  const deps = { services, host: { now: () => now, fetch } };
+  const devices = createDeviceFlows({ ...deps, log: { warn() {} } });
+  try {
+    const input = await prepareDevice(deps, {
+      label: 'team',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'oauth',
+      clientId: 'client',
+      isDefault: true,
+      permissions: { baseUrl, auth: 'device', selection: { code: 'write' } },
+    });
+    const { id } = await devices.start('admin', input);
+    await devices.pollNow(id, 'admin');
+  } finally {
+    devices.stop();
+  }
+
+  const threeHours = 3 * 60 * 60_000;
+  now += threeHours;
+  const idle = await services.git.getAccount('team');
+  assert.ok(idle.expiresAt && idle.expiresAt < now);
+  assert.equal(accountView(idle).expiresAt, null);
+  /** @type {Parameters<typeof gitHostNotices>[2]} */
+  const notices = [];
+  await gitHostNotices(services, now, notices);
+  assert.equal(notices.length, 0);
+  const checks = await doctorChecks(services, now);
+  const checked = checks.find(check => check.id === 'git-account-team');
+  assert.match(checked?.detail ?? '', /not tested yet/);
+  const [listed] = await gitIntegrations.list(services, {
+    now,
+    tests: new Map(),
+  });
+  assert.equal(listed.status, 'ok');
+
+  const verified = await verifyConnection(deps, idle);
+  assert.deepEqual(verified.connection?.needs, {});
+  now += threeHours;
+  const credential = await apiCredential(deps, verified);
+  assert.equal(credential.token, `token-${now}`);
+
+  now += threeHours;
+  dead = true;
+  const current = await services.git.getAccount('team');
+  const rejected = await verifyConnection(deps, current);
+  assert.deepEqual(rejected.connection?.needs, {
+    profile: 'read',
+    code: 'write',
+  });
+  await gitHostNotices(services, now, notices);
+  assert.match(notices[0].title, /needs more permissions/);
 });
 
 describe('git host grants and network policy', () => {

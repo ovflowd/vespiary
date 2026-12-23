@@ -199,9 +199,11 @@ const useShortcuts = (narrow, slot) => {
       return undefined;
     }
     const trigger = opener;
-    const frame = requestAnimationFrame(() =>
-      slot.current?.querySelector('button')?.focus()
-    );
+    const frame = requestAnimationFrame(() => {
+      if (!slot.current?.contains(document.activeElement)) {
+        slot.current?.querySelector('button')?.focus();
+      }
+    });
     return () => {
       cancelAnimationFrame(frame);
       if (!chatOpen.peek()) {

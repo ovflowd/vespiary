@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 
@@ -517,6 +519,77 @@ describe('whatsapp platform', () => {
       code: 'E_INVALID',
     });
     await platform.stop();
+  });
+
+  // The library's own socket: only its event buffer shows what reaches the
+  // adapter of a message that the phone hands over.
+  it('ignores a message the phone hands over later, even without a request id, because the phone chooses its sender', async t => {
+    const { proto } = baileys;
+    const { Type } = proto.Message.ProtocolMessage;
+    const participant = `${ALICE}@s.whatsapp.net`;
+    const { fake, platform, seen } = await setup({ linked: true });
+    const silent = createServer().listen(0, '127.0.0.1');
+    t.after(() => silent.close());
+    await once(silent, 'listening');
+    const { port } = /** @type {import('node:net').AddressInfo} */ (
+      silent.address()
+    );
+    /** @type {ReturnType<typeof baileys.makeWASocket>[]} */
+    const sockets = [];
+    Object.assign(fake.lib, {
+      /** @param {baileys.UserFacingSocketConfig} config */
+      makeWASocket: config => {
+        const socket = baileys.makeWASocket({
+          ...config,
+          waWebSocketUrl: `ws://127.0.0.1:${port}`,
+        });
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    await platform.start();
+    t.after(() => platform.stop());
+
+    await sockets[0].upsertMessage(
+      {
+        key: { id: 'P1', remoteJid: `${BOT}@s.whatsapp.net`, fromMe: true },
+        message: {
+          protocolMessage: {
+            type: Type.PEER_DATA_OPERATION_REQUEST_RESPONSE_MESSAGE,
+            peerDataOperationRequestResponseMessage: {
+              peerDataOperationResult: [GROUP, participant].map(remoteJid => ({
+                placeholderMessageResendResponse: {
+                  webMessageInfoBytes: proto.WebMessageInfo.encode({
+                    key: { id: 'IN1', remoteJid, participant },
+                    message: { conversation: 'invented' },
+                  }).finish(),
+                },
+              })),
+            },
+          },
+        },
+      },
+      'notify'
+    );
+    // Another id first: the library merges messages with one id that arrive
+    // together, which would hide the invented one.
+    for (const [id, conversation] of [
+      ['IN2', 'from alice'],
+      ['IN1', 'sent again'],
+    ]) {
+      await sockets[0].upsertMessage(
+        {
+          key: { id, remoteJid: GROUP, participant },
+          message: { conversation },
+        },
+        'notify'
+      );
+      await waitUntil(() => seen.messages.at(-1)?.text === conversation);
+    }
+    assert.deepEqual(
+      seen.messages.map(message => message.text),
+      ['from alice', 'sent again']
+    );
   });
 
   it('turns reaction messages into reactions', async () => {

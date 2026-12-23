@@ -401,10 +401,10 @@ export const QueuePage = () => {
   /** @type {any[]} */
   const projectList = projects.data?.projects ?? [];
   const queueable = projectList.filter(item => !deniedReason('queue', item));
-  const { key, jobs } = useJobs(query);
+  const merging = isAdmin() && location.value.query.get('view') === 'merge';
+  const { key, jobs } = useJobs(query, merging);
   const merges = useMergeQueue();
   const entries = mergeEntries(merges.data);
-  const merging = isAdmin() && location.value.query.get('view') === 'merge';
   const selection = useSelection([key]);
   /** Closes the dialog and reloads. */
   const queued = () => {

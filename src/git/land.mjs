@@ -206,6 +206,7 @@ export async function access(ctx, project, cleanup, entry) {
     projectId: project.id,
     purpose: 'push',
     mode: 'rw',
+    record: entry.state === 'landing',
   });
   const transport = await prepareTransport(ctx.paths.home, grant.transport);
   defer(transport.dispose);
@@ -302,11 +303,7 @@ export class UnknownSwap extends Error {
  * @param {Lane} lane - Protected branch
  * @param {Entry} entry - Tested candidate */
 export async function ciReady(ctx, project, lane, entry) {
-  await using cleanup = new AsyncDisposableStack();
-  const ready = await requiredCheckReader(ctx, project, lane.base, async () => {
-    const { grant } = await access(ctx, project, cleanup, entry);
-    return grant.transport;
-  });
+  const ready = await requiredCheckReader(ctx, project, lane.base);
   const policy = await policyFor(ctx, project);
   if (policy.pauseOnRedBase && entry.base) {
     try {

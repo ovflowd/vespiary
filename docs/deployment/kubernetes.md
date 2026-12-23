@@ -7,10 +7,6 @@ of a primary elsewhere. It needs Kubernetes 1.29 or later and Helm 3.12 or later
 
 ## One pod
 
-No image is published before the first release. Until then, build one from the clone
-(`docker build -t <registry>/vespiary:<tag> .`), push it to a registry your cluster can pull from,
-and add `--set image.repository=<registry>/vespiary --set image.tag=<tag>` to `helm install`.
-
 For jobs that need Bubblewrap, follow the [review isolation setup](#review-isolation) when
 installing the chart.
 

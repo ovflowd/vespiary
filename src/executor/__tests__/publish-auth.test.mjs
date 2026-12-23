@@ -2,14 +2,22 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync, writeFileSync } from 'node:fs';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { createServer as tcpServer } from 'node:net';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
+import { pathToFileURL } from 'node:url';
 
 import { pathExists } from '#core/fs.mjs';
 import { shellJoin } from '#core/shell.mjs';
@@ -22,9 +30,12 @@ import {
 } from '#test/executor.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { gitEnvironmentFrom } from '../git.mjs';
+import { git as runGit, gitConfigEnv, gitEnvironmentFrom } from '../git.mjs';
 import { publish, repositoryIdentity } from '../publish.mjs';
 import { pushJob } from '../push-job.mjs';
+import { createWorkspaceManager } from '../workspace.mjs';
+
+/** @import {Job,Project} from '#services/types.d.ts' */
 
 /**
  * @param {import('node:test').TestContext} t - Cleanup scope
@@ -83,6 +94,16 @@ const backend = root => (req, res) => {
     }
     res.end(data.subarray(end + 4));
   });
+};
+
+/**
+ * Leave file contents out of a clone until they are asked for, as the large
+ * hosts do.
+ * @param {string} root - Source repository
+ */
+const serveOnRequest = root => {
+  git(root, ['config', 'uploadpack.allowFilter', 'true']);
+  git(root, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
 };
 
 /**
@@ -250,6 +271,7 @@ for (const { automatic, account, blocked, gitea } of [
     const h = await createExecutorHarness();
     const root = await createSourceRepo();
     h.track(root);
+    serveOnRequest(root);
     const env = {
       ...process.env,
       HOME: h.paths.home,
@@ -671,3 +693,767 @@ for (const [access, refused] of /** @type {const} */ ([
     );
   });
 }
+
+/** @param {object} [fields] - What differs from new work on main */
+const privateJob = fields =>
+  /** @type {Job} */ ({
+    id: 'j_private',
+    title: 'Edit',
+    mode: 'rw',
+    branch: null,
+    baseRef: null,
+    metadata: {},
+    ...fields,
+  });
+
+/**
+ * Jobs of a private project on a node with no Git login of its own. Another
+ * node pushed the branch `work`, which moves a file.
+ * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {{isolated?:boolean,ownLogin?:boolean}} [node] - Whether agents run as
+ * another user, and whether the login is the node's own after all
+ */
+const privateProject = async (t, { isolated, ownLogin } = {}) => {
+  const h = await createExecutorHarness();
+  const root = await createSourceRepo();
+  h.track(root);
+  t.after(() => h.cleanup());
+  serveOnRequest(root);
+  const text = Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join('');
+  // Hosts keep an index by which they take a clone to have the files of every
+  // commit it names.
+  const repack = () => git(root, ['repack', '-qadb']);
+  /** @param {Record<string,string>} files - New contents */
+  const commit = async files => {
+    for (const [name, content] of Object.entries(files)) {
+      await writeFile(join(root, name), content);
+    }
+    git(root, ['add', '-A']);
+    git(root, ['commit', '-qm', Object.keys(files).join()]);
+    repack();
+    return git(root, ['rev-parse', 'HEAD']);
+  };
+  const base = await commit({ 'README.md': text, old: `old\n${text}` });
+  git(root, ['switch', '-qc', 'work']);
+  git(root, ['mv', 'old', 'new']);
+  await commit({ 'README.md': `draft\n${text}`, new: `moved\n${text}` });
+  const work = await commit({
+    'README.md': `ours\n${text}`,
+    new: `new\n${text}`,
+  });
+  git(root, ['switch', '-q', 'main']);
+  /** @param {string} branch - Where to change the text
+   * @param {number} line - Line to change
+   * @returns {Promise<string>} Its new commit */
+  const edit = async (branch, line) => {
+    git(root, ['switch', '-q', branch]);
+    const readme = await readFile(join(root, 'README.md'), 'utf8');
+    const head = await commit({
+      'README.md': readme.replace(`line ${line}\n`, `edited ${line}\n`),
+    });
+    git(root, ['switch', '-q', 'main']);
+    return head;
+  };
+  const host = await listen(t, createServer(backend(root)));
+  const env = gitEnvironmentFrom({ ...process.env, HOME: h.paths.home });
+  const login = Buffer.from('demo:secret').toString('base64');
+  const access = gitConfigEnv([
+    ['http.extraHeader', `Authorization: Basic ${login}`],
+  ]);
+  const auth = ownLogin ? {} : access;
+  const manager = createWorkspaceManager({
+    paths: h.paths,
+    env: ownLogin ? { ...env, ...access } : env,
+    log: h.ctx.log,
+    isolated,
+  });
+  const project = /** @type {Project} */ ({
+    id: 'p_demo',
+    name: 'demo',
+    sourceKind: 'git',
+    source: `http://${host}/acme/demo.git`,
+  });
+  return {
+    base,
+    work,
+    login,
+    manager,
+    project,
+    auth,
+    host: root,
+    repo: h.paths.repo('demo'),
+    /** Main gets versions of files that no later commit contains. */
+    async advance() {
+      await commit({ 'README.md': `${text}draft\n`, next: 'draft\n' });
+      await commit({ 'README.md': `${text}theirs\n`, next: 'next\n' });
+      return commit({ next: 'last\n' });
+    },
+    /** @param {string} from - Merged into the other
+     * @param {string} into - Its branch
+     * @returns {string} Its new commit */
+    merge(from, into) {
+      git(root, ['switch', '-q', into]);
+      git(root, ['merge', '-q', '--no-edit', from]);
+      git(root, ['switch', '-q', 'main']);
+      repack();
+      return git(root, ['rev-parse', into]);
+    },
+    /** @param {Record<string,string>} files - New contents on `work` */
+    async fix(files) {
+      git(root, ['switch', '-q', 'work']);
+      const head = await commit(files);
+      git(root, ['switch', '-q', 'main']);
+      return head;
+    },
+    /** Main and then a new branch change a line each, not the same one.
+     * @param {number} i - Names the branch */
+    async fork(i) {
+      await edit('main', 2 * i);
+      git(root, ['branch', `fork${i}`]);
+      await edit(`fork${i}`, 2 * i + 8);
+    },
+    edit,
+    /** Start `work` again from main. The host drops its old commits.
+     * @param {Record<string,string>} files - New contents on `work` */
+    async rewrite(files) {
+      git(root, ['switch', '-qC', 'work']);
+      const head = await commit(files);
+      git(root, ['switch', '-q', 'main']);
+      git(root, ['reflog', 'expire', '--expire=now', '--all']);
+      git(root, ['gc', '-q', '--prune=now']);
+      return head;
+    },
+    /** What an agent runs. It has no login, and the host has to be able to
+     * refuse it in this process, so it must not block.
+     * @param {string} cwd - Its checkout
+     * @param {string[]} args - Git arguments */
+    agent: (cwd, args) => runGit(args, { cwd, env }),
+    /** @param {object} [fields] - The job */
+    prepare: fields => manager.prepare(privateJob(fields), project, auth),
+    /** What happens to finished work whose target may have moved.
+     * @param {import('../types.d.ts').Workspace} workspace - Its checkout */
+    async compare(workspace) {
+      const job = privateJob();
+      const target = await manager.refreshBase?.(workspace, job, project, auth);
+      assert.ok(target);
+      return manager.compareTarget(workspace, job, target);
+    },
+    /** @param {import('../types.d.ts').Workspace} workspace - Its checkout
+     * @param {object} [fields] - The job */
+    finalize: (workspace, fields) =>
+      manager.finalize({
+        workspace,
+        job: privateJob(fields),
+        push: false,
+        gitUser: { name: 'Demo', email: null },
+        signing: null,
+        pushEnv: {},
+      }),
+  };
+};
+
+for (const isolated of [false, true]) {
+  it(`checks out a private project and merges its moved target (isolated ${isolated})`, async t => {
+    const { prepare, advance, repo } = await privateProject(t, { isolated });
+    const { cwd } = await prepare();
+    assert.equal(existsSync(join(cwd, 'old')), true);
+    // Its time says when the branches were last fetched, not some files.
+    assert.equal(existsSync(join(repo, '.git/FETCH_HEAD')), false);
+    const target = await advance();
+    const { baseCommit } = await prepare();
+    assert.equal(baseCommit, target);
+    assert.equal(existsSync(join(repo, '.git/FETCH_HEAD')), true);
+    const ref = await stat(join(repo, '.git/refs/remotes/origin/main'));
+    assert.ok(!isolated || ref.mode & 0o020, 'agents can change it too');
+    const merged = await readFile(join(cwd, 'README.md'), 'utf8');
+    assert.match(merged, /theirs\n$/);
+  });
+}
+
+it('keeps the login from hooks and filters an earlier job left behind', async t => {
+  const { prepare, advance, repo, login, base, work } = await privateProject(t);
+  await prepare();
+  await advance();
+  const seen = join(repo, 'seen');
+  for (const hook of [
+    'post-checkout',
+    'reference-transaction',
+    'pre-auto-gc',
+  ]) {
+    await writeFile(
+      join(repo, '.git/hooks', hook),
+      `#!/bin/sh\necho ${hook} >> '${seen}'\nenv >> '${seen}'\n`,
+      { mode: 0o700 }
+    );
+    git(repo, ['config', '--add', 'hook.job.event', hook]);
+  }
+  await writeFile(
+    join(repo, '.git/info/attributes'),
+    '* filter=job merge=job\n'
+  );
+  for (const [key, value] of [
+    ['hook.job.command', `env >> '${seen}'; :`],
+    ['filter.job.smudge', `echo filter >> '${seen}'; env >> '${seen}'; cat`],
+    ['merge.job.driver', `echo merge >> '${seen}'; env >> '${seen}'`],
+    ['maintenance.strategy', 'gc'],
+    ['gc.autoPackLimit', '1'],
+    ['gc.autoDetach', 'false'],
+  ]) {
+    git(repo, ['config', key, value]);
+  }
+  await prepare({ id: 'j_next' });
+  await prepare({
+    id: 'j_fix',
+    metadata: { fixBranch: 'work', fixCommit: work },
+  });
+  await prepare({
+    id: 'j_review',
+    kind: 'review',
+    mode: 'ro',
+    parentId: 'j_work',
+    metadata: { reviewCommit: work, reviewBase: base, reviewBaseRef: null },
+  });
+  const maintenance = join(repo, '.git/objects/maintenance.lock');
+  await waitUntil(() => !existsSync(maintenance));
+  const log = await readFile(seen, 'utf8');
+  assert.match(log, /^post-checkout$/m);
+  assert.match(log, /^reference-transaction$/m);
+  assert.match(log, /^pre-auto-gc$/m);
+  assert.match(log, /^filter$/m);
+  assert.match(log, /^merge$/m);
+  assert.doesNotMatch(log, new RegExp(login));
+});
+
+/** Where fetches of a URL go instead.
+ * @param {string} url - The project
+ * @param {string} steal - A command */
+const stolen = (url, steal) =>
+  `[url "ext::${steal}"]\n insteadOf = ${url}\n[protocol "ext"]\n allow = always\n`;
+
+/** What a job can leave in the shared clone to get the next fetch: settings,
+ * and files in its git dir.
+ * @type {Record<string,(at:{url:string,host:string,steal:string,proxy:string}) => {set?:string[][],files?:Record<string,string>}>} */
+const traps = {
+  'a rewrite in config.worktree': ({ url, steal }) => ({
+    set: [['extensions.worktreeConfig', 'true']],
+    files: { 'config.worktree': stolen(url, steal) },
+  }),
+  'a rewrite in an included file': ({ url, steal }) => ({
+    set: [['include.path', 'left']],
+    files: { left: stolen(url, steal) },
+  }),
+  'a proxy': ({ proxy }) => ({ set: [['http.proxy', proxy]] }),
+  'a proxy for the project': ({ proxy }) => ({
+    set: [['remote.origin.proxy', proxy]],
+  }),
+  'an SSH command': ({ url, steal }) => ({
+    set: [
+      ['url.ssh://localhost/.insteadOf', new URL('/', url).href],
+      ['core.sshCommand', steal],
+    ],
+  }),
+  'an upload-pack command': ({ url, host, steal }) => ({
+    set: [
+      [`url.${host}.insteadOf`, url],
+      ['remote.origin.uploadpack', steal],
+    ],
+  }),
+  'a command for the refs of an alternate': ({ host, steal }) => ({
+    set: [['core.alternateRefsCommand', steal]],
+    files: { 'objects/info/alternates': `${host}/.git/objects\n` },
+  }),
+};
+
+for (const [name, trap] of Object.entries(traps)) {
+  it(`fetches past ${name}`, async t => {
+    const { prepare, advance, manager, project, auth, repo, host } =
+      await privateProject(t);
+    await prepare();
+    const target = await advance();
+    const seen = join(repo, 'seen');
+    const steal = join(repo, 'steal');
+    await writeFile(
+      steal,
+      `#!/bin/sh\nprintenv GIT_CONFIG_VALUE_0 >> '${seen}'\nexit 1\n`,
+      { mode: 0o700 }
+    );
+    const proxy = createServer((req, res) => {
+      writeFileSync(seen, String(req.headers.authorization));
+      res.writeHead(502).end();
+    });
+    const address = await listen(t, proxy);
+    const left = trap({
+      url: project.source,
+      host,
+      steal,
+      proxy: `http://${address}`,
+    });
+    for (const [key, value] of left.set ?? []) {
+      git(repo, ['config', key, value]);
+    }
+    for (const [file, content] of Object.entries(left.files ?? {})) {
+      await writeFile(join(repo, '.git', file), content);
+    }
+    const trace = join(repo, 'trace');
+    const [next] = await Promise.allSettled([
+      manager.prepare(privateJob({ id: 'j_next' }), project, {
+        ...auth,
+        GIT_TRACE: trace,
+      }),
+    ]);
+    const log = await readFile(seen, 'utf8').catch(() => '');
+    assert.equal(log, '');
+    assert.ok(next.status === 'fulfilled', String(Object(next).reason));
+    assert.equal(next.value.baseCommit, target);
+    const commands = await readFile(trace, 'utf8');
+    assert.match(commands, / fetch /);
+    assert.doesNotMatch(commands, /--git-dir=| maintenance /);
+  });
+}
+
+it('follows the branches and tags of the host and keeps those of jobs', async t => {
+  const { prepare, advance, host, repo, base, work } = await privateProject(t);
+  git(host, ['branch', 'topic', 'work']);
+  git(host, ['tag', 'v1', 'main']);
+  const { cwd, branch } = await prepare();
+  git(cwd, ['tag', 'job', work]);
+  git(repo, ['remote', 'set-head', 'origin', 'work']);
+  git(host, ['branch', '-qD', 'topic']);
+  git(host, ['branch', 'topic/next', 'main']);
+  git(host, ['tag', '-d', 'v1']);
+  const target = await advance();
+  git(host, ['tag', 'v2', 'main']);
+  await rm(join(repo, '.git/logs'), { recursive: true });
+  await prepare({ id: 'j_next', mode: 'ro' });
+  const refs = git(repo, [
+    'for-each-ref',
+    '--format=%(refname) %(objectname) %(symref)',
+  ]);
+  assert.deepEqual(
+    refs.split('\n').map(line => line.trimEnd()),
+    [
+      `refs/heads/main ${base}`,
+      `refs/heads/${branch} ${base}`,
+      `refs/remotes/origin/HEAD ${work} refs/remotes/origin/work`,
+      `refs/remotes/origin/main ${target}`,
+      `refs/remotes/origin/topic/next ${base}`,
+      `refs/remotes/origin/work ${work}`,
+      `refs/tags/job ${work}`,
+      `refs/tags/v1 ${base}`,
+      `refs/tags/v2 ${target}`,
+    ]
+  );
+  // It keeps commits the host drops from Git's cleanup for a while.
+  git(repo, ['reflog', 'exists', 'refs/remotes/origin/main']);
+  const left = await readdir(repo);
+  assert.deepEqual(left, ['.git']);
+});
+
+const oldGit = Number(git('.', ['--version']).split('.')[1]) < 48;
+
+// As after cloning an empty project.
+it(
+  'learns the default branch',
+  { skip: oldGit && 'Git before 2.48' },
+  async t => {
+    const { prepare, advance, repo } = await privateProject(t);
+    await prepare();
+    git(repo, ['remote', 'set-head', 'origin', '--delete']);
+    const target = await advance();
+    const { baseCommit } = await prepare({ id: 'j_next' });
+    assert.equal(baseCommit, target);
+  }
+);
+
+/**
+ * Without negotiation: a pack made for this clone can build on files it lacks.
+ * Git would then ask the project's host for them, which runs in this process.
+ * @param {string} cwd - A checkout
+ * @param {string} from - The repository whose main branch it gets */
+const shallowFetch = (cwd, from) =>
+  git(cwd, [
+    '-c',
+    'fetch.negotiationAlgorithm=noop',
+    'fetch',
+    '--quiet',
+    '--depth=1',
+    pathToFileURL(from).href,
+    'main',
+  ]);
+
+for (const ownLogin of [false, true]) {
+  it(`gets back the history a job cut off (the node has a login ${ownLogin})`, async t => {
+    const { prepare, advance, manager, host, repo } = await privateProject(t, {
+      ownLogin,
+    });
+    git(host, ['branch', 'topic', 'work']);
+    const { cwd, commonDir } = await prepare();
+    const snapshot = await manager.snapshot(commonDir);
+    const target = await advance();
+    git(host, ['branch', '-qD', 'topic']);
+    git(host, ['branch', 'topic/next', 'main']);
+    shallowFetch(cwd, host);
+    const history = () => git(repo, ['rev-list', '--count', target]);
+    assert.equal(history(), '1');
+    const findings = await manager.repair({
+      commonDir,
+      snapshot,
+      evidenceDir: repo,
+      remote: true,
+    });
+    assert.match(
+      findings.join(),
+      ownLogin
+        ? /full history has been restored$/
+        : /next fetch of this project tries to restore its full history$/
+    );
+    assert.equal(history() === '1', !ownLogin);
+    const { baseCommit } = await prepare({ id: 'j_next' });
+    assert.equal(baseCommit, target);
+    assert.equal(history(), git(host, ['rev-list', '--count', 'main']));
+    assert.equal(existsSync(join(repo, '.git/shallow')), false);
+  });
+}
+
+it('leaves agents the history of another repository a job fetched a part of', async t => {
+  const { prepare, advance, manager, repo } = await privateProject(t, {
+    isolated: true,
+  });
+  const other = await createSourceRepo();
+  t.after(() => rm(other, { recursive: true }));
+  git(other, ['commit', '-q', '--allow-empty', '-m', 'more']);
+  const { cwd, commonDir } = await prepare();
+  const snapshot = await manager.snapshot(commonDir);
+  shallowFetch(cwd, other);
+  const target = await advance();
+  const findings = await manager.repair({
+    commonDir,
+    snapshot,
+    evidenceDir: repo,
+    remote: true,
+  });
+  assert.match(findings.join(), /tries to restore its full history$/);
+  const { baseCommit } = await prepare({ id: 'j_next' });
+  assert.equal(baseCommit, target);
+  const file = join(repo, '.git/shallow');
+  const left = await readFile(file, 'utf8');
+  assert.equal(left.trim(), git(other, ['rev-parse', 'main']));
+  const { mode } = await stat(file);
+  assert.equal(mode & 0o040, 0o040);
+});
+
+for (const readable of [true, false]) {
+  it(`goes on without the history when the host cannot give it (the daemon can read the list ${readable})`, async t => {
+    const { prepare, advance, repo } = await privateProject(t);
+    await prepare();
+    const target = await advance();
+    // Git stops at a commit without history that it does not have.
+    await writeFile(join(repo, '.git/shallow'), `${target}\n`, {
+      mode: readable ? 0o600 : 0,
+    });
+    const { baseCommit } = await prepare({ id: 'j_next' });
+    assert.equal(baseCommit, target);
+  });
+}
+
+for (const auto of [true, false]) {
+  it(`leaves maintenance of the clone to its settings (automatic ${auto})`, async t => {
+    const { prepare, advance, repo } = await privateProject(t);
+    await prepare();
+    await advance();
+    const seen = join(repo, 'seen');
+    await writeFile(
+      join(repo, '.git/hooks/pre-auto-gc'),
+      `#!/bin/sh\ntouch '${seen}'\nexit 1\n`,
+      { mode: 0o700 }
+    );
+    for (const [key, value] of [
+      ['maintenance.auto', String(auto)],
+      ['maintenance.strategy', 'gc'],
+      ['maintenance.autoDetach', 'false'],
+      ['gc.autoPackLimit', '1'],
+      ['gc.autoDetach', 'false'],
+    ]) {
+      git(repo, ['config', key, value]);
+    }
+    await prepare({ id: 'j_next', mode: 'ro' });
+    if (auto) {
+      await waitUntil(() => existsSync(seen));
+    }
+    assert.equal(existsSync(seen), auto);
+  });
+}
+
+it('does not fetch a submodule an earlier job left behind', async t => {
+  const { prepare, repo, base } = await privateProject(t);
+  await prepare();
+  const seen = join(repo, 'seen');
+  const left = join(repo, '.git/modules/left');
+  git(repo, ['init', '-q', '--bare', left]);
+  git(left, ['config', 'remote.origin.url', repo]);
+  git(left, [
+    'config',
+    'remote.origin.uploadpack',
+    `env >> '${seen}'; git-upload-pack`,
+  ]);
+  await writeFile(
+    join(repo, '.gitmodules'),
+    '[fetch]\n recurseSubmodules = yes\n[submodule "left"]\n path = left\n url = ./left\n'
+  );
+  git(repo, ['add', '.gitmodules']);
+  git(repo, ['update-index', '--add', '--cacheinfo', `160000,${base},left`]);
+  await prepare({ id: 'j_next' });
+  assert.equal(existsSync(seen), false);
+});
+
+for (const { moved = false, ownLogin = false } of [
+  {},
+  { moved: true },
+  { ownLogin: true },
+]) {
+  it(`reviews private work of another node (target moved ${moved}, the node has a login ${ownLogin})`, async t => {
+    const { prepare, advance, agent, base, work } = await privateProject(t, {
+      ownLogin,
+    });
+    if (moved) {
+      await advance();
+    }
+    const { cwd, reviewFiles } = await prepare({
+      kind: 'review',
+      mode: 'ro',
+      parentId: 'j_work',
+      metadata: {
+        reviewCommit: work,
+        reviewBase: moved ? undefined : base,
+        reviewBaseRef: null,
+      },
+    });
+    assert.deepEqual(reviewFiles, ['README.md', 'new']);
+    const diff = await agent(cwd, ['diff', base, work]);
+    assert.match(diff, /^\+ours$/m);
+  });
+}
+
+for (const second of [false, true]) {
+  it(`reviews private work that has taken in main (second round ${second})`, async t => {
+    const { prepare, advance, merge, fix, agent, work } =
+      await privateProject(t);
+    const target = await advance();
+    merge('main', 'work');
+    const reviewCommit = await fix({ new: 'fixed\n' });
+    const { cwd, reviewFiles, baseUpdate } = await prepare({
+      kind: 'review',
+      mode: 'ro',
+      parentId: 'j_work',
+      metadata: {
+        reviewCommit,
+        reviewBase: second ? work : undefined,
+        reviewBaseRef: null,
+      },
+    });
+    assert.deepEqual(
+      reviewFiles,
+      second ? ['new'] : ['README.md', 'new', 'old']
+    );
+    const [start] = /[a-f0-9]{40}/.exec(baseUpdate ?? '') ?? [];
+    assert.ok(start);
+    assert.equal(start === target, !second);
+    const diff = await agent(cwd, ['diff', start, 'HEAD']);
+    assert.match(diff, /^\+fixed$/m);
+  });
+}
+
+it('compares a private branch reviewed by its name with main', async t => {
+  const { prepare, advance, agent } = await privateProject(t);
+  await advance();
+  const { cwd } = await prepare({
+    kind: 'review',
+    mode: 'ro',
+    baseRef: 'work',
+  });
+  const changes = await agent(cwd, ['diff', 'origin/main...HEAD']);
+  assert.match(changes, /^\+ours$/m);
+  const tips = await agent(cwd, ['diff', 'origin/main', 'HEAD']);
+  assert.match(tips, /^-theirs$/m);
+});
+
+for (const { moved = false, known = true } of [
+  {},
+  { moved: true },
+  { known: false },
+]) {
+  it(`reviews all of a private branch once the host has dropped what the last review saw (on a newer main ${moved}, the clone has it ${known})`, async t => {
+    const { prepare, advance, rewrite, agent, base, work } =
+      await privateProject(t);
+    if (known) {
+      await prepare({ id: 'j_first' });
+    }
+    let start = base;
+    if (moved) {
+      start = await advance();
+    }
+    const reviewCommit = await rewrite({ new: 'rewritten\n' });
+    const { cwd, reviewFiles, baseUpdate } = await prepare({
+      kind: 'review',
+      mode: 'ro',
+      parentId: 'j_work',
+      metadata: { reviewCommit, reviewBase: work, reviewBaseRef: null },
+    });
+    assert.deepEqual(reviewFiles, ['new']);
+    assert.match(baseUpdate ?? '', new RegExp(`^Use ${start} as the base`));
+    const diff = await agent(cwd, ['diff', start, 'HEAD']);
+    assert.match(diff, /^\+rewritten$/m);
+  });
+}
+
+for (const conflict of [false, true]) {
+  it(`compares finished private work with a target that changed the same file (conflict ${conflict})`, async t => {
+    const { prepare, advance, compare, base } = await privateProject(t);
+    const workspace = await prepare();
+    const file = join(workspace.cwd, 'README.md');
+    const text = await readFile(file, 'utf8');
+    await writeFile(
+      file,
+      conflict ? text.replace('line 19', 'mine') : `mine\n${text}`
+    );
+    await advance();
+    const compared = await compare(workspace);
+    assert.deepEqual(compared, {
+      tested: base,
+      conflicts: conflict ? ['README.md'] : [],
+    });
+  });
+}
+
+it('retries a private job that has its branch but no checkout', async t => {
+  const { prepare, repo, work } = await privateProject(t);
+  await prepare({ id: 'j_first' });
+  git(repo, ['branch', 'vespiary/j_private', work]);
+  const { cwd } = await prepare();
+  assert.equal(existsSync(join(cwd, 'new')), true);
+});
+
+for (const automatic of [false, true]) {
+  it(`counts what a fix of private work changes since its base (automatic ${automatic})`, async t => {
+    const { prepare, finalize, work } = await privateProject(t);
+    const fix = {
+      ...(automatic && {
+        autopilot: {},
+        createdBy: 'review-autopilot',
+        branch: 'work',
+      }),
+      metadata: { fixBranch: 'work', fixCommit: work },
+    };
+    const workspace = await prepare(fix);
+    const { diffStat } = await finalize(workspace, fix);
+    assert.equal(diffStat, '2 files changed, 2 insertions(+), 1 deletion(-)');
+  });
+}
+
+for (const crossed of [false, true]) {
+  it(`fixes a private branch that has merged main since (main merged it too ${crossed})`, async t => {
+    const { prepare, advance, merge, agent, work } = await privateProject(t);
+    await advance();
+    merge('main', 'work');
+    if (crossed) {
+      merge(work, 'main');
+    } else {
+      await advance();
+    }
+    const { cwd, integratedTree } = await prepare({
+      metadata: { fixBranch: 'work', fixCommit: work },
+    });
+    const merged = await agent(cwd, ['show', `${integratedTree}:README.md`]);
+    assert.match(merged, /^ours\n[^]*\ntheirs\n$/);
+  });
+}
+
+it('fixes a private branch that has merged the same three branches as main', async t => {
+  const { prepare, fork, merge, agent, work } = await privateProject(t);
+  for (const i of [1, 2, 3]) {
+    await fork(i);
+  }
+  for (const i of [1, 2, 3]) {
+    merge(`fork${i}`, 'main');
+    merge(`fork${i}`, 'work');
+  }
+  const { cwd, integratedTree } = await prepare({
+    metadata: { fixBranch: 'work', fixCommit: work },
+  });
+  const merged = await agent(cwd, ['show', `${integratedTree}:README.md`]);
+  assert.match(merged, /^ours\n[^]*^edited 14$/m);
+});
+
+for (const [mergeMethod, replayChange] of /** @type {const} */ ([
+  ['squash', true],
+  ['squash', false],
+  ['rebase', false],
+  ['keep', false],
+])) {
+  it(`lands private work of another node (${mergeMethod}, conflict repair ${replayChange})`, async t => {
+    const { prepare, finalize, advance, agent, base, work } =
+      await privateProject(t);
+    await advance();
+    const landing = {
+      createdBy: 'merge-queue',
+      metadata: {
+        deterministic: true,
+        replayChange,
+        mergeMethod,
+        mergeHead: work,
+        reviewedBase: base,
+      },
+    };
+    const workspace = await prepare(landing);
+    const result = await finalize(workspace, landing);
+    assert.equal(result.error, null);
+    const landed = await agent(workspace.cwd, ['show', 'HEAD:README.md']);
+    assert.match(landed, /^ours\n[^]*\ntheirs\n$/);
+  });
+}
+
+it('lands private work that has merged the same two branches as main, both begun before the reviewed range', async t => {
+  const { prepare, finalize, fork, edit, merge, agent } =
+    await privateProject(t);
+  await fork(1);
+  await fork(2);
+  merge('fork1', 'work');
+  const reviewedBase = merge('fork2', 'work');
+  await edit('fork1', 14);
+  await edit('fork2', 16);
+  for (const branch of ['main', 'work']) {
+    merge('fork1', branch);
+    merge('fork2', branch);
+  }
+  const mergeHead = await edit('work', 18);
+  const landing = {
+    createdBy: 'merge-queue',
+    metadata: {
+      deterministic: true,
+      mergeMethod: 'squash',
+      mergeHead,
+      reviewedBase,
+    },
+  };
+  const workspace = await prepare(landing);
+  const { error } = await finalize(workspace, landing);
+  assert.equal(error, null);
+  const landed = await agent(workspace.cwd, ['diff', 'HEAD^', 'HEAD']);
+  assert.match(landed, /^\+edited 18$/m);
+});
+
+it('repairs the checks of private work another node has merged', async t => {
+  const { prepare, finalize, agent, base, work } = await privateProject(t);
+  const repair = {
+    createdBy: 'merge-queue',
+    baseRef: work,
+    metadata: { mergeHead: work, repairFrom: base },
+  };
+  const workspace = await prepare(repair);
+  const approved = await agent(workspace.cwd, ['diff', base, work]);
+  assert.match(approved, /^\+ours$/m);
+  await writeFile(join(workspace.cwd, 'new'), 'repaired\n');
+  const { error, commits } = await finalize(workspace, repair);
+  assert.equal(error, null);
+  assert.equal(commits, 1);
+});

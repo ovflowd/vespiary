@@ -70,8 +70,8 @@ export const ApprovalsPage = () => {
     title="Approvals"
     description=${
       isProjectLimited()
-        ? 'Actions your projects’ jobs are waiting on someone to approve. Approve or deny them here, or reply in the chat group with the ref.'
-        : 'Actions waiting for someone to approve them. Approve or deny them here, or reply in the chat group with the ref.'
+        ? 'Actions your projects’ jobs are waiting on someone to approve. Approve or deny them here, or reply in chat with the ref.'
+        : 'Actions waiting for someone to approve them. Approve or deny them here, or reply in chat with the ref.'
     }
   >
     <${CliCommands}

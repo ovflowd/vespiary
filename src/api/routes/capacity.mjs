@@ -2,7 +2,7 @@ import { liveCapacity } from '#executor/pool.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';
-import { authOf, mountRoutes } from '../helpers.mjs';
+import { audit, authOf, mountRoutes } from '../helpers.mjs';
 
 /** @import {FastifyInstance, FastifyRequest} from 'fastify' */
 /** @import {RouteContext, RouteSpec} from '../types.d.ts' */
@@ -36,11 +36,8 @@ const capacity = async (ctx, request) => {
  * @param {FastifyRequest} request - Authenticated owner
  */
 const reset = async (ctx, request) => {
-  const auth = authOf(request);
   const result = await ctx.services.queue.resetMemoryHistory();
-  await ctx.services.audit.record({
-    actor: auth.actor,
-    via: auth.via,
+  await audit(ctx.services, request, {
     action: 'capacity.reset',
     target: 'job-memory',
     data: result,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
+import { digest } from '#git/queue-policy.mjs';
 import { followupOutcomes, refOf } from '#services/review/followup-rules.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
@@ -892,6 +893,60 @@ for (const driver of DRIVERS) {
     await pass(t);
     const stillOne = await jobs();
     assert.equal(stillOne.length, 1);
+  });
+
+  it(`links to the file on every kind of git host (${driver})`, async () => {
+    await using t = await services();
+    await reviewed(t, [outside('save')]);
+    for (const host of [
+      'github.com',
+      'github.example.com',
+      'gitlab.com',
+      'gitea.example.com',
+    ]) {
+      const source = `https://${host}/org/repo.git`;
+      await t.store.run("UPDATE projects SET source_kind='git', source=?", [
+        source,
+      ]);
+      await t.store.run('UPDATE review_followups SET source_digest=?', [
+        digest(source),
+      ]);
+      const [record] = await listed(t);
+      assert.equal(
+        record.fileUrl,
+        `https://${host}/org/repo/blob/${head}/src/feature.mjs#L12`
+      );
+    }
+  });
+
+  it(`cleans up the other projects when one has damaged settings (${driver})`, async () => {
+    await using t = await services();
+    const { projects, settings, queue } = t.services;
+    await reviewed(t, [
+      minor('a', { origin: 'out-of-scope' }),
+      minor('b', { origin: 'out-of-scope' }),
+    ]);
+    const damaged = await projects.create({
+      name: 'a-damaged',
+      sourceKind: 'path',
+      source: '/srv/damaged',
+    });
+    const [first] = await listed(t);
+    await t.store.run('UPDATE review_followups SET project_id=? WHERE id=?', [
+      damaged.id,
+      first.id,
+    ]);
+    await t.store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+      '[]',
+      damaged.id,
+    ]);
+    await settings.update('swarm', { review: { autoCleanUp: true } });
+    await pass(t);
+    const queued = await queue.list({ state: 'queued' });
+    assert.deepEqual(
+      queued.map(job => [job.createdBy, job.projectId !== damaged.id]),
+      [['vespiary', true]]
+    );
   });
 
   it(`tidies an existing list in batches and says so once (${driver})`, async () => {

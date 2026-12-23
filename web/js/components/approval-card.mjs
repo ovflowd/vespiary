@@ -5,6 +5,7 @@ import {
   approvalEffect,
   decidedWhere,
   kindLabel,
+  REVIEW_CHOICES,
   stateLabel,
   summaryVoice,
   vespiaryWorded,
@@ -176,7 +177,7 @@ const Outcome = ({ approval: a }) => {
     /></span>
     ${via && html`<span class="approval-cut">${via === 'passkey' && html`<${Icon} name="key" />`} via ${via}</span>`}
     <${Time} at=${a.decidedAt} />
-    ${a.kind === 'approval' && a.detail?.choice ? html`<${Badge}>${a.detail.choice === 'land' ? 'findings accepted' : a.detail.choice}<//>` : html`<${ApprovalState} state=${a.state} />`}
+    ${a.kind === 'approval' && a.detail?.choice ? html`<${Badge}>${a.detail.choice === 'land' ? 'Findings accepted' : (REVIEW_CHOICES.get(a.detail.choice) ?? a.detail.choice)}<//>` : html`<${ApprovalState} state=${a.state} />`}
   </div>`;
 };
 

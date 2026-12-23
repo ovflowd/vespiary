@@ -225,7 +225,6 @@ export const PersonCard = ({
       onEdit=${actions && (() => actions.onEdit(person))}
       reload=${actions?.reload}
     />
-    ${person.preferDm ? html`<p class="small muted">Prefers direct messages.</p>` : null}
     ${
       actions &&
       html`<${PersonActions}

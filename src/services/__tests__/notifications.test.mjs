@@ -13,6 +13,14 @@ import {
   notificationChange,
   notifications,
 } from '../notifications.mjs';
+import {
+  awaitRetry,
+  finding,
+  finish,
+  head,
+  report as reviewReport,
+  setup,
+} from './review-fixtures.mjs';
 
 const all = { projectIds: null, owner: 'alice', admin: true };
 const page = { cursor: 0, limit: 100 };
@@ -791,4 +799,124 @@ it('keeps a repeated failure dismissed after an update and once its events are p
     assert.deepEqual(after.items, []);
     assert.equal(after.count, 0);
   }
+});
+
+it('shows the next failure of a retried job after its last one was dismissed', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  const now = clock.now();
+  await createProject(s, 'build');
+  const { id } = await s.queue.enqueue(
+    {
+      project: 'build',
+      title: 'Build',
+      prompt: 'work',
+      maxAttempts: 1,
+      metadata: { retries: 'three' },
+    },
+    { by: 'test' }
+  );
+  const seen = new Set();
+  for (const again of [s.queue.resume, s.queue.retry, null]) {
+    const job = await s.queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    await s.queue.fail(id, job.leaseToken, { error: 'Timed out' });
+    const feed = await notifications(s, all, now, page);
+    const [row] = feed.items;
+    assert.equal(row?.detail, 'Timed out');
+    seen.add(row.key);
+    const after = await notifications(s, all, now, {
+      ...page,
+      change: { action: 'dismiss', key: row.key },
+    });
+    assert.deepEqual(after.items, []);
+    await again?.(id, { by: 'test' });
+  }
+  assert.equal(seen.size, 3);
+});
+
+it('keeps a dismissed failure hidden while the review loop retries it', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  await setup(t, { convergence: 'converge' });
+  await s.reviews.tick();
+  await finish(t, reviewReport(head, [finding()]));
+  await s.reviews.tick();
+  const failFix = async () => {
+    const fix = await s.queue.lease({ nodeId: 'node' });
+    assert.ok(fix);
+    await s.queue.fail(fix.id, fix.leaseToken, {
+      error: 'Timed out',
+      retryable: false,
+    });
+    const feed = await notifications(s, all, clock.now(), page);
+    return {
+      id: fix.id,
+      key: feed.items.find(row => row.detail?.startsWith('Timed out'))?.key,
+    };
+  };
+  const { id, key } = await failFix();
+  assert.ok(key);
+  await notifications(s, all, clock.now(), {
+    ...page,
+    change: { action: 'dismiss', key },
+  });
+  for (const delay of [15000, 30000]) {
+    await s.reviews.tick();
+    await awaitRetry(t, delay);
+    const again = await failFix();
+    assert.deepEqual(again, { id, key: undefined });
+  }
+  await s.queue.retry(id, { by: 'test' });
+  const retried = await failFix();
+  assert.ok(retried.key);
+});
+
+it('shows a dismissed request once it is reopened or handed to a person', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  const by = { by: 'test' };
+  const now = clock.now();
+  const { id } = await s.requests.post({
+    text: 'Which limit?',
+    source: 'mcp',
+    fromLabel: 'someone',
+  });
+  /**
+   * @param {'agent'|'human'} waitingOn - Who owes the reply
+   * @param {number|null} staleAt - Since when it is late
+   */
+  const wait = (waitingOn, staleAt) =>
+    t.store.run('UPDATE requests SET waiting_on=?, stale_at=? WHERE id=?', [
+      waitingOn,
+      staleAt,
+      id,
+    ]);
+  const dismiss = async () => {
+    const feed = await notifications(s, all, now, page);
+    const [row] = feed.items;
+    assert.equal(row?.path, `/requests/${id}`);
+    const after = await notifications(s, all, now, {
+      ...page,
+      change: { action: 'dismiss', key: row.key },
+    });
+    assert.deepEqual(after.items, []);
+    return row.key;
+  };
+
+  await wait('agent', 1);
+  const late = await dismiss();
+  await s.requests.handOff(id, 'Needs a person', by);
+  const asked = await dismiss();
+  assert.notEqual(asked, late);
+  // The key earlier versions stored a dismissal under.
+  assert.equal(
+    asked,
+    createHash('sha256').update(`request:${id}`).digest('hex').slice(0, 32)
+  );
+  await s.requests.close(id, by);
+  await s.requests.reopen(id, by);
+  await wait('human', null);
+  const reopened = await dismiss();
+  assert.notEqual(reopened, asked);
 });

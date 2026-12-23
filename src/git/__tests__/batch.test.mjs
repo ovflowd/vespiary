@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { invalid, unavailable } from '#core/errors.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { discover } from '../enrollment.mjs';
@@ -551,6 +552,34 @@ it('drops only the member whose branch moved right before the push', async () =>
   assert.equal(later.get(ids.c)?.state, 'landed');
 });
 
+it('keeps a batch together if a login fails for a moment before the push', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, policy);
+  const ids = await submitAll(repo, ['a', 'b', 'c']);
+  await settle(repo, landing(repo, ids));
+  repo.hooks.authorize = async () => {
+    // Only the type says that another try can work.
+    throw unavailable('the git login changed, retry');
+  };
+  await processProject(repo.ctx, repo.p);
+  repo.hooks.authorize = undefined;
+  const entries = await entriesOf(repo);
+  assert.deepEqual(
+    Object.values(ids).map(id => [
+      entries.get(id)?.state,
+      entries.get(id)?.solo,
+    ]),
+    Object.values(ids).map(() => ['waiting', undefined]),
+    entries.get(ids.a)?.reason
+  );
+  await settle(repo, async () => {
+    t.clock.advance(60000);
+    return false;
+  });
+  const main = await subjects(repo);
+  assert.deepEqual(main.slice(-3), ['a', 'b', 'c']);
+});
+
 for (const scenario of ['landed', 'landed below another commit', 'lost']) {
   it(`recovers a batch after the daemon stops during the push (${scenario})`, async () => {
     await using t = await createTestServices();
@@ -636,6 +665,37 @@ it('asks the remote again if it was unreachable after a restart', async () => {
     next.entries.map(e => e.state),
     ['landed', 'landed']
   );
+});
+
+it('asks a person if only they can let the queue check a landing', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, policy);
+  const { ctx, p } = repo;
+  const ids = await submitAll(repo, ['a']);
+  await settle(repo, landing(repo, ids));
+  const old = await readLane(ctx, p);
+  const lane = structuredClone(old);
+  lane.entries[0].inFlight = 'earlier process';
+  await saveLane(ctx, old, lane);
+  let error = unavailable('api.github.com did not answer');
+  t.services.git.getMapping = async () => {
+    throw error;
+  };
+  await assert.rejects(processProject(ctx, p), /did not answer/);
+  let next = await readLane(ctx, p);
+  assert.deepEqual(next, lane);
+  for (const lasting of [
+    unavailable('the OAuth login expired, sign in again'),
+    unavailable('git.test did not answer', invalid('blocked')),
+  ]) {
+    await saveLane(ctx, next, lane);
+    error = lasting;
+    await processProject(ctx, p);
+    next = await readLane(ctx, p);
+    assert.equal(next.entries[0].state, 'unknown: verify', lasting.message);
+    const alert = t.eventsOf('alert').at(-1);
+    assert.equal(alert?.data.alertTitle, 'Merge unknown: verify');
+  }
 });
 
 it('keeps newly reviewed work while a landing waits for its outcome', async () => {
@@ -761,26 +821,29 @@ it('resumes at every step after a restart', async () => {
   assert.deepEqual(main.slice(-3), ['a', 'b', 'c']);
 });
 
-it('publishes a candidate again after a network failure', async () => {
-  await using t = await createTestServices();
-  const repo = await lab(t, policy);
-  let failures = 2;
-  // The front and a follower each lose one push.
-  repo.hooks.publish = job =>
-    /Integrate/.test(job.title) && failures-- > 0
-      ? 'git transport failed: network error'
-      : undefined;
-  const ids = await submitAll(repo, ['a', 'b']);
-  await settle(repo, async () => {
-    t.clock.advance(60000);
-    return false;
+for (const reason of [
+  'git transport failed: network error',
+  'cannot verify branch protection for vespiary/j: HTTP 502',
+]) {
+  it(`publishes a candidate again after an outage (${reason})`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, policy);
+    let failures = 2;
+    // The front and a follower each lose one push.
+    repo.hooks.publish = job =>
+      /Integrate/.test(job.title) && failures-- > 0 ? reason : undefined;
+    const ids = await submitAll(repo, ['a', 'b']);
+    await settle(repo, async () => {
+      t.clock.advance(60000);
+      return false;
+    });
+    const entries = await entriesOf(repo);
+    assert.deepEqual(
+      Object.values(ids).map(id => entries.get(id)?.state),
+      ['landed', 'landed']
+    );
   });
-  const entries = await entriesOf(repo);
-  assert.deepEqual(
-    Object.values(ids).map(id => entries.get(id)?.state),
-    ['landed', 'landed']
-  );
-});
+}
 
 it('waits for more work before it runs the checks', async () => {
   await using t = await createTestServices();

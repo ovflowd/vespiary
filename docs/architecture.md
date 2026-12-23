@@ -123,8 +123,11 @@ For each job, the executor:
    profile, from the primary on a satellite) and, with its credential, fetches the project into a
    blobless clone in `repos/<project>`, shared by its jobs, and creates
    a worktree in `worktrees/<project>/<job>` on the branch `vespiary/<job-id>`, from the job's base
-   ref, with a scratch folder as `TMPDIR`. A `path` project that is a git repository gets worktrees
-   from the folder itself. A plain folder allows read-only jobs only. A
+   ref, with a scratch folder as `TMPDIR`. The files of the commits the job starts from, merges,
+   lands or is compared with are fetched first. An agent has no Git login, so in a private project
+   it may not be able to read other versions of a file, as `git blame` does. A `path` project that
+   is a git repository gets worktrees from the folder itself. A plain folder allows read-only jobs
+   only. A
    [file project](cli.md#projects-from-file-remotes) is first pulled from its SFTP, SCP or Samba
    remote into a snapshot repository in `repos/<project>`, and gets worktrees from that.
 3. Creates an `agent` token for the worker to report progress and ask questions over MCP.
@@ -150,8 +153,9 @@ retryable without one. In a container, a restart ends the jobs and the queue giv
 
 A project's worktrees share one repository, so one job can break the next, for example by running
 `git config` with an inherited `GIT_DIR` or by a shallow fetch. The executor snapshots the
-repository's protected config keys and shallow state before each job. Afterwards it restores both,
-saves what the job changed in the job's folder and reports it with the result.
+repository's protected config keys and shallow state before each job. Afterwards it restores the keys
+and, if it can read the project without the job's login, the history. Otherwise the project's next
+fetch does that. It saves what the job changed in the job's folder and reports it with the result.
 
 ### Commit messages
 

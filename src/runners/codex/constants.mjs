@@ -9,8 +9,8 @@ export const DEFAULT_CODEX_MANIFEST = '/etc/vespiary/runners-codex.json';
 /** Instance users are this prefix plus the instance number. */
 export const CODEX_USER_PREFIX = 'vespiary-codex-';
 
-/** The first uid of the instance users, clear of the Claude slots' range. */
-export const DEFAULT_CODEX_FIRST_UID = 62_001;
+/** The first uid of the instance users, clear of the Claude and GitHub slots'. */
+export const DEFAULT_CODEX_FIRST_UID = 63_001;
 
 /** The server of one instance: one CODEX_HOME, one ChatGPT login. */
 export const CODEX_UNIT = 'vespiary-codex';

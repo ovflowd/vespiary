@@ -20,6 +20,7 @@ import { Policies } from '../../pages/integrations/policies.mjs';
 import { Sources } from '../../pages/integrations/sources.mjs';
 import { Store, useInventory } from '../../pages/integrations/store.mjs';
 import { JobCatalog } from '../../pages/job.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { DraftProvider, DraftTitle } from '../draft-status.mjs';
 import { Marketplace, MarketplaceDetail, SkillFiles } from '../marketplace.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
@@ -844,7 +845,10 @@ const editableHubs = {
       const saved = await api.get('/mcp-servers');
       setHubs(saved.hubs);
     };
-    return html`<${Sources} data=${{ hubs }} reload=${reload} />`;
+    return html`<${Sources}
+        data=${{ hubs }}
+        reload=${reload}
+      /><${ConfirmHost} />`;
   },
 };
 
@@ -1001,7 +1005,21 @@ export const PreserveHubDraftOnRemove = {
     const archive = within(
       /** @type {HTMLElement} */ (heading.closest('section'))
     );
-    await userEvent.click(archive.getByRole('button', { name: 'Remove hub' }));
+    const remove = archive.getByRole('button', { name: 'Remove hub' });
+    /** @returns {Promise<ReturnType<typeof within>>} The confirmation */
+    const ask = async () => {
+      await userEvent.click(remove);
+      const dialog = await canvas.findByRole('dialog', {
+        name: 'Remove archive?',
+      });
+      return within(dialog);
+    };
+    const first = await ask();
+    await userEvent.click(first.getByRole('button', { name: 'Cancel' }));
+    await expect(remove).toHaveFocus();
+    await expect(api.post).not.toHaveBeenCalled();
+    const again = await ask();
+    await userEvent.click(again.getByRole('button', { name: 'Remove' }));
     await waitFor(() =>
       expect(canvas.queryByRole('heading', { name: 'archive' })).toBeNull()
     );

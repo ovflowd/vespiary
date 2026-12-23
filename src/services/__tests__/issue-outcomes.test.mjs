@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { apiIdentity } from '#git/hosts.mjs';
 import { backfill } from '#store/migrations/071_issue_endpoints.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
@@ -114,6 +115,7 @@ it('reconciles lost finish and landing comment responses', async () => {
     await services.issues.stageOutcome(job, when, { commit: 'deadbeef' });
     await services.issues.drain();
     fixture.recover();
+    fixture.clock.advance(10 * MINUTE_MS);
     await services.issues.drain();
     assert.equal(writes.filter(row => row.startsWith('comment:')).length, 1);
     const pending = await services.kv.keys('issue.outcomes');
@@ -131,11 +133,30 @@ it('retries only the failed landing operation', async () => {
     assert.ok(!writes[0].startsWith(failure));
     fixture.recover();
     await services.issues.drain();
+    assert.equal(writes.length, 1, 'a refused delivery waits ten minutes');
+    fixture.clock.advance(10 * MINUTE_MS);
+    await services.issues.drain();
     assert.equal(writes.length, 2);
     assert.ok(writes[1].startsWith(failure));
     const pending = await services.kv.keys('issue.outcomes');
     assert.deepEqual(pending, []);
+    const leases = await services.leases.list('issue.outcomes');
+    assert.deepEqual(leases, []);
   }
+});
+
+it('drops the outcomes of a removed project', async () => {
+  await using fixture = await outcomeFixture('comment');
+  const { services, job, writes } = fixture;
+  for (const when of /** @type {const} */ (['finish', 'landing'])) {
+    await services.issues.stageOutcome(job, when, { commit: 'deadbeef' });
+  }
+  await services.queue.cancel(job.id, { by: 'test' });
+  await services.projects.remove(job.projectId);
+  await services.issues.drain();
+  const pending = await services.kv.keys('issue.outcomes');
+  assert.deepEqual(pending, []);
+  assert.deepEqual(writes, []);
 });
 
 it('migrates verified pending finish and landing deliveries and retains unresolved ones', async () => {

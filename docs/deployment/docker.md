@@ -107,7 +107,8 @@ in one of three ways:
 - **Built in:** uncomment `COMPOSE_FILE` in `.env` to add `compose.build.yaml`, set exact versions
   (`CLAUDE_CODE_VERSION=2.1.346`, ...) and run `docker compose up -d`. Compose builds the image as
   `vespiary:local`, which `docker compose pull` never replaces, so the CLIs change only when you
-  change their versions. For GitHub Copilot, set `COPILOT_VERSION` in `.env`.
+  change their versions. For GitHub Copilot, set `COPILOT_VERSION` in `.env`. The build stops until
+  you review the [agents' terms](../legal.md) and set `ACCEPT_AGENT_TERMS=true` in `.env`.
 - **Your own image:** `FROM ghcr.io/ovflowd/vespiary:<version>`, install your tools as root, then
   `USER 10001:10001`.
 

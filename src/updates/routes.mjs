@@ -1,7 +1,6 @@
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { actorOf, idParams, mountRoutes, validate } from '#api/helpers.mjs';
 import { nodeOf, requireNode } from '#cluster/binding.mjs';
-import { conflict } from '#core/errors.mjs';
 
 import { alertAdvisories } from './advisories/alerts.mjs';
 import { releaseParams } from './releases.mjs';
@@ -11,7 +10,7 @@ import {
   assertNotSatellite,
 } from './request-routes.mjs';
 import { rolloutBody } from './rollout-plan.mjs';
-import { control, exchange, guardRollout } from './rollout.mjs';
+import { assertMayUndrain, control, exchange } from './rollout.mjs';
 import { checkBody, syncBody } from './schemas.mjs';
 import {
   askCheck,
@@ -220,10 +219,6 @@ const syncUpdates = async (ctx, request) => {
 
 /**
  * Refuses to undrain a node while an update is pending or running on it.
- * The node runs an update only while drained, and an undrain in the middle
- * would let the primary lease it jobs that use the CLI being replaced. The
- * request takes the node back into service when it closes; cancel it to do
- * so sooner.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - Any request in the /api/v1 scope
@@ -239,16 +234,7 @@ const guardUndrain = async (ctx, request) => {
   await requireAdmin()(request);
 
   const { id } = validate(idParams, request.params, 'params');
-  await guardRollout(ctx, id);
-  const pending = await getRequest(ctx.services, id);
-
-  // One that waits for its approval has not drained the node yet.
-  if (pending && pending.state !== 'approval') {
-    throw conflict(
-      `an update of ${pending.target} is pending on node ${id}: the node takes jobs again once it finishes, or cancel it (vespiary updates cancel --node ${id})`,
-      { requestId: pending.id }
-    );
-  }
+  await assertMayUndrain(ctx, id);
 };
 
 /**

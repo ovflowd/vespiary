@@ -195,7 +195,7 @@ export const Identities = {
 /** @type {StoryObj<typeof HistoryView>} */
 export const HistoryToolbar = {
   play: async ({ canvas }) => {
-    await canvas.findByText('One more round', {}, { timeout: 5000 });
+    await canvas.findByText('Another round', {}, { timeout: 5000 });
     await expect(
       canvas.getByRole('button', { name: /^Export$/ })
     ).toBeEnabled();
@@ -271,7 +271,7 @@ export const ExportMatching = {
         decision: 'approved',
         approvalId: ALL[0].id,
         request: ALL[0].summary,
-        choice: 'One more round',
+        choice: 'Another round',
         requester: ALL[0].requestedBy,
         decider: 'Linux PC',
         decidedAt: new Date(ALL[0].decidedAt).toISOString(),

@@ -203,9 +203,10 @@ export const git = async (args, options) => {
       `git transport failed: ${refusal(result.stdout, result.stderr || diagnostic, password)}`
     );
   }
+  const command = args.find((arg, i) => arg !== '-c' && args[i - 1] !== '-c');
   throw new VespiaryError(
     'E_INTERNAL',
-    `git ${args[0] ?? ''} failed: ${scrubText(diagnostic, GIT_ERROR_MAX, password)}`
+    `git ${command ?? ''} failed: ${scrubText(diagnostic, GIT_ERROR_MAX, password)}`
   );
 };
 

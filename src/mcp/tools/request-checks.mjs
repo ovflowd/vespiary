@@ -17,11 +17,13 @@ const SERVER = new Set(['cli', 'cli:mcp']);
  * knows for whom it runs: its project, or null for a deleted job
  */
 
+/** @typedef {Pick<ToolCall, 'services'>} Caller */
+
 /**
  * Who a request comes from. A job's agent asks for whoever the job is for, or
  * their job could get work queued where they may not request any.
  *
- * @param {ToolCall} call - The caller and the services
+ * @param {Caller} call - The services
  * @param {HumanRequest} request - The request
  * @returns {Promise<Origin>} The person, or the job's project
  */
@@ -107,7 +109,7 @@ export const assertMayRequest = async (call, requestId, project) => {
  * from someone who may only ask could otherwise talk the orchestrator into
  * queueing the work as if nobody had asked.
  *
- * @param {ToolCall} call - The caller and the services
+ * @param {Caller} call - The services
  * @param {string} project - The project, by name or id
  * @returns {Promise<void>}
  */
@@ -135,8 +137,8 @@ export const assertNoUnauthorizedAsk = async (call, project) => {
   if (blocked.length > 0) {
     throw forbidden(
       `open requests from people who may not request jobs in ${target.name} are waiting (${blocked.join(', ')}): ` +
-        'pass the request_id of the request this job does, or answer and close those requests before queueing ' +
-        'work of your own there'
+        'queue the job with queue_enqueue and the request_id of the request it does, or answer and close those ' +
+        'requests before queueing work of your own there'
     );
   }
 };

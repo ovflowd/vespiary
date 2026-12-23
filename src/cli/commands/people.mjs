@@ -93,14 +93,13 @@ const PEOPLE_COLUMNS = [
   { key: 'roles' },
   { key: 'may', get: permissionsCell },
   { key: 'identities', get: identitiesCell },
-  { key: 'preferDm', label: 'dm', format: 'yesNo' },
   { key: 'id' },
 ];
 
 /**
  * The person patch `people set <name> <key> <value>` sends.
  *
- * @param {string} key - name, roles, aliases, description or preferDm
+ * @param {string} key - name, roles, aliases or description
  * @param {string} raw - The value argument
  * @returns {Record<string, unknown>} The person patch
  */
@@ -121,11 +120,12 @@ const personPatch = (key, raw) => {
     return { description: raw === '-' ? '' : raw };
   }
 
+  // Accepted for older scripts, has no effect.
   if (key === 'preferDm' || key === 'prefer-dm') {
     return { preferDm: parseBoolean(raw) };
   }
 
-  throw invalid('key must be name, roles, aliases, description or preferDm');
+  throw invalid('key must be name, roles, aliases or description');
 };
 
 /**
@@ -248,7 +248,7 @@ const registerAdd = (io, people) => {
       'chat identity, e.g. telegram:123456 (repeatable)',
       identityArg
     )
-    .option('--prefer-dm', 'send questions as direct messages')
+    .option('--prefer-dm', 'accepted for older scripts, has no effect')
     .option(
       '--alias <names>',
       'other names chat and the orchestrator know them by (comma-separated or repeated)',
@@ -304,14 +304,12 @@ const registerPeople = (io, people) => {
   const set = people
     .command('set')
     .argument('<name>', PERSON_NAME)
-    .argument('<key>', 'name|roles|aliases|description|preferDm')
+    .argument('<key>', 'name|roles|aliases|description')
     .argument(
       '<value>',
-      'the new name, roles a,b, aliases a,b, description text (- clears) or on/off'
+      'the new name, roles a,b, aliases a,b or description text (- clears)'
     )
-    .description(
-      "change a person's name, roles, aliases, description or DM preference"
-    );
+    .description("change a person's name, roles, aliases or description");
 
   bind(io, clientOptions(set), async (ctx, name, key, raw) => {
     const patch = personPatch(key, raw);

@@ -570,6 +570,9 @@ describe('inspectNode', () => {
     assert.equal(claude?.install, 'image');
     assert.equal(claude?.applicable, false);
     assert.match(String(claude?.command), /CLAUDE_CODE_VERSION=2\.0\.0/);
+    // Copying the command must not accept the terms, so only the note says how.
+    assert.doesNotMatch(String(claude?.command), /ACCEPT_AGENT_TERMS/);
+    assert.match(String(claude?.note), /ACCEPT_AGENT_TERMS=true/);
     assert.equal(items.get('system:git')?.install, 'image');
     assert.equal(items.get('vespiary')?.command, composeUpdateCommand('0.2.0'));
   });

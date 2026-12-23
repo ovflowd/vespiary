@@ -174,6 +174,13 @@ main() {
     }
   ' -- "$root" "$root/bin" "$root/bin/vespiary.mjs"
 
+  # npm keeps the mode of folders that were there before, and Vespiary refuses its hooks below one that others can write.
+  for dir in "$prefix" "$prefix/lib" "$prefix/lib/node_modules"; do
+    if [ -n "$(find -H "$dir" -prune \( -perm -020 -o -perm -002 \) -print 2>/dev/null)" ]; then
+      printf "Warning: group or others can write to %s, so Claude jobs will fail. Fix it with:\n  chmod go-w '%s'\n" "$dir" "$dir" >&2
+    fi
+  done
+
   case ":$PATH:" in
     *":$prefix/bin:"*) ;;
     *) printf "Note: %s is not on your PATH. Add it, for example in ~/.profile:\n  export PATH=\"%s:\$PATH\"\n" "$prefix/bin" "$prefix/bin" ;;

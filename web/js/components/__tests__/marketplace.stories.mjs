@@ -196,6 +196,40 @@ export const InstalledCards = {
   },
 };
 
+/** @param {string} name - Skill
+ * @param {string} version - Published version
+ * @param {any} [entry] - Installation */
+const pin = (name, version, entry) => ({
+  id: `${name}-${version}`,
+  name,
+  version,
+  entry,
+  hub: 'docs',
+  category: 'skills',
+  tags: [],
+});
+
+/** A prerelease of the installed version is no update of it.
+ * @type {StoryObj<typeof Marketplace>} */
+export const InstalledUpdates = {
+  render: () => {
+    const entry = { approved: true };
+    return html`<${Installed}
+      ...${installed}
+      nodes=${[]}
+      pins=${[pin('guide', '1.0.0', entry), pin('guide', '1.0.0-rc.1'), pin('review', '1.9.0', entry), pin('review', '1.10.0')]}
+    />`;
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('link', { name: /review/ })
+    ).toHaveTextContent('Update available');
+    await expect(
+      canvas.getByRole('link', { name: /guide/ })
+    ).not.toHaveTextContent('Update available');
+  },
+};
+
 /** @type {StoryObj<typeof Marketplace>} */
 export const InstalledSelection = {
   ...InstalledCards,

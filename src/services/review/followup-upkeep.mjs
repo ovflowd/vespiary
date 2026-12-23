@@ -380,12 +380,11 @@ async function cleanUpDaily(deps, { cleanUp, cleanUps, postpone }) {
     if (!open || !due) {
       continue;
     }
-    const reviewed = await reviewsWork(deps, projectId);
-    if (!reviewed) {
-      continue;
-    }
     try {
-      await cleanUp(EVERYTHING, projectId, { by: KEEPER });
+      const reviewed = await reviewsWork(deps, projectId);
+      if (reviewed) {
+        await cleanUp(EVERYTHING, projectId, { by: KEEPER });
+      }
     } catch (err) {
       if (!isVespiaryError(err)) {
         throw err;

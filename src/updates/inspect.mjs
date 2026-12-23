@@ -151,7 +151,7 @@ const agentInstall = async (scan, { name, real, version, container }) => {
         'vespiary',
         '.',
       ]),
-      note: 'baked into the image: rebuild it, or install a newer copy into the data volume with vespiary install agents',
+      note: 'baked into the image: review the terms and rebuild it with --build-arg ACCEPT_AGENT_TERMS=true as well, or install a newer copy into the data volume with vespiary install agents',
     };
   }
 

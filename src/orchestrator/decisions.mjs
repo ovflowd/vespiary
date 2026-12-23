@@ -9,20 +9,33 @@ import { newestReply } from './pane.mjs';
 /** @import { ProviderAdapter } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 
-const waiting =
-  /\b(?:your decision|(?:waiting|wait) for (?:Claudio|(?:the )?owner)(?:'s (?:decision|answer|approval)| to (?:decide|answer|approve))?)\b/iu;
-const addressed = /^(?:Claudio|owner),\s*/iu;
 const asks =
   /^(?:(?:should|may|can|could|would|shall|do|does)\s+(?:I|we)\b|(?:go|okay|ready|thoughts|extend|approve|land|cancel|proceed|allow|choose|switch|retry|release)\b)/iu;
+
+/** How a reply waits for the owner or speaks to them, by name too.
+ * @param {string[]} names - What the owners are called
+ */
+const ownerPatterns = names => {
+  const owner = ['owner', ...names].map(name => RegExp.escape(name)).join('|');
+
+  return {
+    waiting: new RegExp(
+      String.raw`\b(?:your decision|(?:waiting|wait) for (?:the )?(?:${owner})(?:'s (?:decision|answer|approval)| to (?:decide|answer|approve))?)(?![\p{L}\p{N}])`,
+      'iu'
+    ),
+    addressed: new RegExp(String.raw`^(?:${owner}),\s*`, 'iu'),
+  };
+};
 
 /** Look for a question for the owner in the assistant's own final paragraph. A
  * question to a requester (which, what, can you...) is a normal turn, not a
  * decision; only an address to the owner, a first-person request for
  * permission or a decision verb counts.
  * @param {string} text - Completed assistant output
+ * @param {string[]} [names] - What the owners are called
  * @returns {string|null} The question or explicit wait
  */
-export const ownerQuestion = text => {
+export const ownerQuestion = (text, names = []) => {
   const clean = text
     .replaceAll(/^```[^\n]*\n[\s\S]*?^```\s*$/gmu, '')
     .trimEnd();
@@ -46,6 +59,7 @@ export const ownerQuestion = text => {
     .split(/[.!]\s+/u)
     .at(-1)
     ?.trim();
+  const { waiting, addressed } = ownerPatterns(names);
   if (waiting.test(tail)) {
     return tail;
   }
@@ -92,7 +106,12 @@ export const clarify = context => ({
  * @param {{text:string,turn:string}} reply - Completed assistant reply and turn identity
  */
 export const detectDecision = async (runtime, { text, turn }) => {
-  const question = ownerQuestion(text);
+  const people = await runtime.services.people.list();
+  // An agent may write only the first word of a full name.
+  const names = people
+    .filter(({ roles }) => roles.includes('owner'))
+    .flatMap(({ name, aliases }) => [name, name.split(' ', 1)[0], ...aliases]);
+  const question = ownerQuestion(text, names);
   if (!question) {
     return;
   }

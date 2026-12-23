@@ -273,6 +273,53 @@ describe('API server', () => {
     assert.deepEqual(readBody.sections, [], 'a whole board has no sections');
   });
 
+  it('refuses an orchestrator job while someone limited waits for an answer', async () => {
+    for (const name of ['theirs', 'other']) {
+      await d.services.projects.create({
+        name,
+        sourceKind: 'path',
+        source: `/srv/${name}`,
+      });
+    }
+    const person = await d.services.people.create({
+      name: 'Limited',
+      roles: ['member'],
+      permissions: { actions: ['request'], projects: ['theirs'] },
+    });
+    const { token } = await d.services.tokens.create({
+      label: 'orch-limited',
+      role: 'orchestrator',
+    });
+    /** @param {string} [project] - Where the job runs */
+    const enqueue = project =>
+      d.httpFetch('/api/v1/queue', {
+        token,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ project, title: 'work', prompt: 'p' }),
+      });
+    const asked = await d.services.requests.post({
+      text: 'queue a deploy in other',
+      source: 'chat',
+      chatKind: 'dm',
+      personId: person.id,
+      fromLabel: 'Limited via Telegram DM',
+    });
+
+    const around = await enqueue('other');
+    const refused = await expectJson(around, 403);
+    assert.match(refused.error.message, new RegExp(asked.id));
+    assert.match(refused.error.message, /queue_enqueue/);
+    const nowhere = await enqueue();
+    await expectJson(nowhere, 400);
+    const allowed = await enqueue('theirs');
+    await expectJson(allowed, 201);
+
+    await d.services.requests.close(asked.id, { by: 'test' });
+    const own = await enqueue('other');
+    await expectJson(own, 201);
+  });
+
   it('refuses names in destructive project and person requests', async () => {
     const project = await d.services.projects.create({
       name: 'by-id',

@@ -39,6 +39,19 @@ export const DECISIONS = /** @type {Record<string, string>} */ ({
   cancelled: 'Withdrawn',
 });
 
+/**
+ * What each answer to a review loop decision is called, by its stored key.
+ *
+ * @type {ReadonlyMap<string, string>}
+ */
+export const REVIEW_CHOICES = new Map([
+  ['another', 'Another round'],
+  ['three', 'Three more rounds'],
+  ['sweep', 'Class sweep'],
+  ['land', 'Accept findings and file follow-ups'],
+  ['cancel', 'Cancel loop'],
+]);
+
 /** Where a decision came from, for the `via` values that are no platform. */
 const VIAS = /** @type {Record<string, string>} */ ({
   web: 'the dashboard',

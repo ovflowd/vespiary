@@ -904,6 +904,15 @@ describe('compose', async () => {
       /\//,
       'a local image name has no registry'
     );
+    assert.deepEqual(
+      Object.keys(service.build.args),
+      [...dockerfile.matchAll(/^ARG (\w+)=/gm)].map(match => match[1]),
+      'a value in .env reaches only the arguments listed here'
+    );
+    assert.equal(
+      service.build.args.ACCEPT_AGENT_TERMS,
+      '${ACCEPT_AGENT_TERMS:-false}'
+    );
     const example = await readText('deploy/compose/.env.example');
     assert.match(
       example,

@@ -4,6 +4,7 @@ import { actionDescription } from '../../components/decision-card.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { REVIEW_CHOICES } from '../../lib/approvals.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { focusMoved } from '../../lib/list-focus.mjs';
@@ -19,13 +20,6 @@ import { signIn } from '../../lib/session.mjs';
 /** @import { DecisionOption } from '../../components/decision-card.mjs' */
 /** @typedef {{label:string,action:'approve'|'deny'|'cancel'|'review'|'choose',reviewChoice?:string,option?:string,type?:string}} Command */
 /** @typedef {{ref:string, reason?:string}} Result */
-
-const reviews = {
-  another: 'Another round',
-  three: 'Three more rounds',
-  sweep: 'Class sweep',
-  land: 'Accept findings and file follow-ups',
-};
 
 /** @param {any} row - Selected approval
  * @returns {DecisionOption[]} Explicit answers */
@@ -51,8 +45,9 @@ function commands(rows) {
     items.push({ label: 'Withdraw selected', action: 'cancel' });
   }
   if (rows.every(row => row.kind === 'approval')) {
-    for (const [reviewChoice, label] of Object.entries(reviews)) {
+    for (const [reviewChoice, label] of REVIEW_CHOICES) {
       if (
+        reviewChoice !== 'cancel' &&
         rows.every(row =>
           (row.detail?.choices ?? ['another', 'land']).includes(reviewChoice)
         )

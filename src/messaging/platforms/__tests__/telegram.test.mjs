@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { SUBMISSION_TIMEOUT_MS } from '../../constants.mjs';
 import { createPlatform } from '../telegram.mjs';
 import { platformOptions, record, tick } from './fixtures/fakes.mjs';
 
@@ -18,16 +19,17 @@ const ALICE = {
   last_name: 'Example',
 };
 
-/** @param {{ initError?: any, pollError?: any, sendError?: any[] }} [options] */
+/** @param {{ checked?: Promise<void>, initError?: any, pollError?: any, sendError?: any[] }} [options] */
 function fakeGrammy(options = {}) {
   /** @type {any[]} */
   const calls = [];
   /** @type {any} */
   let instance = null;
   class Bot {
-    /** @param {string} token */
-    constructor(token) {
+    /** @param {string} token @param {any} config */
+    constructor(token, config) {
       this.token = token;
+      this.config = config;
       /** @type {any} */
       this.middleware = null;
       this.running = false;
@@ -79,6 +81,7 @@ function fakeGrammy(options = {}) {
       this.middleware = fn;
     }
     async init() {
+      await options.checked;
       if (options.initError) {
         throw options.initError;
       }
@@ -111,17 +114,26 @@ function fakeGrammy(options = {}) {
   return { lib: { Bot }, calls, bot: () => instance };
 }
 
-/** @param {Parameters<typeof fakeGrammy>[0]} [options] */
-async function setup(options) {
+/**
+ * @param {Parameters<typeof fakeGrammy>[0]} [options]
+ * @param {Record<string, string>} [channelOptions]
+ */
+function create(options, channelOptions = {}) {
   const fake = fakeGrammy(options);
   const opts = platformOptions(
-    { platform: 'telegram', group: GROUP },
+    { platform: 'telegram', group: GROUP, options: channelOptions },
     { secrets: { botToken: '123:abc' }, lib: fake.lib }
   );
   const platform = createPlatform(opts);
   const seen = record(platform);
-  await platform.start();
   return { fake, platform, seen, kv: opts.kv };
+}
+
+/** @param {Parameters<typeof create>} args */
+async function setup(...args) {
+  const created = create(...args);
+  await created.platform.start();
+  return created;
 }
 
 describe('telegram platform', () => {
@@ -137,6 +149,73 @@ describe('telegram platform', () => {
     assert.equal(fake.bot().token, '123:abc');
     await platform.stop();
     assert.equal(platform.status().status, 'stopped');
+  });
+
+  it('stays stopped once stopped while the token is checked', async () => {
+    for (const initError of [undefined, new Error('too late')]) {
+      const checked = Promise.withResolvers();
+      const { fake, platform } = create({
+        checked: checked.promise,
+        initError,
+      });
+      const starting = platform.start();
+      await tick();
+      await platform.stop();
+      checked.resolve(undefined);
+      await starting;
+      assert.deepEqual(fake.calls, []);
+      assert.equal(platform.status().status, 'stopped');
+    }
+  });
+
+  it('gives up on a server that does not answer, and names it without its login', async t => {
+    const { timeout } = AbortSignal;
+    const limited = t.mock.method(AbortSignal, 'timeout', () => timeout(100));
+    // With the real grammY, which retries a failed connection without end.
+    const platform = createPlatform(
+      platformOptions(
+        {
+          platform: 'telegram',
+          options: { apiRoot: 'http://bot:hidden@127.0.0.1:9' },
+        },
+        { secrets: { botToken: '123:abc' } }
+      )
+    );
+    await platform.start();
+    assert.deepEqual(limited.mock.calls[0]?.arguments, [SUBMISSION_TIMEOUT_MS]);
+    const { status, detail, reason } = platform.status();
+    assert.deepEqual(
+      [status, detail, reason],
+      ['error', 'no usable answer from http://127.0.0.1:9', null]
+    );
+  });
+
+  it('sends every call to a self-hosted Bot API server', async t => {
+    const { fake, seen } = await setup(undefined, {
+      apiRoot: 'https://bots.example/',
+    });
+    assert.deepEqual(fake.bot().config, {
+      client: { apiRoot: 'https://bots.example' },
+    });
+    const fetched = t.mock.method(
+      globalThis,
+      'fetch',
+      async () => new Response('data')
+    );
+    await fake.bot().feed({
+      message: {
+        message_id: 8,
+        date: 1_765_000_000,
+        chat: { id: Number(GROUP), type: 'supergroup', title: 'Team' },
+        from: ALICE,
+        voice: { file_id: 'V1' },
+      },
+    });
+    await seen.messages[0].attachments[0].download(100);
+    assert.equal(
+      String(fetched.mock.calls[0]?.arguments[0]),
+      'https://bots.example/file/bot123:abc/voice/V1.oga'
+    );
   });
 
   it('reports an invalid token and a second poller', async () => {

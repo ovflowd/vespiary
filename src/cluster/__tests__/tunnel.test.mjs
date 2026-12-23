@@ -6,9 +6,11 @@ import { after, before, describe, it } from 'node:test';
 
 import { WebSocket, WebSocketServer } from 'ws';
 
-import { invalid } from '#core/errors.mjs';
+import { invalid, unavailable } from '#core/errors.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { MAX_OUTPUT_CHARS } from '#mcp/constants.mjs';
+import { jobTools } from '#mcp/tools/jobs.mjs';
 import { TEST_TUNNEL_PING_MS } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
@@ -265,8 +267,40 @@ describe('node tunnel', () => {
     const previous = await source.tail(1, false, latest.next);
     assert.equal(previous.text, '{"line":1}\n');
     assert.equal(previous.next, 0);
+    const long = `${'é'.repeat(MAX_OUTPUT_CHARS)}\n`;
+    await writeFile(files.output, `first\n${long}`);
+    /** @param {Record<string, unknown>} args - Which part of the output */
+    const jobOutput = args =>
+      jobTools
+        .find(tool => tool.name === 'job_output')
+        ?.run(
+          { id: queued.id, tail: 100, ...args },
+          /** @type {any} */ ({
+            ctx: primary.daemon.ctx,
+            services: primary.services,
+            auth: { role: 'observer' },
+          })
+        );
+    const short = await jobOutput({ tail: 1 });
+    assert.equal(
+      short?.text,
+      `[truncated] ${long.slice(long.length - MAX_OUTPUT_CHARS)}`
+    );
+    let stitched = '';
+    let next = Number.MAX_SAFE_INTEGER;
+    while (next) {
+      const page = await jobOutput({ before: next });
+      stitched = `${page?.text}${stitched}`;
+      next = Number(page?.data.next);
+    }
+    assert.equal(stitched, `first\n${long}`);
+    await writeFile(files.output, '{"line":1}\n{"line":2}\n');
+
     const original = hub.call;
     try {
+      hub.call = () => Promise.reject(unavailable('no answer'));
+      const silence = await jobOutput({});
+      assert.match(silence?.text ?? '', /node .+ ran the job and keeps it/);
       hub.call = (id, op, params, options) => {
         if (op === 'logs' && params && 'before' in params) {
           return Promise.reject(invalid('unknown parameter before'));

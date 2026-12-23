@@ -6,6 +6,7 @@ import { backfill } from '#store/migrations/071_issue_endpoints.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { bindProvider } from '../issues/forge-items.mjs';
+import { forgeUpdate } from '../issues/forge-update.mjs';
 import { forgeProviders } from '../issues/forge.mjs';
 import { appliesTo } from '../issues/writes.mjs';
 
@@ -95,6 +96,40 @@ it('excludes private and system GitLab notes in both response shapes', async () 
   );
   const item = await adapter.read('issue', '12', true);
   assert.deepEqual(item?.comments, ['Public note']);
+});
+
+it('finds Gitea labels past the first page', async () => {
+  const pages = [
+    Array.from({ length: 50 }, (_, id) => ({ id, name: `label-${id}` })),
+    [{ id: 50, name: 'late' }],
+    [],
+  ];
+  /** @type {unknown[]} */
+  const sent = [];
+  /** @param {string[]} labels - Names to set */
+  const update = labels =>
+    forgeUpdate(
+      async (path, options) => {
+        if (options?.method === 'PUT') {
+          sent.push(options.body);
+          return;
+        }
+        const page = new URL(path, 'http://host').searchParams.get('page');
+        return pages[Number(page) - 1];
+      },
+      {
+        projectId: 'project',
+        connectionId: 'tea',
+        host: 'gitea',
+        domain: 'gitea.example',
+        path: 'acme/demo',
+      },
+      '12',
+      { labels }
+    );
+  await update(['late', 'label-3']);
+  assert.deepEqual(sent, [{ labels: [50, 3] }]);
+  await assert.rejects(update(['gone']), /label was not found/);
 });
 
 it('uses installation-relative GitLab endpoints and full web links', async () => {

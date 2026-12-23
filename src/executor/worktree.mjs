@@ -3,12 +3,12 @@ import { basename, dirname, join } from 'node:path';
 import { pathExists } from '#core/fs.mjs';
 
 import { chooseBranch, resolveBase, resolveCommit } from './branches.mjs';
-import { mkdirShared } from './clone.mjs';
+import { loadFiles, mkdirShared } from './clone.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { isIntegration } from './integration-job.mjs';
 
-export { syncClone, locateFolder, commonDirOf } from './clone.mjs';
+export { syncClone, loadFiles, locateFolder, commonDirOf } from './clone.mjs';
 
 /** @import { Job } from '#services/types.d.ts' */
 /**
@@ -152,7 +152,7 @@ const continuationStart = async (context, request, base) => {
  * @returns {Promise<string>} The branch
  */
 const addBranchWorktree = async (context, request, baseCommit) => {
-  const { job, repoDir, worktree, remote } = request;
+  const { job, repoDir, worktree, remote, auth } = request;
   let branchJob = job;
   // Older queued jobs can still request a retained worktree's branch.
   if (job.branch && !isFix(job)) {
@@ -191,6 +191,7 @@ const addBranchWorktree = async (context, request, baseCommit) => {
       baseCommit
     );
   }
+  await loadFiles(context, repoDir, [local ?? start, baseCommit], auth);
   const args = local
     ? ['worktree', 'add', worktree, branch]
     : ['worktree', 'add', '-b', branch, worktree, start];
@@ -214,10 +215,15 @@ const prepareDirectory = async (context, { worktree, repoDir }) => {
  * @param {WorkspaceContext} context - Git runner
  * @param {WorktreeRequest} request - Job workspace
  * @param {string} baseCommit - Verified object ID
+ * @param {unknown[]} [compared] - Commits the job compares it with
  */
-const addDetached = async (context, request, baseCommit) => {
-  const { worktree, repoDir } = request;
+const addDetached = async (context, request, baseCommit, compared = []) => {
+  const { worktree, repoDir, auth } = request;
   await prepareDirectory(context, request);
+  // The host may have dropped a compared commit since, after a force push.
+  await loadFiles(context, repoDir, [baseCommit, ...compared], auth).catch(() =>
+    loadFiles(context, repoDir, [baseCommit], auth)
+  );
   await context.run(
     ['worktree', 'add', '--detach', worktree, baseCommit],
     context.at(repoDir, GIT_TIMEOUTS.worktreeAdd)
@@ -305,7 +311,7 @@ export const addWorktree = async (context, request) => {
     // private and publish its commit to the series branch by object ID.
     const tip = await recordedCommit(context, repoDir, job.metadata.fixCommit);
     if (!existing) {
-      await addDetached(context, request, tip);
+      await addDetached(context, request, tip, [baseCommit]);
     } else {
       const actual = await checkedOutBranch(context, request, gitDir);
       if (actual) {
@@ -353,7 +359,7 @@ async function pinnedReview(context, request, gitDir, existing) {
     job.metadata?.reviewCommit
   );
   if (!existing) {
-    await addDetached(context, request, baseCommit);
+    await addDetached(context, request, baseCommit, [job.metadata?.reviewBase]);
   }
   const branch = await checkedOutBranch(context, request, gitDir);
   const options = {

@@ -120,6 +120,10 @@ outbox messages unreadable. To restore, stop every node, restore the database an
 key (mode 0600, owned by the daemon user) or restore the original environment secret before
 starting any node. Verify that a stored secret opens before resuming delivery.
 
+A daemon whose key does not open every stored secret still starts, but raises an alert that says
+where the original key belongs. Put that key back before you enter any credential again: one stored
+under another key is lost once the original is back.
+
 The drain retains damaged or unresolved entries in `messaging-outbox` and records their keys and
 reasons in `messaging-outbox-recovery`. With delivery stopped, an administrator can restore the
 matching key or repair a damaged entry from backup and remove its recovery marker to retry.
@@ -152,7 +156,7 @@ seed:
     - { name: web, sourceKind: git, source: "https://github.com/me/web.git", defaultBranch: main, pushBranches: true }
     - { name: notes, sourceKind: path, source: /srv/notes }
   people:
-    - { name: alice, roles: [owner], identities: { telegram: ["123456789"] }, preferDm: false }
+    - { name: alice, roles: [owner], identities: { telegram: ["123456789"] } }
   accounts:
     - { provider: claude, label: team, authKind: api_key, secret: env:ANTHROPIC_API_KEY }
     - { provider: codex, label: me, authKind: cli_login }
@@ -161,7 +165,8 @@ seed:
 Secrets in a seed (account secrets, channel secrets, the voice API key) take `env:NAME` or
 `file:/path`. `vespiary config export` prints the current state in this shape. Each secret becomes
 an `env:VESPIARY_...` placeholder, so the file imports on another instance. `--with-secret-refs`
-keeps this instance's `secret:<id>` references instead.
+keeps this instance's `secret:<id>` references instead. Projects with a file remote are left out and
+named in a warning: add their remote and the projects on the other instance before the import.
 
 ## Settings
 
@@ -301,10 +306,10 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | Key                                 | Default                                                                         | Meaning                                                                                  |
 | ----------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `messaging.channels`                | `[]`                                                                            | Chat channels, below                                                                     |
-| `messaging.progress.level`          | `normal`                                                                        | Job progress posted to groups: `quiet`, `normal` or `verbose`                            |
+| `messaging.progress.level`          | `normal`                                                                        | Job progress sent to chat: `quiet`, `normal` or `verbose`                                |
 | `messaging.progress.dailyBrief`     | `11:00`                                                                         | Time of the daily summary, in `instance.timezone`; `null` turns it off                   |
 | `messaging.approvals.timeoutSec`    | `600`                                                                           | An approval nobody answers expires, which counts as no                                   |
-| `messaging.approvals.inDm`          | `false`                                                                         | Also accept approval answers in direct messages                                          |
+| `messaging.approvals.inDm`          | `true`                                                                          | Accept approval answers in direct messages, where approvals arrive                       |
 | `messaging.approvals.reactions`     | `true`                                                                          | Accept a thumbs-up or thumbs-down reaction on the approval message                       |
 | `messaging.attachments.maxBytes`    | `15728640`                                                                      | Largest file accepted from chat (15 MiB)                                                 |
 | `messaging.attachments.types`       | `pdf, png, jpg, webp, txt, md, csv, json, docx, xlsx, ogg, opus, mp3, m4a, wav` | Accepted file types, checked by content, not by name                                     |
@@ -314,7 +319,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `messaging.voice.openai.apiKey`     | `null`                                                                          | Secret                                                                                   |
 | `messaging.voice.whisperCpp.binary` | `whisper-cli`                                                                   | whisper.cpp binary                                                                       |
 | `messaging.voice.whisperCpp.model`  | `null`                                                                          | whisper.cpp model file                                                                   |
-| `messaging.rateLimit.perHour`       | `30`                                                                            | Messages per hour a channel posts to its group                                           |
+| `messaging.rateLimit.perHour`       | `30`                                                                            | Messages per hour sent through a channel                                                 |
 | `messaging.web.enabled`             | `true`                                                                          | The dashboard's own chat                                                                 |
 | `messaging.web.retentionDays`       | `90`                                                                            | Days the dashboard chat keeps messages and files                                         |
 
@@ -329,10 +334,10 @@ A channel looks like this. [messaging.md](messaging.md) has the setup for each p
   platform: telegram # whatsapp, telegram, discord or slack
   enabled: true
   label: Team
-  group: "-1001234567890" # the group or channel for progress, commands and approvals
-  progress: true # post job progress to the group
+  group: "-1001234567890" # the group or channel for commands and mentions
+  progress: true # send job progress through this channel
   commands: true # answer /commands
-  dm: true # read direct messages from known people
+  dm: true # read direct messages from known people, and send them
   secrets: { botToken: secret:s_... } # telegram, discord: botToken; slack: botToken and appToken
   options: {} # issueBase; apiRoot (telegram); phone (whatsapp)
 ```

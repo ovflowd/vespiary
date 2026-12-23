@@ -3,6 +3,7 @@ import { it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 
 import { memoryCommand } from '#api/routes/memories.mjs';
+import { createLogger } from '#core/logger.mjs';
 import { migrate } from '#store/migrate.mjs';
 import { approveMemory } from '#test/memories.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
@@ -149,6 +150,57 @@ it('limits successful job proposals and keeps scrubbed project notes pending unt
     active.items.map(item => item.body),
     ['edited']
   );
+});
+
+it('refuses repeats of the local model one by one and stops while memory is off', async t => {
+  const log = createLogger({ level: 'silent' });
+  const warn = t.mock.method(log, 'warn');
+  await using test = await createTestServices({ log });
+  const calls = runtime(t);
+  const s = test.services;
+  const project = await createProject(s);
+  await s.settings.update('swarm', {
+    memorySuggestionModels: { [project.id]: 'qwen3:4b' },
+  });
+  await memoryCommand(s, admin, {
+    action: 'create',
+    scope: 'project',
+    projectId: project.id,
+    title: 'Convention',
+    body: 'second',
+  });
+  const pass = async () => {
+    calls.length = 0;
+    test.clock.advance(300_000);
+    await s.queue.enqueue(
+      { project: project.id, title: 'Build', prompt: 'Build' },
+      { by: 'cli' }
+    );
+    const job = await s.queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    await s.queue.complete(job.id, job.leaseToken, { resultText: 'Use Node.' });
+    // Each note has its own transaction, and the store pauses between them.
+    for (let i = 0; i < 20; i += 1) {
+      await setImmediate();
+    }
+    const result = await memoryCommand(s, admin, {
+      action: 'list',
+      status: 'pending',
+      projectId: project.id,
+    });
+    assert.ok('items' in result && result.items);
+    return result.items.map(item => item.body).toSorted();
+  };
+
+  for (let i = 0; i < 2; i += 1) {
+    const waiting = await pass();
+    assert.deepEqual(waiting, ['first', 'third']);
+    assert.ok(calls.some(call => call.includes('system')));
+  }
+  assert.equal(warn.mock.callCount(), 0);
+  await s.settings.update('swarm', { memoryTokens: 0 });
+  await pass();
+  assert.deepEqual(calls, []);
 });
 
 it('previews Markdown, deduplicates per owner and imports only pending sections', async () => {

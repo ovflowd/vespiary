@@ -124,20 +124,24 @@ export const queuedOrder = ({ store }) =>
   );
 
 /**
- * A job's metadata when someone queues it again: no park reason, and base
- * rechecks count from zero like its attempts.
+ * A job's metadata when it is queued again: no park reason, and base rechecks
+ * count from zero like its attempts. The retries tell its failures apart. Those
+ * of the review loop do not count, as it reports by itself when it gives up.
  *
  * @param {Row} row - The job's row
+ * @param {string} [by] - Who queues it
  * @returns {Record<string, unknown>} The metadata
  */
-export const unparkedMetadata = row => {
+export const unparkedMetadata = (row, by) => {
   const {
     parkReason: _parkReason,
     baseRequeues: _baseRequeues,
     ...metadata
   } = fromJson(row.metadata, {});
 
-  return metadata;
+  return by === 'review-autopilot'
+    ? metadata
+    : { ...metadata, retries: (metadata.retries ?? 0) + 1 };
 };
 
 /**

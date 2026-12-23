@@ -101,3 +101,40 @@ export const StoppedRollout = {
     ).toHaveAccessibleDescription(/ended before this node started/);
   },
 };
+
+/** @type {StoryObj<typeof ClusterCard>} */
+export const OfflineSatellite = {
+  args: {
+    plan: {
+      ...plan,
+      nodes: [
+        primary,
+        {
+          ...satellites[0],
+          name: 'laptop',
+          from: '0.3.0-rc.3',
+          channel: 'systemd',
+          state: 'offline',
+        },
+        {
+          ...satellites[1],
+          from: '0.3.0-rc.3',
+          channel: 'systemd',
+          state: 'waiting',
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('button', { name: 'offline' })
+    ).toHaveAccessibleDescription(/Not connected/);
+    await expect(
+      canvas.queryByRole('button', { name: 'Update laptop' })
+    ).toBeNull();
+    await expect(
+      canvas.getByRole('button', { name: 'Update satellite-2' })
+    ).toBeVisible();
+  },
+};

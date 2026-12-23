@@ -78,13 +78,17 @@ const together = (lane, entry) => {
     : '';
 };
 
-/** @param {ModuleContext} ctx - Daemon
+/** The stored decision, or a new one if nobody answered it in time.
+ * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Tested candidate
  * @param {string} key - Candidate binding */
 const approvalFor = async (ctx, lane, entry, key) => {
   if (entry.decisionRef) {
-    return ctx.services.approvals.get(entry.decisionRef);
+    const stored = await ctx.services.approvals.get(entry.decisionRef);
+    if (stored.state !== 'expired') {
+      return stored;
+    }
   }
   return ctx.services.approvals.createDecision(
     {

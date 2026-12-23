@@ -72,8 +72,10 @@ export const derive = async (s, scope, now) => {
   const known = await s.projects.list();
   const projects = new Map(known.map(project => [project.id, project]));
   for (const r of requests) {
+    // Reopened or handed to a person, a request asks again.
+    const id = r.id + (r.revision || '') + (r.late ? 'late' : '');
     rows.push({
-      ...item('request', r.id, [
+      ...item('request', id, [
         r.title,
         'Waiting for a reply',
         r.createdAt,
@@ -112,11 +114,14 @@ const jobItem = job => {
   const severity = done || job.held ? 'info' : 'warning';
   const reason = (failed && job.error) || job.state;
   // The number of failures stays out of the key: it drops as old events are
-  // pruned, and a dismissed notice would come back.
+  // pruned, and a dismissed notice would come back. A retry starts the attempts
+  // over, so its failures need the number of retries.
+  const occurrence =
+    job.id + job.state + job.attempts + (job.retries ? `r${job.retries}` : '');
   return {
     ...item(
       done ? 'activity' : 'job',
-      job.id + job.state + job.attempts,
+      occurrence,
       [
         job.title,
         job.origin ? `${reason} · Sub-job of ${job.origin}` : reason,

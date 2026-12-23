@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
+import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { IconButton } from './buttons.mjs';
@@ -68,7 +69,7 @@ function usePreview(remove, all, count) {
   const note =
     size === count
       ? ''
-      : `Only ${size} jobs are eligible. Jobs under review are kept.`;
+      : `Only ${plural(size, 'job is', 'jobs are')} eligible. Jobs under review are kept.`;
   return {
     size,
     expected,

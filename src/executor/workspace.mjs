@@ -10,9 +10,11 @@ import {
   integrateBase,
   stageResolution,
 } from './base-freshness.mjs';
+import { mergeBases } from './branches.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { finalizeWorkspace } from './finalize.mjs';
 import { isIntegration } from './integration-job.mjs';
+import { loadMerge } from './merge-work.mjs';
 import {
   assertLockedDown,
   lockDown,
@@ -23,6 +25,7 @@ import { createWorkspaceContext } from './workspace-context.mjs';
 import {
   addWorktree,
   commonDirOf,
+  loadFiles,
   locateFolder,
   syncClone,
 } from './worktree.mjs';
@@ -80,7 +83,25 @@ const gitWorkspace = async (context, job, project, auth) => {
     worktree,
     remote: true,
     commonDir,
+    auth,
   });
+  if (isIntegration(job)) {
+    // Landing reads every version since the last one both sides know, which
+    // `--boundary` adds with a dash, and does so without a credential.
+    const { mergeHead, reviewedBase, repairFrom } = job.metadata;
+    const at = context.at(repoDir);
+    const start = String(reviewedBase ?? repairFrom);
+    const sides = [added.baseCommit, String(mergeHead)];
+    const history = await context.probe(
+      ['rev-list', '--boundary', ...sides, `^${start}`],
+      at
+    );
+    // Git first merges what both sides have in common, which can begin before
+    // the reviewed range.
+    const shared = await mergeBases(context, at, [start, ...sides]);
+    const commits = [...shared, history?.replaceAll('-', '')];
+    await loadFiles(context, repoDir, commits, auth);
+  }
 
   return {
     cwd: worktree,
@@ -172,7 +193,7 @@ const folderWorkspace = async (context, job, project) => {
   const { toplevel, subdir } = location;
   const commonDir = await commonDirOf(context, toplevel);
   if (context.isolated) {
-    await assertLockedDown(commonDir);
+    await assertLockedDown(context, commonDir);
   }
 
   if (commonDir === join(toplevel, '.git')) {
@@ -238,7 +259,7 @@ export const createWorkspaceManager = deps => {
 
         if (project.sourceKind === 'git') {
           const workspace = await gitWorkspace(context, job, project, auth);
-          return integrateBase(context, workspace, job);
+          return integrateBase(context, workspace, job, auth);
         }
 
         if (isFileProject(project)) {
@@ -249,7 +270,8 @@ export const createWorkspaceManager = deps => {
       });
     },
 
-    /** Check the target after fetching remote changes.
+    /** Check the target after fetching remote changes, and load what
+     * `compareTarget` reads, which gets no credential.
      * @param {Workspace} workspace - Prepared checkout
      * @param {Job} job - Running job
      * @param {Project} project - Source project
@@ -262,7 +284,11 @@ export const createWorkspaceManager = deps => {
         if (job.mode === 'rw' && !isIntegration(job)) {
           await stageResolution(context, workspace, job.id);
         }
-        return behindBase(context, workspace, job);
+        const target = await behindBase(context, workspace, job);
+        if (target && workspace.remote) {
+          await loadMerge(context, workspace, [target, 'HEAD'], auth);
+        }
+        return target;
       });
     },
 

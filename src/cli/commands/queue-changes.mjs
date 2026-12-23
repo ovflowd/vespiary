@@ -13,11 +13,7 @@ export const JOB_ID = 'job id (j_...)';
 
 const STATE_CHANGES = /** @type {const} */ ([
   ['cancel', ['rm'], 'cancel a job (queued, or kill a running one)'],
-  [
-    'park',
-    [],
-    'hold a queued job (skipped by the scheduler) or park a failed one',
-  ],
+  ['park', [], 'hold a queued job (skipped by the scheduler)'],
   [
     'resume',
     [],

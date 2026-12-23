@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { assertCanReadJob, jobFor } from '#api/auth/guard.mjs';
 import { withVisibleParents } from '#api/auth/scope.mjs';
+import { jobFileSource } from '#cluster/job-files.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
 
@@ -17,7 +18,58 @@ import {
 } from './shared.mjs';
 import { spawnTools } from './spawn.mjs';
 
+/** @import { ToolCall } from '../types.d.ts' */
+
+/** @typedef {Awaited<ReturnType<import('#cluster/types.d.ts').JobFileSource['tail']>>} OutputPage */
+
 const jobId = z.string().min(1).max(100);
+
+/**
+ * Cuts a satellite's page to the size of one read here, moving its cursor by
+ * the bytes cut.
+ *
+ * @param {OutputPage} page - The page
+ * @returns {OutputPage} Its end
+ */
+const cutPage = page => {
+  const bytes = Buffer.from(page.text);
+  let start = Math.max(0, bytes.length - MAX_OUTPUT_CHARS);
+
+  while ((bytes[start] & 192) === 128) {
+    start += 1;
+  }
+
+  return {
+    ...page,
+    text: bytes.toString('utf8', start),
+    next: page.olderUnavailable ? 0 : (page.next ?? 0) + start,
+  };
+};
+
+/**
+ * The output of a job a satellite ran, over its tunnel.
+ *
+ * @param {ToolCall} call - The caller and its context
+ * @param {{ id: string, tail: number, before?: number }} range - The job,
+ * how many lines and the exclusive end offset of a page
+ * @returns {Promise<OutputPage | null>} The output, or null when it is not
+ * read from a satellite or that one does not answer
+ */
+const satelliteOutput = async (call, { id, tail, before }) => {
+  const source = await jobFileSource(call.ctx, id, 'output');
+
+  if (!source.remote) {
+    return null;
+  }
+
+  try {
+    const page = await source.tail(tail, false, before);
+
+    return before === undefined ? page : cutPage(page);
+  } catch {
+    return null;
+  }
+};
 
 export const jobTools = [
   ...mergeTools,
@@ -152,12 +204,18 @@ export const jobTools = [
      */
     async run(args, call) {
       assertCanReadJob(call.auth, args.id);
-      const output = await call.services.jobs.readOutput(args.id, {
-        before:
-          args.before ?? (args.paged ? Number.MAX_SAFE_INTEGER : undefined),
-        maxBytes: args.before || args.paged ? MAX_OUTPUT_CHARS : undefined,
-        tail: args.tail,
-      });
+      const { id, tail } = args;
+      const before =
+        args.before ?? (args.paged ? Number.MAX_SAFE_INTEGER : undefined);
+      const remote = await satelliteOutput(call, { id, tail, before });
+      let output = remote;
+      if (!output) {
+        output = await call.services.jobs.readOutput(id, {
+          before,
+          maxBytes: before === undefined ? undefined : MAX_OUTPUT_CHARS,
+          tail,
+        });
+      }
       const text = clipStart(output.text, MAX_OUTPUT_CHARS);
       if (text) {
         return result(text, {
@@ -169,7 +227,8 @@ export const jobTools = [
       }
 
       const job = await call.services.jobs.get(args.id);
-      const elsewhere = job.leaseNode && job.leaseNode !== call.ctx.nodeId;
+      const elsewhere =
+        !remote && job.leaseNode && job.leaseNode !== call.ctx.nodeId;
 
       return result(
         elsewhere

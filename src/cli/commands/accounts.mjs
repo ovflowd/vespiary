@@ -166,10 +166,11 @@ const accountPatch = async ctx => {
 const registerShow = (io, accounts) => {
   const show = accounts
     .command('show')
-    .argument('<id>', 'account id or label')
+    .argument('<account>', ACCOUNT_REF)
     .description('show one account');
-  bind(io, clientOptions(show), async (ctx, id) => {
+  bind(io, clientOptions(show), async (ctx, ref) => {
     const client = await ctx.client();
+    const id = await accountId(client, ref);
     const account = await client.get(`/accounts/${enc(id)}`);
     ctx.out.result(account);
   });

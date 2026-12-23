@@ -16,10 +16,9 @@ it('detects an unresolved decision at the end of the assistant turn', () => {
   for (const text of [
     'The checks are green. Extend the usage refresh review cap by one round?',
     'The checks are green.\n\nShould I land the tested commit?',
-    'Waiting for Claudio to decide.',
     'Your decision is needed before release.',
     'Waiting for the owner.',
-    'Claudio, which of the two branches should win?',
+    'Owner, which of the two branches should win?',
   ]) {
     assert.ok(ownerQuestion(text), text);
   }
@@ -37,6 +36,19 @@ it('detects an unresolved decision at the end of the assistant turn', () => {
   ]) {
     assert.equal(ownerQuestion(text), null, text);
   }
+});
+
+it('knows the owners by name', () => {
+  for (const text of [
+    'Waiting for Zoé.',
+    "The checks are green. Waiting for zoé's approval.",
+    'Zoé, which of the two branches should win?',
+    'Waiting for J. R. to decide.',
+  ]) {
+    assert.ok(ownerQuestion(text, ['Zoé', 'J. R.']), text);
+    assert.equal(ownerQuestion(text), null, text);
+  }
+  assert.equal(ownerQuestion('Waiting for Zoéline.', ['Zoé']), null);
 });
 
 it('finds the question a Codex reply ends with above its completion row', () => {
@@ -115,6 +127,8 @@ it('files a missed question once per completed turn and records its origin', asy
 
 it('leaves a plain question for a requester alone but files an owner question at the end of a turn', async () => {
   await using t = await createTestServices();
+  await t.services.people.create({ name: 'Alice Smith', roles: ['owner'] });
+  await t.services.people.create({ name: 'Bob', roles: ['member'] });
   const runtime = /** @type {OrchestratorRuntime} */ (
     /** @type {unknown} */ ({
       id: 'main',
@@ -126,13 +140,13 @@ it('leaves a plain question for a requester alone but files an owner question at
     })
   );
   await detectDecision(runtime, {
-    text: 'I replied to the requester.\n\nWhich environment did you deploy to?',
+    text: 'I replied to the requester.\n\nBob, which environment did you deploy to?',
     turn: 'turn-1',
   });
   const none = await t.services.approvals.pending();
   assert.deepEqual(none, []);
   await detectDecision(runtime, {
-    text: 'The checks are green.\n\nShould I land the tested commit?',
+    text: 'The checks are green.\n\nAlice, which of the two branches should win?',
     turn: 'turn-2',
   });
   const [filed] = await t.services.approvals.pending();

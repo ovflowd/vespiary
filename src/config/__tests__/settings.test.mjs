@@ -169,7 +169,7 @@ describe('settings schema', () => {
     });
     assert.deepEqual(settings.messaging.approvals, {
       timeoutSec: 600,
-      inDm: false,
+      inDm: true,
       reactions: true,
     });
     assert.equal(settings.messaging.attachments.maxBytes, 15_728_640);

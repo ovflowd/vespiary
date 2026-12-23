@@ -200,11 +200,13 @@ export const HARDENED_GIT = [
 
 /**
  * Keys a job must never change in the shared repository config: identity,
- * remotes, and whatever could redirect or authenticate the daemon's own fetch
- * and push (URL rewrites, http settings, includes, credential helpers).
+ * remotes and groups of them, and whatever could redirect or authenticate the
+ * Git commands of later jobs (URL rewrites, protocol and http settings,
+ * includes, credential helpers). A changed remote or rewrite would also make
+ * the daemon refuse to push their work.
  */
 export const PROTECTED_CONFIG =
-  /^(user|core|remote|commit|url|http|include|includeif|credential)\./;
+  /^(user|core|remotes?|commit|url|protocol|http|include|includeif|credential)\./;
 
 export const DEFAULT_GIT_EMAIL = 'vespiary@localhost';
 export const GIT_ERROR_MAX = 2000;
