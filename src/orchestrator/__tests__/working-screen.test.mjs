@@ -191,7 +191,7 @@ describe('delivery to a working Claude Code', () => {
     h.recorded.filter(
       event =>
         event.type === 'alert' &&
-        event.data.kind === 'orchestrator.nudge_pending'
+        event.data.kind === 'orchestrator.delivery_uncertain'
     ).length;
   /** @param {string} pane - Screen to hold @param {number} count - Guard passes */
   const show = async (pane, count) => {

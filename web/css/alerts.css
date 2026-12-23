@@ -81,6 +81,9 @@
   white-space: normal;
   padding: 0.25rem;
 }
+.alerts .bulk-bar {
+  margin-block-start: 0.6rem;
+}
 .alerts input {
   display: block;
   width: 100%;
@@ -88,6 +91,9 @@
 @container (max-width:42rem) {
   .alert-line button.alert-toggle {
     flex-basis: 100%;
+  }
+  .alert-line:has(input[type='checkbox']) button.alert-toggle {
+    flex-basis: calc(100% - 2.5rem);
   }
   .alert-line {
     gap: 0.3rem;

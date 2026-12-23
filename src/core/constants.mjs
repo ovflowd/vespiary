@@ -88,6 +88,7 @@ export const EVENT_TYPES = Object.freeze([
   'janitor.pass',
   'daemon.log',
   'alert',
+  'alert.changed',
 ]);
 
 export const ID_PREFIX = Object.freeze({

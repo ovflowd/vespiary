@@ -170,6 +170,7 @@ describe('module registry', () => {
         'cluster',
         'git',
         'metrics',
+        'alerts',
         'executor',
         'janitor',
         'runners',

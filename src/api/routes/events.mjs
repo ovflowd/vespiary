@@ -4,11 +4,17 @@ import { categoryOf, levelName, levelOf } from '#services/log-levels.mjs';
 import { publicEventData } from '#services/logs.mjs';
 
 import { callerFilter, PRIVATE_PREFIX } from '../auth/event-filter.mjs';
-import { requireRead } from '../auth/guard.mjs';
+import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { accessHolds, eventScope } from '../auth/scope.mjs';
 import { RECENT_SCAN_PAGES, REPLAY_PAGE } from '../constants.mjs';
 import { continuation } from '../continuation.mjs';
-import { authOf, mountRoutes, queryList, validate } from '../helpers.mjs';
+import {
+  audit,
+  authOf,
+  mountRoutes,
+  queryList,
+  validate,
+} from '../helpers.mjs';
 import { closeWhenAccessEnds, openSse } from '../sse.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -25,6 +31,11 @@ export const recentQuery = z.object({
   before: z.string().min(1).max(256).optional(),
   limit: z.coerce.number().int().min(10).max(100).default(20),
   types: queryList,
+  alerts: z.enum(['open', 'history']).optional(),
+});
+
+export const dismissBody = z.strictObject({
+  ids: z.array(z.number().int().positive()).min(1).max(500),
 });
 
 /**
@@ -87,7 +98,7 @@ const eventData = event => frame(event).data;
  * `RECENT_SCAN_PAGES` pages.
  *
  * @param {RouteContext} ctx - The route context
- * @param {{ limit: number,before?:number, types?: string[], admin:boolean }} query - How many, and types
+ * @param {{ limit: number,before?:number, types?: string[], alerts?: 'open'|'history', admin:boolean }} query - How many, and types
  * @param {EventFilter} filter - What the caller may hear of an event
  * @returns {Promise<{events:VespiaryEvent[], next:number|null, exhausted?:false, scanned?:number}>} The events and scan boundary
  */
@@ -100,6 +111,7 @@ const recentInScope = async (ctx, query, filter) => {
   for (let page = 0; page < RECENT_SCAN_PAGES; page++) {
     const events = await ctx.services.eventsLog.recent({
       before,
+      alerts: query.alerts,
       ...(query.types?.length === 1 && query.types[0] === 'alert'
         ? { types: query.types }
         : {}),
@@ -151,6 +163,7 @@ const recentEvents = async (ctx, request) => {
   const filter = callerFilter(auth, ctx.services, scope);
   const cursor = continuation(ctx.clock, auth, scope?.projects, {
     events: query.types ?? [],
+    alerts: query.alerts,
   });
   let before;
   if (query.before) {
@@ -367,8 +380,34 @@ const streamEvents = async (ctx, request, reply) => {
   }
 };
 
+/**
+ * Closes alerts, and the earlier repeats of each, for everyone.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ dismissed: number }>} How many alerts were closed
+ */
+const dismissAlerts = async ({ services }, request) => {
+  const { ids } = validate(dismissBody, request.body, 'body');
+  const dismissed = await services.eventsLog.dismissAlerts(ids);
+  if (dismissed) {
+    await audit(services, request, {
+      action: 'alert.dismiss',
+      data: { ids, dismissed },
+    });
+  }
+
+  return { dismissed };
+};
+
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  {
+    method: 'POST',
+    url: '/alerts/dismiss',
+    preHandler: requireAdmin(),
+    handler: dismissAlerts,
+  },
   {
     method: 'GET',
     url: '/events/recent',

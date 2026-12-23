@@ -115,6 +115,17 @@ it('preserves drafts but ignores grey suggestions across wake and recovery, then
     ).length,
     1
   );
+  const match = { kind: 'orchestrator.doctor' };
+  const asks = await h.services.eventsLog.hasFreshAlert(match);
+  assert.equal(asks, true);
+  await h.services.board.set(
+    'working again',
+    { by: 'orchestrator' },
+    { section: 'main' }
+  );
+  await orchestrator.tick();
+  const left = await h.services.eventsLog.hasFreshAlert(match);
+  assert.equal(left, false);
 });
 
 it('rechecks the composer before killing tmux and resets after a board update', async t => {

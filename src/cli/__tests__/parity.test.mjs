@@ -662,6 +662,42 @@ async function approvalRuleRoutes() {
   assert.equal(denied.skipped[0].id, approval.ref);
 }
 
+/** Lists and dismisses alerts as their page does. */
+async function alertRoutes() {
+  const ids = [];
+  for (const text of ['Stuck twice', 'Stuck twice', 'Still wrong']) {
+    const { id } = await d.services.eventsLog.append('alert', {
+      data: { level: 'warn', kind: 'general', text },
+    });
+    ids.push(id);
+  }
+  const open = await run(['alerts', 'ls'], { check: true });
+  assert.match(open.stdout, /needs action +warning +2 .*Stuck twice/);
+  await run(['alerts', 'dismiss', 'x']);
+  const none = await run(['alerts', 'dismiss', '999999999'], { check: true });
+  assert.match(none.stdout, /nothing dismissed/);
+  await d.services.eventsLog.append('alert', {
+    data: { level: 'info', kind: 'review.autopilot', cta: 'Land', text: 'Go' },
+  });
+  const reader = await d.services.tokens.create({
+    label: 'alerts-reader',
+    role: 'observer',
+  });
+  for (const [remote, asked] of /** @type {const} */ ([
+    [[], /needs action .*Go/],
+    [['--url', d.url, '--token', reader.token], /info .*Go/],
+  ])) {
+    const seen = await run(['alerts', 'ls', ...remote], { check: true });
+    assert.match(seen.stdout, asked);
+  }
+  await run(['alerts', 'dismiss', String(ids[1])], { check: true });
+  const left = await run(['alerts', 'ls'], { check: true });
+  assert.doesNotMatch(left.stdout, /Stuck twice/);
+  assert.match(left.stdout, /Still wrong/);
+  const past = await run(['alerts', 'ls', '--history'], { check: true });
+  assert.match(past.stdout, /Dismissed +warning +2 .*Stuck twice/);
+}
+
 describe('CLI parity with the dashboard', () => {
   it(
     'reaches every route the dashboard calls',
@@ -678,6 +714,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['followups', 'dismiss', 'unfiled']);
       await run(['followups', 'export', 'unfiled']);
       await run(['notifications', '--action', 'readAll'], { check: true });
+      await alertRoutes();
       await run(['events', '--since', '0', '--limit', '1'], { check: true });
       await run(
         ['events', '--recent', '--limit', '10', '--type', 'job.queued'],

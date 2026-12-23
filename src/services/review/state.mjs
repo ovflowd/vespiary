@@ -5,15 +5,9 @@ import { limitFor } from './rounds.mjs';
 /** @import {ServiceDeps,Job,QueueDeps,SqlCondition} from '../types.d.ts' */
 /** @import {Context} from './autopilot.mjs' */
 
-export const waiting = [
-  'tie-break',
-  'triage',
-  'needs owner',
-  'pending',
-  'reviewing',
-  'fixing',
-  'needs owner decision',
-];
+/** The loop goes on from these by itself. */
+const automatic = ['tie-break', 'triage', 'pending', 'reviewing', 'fixing'];
+export const waiting = [...automatic, 'needs owner', 'needs owner decision'];
 const resumable = ['paused', 'fix failed', 'review cancelled'];
 export const activeSeries = [...waiting, ...resumable];
 export const manualReviewStatuses = [
@@ -66,10 +60,18 @@ export function manualCutoff({ store, tx }, id) {
  * @param {Partial<import('./autopilot.mjs').Series>} [data] - Current rounds */
 function reviewDetails(status, data) {
   const decision = status.startsWith('needs owner');
-  const cta = status === 'approved' ? 'Land' : 'Review';
+  let cta;
+  if (decision) {
+    cta = 'Decide';
+  } else if (status === 'approved') {
+    cta = 'Land';
+  } else if (!automatic.includes(status)) {
+    cta = 'Review';
+  }
   return {
+    level: cta && cta !== 'Land' ? 'warn' : 'info',
     sha: status === 'approved' ? data?.approvedSha : undefined,
-    cta: decision ? 'Decide' : cta,
+    cta,
     details: {
       message: data?.reason,
       rounds:
@@ -119,7 +121,6 @@ export async function transition(deps, root, status, { data, message } = {}) {
     await deps.tx.append('alert', subject, {
       ...fields,
       kind: 'review.autopilot',
-      level: status === 'approved' ? 'info' : 'warn',
       text: message,
       subjectTitle: root.title,
       ...reviewDetails(status, data),

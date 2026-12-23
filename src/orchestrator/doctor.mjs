@@ -1,6 +1,7 @@
 import { doctorAction, observeDoctor } from './doctor-policy.mjs';
 import { nudgeText, workForTimeouts } from './messages.mjs';
 import { classifyPane, promptInput } from './pane.mjs';
+import { endAlerts } from './start-backoff.mjs';
 
 /** @import { TmuxDriver } from './tmux-driver.mjs' */
 /** @import { PendingWork, Session, DoctorState, GuardResult } from './types.d.ts' */
@@ -173,6 +174,18 @@ const turnBlocker = (driver, active) => {
 };
 
 /**
+ * A new status, or no work left from before, ends an episode it gave up on.
+ * @param {TmuxDriver['runtime']} runtime - The orchestrator
+ * @param {DoctorState|undefined} previous - Last pass
+ * @param {DoctorState} state - This pass
+ */
+const endIfOver = async (runtime, previous, state) => {
+  if (previous?.phase === 'gave up' && state.phase !== 'gave up') {
+    await endAlerts(runtime, 'orchestrator.doctor', 'Orchestrator caught up');
+  }
+};
+
+/**
  * Take ownership of automatic nudges during escalation. Keep the guard's
  * usage retry, dialog handling and unconfirmed submissions independent.
  * @param {TmuxDriver} driver - Active session
@@ -199,6 +212,7 @@ export const manageDoctor = async (driver, result, pending, active) => {
   );
   guard.doctor = state;
   result.state.doctor = state;
+  await endIfOver(runtime, previous, state);
   const occupied = guardBlocker(result.state);
   const reason = occupied ?? turnBlocker(driver, active);
   const action = doctorAction(state, now, !reason);

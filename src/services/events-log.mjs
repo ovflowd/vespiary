@@ -3,7 +3,14 @@ import { every } from '#core/schedule.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { deliveryData, scrubActor } from '#services/logs.mjs';
 
-import { currentAlerts } from './alerts.mjs';
+import {
+  ALERT_VIEWS,
+  dismissAlerts,
+  endAlerts,
+  hasFreshAlert,
+  sweepAlerts,
+  withLifecycle,
+} from './alert-lifecycle.mjs';
 import {
   EVENT_LIST_LIMIT,
   EVENT_TAIL_BATCH,
@@ -171,13 +178,14 @@ const list = async ({ store }, query = {}) => {
  *
  * @param {ServiceDeps & { read: ReturnType<typeof createEventReader> }} deps
  * - The store and the event reader
- * @param {{ limit?: number, before?: number, types?: string[] }} [query]
- * - A page cursor and exact types
+ * @param {{ limit?: number, before?: number, types?: string[], alerts?: keyof typeof ALERT_VIEWS }} [query]
+ * - A page cursor, exact types, and alerts still open or already over
  * @returns {Promise<VespiaryEvent[]>} The events
  */
 const recent = async (deps, query = {}) => {
   const { store } = deps;
   const { where, params } = whereClause([
+    query.alerts && [ALERT_VIEWS[query.alerts]],
     query.before && ['id < ?', query.before],
     query.types?.length && [`type IN ${sqlList(query.types)}`, ...query.types],
   ]);
@@ -187,10 +195,13 @@ const recent = async (deps, query = {}) => {
   );
 
   const events = rows.map(deps.read);
-  if (query.types?.length !== 1 || query.types[0] !== 'alert') {
+  if (
+    !query.alerts &&
+    (query.types?.length !== 1 || query.types[0] !== 'alert')
+  ) {
     return events;
   }
-  return currentAlerts(deps, events, id => orchestratorState(deps, id));
+  return withLifecycle(deps, rows, events);
 };
 
 /**
@@ -408,8 +419,8 @@ const startRemoteTail = (deps, options = {}) => {
 };
 
 /**
- * The persistent event log behind the bus: paging, pruning and the cluster
- * tail.
+ * The persistent event log behind the bus: paging, pruning, the cluster tail
+ * and the alerts kept in it.
  *
  * @param {ServiceDeps} deps - The store, transactor, bus, node id and logger
  * @returns The events log service
@@ -427,5 +438,9 @@ export const createEventsLogService = deps =>
       prune,
       trim,
       startRemoteTail,
+      sweepAlerts,
+      endAlerts,
+      hasFreshAlert,
+      dismissAlerts,
     }
   );

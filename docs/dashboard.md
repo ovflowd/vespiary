@@ -132,13 +132,31 @@ everything together. Overview shows as many recent events as fit in the card, ne
 
 ## Alerts
 
-Overview shows up to six groups, with actions first, then severity and most recent occurrence.
-Expand a title to see individual times, review rounds or branches ready to land. Select a short
-commit hash’s copy button to copy the full hash. **Wake** opens the orchestrator nudge dialog.
+An alert closes by itself once it is no longer true. A node that comes back closes the alert that
+it stopped responding, a push closes the one about an unsaved branch, and an answer closes the one
+about a blocked job. The same goes for reviews that move on, reviewed work the merge queue took,
+merges that work after a retry, limits that reset and anything whose job, node, project or runner
+pool is gone. The alert that the orchestrator does not start closes once a session lasts a minute,
+or someone starts or stops it. The daemon checks after each event that can end an alert, and every
+minute. **History** says why each one is over.
 
-Choose **View all** to search the loaded alerts by title, subject or detail. Use **Load older
-alerts** to include earlier events. **History** shows resolved alerts, including reviews that
-have moved on and nodes that have recovered. Logs retains the individual events.
+Repeats of an alert share one row with a count. Expand the title to see each time, review rounds or
+branches ready to land. Select a short commit hash’s copy button to copy the full hash. **Wake**
+opens the orchestrator nudge dialog.
+
+Overview and **Needs action** show only what waits for you: open alerts that are not old and that
+you are allowed to act on. A usage limit is not among them, since it resets by itself, and neither
+is a step the review loop retries on its own. The number next to the title counts them. **All** adds
+the rest of the open alerts and recent news, and **Info** only the news and what ends by itself.
+
+An alert is marked **Stale** when nothing new came in for a day, or for 30 minutes when it warns of
+a single event in a job. Stale alerts move to the end of **All**. After a week they expire.
+
+Owners can select alerts and choose **Actions → Dismiss for everyone**. That closes them with their
+earlier repeats, and the next repeat shows up as a new alert, also when a retried merge fails again.
+
+Search looks in title, subject, detail and the reason in History. Use **Load older alerts** for more
+of the past. Logs retains the individual events.
 
 ## Queue and jobs
 

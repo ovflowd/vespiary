@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { deliveryData } from '#services/logs.mjs';
 
-import { structuredAlert } from './alerts.mjs';
+import { isNotice, structuredAlert } from './alerts.mjs';
 import { PG_EVENTS_LOCK } from './constants.mjs';
 import { levelOf } from './log-levels.mjs';
 import { bindOperations, toJson } from './utils.mjs';
@@ -24,11 +24,21 @@ import { bindOperations, toJson } from './utils.mjs';
 
 const INSERT_EVENT = {
   sqlite:
-    'INSERT INTO events (at, type, node_id, subject_kind, subject_id, data, level) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
+    'INSERT INTO events (at, type, node_id, subject_kind, subject_id, data, level, alert_closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
   postgres:
     'WITH ordered AS (SELECT pg_advisory_xact_lock(?)) INSERT INTO events (at, type, node_id, subject_kind, subject_id, ' +
-    'data, level) SELECT ?::bigint, ?, ?, ?, ?, ?::jsonb, ?::smallint FROM ordered RETURNING id',
+    'data, level, alert_closed_at) SELECT ?::bigint, ?, ?, ?, ?, ?::jsonb, ?::smallint, ?::bigint FROM ordered RETURNING id',
 };
+
+/**
+ * Whether an alert has nothing to follow up. A recovery stays open until the
+ * next pass has closed what it ends.
+ *
+ * @param {VespiaryEvent} event - The event
+ * @returns {boolean} True for a notice
+ */
+const closedFromStart = ({ type, data }) =>
+  type === 'alert' && isNotice(data) && !data.resolves;
 
 /**
  * Writes an event row and stores the id it got on the event.
@@ -46,6 +56,7 @@ const insertEvent = async ({ store, nodeId }, event) => {
     event.subjectId,
     toJson(event.data),
     event.level ?? levelOf(event.type, event.data),
+    closedFromStart(event) ? event.at : null,
   ];
   const [sql, params] =
     store.driver === 'postgres'

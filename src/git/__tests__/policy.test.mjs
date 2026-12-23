@@ -544,11 +544,22 @@ it('opens one mention-free PR and follows the host merge', async () => {
     metadata: { pullRequest },
   });
   gone = true;
+  for (const status of ['superseded', 'approved']) {
+    await t.services.eventsLog.append('alert', {
+      subject: { kind: 'job', id: job.id },
+      data: { kind: 'review.autopilot', workId: job.id, status, cta: 'Land' },
+    });
+  }
   await refreshPulls(ctx);
   const missing = await t.services.kv.get('git-created', key);
   assert.equal(missing.invalidated, true);
   const saved = await t.services.jobs.get(job.id);
   assert.equal(saved.metadata.pullRequest.state, 'merged');
+  const left = await t.services.eventsLog.recent({ alerts: 'open' });
+  assert.deepEqual(
+    left.map(e => e.data.status),
+    ['superseded']
+  );
 });
 
 it('refuses damaged settings before granting, enqueueing, delivering or deleting', async () => {
@@ -607,7 +618,10 @@ it('refuses damaged settings before granting, enqueueing, delivering or deleting
     )
   );
   const alerts = await t.services.eventsLog.list({ types: ['alert'] });
-  assert.ok(alerts.some(alert => alert.subjectId === project.id));
+  assert.equal(
+    alerts.filter(alert => alert.subjectId === project.id).length,
+    1
+  );
 });
 
 it('refuses new branches on hosts with unknown protection semantics', async () => {

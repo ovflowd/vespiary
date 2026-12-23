@@ -40,7 +40,12 @@ async function account(ctx, e, node, recover) {
     next.push(e.id);
   }
   await kv.set(ns, node, next);
-  if (Boolean(ids.length) === Boolean(next.length)) {
+  let known = !ids.length || next.length > 0;
+  if (!recover) {
+    const asking = await eventsLog.hasFreshAlert({ kind: ns, accountId: node });
+    known = ids.length > 0 && asking;
+  }
+  if (known) {
     return;
   }
   const title = recover
@@ -69,12 +74,20 @@ async function warn(ctx, lane, e) {
     await account(ctx, e, e.account, false);
     return;
   }
+  const { eventsLog } = ctx.services;
   const cause = causeOf(e);
   if (e.alerted === cause && cause !== 'unknown-outcome') {
-    return;
+    // Someone may have dismissed the last one, or it is too old to notice.
+    const asking = await eventsLog.hasFreshAlert({
+      kind: 'merge.failure',
+      jobId: e.id,
+    });
+    if (asking) {
+      return;
+    }
   }
   e.alerted = cause;
-  await ctx.services.eventsLog.append('alert', {
+  await eventsLog.append('alert', {
     subject: { kind: 'job', id: e.id },
     data: {
       level: 'warn',
@@ -124,6 +137,20 @@ async function stoppage(ctx, old, { project, name, base, pauseReason }) {
   });
 }
 
+/** States an entry reaches only once its integration works. */
+const integrated = new Set(['needs decision', 'approved', 'landing']);
+
+/** @param {Entry} before - Stored entry
+ * @param {Entry} e - Same work now */
+function settled(before, e) {
+  return (
+    e.cause === 'superseded' ||
+    before.review !== e.review ||
+    group(e) === 'Retired' ||
+    ((before.alerted || before.account) && integrated.has(e.state))
+  );
+}
+
 /** Keep incident state in the same transaction as the queue transition.
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} old - Stored work
@@ -139,11 +166,7 @@ export async function incidents(ctx, old, lane) {
     if (needsAlert(e)) {
       await warn(ctx, lane, e);
     }
-    if (
-      e.cause !== 'superseded' &&
-      before.review === e.review &&
-      group(e) !== 'Retired'
-    ) {
+    if (!settled(before, e)) {
       continue;
     }
     if (['retired', 'superseded'].includes(e.state)) {
@@ -182,6 +205,16 @@ export async function incidents(ctx, old, lane) {
       });
     }
   }
+}
+
+/** The queue lands the work from here and asks for itself when it needs someone.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Entry} e - Reviewed work the queue took */
+export async function joined({ services }, { id, head }) {
+  await services.eventsLog.endAlerts(
+    { kind: 'review.autopilot', workId: id, status: 'approved', sha: head },
+    'Joined the merge queue'
+  );
 }
 
 /** @param {ModuleContext} ctx - Daemon

@@ -2,17 +2,36 @@ import { usageLimitOf } from '#providers/limits.mjs';
 
 import { changeAccount, WAITING } from './replacement.mjs';
 import { providerReady } from './setup.mjs';
-import { retryAt } from './usage-pause.mjs';
+import { endAlerts } from './start-backoff.mjs';
+import { dropPause, retryAt } from './usage-pause.mjs';
 
 const SIGNED_OUT = 'signed out';
 
-/** Check a persistent session before the guard sends another prompt.
+/** Check a persistent session before the guard sends another prompt, and end
+ * the alert about unsent text once it holds no account change back.
+ * @param {Parameters<typeof reconcile>} args - What to check
+ */
+export async function reconcileAccount(...args) {
+  const [{ runtime }] = args;
+  const { draftWait } = runtime;
+  const ready = await reconcile(...args);
+  if (draftWait?.alerted && !runtime.draftWait) {
+    await endAlerts(
+      runtime,
+      'orchestrator.account_waiting',
+      'No unsent text in the way any more'
+    );
+  }
+  return ready;
+}
+
+/**
  * @param {import('./controller.mjs').Orchestrator} controller - Active instance
  * @param {import('#config/types.d.ts').Settings['orchestrator']} settings - Policy
  * @param {import('./types.d.ts').TmuxProbe | {state:'headless'}} current - What runs now
  * @param {()=>Promise<void>} launch - Start a fresh session
  */
-export async function reconcileAccount(controller, settings, current, launch) {
+async function reconcile(controller, settings, current, launch) {
   const { runtime } = controller;
   const { session, draftWait } = runtime;
   runtime.draftWait = null;
@@ -130,18 +149,18 @@ export async function observeAccount(runtime, next, account) {
  * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Starting session
  * @param {string} provider - Its provider
  * @param {string|null} [accountId] - Its account, once chosen
- * @returns {import('./types.d.ts').UsageLimitEpisode|null} The pause that goes on
+ * @returns {Promise<import('./types.d.ts').UsageLimitEpisode|null>} The pause that goes on
  */
-export function carryPause({ guard }, provider, accountId) {
-  const login = guard.usageLimit?.login;
+export async function carryPause(runtime, provider, accountId) {
+  const login = runtime.guard.usageLimit?.login;
   if (
     login &&
     (login.provider !== provider ||
       (accountId !== undefined && login.accountId !== accountId))
   ) {
-    guard.usageLimit = null;
+    await dropPause(runtime);
   }
-  return guard.usageLimit;
+  return runtime.guard.usageLimit;
 }
 
 /** Carry a saved pause into a headless session, whose first turn picks the
@@ -173,7 +192,7 @@ export async function startPause(runtime, settings, prefer) {
 export async function turnLimit(runtime, error, provider, account) {
   const limit = usageLimitOf(error, runtime.clock.now());
   if (!limit && runtime.guard.usageLimit) {
-    runtime.guard.usageLimit = null;
+    await dropPause(runtime);
     await runtime.publishUsageLimit();
   }
   return (

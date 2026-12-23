@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { groupAlerts, plain } from '../alerts.mjs';
+import { groupAlerts, needsAction, plain } from '../alerts.mjs';
 
 /** @param {number} id - Sequence
  * @param {Record<string,unknown>} data - Alert fields */
@@ -64,7 +64,7 @@ it('groups pending landings and keeps earlier landed work in history', () => {
       event(4, { ...data, workId: 'another' }),
       event(3, data),
       event(2, { resolves: data.kind, severity: 'success' }),
-      event(1, data),
+      event(1, { ...data, resolved: true }),
     ],
     new Map()
   );
@@ -80,21 +80,56 @@ it('hides machine references from legacy messages', () => {
   );
 });
 
-it('keeps superseded usage warnings resolved across pages', () => {
-  const warning = {
-    kind: 'usage.high',
-    accountId: 'account',
-    cta: 'Open usage',
+it('counts only fresh open problems someone here can solve', () => {
+  const base = { severity: 'warning', cta: 'Open job' };
+  const events = [
+    event(9, { ...base, dedupeKey: 'fresh' }),
+    event(8, { ...base, dedupeKey: 'fresh', stale: true }),
+    event(7, { ...base, dedupeKey: 'old', severity: 'critical', stale: true }),
+    event(6, { ...base, dedupeKey: 'over', resolved: true }),
+    event(5, { ...base, dedupeKey: 'news', severity: 'info' }),
+    event(4, { ...base, dedupeKey: 'limit', details: { resetsAt: null } }),
+    event(3, { severity: 'info', cta: 'Land', dedupeKey: 'land' }),
+    event(2, { ...base, dedupeKey: 'ask', cta: 'Decide' }),
+    event(1, { ...base, dedupeKey: 'wake', cta: 'Wake' }),
+  ];
+  /** @param {string[]} rights - What the viewer may do */
+  const waiting = rights =>
+    groupAlerts(events, new Map(), '', right => rights.includes(right))
+      .filter(needsAction)
+      .map(g => g.events.map(e => e.id));
+  assert.deepEqual(waiting(['admin', 'approve']), [[9, 8], [2], [1], [3]]);
+  assert.deepEqual(waiting(['approve']), [[9, 8], [2]]);
+  assert.deepEqual(waiting([]), [[9, 8]]);
+  const all = groupAlerts(events, new Map());
+  assert.equal(all.at(-1)?.events[0].id, 7);
+});
+
+it('groups waiting landings, but not with those that went stale', () => {
+  const data = {
+    kind: 'review.autopilot',
+    status: 'approved',
+    severity: 'info',
+    cta: 'Land',
   };
-  const newest = event(101, { ...warning, resolved: true });
-  const unrelated = Array.from({ length: 99 }, (_, i) =>
-    event(100 - i, { kind: 'disk' })
+  const groups = groupAlerts(
+    [3, 2, 1].map(id =>
+      event(id, { ...data, workId: `work${id}`, stale: id === 1 })
+    ),
+    new Map()
   );
-  const older = event(1, warning);
-  const groups = groupAlerts([newest, ...unrelated, older], new Map());
-  const usage = groups.filter(g => g.events[0].data.kind === 'usage.high');
   assert.deepEqual(
-    usage.map(g => [g.resolved, g.events.map(e => e.id)]),
-    [[true, [101, 1]]]
+    groups.map(g => [g.ready, g.stale, g.events.length]),
+    [
+      [true, false, 2],
+      [true, true, 1],
+    ]
   );
+});
+
+it('finds past alerts by why they ended', () => {
+  const past = event(1, { resolved: true, resolution: 'Node recovered' });
+  const found = groupAlerts([past], new Map(), 'recovered');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].action, '');
 });

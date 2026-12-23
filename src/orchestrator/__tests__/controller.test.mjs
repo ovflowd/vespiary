@@ -1558,7 +1558,7 @@ describe('orchestrator controller (tmux mode)', () => {
     await stopping.promise;
     await orchestrator.tick();
     assert.deepEqual(signals, ['SIGTERM']);
-    const kind = 'orchestrator.probe_indeterminate';
+    const kind = 'orchestrator.termination_failed';
     t.mock.timers.tick(29_999);
     assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
     assert.equal(alertsOf(h, kind).length, 0);

@@ -16,6 +16,7 @@ import {
   OUTPUT_TAIL_LINES,
   STDERR_TAIL_CHARS,
 } from './constants.mjs';
+import { endAlerts } from './start-backoff.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
 /**
@@ -358,6 +359,21 @@ export const wakePrompt = lines =>
     'Handle it within your loop (requests, finished jobs, approvals, the queue and your board), then end the turn.',
   ].join('\n');
 
+/**
+ * Ends the alert about a child that would not stop once it is gone.
+ * @param {Promise<TurnResult | null>} turn - The turn it runs
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
+ * @param {string} kind - The alert's kind
+ */
+const endOnExit = async (turn, runtime, kind) => {
+  try {
+    await turn;
+    await endAlerts(runtime, kind, 'The old session ended');
+  } catch (err) {
+    runtime.log.warn({ err }, 'could not end the alert');
+  }
+};
+
 /** Tracks a single turn until close, even after its caller stops waiting. */
 export class HeadlessTermination {
   controller = new AbortController();
@@ -412,7 +428,9 @@ export class HeadlessTermination {
     }
     const target = this.#pid ? `pid ${this.#pid}` : 'headless process';
     this.error = `termination failed: ${target} still alive. ${this.error}. Confirm the process is gone, then run vespiary orchestrator restart.`;
-    await runtime.alert('orchestrator.probe_indeterminate', 'warn', this.error);
+    const kind = 'orchestrator.termination_failed';
+    await runtime.alert(kind, 'warn', this.error);
+    void endOnExit(turn, runtime, kind);
     return false;
   }
 }

@@ -15,7 +15,7 @@ import {
   dispatch,
   escalate,
 } from './request-dispatch.mjs';
-import { closeObsolete } from './request-maintenance.mjs';
+import { alertBlocker, closeObsolete } from './request-maintenance.mjs';
 import { countGroups, countMatching } from './request-query.mjs';
 import {
   get,
@@ -310,6 +310,10 @@ const setStatus = async (deps, id, actor, status) => {
       { kind: 'request', id },
       { requestId: id, by: actor.by, waitingOn }
     );
+    // Closing it ended its alert for good.
+    if (row.kind === 'blocker' && waitingOn === 'human') {
+      await alertBlocker(deps, id);
+    }
   });
 
   return get(deps, id);

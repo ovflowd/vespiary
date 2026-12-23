@@ -1,4 +1,5 @@
 import { TICK_MS } from './constants.mjs';
+import { endAlerts } from './start-backoff.mjs';
 
 /** @import { Tmux, TmuxProbe } from './types.d.ts' */
 
@@ -9,6 +10,9 @@ const UNKNOWN = { state: 'unknown' };
 export class SessionProbe {
   /** @type {{since:number, retryAt:number, delay:number, alerted:boolean, error:string} | null} */
   #uncertain = null;
+
+  /** An earlier run may have raised one, so the first answer ends it too. */
+  #alerted = true;
 
   /**
    * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - The session owner
@@ -63,6 +67,19 @@ export class SessionProbe {
     }
   }
 
+  /** Forgets the failed checks and ends their alert. */
+  async #conclude() {
+    this.#uncertain = null;
+    if (this.#alerted) {
+      await endAlerts(
+        this.runtime,
+        'orchestrator.probe_indeterminate',
+        'Session state is known again'
+      );
+      this.#alerted = false;
+    }
+  }
+
   /**
    * Under the per-id session lock, keep starts blocked across ticks until
    * the previous session can be accounted for.
@@ -80,7 +97,7 @@ export class SessionProbe {
     }
     const turn = this.headless.probe();
     if (turn === 'present') {
-      this.#uncertain = null;
+      await this.#conclude();
       return { state: 'headless' };
     }
     /** @type {TmuxProbe} */
@@ -89,7 +106,7 @@ export class SessionProbe {
       result = await this.tmux.probe().catch(() => UNKNOWN);
     }
     if (result.state !== 'unknown') {
-      this.#uncertain = null;
+      await this.#conclude();
       return result;
     }
 
@@ -113,6 +130,7 @@ export class SessionProbe {
         failure.error
       );
       failure.alerted = true;
+      this.#alerted = true;
     }
     return { state: 'unknown' };
   }

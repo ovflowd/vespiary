@@ -442,7 +442,7 @@ const attachLogSink = (sink, services, shutdown) => {
 /**
  * @param {import('./types.d.ts').ModuleContext} ctx - Daemon services
  */
-const checkHooks = async ({ paths, config, services, log }) => {
+const checkHooks = async ({ paths, config, services, log, nodeId }) => {
   const problems = await deployedProblems(
     paths.home,
     null,
@@ -452,6 +452,7 @@ const checkHooks = async ({ paths, config, services, log }) => {
     const text = [problem, RECOVERY].join(' ');
     log.error(text);
     await services.eventsLog.append('alert', {
+      subject: { kind: 'node', id: nodeId },
       data: { level: 'error', kind: 'hooks', text },
     });
   }

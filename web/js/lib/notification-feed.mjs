@@ -85,6 +85,7 @@ const feedOptions = {
     'job.*',
     'request.*',
     'alert',
+    'alert.changed',
     'webchat.message',
     'people.*',
     'integration.terms',

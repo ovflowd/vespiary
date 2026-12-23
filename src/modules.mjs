@@ -12,6 +12,7 @@ import { createOrchestratorModule } from '#orchestrator/index.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
 import { createRunnersModule } from '#runners/index.mjs';
 import { createSecurityModule } from '#security/index.mjs';
+import { createAlertsModule } from '#services/alert-watch.mjs';
 import { createSourcesModule } from '#sources/index.mjs';
 import { createUpdatesModule } from '#updates/index.mjs';
 
@@ -39,6 +40,7 @@ export const createDefaultModules = () => {
     createClusterModule(),
     createGitModule(),
     createMetricsModule(),
+    createAlertsModule(),
     createExecutorModule(),
     createJanitorModule(),
     createRunnersModule(),

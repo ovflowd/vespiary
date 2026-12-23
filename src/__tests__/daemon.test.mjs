@@ -92,6 +92,7 @@ describe('daemon', () => {
         types: ['alert'],
       });
       assert.match(JSON.stringify(events), /missing-node/);
+      assert.equal(events[0].subjectId, daemon.ctx.nodeId);
     } finally {
       await daemon.stop();
     }

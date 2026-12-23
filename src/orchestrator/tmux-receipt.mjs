@@ -125,11 +125,16 @@ const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
   for (const ref of wake.approvalRefs ?? []) {
     driver.unconfirmed.add(ref);
   }
+  const held = Boolean(wake.messageKey || wake.approvalRefs?.length);
+  driver.uncertain ||= held;
   delete runtime.guard.outstanding;
   runtime.guard.submission = null;
   await runtime.raise({
     type: 'alert',
-    kind: 'orchestrator.nudge_pending',
+    // Nothing sends a held item again, so other work does not settle it.
+    kind: held
+      ? 'orchestrator.delivery_uncertain'
+      : 'orchestrator.nudge_pending',
     level: 'warn',
     text: 'Orchestrator delivery is uncertain. Check the pane (vespiary orchestrator attach) before retrying.',
   });

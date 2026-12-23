@@ -1,4 +1,5 @@
 import { registerAccountCommands } from './accounts.mjs';
+import { registerAlertCommands } from './alerts.mjs';
 import { registerApprovalCommands } from './approvals.mjs';
 import { registerAuthCommands } from './auth.mjs';
 import { registerBackupCommand } from './backup.mjs';
@@ -55,6 +56,7 @@ const COMMAND_GROUPS = [
   registerReferenceCommands,
   registerRequestCommands,
   registerApprovalCommands,
+  registerAlertCommands,
   registerBoardCommands,
   registerMemoryCommands,
   registerIntegrationCommands,

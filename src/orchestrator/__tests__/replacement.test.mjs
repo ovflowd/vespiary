@@ -163,10 +163,15 @@ it('keeps an unsent direct message and alerts once while it holds the change', a
   assert.equal(kept.id, first.id);
   assert.match(String(kept.error), /draft in prompt/);
   assert.equal(waitAlerts().length, 1);
+  const match = { kind: 'orchestrator.account_waiting' };
+  const asks = await h.services.eventsLog.hasFreshAlert(match);
+  assert.equal(asks, true);
   h.tmux.state.pane = '> \n';
   await h.orchestrator.tick();
   const moved = await current();
   assert.deepEqual(moved, { id: other.id, error: null });
+  const left = await h.services.eventsLog.hasFreshAlert(match);
+  assert.equal(left, false);
 });
 
 it('keeps text typed while the old session is being ended', async () => {

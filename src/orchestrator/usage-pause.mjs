@@ -6,6 +6,7 @@ import {
 } from '#providers/limits.mjs';
 
 import { STARTING_GRACE_MS, USAGE_RESTORED_BUSY_TICKS } from './constants.mjs';
+import { endAlerts } from './start-backoff.mjs';
 
 /**
  * @import {
@@ -19,6 +20,7 @@ import { STARTING_GRACE_MS, USAGE_RESTORED_BUSY_TICKS } from './constants.mjs';
  * } from './types.d.ts'
  */
 /** @import { UsageLimit } from '#providers/types.d.ts' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
 
 /** A choice of the menu a CLI opens on a usage limit. */
 const LIMIT_CHOICE = /\bwait for limit to reset\b/iu;
@@ -174,6 +176,23 @@ export const trackUsageLimit = (state, observation, { now, settings }) => {
   state.usageLimit = { ...episode, ...newer, busyTicks };
 
   return null;
+};
+
+/**
+ * Ends a pause that no longer applies, as on another account, with its alert.
+ *
+ * @param {OrchestratorRuntime} runtime - The orchestrator
+ * @returns {Promise<void>}
+ */
+export const dropPause = async runtime => {
+  if (runtime.guard.usageLimit) {
+    runtime.guard.usageLimit = null;
+    await endAlerts(
+      runtime,
+      'orchestrator.usage_limited',
+      'No longer held back by this limit'
+    );
+  }
 };
 
 /**

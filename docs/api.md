@@ -215,10 +215,11 @@ The instance at a glance, the orchestrator board, usage, the audit log and backu
 
 Every state change, as a server-sent event stream that replays from an id.
 
-| Route                | Who  | What                   |
-| -------------------- | ---- | ---------------------- |
-| `GET /events`        | read | Follow the events      |
-| `GET /events/recent` | read | List the newest events |
+| Route                  | Who   | What                        |
+| ---------------------- | ----- | --------------------------- |
+| `GET /events`          | read  | Follow the events           |
+| `POST /alerts/dismiss` | admin | Dismiss alerts for everyone |
+| `GET /events/recent`   | read  | List the newest events      |
 
 ### Queue
 

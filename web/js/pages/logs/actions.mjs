@@ -75,6 +75,7 @@ const ACTIONS = new Map([
   ['job.delete', 'deleted @'],
   ['followup.queue', 'queued a job for review follow-ups'],
   ['followup.dismiss', 'dismissed a review follow-up'],
+  ['alert.dismiss', 'dismissed alerts for everyone'],
   ['followup.export', 'exported a review follow-up as an issue'],
   ['review.transition', 'updated the review loop for @'],
   ['review.extended', 'automatically extended the review loop for @'],

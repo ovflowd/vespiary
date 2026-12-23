@@ -244,6 +244,7 @@ describe('progress reporter', () => {
         await harness.settle();
         harness.clock.advance(60_000);
       }
+      await harness.services.eventsLog.sweepAlerts();
       const alerts = await harness.services.eventsLog.recent({
         types: ['alert'],
       });

@@ -29,6 +29,7 @@ const TYPE_LEVELS = /** @type {Record<string, number>} */ ({
   'job.moved': LOG_LEVELS.debug,
   'job.updated': LOG_LEVELS.debug,
   'board.updated': LOG_LEVELS.debug,
+  'alert.changed': LOG_LEVELS.debug,
   'messaging.inbound': LOG_LEVELS.debug,
   'job.cancelled': LOG_LEVELS.notice,
   'approval.decided': LOG_LEVELS.notice,

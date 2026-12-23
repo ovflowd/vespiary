@@ -1608,7 +1608,7 @@ describe('durable headless delivery', () => {
       } else {
         await h.orchestrator.tick();
       }
-      assert.equal(alerts(h, 'orchestrator.nudge_pending'), busy ? 0 : 1);
+      assert.equal(alerts(h, 'orchestrator.delivery_uncertain'), busy ? 0 : 1);
       h.tmux.capture = read;
       h.tmux.state.pane = answered;
       await h.orchestrator.tick();
@@ -1695,7 +1695,7 @@ describe('durable headless delivery', () => {
     }
     assert.equal(enters(h), 2);
     assert.deepEqual([...runtime.decidedApprovals.keys()], ['A777']);
-    assert.equal(alerts(h, 'orchestrator.nudge_pending'), 1);
+    assert.equal(alerts(h, 'orchestrator.delivery_uncertain'), 1);
   });
 
   for (const echo of ['trimmed lines', 'unrecognizable history']) {
@@ -1750,7 +1750,7 @@ describe('durable headless delivery', () => {
       const remaining = await queuedMessages(runtime);
       assert.deepEqual(remaining, echo === 'trimmed lines' ? [] : queued);
       assert.equal(
-        alerts(h, 'orchestrator.nudge_pending'),
+        alerts(h, 'orchestrator.delivery_uncertain'),
         Number(echo !== 'trimmed lines')
       );
     });

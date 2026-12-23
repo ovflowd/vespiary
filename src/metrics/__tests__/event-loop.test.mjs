@@ -226,6 +226,7 @@ describe('event loop delay', () => {
       await checkEventLoop(ctx, next);
     }
 
+    await t.services.eventsLog.sweepAlerts();
     const events = await t.services.eventsLog.recent({ types: ['alert'] });
 
     assert.deepEqual(

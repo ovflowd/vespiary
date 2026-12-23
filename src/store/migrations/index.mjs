@@ -71,6 +71,7 @@ import * as gitHostGrants from './070_git_host_grants.mjs';
 import * as issueEndpoints from './071_issue_endpoints.mjs';
 import * as hotReads from './072_hot_reads.mjs';
 import * as memoryVersions from './074_memory_versions.mjs';
+import * as alertLifecycle from './077_alert_lifecycle.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -149,4 +150,5 @@ export const MIGRATIONS = [
   issueEndpoints,
   hotReads,
   memoryVersions,
+  alertLifecycle,
 ];

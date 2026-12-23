@@ -144,7 +144,7 @@ export default {
         return { jobs: path.includes('state=running') ? running : [] };
       }
       if (path.startsWith('/events/recent')) {
-        if (path.endsWith('types=alert')) {
+        if (path.endsWith('alerts=open')) {
           return {
             events: events.slice(0, count).map(event => ({
               ...event,
@@ -152,7 +152,7 @@ export default {
               data: {
                 alertTitle: 'Review stuck: owner decision required',
                 status: 'stuck',
-                cta: 'Decide',
+                cta: 'Review',
                 subjectTitle: event.data.title,
               },
             })),
@@ -343,7 +343,7 @@ export const Idle = {
     await canvas.findByText('Nothing is running.');
     await canvas.findByText('No active reviews.');
     await canvas.findByText('No activity yet');
-    await canvas.findByText('No alerts.');
+    await canvas.findByText('Nothing needs action.');
     await expect(canvas.queryByText('Usage limits')).toBeNull();
   },
 };

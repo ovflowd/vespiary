@@ -13,6 +13,7 @@ import { approver } from '../land.mjs';
 import { control, controls, nextEntry, readLane, saveLane } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
 import { saveOutcome } from '../queue-audit.mjs';
+import { prune } from '../queue-hygiene.mjs';
 import { repository } from './merge-repo.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane} from '../merge.mjs' */
@@ -918,6 +919,58 @@ for (const autopilot of [true, false]) {
     });
   }
 }
+
+it('asks nobody to land work the queue took, and keeps a newer review alert', async () => {
+  await using t = await createTestServices();
+  const { ctx, p, work, head, finish } = await enrollment(t);
+  const { reviews, eventsLog } = t.services;
+  /** @returns The review states that still ask */
+  const asking = async () => {
+    await eventsLog.sweepAlerts();
+    const open = await eventsLog.recent({ alerts: 'open' });
+    return open.map(e => e.data.status);
+  };
+  await reviews.tick();
+  await finish(`VERDICT: APPROVED ${head}`, { baseCommit: head });
+  await reviews.tick();
+  const approved = await asking();
+  assert.deepEqual(approved, ['approved']);
+  await tick(ctx);
+  const queued = await asking();
+  assert.deepEqual(queued, []);
+  const [past] = await eventsLog.recent({ alerts: 'history', limit: 1 });
+  assert.equal(past.data.resolution, 'Joined the merge queue');
+
+  t.clock.advance(1);
+  await reviews.observe(p.id, 'topic', 'b'.repeat(40));
+  const old = await readLane(ctx, p);
+  const lane = structuredClone(old);
+  await prune(ctx, p, lane);
+  assert.equal(lane.entries[0].id, work.id);
+  assert.equal(lane.entries[0].state, 'retired');
+  await saveLane(ctx, old, lane);
+  const moved = await asking();
+  assert.deepEqual(moved, ['superseded']);
+});
+
+it('keeps an approval open when the queue refuses the work', async () => {
+  await using t = await createTestServices();
+  const { ctx, p, head, finish } = await enrollment(t);
+  const { reviews, eventsLog } = t.services;
+  await control(ctx, { action: 'manual', id: p.id }, 'owner', true);
+  await reviews.tick();
+  await finish(`VERDICT: APPROVED ${head}`, { baseCommit: head });
+  await reviews.tick();
+  await tick(ctx);
+  const lane = await readLane(ctx, p);
+  assert.equal(lane.entries.length, 0);
+  await eventsLog.sweepAlerts();
+  const open = await eventsLog.recent({ alerts: 'open' });
+  assert.deepEqual(
+    open.map(e => [e.data.status, e.data.cta]),
+    [['approved', 'Land']]
+  );
+});
 
 it('enrolls the adopted retry even when the newer review finished at the same time', async () => {
   await using t = await createTestServices();

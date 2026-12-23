@@ -62,6 +62,10 @@ const paused = async () => {
   return status.usageLimited;
 };
 
+/** Whether an alert still says the orchestrator is paused. */
+const limitAlert = () =>
+  h.services.eventsLog.hasFreshAlert({ kind: 'orchestrator.usage_limited' });
+
 /** @param {string} [text] */
 const postRequest = (text = 'What is the status?') =>
   h.services.requests.post({ text, source: 'mcp', fromLabel: 'worker' });
@@ -251,11 +255,15 @@ describe('usage limits in the pane', () => {
     await h.orchestrator.tick();
     const limited = await paused();
     assert.ok(limited);
+    const alerted = await limitAlert();
+    assert.equal(alerted, true);
     const spare = await account('spare');
     const restarted = await h.orchestrator.restart({ by: 'user:admin' });
     assert.equal(restarted.session?.accountId, spare.id);
     assert.equal(restarted.usageLimited, null);
     assert.notEqual(spare.id, only.id);
+    const left = await limitAlert();
+    assert.equal(left, false);
   });
 });
 
@@ -310,6 +318,8 @@ describe('usage limits in headless turns', () => {
     await pass();
     const limited = await paused();
     assert.equal(limited, null);
+    const alerted = await limitAlert();
+    assert.equal(alerted, false);
     h.clock.advance(20 * MIN);
     await pass();
     assert.equal(turns(), 3);

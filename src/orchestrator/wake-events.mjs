@@ -7,6 +7,7 @@ import { evaluateGuard, holdsWakes } from './guard.mjs';
 import { wakePrompt } from './headless.mjs';
 import { nudgeLine, withRequestWake } from './messages.mjs';
 import { resumePromptFor } from './resume.mjs';
+import { endAlerts } from './start-backoff.mjs';
 import {
   beforeDelivery,
   requestKey,
@@ -332,6 +333,29 @@ export const deliverQueued = async driver => {
       return true;
     },
   });
+};
+
+/**
+ * Ends the alert about uncertain deliveries once what they carried no longer
+ * waits.
+ * @param {import('./tmux-driver.mjs').TmuxDriver} driver - Active session
+ * @param {{ref:string}[]} approvals - Decisions that still wait
+ */
+export const settleUncertain = async (driver, approvals) => {
+  const { runtime, unconfirmed } = driver;
+  if (!driver.uncertain) {
+    return;
+  }
+  const messages = await queuedMessages(runtime);
+  const waiting = [...messages.map(m => m.key), ...approvals.map(a => a.ref)];
+  if (!waiting.some(key => unconfirmed.has(key))) {
+    await endAlerts(
+      runtime,
+      'orchestrator.delivery_uncertain',
+      'No longer waiting'
+    );
+    driver.uncertain = false;
+  }
 };
 
 /**

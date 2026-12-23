@@ -281,6 +281,7 @@ const templates = new Map([
         .join(' '),
     ],
   ],
+  ['alert.changed', ({ d }) => [`Alerts closed or reopened: ${d.count}`]],
   [
     'alert',
     ({ line, d }) => [(typeof d.text === 'string' && d.text) || line.label],

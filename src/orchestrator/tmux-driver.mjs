@@ -5,10 +5,8 @@ import { carryPause, observeAccount } from './account.mjs';
 import {
   ADOPTED,
   EXIT_LINES,
-  FAILED_STARTS_ALERT,
   NO_PANE_HINTS,
   QUICK_EXIT_MS,
-  START_BACKOFF_MS,
   STARTING_GRACE_MS,
 } from './constants.mjs';
 import { detectDecision, finalPaneReply } from './decisions.mjs';
@@ -16,6 +14,7 @@ import { manageDoctor } from './doctor.mjs';
 import { evaluateGuard, initialGuardState } from './guard.mjs';
 import { launchTarget } from './instances.mjs';
 import * as panes from './pane.mjs';
+import { endAlerts, StartBackoff } from './start-backoff.mjs';
 import { readForGuard, submitLine } from './tmux-input.mjs';
 import {
   buildInteractiveInvocation,
@@ -24,7 +23,7 @@ import {
   startTmuxSession,
 } from './tmux-launch.mjs';
 import { TranscriptUsage } from './transcript-usage.mjs';
-import { deliverQueuedToPane } from './wake-events.mjs';
+import { deliverQueuedToPane, settleUncertain } from './wake-events.mjs';
 import { beforeDelivery, sendWake } from './wake.mjs';
 
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -56,9 +55,8 @@ export class TmuxDriver {
   /** @type {Set<string>} Work left pending for verification in this session. */
   unconfirmed = new Set();
 
-  #quickExits = 0;
-
-  #nextStartAt = 0;
+  /** An alert says that some of it may not have arrived. */
+  uncertain = false;
 
   #exitText = '';
 
@@ -83,6 +81,7 @@ export class TmuxDriver {
    */
   constructor(deps) {
     this.runtime = deps.runtime;
+    this.starts = new StartBackoff(deps.runtime);
     this.setup = deps.setup;
     this.tmux = deps.tmux;
     this.captureInput = panes.inputReader(this.tmux);
@@ -128,15 +127,22 @@ export class TmuxDriver {
     this.captureInput = panes.inputReader(this.tmux);
     this.pendingTurn = null;
     this.unconfirmed.clear();
+    this.uncertain = false;
+    await endAlerts(
+      runtime,
+      'orchestrator.delivery_uncertain',
+      'New session started'
+    );
+    // A new session on a limited account is limited too; busy or spending
+    // tokens ends the pause, with one restored alert.
+    const usageLimit = await carryPause(runtime, adapter.id, accountId);
     runtime.guard = {
       ...initialGuardState(runtime.clock.now()),
       lastRestartAt: runtime.guard.lastRestartAt,
       doctor: runtime.guard.doctor,
       alerts: runtime.guard.alerts,
       recoveredKeys: runtime.guard.recoveredKeys,
-      // A new session on a limited account is limited too; busy or spending
-      // tokens ends the pause, with one restored alert.
-      usageLimit: carryPause(runtime, adapter.id, accountId),
+      usageLimit,
     };
     runtime.lastError = null;
     await runtime.signIn.begin({ adopted: false, accountId });
@@ -290,34 +296,13 @@ export class TmuxDriver {
   }
 
   /**
-   * Counts a failed start, backs off before the next one, and marks the
-   * orchestrator failed, alerting the humans when it keeps failing.
-   *
-   * @param {number} now - The current time
-   * @param {string} alertText - The alert, should this failure reach the
-   * threshold
-   * @returns {Promise<void>}
-   */
-  async #failed(now, alertText) {
-    this.#quickExits += 1;
-    const step = Math.min(this.#quickExits, START_BACKOFF_MS.length - 1);
-    this.#nextStartAt = now + (START_BACKOFF_MS[step] ?? 0);
-    await this.runtime.setState('failed', { error: this.runtime.lastError });
-
-    if (this.#quickExits === FAILED_STARTS_ALERT) {
-      await this.runtime.alert('orchestrator.failed', 'error', alertText);
-    }
-  }
-
-  /**
    * Launches a session unless the back-off says to wait.
    *
    * @param {string} reason - Why it starts
    * @returns {Promise<void>}
    */
   async #autoStart(reason) {
-    const now = this.runtime.clock.now();
-    if (now < this.#nextStartAt) {
+    if (this.starts.waiting) {
       const target = await this.runtime.activeSettings();
       if (target.mode === 'tmux') {
         return;
@@ -326,15 +311,13 @@ export class TmuxDriver {
 
     try {
       await this.relaunch(reason);
-      this.#nextStartAt = 0;
     } catch (error) {
       this.runtime.lastError = /** @type {Error} */ (error).message;
       this.runtime.log.error(
         { err: error },
         'could not start the orchestrator'
       );
-      await this.#failed(
-        now,
+      await this.starts.failed(
         `The orchestrator does not start: ${this.runtime.lastError}`
       );
     }
@@ -352,12 +335,11 @@ export class TmuxDriver {
     const session = runtime.session;
     if (session && runtime.clock.now() - session.startedAt < QUICK_EXIT_MS) {
       runtime.lastError = quickExit(code, this.#exitText);
-      await this.#failed(
-        runtime.clock.now(),
+      await this.starts.failed(
         `The orchestrator exits right after starting (3 times in a row): ${runtime.lastError}. Check the provider CLI and its login: vespiary orchestrator status, vespiary doctor.`
       );
     } else if (session) {
-      this.#quickExits = 0;
+      await this.starts.reset('Orchestrator started');
       runtime.log.info({ exitStatus: code }, 'the orchestrator session ended');
     }
 
@@ -409,6 +391,7 @@ export class TmuxDriver {
       await detectDecision(runtime, finalPaneReply(text, provider));
     }
     const gathered = await runtime.gatherPending();
+    await settleUncertain(this, gathered.approvals);
     const pending = {
       ...gathered,
       approvals: gathered.approvals.filter(
@@ -480,7 +463,7 @@ export class TmuxDriver {
     }
 
     if (runtime.clock.now() - session.startedAt >= QUICK_EXIT_MS) {
-      this.#quickExits = 0;
+      await this.starts.reset('Orchestrator started');
     }
 
     const activity = await this.usage.collect();
@@ -537,16 +520,6 @@ export class TmuxDriver {
     await this.usage.collect();
     await this.tmux.killSession();
     this.usage.clear();
-  }
-
-  /**
-   * Forgets failed starts, so the next start runs at once.
-   *
-   * @returns {void}
-   */
-  resetBackoff() {
-    this.#nextStartAt = 0;
-    this.#quickExits = 0;
   }
 
   /**

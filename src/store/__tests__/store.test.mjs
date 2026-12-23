@@ -52,6 +52,41 @@ for (const driver of DRIVERS) {
     });
     afterEach(() => t.cleanup());
 
+    it('expires week-old alerts and leaves the rest to the daemon', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      const before = MIGRATIONS.filter(({ id }) => id < '077');
+      await migrate(store, { migrations: before });
+      const week = 604_800_000;
+      for (const [at, type] of /** @type {const} */ ([
+        [0, 'alert'],
+        [1, 'alert'],
+        [0, 'job.failed'],
+        [week + 1, 'job.failed'],
+      ])) {
+        await store.run(
+          'INSERT INTO events (at, type, node_id) VALUES (?, ?, ?)',
+          [at, type, 'old']
+        );
+      }
+      await migrate(store);
+      const rows = await store.all(
+        'SELECT alert_reason, alert_closed_at FROM events ORDER BY id'
+      );
+      assert.deepEqual(
+        rows.map(row => [
+          row.alert_reason,
+          row.alert_closed_at && Number(row.alert_closed_at),
+        ]),
+        [
+          ['Expired', 0],
+          [null, null],
+          [null, null],
+          [null, null],
+        ]
+      );
+    });
+
     it('applies every migration once', async () => {
       const fresh = await createTestStore(driver, { migrate: false });
       await t.cleanup();
@@ -126,6 +161,7 @@ for (const driver of DRIVERS) {
         '071_issue_endpoints',
         '072_hot_reads',
         '074_memory_versions',
+        '077_alert_lifecycle',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -202,7 +238,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '074_memory_versions');
+      assert.equal(applied.at(-1), '077_alert_lifecycle');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -289,7 +325,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '074_memory_versions']
+        ['030_audit_publication', '077_alert_lifecycle']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -357,6 +393,7 @@ for (const driver of DRIVERS) {
         '071_issue_endpoints',
         '072_hot_reads',
         '074_memory_versions',
+        '077_alert_lifecycle',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -423,7 +460,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '074_memory_versions');
+          assert.equal(applied.at(-1), '077_alert_lifecycle');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

@@ -6,7 +6,7 @@ import {
   policyFor as reviewPolicyFor,
 } from '#services/review/policy.mjs';
 
-import { incidents, resolveApproval } from './queue-alerts.mjs';
+import { incidents, joined, resolveApproval } from './queue-alerts.mjs';
 import { digest, laneFor } from './queue-policy.mjs';
 /** @import {Project, Job, Services} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -59,10 +59,12 @@ export async function saveLane(ctx, old, next) {
   }
   await kv.transaction(async () => {
     await incidents(ctx, old, next);
-    const existing = new Set(old.entries.map(e => e.id));
+    const existing = new Map(old.entries.map(e => [e.id, e.review]));
     for (const entry of next.entries) {
       if (entry.state === 'landed-equivalent' && !existing.has(entry.id)) {
         await resolveApproval(ctx, next, entry);
+      } else if (existing.get(entry.id) !== entry.review) {
+        await joined(ctx, entry);
       }
     }
     const saved = await kv.compareAndSet(ns, old.key, stored, next);

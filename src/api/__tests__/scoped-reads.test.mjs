@@ -628,6 +628,34 @@ describe('reads of a person limited to some projects', () => {
     }
   });
 
+  it('lists only the alerts about their projects, and dismisses none', async () => {
+    for (const id of [ids.alphaJob, ids.bravoJob]) {
+      await d.services.eventsLog.append('alert', {
+        subject: { kind: 'job', id },
+        data: { level: 'error', kind: 'job', text: 'scoped alert' },
+      });
+    }
+    const page = await get(
+      sessions.scoped,
+      '/api/v1/events/recent?alerts=open'
+    );
+    const shown = page.body.events.filter(
+      (/** @type {any} */ e) => e.data.text === 'scoped alert'
+    );
+    assert.deepEqual(
+      shown.map((/** @type {any} */ e) => e.subject.id),
+      [ids.alphaJob]
+    );
+    assert.deepEqual(leaks(page.text), []);
+    const response = await d.httpFetch('/api/v1/alerts/dismiss', {
+      method: 'POST',
+      headers: { ...sessions.scoped, 'content-type': 'application/json' },
+      body: JSON.stringify({ ids: [shown[0].id] }),
+    });
+    assert.equal(response.status, 403);
+    await response.body?.cancel();
+  });
+
   it('hears only of the events about their projects', async () => {
     const recent = await get(
       sessions.scoped,

@@ -135,11 +135,11 @@ export class Orchestrator {
       return;
     }
     const target = await this.runtime.activeSettings();
-    if (target.mode === 'headless') {
-      await this.headless.launch(target, reason);
-    } else {
-      await this.tmuxDriver.launch({ reason, resume: true });
+    if (target.mode !== 'headless') {
+      return this.tmuxDriver.launch({ reason, resume: true });
     }
+    await this.headless.launch(target, reason);
+    await this.tmuxDriver.starts.reset('Orchestrator started');
   }
 
   /**
@@ -160,11 +160,11 @@ export class Orchestrator {
         await this.stopCurrent();
       }
 
-      await runtime.setState('stopped', {
-        reason: runtime.manualStop
-          ? 'stopped by a human'
-          : 'disabled in the settings',
-      });
+      const reason = runtime.manualStop
+        ? 'stopped by a human'
+        : 'disabled in the settings';
+      await this.tmuxDriver.starts.reset(`Orchestrator ${reason}`);
+      await runtime.setState('stopped', { reason });
 
       return;
     }
@@ -412,7 +412,7 @@ export class Orchestrator {
         return;
       }
       this.runtime.session = null;
-      this.tmuxDriver.resetBackoff();
+      await this.tmuxDriver.starts.reset('Orchestrator started by hand');
       await this.#launch(`${actor.by} started it`);
     });
 

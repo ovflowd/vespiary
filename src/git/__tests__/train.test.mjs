@@ -577,6 +577,112 @@ it('warns again when a retried failure needs reconciliation', async () => {
   assert.match(String(warnings[1].data.text), /unknown: verify/);
 });
 
+it('ends queue alerts once the work moves on, and raises a new failure', async () => {
+  await using t = await createTestServices();
+  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+    /** @type {unknown} */ ({ services: t.services })
+  );
+  /** @type {import('../merge.mjs').Lane} */
+  let lane = {
+    name: 'demo',
+    key: 'key',
+    project: 'demo',
+    base: 'main',
+    paused: false,
+    entries: [
+      {
+        id: 'work',
+        head: 'a'.repeat(40),
+        reviewedAt: 0,
+        review: 'review',
+        priority: 0,
+        depends: [],
+        state: 'rebasing',
+      },
+    ],
+  };
+  /** @param {string} state - The entry's next state
+   * @returns The kinds and what they end */
+  const move = async state => {
+    const before = t.eventsOf('alert').length;
+    const next = structuredClone(lane);
+    next.entries[0].state = state;
+    next.entries[0].reason = state === 'failed' ? 'conflict' : undefined;
+    await incidents(ctx, lane, next);
+    lane = next;
+    return t
+      .eventsOf('alert')
+      .slice(before)
+      .map(({ data }) => data.resolves ?? data.kind);
+  };
+  for (const [state, expected] of /** @type {const} */ ([
+    ['failed', ['merge.failure']],
+    ['waiting', []],
+    ['needs decision', ['merge.failure']],
+    ['failed', ['merge.failure']],
+    ['removed', ['merge.failure']],
+  ])) {
+    const raised = await move(state);
+    assert.deepEqual(raised, expected, state);
+  }
+});
+
+it('raises a failure again once nobody sees the last alert any more', async () => {
+  await using t = await createTestServices();
+  const { eventsLog } = t.services;
+  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+    /** @type {unknown} */ ({ services: t.services })
+  );
+  const entry = {
+    id: 'work',
+    head: 'a'.repeat(40),
+    reviewedAt: 0,
+    review: 'review',
+    priority: 0,
+    depends: [],
+    state: 'rebasing',
+  };
+  const login = { credentials: 3, account: 'laptop' };
+  /** @type {import('../merge.mjs').Lane} */
+  let lane = {
+    name: 'demo',
+    key: 'key',
+    project: 'demo',
+    base: 'main',
+    paused: false,
+    entries: [entry, { ...entry, id: 'other', ...login }],
+  };
+  /** @param {string} state - Next state of both entries */
+  const move = async state => {
+    const next = structuredClone(lane);
+    for (const e of next.entries) {
+      Object.assign(e, { state, reason: 'conflict' });
+    }
+    await incidents(ctx, lane, next);
+    lane = next;
+  };
+  /** Retries both, which fail for the same reason.
+   * @returns The kinds that ask for action afterwards */
+  const fail = async () => {
+    await move('waiting');
+    await move('failed');
+    const open = await eventsLog.recent({ alerts: 'open' });
+    return open.map(e => e.data.kind).toSorted();
+  };
+  const both = ['merge.failure', 'merge.login'];
+  const first = await fail();
+  assert.deepEqual(first, both);
+  const seen = await fail();
+  assert.deepEqual(seen, both, 'one alert is enough while it asks');
+  const open = await eventsLog.recent({ alerts: 'open' });
+  await eventsLog.dismissAlerts(open.map(e => e.id));
+  const dismissed = await fail();
+  assert.deepEqual(dismissed, both);
+  t.clock.advance(86_400_000);
+  const stale = await fail();
+  assert.deepEqual(stale, [both[0], both[0], both[1], both[1]]);
+});
+
 it('rebuilds after repeated target advances without a time limit', async () => {
   await using t = await createTestServices();
   await t.services.settings.update('mergeQueue', { maxRetries: 6 });

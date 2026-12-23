@@ -229,6 +229,70 @@ describe('SSE events', () => {
     }
   );
 
+  it(
+    'lists open and past alerts apart and closes dismissed ones for everyone',
+    { timeout: 10_000 },
+    async () => {
+      const { eventsLog, audit } = d.services;
+      const since = await eventsLog.maxId();
+      /** @type {number[]} */
+      const ids = [];
+      for (const text of ['stuck', 'stuck', 'other']) {
+        const event = await eventsLog.append('alert', {
+          data: { level: 'warn', kind: 'general', text },
+        });
+        ids.push(event.id);
+      }
+      /** @param {string} view - Alerts filter */
+      const list = async view => {
+        const response = await d.adminFetch(
+          `/api/v1/events/recent?alerts=${view}&limit=100`
+        );
+        assert.equal(response.status, 200);
+        const { events } = /** @type {any} */ (await response.json());
+        return events.filter((/** @type {any} */ e) => ids.includes(e.id));
+      };
+      const response = await d.adminFetch(
+        `/api/v1/events?since=${since}&types=alert.changed`
+      );
+      const heard = readEvents(response, 1);
+      const dismissed = await d.adminFetch('/api/v1/alerts/dismiss', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ids: [ids[1]] }),
+      });
+      const body = await dismissed.json();
+      assert.deepEqual(body, { dismissed: 2 });
+      const [open, past, [changed]] = await Promise.all([
+        list('open'),
+        list('history'),
+        heard,
+      ]);
+      assert.deepEqual(
+        open.map((/** @type {any} */ e) => [e.id, e.data.stale]),
+        [[ids[2], false]]
+      );
+      assert.deepEqual(
+        past.map((/** @type {any} */ e) => [e.id, e.data.resolution]),
+        [
+          [ids[1], 'Dismissed'],
+          [ids[0], 'Dismissed'],
+        ]
+      );
+      assert.deepEqual(changed.data.data, { count: 2 });
+      const entries = await audit.page({ action: 'alert.dismiss', limit: 1 });
+      assert.deepEqual(entries.entries[0]?.data, {
+        ids: [ids[1]],
+        dismissed: 2,
+      });
+      const invalid = await d.adminFetch(
+        '/api/v1/events/recent?alerts=everything'
+      );
+      assert.equal(invalid.status, 400);
+      await invalid.body?.cancel();
+    }
+  );
+
   it('replays from the events table after `since`, then streams live events', async () => {
     await d.services.eventsLog.append('alert', {
       data: { level: 'info', kind: 'test', text: 'one' },

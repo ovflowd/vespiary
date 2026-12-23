@@ -510,9 +510,10 @@ describe('GitHub Actions runner pools', () => {
     assert.equal(fake.count(/POST .*generate-jitconfig/), 2);
     assert.ok(driver.calls.includes(`reset-failed ${ciUnit(1)}`));
     await watchRunners(ctx);
-    assert.ok(
-      t.recorded.some(event => event.data?.kind === 'runner.github.recovered')
+    const recovery = t.recorded.find(
+      event => event.data?.kind === 'runner.github.recovered'
     );
+    assert.equal(recovery?.data.resolves, 'runner.github.cleanup');
   });
 
   it('backs off on a rate limit, calling GitHub again only once retry-after passed', async () => {

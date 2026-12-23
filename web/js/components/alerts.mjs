@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { groupAlerts, plain } from '../lib/alerts.mjs';
+import { groupAlerts, needsAction, plain } from '../lib/alerts.mjs';
+import { useBulk } from '../lib/bulk.mjs';
 import { bytes, dateTime, reviewVerdictLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { previewLink } from '../lib/job-references.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { NudgeDialog } from '../pages/orchestrator/controls.mjs';
 import { CopyButton } from './buttons.mjs';
@@ -16,6 +17,7 @@ import { Badge, Card, Time } from './ui.mjs';
 /** @import {LiveEvent} from '../types.d.ts' */
 /** @import {AlertGroup} from '../lib/alerts.mjs' */
 /** @typedef {Map<string,string>} Names */
+/** @typedef {(id:string)=>void} Wake */
 
 /** @param {{sha:string}} props - Full revision */
 const Revision = ({ sha }) =>
@@ -92,32 +94,27 @@ const icons = new Map([
   ['info', 'info'],
 ]);
 
-/** @param {{group:AlertGroup,bulk:boolean}} props - Destination or owner control */
-const Action = ({ group, bulk }) => {
-  const [wake, setWake] = useState(false);
+/** @param {{group:AlertGroup,bulk:boolean,wake:Wake}} props - Destination or owner control */
+const Action = ({ group, bulk, wake }) => {
   const {
     action,
     resolved,
     events: [event],
   } = group;
   if (resolved) {
-    return html`<${Badge}>Resolved<//>`;
+    const reason = plain(event.data.resolution) || 'Resolved';
+    return html`<span class="small muted">${reason}</span>`;
   }
   if (!action) {
     return null;
   }
   if (action === 'Wake') {
-    if (!isAdmin()) {
-      return null;
-    }
-    return html`<button class="small" onClick=${() => setWake(true)}>
-        Wake
-      </button>
-      <${NudgeDialog}
-        open=${wake}
-        id=${event.data.orchestratorId ?? 'main'}
-        onClose=${() => setWake(false)}
-      />`;
+    return html`<button
+      class="small"
+      onClick=${() => wake(event.data.orchestratorId ?? 'main')}
+    >
+      Wake
+    </button>`;
   }
   let destination = '/logs?category=alerts';
   let label = action;
@@ -146,9 +143,9 @@ const groupLabel = ({ events, title }, bulk) =>
     ? `${new Set(events.map(e => e.data.workId ?? e.subject?.id)).size} ready to land`
     : title;
 
-/** @param {{group:AlertGroup,names:Names}} props - A single disclosure */
-const Row = ({ group, names }) => {
-  const { events, severity, ready, resolved } = group;
+/** @param {{group:AlertGroup,names:Names,wake:Wake,check?:import("../types.d.ts").Markup}} props - A single disclosure */
+const Row = ({ group, names, wake, check }) => {
+  const { events, severity, ready, resolved, stale } = group;
   const [event] = events;
   const [open, toggle] = useState(false);
   const many = events.length > 1;
@@ -158,6 +155,7 @@ const Row = ({ group, names }) => {
     class=${`alert-item ${severity}${resolved ? ' resolving' : ''}`}
   >
     <div class="alert-line">
+      ${check}
       <${TruncatedText} composite text=${label}
         ><button
           class="ghost alert-toggle"
@@ -169,7 +167,7 @@ const Row = ({ group, names }) => {
             >${severity}</span
           >
           <span class="alert-title truncate">${label}</span>
-          ${many && !bulk ? html`<${Badge}>×${events.length}<//>` : null}<span
+          ${many && !bulk ? html`<${Badge}>×${events.length}<//>` : null}${stale && html`<${Badge}>Stale<//>`}<span
             aria-hidden="true"
             >${open ? '▴' : '▾'}</span
           >
@@ -177,7 +175,7 @@ const Row = ({ group, names }) => {
       >
       ${bulk ? null : html`<${Reference} event=${event} names=${names} /><${Revision} sha=${event.data.sha} />`}
       <span class="small muted alert-time"><${Time} at=${event.at} /></span>
-      <${Action} group=${group} bulk=${bulk} />
+      <${Action} group=${group} bulk=${bulk} wake=${wake} />
     </div>
     ${
       open
@@ -198,8 +196,8 @@ const Row = ({ group, names }) => {
   </li>`;
 };
 
-/** @param {{group:AlertGroup,names:Names}} props - Overview preview */
-const Preview = ({ group, names }) => {
+/** @param {{group:AlertGroup,names:Names,wake:Wake}} props - Overview preview */
+const Preview = ({ group, names, wake }) => {
   const { events, severity, ready } = group;
   const [event] = events;
   const bulk = ready && events.length > 1;
@@ -216,23 +214,30 @@ const Preview = ({ group, names }) => {
     >
     ${job && html`<a href=${href(jobPath(job))} aria-label=${subject ? `${kind}: ${subject}` : undefined}><${Badge}>${kind}<//></a>`}
     <span class="muted"><${Time} at=${event.at} /></span>
-    <${Action} group=${group} bulk=${bulk} />
+    <${Action} group=${group} bulk=${bulk} wake=${wake} />
   </li>`;
 };
 
-/** @param {{events:LiveEvent[],names:Names,full?:boolean}} props - Scoped events and display names */
-export const Alerts = ({ events, names, full = false }) => {
-  const [filter, setFilter] = useState('All');
-  const [query, search] = useState('');
-  const groups = groupAlerts(events, names, query);
-  const active = groups.filter(g => !g.resolved);
+/** What an empty list says, by filter.
+ * @type {Map<string,string>} */
+const empty = new Map([
+  ['All', 'No alerts.'],
+  ['Needs action', 'Nothing needs action.'],
+]);
+
+/** Keep a row that just ended in view while it fades.
+ * @param {LiveEvent[]} events - Current feed
+ * @param {AlertGroup[]} groups - The same alerts, grouped */
+function useFading(events, groups) {
   const previous = useRef(new Set());
   const [fading, fade] = useState(/** @type {Set<number>} */ (new Set()));
   useEffect(() => {
     const ids = groups
       .filter(g => g.resolved && previous.current.has(g.events[0].id))
       .map(g => g.events[0].id);
-    previous.current = new Set(active.map(g => g.events[0].id));
+    previous.current = new Set(
+      groups.filter(g => !g.resolved).map(g => g.events[0].id)
+    );
     if (ids.length) {
       fade(new Set(ids));
     }
@@ -244,29 +249,100 @@ export const Alerts = ({ events, names, full = false }) => {
     const timer = setTimeout(() => fade(new Set()), 1800);
     return () => clearTimeout(timer);
   }, [fading]);
+  return fading;
+}
+
+/** The dialog outlives its row, which can go while someone is still typing.
+ * @returns {{wake:Wake,dialog:import('../types.d.ts').Markup}} Opener and dialog */
+function useWake() {
+  const [state, set] = useState({ id: 'main', open: false });
+  /** @type {Wake} */
+  const wake = id => set({ id, open: true });
+  return {
+    wake,
+    dialog: html`<${NudgeDialog}
+      key=${state.id}
+      ...${state}
+      onClose=${() => set({ ...state, open: false })}
+    />`,
+  };
+}
+
+/** @param {string} filter - Selected chip
+ * @param {AlertGroup} group - Repeats of one alert */
+function shows(filter, group) {
+  switch (filter) {
+    case 'Needs action':
+      return needsAction(group);
+    case 'Info':
+      return !group.resolved && !group.stale && !needsAction(group);
+    default:
+      return !group.resolved;
+  }
+}
+
+/** The daemon closes the earlier repeats of an alert with it.
+ * @param {AlertGroup[]} groups - Selected rows */
+const idsOf = groups =>
+  groups.flatMap(({ events, ready }) =>
+    (ready ? events : events.slice(0, 1)).map(e => e.id)
+  );
+
+/** Checkboxes are for owners only, since dismissing is all a selection does.
+ * @param {AlertGroup[]} rows - Rows shown
+ * @param {(ids:number[])=>Promise<void>} [dismiss] - Closes alerts, for who may
+ * @returns {{bar:import('../types.d.ts').Markup|null,check?:(group:AlertGroup)=>import('../types.d.ts').Markup}} Bar and checkbox of a row */
+function useDismissal(rows, dismiss) {
+  const bulk = useBulk(
+    'alerts',
+    dismiss ? rows : [],
+    g => g.key,
+    g => g.title
+  );
+  if (!dismiss) {
+    return { bar: null };
+  }
+  /** Close the selected alerts. */
+  const run = () => dismiss(idsOf(bulk.selected));
+  return {
+    bar: bulk.bar([{ label: 'Dismiss for everyone', icon: 'check', run }]),
+    check: bulk.check,
+  };
+}
+
+/** @param {{events:LiveEvent[],names:Names,full?:boolean,dismiss?:(ids:number[])=>Promise<void>}} props - Scoped events, display names and what an owner may do */
+export const Alerts = ({ events, names, full = false, dismiss }) => {
+  const [filter, setFilter] = useState(full ? 'All' : 'Needs action');
+  const [query, search] = useState('');
+  const { wake, dialog } = useWake();
+  const groups = groupAlerts(events, names, query, r => !deniedReason(r));
+  const fading = useFading(events, groups);
+  const history = filter === 'History';
   const visible = groups.filter(g =>
-    filter === 'History'
+    history
       ? g.resolved
-      : (!g.resolved || fading.has(g.events[0].id)) &&
-        (filter === 'All' || Boolean(g.action) === (filter === 'Needs action'))
+      : shows(filter, g) || (filter === 'All' && fading.has(g.events[0].id))
+  );
+  const { bar, check } = useDismissal(
+    visible,
+    full && !history ? dismiss : undefined
   );
   return html`<${Card}
-    class=${full ? 'alerts' : 'alerts alert-preview'}
-    title=${html`<span>Alerts</span><${Badge}>${active.length}<//>`}
+    class=${full ? 'alerts filter-header' : 'alerts alert-preview'}
+    title=${html`<span>Alerts</span><${Badge}>${groups.filter(needsAction).length}<//>`}
     actions=${full && html`<${FilterChips} label="Filter alerts" chips=${['All', 'Needs action', 'Info', 'History'].map(value => ({ value, label: value }))} value=${filter} onChange=${setFilter} />`}
   >
     ${full ? html`<label>Search alerts<input type="search" value=${query} onInput=${(/** @type {any} */ e) => search(e.currentTarget.value)} /></label>` : null}
-    ${
+    ${bar}${
       visible.length
-        ? html`<ul
-            class=${filter === 'History' ? 'alert-list history' : 'alert-list'}
-          >
-            ${full ? visible.map(group => html`<${Row} key=${group.key} group=${group} names=${names} />`) : visible.slice(0, 5).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} />`)}
+        ? html`<ul class=${history ? 'alert-list history' : 'alert-list'}>
+            ${full ? visible.map(group => html`<${Row} check=${check?.(group)} key=${group.key} group=${group} names=${names} wake=${wake} />`) : visible.slice(0, 5).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} wake=${wake} />`)}
           </ul>`
         : html`<p class="muted">
-            No alerts${filter === 'All' && !query ? '' : ' match this filter'}.
+            ${(!query && empty.get(filter)) || 'No alerts match this filter.'}
           </p>`
     }
-    ${full ? null : html`<footer class="small"><a href=${href('/alerts')}>View all ${active.length}</a></footer>`}
+    ${full ? null : html`<footer class="small"><a href=${href('/alerts')}>View all ${groups.filter(g => !g.resolved).length}</a></footer>`}
+    ${dialog}
   <//>`;
 };

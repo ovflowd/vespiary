@@ -47,6 +47,11 @@ it('binds a landing choice to the checked candidate and requires a distinct owne
   await landingDecision(ctx, lane, entry);
   await saveLane(ctx, before, lane);
   assert.ok(entry.decisionRef);
+  const pending = await approvals.pending();
+  assert.deepEqual(
+    pending.map(({ ref }) => ref),
+    [entry.decisionRef]
+  );
   const approval = await approvals.get(entry.decisionRef);
   const choice = 'Land tested commit';
   await assert.rejects(checkLandingChoice(ctx, approval, choice, actor), {

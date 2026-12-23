@@ -266,6 +266,7 @@ export const EVENT_TYPES = [
   'janitor.pass',
   'daemon.log',
   'alert',
+  'alert.changed',
 ];
 
 /** Job states after which a job no longer changes on its own. */

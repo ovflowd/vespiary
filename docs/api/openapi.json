@@ -1608,6 +1608,58 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/alerts/dismiss": {
+      "post": {
+        "operationId": "dismissAlerts",
+        "tags": [
+          "Events"
+        ],
+        "summary": "Dismiss alerts for everyone",
+        "description": "Roles: `admin`.\n\nCloses the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/events/recent": {
       "get": {
         "operationId": "listRecentEvents",
@@ -1615,7 +1667,7 @@
           "Events"
         ],
         "summary": "List the newest events",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, in the shape the stream sends, filtered by exact types. Pass opaque `next` as `before` with the same filters even on empty pages until `next` is null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. 20 by default, at most 100.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, in the shape the stream sends, filtered by exact types. `alerts=open` lists only alerts that still hold, `alerts=history` notices and alerts that are over. An alert is `stale` once it is old, and `resolved` with its `resolution` once it is over. Pass opaque `next` as `before` with the same filters even on empty pages until `next` is null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. 20 by default, at most 100.",
         "parameters": [
           {
             "name": "before",
@@ -1653,6 +1705,18 @@
                     "type": "string"
                   }
                 }
+              ]
+            }
+          },
+          {
+            "name": "alerts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "history"
               ]
             }
           }

@@ -20,6 +20,7 @@ it('recovers memory capacity across service restarts per node', async () => {
       );
       await checkCapacity(ctx, { requested, hostTotal: 8 });
     }
+    await t.services.eventsLog.sweepAlerts();
     const events = await t.services.eventsLog.recent({ types: ['alert'] });
     assert.deepEqual(
       events

@@ -57,6 +57,7 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 | `vespiary version`    | Prints the version                                                                 |
 | `vespiary events`     | Follows live events, or prints the newest with `--recent`                          |
 | `vespiary logs`       | The log, as the Logs page shows it ([below](#logs))                                |
+| `vespiary alerts`     | `ls` lists [alerts](dashboard.md#alerts), `dismiss <ids>` closes them for everyone |
 | `vespiary usage`      | Tokens and cost, `--by provider\|account\|model\|effort\|job\|day\|node\|role`     |
 | `vespiary audit`      | The audit log                                                                      |
 | `vespiary executor`   | This node's executor: capacity and running jobs                                    |
@@ -231,6 +232,8 @@ Most pages match the group of the same name.
   `swarm use|max-jobs`.
 - Overview: `status`, `nodes ls` and `events`.
 - Logs: `logs`, with `--follow` to keep printing.
+- Alerts: `alerts ls`, with `--history` for past ones and why each is over, and `alerts dismiss <ids>`,
+  which also closes the earlier repeats of each.
 - Nodes: `nodes` (Add node is `nodes add`), `janitor --node <id>` for a node's Housekeeping,
   `updates ls --node <id>` for its Update and `updates ls --all --node <id>` for its Info, and
   `nodes files ... <node>` for its Files (`nodes files queue|unqueue` for drops waiting for it,

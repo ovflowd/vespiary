@@ -36,6 +36,7 @@ only on the cluster leader, so each orchestrator runs once and each chat bot has
 | cluster      | Leader election, node health and the routes satellites use                                                                                |
 | git          | Git accounts, commit profiles, job signing and the git grants jobs and satellites get                                                     |
 | metrics      | Host and per-job CPU, memory and disk, how late the daemon responds, and `/metrics`                                                       |
+| alerts       | Closes [alerts](dashboard.md#alerts) that are no longer true and expires old ones, once per store                                         |
 | executor     | Leases jobs, prepares worktrees, starts and watches agents, reports results                                                               |
 | janitor      | Cleans up idle worktrees, old logs, events, samples, deleted jobs' files, Docker if asked; the primary runs a satellite's over its tunnel |
 | runners      | Supervises this node's [remote runners](runners.md) and holds jobs their requests lead to                                                 |

@@ -15,7 +15,8 @@ const DOWN_STATES = new Set(['down', 'failed', 'degraded', 'not-installed']);
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RunnerPool} pool - The pool
- * @param {{ level: string, kind: string, text: string }} alert - The alert
+ * @param {{ level: string, kind: string, text: string, resolves?: string }} alert
+ * - The alert, and the kind it ends
  * @returns {Promise<void>}
  */
 const raise = async (ctx, pool, alert) => {
@@ -106,6 +107,7 @@ const watchProblems = async (ctx, pool, { raised, now }) => {
       await raise(ctx, pool, {
         level: 'info',
         kind: `${known.alert}.recovered`,
+        resolves: `${known.alert}.${problem}`,
         text: `${known.noun} ${pool.name}: ${problem} resolved.`,
       });
       delete raised[key];

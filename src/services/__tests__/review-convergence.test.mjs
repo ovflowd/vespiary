@@ -1612,3 +1612,35 @@ it('approves disputed fixes using the correct Git comparison', async t => {
     });
   }
 });
+
+it('asks for nothing while the review loop goes on by itself', async () => {
+  await using t = await createTestServices();
+  const { reviews, queue, eventsLog } = t.services;
+  await setup(t, { convergence: 'converge' });
+  await reviews.tick();
+  await finish(t, report(head, [finding()]));
+  await reviews.tick();
+  for (const retry of [1, 2, 3]) {
+    const fix = await queue.lease({ nodeId: 'node' });
+    assert.ok(fix);
+    await queue.fail(fix.id, fix.leaseToken, {
+      error: 'provider crashed',
+      retryable: false,
+    });
+    await reviews.tick();
+    const [latest] = await eventsLog.recent({ types: ['alert'], limit: 1 });
+    const open = await eventsLog.recent({ alerts: 'open' });
+    if (retry < 3) {
+      assert.match(String(latest.data.text), /Scheduled retry/);
+      assert.equal(latest.data.severity, 'info');
+      assert.equal(latest.data.cta, null);
+      assert.deepEqual(open, []);
+      t.clock.advance(60_000);
+      await reviews.tick();
+    } else {
+      assert.equal(latest.data.status, 'stuck');
+      assert.equal(latest.data.cta, 'Review');
+      assert.equal(open.length, 1);
+    }
+  }
+});

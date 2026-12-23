@@ -1,7 +1,7 @@
 import { ACCOUNT_WAIT_ALERT_MS, LIVE_LINES, REDRAW_MS } from './constants.mjs';
 import { classifyPane, promptInput } from './pane.mjs';
 import { providerReady } from './setup.mjs';
-import { limitMenu } from './usage-pause.mjs';
+import { dropPause, limitMenu } from './usage-pause.mjs';
 
 /** @import { Orchestrator } from './controller.mjs' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -160,7 +160,7 @@ export const changeAccount = async (
   if (runtime.session) {
     return false;
   }
-  runtime.guard.usageLimit = null;
+  await dropPause(runtime);
   const runnable = await providerReady(runtime, settings);
   if (runnable) {
     await launch();

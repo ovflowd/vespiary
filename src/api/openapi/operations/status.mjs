@@ -3,7 +3,7 @@ import {
   listQuery as auditQuery,
 } from '#api/routes/audit.mjs';
 import { boardBody } from '#api/routes/board.mjs';
-import { recentQuery, streamQuery } from '#api/routes/events.mjs';
+import { dismissBody, recentQuery, streamQuery } from '#api/routes/events.mjs';
 import { logsQuery } from '#api/routes/logs.mjs';
 import { usageQuery } from '#api/routes/usage.mjs';
 import { memoryInput } from '#services/memories.mjs';
@@ -215,13 +215,24 @@ export const STATUS_OPERATIONS = [
     produces: 'sse',
   },
   {
+    method: 'POST',
+    path: `${V1}/alerts/dismiss`,
+    id: 'dismissAlerts',
+    tag: 'Events',
+    summary: 'Dismiss alerts for everyone',
+    description:
+      'Closes the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert.',
+    roles: ADMIN,
+    body: dismissBody,
+  },
+  {
     method: 'GET',
     path: `${V1}/events/recent`,
     id: 'listRecentEvents',
     tag: 'Events',
     summary: 'List the newest events',
     description:
-      'Newest first, in the shape the stream sends, filtered by exact types. Pass opaque `next` as `before` with the same filters even on empty pages until `next` is null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. 20 by default, at most 100.',
+      'Newest first, in the shape the stream sends, filtered by exact types. `alerts=open` lists only alerts that still hold, `alerts=history` notices and alerts that are over. An alert is `stale` once it is old, and `resolved` with its `resolution` once it is over. Pass opaque `next` as `before` with the same filters even on empty pages until `next` is null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. 20 by default, at most 100.',
     roles: READ,
     projects: 'scoped',
     query: recentQuery,

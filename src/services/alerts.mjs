@@ -1,6 +1,8 @@
-import { fromJson, sqlList } from './utils.mjs';
+import { truncate } from '#core/text.mjs';
 
 /** @import {VespiaryEvent} from '#core/types.d.ts' */
+
+const TITLE_CHARS = 110;
 
 const titles = new Map([
   ['node.stale', 'Node stopped responding'],
@@ -12,7 +14,30 @@ const titles = new Map([
   ['security', 'Security warning'],
 ]);
 
-const screenStates = new Map([
+/** Titles for alerts whose text can be too long to be one. */
+const summaries = new Map([
+  ['branch.unsaved', 'Branch not pushed'],
+  ['hooks', 'Security hooks need repair'],
+  ['integration.host_key_changed', 'Host key of a file remote changed'],
+  [
+    'orchestrator.account_waiting',
+    'Unsent text keeps the orchestrator on its old account',
+  ],
+  ['orchestrator.dialog', 'Orchestrator waits at a confirmation dialog'],
+  ['orchestrator.failed', 'Orchestrator does not start'],
+  ['orchestrator.needs_login', 'Orchestrator needs a sign-in'],
+  ['orchestrator.needs_setup', 'Orchestrator needs its first-run setup'],
+  ['orchestrator.prompt', 'Orchestrator waits for an answer to a prompt'],
+  ['orchestrator.prompt_cleared', 'Orchestrator prompt is gone'],
+  ['orchestrator.termination_failed', 'Old orchestrator session still runs'],
+  ['source.write_conflict', 'Changes not written back, the remote changed'],
+  ['source.write_failed', 'Changes could not be written back'],
+  ['updates.security', 'Security updates available'],
+  ['updates.security.resolved', 'No security updates left'],
+]);
+
+/** Alerts that hold only while their orchestrator stays in one state. */
+export const screenStates = new Map([
   ['orchestrator.stale', 'stale'],
   ['orchestrator.needs_login', 'needs_login'],
   ['orchestrator.needs_setup', 'needs_setup'],
@@ -28,7 +53,12 @@ const recoveries = new Map([
   ['capacity.normal', 'capacity.memory'],
   ['daemon.normal', 'daemon.slow'],
   ['queue.recovered', 'queue.stalled'],
+  ['runner.recovered', 'runner.down'],
+  ['updates.security.resolved', 'updates.security'],
 ]);
+
+/** Alerts about one lasting condition, whatever their text says this time. */
+const conditions = new Set([...recoveries.values(), ...screenStates.keys()]);
 
 /** Keep legacy diagnostics out of human-facing labels.
  * @param {unknown} value - Producer message */
@@ -57,19 +87,27 @@ function actionOf(kind, subject, severity) {
   if (kind === 'orchestrator.stale') {
     return 'Wake';
   }
-  if (subject === 'job' && severity !== 'success') {
-    return 'Open job';
+  if (severity !== 'critical' && severity !== 'warning') {
+    return null;
   }
-  return severity === 'critical' || severity === 'warning' ? 'Open log' : null;
+  return subject === 'job' ? 'Open job' : 'Open log';
 }
+
+/** News that asks nothing of anyone. Approved work still has to land.
+ * @param {Record<string,unknown>} data - Alert fields, or those of an old one */
+export const isNotice = ({ severity, level, cta }) =>
+  ['info', 'success'].includes(String(severity ?? level)) && cta !== 'Land';
 
 /** @param {string} kind - Producer
  * @param {string} message - Legacy description */
 function titleOf(kind, message) {
-  return (
-    titles.get(kind) ??
-    (message.length <= 110 && message ? message : kind.replaceAll(/[._]/g, ' '))
-  );
+  const title = titles.get(kind);
+  if (title || !message) {
+    return title ?? kind.replaceAll(/[._]/g, ' ');
+  }
+  return message.length > TITLE_CHARS && summaries.has(kind)
+    ? summaries.get(kind)
+    : truncate(message, TITLE_CHARS);
 }
 
 /** Normalize before persistence so bus and history consumers see the same fields.
@@ -77,7 +115,7 @@ function titleOf(kind, message) {
  * @param {Record<string,unknown>} data - Producer fields */
 export function structuredAlert(subject, data) {
   const kind = String(data.kind ?? 'general');
-  const recovered = recoveries.get(kind);
+  const recovered = data.resolves ?? recoveries.get(kind);
   const severity = data.severity ?? severityOf(data.level, Boolean(recovered));
   const ref = data.orchestratorId ?? subject?.id ?? '';
   const message = readable(data.text);
@@ -95,109 +133,10 @@ export function structuredAlert(subject, data) {
       kind,
       ref,
       data.accountId,
-      severity,
-      data.status ??
-        (kind === 'disk' || kind === 'orchestrator.stale' ? kind : title),
+      data.status ?? (conditions.has(kind) ? kind : title),
     ]),
     ...(recovered ? { resolves: recovered } : {}),
   };
-}
-
-/** Compare review alerts with the current series, even after a browser restart.
- * @param {import('./types.d.ts').ServiceDeps} deps - Services
- * @param {VespiaryEvent[]} events - Newest first
- * @param {(id:string)=>Promise<VespiaryEvent|null>} loadState - Watchdog state */
-export async function currentAlerts({ store, clock }, events, loadState) {
-  const now = clock.now();
-  for (const { data } of events) {
-    if (typeof data.expiresAt === 'number' && data.expiresAt <= now) {
-      data.resolved = true;
-    }
-  }
-  const screens = events.filter(e => screenStates.has(String(e.data.kind)));
-  for (const [id, pending] of Map.groupBy(screens, e =>
-    String(e.data.orchestratorId ?? 'main')
-  )) {
-    const state = await loadState(id);
-    for (const event of pending) {
-      if (
-        state &&
-        state.id > event.id &&
-        state.data.state !== screenStates.get(String(event.data.kind))
-      ) {
-        event.data.resolved = true;
-      }
-    }
-  }
-  return resolveSubjects(store, events);
-}
-/** @param {import('./types.d.ts').ServiceDeps['store']} store - Event store
- * @param {VespiaryEvent[]} events - Newest first */
-async function resolveSubjects(store, events) {
-  const ids = [
-    ...new Set(
-      events.flatMap(e =>
-        e.subjectKind === 'job' && e.subjectId ? [e.subjectId] : []
-      )
-    ),
-  ];
-  if (ids.length) {
-    const rows = await store.all(
-      `SELECT id,title,state,review_status,review_data,metadata FROM jobs WHERE id IN ${sqlList(ids)}`,
-      ids
-    );
-    const jobs = new Map(rows.map(row => [row.id, row]));
-    for (const e of events) {
-      if (e.subjectKind !== 'job') {
-        continue;
-      }
-      const job = jobs.get(e.subjectId);
-      const d = e.data;
-      if (job) {
-        d.subjectTitle = job.title;
-      }
-      if (!job || obsolete(job, d)) {
-        d.resolved = true;
-      }
-    }
-  }
-  const recovered = new Set();
-  for (const e of events) {
-    const d = e.data;
-    const ref = d.accountId ?? d.orchestratorId ?? e.subjectId;
-    if (recovered.has(JSON.stringify([d.kind, d.workId ?? ref]))) {
-      d.resolved = true;
-    }
-    // A refreshed reset replaces the previous account-wide estimate.
-    if (d.kind === 'usage.high') {
-      recovered.add(JSON.stringify([d.kind, ref]));
-    }
-    if (d.resolves) {
-      recovered.add(JSON.stringify([d.resolves, ref]));
-    }
-  }
-  return events;
-}
-
-/** @param {import('#store/types.d.ts').Row} job - Current job
- * @param {Record<string,unknown>} d - Original alert
- */
-function obsolete(job, d) {
-  if (d.kind === 'review.autopilot') {
-    const series = fromJson(job.review_data, {});
-    return (
-      job.review_status !== d.status ||
-      (d.status === 'approved' && series.approvedSha !== d.sha) ||
-      (d.status === 'needs owner' && series.approvalId !== d.approvalId)
-    );
-  }
-  if (d.kind === 'branch.unsaved') {
-    return fromJson(job.metadata, {}).pushed === true;
-  }
-  return (
-    d.transient === true &&
-    ['succeeded', 'failed', 'cancelled'].includes(job.state)
-  );
 }
 
 /** Count occurrences by the same identity across delivery channels.

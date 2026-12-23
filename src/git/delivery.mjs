@@ -269,6 +269,10 @@ export const refreshPulls = async ctx => {
             text: `Job ${id} PR #${record.number} ${state}`,
           },
         });
+        await eventsLog.endAlerts(
+          { kind: 'review.autopilot', workId: id, status: 'approved' },
+          `Pull request ${state}`
+        );
       }
       await kv.compareAndSet('git-pulls', id, record, undefined);
     } catch {

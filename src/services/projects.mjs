@@ -8,6 +8,7 @@ import { newId } from '#core/ids.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
+import { raiseOnce } from './alert-lifecycle.mjs';
 import { SOURCE_WRITE_KIND } from './constants.mjs';
 import {
   serializeOverrides,
@@ -224,7 +225,8 @@ const list = async ({ store }, { includeLegacyCi } = {}) => {
  * @param {{ idOnly?: boolean, lock?: boolean, includeLegacyCi?: boolean }} [options] - Require an id or lock for update
  * @returns {Promise<Project | null>} The project, or null
  */
-const find = async ({ store, tx }, idOrName, options = {}) => {
+const find = async (deps, idOrName, options = {}) => {
+  const { store } = deps;
   const lock = options.lock ? forUpdate(store) : '';
   const row = await store.get(
     options.idOnly
@@ -235,8 +237,9 @@ const find = async ({ store, tx }, idOrName, options = {}) => {
 
   if (row && !validSettings(row)) {
     const text = `Invalid stored project settings for ${row.name}. Repair provider_overrides before continuing.`;
-    await tx.append(
-      'alert',
+    // Listing alerts looks projects up too, so each read would add another.
+    await raiseOnce(
+      deps,
       { kind: 'project', id: row.id },
       { level: 'error', kind: 'security', text }
     );

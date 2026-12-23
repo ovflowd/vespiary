@@ -30,8 +30,44 @@ it('keeps failed review attempts on one terminal infrastructure alert', async ()
   assert.equal(Reflect.get(Object(incident.data.details), 'rounds').length, 3);
 });
 
+it('names an alert in plain words when its text is too long for a title', async () => {
+  await using t = await createTestServices();
+  const long = 'Something happened that takes a lot of words. '.repeat(4);
+  /** @param {string} kind - Producer
+   * @param {string} text - What it says */
+  const raise = async (kind, text) => {
+    const { data } = await t.services.eventsLog.append('alert', {
+      subject: { kind: 'node', id: 'one' },
+      data: { kind, level: 'warn', text },
+    });
+    return data;
+  };
+  const hooks = await raise('hooks', `a.json is missing. ${long}`);
+  const other = await raise('hooks', `b.json is not executable. ${long}`);
+  assert.equal(hooks.alertTitle, 'Security hooks need repair');
+  assert.equal(other.dedupeKey, hooks.dedupeKey);
+  assert.match(JSON.stringify(other.details), /b\.json is not executable/);
+  const dialog = await raise('orchestrator.dialog', long);
+  assert.equal(
+    dialog.alertTitle,
+    'Orchestrator waits at a confirmation dialog'
+  );
+  const short = await raise('orchestrator.failed', 'It exits with code 1');
+  assert.equal(short.alertTitle, 'It exits with code 1');
+  const unknown = await raise('some.new_kind', long);
+  assert.match(String(unknown.alertTitle), /^Something happened.*…$/);
+});
+
 it('closes only the recovered node and separates new incidents', async () => {
   await using t = await createTestServices();
+  for (const id of ['one', 'two']) {
+    await t.services.nodes.register({
+      id,
+      name: id,
+      role: 'member',
+      version: '1',
+    });
+  }
   const log = t.services.eventsLog;
   for (const [id, kind] of [
     ['one', 'node.stale'],
@@ -44,11 +80,13 @@ it('closes only the recovered node and separates new incidents', async () => {
       data: { kind, level: 'warn' },
     });
   }
+  await log.sweepAlerts();
   const events = await log.recent({ types: ['alert'] });
   assert.deepEqual(
     events.map(e => Boolean(e.data.resolved)),
     [false, false, false, true]
   );
+  assert.equal(events[3].data.resolution, 'Node recovered');
   assert.equal(events[1].data.severity, 'success');
   assert.equal(events[0].data.dedupeKey, events[3].data.dedupeKey);
   assert.notEqual(events[0].data.dedupeKey, events[2].data.dedupeKey);
@@ -77,8 +115,10 @@ it('reports a high usage window once and retires it at reset', async () => {
   assert.equal(events.length, 1);
   assert.equal(events[0].data.cta, 'Open usage');
   t.clock.advance(1000);
+  await t.services.eventsLog.sweepAlerts();
   const [past] = await t.services.eventsLog.recent({ types: ['alert'] });
   assert.equal(past.data.resolved, true);
+  assert.equal(past.data.resolution, 'Reset time passed');
 });
 
 it('keeps unresolved job warnings after completion', async () => {
@@ -97,6 +137,7 @@ it('keeps unresolved job warnings after completion', async () => {
   }
   t.clock.advance(100);
   await finish(t, 'done');
+  await eventsLog.sweepAlerts();
   const alerts = await eventsLog.recent({ types: ['alert'] });
   assert.deepEqual(
     alerts.map(e => Boolean(e.data.resolved)),
@@ -125,6 +166,7 @@ it('tracks overlapping account resets without model windows', async () => {
     }
     for (const expected of [1, 0]) {
       t.clock.advance(100);
+      await t.services.eventsLog.sweepAlerts();
       const alerts = await t.services.eventsLog.recent({ types: ['alert'] });
       assert.equal(alerts.filter(e => !e.data.resolved).length, expected);
     }
@@ -149,6 +191,7 @@ it('retires recovered orchestrator screens independently', async () => {
         data: { state: 'running', orchestratorId: 'main' },
       });
     }
+    await log.sweepAlerts();
     const alerts = await log.recent({ types: ['alert'] });
     assert.deepEqual(
       alerts.slice(-2).map(e => Boolean(e.data.resolved)),

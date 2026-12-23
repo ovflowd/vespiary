@@ -13,9 +13,9 @@ import { authOfSession, rightsOf } from './rights.mjs';
 /**
  * What a caller whose reads are limited may hear of besides what is about
  * its projects' jobs, approvals and source writes, its own requests and the
- * file remotes: the nodes and settings, which name no job. Their alerts, the
- * board, the orchestrators and chat may mention any project, so they stay
- * out.
+ * file remotes: the nodes and settings, which name no job, and that some alerts
+ * ended. The alerts themselves, the board, the orchestrators and chat may
+ * mention any project, so they stay out.
  */
 const OPEN_EVENTS = new Set([
   'node.joined',
@@ -24,6 +24,7 @@ const OPEN_EVENTS = new Set([
   'node.left',
   'leader.changed',
   'settings.changed',
+  'alert.changed',
 ]);
 
 /**
