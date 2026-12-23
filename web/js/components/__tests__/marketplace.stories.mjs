@@ -1,5 +1,6 @@
-import { expect, fn } from 'storybook/test';
+import { expect, fn, spyOn } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
 import { IntegrationDetail } from '../../pages/integrations/catalogue-detail.mjs';
@@ -127,6 +128,45 @@ export const Integration = {
   },
 };
 
+/** @type {StoryObj<typeof Marketplace>} */
+export const ProviderHistory = {
+  beforeEach: () => {
+    const entry = { actor: 'owner', at: Date.now(), action: 'account.update' };
+    const get = spyOn(api, 'get').mockResolvedValue({
+      entries: [
+        { ...entry, target: 'acc_work', data: { label: 'Work' } },
+        {
+          ...entry,
+          action: 'account.create',
+          target: 'acc_gone',
+          data: { provider: 'codex' },
+        },
+        { ...entry, target: 'acc_claude', data: { label: 'Other' } },
+      ],
+      next: null,
+    });
+    const previous = location.value;
+    location.value = { ...previous, query: new URLSearchParams('tab=history') };
+    return () => {
+      get.mockRestore();
+      location.value = previous;
+    };
+  },
+  render: () =>
+    html`<${IntegrationDetail}
+      kind=${kind}
+      connections=${[{ ...CONNECTIONS[0], id: 'agent:acc_work', ref: 'acc_work' }]}
+      reload=${fn()}
+      onAdd=${fn()}
+      onSignIn=${signIn}
+    />`,
+  play: async ({ canvas }) => {
+    await canvas.findByText('update acc_work');
+    await expect(canvas.getByText('create acc_gone')).toBeVisible();
+    await expect(canvas.queryByText('update acc_claude')).toBeNull();
+  },
+};
+
 const installed = {
   nodes: [
     {
@@ -203,6 +243,23 @@ export const InstalledEmpty = {
     await expect(
       canvas.queryByRole('button', { name: /Select/ })
     ).not.toBeInTheDocument();
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const InstalledNodeOffline = {
+  render: () =>
+    html`<${Installed}
+      ...${installed}
+      nodes=${[{ node: { id: 'mac', name: 'Mac' }, error: 'Node is offline', pulls: [], runtimes: [] }]}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Mac (mac) · Node is offline')).toBeVisible();
+    await expect(canvas.queryByText('Nothing installed yet')).toBeNull();
+    await expect(canvas.queryByText(/or local models yet/)).toBeNull();
+    await expect(
+      canvas.getByRole('button', { name: 'Connect a git host' })
+    ).toBeVisible();
   },
 };
 

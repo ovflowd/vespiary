@@ -207,7 +207,15 @@ export function useCatalogDraft(initial, entityId) {
   });
   const retained = Boolean(entityId);
   const state = retained ? (draft.values.state ?? local) : local;
-  const set = retained ? draft.set('state') : setLocal;
+  /** Retain only edits, so the form is not reported as unsaved without any.
+   * @param {typeof local} next - Editor contents and their saved action */
+  const set = next => {
+    setLocal(next);
+    if (retained) {
+      const edited = format(next.action) !== format(next.base);
+      draft.set('state')(edited ? next : undefined);
+    }
+  };
   const { base, action, text } = state;
   const changed = format(base) !== format(initial);
   const merged = changed && reconcile(base, action, initial);

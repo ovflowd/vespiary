@@ -3,6 +3,7 @@ import { rm, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { failBody } from '#cluster/schemas.mjs';
 import { pathExists } from '#core/fs.mjs';
 import {
   by,
@@ -18,8 +19,369 @@ import {
 } from '#test/executor.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { gitEnv } from '../git.mjs';
+import { createWorkspaceManager } from '../workspace.mjs';
+
+const ended = ['succeeded', 'failed', 'parked'];
+const withoutReview = { review: { enabled: false } };
+
+/** @param {string} dir - Checkout
+ * @param {Record<string,string>} files - Content by path */
+const write = async (dir, files) => {
+  for (const [path, text] of Object.entries(files)) {
+    await writeFile(join(dir, path), text);
+  }
+};
+
+/**
+ * A job that pushes its branch and whose target moves while its agent runs.
+ * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {{base?:Record<string,string>,work:Record<string,string>,move:Record<string,string>,overrides?:Record<string,{[key:string]:unknown}>,baseRequeues?:number}} change - Files before the job, of the job and of the target
+ */
+async function movedRun(t, { base, work, move, overrides, baseRequeues }) {
+  const h = await createExecutorHarness();
+  const source = await createSourceRepo();
+  h.track(source);
+  const executor = h.executor();
+  t.after(async () => {
+    await executor.stop();
+    await h.cleanup();
+  });
+  /** @param {Record<string,string>} files - Content by path */
+  const commit = async files => {
+    await write(source, files);
+    git(source, ['add', '.']);
+    git(source, ['commit', '--quiet', '-m', 'target']);
+    return git(source, ['rev-parse', 'HEAD']);
+  };
+  let start = git(source, ['rev-parse', 'HEAD']);
+  if (base) {
+    start = await commit(base);
+  }
+  const project = await h.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: `file://${source}`,
+    pushBranches: true,
+    providerOverrides: overrides,
+  });
+  const { id } = await h.services.queue.enqueue(
+    {
+      project: project.id,
+      title: 'Edit',
+      prompt: 'Go.',
+      provider: 'claude',
+      maxAttempts: 1,
+      metadata: { targetCommit: 'claimed', targetConflicts: ['claimed'] },
+    },
+    by
+  );
+  if (baseRequeues) {
+    await h.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+      JSON.stringify({ baseRequeues }),
+      id,
+    ]);
+  }
+  const pid = join(h.paths.home, 'pid');
+  let runs = 0;
+  /** Hold the next run of the agent. */
+  const hold = async () => {
+    runs += 1;
+    const pause = join(h.paths.home, `pause-${runs}`);
+    await writeFile(pause, '');
+    await rm(pid, { force: true });
+    await h.agentEnv({ FAKE_AGENT_PAUSE_FILE: pause, FAKE_AGENT_PIDFILE: pid });
+    return pause;
+  };
+  const first = await hold();
+  await executor.start();
+  await waitUntil(() => pathExists(pid));
+  const root = h.paths.worktree('demo', id);
+  await write(root, work);
+  const tip = await commit(move);
+  return {
+    h,
+    id,
+    project,
+    root,
+    source,
+    start,
+    tip,
+    /** @returns {ReturnType<typeof waitForState>} The settled job */
+    async done() {
+      await rm(first);
+      return waitForState(h.services, id, ended);
+    },
+    /** Let the first run end and wait until the agent runs again.
+     * @returns {Promise<() => ReturnType<typeof waitForState>>} Ends that run too */
+    async again() {
+      const second = await hold();
+      await rm(first);
+      await waitUntil(async () => {
+        const job = await h.services.jobs.get(id);
+        assert.ok(!ended.includes(job.state), job.error ?? job.state);
+        return pathExists(pid);
+      });
+      return async () => {
+        await rm(second);
+        return waitForState(h.services, id, ended);
+      };
+    },
+    /** Queue what follows for this executor.
+     * @param {Record<string,unknown>} [metadata] - Fields to add */
+    async next(metadata) {
+      await h.services.reviews.tick();
+      const [job] = await h.services.queue.list();
+      assert.ok(job);
+      await h.store.run(
+        "UPDATE jobs SET provider = 'claude', model = NULL, node_affinity = NULL, metadata = ? WHERE id = ?",
+        [JSON.stringify({ ...job.metadata, ...metadata }), job.id]
+      );
+      return job.id;
+    },
+    /** Run the job that follows until it ends.
+     * @param {Record<string,string>} files - Content its agent writes
+     * @param {Record<string,string>} [target] - Content the target gains meanwhile
+     * @param {Record<string,unknown>} [metadata] - Fields to add to the job */
+    async follow(files, target, metadata) {
+      const pause = await hold();
+      const job = await this.next(metadata);
+      await waitUntil(() => pathExists(pid));
+      await write(h.paths.worktree('demo', job), files);
+      if (target) {
+        await commit(target);
+      }
+      await rm(pause);
+      return waitForState(h.services, job, ended);
+    },
+    /** Check out the review that follows. */
+    async review() {
+      await h.services.reviews.tick();
+      const jobs = await h.services.queue.list();
+      const job = jobs.find(item => item.kind === 'review');
+      assert.ok(job);
+      const manager = createWorkspaceManager({
+        paths: h.paths,
+        env: gitEnv({ PATH: process.env.PATH ?? '', HOME: h.paths.home }),
+        log: h.ctx.log,
+      });
+      const workspace = await manager.prepare(job, project);
+      return { job, workspace };
+    },
+  };
+}
+
+const list = '# Changelog\n\n## Unreleased\n\n- First.\n';
+/** @type {Record<string,Parameters<typeof movedRun>[1]>} */
+const merging = {
+  'does not touch its files': {
+    work: { 'README.md': 'job\n', new: 'job\n' },
+    move: { upstream: 'main\n' },
+  },
+  'adds to the same list': {
+    base: { 'CHANGELOG.md': list },
+    work: { 'CHANGELOG.md': `${list}- Job.\n` },
+    move: { 'CHANGELOG.md': `${list}- Main.\n` },
+  },
+};
+for (const [name, change] of Object.entries(merging)) {
+  it(`finishes on the base it was checked on when the target ${name}`, async t => {
+    const run = await movedRun(t, change);
+    const { h, id, source, start, tip } = run;
+    const job = await run.done();
+    assert.equal(job.state, 'succeeded', job.error ?? '');
+    assert.equal(job.attempts, 0);
+    const { metadata } = job;
+    assert.equal(metadata.baseRequeues, undefined);
+    assert.equal(metadata.baseCommit, start);
+    assert.equal(metadata.targetCommit, tip);
+    assert.equal(metadata.targetConflicts, undefined);
+    assert.equal(metadata.pushed, true, job.pushError ?? '');
+    assert.equal(metadata.commits, 1);
+    const branch = `vespiary/${id}`;
+    assert.equal(git(source, ['rev-parse', `${branch}^`]), start);
+    const files = Object.keys(change.work);
+    for (const [path, text] of Object.entries(change.work)) {
+      const saved = git(source, ['show', `${branch}:${path}`]);
+      assert.equal(saved, text.trim());
+    }
+
+    const { workspace: review } = await run.review();
+    assert.equal(review.baseCommit, metadata.commit);
+    assert.deepEqual(review.reviewFiles, files);
+    assert.match(
+      review.baseUpdate ?? '',
+      new RegExp(`checked on ${start}.*moved to ${tip}`)
+    );
+    assert.equal(h.eventsOf('job.requeued').length, 0);
+  });
+}
+
+it('goes back to its agent for a real conflict, to resolve only that', async t => {
+  const run = await movedRun(t, {
+    base: { 'CHANGELOG.md': list },
+    work: { 'README.md': 'job\n', 'CHANGELOG.md': `${list}- Job.\n` },
+    move: { 'README.md': 'main\n', 'CHANGELOG.md': `${list}- Main.\n` },
+  });
+  const { h, id, root, tip } = run;
+  const end = await run.again();
+  const [event] = h.eventsOf('job.requeued');
+  assert.equal(event.data.reason, 'base_moved');
+  assert.equal(
+    event.data.error,
+    `blocked: stale base (${tip}). Resolve the conflicts with the target in README.md.`
+  );
+  const prompt = await readFile(h.paths.job(id).prompt, 'utf8');
+  assert.match(prompt, /so do not start over/);
+  assert.match(prompt, /Rerun only the checks that the files in conflict/);
+  assert.doesNotMatch(prompt, /Rerun checks on this tree/);
+  await write(root, {
+    'README.md': 'both\n',
+    'CHANGELOG.md': `${list}- Main.\n- Job.\n`,
+  });
+  const job = await end();
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.equal(job.attempts, 0);
+  assert.equal(job.metadata.baseRequeues, 1);
+  assert.equal(job.metadata.baseCommit, tip);
+  assert.equal(job.metadata.targetCommit, undefined);
+  assert.equal(job.metadata.pushed, true, job.pushError ?? '');
+});
+
+it('pushes a branch that still conflicts when it may not go back again', async t => {
+  const run = await movedRun(t, {
+    work: { 'README.md': 'job\n' },
+    move: { 'README.md': 'main\n' },
+    baseRequeues: 3,
+  });
+  const { h, id, source, start, tip } = run;
+  const job = await run.done();
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.equal(job.metadata.pushed, true, job.pushError ?? '');
+  assert.equal(job.metadata.baseCommit, start);
+  assert.equal(job.metadata.targetCommit, tip);
+  assert.deepEqual(job.metadata.targetConflicts, ['README.md']);
+  assert.equal(git(source, ['show', `vespiary/${id}:README.md`]), 'job');
+  await assert.rejects(
+    run.review(),
+    /blocked: stale base.*Resolve merge conflicts with the target in README\.md/
+  );
+  const [alert] = h.eventsOf('alert').filter(e => e.data.jobId === id);
+  assert.equal(alert.data.kind, 'branch.conflict');
+  assert.equal(alert.data.severity, 'warning');
+  assert.match(
+    String(alert.data.text),
+    /branch conflicts with the target in README\.md\.$/
+  );
+  const result = await h.services.jobs.readResult(id);
+  assert.match(result ?? '', /^Conflicts with the target in README\.md\.\n\n/);
+});
+
+for (const [convergence, fixed] of /** @type {const} */ ([
+  ['converge', false],
+  ['strict', false],
+  ['strict', true],
+])) {
+  it(`has everything reviewed that no review saw before a refresh (${convergence}, ${fixed ? 'fix' : 'work'})`, async t => {
+    const conflicting = { 'README.md': 'job\n', 'danger.mjs': 'job\n' };
+    const moved = { 'README.md': 'main\n', upstream: 'main\n' };
+    const run = await movedRun(t, {
+      work: fixed ? { feature: 'job\n' } : conflicting,
+      move: fixed ? { earlier: 'main\n' } : moved,
+      baseRequeues: 3,
+      overrides: { review: { convergence } },
+    });
+    const { h, source, start } = run;
+    let work = await run.done();
+    let base = start;
+    if (fixed) {
+      base = work.metadata.commit;
+      const { job } = await run.review();
+      const review = await finish(h, changes.replace(head, base), {
+        baseCommit: base,
+        mergeSource: work.metadata.mergeSource,
+      });
+      assert.equal(review.id, job.id);
+      work = await run.follow(conflicting, moved, { baseRequeues: 3 });
+      assert.equal(work.metadata.fixCommit, base);
+      await h.store.run('UPDATE job_results SET text = ? WHERE job_id = ?', [
+        'B1 fixed: a test\nChecks: passed',
+        work.id,
+      ]);
+    }
+    assert.deepEqual(work.metadata.targetConflicts, ['README.md']);
+
+    const stale = await run.next();
+    const failed = await waitForState(h.services, stale, ended);
+    assert.match(failed.error ?? '', /^blocked: stale base/);
+    const refresh = await run.follow({ 'README.md': 'both\n' });
+    assert.equal(refresh.state, 'succeeded', refresh.error ?? '');
+    assert.equal(refresh.metadata.fixCommit, work.metadata.commit);
+
+    const { job, workspace } = await run.review();
+    assert.equal(job.parentId, refresh.id);
+    assert.match(job.prompt, new RegExp(`against ${base}\\.`));
+    assert.deepEqual(workspace.reviewFiles, Object.keys(conflicting));
+    const [, from, named] =
+      /Use (\w+) as the base of the diff, not (\w+)\./.exec(
+        workspace.baseUpdate ?? ''
+      ) ?? [];
+    assert.equal(named, base);
+    const target = git(source, ['rev-parse', 'HEAD']);
+    git(source, [
+      'merge-base',
+      '--is-ancestor',
+      target,
+      refresh.metadata.commit,
+    ]);
+    const diff = git(workspace.root, ['diff', from, 'HEAD']);
+    assert.match(diff, /danger\.mjs/);
+    assert.doesNotMatch(diff, /upstream|earlier/);
+  });
+}
+
+it('rechecks work that no review or merge queue looks at again', async t => {
+  const run = await movedRun(t, {
+    work: { new: 'job\n' },
+    move: { upstream: 'main\n' },
+    overrides: withoutReview,
+  });
+  const { h, id, root, tip } = run;
+  const end = await run.again();
+  const [event] = h.eventsOf('job.requeued');
+  assert.equal(
+    event.data.error,
+    `blocked: stale base (${tip}). Recheck work on the updated base.`
+  );
+  const prompt = await readFile(h.paths.job(id).prompt, 'utf8');
+  assert.match(
+    prompt,
+    /Preserve the merged changes\. Rerun checks on this tree/
+  );
+  const job = await end();
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.equal(job.metadata.baseCommit, tip);
+  assert.equal(job.metadata.baseRequeues, 1);
+  git(root, ['merge-base', '--is-ancestor', tip, 'HEAD']);
+});
+
+it('finishes without a review when the merge queue checks the work', async t => {
+  const run = await movedRun(t, {
+    work: { new: 'job\n' },
+    move: { upstream: 'main\n' },
+    overrides: {
+      ...withoutReview,
+      mergeQueue: { enabled: true, baseBranches: ['main'] },
+    },
+  });
+  const job = await run.done();
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.equal(job.metadata.baseRequeues, undefined);
+  assert.equal(job.metadata.targetCommit, run.tip);
+});
+
 for (const conflict of [false, true]) {
-  it(`rechecks a one-attempt review fix after main moves (conflict ${conflict})`, async t => {
+  it(`finishes a one-attempt review fix after main moves (conflict ${conflict})`, async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);
@@ -96,42 +458,38 @@ for (const conflict of [false, true]) {
     git(source, ['add', '.']);
     git(source, ['commit', '-m', 'move']);
     const tip = git(source, ['rev-parse', 'HEAD']);
-    const second = join(h.paths.home, 'second');
-    await writeFile(second, '');
-    await rm(pid);
-    await h.agentEnv({
-      FAKE_AGENT_PAUSE_FILE: second,
-      FAKE_AGENT_PIDFILE: pid,
-    });
-    await rm(pause);
-    await waitUntil(async () => {
-      const job = await h.services.jobs.get(fix.id);
-      assert.ok(
-        !['parked', 'failed', 'succeeded'].includes(job.state),
-        job.error ?? job.state
-      );
-      return pathExists(pid);
-    });
-    assert.equal(git(root, ['rev-parse', 'MERGE_HEAD']), tip);
     if (conflict) {
+      const second = join(h.paths.home, 'second');
+      await writeFile(second, '');
+      await rm(pid);
+      await h.agentEnv({
+        FAKE_AGENT_PAUSE_FILE: second,
+        FAKE_AGENT_PIDFILE: pid,
+      });
+      await rm(pause);
+      await waitUntil(async () => {
+        const job = await h.services.jobs.get(fix.id);
+        assert.ok(!ended.includes(job.state), job.error ?? job.state);
+        return pathExists(pid);
+      });
+      assert.equal(git(root, ['rev-parse', 'MERGE_HEAD']), tip);
       const text = await readFile(join(root, 'README.md'), 'utf8');
       assert.match(text, /<<<<<<<[\s\S]*job[\s\S]*main/);
       await writeFile(join(root, 'README.md'), 'resolved');
       assert.ok(git(root, ['ls-files', '-u']));
+      await rm(second);
+    } else {
+      await rm(pause);
     }
-    await rm(second);
-    const done = await waitForState(h.services, fix.id, [
-      'succeeded',
-      'failed',
-      'parked',
-    ]);
+    const done = await waitForState(h.services, fix.id, ended);
     assert.equal(done.state, 'succeeded', done.error ?? '');
     assert.equal(done.attempts, 0);
     const runs = await readFile(checks, 'utf8');
-    assert.equal(runs, conflict ? 'job\nresolved\n' : 'job\njob\n');
+    assert.equal(runs, conflict ? 'job\nresolved\n' : 'job\n');
     assert.equal(done.metadata.gatePassed, true);
-    assert.equal(done.metadata.baseRequeues, 1);
-    git(root, ['merge-base', '--is-ancestor', tip, 'HEAD']);
+    assert.equal(done.metadata.baseRequeues, conflict ? 1 : undefined);
+    assert.equal(done.metadata.baseCommit, conflict ? tip : commit);
+    assert.equal(done.metadata.targetCommit, conflict ? undefined : tip);
     assert.equal(git(root, ['show', 'HEAD:new']), 'draft');
     assert.equal(
       git(root, ['show', 'HEAD:README.md']),
@@ -140,7 +498,7 @@ for (const conflict of [false, true]) {
   });
 }
 
-it('bounds base rechecks on the node holding the worktree without spending attempts', async () => {
+it('bounds what older satellites send back, on the node holding the worktree and without spending attempts', async () => {
   await using h = await createExecutorHarness();
   const source = await createSourceRepo();
   h.track(source);
@@ -157,10 +515,15 @@ it('bounds base rechecks on the node holding the worktree without spending attem
   for (let move = 1; move <= 4; move++) {
     const job = await queue.lease({ nodeId: 'worker' });
     assert.ok(job);
-    const result = await queue.fail(job.id, job.leaseToken, {
+    const { jobId, leaseToken, ...failure } = failBody.parse({
+      jobId: job.id,
+      leaseToken: job.leaseToken,
+      error: `blocked: stale base (${head}). Recheck work on the updated base.`,
       baseMoved: true,
-      error: 'base moved',
+      retryable: true,
+      exitCode: 0,
     });
+    const result = await queue.fail(jobId, leaseToken, failure);
     assert.equal(result.attempts, 0);
     assert.equal(result.state, move === 4 ? 'failed' : 'queued');
     const other = await queue.lease({ nodeId: 'other' });

@@ -5,6 +5,7 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { toJob } from '../job-model.mjs';
 import { enrollReview } from '../merge-policy.mjs';
 import { forUpdate, fromJson } from '../utils.mjs';
+import { fileAfterLoop } from './followup-filing.mjs';
 import { policyFor } from './policy.mjs';
 import {
   activeSeries,
@@ -193,8 +194,12 @@ export async function onCompletion(deps, row, result, now) {
       row.parent_id,
     ]);
     const eligible = await canEnrollReview(deps, parent, row);
-    if (eligible) {
-      await enrollReview(deps, row, result, now);
+    if (!eligible) {
+      return;
+    }
+    const approved = await enrollReview(deps, row, result, now);
+    if (approved && parent) {
+      await fileAfterLoop(deps, parent);
     }
     return;
   }

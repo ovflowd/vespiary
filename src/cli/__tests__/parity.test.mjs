@@ -709,6 +709,8 @@ describe('CLI parity with the dashboard', () => {
       await run(['notifications'], { check: true });
       await run(['followups', 'metrics'], { check: true });
       await run(['followups', 'ls'], { check: true });
+      await run(['followups', 'ls', '--for', 'person'], { check: true });
+      await run(['followups', 'clean-up', 'demo']);
       await run(['followups', 'show', 'unfiled']);
       await run(['followups', 'job', 'unfiled']);
       await run(['followups', 'dismiss', 'unfiled']);

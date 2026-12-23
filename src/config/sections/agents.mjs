@@ -186,6 +186,7 @@ export const swarmSchema = z
         maxTotalRounds: positiveInt.max(MAX_REVIEW_ROUNDS).default(12),
         convergence: z.enum(['strict', 'converge']).default('converge'),
         autoShipWhenTriaged: z.boolean().default(false),
+        autoCleanUp: z.boolean().default(false),
         softLimit: positiveInt.max(MAX_REVIEW_ROUNDS).default(4),
       })
       .prefault({}),

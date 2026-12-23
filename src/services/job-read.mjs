@@ -1,6 +1,7 @@
 import { notFound } from '#core/errors.mjs';
 import { readTailOrGzipped, readTextFile } from '#core/fs.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
+import { named } from '#executor/landing-rule.mjs';
 
 import { JOB_STATES, OUTPUT_TAIL_LINES } from './constants.mjs';
 import { toJob } from './job-model.mjs';
@@ -259,9 +260,15 @@ export const readFile = async (deps, id, kind, options = {}) => {
  */
 export const readResult = async (deps, id, aggregate = false) => {
   const job = await get(deps, id);
-  const note = job.pushSkipped
-    ? "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n"
-    : '';
+  const { targetConflicts } = job.metadata;
+  const note = [
+    job.pushSkipped &&
+      "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n",
+    Array.isArray(targetConflicts) &&
+      `Conflicts with the target in ${named(targetConflicts)}.\n\n`,
+  ]
+    .filter(Boolean)
+    .join('');
 
   const text = await readTextFile(deps.paths.job(id).result);
 

@@ -3,7 +3,9 @@ import { expect, spyOn, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { setQuery } from '../../lib/router.mjs';
 import { FollowupsList, FollowupsPage } from '../../pages/followups.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { expectAttached } from './attached-pager.mjs';
 
 export default {
@@ -34,7 +36,11 @@ const item = {
 export const Registered = {
   beforeEach: () => {
     const get = spyOn(api, 'get').mockResolvedValue({ items: [item] });
-    return () => get.mockRestore();
+    setQuery({ view: 'agents' });
+    return () => {
+      get.mockRestore();
+      setQuery({ view: null });
+    };
   },
   render: () => html`<${FollowupsPage} />`,
   play: async ({ canvas }) => {
@@ -206,7 +212,7 @@ export const WideTableActions = {
       viewport === 'large' ? 76 : 200
     );
     for (const name of [
-      'Create job',
+      'Fix with an agent',
       'Export as issue',
       'Dismiss',
       'More actions',
@@ -279,11 +285,10 @@ export const Dismissed = {
       },
     ]),
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Dismissed (1)' })
-    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Closed (1)' }));
+    await expect(canvas.getByText('Already covered')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Details' }));
-    await expect(canvas.getByText(/Already covered/)).toBeVisible();
+    await expect(canvas.getByText(/Closed by/)).toBeVisible();
   },
 };
 /** @type {import('@storybook/preact-vite').StoryObj} */
@@ -427,7 +432,11 @@ export const ServerGroup = {
       counts: { Open: 2 },
       facets: { project: [item.project] },
     }));
-    return () => get.mockRestore();
+    setQuery({ view: 'agents' });
+    return () => {
+      get.mockRestore();
+      setQuery({ view: null });
+    };
   },
   render: () => html`<${FollowupsPage} />`,
   play: async ({ canvas, userEvent }) => {
@@ -506,3 +515,141 @@ function groupDismissalDraft(compact) {
 
 export const SymbolGroupDraft = groupDismissalDraft(true);
 export const LineGroupDraft = groupDismissalDraft(false);
+
+const security = {
+  ...item,
+  id: 'c'.repeat(64),
+  needsPerson: 'A high-severity security problem. Fix it now or accept it.',
+  reports: 3,
+  seenAt: Date.now() - 600_000,
+  finding: {
+    ...item.finding,
+    class: 'access-control',
+    severity: 'high',
+    location: { file: 'src/api/tokens.mjs', symbol: 'revoke', line: 48 },
+    suggestion: 'Check the owner before a token is revoked.',
+  },
+};
+const asked = {
+  ...item,
+  id: 'd'.repeat(64),
+  needsPerson:
+    'An agent asks: Should drafts older than a week be kept after an upgrade?',
+};
+const cleanUps = [
+  { projectId: 'web', project: 'Dashboard', open: 14, jobId: null },
+  { projectId: 'cli', project: 'Command line', open: 0, jobId: 'j_clean' },
+];
+
+/** Serve the page as the daemon does.
+ * @param {any[]} items - Records of the view
+ * @param {{open?:{person:number,agents:number},automatic?:boolean,cleanUps?:any[]}} [options] - Page data */
+const serve = (items, options = {}) => {
+  const get = spyOn(api, 'get').mockResolvedValue({
+    items,
+    total: items.length,
+    counts: { Open: items.length, 'Job queued': 4, Dismissed: 312 },
+    facets: {
+      project: items.length ? ['Dashboard'] : [],
+      category: [],
+      severity: [],
+    },
+    open: options.open ?? { person: 2, agents: 17 },
+    cleanUps: options.cleanUps ?? cleanUps,
+    review: {
+      enabled: true,
+      convergence: 'converge',
+      autoCleanUp: options.automatic ?? false,
+    },
+  });
+  const post = spyOn(api, 'post').mockResolvedValue({ jobId: 'j_clean' });
+  return () => {
+    get.mockRestore();
+    post.mockRestore();
+    setQuery({ view: null });
+  };
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const NeedsYou = {
+  beforeEach: () => serve([security, asked]),
+  render: () => html`<${FollowupsPage} /><${ConfirmHost} />`,
+  play: async ({ canvas, userEvent }) => {
+    const tab = await canvas.findByRole('tab', { name: 'Needs you 2' });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(api.get).toHaveBeenCalledWith(
+      expect.stringContaining('for=person'),
+      expect.anything()
+    );
+    await expect(canvas.getByText(security.needsPerson)).toBeVisible();
+    await expect(canvas.queryByLabelText('Search')).toBeNull();
+    const row = /** @type {HTMLElement} */ (
+      canvas.getByText(asked.needsPerson).closest('tr')
+    );
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'Fix with an agent' })
+    );
+    const modal = await canvas.findByRole('dialog', {
+      name: 'Fix with an agent?',
+    });
+    const dialog = within(modal);
+    await userEvent.type(
+      dialog.getByLabelText('Your decision (optional)'),
+      'Drop them.'
+    );
+    await userEvent.click(dialog.getByRole('button', { name: 'Queue job' }));
+    await expect(api.post).toHaveBeenCalledWith('/followups/job', {
+      ids: [asked.id],
+      note: 'Drop them.',
+    });
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const NothingNeedsYou = {
+  beforeEach: () => serve([], { open: { person: 0, agents: 17 } }),
+  render: () => html`<${FollowupsPage} />`,
+  play: async ({ canvas }) => {
+    await canvas.findByText('Nothing needs you');
+    await expect(
+      canvas.getByRole('link', { name: '17 open for agents' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const ForAgents = {
+  beforeEach: () => {
+    const restore = serve([
+      { ...item, reports: 2, seenAt: Date.now() - 60_000 },
+    ]);
+    setQuery({ view: 'agents' });
+    return restore;
+  },
+  render: () => html`<${FollowupsPage} />`,
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByRole('link', { name: 'Clean-up running' });
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Clean up Dashboard with an agent' })
+    );
+    await expect(api.post).toHaveBeenCalledWith('/followups/clean-up', {
+      project: 'web',
+    });
+    await expect(canvas.getByLabelText('Search')).toBeVisible();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const ForAgentsReadOnly = {
+  parameters: { rights: { admin: false, actions: [], projects: null } },
+  beforeEach: () => {
+    const restore = serve([item], { automatic: true });
+    setQuery({ view: 'agents' });
+    return restore;
+  },
+  render: () => html`<${FollowupsPage} />`,
+  play: async ({ canvas }) => {
+    await canvas.findByText(/runs by itself, once a day/);
+    await expect(canvas.queryByRole('button', { name: /Clean up/ })).toBeNull();
+  },
+};

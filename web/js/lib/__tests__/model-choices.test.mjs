@@ -6,6 +6,7 @@ import { effortLevels } from '#config/effort.mjs';
 
 import {
   display,
+  inheritedEffort,
   modelEffort,
   modelGroups,
   prettyModelName,
@@ -42,7 +43,8 @@ describe('model and effort choices', () => {
       index: 0,
       levels: [],
       disabled: {},
-      defaultIndex: 0,
+      defaultLevel: '',
+      chosen: false,
     });
   });
 });
@@ -91,6 +93,37 @@ it('formats known families and custom ids', () => {
   assert.equal(prettyModelName('codex', 'gpt-6.2-sol'), 'GPT-6.2 Sol');
   assert.equal(prettyModelName('ollama', 'qwen3:8b'), 'Qwen3 8B');
   assert.equal(prettyModelName('mlx', 'custom-model'), 'Custom Model');
+});
+it('names the default only when something says which level it is', () => {
+  const list = { efforts: ['low', 'medium', 'high'], models: [] };
+  const unknown = display(list, '', '');
+  assert.equal(unknown.defaultLevel, '');
+  assert.equal(unknown.chosen, false);
+  assert.equal(display(list, '', 'low').chosen, true);
+  const known = display({ ...list, defaultEffort: 'high' }, '', '');
+  assert.equal(known.defaultLevel, 'high');
+  assert.equal(known.chosen, true);
+});
+it('inherits the effort of a new job as the queue does', () => {
+  const swarm = {
+    provider: 'codex',
+    effort: 'high',
+    nodeModels: [{ nodeId: 'n1', provider: 'codex', effort: 'low' }],
+  };
+  assert.equal(inheritedEffort(swarm, {}, {}), undefined, 'n1 differs');
+  assert.equal(inheritedEffort(swarm, {}, { nodeAffinity: 'n2' }), 'high');
+  const alike = { ...swarm, nodeModels: [{ nodeId: 'n1', provider: 'codex' }] };
+  assert.equal(inheritedEffort(alike, {}, {}), 'high');
+  assert.equal(inheritedEffort(swarm, {}, { provider: 'claude' }), undefined);
+  assert.equal(inheritedEffort(swarm, {}, { nodeAffinity: 'n1' }), 'low');
+  const project = { codex: { effort: 'max' }, claude: 'opus' };
+  assert.equal(inheritedEffort(swarm, project, { nodeAffinity: 'n1' }), 'max');
+  assert.equal(
+    inheritedEffort(swarm, project, { provider: 'claude' }),
+    undefined
+  );
+  // A job with a model of its own is queued without an effort.
+  assert.equal(inheritedEffort(swarm, project, { model: 'gpt-5' }), undefined);
 });
 it('resolves model, provider and supported fallback defaults', () => {
   const list = {

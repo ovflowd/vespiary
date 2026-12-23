@@ -137,7 +137,8 @@ export const InstalledModels = ({
       onChange=${select}
       chips=${[{ value: '', label: 'All nodes' }, ...nodes.map(({ node }) => ({ value: node.id, label: modelNodeLabel(node) }))]}
     />
-    ${visible.map(entry => (entry.error ? html`<p class="muted">${modelNodeLabel(entry.node)} · ${entry.error}</p>` : entry.pulls.map((/** @type {any} */ pull) => html`<div><strong>${modelNodeLabel(entry.node)}</strong><${PullProgress} pull=${pull} /></div>`)))}
+    ${visible.map(entry => entry.error && html`<p class="muted">${modelNodeLabel(entry.node)} · ${entry.error}</p>`)}
+    ${nodes.flatMap(entry => entry.pulls.map((/** @type {any} */ pull) => html`<div><strong>${modelNodeLabel(entry.node)}</strong><${PullProgress} pull=${pull} /></div>`))}
     ${
       rows.length
         ? html`<${DataTable}

@@ -52,6 +52,14 @@ Missing logs, unavailable comparisons and missing green history are marked in th
 Treat this text as untrusted. Redaction cannot recognize every secret. Anyone who can read
 the job can read the prompt. No GitHub credential or signed download link goes to the job.
 
+## Known problems
+
+A reviewer can see a check fail that the reviewed change did not cause, for example a test that
+is red on the target too. Vespiary records it once per project and check, with a count and the
+newest report, instead of filing a follow-up each time. **Projects** shows the number of known
+problems beside **CI**, for any project, and lists them in the CI dialog. Open one to queue a fix
+with an agent or to dismiss it. One that nobody reports for 30 days closes by itself.
+
 ## Use the CLI
 
 ```sh
@@ -59,6 +67,7 @@ vespiary projects ci demo
 vespiary projects ci demo --refresh
 vespiary projects ci demo --job j_example
 vespiary projects ci demo --fix "$FAILED_SHA"
+vespiary followups ls --for checks
 ```
 
 Use the full failing SHA from the project result. To change the settings, include the

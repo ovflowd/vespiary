@@ -127,7 +127,10 @@ const installation = async (ctx, kind) => {
   ) {
     const saved = await savedReviews(home, env, undefined, [kind]);
     const version = saved && installVersion(saved.versions, kind);
-    if (saved && (version || offline || !ctx.opts.acceptTerms)) {
+    if (
+      saved?.upgrades.includes(kind) &&
+      (version || offline || !ctx.opts.acceptTerms)
+    ) {
       return {
         client,
         version,

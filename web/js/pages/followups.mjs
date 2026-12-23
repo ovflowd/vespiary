@@ -4,6 +4,7 @@ import { ActionButton } from '../components/buttons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
 import { Pagination } from '../components/pagination.mjs';
 import { RowAction } from '../components/row-actions.mjs';
+import { TabPanel, Tabs } from '../components/tabs.mjs';
 import {
   ACTIONS_COLUMN,
   DataTable,
@@ -17,9 +18,15 @@ import { DraftScope } from '../lib/draft-scope.mjs';
 import { useResource, useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { href } from '../lib/router.mjs';
+import { href, location, setQuery } from '../lib/router.mjs';
 import { FindingActions } from './followup-actions.mjs';
-import { defaults, filterFindings, statuses } from './followup-filters.mjs';
+import { CleanUps } from './followup-clean-up.mjs';
+import {
+  defaults,
+  filterFindings,
+  statuses,
+  statusLabel,
+} from './followup-filters.mjs';
 import { FindingGroup, occurrences } from './followup-row.mjs';
 
 const columns = [
@@ -31,14 +38,33 @@ const columns = [
   'Age',
   ACTIONS_COLUMN,
 ];
+/** A decision needs its question first. The rest is in Details. */
+const decisionColumns = [columns[0], 'Decision', 'Location', ACTIONS_COLUMN];
 /** Link to the daemon review policy. */
 const settings = () =>
   html`<a href=${href('/settings/swarm/review')}>Settings → Review</a>`;
 
 /** @param {{id?:string}} props - Optional registry record */
 export function FollowupsPage({ id }) {
-  return html`<${Registry} key=${id ?? ''} id=${id} />`;
+  const view =
+    location.value.query.get('view') === 'agents' ? 'agents' : 'person';
+  return id
+    ? html`<${Detail} key=${id} id=${id} />`
+    : html`<${Registry} key=${view} view=${view} />`;
 }
+
+/** @param {{view:string,open?:{person:number,agents:number}}} props - Who acts on the follow-ups shown */
+const Views = ({ view, open }) =>
+  html`<${Tabs}
+    primary
+    label="Follow-ups views"
+    value=${view}
+    onChange=${(/** @type {string} */ next) => setQuery({ view: next === 'person' ? null : next })}
+    tabs=${[
+      { id: 'person', label: 'Needs you', count: open?.person },
+      { id: 'agents', label: 'For agents', count: open?.agents, calm: true },
+    ]}
+  />`;
 
 /** Keep typed text mounted while the result page changes. */
 function useQuery() {
@@ -78,8 +104,8 @@ async function loadSelection(params) {
 /** @param {{id?:string,reload:()=>void}} props - Registry navigation */
 function Header({ id, reload }) {
   return html`<${PageHeader}
-    title="Review follow-ups"
-    description="Minor findings from reviews that did not block landing. Dismiss them, turn them into jobs or export them as issues."
+    title="Follow-ups"
+    description="Defects that code reviews found and that no change fixed yet. Agents work through them. You decide only what they cannot."
   >
     ${id ? html`<a href=${href('/followups')}>All follow-ups</a>` : isAdmin() && settings()}
     <${RowAction}
@@ -91,38 +117,72 @@ function Header({ id, reload }) {
   /><//>`;
 }
 
-/** @param {{id?:string}} props - Optional registry record */
-function Registry({ id }) {
+const events = ['job.review', 'job.updated', 'job.queued', 'settings.changed'];
+
+/** @param {{id:string}} props - One follow-up, with its evidence open */
+function Detail({ id }) {
+  const query = useQuery();
+  const { data, error, loading, reload } = useResource(
+    signal => api.get(`/followups/${encodeURIComponent(id)}`, { signal }),
+    [id],
+    { events }
+  );
+  return html`<${Header} id=${id} reload=${reload} />
+    <${ErrorNotice} error=${error} />
+    <${DraftScope} name="followupDismissals">
+      ${loading && html`<${Placeholder} />`}
+      ${data && html`<${Results} ...${query} items=${[data]} total=${1} detail=${true} admin=${isAdmin()} refresh=${reload} selectAll=${() => []} />`}
+    <//>`;
+}
+
+/** Keep the columns while records load.
+ * @param {{decide?:boolean}} props - Whether they wait for a person */
+const Placeholder = ({ decide }) =>
+  html`<${DataTable}
+    caption="Review follow-ups"
+    columns=${decide ? decisionColumns : columns}
+    card
+    busy
+  />`;
+
+/** @param {{view:string}} props - Who acts on the follow-ups shown */
+function Registry({ view }) {
   const query = useQuery();
   const { filters, page, size } = query;
   const search = useDebounced(filters.search, 200);
   const params = new URLSearchParams({
     ...filters,
+    for: view,
     search,
     limit: String(size),
     offset: String((page - 1) * size),
   });
-  const queryKey = id ?? String(params);
   const { data, error, loading, reload } = useResource(
-    signal =>
-      id
-        ? api.get(`/followups/${encodeURIComponent(id)}`, { signal })
-        : api.get(`/followups?grouped=page&${params}`, { signal }),
-    [queryKey],
-    { events: ['job.review', 'job.updated', 'job.queued', 'settings.changed'] }
+    signal => api.get(`/followups?grouped=page&${params}`, { signal }),
+    [String(params)],
+    { events }
   );
   useClamp(query, data?.total);
   const empty = data?.facets?.project.length === 0;
-  return html`<${Header} id=${id} reload=${reload} />
+  return html`<${Header} reload=${reload} />
+    <${Views} view=${view} open=${data?.open} />
     <${ErrorNotice} error=${error} />
     <${DraftScope} name="followupDismissals"
-      ><div class="stack">
-        ${!id && !empty && html`<${FindingFilters} ...${query} facets=${data?.facets} counts=${data?.counts ?? {}} />`}
-        ${loading && html`<${DataTable} caption="Review follow-ups" columns=${columns} card busy />`}
-        ${empty ? html`<${EmptyRegistry} review=${data.review} />` : data && search === filters.search && html`<${Results} key=${queryKey} ...${query} items=${id ? [data] : data.items} total=${data.total} detail=${Boolean(id)} admin=${isAdmin()} refresh=${reload} selectAll=${() => loadSelection(params)} />`}
-      </div><//
+      ><${TabPanel} id=${view} class="stack">
+        ${view === 'agents' && html`<${AgentTools} query=${query} data=${data} empty=${empty} refresh=${reload} />`}
+        ${loading && html`<${Placeholder} decide=${view === 'person'} />`}
+        ${empty && html`<${EmptyRegistry} review=${data.review} agents=${view === 'agents' ? undefined : data.open?.agents} />`}
+        ${data && !empty && search === filters.search && html`<${Results} key=${String(params)} ...${query} items=${data.items} total=${data.total} detail=${false} decide=${view === 'person'} admin=${isAdmin()} refresh=${reload} selectAll=${() => loadSelection(params)} />`}
+      <//><//
     >`;
 }
+
+/** What a person needs to steer the agents, and to look things up.
+ * @param {{query:ReturnType<typeof useQuery>,data:any,empty:boolean,refresh:()=>void}} props - Loaded page */
+const AgentTools = ({ query, data, empty, refresh }) => html`
+  ${data?.cleanUps && html`<${CleanUps} items=${data.cleanUps} automatic=${data.review?.autoCleanUp} refresh=${refresh} />`}
+  ${!empty && html`<${FindingFilters} ...${query} facets=${data?.facets} counts=${data?.counts ?? {}} />`}
+`;
 
 /** @param {{items:any[],detail?:any,review?:any,refresh:()=>void,admin?:boolean}} props - In-memory registry for previews */
 export function FollowupsList({
@@ -167,16 +227,23 @@ export function FollowupsList({
   ><//>`;
 }
 
-/** @typedef {ReturnType<typeof useQuery> & {items:any[],total:number,detail:boolean,admin:boolean,refresh:()=>void,selectAll:()=>any[]|Promise<any[]>}} ResultProps */
+/** @typedef {ReturnType<typeof useQuery> & {items:any[],total:number,detail:boolean,decide?:boolean,admin:boolean,refresh:()=>void,selectAll:()=>any[]|Promise<any[]>}} ResultProps */
 
 /** @param {ResultProps} props - Selection scope */
-function useSelection({ items, admin, detail, filters, refresh, selectAll }) {
+function useSelection(props) {
+  const { items, admin, detail, filters, total, size, refresh, selectAll } =
+    props;
   const [selected, select] = useState(/** @type {any[]} */ ([]));
   const selectable = admin && !detail && filters.status === 'Open';
   /** Clear a snapshot once its actions have run. */
   const finish = () => {
     select([]);
     refresh();
+  };
+  /** Select past this page. */
+  const everything = async () => {
+    const all = await selectAll();
+    select(all);
   };
   const checked = new Set(selected.map(i => i.id));
   const matching = items.filter(i => i.matches !== false).flatMap(occurrences);
@@ -210,13 +277,7 @@ function useSelection({ items, admin, detail, filters, refresh, selectAll }) {
             onChange=${scope.toggle}
           />Select page</label
         >
-        <${ActionButton}
-          onClick=${async () => {
-            const all = await selectAll();
-            select(all);
-          }}
-          >Select all matching<//
-        >
+        ${total > size && html`<${ActionButton} onClick=${everything}>Select all matching<//>`}
         <span role="status">${selected.length} selected</span>
         ${
           selected.length > 0 &&
@@ -235,6 +296,7 @@ function useSelection({ items, admin, detail, filters, refresh, selectAll }) {
 function Results(props) {
   const { items, total, detail, admin, filters, page, size, change, apply } =
     props;
+  const shown = props.decide ? decisionColumns : columns;
   const { toolbar, selection, selectable, finish } = useSelection(props);
   const groups = Array.from(
     Map.groupBy(items, i => i.groupId ?? i.id).values()
@@ -256,10 +318,10 @@ function Results(props) {
     <${DataTable}
       class="card flush table-wrap finding-table"
       caption="Review follow-ups"
-      columns=${[selectable ? { class: 'select-cell', label: html`<span class="sr-only">Select</span>` } : null, ...columns]}
+      columns=${[selectable ? { class: 'select-cell', label: html`<span class="sr-only">Select</span>` } : null, ...shown]}
       footer=${!detail && html`<${Pagination} page=${page} size=${size} total=${total} change=${change} />`}
     >
-      ${groups.map(members => html`<${FindingGroup} key=${members[0].groupId ?? members[0].id} members=${members} filtered=${filtered} selection=${selection} columnCount=${columns.length} admin=${admin} detail=${detail} refresh=${finish} />`)}
+      ${groups.map(members => html`<${FindingGroup} key=${members[0].groupId ?? members[0].id} members=${members} filtered=${filtered} selection=${selection} columnCount=${shown.length} decide=${props.decide} admin=${admin} detail=${detail} refresh=${finish} />`)}
     <//>`;
 }
 
@@ -294,12 +356,12 @@ function FindingFilters({ facets, filters, counts, apply }) {
     ${facet('category', 'Class', facets?.category ?? [])}
     ${facet('severity', 'Severity', facets?.severity ?? [])}
     <div class="policy-segments" role="group" aria-label="Status">
-      ${statuses.map(status => html`<button class="small" type="button" aria-pressed=${filters.status === status} onClick=${() => apply({ status })}>${status} (${counts[status] ?? 0})</button>`)}
+      ${statuses.map(status => html`<button class="small" type="button" aria-pressed=${filters.status === status} onClick=${() => apply({ status })}>${statusLabel(status)} (${counts[status] ?? 0})</button>`)}
     </div>
   <//>`;
 }
-/** @param {{review:any}} props - Daemon defaults */
-function EmptyRegistry({ review }) {
+/** @param {{review:any,agents?:number}} props - Daemon defaults, and what agents still have when nothing needs a person */
+function EmptyRegistry({ review, agents }) {
   const off =
     review &&
     [
@@ -309,14 +371,21 @@ function EmptyRegistry({ review }) {
     ]
       .filter(Boolean)
       .join('. ');
-  return html`<${Empty} icon="check" title="No follow-ups yet">
+  return html`<${Empty}
+    icon="check"
+    title=${agents === undefined ? 'No follow-ups yet' : 'Nothing needs you'}
+  >
     <p>
-      Review autopilot files minor findings here when reviews use the structured
-      contract.
+      ${
+        agents === undefined
+          ? 'Defects a review finds and its change does not fix show up here.'
+          : 'Serious security, data loss and upgrade problems show up here, and questions agents have.'
+      }
     </p>
+    ${Number(agents) > 0 && html`<p><a href=${href('/followups?view=agents')}>${agents} open for agents</a></p>`}
     ${off && html`<p>${off}. ${settings()}</p>`}
-    <a href=${`${DOCS_URL}/review-convergence.md`}
-      >How review follow-ups work</a
+    <a href=${`${DOCS_URL}/review-convergence.md#follow-ups`}
+      >How follow-ups work</a
     ><//
   >`;
 }

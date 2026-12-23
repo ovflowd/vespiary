@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, waitFor, within, userEvent } from 'storybook/test';
+import { expect, spyOn, waitFor, within, userEvent } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -127,18 +127,20 @@ export const Listing = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button'));
     const range = canvas.getByRole('slider');
-    await expect(canvas.getByText('Default (medium)')).toBeVisible();
-    await expect(range).toHaveAttribute('aria-valuetext', 'Medium');
+    await expect(canvas.getByText('Default', { exact: true })).toBeVisible();
+    await expect(range).toHaveAttribute('aria-valuetext', 'Default');
+    const medium = canvas.getByRole('button', { name: 'medium' });
+    await expect(medium).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(canvas.getByRole('button', { name: 'low' }));
     await userEvent.click(canvas.getByRole('button', { name: 'Use default' }));
-    await expect(range).toHaveAttribute('aria-valuetext', 'Medium');
+    await expect(range).toHaveAttribute('aria-valuetext', 'Default');
     range.focus();
     await userEvent.keyboard('{End}');
     await expect(range).toHaveAttribute('aria-valuetext', 'High');
     await userEvent.keyboard('{Home}');
     await expect(range).toHaveAttribute('aria-valuetext', 'Low');
     await userEvent.click(canvas.getByRole('button', { name: /Reset/ }));
-    await expect(range).toHaveAttribute('aria-valuetext', 'Medium');
+    await expect(range).toHaveAttribute('aria-valuetext', 'Default');
   },
 };
 
@@ -557,7 +559,7 @@ export const ReviewTargetsKeepSupportedEffort = {
       await pick(/GPT 5\.5/);
       await expect(target.getByRole('slider')).toHaveAttribute(
         'aria-valuetext',
-        'Medium'
+        'Default'
       );
       await userEvent.keyboard('{Escape}');
     }
@@ -1108,7 +1110,7 @@ export const UnavailableProvider = {
       ).toBeVisible();
       await expect(canvas.getByRole('slider')).toHaveAttribute(
         'aria-valuetext',
-        'Medium'
+        'Default'
       );
       await userEvent.hover(grok);
     } finally {
@@ -1432,6 +1434,66 @@ export const FallbackEffort = {
   },
 };
 
+let changeElsewhere = () => {};
+/** @type {StoryObj<typeof ModelPicker>} */
+export const FallbacksChangedElsewhere = {
+  beforeEach: () => {
+    const saved = { version: 1, fallbacks: ['codex'] };
+    const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path !== '/settings/swarm') {
+        return { nodes: [], providers: [] };
+      }
+      const { version, fallbacks } = saved;
+      return { version, value: { fallbacks, fallbackEfforts: {} } };
+    });
+    changeElsewhere = () =>
+      Object.assign(saved, { version: 2, fallbacks: ['codex', 'grok'] });
+    const patch = spyOn(api, 'patch').mockImplementation(async (_, body) => ({
+      version: 3,
+      value: body,
+    }));
+    return () => {
+      get.mockRestore();
+      patch.mockRestore();
+    };
+  },
+  render: () => {
+    const schema = { properties: { model: {}, fallbacks: {} } };
+    const entry = useResource(() => loadSection('swarm'), []);
+    return html`<${SectionEditor}
+        section="swarm"
+        tabs=${{ path: 'swarm', target: { schema } }}
+        entry=${entry}
+      /><button onClick=${entry.reload}>Reload</button>`;
+  },
+  play: async ({ canvas }) => {
+    const add = await canvas.findByRole('button', { name: 'Add fallback' });
+    await userEvent.click(add);
+    changeElsewhere();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload' }));
+    const theirs = await canvas.findByRole('button', { name: 'Use theirs' });
+    await expect(
+      canvas.getByText(/^Fallbacks changed elsewhere/)
+    ).toBeVisible();
+    const save = canvas.getByRole('button', { name: /Save Swarm/i });
+    await userEvent.click(save);
+    await expect(api.patch).not.toHaveBeenCalled();
+    await userEvent.click(theirs);
+    const rows = canvas.getAllByRole('button', { name: /^Model and effort/ });
+    await expect(rows).toHaveLength(2);
+    await userEvent.click(add);
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith(
+        '/settings/swarm',
+        expect.objectContaining({ fallbacks: ['codex', 'grok', 'claude'] }),
+        expect.anything()
+      )
+    );
+    await waitFor(() => expect(save).toBeDisabled());
+  },
+};
+
 const placementNodes = [
   {
     id: 'plain',
@@ -1489,6 +1551,33 @@ export const EnqueueLabels = {
     await expect(submit).toBeDisabled();
     await userEvent.selectOptions(node, 'gpu');
     await expect(submit).toBeEnabled();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const EnqueueInheritsEffort = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/settings/swarm'
+        ? { version: 1, value: { provider: 'codex', effort: 'high' } }
+        : { nodes: [], providers: [], ...catalogue }
+    );
+    return () => get.mockRestore();
+  },
+  render: EnqueueNodes.render,
+  play: async ({ canvas }) => {
+    const trigger = canvas.getByRole('button', {
+      name: /Job model and effort/,
+    });
+    await userEvent.click(trigger);
+    await canvas.findByText('Default (high)');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Provider default' })
+    );
+    // A job with a model of its own does not take the swarm's effort.
+    const model = await canvas.findByRole('option', { name: /GPT 5.5/ });
+    await userEvent.click(model);
+    await expect(canvas.getByText('Default', { exact: true })).toBeVisible();
   },
 };
 
@@ -1589,7 +1678,7 @@ export const LimitedEffort = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button'));
     const range = canvas.getByRole('slider');
-    await expect(range).toHaveAttribute('aria-valuetext', 'Low');
+    await expect(range).toHaveAttribute('aria-valuetext', 'Default');
     await expect(
       canvas.getByRole('button', { name: 'medium' })
     ).toHaveAccessibleDescription('Unavailable on this plan');

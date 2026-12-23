@@ -234,7 +234,7 @@ export const AtCapacity = {
   },
   play: async ({ canvas }) => {
     const jobs = canvas.getByRole('list', { name: 'Jobs on angelthesis' });
-    await expect(jobs.children).toHaveLength(12);
+    await expect(jobs.children).toHaveLength(13);
     const hosts = canvas.getByRole('region', { name: 'Hosts' });
     for (
       let element = /** @type {HTMLElement|null} */ (jobs);
@@ -261,7 +261,7 @@ export const ConnectedTunnel = {
   render: args => html`<${NodeCard} ...${args} />`,
   play: async ({ canvas, canvasElement }) => {
     const badge = canvas.getByRole('button', {
-      name: 'connected · round trip 130 ms',
+      name: 'Connected · round trip 130 ms',
     });
     const rows = [...canvasElement.querySelectorAll('.kv > dt, .kv > dd')];
     await expect(rows.length).toBeGreaterThan(2);

@@ -188,8 +188,28 @@ a.stack-step:hover {
 .job-relations-trigger {
   min-width: 0;
 }
+.job-header-context > span,
 .job-header-context > button:not(.job-relations-trigger) {
   flex: none;
+}
+@media (max-width: 36rem) {
+  .job-header-context {
+    flex-wrap: wrap;
+  }
+}
+.job-header-context > .single-value {
+  max-width: calc(100% - 3.5rem);
+}
+.job-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.job-result > :first-child {
+  display: grid;
+  gap: 0.25rem;
 }
 .job-relation-list {
   padding: 0;

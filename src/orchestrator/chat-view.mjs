@@ -120,7 +120,11 @@ const CHROME = Object.freeze({
   codex: {
     box: codexBox,
     // "• Working (12s • esc to interrupt)", "• Exploring (1m 05s • esc to interrupt)"
-    status: [/^• \S[^()]*\(\d+[smh]\b[^()]*\besc to interrupt\)\s*$/u],
+    status: [
+      /^• \S[^()]*\(\d+[smh]\b[^()]*\besc to interrupt\)\s*$/u,
+      // "  Worked for 12s", "─ Worked for 1m 02s ─────"
+      /^(?:\s*|─ )Worked for \d+[smh](?: \d+[smh])*(?: ─+)?\s*$/u,
+    ],
   },
 });
 
@@ -169,13 +173,13 @@ export const chatView = (text, { provider, hints }) => {
     return text;
   }
 
-  let end = contentEnd(lines, box);
-  const status = statusRow(lines, box);
-  if (status > 0 && matchesAny(chrome.status, lines[status])) {
-    end = contentEnd(lines, status);
-  }
+  const end = contentEnd(lines, box);
+  // Codex can indent the row, which otherwise belongs to what is above it.
+  const status = [end - 1, statusRow(lines, box)].find(
+    row => row > 0 && matchesAny(chrome.status, lines[row])
+  );
 
-  return lines.slice(0, end).join('\n');
+  return lines.slice(0, status ? contentEnd(lines, status) : end).join('\n');
 };
 
 /**

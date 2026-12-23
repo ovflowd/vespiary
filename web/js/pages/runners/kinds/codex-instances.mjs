@@ -227,7 +227,7 @@ const CodexDialog = ({ open, onClose, onSignedIn }) =>
 const SignedIn = ({ slot }) => {
   if (slot.status?.detail) {
     return html`<${Badge} tone="warn" detail=${slot.status.detail}
-      >resetting<//
+      >Resetting<//
     >`;
   }
 
@@ -235,7 +235,7 @@ const SignedIn = ({ slot }) => {
     return html`<${Badge}
       tone="warn"
       detail="Signed in again while running. Restart the pool to use the new login."
-      >signed in, restart to use<//
+      >Signed in, restart to use<//
     >`;
   }
 
@@ -245,7 +245,7 @@ const SignedIn = ({ slot }) => {
 
   return slot.status?.loginError
     ? html`<${Badge} tone="danger" detail=${slot.status.loginError}
-        >sign-in failed<//
+        >Sign-in failed<//
       >`
     : html`<${Badge} tone="warn">Not signed in<//>`;
 };

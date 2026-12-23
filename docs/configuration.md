@@ -256,6 +256,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.review.convergence`         | `converge`              | Use the [daemon release policy](review-convergence.md), or `strict` to retain reviewer verdicts                   |
 | `swarm.review.softLimit`           | `4`                     | Review round that triggers independent triage if blockers remain                                                  |
 | `swarm.review.autoShipWhenTriaged` | `false`                 | Approve the reviewed commit when independent triage recommends shipping with follow-ups                           |
+| `swarm.review.autoCleanUp`         | `false`                 | Once a day per project, queue one job that [cleans up follow-ups](review-convergence.md#who-acts-on-them)         |
 | `swarm.effort`                     | unset                   | Default reasoning effort for this provider                                                                        |
 | `swarm.nodeModels`                 | unset                   | Node preferences, an array of `{ nodeId, provider, model, effort }` entries managed under Nodes → Model settings  |
 | `swarm.fallbackEfforts`            | unset                   | Effort by exact fallback target, for example `{"claude:opus":"max"}`                                              |

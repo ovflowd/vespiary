@@ -27,6 +27,7 @@ import {
 const ORCHESTRATOR_ONLY = [
   'job_split',
   'job_create_followup',
+  'followups_clean_up',
   'issue_lookup',
   'job_link_issue',
   'issue_comment',
@@ -95,6 +96,7 @@ const READ = [
   ...WORKER,
   'get_live_status',
   'queue_list',
+  'followups_list',
   'jobs_unacked',
   'list_projects',
   'list_people',

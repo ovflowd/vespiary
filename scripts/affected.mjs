@@ -5,6 +5,23 @@ import { fileURLToPath } from 'node:url';
 
 import { initSync, parse } from 'es-module-lexer';
 
+/** Tests that read every module below a folder, which no import shows.
+ * @type {Record<string,string[]>} */
+const SCANS = {
+  src: [
+    'src/core/__tests__/events.test.mjs',
+    'web/js/pages/logs/__tests__/rows.test.mjs',
+  ],
+  web: [
+    'web/js/__tests__/model-select.test.mjs',
+    'web/js/__tests__/native-title.test.mjs',
+    'web/js/components/__tests__/stories.test.mjs',
+  ],
+};
+
+/** @param {string} path - Changed module */
+const scansOf = path => SCANS[path.split('/')[0] ?? ''] ?? [];
+
 /** @param {string[]} args - Read history from the checkout backing a review export. */
 function git(...args) {
   return execFileSync('git', args, {
@@ -121,7 +138,7 @@ export function affected(paths) {
     return null;
   }
   const modules = new Set([...tests, ...stories, ...shared]);
-  const changed = new Set(inputs);
+  const changed = new Set([...inputs, ...inputs.flatMap(scansOf)]);
   if (notes) {
     for (const test of tests) {
       if (

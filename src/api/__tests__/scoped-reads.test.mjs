@@ -483,7 +483,8 @@ describe('reads of a person limited to some projects', () => {
     for (const op of reads()) {
       const key = `${op.method} ${op.path}`;
 
-      if (STREAMS.has(key)) {
+      // The API reference is static, and can contain a short ref by chance.
+      if (STREAMS.has(key) || GLOBAL[key] === 'the API reference') {
         continue;
       }
 

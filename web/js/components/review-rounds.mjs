@@ -6,7 +6,7 @@ import { Disclosure } from './disclosure.mjs';
 import { RelatedRunAgain } from './job-actions.mjs';
 import { inlineMarkdown, Markdown } from './markdown.mjs';
 import { SpawnAction } from './relations.mjs';
-import { findingKey } from './review-history.mjs';
+import { roundLabel, findingKey } from './review-history.mjs';
 import { Timeline } from './timeline.mjs';
 import { Badge, Card } from './ui.mjs';
 
@@ -15,12 +15,15 @@ export const ReviewCommit = ({ sha }) =>
   html`<code>${sha.slice(0, 7)}</code
     ><${CopyButton} compact text=${sha} label="Copy commit" />`;
 
-/** @param {{id:string}} props - A single filtered follow-up */
-const FollowUp = ({ id }) =>
+/** @param {{id:string,item?:any}} props - A single follow-up or known failed check */
+const FollowUp = ({ id, item }) =>
   html`<a
     class="review-follow"
     href=${href(`/followups/${encodeURIComponent(id)}`)}
-    ><${Badge} plain tone="info">Filed follow-up · ${id.slice(0, 8)}<//></a
+    ><${Badge} plain tone="info"
+      >${item?.class === 'failing-check' && !item.blocks ? 'Known problem' : 'Filed follow-up'}
+      · ${id.slice(0, 8)}<//
+    ></a
   >`;
 
 /** @param {{item:any}} props - Evidence supplied by the structured review */
@@ -85,17 +88,20 @@ function Finding({ row, round, job, commitRoot }) {
       const code = html`<code class="small">${path}</code>`;
       return url ? html`<a href=${url}>${code}</a>` : code;
     })}
-    ${row.followUp ? html`<${FollowUp} id=${row.followUp} />` : html`<span class="small muted">${filedKey(job, round, row) ? 'Follow-up filed' : row.status}</span>`}
+    ${row.followUp ? html`<${FollowUp} id=${row.followUp} item=${row.item} />` : html`<span class="small muted">${filedKey(job, round, row) ? 'Follow-up filed' : row.status}</span>`}
   </div>`;
 }
 
-/** @param {{round:any,next:any,index:number,commitRoot?:string,job?:any}} props - Saved review attempt */
-function Attempt({ round, next, index, commitRoot, job }) {
+/** @param {{round:any,next:any,label:string,commitRoot?:string,job?:any}} props - Saved review attempt */
+function Attempt({ round, next, label, commitRoot, job }) {
   const { rows, links } = findingRows(round, next);
   const approved = round.verdict === 'APPROVED';
-  return html`<${Card} class="review-attempt" label=${`Review round ${index}`}>
+  return html`<${Card}
+    class="review-attempt"
+    label=${`Review ${label.toLowerCase()}`}
+  >
     <div class="row control-row" data-size="small">
-      <h3>Round ${index}</h3>
+      <h3>${label}</h3>
       <a href=${href(jobPath(round.reviewId))}
         ><${Badge} tone=${approved ? 'ok' : 'warn'}
           >${sentence(round.verdict)}<//
@@ -138,12 +144,12 @@ export const ReviewRounds = ({ pilot, commitRoot, job }) => html`
         (/** @type {any} */ round, /** @type {number} */ i) => ({
           key: round.reviewId,
           at: round.finishedAt ?? 0,
-          label: `Round ${i + 1}`,
+          label: roundLabel(pilot.history, i),
           kind: round.verdict === 'APPROVED' ? 'finished' : 'requeued',
           body: html`<${Attempt}
             round=${round}
             next=${pilot.history.slice(i + 1).find((/** @type {any} */ later) => later.reviewedSha)}
-            index=${i + 1}
+            label=${roundLabel(pilot.history, i)}
             commitRoot=${commitRoot}
             job=${job}
           />`,

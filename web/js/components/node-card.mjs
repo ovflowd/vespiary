@@ -76,7 +76,7 @@ const HealthBadge = ({ health }) => {
     return html`<${Badge}
       tone="neutral"
       detail="Not reporting, and runs nothing that needs it awake"
-      >asleep<//
+      >Asleep<//
     >`;
   }
 
@@ -194,12 +194,12 @@ export const ActiveJobList = ({ jobs, label, reload }) => {
  * each child one more, so that in a `.node-grid` the same sections of the
  * cards in a row line up.
  *
- * @param {{ node: any, jobLimit?:number, reload?: () => void, status?: Markup, children?: Markup }} props - The
+ * @param {{ node: any, reload?: () => void, status?: Markup, children?: Markup }} props - The
  * node, badges of the page's own for its header, and the sections below the
  * stats (chart, capabilities, actions)
  * @returns {Markup} The card
  */
-export const NodeCard = ({ node, jobLimit, reload, status, children }) => {
+export const NodeCard = ({ node, reload, status, children }) => {
   const metrics = nodeMetrics(node.stats);
   /** @type {any[]} */
   const jobs = node.jobs ?? [];
@@ -239,7 +239,7 @@ export const NodeCard = ({ node, jobLimit, reload, status, children }) => {
           ? html`<${ListCard} title="Running jobs" count=${jobs.length}>
               <${ActiveJobList}
                 label=${`Jobs on ${node.name}`}
-                jobs=${jobs.slice(0, jobLimit)}
+                jobs=${jobs}
                 reload=${reload}
               />
             <//>`

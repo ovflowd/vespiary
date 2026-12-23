@@ -50,7 +50,7 @@ function Members({ first, row, colspan }) {
       </tr>`;
 }
 
-/** @param {{members:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:(()=>void)|null},columnCount:number,admin:boolean,detail:boolean,refresh:()=>void}} props - Server group */
+/** @param {{members:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:(()=>void)|null},columnCount:number,decide?:boolean,admin:boolean,detail:boolean,refresh:()=>void}} props - Server group */
 export function FindingGroup({ members, filtered, selection, ...props }) {
   const [expanded, expand] = useState(filtered);
   const id = usePrefixedId('finding-group');
@@ -96,10 +96,11 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
     ${expanded && (first.selection ? html`<${Members} first=${first} row=${row} colspan=${props.columnCount + Number(Boolean(toggle))} />` : members.map(row))}`;
 }
 
-/** @param {{item:any,detail:boolean,columnCount:number,admin:boolean,checked:boolean,toggle:(()=>void)|null,refresh:()=>void}} props - One finding */
+/** @param {{item:any,detail:boolean,decide?:boolean,columnCount:number,admin:boolean,checked:boolean,toggle:(()=>void)|null,refresh:()=>void}} props - One finding */
 export function FindingRow({
   item,
   detail,
+  decide,
   columnCount,
   admin,
   checked,
@@ -119,22 +120,17 @@ export function FindingRow({
           >${f.severity}<//
         >
       </td>
-      <td><${Badge} plain>${f.class}<//></td>
-      <td class="finding-summary">
-        ${item.matches === false && html`<small>Outside filters</small>`}
-        <${TruncatedText} text=${f.suggestion} multiline
-          ><span class="finding-title">${f.suggestion}</span><//
-        >
-      </td>
-      <${FindingSource} item=${item} />
+      ${!decide && html`<td><${Badge} plain>${f.class}<//></td>`}
+      <${Summary} item=${item} decide=${decide} />
+      ${!decide && html`<${FindingSource} item=${item} />`}
       <td class="finding-location">
         <${TruncatedText} text=${file}>
           ${item.fileUrl ? html`<a href=${item.fileUrl}>${code}</a>` : code}
         <//>
       </td>
-      <td class="finding-age"><${Time} at=${item.createdAt} /></td>
+      ${!decide && html`<td class="finding-age"><${Time} at=${item.createdAt} /></td>`}
       <${ActionsCell}>
-        ${admin && statusOf(item) === 'Open' && html`<${FindingActions} items=${[item]} refresh=${refresh} />`}
+        ${admin && statusOf(item) === 'Open' && html`<${FindingActions} items=${[item]} labelled=${decide} refresh=${refresh} />`}
         ${item.issueUrl && html`<a href=${item.issueUrl}>Exported issue</a>`}
         ${item.jobId && html`<a href=${href(jobPath(item.jobId))}>Queued job</a>`}
         <${MoreActions} item=${item} />
@@ -154,6 +150,18 @@ export function FindingRow({
     />`;
 }
 
+/** @param {{item:any,decide?:boolean}} props - The defect, with what a person decides or why it closed */
+const Summary = ({ item, decide }) =>
+  html`<td class="finding-summary">
+    ${decide && html`<small class="muted">${item.project}</small>`}
+    ${item.matches === false && html`<small>Outside filters</small>`}
+    ${item.needsPerson && html`<strong class="finding-reason">${item.needsPerson}</strong>`}
+    <${TruncatedText} text=${item.finding.suggestion} multiline
+      ><span class="finding-title">${item.finding.suggestion}</span><//
+    >
+    ${item.dismissedAt && item.dismissalReason && html`<small class="finding-reason muted">${item.dismissalReason}</small>`}
+  </td>`;
+
 /** @param {{id:string,expanded:boolean,item:any,file:string,colspan:number}} props - Evidence and history */
 function FindingDetail({ id, expanded, item, file, colspan }) {
   if (!expanded) {
@@ -170,8 +178,7 @@ function FindingDetail({ id, expanded, item, file, colspan }) {
           ${item.recurrence === undefined ? '' : `${item.recurrence} in class `}${f.class}</strong
         >
         <span
-          >${file} ·
-          ${[f.location.component, f.location.symbol, f.origin, f.reachable, item.rule].filter(Boolean).join(' · ')}</span
+          >${[file, f.location.component, f.location.symbol, f.origin, f.reachable, item.rule].filter(Boolean).join(' · ')}</span
         >
         <strong>Reproduction</strong
         ><${Markdown} source=${f.reproduction || 'Unavailable'} />
@@ -185,7 +192,8 @@ function FindingDetail({ id, expanded, item, file, colspan }) {
         <div class="row">
           Filed by <${UserLink} actor="review-autopilot" />
           <${Time} at=${item.createdAt} />
-          ${item.dismissedAt && html`Dismissed by <${UserLink} actor=${item.dismissedBy || 'Unknown'} /> <${Time} at=${item.dismissedAt} /> ${item.dismissalReason}`}
+          ${item.reports > 1 && html`<span>Reported ${item.reports} times, last <${Time} at=${item.seenAt} /></span>`}
+          ${item.dismissedAt && html`Closed by <${UserLink} actor=${item.dismissedBy || 'Unknown'} /> <${Time} at=${item.dismissedAt} />`}
         </div>
       </div>
     </td>

@@ -83,7 +83,7 @@ export const WithDetail = {
       >
       <${Badge} tone="danger" detail="the token has expired">fail<//>
       <${Badge} tone="warn" plain=${true} detail="Branch not pushed: GH013"
-        >not pushed<//
+        >Not pushed<//
       >
       <${Badge} detail="Silent, and runs nothing that needs it up">asleep<//>
       <${Badge} tone="ok">ok<//>

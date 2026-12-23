@@ -232,3 +232,27 @@ export const Keyboard = {
     );
   },
 };
+
+/**
+ * Moving on from a section the search does not match takes that section out
+ * of the list, and the focus stays on the section it moved to.
+ *
+ * @type {StoryObj<typeof SettingsSearch>}
+ */
+export const KeyboardFromUnmatched = {
+  // Phones show the sections in a native select.
+  globals: { viewport: { value: 'large', isRotated: false } },
+  args: { query: 'retention' },
+  play: async ({ canvasElement }) => {
+    const [open] = canvasElement.querySelectorAll("[role='tab']");
+    /** @type {HTMLElement} */ (open).focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() =>
+      expect(shown(canvasElement)).toEqual(['Git Policy', 'Janitor, 1 match'])
+    );
+    await expect(document.activeElement).toHaveAttribute(
+      'data-tab',
+      'settings-gitPolicy'
+    );
+  },
+};

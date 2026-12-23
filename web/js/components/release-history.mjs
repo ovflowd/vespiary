@@ -8,6 +8,7 @@ import {
   parseChangelog,
   releaseOrder,
   updateReleases,
+  upstreamVersion,
 } from '../lib/release-notes.mjs';
 import { status } from '../lib/status.mjs';
 import { hasReleaseNotes } from '../lib/updates.mjs';
@@ -66,8 +67,8 @@ const history = async (item, signal) => {
   ]);
   const releases = updateReleases(
     [...(remote?.releases ?? []), ...local],
-    item.installed,
-    item.latest
+    upstreamVersion(item, item.installed),
+    upstreamVersion(item, item.latest)
   );
   if (!remote && !releases.length) {
     throw new Error('Could not load release notes.');
@@ -92,7 +93,7 @@ const Published = ({ item, repo }) => {
     ? html`<${SkeletonText} label="Loading release notes" />`
     : html`<${ReleaseNotes}
         releases=${releases}
-        installed=${item.installed}
+        installed=${upstreamVersion(item, item.installed)}
         repo=${repo}
         searchable=${releases.length > 1 || (releases[0]?.notes?.length ?? 0) > 600}
       />`;

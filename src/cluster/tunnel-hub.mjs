@@ -200,7 +200,7 @@ const register = (state, { ws, peer }, hello) => {
 
   if (previous) {
     previous.closing = 'replaced';
-    unregister(state, previous, CLOSE.replaced);
+    unregister(state, previous, CLOSE.replaced, resumed);
     previous.ws.close(CLOSE.replaced, 'replaced by a newer tunnel');
   }
 
@@ -253,13 +253,14 @@ const register = (state, { ws, peer }, hello) => {
  * @param {HubState} state - The hub
  * @param {NodeTunnel | null} tunnel - The tunnel, null before its hello
  * @param {number} code - The close code
+ * @param {boolean} [resumed] - Whether the same satellite process replaced it
  * @returns {void}
  */
-const unregister = (state, tunnel, code) => {
+const unregister = (state, tunnel, code, resumed) => {
   if (!tunnel || state.tunnels.get(tunnel.nodeId) !== tunnel) {
     return;
   }
-  ended(state, tunnel, code, tunnel.closing === 'replaced');
+  ended(state, tunnel, code, resumed);
   const reason = tunnel.closing ?? closeReason(code);
   tunnel.stats.disconnected({
     reason,

@@ -11,7 +11,7 @@ export const levelName = level =>
   level ? level[0].toUpperCase() + level.slice(1) : 'Default';
 
 /**
- * @typedef {{levels:string[],disabled:Record<string,string>,index:number,defaultIndex:number,explicit:boolean,busy:boolean,preview:(level:string)=>void,commit:(level:string)=>void}} ScaleProps
+ * @typedef {{levels:string[],disabled:Record<string,string>,index:number,defaultLevel:string,chosen:boolean,explicit:boolean,busy:boolean,preview:(level:string)=>void,commit:(level:string)=>void}} ScaleProps
  */
 
 /**
@@ -73,7 +73,8 @@ export const EffortScale = props => {
   const {
     levels,
     index,
-    defaultIndex,
+    defaultLevel,
+    chosen,
     explicit,
     busy,
     disabled,
@@ -82,14 +83,16 @@ export const EffortScale = props => {
   } = props;
   return html`<div class="model-effort">
     <div class="model-default">
-      <span class="effort-chip">Default (${levels[defaultIndex]})</span>
+      <span class="effort-chip"
+        >Default${defaultLevel && ` (${defaultLevel})`}</span
+      >
       ${explicit && html`<button type="button" class="small" disabled=${busy} onClick=${() => commit('')}>Use default</button>`}
     </div>
     <div class="model-captions">
       <small>Faster</small><small>Smarter</small>
     </div>
     <div class="model-scale">
-      ${levels.map((item, i) => html`<span aria-hidden="true" class=${i === index ? 'current' : ''} data-filled=${i < index}></span>`)}
+      ${levels.map((item, i) => html`<span aria-hidden="true" class=${chosen && i === index ? 'current' : ''} data-filled=${chosen && i < index}></span>`)}
       <input
         type="range"
         aria-disabled=${busy || !end}
@@ -97,14 +100,14 @@ export const EffortScale = props => {
         max=${end}
         value=${index}
         aria-label="Effort"
-        aria-valuetext=${levelName(levels[index])}
+        aria-valuetext=${levelName(chosen ? levels[index] : '')}
         onKeyDown=${move}
         onInput=${(/** @type {Event} */ e) => !busy && preview(drag(e))}
         onChange=${(/** @type {Event} */ e) => !busy && commit(drag(e))}
       />
     </div>
     <div class="model-labels">
-      ${levels.map((item, i) => html`<${Tooltip} content=${disabled[item]}><button type="button" class="small" aria-pressed=${i === index} disabled=${busy} aria-disabled=${Boolean(disabled[item])} onClick=${() => !disabled[item] && commit(item)}>${item}</button><//>`)}
+      ${levels.map((item, i) => html`<${Tooltip} content=${disabled[item]}><button type="button" class="small" aria-pressed=${chosen && i === index} disabled=${busy} aria-disabled=${Boolean(disabled[item])} onClick=${() => !disabled[item] && commit(item)}>${item}</button><//>`)}
     </div>
   </div>`;
 };

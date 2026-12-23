@@ -828,6 +828,7 @@ describe('git routes', () => {
     assert.equal(grant.signing.kind, 'ssh');
     assert.equal(grant.transport.password, 'ghs_job');
     assert.equal(grant.tools, null);
+    assert.equal(grant.checkedLater, true);
     const released = await client.gitRelease(leased.id, leased.leaseToken);
     assert.equal(released.revoked, 1);
     await assert.rejects(

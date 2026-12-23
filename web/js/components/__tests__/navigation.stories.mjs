@@ -17,10 +17,11 @@ const settleFocus = async () => {
   }
 };
 
-/** Counts the sidebar badges read: 8 active jobs, 3 requests, 3 approvals, 2 suggested memories. */
+/** Counts the sidebar badges read: 8 active jobs, 3 requests, 2 follow-ups, 3 approvals, 2 suggested memories. */
 const BUSY = {
   jobs: { queued: 5, running: 3, leased: 0 },
   requests: { open: 7, waitingForHuman: 3 },
+  followups: { person: 2, agents: 40 },
   approvals: { pending: 3 },
   memories: { pending: 2 },
 };
@@ -93,13 +94,17 @@ export const WithCounts = {
   beforeEach: () => open('/jobs/j_01demo', BUSY),
   play: async ({ canvasElement }) => {
     await expect(currentLink(canvasElement)).toHaveTextContent('Queue');
-    await expect(canvasElement.querySelectorAll('.count')).toHaveLength(4);
+    await expect(canvasElement.querySelectorAll('.count')).toHaveLength(5);
     const requests = within(canvasElement).getByRole('link', {
       name: /Requests/,
     });
     await expect(requests.querySelector('.count')).toHaveTextContent('3');
     const memory = within(canvasElement).getByRole('link', { name: /Memory/ });
     await expect(memory.querySelector('.count')).toHaveTextContent('2');
+    const followups = within(canvasElement).getByRole('link', {
+      name: /Follow-ups/,
+    });
+    await expect(followups.querySelector('.count')).toHaveTextContent('2');
   },
 };
 
@@ -177,7 +182,10 @@ export const FullSidebarExpanded = {
   play: async ({ canvasElement }) => {
     await checkRoutes(canvasElement);
     const canvas = within(canvasElement);
-    await expect(currentLink(canvasElement)).toHaveTextContent('Follow-ups');
+    const current = currentLink(canvasElement);
+    await expect(current).toHaveTextContent('Follow-ups');
+    // Only what a person has to decide, not the 40 agents can take.
+    await expect(within(current).getByLabelText('2 active')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Account menu' }));
     const account = canvas.getByRole('navigation', { name: 'Account' });
     for (const link of within(account).getAllByRole('link')) {

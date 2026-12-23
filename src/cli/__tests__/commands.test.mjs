@@ -948,6 +948,7 @@ describe('swarm and orchestrator settings', () => {
       convergence: 'converge',
       softLimit: 4,
       autoShipWhenTriaged: false,
+      autoCleanUp: false,
     });
     const badProvider = await fails(['swarm', 'use', 'gemini']);
     assert.match(badProvider, /unknown provider/);

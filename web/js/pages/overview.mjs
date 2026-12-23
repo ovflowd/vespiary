@@ -264,7 +264,7 @@ export const Hosts = ({ nodes, total }) => {
         fallback=${html`<${Empty} title="No nodes yet" />`}
       >
         <div class="grid overview-hosts">
-          ${list.map(node => html`<${NodeCard} node=${node} reload=${nodes.reload} jobLimit=${node.jobCapacity?.limit ?? node.capacity ?? undefined} />`)}
+          ${list.map(node => html`<${NodeCard} node=${node} reload=${nodes.reload} />`)}
         </div>
       <//>
     </div>

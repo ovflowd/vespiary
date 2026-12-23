@@ -951,6 +951,21 @@ for (const driver of DRIVERS) {
       assert.equal(job.model, null);
       const switched = await queue.setModel(job.id, { provider: 'ollama' }, by);
       assert.equal(switched.provider, 'ollama');
+      const other = await t.services.nodes.register({
+        id: 'n2',
+        name: 'n2',
+        role: 'member',
+        version: '1',
+      });
+      const refused = await queue.lease({ nodeId: 'n2', unavailable: {} });
+      assert.equal(refused, null, 'n2 has no model to run it with');
+      const hold = await queue.jobHold(job.id, [other]);
+      assert.equal(hold, 'no online node has a model for ollama');
+      const down = { ollama: 'is unavailable' };
+      const stopped = await queue.lease({ nodeId: 'n1', unavailable: down });
+      assert.equal(stopped, null);
+      const both = await queue.jobHold(job.id, [{ ...other, id: 'n1' }, other]);
+      assert.equal(both, 'ollama is unavailable', 'n1 has a model');
       const leased = await queue.lease({ nodeId: 'n1' });
       assert.equal(leased?.title, 'node model');
       assert.equal(leased?.model, 'qwen:8b');

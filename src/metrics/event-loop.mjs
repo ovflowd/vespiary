@@ -131,7 +131,7 @@ export const loopDelayCause = (cpuWaitPct, { nice, policy, weight }) => {
       : ` It waited for a CPU ${Math.round(cpuWaitPct)}% of the time.`;
 
   if (low.length > 0) {
-    return `Its CPU priority is low (${low.join(', ')}), so other processes run first.${waited} Raise Nice=, CPUWeight= or CPUSchedulingPolicy= of its service.`;
+    return `Its CPU priority is low (${low.join(', ')}), so other processes run first.${waited} Lower Nice=, raise CPUWeight= or set CPUSchedulingPolicy=other for its service.`;
   }
 
   return cpuWaitPct === null

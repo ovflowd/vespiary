@@ -33,6 +33,7 @@ import { usePrefixedId } from './ui.mjs';
  * @property {boolean} [providerOnly] - Only provider is configurable
  * @property {string} value - Model ID or the empty default
  * @property {string|null} [effort] - Selected level
+ * @property {string} [defaultEffort] - Level used when none is selected, if known
  * @property {boolean} [inherit] - Offer the swarm provider
  * @property {boolean} [summary] - Show the selection on the trigger
  * @property {Catalogue} [catalogue] - Supplied models instead of discovery
@@ -367,7 +368,7 @@ const isEditable = props => Boolean(props.onEffort || props.apply);
 const modelControls = (props, picker) => {
   const { pending, onProvider, value } = props;
   const { busy, change } = picker;
-  const { loading, levels, index, defaultIndex } = picker.listing;
+  const { loading, levels, index, defaultLevel, chosen } = picker.listing;
   const showEffort = levels.length > 0 && isEditable(props);
   return html`
     ${
@@ -401,7 +402,7 @@ const modelControls = (props, picker) => {
         </div>
         <${ModelControl} props=${props} picker=${picker} />
         ${picker.notice && html`<small role="status">${picker.notice}</small>`}
-        ${!pending && showEffort && html`<${EffortScale} levels=${levels} index=${index} disabled=${picker.listing.disabled} defaultIndex=${defaultIndex} explicit=${Boolean(props.effort)} busy=${busy} preview=${picker.previewLevel} commit=${(/** @type {string} */ next) => change(value, next)} />`} `
+        ${!pending && showEffort && html`<${EffortScale} levels=${levels} index=${index} disabled=${picker.listing.disabled} defaultLevel=${defaultLevel} chosen=${chosen} explicit=${Boolean(props.effort)} busy=${busy} preview=${picker.previewLevel} commit=${(/** @type {string} */ next) => change(value, next)} />`} `
     }
     ${props.children && html`<div class="model-target" inert=${busy}>${props.children}</div>`}
     ${

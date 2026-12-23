@@ -621,6 +621,73 @@ export const FiltersActive = {
 };
 
 /** @type {StoryObj<typeof ModelCard>} */
+export const PullElsewhereWhileFiltered = {
+  render: () =>
+    html`<${InstalledModels}
+      nodes=${[
+        { ...NODE, pulls: [] },
+        { ...NODE, node: { id: 'n2', name: 'mac' }, runtimes: [] },
+      ]}
+      admin
+      choose=${fn()}
+      select=${fn()}
+      nodeId="n1"
+    />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('progressbar', { name: 'Pulling qwen3:30b' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByText('mac (n2)', { selector: 'strong' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof ModelCard>} */
+export const PullKeepsChosenNode = {
+  beforeEach: () => {
+    const get = api.get;
+    api.get = async path =>
+      path === '/models'
+        ? {
+            nodes: [
+              {
+                ...NODE,
+                node: { id: 'n2', name: 'mac' },
+                runtimes: [],
+                pulls: [],
+              },
+              { ...NODE, pulls: [] },
+            ],
+          }
+        : { models: [] };
+    return () => {
+      api.get = get;
+    };
+  },
+  render: () => html`<${ModelsPanel} />`,
+  play: async ({ canvas }) => {
+    await canvas.findByRole('table', { name: 'Installed models' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Pull model' }));
+    const modal = await canvas.findByRole('dialog');
+    const dialog = within(modal);
+    const node = dialog.getByRole('combobox', { name: 'Install on' });
+    const pullButton = dialog.getByRole('button', { name: 'Pull model' });
+    await expect(node).toHaveValue('n2');
+    await userEvent.selectOptions(node, 'n1');
+    const model = dialog.getByRole('textbox', { name: 'Model' });
+    await userEvent.type(model, 'qwen3:8b');
+    await expect(node).toHaveValue('n1');
+    await expect(
+      dialog.getByText('node-1 already has qwen3:8b.')
+    ).toBeVisible();
+    await expect(pullButton).toBeDisabled();
+    await userEvent.selectOptions(node, 'n2');
+    await expect(pullButton).toBeEnabled();
+  },
+};
+
+/** @type {StoryObj<typeof ModelCard>} */
 export const ReviewRemoval = {
   beforeEach: () => {
     const real = globalThis.fetch;
@@ -699,7 +766,7 @@ export const RetryPullProgress = {
       node: { id: 'second', name: 'Second node' },
       pulls: [{ model: 'second-model', state: 'running' }],
     };
-    let failed = false;
+    let attempts = 0;
     api.get = async path => {
       if (path === '/models') {
         return { nodes: [first, second] };
@@ -707,9 +774,16 @@ export const RetryPullProgress = {
       if (path === '/models/catalogue') {
         return { models: [] };
       }
-      if (path === '/models?node=first' && !failed) {
-        failed = true;
-        throw new Error('Temporary connection failure');
+      if (path === '/models?node=first') {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error('Temporary connection failure');
+        }
+        if (attempts === 2) {
+          return {
+            nodes: [{ ...first, error: 'Node is offline', pulls: [] }],
+          };
+        }
       }
       const node = path === '/models?node=first' ? first : second;
       return {
@@ -730,12 +804,15 @@ export const RetryPullProgress = {
     await expect(error).toBeVisible();
     await canvas.findByText('second-model', { selector: 'code' });
     await expect(canvas.getByText('Pulling first-model')).toBeVisible();
+    // An unreachable node answers normally, with its error in the entry.
+    await canvas.findByText('Node is offline', {}, { timeout: 7000 });
+    await expect(canvas.getByText('Pulling first-model')).toBeVisible();
     await canvas.findByText(
       'first-model',
       { selector: 'code' },
-      { timeout: 7000 }
+      { timeout: 12000 }
     );
-    await expect(canvas.queryByText('Temporary connection failure')).toBeNull();
+    await expect(canvas.queryByText('Node is offline')).toBeNull();
   },
 };
 

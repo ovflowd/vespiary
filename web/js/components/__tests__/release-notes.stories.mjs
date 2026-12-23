@@ -38,6 +38,9 @@ export const LongChangelog = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('New')).toBeVisible();
+    const date = canvas.getByText(/2026/, { selector: 'time' });
+    await expect(date).toHaveTextContent(/20/);
+    await expect(date).not.toHaveTextContent(/:/);
     await expect(canvas.getByRole('link', { name: '#74' })).toHaveClass(
       'md-reference'
     );
@@ -131,6 +134,22 @@ export const UpdateWithNotes = {
     );
     await update.play(context);
     await awaitedHeading(context.canvasElement);
+  },
+};
+
+/** @type {StoryObj<typeof ReleaseNotes>} */
+export const PackageUpdate = {
+  ...update,
+  render: () =>
+    html`<${ReleaseButton}
+      item=${{ state: 'outdated', id: 'agent:codex', label: 'Codex', install: 'package', installed: '1.2.0-1', latest: '1.3.0-1' }}
+    />`,
+  play: async context => {
+    await update.play(context);
+    const canvas = within(context.canvasElement);
+    await canvas.findByText('previews');
+    await expect(canvas.getByText('New')).toBeVisible();
+    await expect(canvas.queryByText('1.2.0')).toBeNull();
   },
 };
 

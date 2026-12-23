@@ -1,4 +1,20 @@
 /**
+ * A slow refresh must not take the cursor from a field the person moved to
+ * meanwhile. Focus that stayed in the changed row has not moved.
+ * @param {Element|null} [row] - Row or card being changed
+ * @returns {()=>boolean} Whether another control has focus now
+ */
+export const focusMoved = row => {
+  const start = document.activeElement;
+  return () => {
+    const now = document.activeElement;
+    return Boolean(
+      now && now !== document.body && now !== start && !row?.contains(now)
+    );
+  };
+};
+
+/**
  * Remember display order before a refresh removes the active row. Prefer
  * the next available action, then work backwards at the end of the list.
  * @param {string} rows - Selector for keyed rows
@@ -12,8 +28,9 @@ export const afterRow = (rows, id, action) => {
     ...list.slice(index + 1),
     ...list.slice(0, index).toReversed(),
   ];
+  const moved = focusMoved(list[index]);
   return () => {
-    if (index < 0) {
+    if (index < 0 || moved()) {
       return;
     }
     for (const row of neighbors) {

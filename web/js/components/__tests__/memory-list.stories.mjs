@@ -229,7 +229,7 @@ const page = (records, admin = true, waitForSave, edited) => ({
             : [],
           excluded: [
             'Below the relevance threshold',
-            'Over the token budget',
+            ...(included ? ['Over the token budget'] : []),
             'Archived',
             'Wrong scope',
             'Awaiting review',
@@ -737,6 +737,36 @@ export const RetrievalNone = {
       canvas.getByRole('textbox', { name: 'Reference text' })
     ).toHaveValue('Update the Dockerfile');
     await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const RetrievalOverBudget = {
+  ...page([note]),
+  play: async ({ canvas }) => {
+    const toggle = await canvas.findByText('Test memory retrieval');
+    await userEvent.click(toggle);
+    await userEvent.click(canvas.getByText('Fix the release install test'));
+    const post = spyOn(api, 'post').mockResolvedValue({
+      matches: [],
+      excluded: [
+        { id: 'one', title: 'Release steps', reason: 'Over the token budget' },
+      ],
+      tokens: 0,
+      budget: 1500,
+    });
+    try {
+      await userEvent.click(canvas.getByRole('button', { name: 'Run' }));
+      await canvas.findByText(/do not fit the token budget/);
+      await expect(
+        canvas.getByText('Release steps — Over the token budget')
+      ).toBeVisible();
+      await expect(
+        canvas.queryByText('New memory', { selector: '.retrieval button' })
+      ).toBeNull();
+    } finally {
+      post.mockRestore();
+    }
   },
 };
 

@@ -8,6 +8,7 @@ import { digest } from '#git/queue-policy.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 
+import { runAgain } from '../queue/rerun.mjs';
 import { consolidate } from '../review/consolidation.mjs';
 import { includeReport } from '../review/prompts.mjs';
 import { structuredVerdict, outcomes } from '../review/reports.mjs';
@@ -426,6 +427,22 @@ it('files owner follow-ups without enrolling a changes-requested review', async 
   assert.deepEqual(root.autopilot?.followUps, [note]);
   const after = await kv.keys('merge.reviews');
   assert.equal(after.length, 0);
+  const alert = t.eventsOf('alert').findLast(e => e.data.status === 'approved');
+  assert.equal(alert?.data.cta, 'Review', 'it cannot land yet');
+  // Running the review again is how the owner gets the approval the queue needs.
+  const { mode, job: fresh } = await runAgain(
+    t.services,
+    String(root.autopilot?.reviewId),
+    { actor: by },
+    async input => {
+      const queued = await t.services.queue.enqueue(input, by);
+      return { job: queued, approvalRef: null };
+    }
+  );
+  assert.equal(mode, 'new');
+  const reopened = await jobs.get(job.id);
+  assert.equal(reopened.autopilot?.status, 'reviewing');
+  assert.equal(reopened.autopilot?.reviewId, fresh.id);
 });
 
 for (const scenario of ['unpublished', 'superseded']) {

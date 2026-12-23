@@ -259,7 +259,8 @@ Git tries the changes first. The executor can combine Markdown list additions an
 migration registrations, renumber incoming migrations that collide, and recognize
 reordered imports or equivalent formatting when oxfmt is installed. For conflicts
 in generated files it starts with the target version. A separate executor job runs
-the configured commands. Only declared tracked outputs enter the new commit.
+the configured commands. It rebuilds a conflicted `package-lock.json` before the project's
+setup, which may need it. Only declared tracked outputs enter the new commit.
 The default `regenerate` rules cover the npm lockfile, third-party notices and API
 docs. Replace the list with records such as
 `{"paths":["docs/index.md"],"command":["npm","run","docs:index"]}`.

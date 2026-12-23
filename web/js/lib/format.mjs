@@ -32,6 +32,10 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeStyle: 'long',
 });
+const dayFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeZone: 'UTC',
+});
 const timeFormat = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit',
   minute: '2-digit',
@@ -199,6 +203,14 @@ export const ago = (at, brief = false) => {
  * @returns {string} e.g. `Dec 14, 2026, 3:04 PM`, or a dash when unknown
  */
 export const dateTime = at => (at ? dateTimeFormat.format(at) : DASH);
+
+/**
+ * A date without a time, such as a changelog's, the same in every time zone.
+ *
+ * @param {string} date - A day as `2026-12-20`
+ * @returns {string} e.g. `Dec 20, 2026`
+ */
+export const calendarDate = date => dayFormat.format(Date.parse(date));
 
 /**
  * A moment as time of day.

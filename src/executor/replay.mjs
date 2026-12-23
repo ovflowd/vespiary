@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
 
-import { renumber, resolveHunks, rewrite } from './conflict-hunks.mjs';
+import {
+  mergedMode,
+  renumber,
+  resolveHunks,
+  rewrite,
+} from './conflict-hunks.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 import {
   assertReverts,
@@ -18,26 +23,6 @@ import { sharedVersion } from './shared-version.mjs';
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
 /** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[]}} Session */
-
-/** Three-way merge of a conflicted file's mode.
- * @param {string} stages - Unmerged index entries of one path
- * @returns {string} The mode to record */
-function mergedMode(stages) {
-  const [base, main, incoming] = [1, 2, 3].map(
-    stage => new RegExp(`^(\\d+) \\w+ ${stage}\\t`, 'm').exec(stages)?.[1]
-  );
-  const regular = new Set(['100644', '100755']);
-  if (
-    !main ||
-    !incoming ||
-    !regular.has(main) ||
-    !regular.has(incoming) ||
-    (main !== incoming && main !== base && incoming !== base)
-  ) {
-    throw conflict('Unsupported deletion or mode conflict');
-  }
-  return main === base ? incoming : main;
-}
 
 /** @param {Session} session - Failed three-way application */
 async function conflicts({ run, root, report, generated, answers }) {

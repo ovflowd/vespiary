@@ -68,15 +68,21 @@ export const finding = z.strictObject({
   suggestion: explanation,
 });
 
-/** Use the verification delta for managed fixes. A disputed, unchanged
- * checkout still needs inspection against the original branch base.
+/** Use the verification delta for managed fixes. It starts at the last commit
+ * with a completed review, because a fix can continue work nobody reviewed yet.
+ * Without one, and for a disputed, unchanged checkout, inspect everything since
+ * the original branch base.
  * @param {Pick<import('#services/types.d.ts').Job,'metadata'|'createdBy'>} work - Reviewed job */
 export function reviewBase(work) {
   const { fixCommit, commit, baseCommit, originalBase } = work.metadata;
   if (work.createdBy !== 'review-autopilot' || typeof fixCommit !== 'string') {
     return baseCommit;
   }
-  return fixCommit !== commit ? fixCommit : (originalBase ?? baseCommit);
+  // Fixes queued before an upgrade name only the commit they continue.
+  const { lastReviewed = fixCommit } = work.metadata;
+  return lastReviewed && lastReviewed !== commit
+    ? lastReviewed
+    : (originalBase ?? baseCommit);
 }
 
 export const inspection = z.strictObject({
@@ -271,6 +277,7 @@ export const findingsFormat = head =>
     `class: ${classes.join(' | ')}. severity: ${severity.options.join(' | ')}.`,
     `reachable: ${reachability.options.join(' | ')}.`,
     'origin: previous-unfixed | introduced-by-fix | pre-existing-in-branch | out-of-scope.',
+    'If a check fails that this change did not cause, report it with class failing-check, origin out-of-scope and blocking false.',
     'blocking is a JSON boolean. reproduction is exact steps or a test path (null if unavailable). suggestion is text.',
     'Use findings: [] only after a complete review with no findings.',
   ].join('\n');

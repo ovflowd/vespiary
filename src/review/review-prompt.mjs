@@ -16,14 +16,8 @@ export const version = 1;
 export function reviewPrompt(work, policy, history, repair = false) {
   const valid = history.filter(round => round.reviewedSha);
   const previous = valid.at(-1);
-  const previousHead = previous?.head;
-  const boundary =
-    (policy.convergence === 'converge' || previousHead === work.metadata.commit
-      ? reviewBase(work)
-      : previousHead) ??
-    work.metadata.baseCommit ??
-    work.baseRef ??
-    'the default branch';
+  // The executor computes the diff from the same commit.
+  const boundary = reviewBase(work) ?? work.baseRef ?? 'the default branch';
   const disputes = previous?.responses?.filter(
     item => item.status === 'disputed'
   );

@@ -12,7 +12,7 @@ import { humanize } from '../../lib/settings-labels.mjs';
 import { needsForce, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { offerRestart } from '../orchestrator/switch-form.mjs';
-import { sectionPatch, useSectionDraft } from './section-draft.mjs';
+import { draftValue, sectionPatch, useSectionDraft } from './section-draft.mjs';
 import { SectionFields } from './section-tabs.mjs';
 
 export { useSectionTabs } from './section-tabs.mjs';
@@ -102,6 +102,10 @@ const saveSection = async (section, patch, version) => {
     const saved = await patchSection(section, patch, version);
     return saved;
   } catch (caught) {
+    const current = /** @type {any} */ (caught).details?.current;
+    if (current) {
+      current.value = draftValue(section, current.value);
+    }
     if (!needsForce(caught)) {
       throw caught;
     }
@@ -210,7 +214,7 @@ export const SectionEditor = ({ section, tabs, matches, entry }) => {
           Number(revision)
         );
         value = next.value;
-        return { value, revision: next.version };
+        return { value: draftValue(section, value), revision: next.version };
       });
       if (saved) {
         toast(`${humanize(section)} settings saved.`, 'ok');

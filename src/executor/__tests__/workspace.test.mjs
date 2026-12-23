@@ -767,6 +767,127 @@ for (const reviewBaseRef of ['maintenance', null]) {
   });
 }
 
+/** @param {string} dir - Checkout
+ * @param {Record<string,string>} files - Content by path */
+const commit = async (dir, files) => {
+  for (const [path, text] of Object.entries(files)) {
+    await writeFile(join(dir, path), text);
+  }
+  git(dir, ['add', '.']);
+  git(dir, ['commit', '-m', 'edit']);
+  return git(dir, ['rev-parse', 'HEAD']);
+};
+
+for (const conflict of [false, true]) {
+  it(`reviews only a fix's own changes after it took in the target (conflict ${conflict})`, async t => {
+    const { source, manager } = await setup(t);
+    const repo = project(source);
+    const start = git(source, ['rev-parse', 'HEAD']);
+    const { root } = await manager.prepare(job('j_work'), repo);
+    const reviewed = await commit(root, { feature: 'work\n' });
+    const target = await commit(source, {
+      upstream: 'main\n',
+      ...(conflict && { feature: 'main\n' }),
+    });
+    git(root, ['merge', '--no-commit', '-X', 'ours', target]);
+    const head = await commit(root, { feature: 'fixed\n' });
+
+    /** @param {string} reviewBase - Start of the review
+     * @param {string} id - Review */
+    const check = (reviewBase, id) =>
+      manager.prepare(
+        job(id, {
+          kind: 'review',
+          mode: 'ro',
+          parentId: 'j_work',
+          baseRef: head,
+          metadata: { reviewCommit: head, reviewBase, reviewBaseRef: 'main' },
+        }),
+        repo
+      );
+    const verify = await check(reviewed, 'j_verify');
+    assert.deepEqual(verify.reviewFiles, ['feature']);
+    const [, from] =
+      /Use (\w+) as the base of the diff, not (\w+)\./.exec(
+        verify.baseUpdate ?? ''
+      ) ?? [];
+    const diff = git(verify.root, ['diff', from, head]);
+    assert.match(diff, /^\+fixed$/m);
+    assert.doesNotMatch(diff, /upstream/);
+    const whole = await check(start, 'j_whole');
+    assert.deepEqual(whole.reviewFiles, ['feature']);
+
+    await commit(source, { later: 'main\n' });
+    const behind = await check(reviewed, 'j_behind');
+    assert.deepEqual(behind.reviewFiles, ['feature']);
+    assert.ok(
+      behind.baseUpdate?.startsWith(`The work was checked on ${target}.`)
+    );
+  });
+}
+
+it('reviews the whole work when a fix only took in the target, and work that landed', async t => {
+  const { source, manager } = await setup(t);
+  const repo = project(source);
+  const start = git(source, ['rev-parse', 'HEAD']);
+  const { root } = await manager.prepare(job('j_work'), repo);
+  const reviewed = await commit(root, { feature: 'work\n' });
+  const target = await commit(source, { upstream: 'main\n' });
+  git(root, ['merge', '--no-edit', target]);
+  const head = git(root, ['rev-parse', 'HEAD']);
+  /** @param {string} id - Review
+   * @param {string} reviewBase - Start of the review */
+  const check = (id, reviewBase) =>
+    manager.prepare(
+      job(id, {
+        kind: 'review',
+        mode: 'ro',
+        parentId: 'j_work',
+        baseRef: head,
+        metadata: { reviewCommit: head, reviewBase, reviewBaseRef: 'main' },
+      }),
+      repo
+    );
+  const disputed = await check('j_disputed', reviewed);
+  assert.deepEqual(disputed.reviewFiles, ['feature']);
+  assert.ok(disputed.baseUpdate?.startsWith(`Use ${target} as the base`));
+
+  git(source, ['merge', '--ff-only', head]);
+  const landed = await check('j_landed', start);
+  assert.deepEqual(landed.reviewFiles, ['feature', 'upstream']);
+  assert.equal(landed.baseUpdate, undefined);
+});
+
+it('names the newest target an agent merged itself as the base of its work', async t => {
+  const { source, manager } = await setup(t);
+  const repo = project(source);
+  const task = job('j_merged', { metadata: {} });
+  const root0 = git(source, ['rev-parse', 'HEAD']);
+  git(source, ['commit', '--allow-empty', '-m', 'dropped later']);
+  const workspace = await manager.prepare(task, repo);
+  const start = workspace.baseCommit;
+  const { root } = workspace;
+  git(source, ['commit', '--allow-empty', '-m', 'first']);
+  const merged = git(source, ['rev-parse', 'HEAD']);
+  await writeFile(join(root, 'new'), 'work\n');
+  const before = await manager.compareTarget(workspace, task, merged);
+  assert.deepEqual(before, { tested: start, conflicts: [] });
+  assert.equal(git(root, ['rev-parse', 'HEAD']), start);
+  git(root, ['add', '.']);
+  git(root, ['commit', '-m', 'work']);
+  git(root, ['merge', '--no-edit', merged]);
+  git(source, ['commit', '--allow-empty', '-m', 'second']);
+  const target = git(source, ['rev-parse', 'HEAD']);
+  const after = await manager.compareTarget(workspace, task, target);
+  assert.deepEqual(after, { tested: merged, conflicts: [] });
+
+  git(source, ['reset', '--hard', root0]);
+  git(source, ['commit', '--allow-empty', '-m', 'rewritten']);
+  const rewritten = git(source, ['rev-parse', 'HEAD']);
+  const kept = await manager.compareTarget(workspace, task, rewritten);
+  assert.deepEqual(kept, { tested: start, conflicts: [] });
+});
+
 for (const conflict of [false, true]) {
   it(`excludes inherited production changes from test-only repairs (conflict ${conflict})`, async t => {
     const { source, manager } = await setup(t);

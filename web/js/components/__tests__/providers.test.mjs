@@ -71,7 +71,7 @@ describe('LoginBadge', () => {
         detected: { authenticated: true },
         login: { via: 'account', account: { id: 'acc_1', label: 'work' } },
       }),
-      'yes / Through the account work'
+      'Yes / Through the account work'
     );
     assert.deepEqual(
       loginCell({
@@ -79,7 +79,7 @@ describe('LoginBadge', () => {
         detected: { authenticated: true },
         login: { via: 'default', account: null },
       }),
-      'yes'
+      'Yes'
     );
   });
 
@@ -87,7 +87,7 @@ describe('LoginBadge', () => {
     const loggedOut = { detected: { authenticated: false } };
     assert.match(
       loginCell({ ...loggedOut, enabled: true, login: { needed: false } }),
-      /^not needed \/ Not logged in\. This node runs none of its jobs/
+      /^Not needed \/ Not logged in\. This node runs none of its jobs/
     );
     assert.deepEqual(
       loginCell({ ...loggedOut, enabled: false, login: { needed: false } }),
@@ -197,7 +197,7 @@ describe('InstalledBadge', () => {
           local: { supported: true, installed: true, modelPulled: false },
         },
       }),
-      { label: 'yes', tone: 'warn', detail: 'qwen3 is not pulled' }
+      { label: 'Yes', tone: 'warn', detail: 'qwen3 is not pulled' }
     );
   });
 
@@ -205,19 +205,19 @@ describe('InstalledBadge', () => {
     assert.deepEqual(
       installedCell({ id: 'codex', detected: { installed: false } }),
       {
-        label: 'not found',
+        label: 'Not found',
         tone: 'warn',
         command: 'vespiary install agents codex',
       }
     );
     assert.deepEqual(installedCell(runtime(false), true), {
-      label: 'not found',
+      label: 'Not found',
       tone: 'warn',
       command:
         'vespiary install runtime ollama && vespiary install agents opencode',
     });
     assert.deepEqual(installedCell(runtime(true)), {
-      label: 'needs OpenCode',
+      label: 'Needs OpenCode',
       tone: 'warn',
       command: 'vespiary install agents opencode',
     });
@@ -226,7 +226,7 @@ describe('InstalledBadge', () => {
   it('offers no command when nothing here installs it', () => {
     assert.deepEqual(
       installedCell({ id: 'gemini', detected: { installed: false } }),
-      { label: 'not found', tone: 'warn' }
+      { label: 'Not found', tone: 'warn' }
     );
     assert.deepEqual(
       installedCell({

@@ -504,6 +504,53 @@ describe('git grants', () => {
   });
 });
 
+for (const [name, checkedLater, options] of /** @type {const} */ ([
+  ['the review is on', true, { review: true }],
+  ['the queue lands on its default branch', true, { bases: ['main'] }],
+  ['the queue lands on its target', true, { bases: ['next'], baseRef: 'next' }],
+  ['the queue lands elsewhere', false, { bases: ['next'] }],
+  ['nothing follows', false, {}],
+  ['the project keeps its branches', false, { bases: ['main'], local: true }],
+])) {
+  it(`says whether finished work is checked again when ${name}`, async () => {
+    await using t = await createTestServices();
+    const {
+      review = false,
+      bases,
+      baseRef = null,
+      local,
+    } = /** @type {{review?:boolean,bases?:string[],baseRef?:string,local?:boolean}} */ (
+      options
+    );
+    const project = await t.services.projects.create({
+      name: 'web',
+      sourceKind: 'git',
+      source: 'https://git.example.com/acme/web.git',
+      defaultBranch: 'main',
+      pushBranches: !local,
+      providerOverrides: {
+        review: { enabled: review },
+        ...(bases && { mergeQueue: { enabled: true, baseBranches: bases } }),
+      },
+    });
+    const deps = {
+      services: t.services,
+      host: { fetch, now: Date.now },
+      log: silent,
+    };
+    const request = {
+      jobId: 'j_1',
+      projectId: project.id,
+      mode: /** @type {const} */ ('rw'),
+      baseRef,
+    };
+    const grant = await buildGrant(deps, { ...request, purpose: 'job' });
+    assert.equal(grant.checkedLater, checkedLater);
+    const commit = await buildGrant(deps, { ...request, purpose: 'commit' });
+    assert.equal(commit.checkedLater, undefined);
+  });
+}
+
 it('gives the name and signing of a commit while the login is expired', async () => {
   await using t = await withProject();
   const { git: accounts } = t.services;

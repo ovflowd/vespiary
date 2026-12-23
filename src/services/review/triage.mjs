@@ -8,7 +8,6 @@ import {
 } from './convergence.mjs';
 import { refreshReview, resultText } from './decision.mjs';
 import { queueFix } from './dispatch.mjs';
-import { fileFollowups } from './followups.mjs';
 import { approve, escalate, reviewForDecision } from './owner.mjs';
 import { failedReview } from './retry.mjs';
 import { save } from './state.mjs';
@@ -72,13 +71,12 @@ async function shipAfterTriage(ctx, job, round) {
     if (review) {
       data.triagedBy = job.id;
       data.reason = 'Automatically approved after independent release triage.';
-      await fileFollowups(ctx, round, true);
       return approve(ctx, review);
     }
   }
   return escalate(
     ctx,
-    'Independent triage recommends landing with follow-ups.'
+    'Independent triage recommends accepting the findings with follow-ups.'
   );
 }
 

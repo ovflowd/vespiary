@@ -1,0 +1,76 @@
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+
+import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { JobPalette } from '../job-palette.mjs';
+
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+/** @type {Meta<typeof JobPalette>} */
+export default {
+  title: 'Data/JobPalette',
+  component: JobPalette,
+  render: () => html`<${JobPalette} />`,
+};
+
+const now = Date.now();
+
+/** @type {StoryObj<typeof JobPalette>} */
+export const SameTitle = {
+  beforeEach: () => {
+    const title = 'Verify the deployment of the checkout service to staging';
+    const same = {
+      id: 'j_demo',
+      projectId: 'web',
+      provider: 'codex',
+      title,
+      state: 'succeeded',
+      createdAt: now,
+      attempts: 1,
+      maxAttempts: 1,
+    };
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/projects'
+        ? {
+            projects: [
+              { id: 'web', name: 'acme-web' },
+              { id: 'api', name: 'acme-api' },
+            ],
+          }
+        : {
+            jobs: [
+              { ...same, createdAt: now - 300000 },
+              {
+                ...same,
+                id: 'j_other',
+                projectId: 'api',
+                state: 'failed',
+                createdAt: now - 7200000,
+              },
+              { ...same, id: 'j_short', title: 'Build', projectId: 'api' },
+            ],
+          }
+    );
+    return () => get.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    // The shortcut works once the page has settled.
+    const dialog = await waitFor(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'k', ctrlKey: true })
+      );
+      return canvas.getByRole('dialog', { name: 'Run again' });
+    });
+    const [first, second] = await within(dialog).findAllByRole('link', {
+      name: /^Verify the deployment/,
+    });
+    await expect(first).toHaveAttribute('href', '#/jobs/j_demo');
+    await expect(second).toHaveAttribute('href', '#/jobs/j_other');
+    await within(dialog).findByText(/acme-web/);
+    await expect(second.parentElement).toHaveTextContent(/acme-api · 2 h ago/);
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    first.addEventListener('click', event => event.preventDefault());
+    await userEvent.click(first);
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+  },
+};

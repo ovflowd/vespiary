@@ -155,32 +155,60 @@ const fallbackLevels = (list, value) => {
  * @param {Catalogue|undefined} list - Discovered capabilities
  * @param {string} value - Selected id
  * @param {string} level - Current effort
- * @returns {{name:string,levels:string[],disabled:Record<string,string>,defaultIndex:number,index:number}} Visible choices
+ * @returns {{name:string,levels:string[],disabled:Record<string,string>,defaultLevel:string,chosen:boolean,index:number}} Visible choices, the default empty when nothing says which it is
  */
 export const display = (list, value, level) => {
   const selected = list?.models.find(m => m.name === value);
   const levels = selected?.efforts ?? fallbackLevels(list, value);
   const disabled = selected?.disabledEfforts ?? {};
   const available = levels.filter(item => !disabled[item]);
-  const preferred = [
-    selected?.defaultEffort,
-    list?.defaultEffort,
-    'medium',
-    available[0],
-  ].find(item => item && available.includes(item));
-  const defaultIndex = Math.max(0, levels.indexOf(preferred ?? ''));
+  /** @param {(string|undefined)[]} options - Levels by preference */
+  const first = (...options) =>
+    options.find(item => item && available.includes(item)) ?? '';
+  const defaultLevel = first(selected?.defaultEffort, list?.defaultEffort);
+  const known = first(level, defaultLevel);
   return {
     levels: available.length ? levels : [],
     disabled,
-    defaultIndex,
-    index: available.includes(level) ? levels.indexOf(level) : defaultIndex,
+    defaultLevel,
+    chosen: Boolean(known),
+    index: Math.max(0, levels.indexOf(known || first('medium', available[0]))),
     name: selected?.label || value || 'Provider default',
   };
 };
 
 /**
- * @param {{open:boolean,catalogue?:Catalogue,provider:string,node:string,refresh:number,value:string,level:string}} state - Picker state
- * @returns {{list?:Catalogue,loading:boolean,levels:string[],disabled:Record<string,string>,defaultIndex:number,index:number,name:string}} Available controls
+ * The effort a job gets when it names neither model nor effort, as the queue
+ * resolves it. Unknown when that depends on the node that takes the job.
+ * @param {any} swarm - Swarm settings, if loaded
+ * @param {any} overrides - The project's agent defaults
+ * @param {Record<string,string>} job - Provider, model and pinned node
+ * @returns {string|undefined} The level, or nothing when none is configured
+ */
+export const inheritedEffort = (swarm, overrides, job) => {
+  if (!swarm || job.model) {
+    return undefined;
+  }
+  const provider = job.provider || swarm.provider;
+  const project = overrides?.[provider]?.effort;
+  const base = provider === swarm.provider ? swarm.effort : undefined;
+  /** @type {string[]} */
+  const efforts = (swarm.nodeModels ?? [])
+    .filter(
+      (/** @type {any} */ row) =>
+        row.provider === provider &&
+        (!job.nodeAffinity || row.nodeId === job.nodeAffinity)
+    )
+    .map((/** @type {any} */ row) => row.effort ?? base);
+  if (project || job.nodeAffinity) {
+    return project ?? efforts[0] ?? base;
+  }
+  return efforts.every(effort => effort === base) ? base : undefined;
+};
+
+/**
+ * @param {{open:boolean,catalogue?:Catalogue,provider:string,node:string,refresh:number,value:string,level:string,defaultEffort?:string}} state - Picker state
+ * @returns {ReturnType<typeof display> & {list?:Catalogue,loading:boolean}} Available controls
  */
 export const useListing = ({
   open,
@@ -190,6 +218,7 @@ export const useListing = ({
   refresh,
   value,
   level,
+  defaultEffort,
 }) => {
   const { data, loading } = useResource(async () => {
     if (!open || catalogue) {
@@ -200,7 +229,8 @@ export const useListing = ({
   }, [open, provider, node, refresh, Boolean(catalogue)]);
   const current = data && data.provider === provider && data.node === node;
   const discovered = current ? data.result : undefined;
-  const list = catalogue ? { provider, ...catalogue } : discovered;
+  const listed = catalogue ? { provider, ...catalogue } : discovered;
+  const list = listed && defaultEffort ? { ...listed, defaultEffort } : listed;
   return {
     list,
     loading: !catalogue && loading,

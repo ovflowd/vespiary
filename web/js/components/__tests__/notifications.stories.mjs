@@ -98,6 +98,31 @@ export const Loading = {
   },
   render: () => html`<${Notifications} />`,
 };
+/** An unread failure is as red as a read one, not amber like the rest.
+ * @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const UnreadSeverity = {
+  args: {
+    items: [
+      { ...mixed[3], key: 'unread', title: 'Unread failure', read: false },
+      { ...mixed[3], key: 'read', title: 'Read failure', read: true },
+      { ...mixed[4], key: 'warning', title: 'Unread warning', read: false },
+    ],
+  },
+  play: async ({ canvas }) => {
+    const [unread, read, warning] = [
+      'Unread failure',
+      'Read failure',
+      'Unread warning',
+    ].map(title => {
+      const row = /** @type {HTMLElement} */ (
+        canvas.getByText(title).closest('.inbox-row')
+      );
+      return getComputedStyle(row).backgroundColor;
+    });
+    await expect(unread).toBe(read);
+    await expect(unread).not.toBe(warning);
+  },
+};
 /** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
 export const AccountFailures = {
   args: {
@@ -194,6 +219,29 @@ export const SmallScreen = {
     await userEvent.clear(search);
     const link = canvas.getByRole('link', { name: 'Delivery settings' });
     await expect(link).toHaveAttribute('href', '#/profile/notifications');
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const SearchFromFilter = {
+  ...SmallScreen,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const bell = await canvas.findByRole('button', {
+      name: 'Notifications, 2 need attention',
+    });
+    await userEvent.click(bell);
+    const expand = await canvas.findByRole('button', {
+      name: 'Search notifications',
+    });
+    await userEvent.click(expand);
+    await userEvent.click(canvas.getByRole('button', { name: 'Filter' }));
+    await expect(canvas.getByLabelText('Kind')).toHaveFocus();
+    const search = canvas.getByRole('searchbox');
+    await userEvent.click(search);
+    await expect(canvas.queryByLabelText('Kind')).toBeNull();
+    await userEvent.keyboard('failed');
+    await expect(search).toHaveValue('failed');
   },
 };
 

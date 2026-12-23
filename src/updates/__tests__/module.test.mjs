@@ -685,14 +685,17 @@ describe('updates module', () => {
     assert.equal(apply.status, 202);
     const removed = await call('/nodes/n_gone', undefined, 'DELETE');
     assert.equal(removed.status, 204);
+    // The audit follows the deletes, so wait for both.
     await waitUntil(async () => {
       const keys = await daemon.services.kv.keys('updates');
-      return !keys.some(key => key.endsWith(':n_gone'));
+      const audits = await daemon.services.audit.list({
+        action: 'updates.cancel',
+      });
+      return (
+        !keys.some(key => key.endsWith(':n_gone')) &&
+        audits.some(entry => entry.target === 'n_gone:agent:claude')
+      );
     });
-    const audits = await daemon.services.audit.list({
-      action: 'updates.cancel',
-    });
-    assert.ok(audits.some(entry => entry.target === 'n_gone:agent:claude'));
   });
 
   it('validates the sync body and wants a node token', async () => {

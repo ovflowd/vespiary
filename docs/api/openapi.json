@@ -4369,10 +4369,63 @@
                       "type": "string",
                       "pattern": "^[a-f0-9]{64}$"
                     }
+                  },
+                  "note": {
+                    "description": "Your decision, for the agent",
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
                   "ids"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/followups/clean-up": {
+      "post": {
+        "operationId": "cleanUpReviewFollowups",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Queue one job that checks and fixes up to 20 related follow-ups",
+        "description": "Roles: `admin`.\n\nThe job closes what the target already fixed, with evidence, and fixes the rest on one branch. One such job runs per project at a time. Answers 409 while one runs or when nothing is open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Project name or ID"
+                  }
+                },
+                "required": [
+                  "project"
                 ],
                 "additionalProperties": false
               }
@@ -4404,8 +4457,22 @@
           "Jobs"
         ],
         "summary": "List registered review follow-ups",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nWith `for`, only what needs a person (`person`), what agents can do (`agents`) or known failed checks (`checks`). Every answer has the open counts and the clean-up jobs that run.",
         "parameters": [
+          {
+            "name": "for",
+            "in": "query",
+            "required": false,
+            "description": "person needs a decision, agents can do without one, checks are failed checks no reviewed change caused. Everything but checks when left out.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "person",
+                "agents",
+                "checks"
+              ]
+            }
+          },
           {
             "name": "groupId",
             "in": "query",
@@ -7092,6 +7159,10 @@
                             ]
                           },
                           "autoShipWhenTriaged": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "autoCleanUp": {
                             "default": false,
                             "type": "boolean"
                           },

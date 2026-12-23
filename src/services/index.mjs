@@ -175,7 +175,7 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
     git,
     approvals,
     queue,
-    followups: createFollowupsService(deps, queue),
+    followups: createFollowupsService({ ...deps, projects, settings }, queue),
     reviews: createReviewService({ ...deps, ...services, approvals, queue }),
   };
 };

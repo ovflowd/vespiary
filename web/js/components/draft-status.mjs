@@ -3,6 +3,7 @@ import { useContext, useEffect, useMemo } from 'preact/hooks';
 
 import { createDraftStore, fieldValue } from '../lib/draft-store.mjs';
 import { html } from '../lib/html.mjs';
+import { humanize } from '../lib/settings-labels.mjs';
 import { DraftSession } from '../lib/use-draft-form.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -98,7 +99,10 @@ export function DraftStatus({ form, conflicts = true }) {
             form=${form}
             path=${path}
             secret=${form.secret(path)}
-            label=${path}
+            label=${path
+              .split('.')
+              .map(part => humanize(part))
+              .join(' · ')}
           />`
       )
     } `;

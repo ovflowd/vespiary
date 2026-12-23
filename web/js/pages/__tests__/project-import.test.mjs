@@ -275,7 +275,7 @@ describe('the Import dialog’s combined search', () => {
     assert.equal(node.props.children[0].type, IntegrationIcon);
     assert.equal(node.props.children[0].props.kind, 'github');
     assert.match(text, /acme\/billing-api/);
-    assert.match(text, /private/);
+    assert.match(text, /Private/);
     assert.match(text, /GitHub · acme/);
     assert.match(text, /main · updated /);
   });

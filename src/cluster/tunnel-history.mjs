@@ -10,19 +10,21 @@ import { closeReason } from './tunnel-stats.mjs';
 /** Translate only local signals and protocol codes, never peer text.
  * @param {string|null} closing - Local cause
  * @param {number} code - Socket close code
+ * @param {boolean} [resumed] - Replaced by the same satellite process
  * @returns Plain session category
  */
-export const sessionReason = (closing, code) => {
+export const sessionReason = (closing, code, resumed = false) => {
   switch (closing ?? closeReason(code)) {
     case 'shutdown':
       return 'primary restarted';
     case 'removed':
       return 'drained and removed';
     case 'revoked':
-      return 'token rotated';
+      return 'token revoked';
     case 'missed-pong':
       return 'heartbeat timeout';
     case 'replaced':
+      return resumed ? 'network lost' : 'node restarted';
     case 'going-away':
       return 'node restarted';
     case 'bad-frame':
@@ -84,22 +86,22 @@ export const opened = (state, tunnel, resumed) => {
  * @param {HubState} state - Listener
  * @param {NodeTunnel} tunnel - Ending connection
  * @param {number} code - Close code
- * @param {boolean} replaced - Another socket took over
+ * @param {boolean} [resumed] - Replaced by the same satellite process
  */
-export const ended = (state, tunnel, code, replaced) => {
+export const ended = (state, tunnel, code, resumed) => {
   const reason = tunnel.closing ?? closeReason(code);
   const end = {
     id: tunnel.historyId,
     at: state.ctx.clock.now(),
     code,
-    reason: sessionReason(tunnel.closing, code),
+    reason: sessionReason(tunnel.closing, code, resumed),
     min: tunnel.minMs,
     max: tunnel.maxMs,
   };
   enqueue(state, async () => {
     await state.ctx.services.tunnelSessions.close(end);
     rememberChange(state, tunnel.nodeId, 'disconnected', reason);
-    if (!replaced && !state.stopped) {
+    if (tunnel.closing !== 'replaced' && !state.stopped) {
       await recordTunnel(state.ctx, state.log, tunnel.nodeId, {
         state: 'down',
       });

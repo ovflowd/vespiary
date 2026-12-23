@@ -192,7 +192,7 @@ describe('event loop delay', () => {
     );
     assert.match(
       loopDelayCause(null, { nice: 5, policy: null, weight: null }),
-      /nice 5/
+      /nice 5.* Lower Nice=, raise CPUWeight=/
     );
     assert.match(loopDelayCause(null, NORMAL), /may be short/);
   });

@@ -32,8 +32,8 @@ it('pages stable review sites without crossing classes, sources, projects, priva
     };
     await db.store.run(
       `INSERT INTO review_followups
-    (id, project_id, work_id, review_id, head, source_digest, fingerprint, finding, reason, created_at, private_context,dismissed_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    (id, project_id, work_id, review_id, head, source_digest, fingerprint, finding, reason, created_at, seen_at, works, private_context,dismissed_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,1,'work',?,?)`,
       [
         id,
         options.project ?? project.id,
@@ -114,9 +114,9 @@ it('limits a 5000-finding registry to the requested groups', async t => {
   });
   await db.store.run(
     `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<5000)
-  INSERT INTO review_followups (id,project_id,work_id,review_id,head,source_digest,fingerprint,finding,reason,created_at,private_context)
-  SELECT CAST(n AS TEXT),?,CAST(n AS TEXT),'review','head','source','fp',
-  '{"class":"logic","severity":"low","location":{"file":"app.js","symbol":"save' || (n%2500) || '","line":10}}','minor',1,0 FROM seq`,
+  INSERT INTO review_followups (id,project_id,work_id,review_id,head,source_digest,fingerprint,finding,reason,created_at,seen_at,works,private_context)
+  SELECT CAST(n AS TEXT),?,CAST(n AS TEXT),'review','head','source',CAST(n AS TEXT),
+  '{"class":"logic","severity":"low","location":{"file":"app.js","symbol":"save' || (n%2500) || '","line":10}}','minor',1,1,'work',0 FROM seq`,
     [project.id]
   );
   const start = performance.now();

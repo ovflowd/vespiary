@@ -1,6 +1,9 @@
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
 
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
+import { modelChanged } from '#integrations/terms.mjs';
 import {
   changedTermsMessage,
   deferReviews,
@@ -16,6 +19,7 @@ import { settingsConnections, termsFor } from '#web/lib/terms.mjs';
 
 import { createClient } from './client.mjs';
 import { optionPath } from './context.mjs';
+import { which } from './system.mjs';
 import { installedHome } from './systemd.mjs';
 
 /** @param {import('./types.d.ts').CommandContext} ctx - Service installer
@@ -33,7 +37,7 @@ export const serviceConfig = async (ctx, system) => {
     configFile: optionPath(ctx, 'config'),
   });
   if (!opts.print) {
-    await readTarget(config.store, []);
+    await readTarget(config.store, [], io.env);
   }
   return config;
 };
@@ -97,14 +101,41 @@ export const savedReviews = async (home, env, input, installs = []) => {
   });
   return readTarget(
     options,
-    input?.installAgents?.map(agent => agent.name) ?? installs
+    input?.installAgents?.map(agent => agent.name) ?? installs,
+    env
   );
+};
+
+/** Only software with a receipt or a CLI on this computer is an upgrade.
+ * @param {Map<string,string>} versions - Saved receipts
+ * @param {string[]} kinds - Selected software
+ * @param {NodeJS.ProcessEnv} env - Installer environment
+ */
+const upgradesOf = async (versions, kinds, env) => {
+  // The installers use these directories even when PATH lacks them.
+  const PATH = [
+    env.PATH ?? '',
+    ...['.local', '.opencode'].map(dir =>
+      join(env.HOME || homedir(), dir, 'bin')
+    ),
+  ].join(delimiter);
+  const upgrades = [];
+  for (const kind of kinds) {
+    const binary = await which(kind === 'mlx' ? 'mlx_lm.generate' : kind, {
+      PATH,
+    });
+    if (binary || installVersion(versions, kind)) {
+      upgrades.push(kind);
+    }
+  }
+  return upgrades;
 };
 
 /** @param {import('#config/types.d.ts').BootstrapConfig['store']} options - Target store
  * @param {string[]} installs - Selected software
+ * @param {NodeJS.ProcessEnv} env - Installer environment
  */
-const readTarget = async (options, installs) => {
+const readTarget = async (options, installs, env) => {
   if (options.driver === 'sqlite' && !existsSync(options.url)) {
     return null;
   }
@@ -119,20 +150,25 @@ const readTarget = async (options, installs) => {
       return null;
     }
     const versions = await targetVersions(store);
-    await deferReviews(store, versions, installs);
+    const upgrades = await upgradesOf(versions, installs, env);
+    await deferReviews(store, versions, upgrades);
     const accounts = await store.all(
       'SELECT id, provider, label FROM accounts'
     );
-    const settings = await store.all('SELECT key, value FROM settings');
-    const connections = settingsConnections(
-      Object.fromEntries(
-        settings.map(row => [
-          row.key,
-          typeof row.value === 'string' ? JSON.parse(row.value) : row.value,
-        ])
-      )
+    const rows = await store.all('SELECT key, value FROM settings');
+    const settings = Object.fromEntries(
+      rows.map(row => [
+        row.key,
+        typeof row.value === 'string' ? JSON.parse(row.value) : row.value,
+      ])
     );
-    return { versions, accounts, connections };
+    return {
+      versions,
+      upgrades,
+      accounts,
+      connections: settingsConnections(settings),
+      providers: settings.providers,
+    };
   } finally {
     await store.close();
   }
@@ -158,8 +194,29 @@ export const initConnections = (input, accounts) => {
   ];
 };
 
+/** @param {{kind:string,ref?:string}} connection - Requested connection
+ * @param {NonNullable<Awaited<ReturnType<typeof savedReviews>>>} saved - Target
+ */
+const isSaved = ({ kind, ref }, { accounts, connections }) =>
+  accounts.some(item => item.id === ref && item.provider === kind) ||
+  connections.some(item => item.kind === kind && item.ref === ref);
+
+/** Without --force a saved section keeps its models.
+ * @param {string} kind - Selected service
+ * @param {import('./types.d.ts').InitInput} input - Requested setup
+ * @param {any} providers - Saved section, if any
+ */
+const changesModel = (kind, input, providers) =>
+  (input.force || !providers) &&
+  modelChanged(
+    kind,
+    input.file?.bootstrap.seed?.settings?.providers,
+    providers
+  );
+
 /** Replaying an existing connection or updating installed software does
- * not authorize a new version. New connections still need explicit consent.
+ * not authorize a new version. New connections, first installs and other local
+ * models still need explicit consent.
  * @param {import('./types.d.ts').InitInput} input - Requested setup
  * @param {Awaited<ReturnType<typeof savedReviews>>} saved - Target receipts
  * @param {(text:string)=>void} warn - Update notices
@@ -177,16 +234,9 @@ export const remainingReviews = (input, saved, warn) => {
   for (const kind of kinds) {
     const matches = connections.filter(entry => entry.kind === kind);
     if (
-      matches.some(
-        entry =>
-          !entry.ref ||
-          (!saved.accounts.some(
-            a => a.id === entry.ref && a.provider === kind
-          ) &&
-            !saved.connections.some(
-              c => c.kind === kind && c.ref === entry.ref
-            ))
-      )
+      (!matches.length && !saved.upgrades.includes(kind)) ||
+      changesModel(kind, input, saved.providers) ||
+      matches.some(entry => !isSaved(entry, saved))
     ) {
       continue;
     }

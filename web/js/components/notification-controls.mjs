@@ -166,6 +166,7 @@ const useFilterPanel = () => {
         }
         event.preventDefault();
         event.stopPropagation();
+        trigger.current?.focus({ preventScroll: true });
       } else if (
         event.target instanceof Node &&
         (trigger.current?.contains(event.target) ||
@@ -174,7 +175,6 @@ const useFilterPanel = () => {
         return;
       }
       show(false);
-      trigger.current?.focus({ preventScroll: true });
     };
     document.addEventListener('click', close, true);
     document.addEventListener('keydown', close, true);

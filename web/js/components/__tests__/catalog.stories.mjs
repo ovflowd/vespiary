@@ -20,6 +20,7 @@ import { Policies } from '../../pages/integrations/policies.mjs';
 import { Sources } from '../../pages/integrations/sources.mjs';
 import { Store, useInventory } from '../../pages/integrations/store.mjs';
 import { JobCatalog } from '../../pages/job.mjs';
+import { DraftProvider, DraftTitle } from '../draft-status.mjs';
 import { Marketplace, MarketplaceDetail, SkillFiles } from '../marketplace.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
 
@@ -411,6 +412,38 @@ export const PreservePolicyDraftOnToolEdit = {
 };
 
 /** @type {StoryObj<typeof Marketplace>} */
+export const SavedDeclarationIsClean = {
+  ...installedServer,
+  render: (_, { id }) =>
+    html`<${DraftProvider} scope=${id}
+      ><${DraftTitle} title="Manuals" /><${CatalogPanel} id="servers__manuals_"
+    /><//>`,
+  play: async ({ canvas }) => {
+    const title = document.title;
+    const disable = await canvas.findByRole('button', {
+      name: /Disable and request/,
+    });
+    await userEvent.click(disable);
+    await canvas.findByRole('button', { name: /Enable and request/ });
+    await waitFor(() => expect(document.title).toBe('Manuals'));
+
+    const editor = await openDraft(/** @type {any} */ (canvas));
+    const action = JSON.parse(editor.value);
+    action.server.args = ['docs'];
+    await fireEvent.input(editor, {
+      target: { value: JSON.stringify(action) },
+    });
+    await waitFor(() =>
+      expect(document.title).toBe('Manuals • Unsaved changes')
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Apply action' }));
+    await waitFor(() => expect(document.title).toBe('Manuals'));
+    await expect(JSON.parse(editor.value).server.args).toEqual(['docs']);
+    document.title = title;
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
 export const ConflictingDraft = {
   ...installedServer,
   play: async ({ canvasElement }) => {
@@ -605,6 +638,53 @@ export const ReviewServerUpdate = {
       checksum: 'v2',
       reviewedRevision: 'old',
     });
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const UpdateKeepsApprovals = {
+  beforeEach: () => {
+    const [tool] = starters[0].tools;
+    const saved = {
+      ...starters[0],
+      name: 'manuals',
+      policy: 'deny',
+      tools: [{ ...tool, policy: 'allow' }],
+    };
+    const published = {
+      ...saved,
+      policy: 'ask',
+      tools: [
+        { ...tool, policy: 'ask' },
+        { name: 'read', description: 'Read a file' },
+      ],
+    };
+    const get = spyOn(api, 'get').mockResolvedValue({
+      servers: { manuals: { server: saved, hub: 'docs', checksum: 'v1' } },
+      hubs: {
+        docs: {
+          source: { name: 'docs', url: 'offline' },
+          items: [{ name: 'manuals', server: published, checksum: 'v2' }],
+        },
+      },
+    });
+    const previous = location.value;
+    location.value = {
+      ...previous,
+      query: new URLSearchParams('tab=permissions'),
+    };
+    return () => {
+      get.mockRestore();
+      location.value = previous;
+    };
+  },
+  render: () => html`<${CatalogPanel} id="servers_docs_manuals_v2" />`,
+  play: async ({ canvas }) => {
+    const kept = await canvas.findByRole('row', { name: /list_directory/ });
+    await expect(kept).toHaveTextContent(/allow$/);
+    await expect(canvas.getByRole('row', { name: /^read/ })).toHaveTextContent(
+      /deny$/
+    );
   },
 };
 

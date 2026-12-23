@@ -169,7 +169,7 @@ function registerDecisions(io, approvals) {
         .option('--class-sweep', 'authorize a review class sweep')
         .option(
           '--land-as-is',
-          'authorize this review head with MINOR follow-ups'
+          'accept the findings on this review head and file MINOR follow-ups'
         );
     }
     bind(io, clientOptions(command), async (ctx, ref) => {

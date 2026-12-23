@@ -100,7 +100,7 @@ export const StatusCells = {
       'MLX runs only on darwin-arm64, not linux-x64'
     );
     await expect(
-      canvas.getByRole('button', { name: 'not needed' })
+      canvas.getByRole('button', { name: 'Not needed' })
     ).toHaveAccessibleDescription(/runs none of its jobs/);
     await expect(
       canvas.getByRole('button', { name: 'No orchestrator' })

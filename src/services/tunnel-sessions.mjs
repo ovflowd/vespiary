@@ -24,12 +24,14 @@ const pruneSql = `DELETE FROM tunnel_sessions
  * @returns Per-node uptime fractions and reconnect counts
  */
 const activity = (from, rows, now) => {
-  const step = Math.max(1, now - from) / 12;
+  const range = Math.max(1, now - from);
   /** @type {Map<string,{nodeId:string,nodeName:string|null,reconnects:number,uptime:number[]}>} */
   const nodes = new Map();
   for (const row of rows) {
     const start = Number(row.connected_at);
-    const end = Number(row.disconnected_at ?? now);
+    // Whole numbers, so that a covered window adds up to exactly 1.
+    const since = (start - from) * 12;
+    const until = (Number(row.disconnected_at ?? now) - from) * 12;
     const node = nodes.get(row.node_id) ?? {
       nodeId: row.node_id,
       nodeName: row.node_name,
@@ -40,16 +42,16 @@ const activity = (from, rows, now) => {
     if (!row.first_connection && start >= from) {
       node.reconnects++;
     }
-    node.uptime.forEach((value, i) => {
-      const left = from + i * step;
-      const overlap = Math.max(
-        0,
-        Math.min(end, left + step) - Math.max(left, start)
-      );
-      node.uptime[i] = Math.min(1, value + overlap / step);
+    node.uptime = node.uptime.map((value, i) => {
+      const left = i * range;
+      const overlap = Math.min(until, left + range) - Math.max(left, since);
+      return value + Math.max(0, overlap);
     });
   }
-  return [...nodes.values()];
+  return [...nodes.values()].map(node => ({
+    ...node,
+    uptime: node.uptime.map(value => Math.min(1, value / range)),
+  }));
 };
 
 /** Normalize database timestamps and include elapsed time for open sessions.

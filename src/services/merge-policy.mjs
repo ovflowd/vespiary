@@ -102,15 +102,16 @@ export async function pinReview(store, data) {
 /** @param {ServiceDeps} deps - Queue store
  * @param {import('#store/types.d.ts').Row} row - Completed job
  * @param {import('./types.d.ts').JobResult} result - Executor outcome
- * @param {number} now - Finish time */
+ * @param {number} now - Finish time
+ * @returns {Promise<boolean>} Whether the review approved its work */
 export async function enrollReview(deps, row, result, now) {
-  if (
+  const approved =
     row.kind === 'review' &&
     row.parent_id &&
     !result.metadata?.reviewBlocked &&
     (result.metadata?.verdict === 'APPROVED' ||
-      result.resultSummary?.startsWith('APPROVED'))
-  ) {
+      result.resultSummary?.startsWith('APPROVED'));
+  if (approved) {
     await setValue(deps, {
       namespace: 'merge.reviews',
       key: `${now}-${row.id}`,
@@ -124,6 +125,7 @@ export async function enrollReview(deps, row, result, now) {
       },
     });
   }
+  return Boolean(approved);
 }
 
 /** Detect values saved before CI became a reserved override.

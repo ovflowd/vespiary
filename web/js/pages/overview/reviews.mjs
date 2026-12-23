@@ -30,7 +30,7 @@ const Chain = ({ item }) =>
   html`<li>
     <${JobTitle} job=${item} href=${href(jobPath(item.id))} />
     <${Badge} tone=${tones[item.status]}>${sentenceCase(item.status ?? '')}<//>
-    ${item.round ? html`<${Badge} plain>fix round ${item.round}<//>` : null}
+    ${item.round ? html`<${Badge} plain>Round ${item.round}<//>` : null}
     <${RowActions}><${RelatedRunAgain} id=${item.id} /><//>
   </li>`;
 
@@ -50,7 +50,7 @@ export function ReviewOverview() {
   return html`<${Card}
     class="overview-reviews"
     title="Review loops"
-    actions=${html`<a class="small" href=${href('/followups')}><span>Review follow-ups</span><${Badge}>${data.followUpCount}<//></a>`}
+    actions=${html`<a class="small" href=${href('/followups')}><span>Follow-ups</span>${data.followUpCount > 0 && html`<${Badge} tone="warn">${data.followUpCount} ${data.followUpCount === 1 ? 'needs' : 'need'} you<//>`}</a>`}
   >
     <p class="small">
       ${data.stuck} ${data.stuck === 1 ? 'item' : 'items'} stuck,

@@ -17,6 +17,8 @@ const examples = [
   'Add a database migration',
   'Update the Dockerfile',
 ];
+/** The reason the daemon gives for a match that is too long. */
+const OVER_BUDGET = 'Over the token budget';
 const labels = { project: 'Project', shared: 'Shared', person: 'Mine' };
 const count = new Intl.NumberFormat('en-US');
 
@@ -68,6 +70,8 @@ const MatchCard = ({ item, max }) => {
 const Results = ({ result, add }) => {
   const { matches, excluded, budget, tokens } = result;
   const max = Math.max(1, ...matches.map(m => m.score));
+  const oversized =
+    !matches.length && excluded.some(m => m.reason === OVER_BUDGET);
   if (!budget) {
     return html`<p>Memory retrieval is disabled.</p>`;
   }
@@ -92,11 +96,10 @@ const Results = ({ result, add }) => {
             >
           </div>`
         : html`<div class="row">
-            Nothing matches this task. Add a memory about it?
-            <button type="button" onClick=${add}>New memory</button>
+            ${oversized ? 'The memories for this task do not fit the token budget.' : html`Nothing matches this task. Add a memory about it? <button type="button" onClick=${add}>New memory</button>`}
           </div>`
     }
-    <details>
+    <details open=${oversized}>
       <summary>Not included (${excluded.length})</summary>
       <ul>
         ${excluded.map(m => html`<li key=${m.id}>${m.title} — ${m.reason}</li>`)}

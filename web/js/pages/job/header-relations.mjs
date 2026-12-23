@@ -50,14 +50,21 @@ function relationKind(row) {
     : row.type;
 }
 
+/** Whether this job reviews the linked one, whose state is not the review's.
+ * @param {any} row - Relation edge and linked job
+ * @param {boolean} sent - Whether the current job points to this relation */
+const reviewsWork = (row, sent) => sent && row.type === 'reviewOf';
+
 /** @param {any} job - Current job
  * @param {any} first - Representative relation
  * @param {boolean} sent - Whether the current job points to this relation
  * @param {number} count - Jobs in the group */
 function groupLabel(job, first, sent, count) {
   const kind = relationKind(first);
-  const round =
-    sent && first.type === 'reviewOf' ? job.metadata?.reviewRound : first.round;
+  if (reviewsWork(first, sent)) {
+    const round = job.metadata?.reviewRound;
+    return `Reviews this work${round ? `, round ${round}` : ''}`;
+  }
   let label = names[kind] ?? 'Relation';
   if (!sent && kind === 'fixOf') {
     label = 'Fixed by';
@@ -66,8 +73,8 @@ function groupLabel(job, first, sent, count) {
   }
   if (count > 1) {
     label = `${count} ${plurals[kind] ?? 'relations'}`;
-  } else if (kind === 'reviewOf' && round) {
-    label = `Reviewed in round ${round}`;
+  } else if (kind === 'reviewOf' && first.round) {
+    label = `Reviewed in round ${first.round}`;
   }
   return label;
 }
@@ -121,7 +128,7 @@ function relationGroups(job, parent) {
       label: [
         label,
         title !== workTitle(job.title, job.autopilot?.rootTitle) && title,
-        states,
+        !reviewsWork(first, sent) && states,
       ]
         .filter(Boolean)
         .join(' · '),
@@ -194,10 +201,7 @@ function RelationGroups({ job, groups }) {
         <h3>${label}</h3>
         <ul class="job-relation-list">
           ${rows.map(row => {
-            const round =
-              sent && row.type === 'reviewOf'
-                ? job.metadata?.reviewRound
-                : row.round;
+            const round = !reviewsWork(row, sent) && row.round;
             const name = workTitle(row.title ?? row.id);
             const known =
               row.title &&

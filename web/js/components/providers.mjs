@@ -93,7 +93,7 @@ export const InstalledBadge = ({ provider, opencodeMissing }) => {
     const tone = detect.local?.modelPulled === false ? 'warn' : 'ok';
 
     return html`<${Badge} tone=${tone} detail=${detect.detail}
-      >${detect.version ?? 'yes'}<//
+      >${detect.version ?? 'Yes'}<//
     >`;
   }
 
@@ -105,7 +105,7 @@ export const InstalledBadge = ({ provider, opencodeMissing }) => {
 
   return html`<span class="nowrap"
     ><${Badge} tone="warn" detail=${detect.detail}
-      >${detect.local?.installed ? 'needs OpenCode' : 'not found'}<//
+      >${detect.local?.installed ? 'Needs OpenCode' : 'Not found'}<//
     >${
       command
         ? html`<${CopyCommand}
@@ -130,9 +130,9 @@ const ServerBadge = ({ local }) => {
 
   return local.installed
     ? html`<${Badge} tone="warn" detail=${`Nothing answers at ${local.url}`}
-        >server down<//
+        >Server down<//
       >`
-    : html`<span class="muted">no login needed</span>`;
+    : html`<span class="muted">No login needed</span>`;
 };
 
 /**
@@ -160,7 +160,7 @@ const LocalModels = ({ local }) => {
  * orchestrator) is not a warning.
  *
  * @param {{ provider: any }} props - An entry of GET /providers
- * @returns {Markup} A badge, or "unknown"
+ * @returns {Markup} A badge, or "Unknown"
  */
 export const LoginBadge = ({ provider }) => {
   const local = provider.detected?.local;
@@ -175,7 +175,7 @@ export const LoginBadge = ({ provider }) => {
     return html`<${Badge}
       tone="ok"
       detail=${login.account ? `Through the account ${login.account.label}` : undefined}
-      >yes<//
+      >Yes<//
     >`;
   }
 
@@ -183,7 +183,7 @@ export const LoginBadge = ({ provider }) => {
     return provider.enabled
       ? html`<${Badge}
           detail="Not logged in. This node runs none of its jobs and doesn’t use it as orchestrator, so it needs no login."
-          >not needed<//
+          >Not needed<//
         >`
       : html`<${Badge} detail="Not logged in.">Disabled<//>`;
   }
@@ -192,7 +192,7 @@ export const LoginBadge = ({ provider }) => {
     return html`<${Badge} tone="warn">No<//>`;
   }
 
-  return html`<span class="muted">unknown</span>`;
+  return html`<span class="muted">Unknown</span>`;
 };
 
 /**

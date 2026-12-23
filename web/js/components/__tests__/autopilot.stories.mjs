@@ -4,6 +4,7 @@ import { expect, spyOn, within, userEvent } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { status as daemon } from '../../lib/status.mjs';
 import { JobHeader } from '../../pages/job/job-header.mjs';
 import { ReviewSettings } from '../../pages/projects/review-settings.mjs';
 import {
@@ -46,7 +47,7 @@ export const NeedsOwner = {
       canvas.getByRole('button', { name: 'Run another round' })
     ).toBeVisible();
     await expect(
-      canvas.queryByRole('button', { name: 'Land as is' })
+      canvas.queryByRole('button', { name: 'Accept findings' })
     ).toBeNull();
     await expect(
       canvas.getByText('save()', { selector: 'code' })
@@ -459,6 +460,85 @@ export const StuckPublish = {
 };
 
 /** @type {StoryObj} */
+export const StuckPublishElsewhere = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      id: 'n_123456789012345',
+      name: 'build-east',
+    });
+    const previous = daemon.value;
+    daemon.value = /** @type {any} */ ({ node: { id: 'n_here' } });
+    return () => {
+      get.mockRestore();
+      daemon.value = previous;
+    };
+  },
+  render: () =>
+    html`<${ReviewHistory}
+      job=${{ ...running, state: 'succeeded', branch: 'work', leaseNode: 'n_123456789012345', metadata: { commit: head, commits: 1, pushed: false }, autopilot: { status: 'stuck', policy: 'converge', round: 1, limit: 4, reason: 'Could not publish work after two retries on node n_123456789012345.', history: [round] } }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvas }) => {
+    await canvas.findByText(/retry from the dashboard on build-east/);
+    await expect(
+      canvas.queryByRole('button', { name: /^Retry publish/ })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj} */
+export const RetriedReview = {
+  render: () =>
+    loop('fixing', {
+      round: 1,
+      history: [
+        {
+          reviewId: 'j_failed',
+          head,
+          reviewedSha: null,
+          verdict: 'review failed',
+          blockers: [],
+          minors: [],
+        },
+        round,
+      ],
+      counts: [1],
+    }),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('heading', { name: 'Round 1, failed attempt' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('heading', { name: 'Round 1' })
+    ).toBeVisible();
+    await expect(canvas.queryByText('Round 2')).toBeNull();
+  },
+};
+
+/** @type {StoryObj} */
+export const FindingsAccepted = {
+  render: () =>
+    html`<${AutopilotBadge}
+        job=${{ autopilot: { status: 'approved', round: 1, limit: 3, counts: [1], trend: 'flat' } }}
+      />${loop('approved', { counts: [2, 1], reviewId: 'j_review' })}`,
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByText(/ready to land/)).toBeNull();
+    await expect(
+      canvas.getByText(/still needs a fresh approved review/)
+    ).toBeVisible();
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    try {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Request a fresh review' })
+      );
+      await expect(post).toHaveBeenCalledWith('/jobs/j_review/run-again', {});
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj} */
 export const LandingAllowed = {
   render: () =>
     html`<${ReviewHistory}
@@ -468,7 +548,7 @@ export const LandingAllowed = {
     />`,
   play: async ({ canvas }) => {
     await expect(
-      canvas.getByRole('button', { name: 'Land as is' })
+      canvas.getByRole('button', { name: 'Accept findings' })
     ).toBeVisible();
     await expect(
       canvas.queryByRole('button', { name: 'Run another round' })

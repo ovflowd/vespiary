@@ -149,6 +149,7 @@ const nodeGrant = async (ctx, request, reply) => {
     projectId: job.projectId,
     purpose: body.purpose,
     mode: job.mode,
+    baseRef: job.baseRef,
   });
 
   reply.header('cache-control', 'no-store');

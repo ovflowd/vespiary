@@ -113,12 +113,12 @@ export const recordTerms = async (services, receipt, ref) => {
 
 /** @param {string} kind - Integration kind
  * @param {any} models - Patched providers
- * @param {any} current - Stored providers
+ * @param {any} current - Stored providers, if any
  */
-const modelChanged = (kind, models, current) =>
+export const modelChanged = (kind, models, current) =>
   (kind === 'ollama' || kind === 'mlx') &&
   models?.[kind]?.model &&
-  models[kind].model !== current[kind].model;
+  models[kind].model !== current?.[kind]?.model;
 
 /** Check settings imports for new channels and local model selections.
  * @param {import('#services/types.d.ts').Services} services - Store

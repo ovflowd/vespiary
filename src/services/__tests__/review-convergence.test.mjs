@@ -24,66 +24,23 @@ import { createTestServices } from '#test/services.mjs';
 
 import {
   approved as approvalReport,
+  block,
   by,
   changes,
+  finding,
   finish,
   head,
+  inspected,
   next,
   awaitRetry,
+  paths,
+  report,
   setup,
 } from './review-fixtures.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {ApprovalDecision} from '#services/types.d.ts' */
 /** @import {TestServices} from '#test/types.d.ts' */
-
-/** @param {Partial<Finding>} [values] - Fixture overrides */
-function finding(values = {}) {
-  /** @type {Finding} */
-  const item = {
-    id: '',
-    class: 'data-loss',
-    origin: 'pre-existing-in-branch',
-    blocking: true,
-    severity: 'high',
-    reachable: 'ordinary single-user flow',
-    reproduction: 'tests/save.test.mjs',
-    suggestion: 'Persist the value before closing.',
-    location: {
-      file: 'src/feature.mjs',
-      symbol: 'save',
-      component: 'editor',
-      line: 12,
-    },
-    ...values,
-  };
-  item.id = fingerprint(item);
-  return item;
-}
-
-const paths = ['src/feature.mjs'];
-const inspected = {
-  sha: head,
-  files: paths,
-  checks: [{ command: 'git diff --check', result: 'exit 0' }],
-};
-
-/** @param {string} tag - Fence tag
- * @param {unknown} data - Contract payload */
-const block = (tag, data) =>
-  `Completed inspection.\n\n\`\`\`${tag}\n${JSON.stringify(data)}\n\`\`\``;
-
-/** @param {string} commit - Exact head
- * @param {Finding[]} findings - Reported issues
- * @param {string[]|number[]} [files] - Inspected paths or indices */
-const report = (commit, findings, files = paths) =>
-  block('vespiary-review', {
-    version: 1,
-    inspected: { ...inspected, sha: commit, files },
-    head: commit,
-    status: 'complete',
-    findings,
-  });
 
 it('validates version, checkout, fingerprint and unique sites in the terminal block', () => {
   const item = finding();
@@ -415,25 +372,25 @@ it('repairs missing inspection evidence and files a downgraded finding against t
     'concurrent-actors'
   );
   const scope = { projects: [root.projectId] };
-  const open = await followups.count(scope);
-  const hidden = await followups.count({ projects: [] });
-  assert.equal(open, 2);
-  assert.equal(hidden, 0);
+  const open = await followups.counts(scope);
+  const hidden = await followups.counts({ projects: [] });
+  assert.deepEqual(open, { person: 0, agents: 2 });
+  assert.deepEqual(hidden, { person: 0, agents: 0 });
   const page = await followups.list(scope, { limit: 2 });
   assert.equal(page.items.length, 2);
   const [item, exported] = page.items;
   await followups.update(scope, exported.id, 'owner', {
     issueUrl: 'https://github.com/example/repo/issues/1',
   });
-  const afterExport = await followups.count(scope);
-  assert.equal(afterExport, 1);
+  const afterExport = await followups.counts(scope);
+  assert.equal(afterExport.agents, 1);
   await assert.rejects(followups.get({ projects: [] }, item.id), /not found/);
   assert.equal(item.issueUrl, null);
   const queued = await followups.queueJob(scope, [item.id], { by: 'owner' });
   const job = await jobs.get(queued.jobId);
   assert.ok(job.prompt.includes(item.finding.suggestion));
-  const afterQueue = await followups.count(scope);
-  assert.equal(afterQueue, 0);
+  const afterQueue = await followups.counts(scope);
+  assert.equal(afterQueue.agents, 0);
   await assert.rejects(
     followups.queueJob(scope, [item.id], { by: 'owner' }),
     /open/
@@ -445,8 +402,8 @@ it('repairs missing inspection evidence and files a downgraded finding against t
   assert.equal(dismissed.dismissalReason, 'Covered elsewhere');
   assert.equal(dismissed.dismissedBy, 'owner');
   assert.ok(dismissed.dismissedAt);
-  const count = await followups.count(scope);
-  assert.equal(count, 0);
+  const count = await followups.counts(scope);
+  assert.equal(count.agents, 0);
   const remaining = await followups.list(scope, { limit: 1 });
   assert.deepEqual(
     remaining.items.map(entry => entry.id),
@@ -1515,6 +1472,63 @@ for (const stage of ['review', 'triage', 'tie-break']) {
         const [review] = await queue.list();
         assert.equal(review.metadata.reviewCommit, next);
       }
+    });
+  }
+}
+
+for (const convergence of /** @type {const} */ (['strict', 'converge'])) {
+  for (const unreviewed of /** @type {const} */ (['work', 'fix', 'report'])) {
+    it(`starts at the last completed review when the ${unreviewed} before it had none (${convergence})`, async () => {
+      await using t = await createTestServices();
+      const { reviews, jobs, queue, approvals } = t.services;
+      const start = 'd'.repeat(40);
+      const root = await setup(t, { convergence }, 'topic', {
+        checkout: { commit: head, baseCommit: start },
+      });
+      await reviews.tick();
+      if (unreviewed !== 'work') {
+        await finish(
+          t,
+          convergence === 'strict' ? changes : report(head, [finding()])
+        );
+        await reviews.tick();
+        const checked = unreviewed === 'fix' ? 'B1 fixed: a test' : 'done';
+        await finish(t, checked, { commit: next, baseCommit: head });
+        await reviews.tick();
+      }
+      if (unreviewed === 'report') {
+        // The owner asks for another fix, so no review sees the first one.
+        const [request] = await approvals.list({ jobId: root.id });
+        assert.match(request.summary, /Incomplete fix report/);
+        await approvals.decide(request.id, {
+          approve: true,
+          reviewChoice: 'another',
+          roles: ['owner'],
+          by: 'owner',
+          via: 'web',
+        });
+      } else {
+        const lease = await queue.lease({ nodeId: 'node' });
+        assert.ok(lease);
+        await queue.fail(lease.id, lease.leaseToken, {
+          retryable: false,
+          error: 'blocked: stale base (abc)',
+        });
+      }
+      await reviews.tick();
+      const last = 'c'.repeat(40);
+      await finish(t, 'B1 fixed: a test', {
+        commit: last,
+        baseCommit: 'e'.repeat(40),
+      });
+      await reviews.tick();
+      const [review] = await queue.list();
+      const saved = await jobs.get(root.id);
+      assert.equal(saved.autopilot?.status, 'reviewing');
+      assert.equal(review.metadata.reviewCommit, last);
+      const base = unreviewed === 'work' ? start : head;
+      assert.equal(review.metadata.reviewBase, base);
+      assert.ok(review.prompt.includes(` at ${last} against ${base}.`));
     });
   }
 }

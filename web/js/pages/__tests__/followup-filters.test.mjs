@@ -69,8 +69,8 @@ it('limits bulk operations to checked open rows on this page and one job project
   const mixed = bulkScope([item, other], ids);
   assert.equal(mixed.queueable, false);
   assert.equal(mixed.exportable, false);
-  assert.equal(
-    bulkScope([{ ...item, privateContext: true }], ids).queueable,
-    false
-  );
+  // The job carries the private marker on. A public issue cannot.
+  const hidden = bulkScope([{ ...item, privateContext: true }], ids);
+  assert.equal(hidden.queueable, true);
+  assert.equal(hidden.exportable, false);
 });

@@ -137,7 +137,7 @@ it('explains architecture, memory and disk failures without inventing missing me
   );
   assert.match(
     nodeRequirements(variant, { ...entry, freeDiskBytes: 0 }).message,
-    /Insufficient memory: 4 GB needed.*Insufficient disk space/
+    /Insufficient memory: 4 GB needed.*Low disk space/
   );
   const fits = {
     ...variant,
@@ -149,9 +149,13 @@ it('explains architecture, memory and disk failures without inventing missing me
     nodeRequirements(fits, { ...entry, freeDiskBytes: 2048 }).message,
     'Fits GPU'
   );
+  // Models can be on another disk than the one that is measured.
+  const full = nodeRequirements(fits, { ...entry, freeDiskBytes: 1024 });
+  assert.equal(full.denied, null);
+  assert.match(full.message, /^Fits GPU · Low disk space: 1.0 KiB free/);
 });
 
-it('ranks usable nodes first and counts neither unsupported nor disk-blocked nodes', () => {
+it('ranks usable nodes first and counts neither unsupported nor offline nodes', () => {
   const fits = ['none', 'cpu', 'gpu', 'partial', 'gpu', 'unknown'].map(
     (level, i) => ({
       nodeId: String(i),
@@ -161,7 +165,8 @@ it('ranks usable nodes first and counts neither unsupported nor disk-blocked nod
     })
   );
   const summary = summarizeFits({ fits, sizeBytes: 100 }, [
-    { node: { id: '2', name: 'full' }, freeDiskBytes: 0 },
+    { node: { id: '2', name: 'offline' }, error: 'offline' },
+    { node: { id: '3', name: 'full' }, freeDiskBytes: 0 },
     { node: { id: '6', name: 'other' }, platformArch: 'arm64' },
   ]);
   assert.equal(summary.count, 3);
@@ -170,6 +175,6 @@ it('ranks usable nodes first and counts neither unsupported nor disk-blocked nod
     ['gpu', 'partial', 'cpu', 'none', 'unsupported', 'unavailable', 'unknown']
   );
   assert.match(summary.fits[4].text, /Unsupported architecture/);
-  assert.match(summary.fits[5].text, /Insufficient disk space/);
+  assert.match(summary.fits[5].text, /Node unavailable/);
   assert.equal(fits[0].level, 'none');
 });

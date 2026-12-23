@@ -121,8 +121,13 @@ export const jobResources = async (ctx, job) => {
     }
   }
   const waiting = await memoryWait(ctx, job);
+  const memory = resourceMemory(ctx, job, last, usageFields(last, limits));
+  // The last sample of a finished job predates its end.
+  const running = job.state === 'running';
   return {
-    ...resourceMemory(ctx, job, last, usageFields(last, limits)),
+    ...memory,
+    pausedForMemory: running && memory.pausedForMemory,
+    heldByMemoryLimit: running && memory.heldByMemoryLimit,
     waitingForMemory: waiting,
   };
 };

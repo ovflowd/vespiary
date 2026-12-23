@@ -211,7 +211,9 @@ export const Busy = {
       canvas.getByRole('link', { name: 'Review publishing' })
     ).toBeVisible();
     const review = canvas.getByRole('region', { name: 'Review loops' });
-    const followUps = canvas.getByRole('link', { name: 'Review follow-ups 5' });
+    const followUps = canvas.getByRole('link', {
+      name: 'Follow-ups 5 need you',
+    });
     await expect(review).toContainElement(followUps);
     await expect(followUps).toHaveAttribute('href', '#/followups');
     const pairs = [
@@ -245,7 +247,7 @@ export const Busy = {
     }
     await expect(root.querySelectorAll('.review-chains li')).toHaveLength(5);
     await expect(root.querySelectorAll('.alert-preview li')).toHaveLength(5);
-    await expect(canvas.getByText('fix round 1')).toBeVisible();
+    await expect(canvas.getByText('Round 1')).toBeVisible();
     await expectRows([...panels.children], stacked);
     const limit = Number.parseFloat(
       getComputedStyle(panels).getPropertyValue('--overview-panel-height')

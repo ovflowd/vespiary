@@ -95,3 +95,32 @@ it('shares orchestrator splits and follow-ups with REST and preserves stack hist
   const summary = await ok(client, 'job_get', { id: root.id });
   assert.equal(summary.data.job.children.length, 2);
 });
+
+it('queues none of a split when a part exceeds the spawn budget', async t => {
+  const d = await startTestDaemon({ modules: [createMcpModule()] });
+  t.after(() => d.stop());
+  const project = await createProject(d.services);
+  const root = await d.services.queue.enqueue(
+    { project: project.id, title: 'Build', prompt: 'Develop' },
+    { by: 'owner' }
+  );
+  const token = await d.services.tokens.create({
+    label: 'coordinator',
+    role: 'orchestrator',
+  });
+  const client = await connect(d.url, token.token);
+  t.after(() => client.close());
+  const parts = Array.from({ length: 6 }, (_, index) => ({
+    title: `Part ${index}`,
+    prompt: 'Exercise the API',
+  }));
+  const refused = await call(client, 'job_split', { job: root.id, parts });
+  assert.match(refused.text, /E_CONFLICT.*Spawn budget exceeded/);
+  const source = await ok(client, 'job_get', { id: root.id });
+  assert.deepEqual(source.data.job.children, []);
+  const split = await ok(client, 'job_split', {
+    job: root.id,
+    parts: parts.slice(0, 5),
+  });
+  assert.equal(split.data.created.length, 5);
+});

@@ -119,6 +119,19 @@ export const toBuffer = value =>
 export const sqlList = values => `(${values.map(() => '?').join(', ')})`;
 
 /**
+ * The SET list of an UPDATE, for columns named in code.
+ *
+ * @param {Record<string, SqlValue>} columns - New values by column
+ * @returns {{ set: string, params: SqlValue[] }} The list and its parameters
+ */
+export const assignments = columns => ({
+  set: Object.keys(columns)
+    .map(name => `${name} = ?`)
+    .join(', '),
+  params: Object.values(columns),
+});
+
+/**
  * A condition keeping rows whose project is one of `projectIds`: none at all
  * for an empty list, every row when there is no list.
  *

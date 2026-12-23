@@ -16,6 +16,7 @@ import {
   validate,
 } from '../helpers.mjs';
 import { expectedVersion } from '../revision.mjs';
+import { followupScope } from './followups.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -75,11 +76,14 @@ const listProjects = async (ctx, request) => {
   const scope = await readScope(ctx.services, auth);
 
   const mains = await ctx.services.ci.mains();
+  const checks = await ctx.services.followups.checks(
+    followupScope(auth, scope)
+  );
   return {
     projects: (scope
       ? projects.filter(project => scope.includes(project.id))
       : projects
-    ).map(p => withCi(p, mains)),
+    ).map(p => ({ ...withCi(p, mains), knownChecks: checks.get(p.id) })),
   };
 };
 

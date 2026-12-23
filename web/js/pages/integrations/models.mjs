@@ -33,7 +33,12 @@ import { location } from '../../lib/router.mjs';
 import { loadSection, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { Activity } from './activity.mjs';
-import { modelListing, modelsOn, familyNodes } from './families.mjs';
+import {
+  modelListing,
+  modelsOn,
+  familyNodes,
+  loadNodeModels,
+} from './families.mjs';
 import { ModelAction } from './model-action.mjs';
 /** @import { InventoryRow } from '../../components/model-inventory.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
@@ -315,11 +320,8 @@ export const useModelInventory = () => {
       const reports = await Promise.all(
         due.map(async id => {
           try {
-            const body = await api.get(
-              `/models?${new URLSearchParams({ node: id })}`,
-              { signal }
-            );
-            return [id, { entry: body.nodes[0], retryAt: 0, delay: 0 }];
+            const entry = await loadNodeModels(id, signal);
+            return [id, { entry, retryAt: 0, delay: 0 }];
           } catch (error) {
             const delay = Math.min(
               (fresh[id]?.delay || PULL_POLL_MS) * 2,

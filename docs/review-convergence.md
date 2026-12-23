@@ -1,7 +1,7 @@
 # Review loops
 
 The Overview page’s **Review loops** card shows how many loops are stuck or
-converging. Its **Review follow-ups** link opens the findings deferred for later.
+converging. Its **Follow-ups** link says how many defects need your decision.
 
 The daemon gives each reviewed work item the original job ID as its chain ID.
 The first review covers the whole branch. Later reviews verify prior blockers
@@ -38,11 +38,12 @@ The daemon applies the first matching rule.
 
 After the first review, a new finding blocks only when the fix introduced it,
 or it is a release class that is reproduced or has critical or high severity in
-an ordinary single-user flow. Every other new finding is a follow-up, whatever
+an ordinary single-user flow. Every other new finding does not block, whatever
 its severity, so later rounds cannot widen the scope. Triage and the
 round limits only weigh the blockers these rules keep. The review panel marks a
-reviewer blocker filed as a follow-up as downgraded by policy. Follow-ups are
-deduplicated by work item and finding fingerprint.
+reviewer blocker that does not block as downgraded by policy. The table says
+**Follow-up** for these. Only some of them reach the list of
+[follow-ups](#follow-ups).
 
 When a blocker class recurs within the same component, the next fix gets the
 associated findings. Search for every site, fix the shared helper and add a
@@ -55,7 +56,7 @@ The daemon prefers another provider or model, then another account on the
 original provider. The daemon checks the executed targets and asks the owner to
 decide when independent evidence is unavailable. Triage returns severity, reachability and a justified ship
 decision for each remaining blocker. When every answer recommends shipping,
-the owner can land with follow-ups, run another fix round, request a class sweep
+the owner can accept the findings, run another fix round, request a class sweep
 or cancel. `swarm.review.autoShipWhenTriaged` defaults to false. Enabling it
 records approval and files follow-ups on the exact triaged commit. The merge
 queue still applies its landing policy and required checks. Set
@@ -84,8 +85,10 @@ found no issues.
   executor collects changed paths with Git before starting the reviewer.
   Every listed file must be in that diff. Reviews must cover every changed
   file. Independent triage requires at least half, rounded up. Verification uses the changes
-  since the last reviewed commit. For an unchanged disputed commit, use
-  the original branch base. For large diffs, `files` can instead contain
+  since the last commit with a completed review, without what the branch took in
+  from the target. If no review was completed yet, or for an unchanged disputed
+  commit, use the original branch base. If the executor names another base for
+  the diff, use that. For large diffs, `files` can instead contain
   distinct zero-based indices of opened paths in the output of
   `git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD --`.
 - Include at least one entry in `checks`, with the actual `command` and
@@ -115,12 +118,90 @@ finishing the review. Use `incomplete` if you cannot finish. Triage uses the
 same completion status. Keep the report within 64 KiB and its JSON within
 56 KiB. Missing, invalid and wrong-head review reports follow the retry schedule below.
 
-## Follow-ups and metrics
+## Follow-ups
 
-Open **Follow-ups** in the dashboard or use `vespiary followups ls` and
-`vespiary followups show <id>`. Owners can dismiss entries with
-`vespiary followups dismiss <id>`, print Markdown with
-`vespiary followups export <id>`, or add `--issue` to create an issue using the
+A follow-up is a defect somebody can hit and that the review loop did not fix.
+The review report keeps everything else: low severity, polish, documentation,
+missing tests and findings nobody can reach. A later round can still fix those.
+
+### What is filed
+
+- A finding outside the scope of the change is filed at once, because the loop
+  will not touch it. All others wait until the work is approved.
+- The next reviewer sees what earlier rounds of the work left and the open
+  follow-ups whose code is on the target. It says which ones the change fixes
+  and which are still there. One the change causes or makes worse is reported
+  like any other finding, so it can block.
+- A blocker you or triage let through is always filed, with the severity
+  triage gave it.
+- A failed check that the change did not cause is never a follow-up. It counts
+  as a known problem of its project. Open **Projects → CI** or use
+  `vespiary followups ls --for checks`.
+
+A project has one record per class, file and symbol. Another report of the same
+place, from any work item, updates its text and raises its count. The highest
+severity any report gave stays. If you dismissed it or exported it as an issue,
+it stays off the list until a report is more severe than the one you saw. A
+report from work that read personal notes never replaces the text of a record
+others can read.
+
+### What closes by itself
+
+The daemon checks open follow-ups every two minutes, 50 at a time, and closes
+the ones that no longer apply. The **Closed** filter shows the reason.
+
+| Reason                                                                            | Exceptions                                                             |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| The work was cancelled, stopped, failed, replaced or taken out of the merge queue | Findings outside its scope, or that other work reported too            |
+| The symbol or the file is gone from the target branch, which had it before        | Needs a clone on the primary that was fetched after the report         |
+| A later review or a clean-up job says it is fixed, and that work landed           | Closes at once if the job shows that the target had the fix already    |
+| Nobody reported it again for 30 days                                              | Critical and high severity, security, data loss, lost drafts, upgrades |
+
+Work with a live merge queue entry, or that you had reviewed by hand after its
+loop ended, can still land, so its follow-ups stay open. If work lands within 30
+days after its follow-ups were closed, they open again.
+
+A new report of something the daemon closed opens it again too. Without a merge
+queue, Vespiary knows that work landed from its merged pull request or from the
+reviewed commit on the target branch. After a squash merge by hand it cannot
+tell, so only the other rules apply.
+
+After an upgrade the daemon applies these rules to the existing list in the same
+small batches, moves failed checks to the known problems, and sends one alert
+that says how many it closed.
+
+### Who acts on them
+
+Open **Follow-ups** in the dashboard. **Needs you** has what a person must
+decide: critical and high severity security, data loss, lost draft and upgrade
+problems, and questions an agent asked. Fix it with an agent, with a note if
+you like, or dismiss it to accept it. The sidebar and Overview count only these.
+
+**For agents** has the rest. **Clean up** queues one job for up to 20 related
+follow-ups of a project. The job checks each one against the target, closes what
+is fixed already with its evidence, and fixes the rest on one branch that goes
+through the usual review. What it could not fix returns to the list. One such
+job runs per project at a time.
+
+Set `swarm.review.autoCleanUp` to `true` to start a clean-up by itself, at most
+once a day per project whose review loops are on. It is off by default because
+it uses your provider's usage. It never takes what needs your decision.
+
+### Commands
+
+```sh
+vespiary followups ls --for person
+vespiary followups clean-up my-project
+vespiary followups job <id> --note "Keep the old format"
+vespiary followups dismiss <id> --reason "Works as intended"
+```
+
+`ls` without `--for` lists everything open except known failed checks. Agents
+connected over MCP have `followups_list`, and the orchestrator can start a job
+with `followups_clean_up`.
+
+Print Markdown with `vespiary followups export <id>`, or add `--issue` to
+create an issue using the
 project's connected GitHub or GitLab account. The account needs issue write
 access. The registry retains the link to the exported issue. If the host
 response is lost, retry the export. Vespiary looks for a hidden marker in
@@ -130,6 +211,8 @@ the earlier request created no issue, run
 `vespiary followups export <id> --issue --confirmed-missing`. This checks
 for the marker again and allows a new issue if it is still missing.
 An incorrect confirmation can create a duplicate.
+
+## Metrics
 
 Work and job pages show round progress and the Overview links to work needing
 attention. The scoped `GET /api/v1/review/metrics` endpoint returns blocker
@@ -146,13 +229,36 @@ environment and keeps their output in the job log. It sends failing output back 
 same provider session for up to two repair turns. A job that exhausts the gate ends with
 `blocked: gate failing` and the failing command's diagnostics.
 
-The executor checks ancestry against the current target base before completion and
-before starting a pinned review. If the target advanced, the executor checks for
-merge conflicts without changing the checkout. Clean reviews keep the pinned commit
-and recorded comparison base, falling back to the merge base if needed. Conflicts
-trigger a branch refresh when automatic fixes are enabled. The refresh merges the base
-without rewriting commits and hands conflicts to the author. The refreshed branch
-must pass the gate before review.
+The target branch often moves while a job runs. When the job finishes, the executor
+fetches the newest target and tries the merge without changing the checkout:
+
+- **It merges.** The job finishes and pushes its branch as it is, on the commit it was
+  checked on. Entries that both sides added to a list merge too, for example in a changelog
+  with one line per entry. The
+  [merge queue](merge-queue.md#automatic-replay-and-conflict-repair) uses the same rule. The
+  result records the tested commit as `baseCommit` and the newest target as `targetCommit`.
+  The job page and the review say that the target has moved since.
+- **It conflicts.** The job goes back to its agent on the same node without spending an
+  attempt. The agent finds its finished work merged with the target, resolves the conflicts
+  and reruns the checks they affect. The project checks above run again as well.
+- **It still conflicts after going back three times.** The job finishes and pushes its branch
+  anyway. `targetConflicts` lists the files. An alert, the job's result and the job page name
+  them.
+
+This needs a later check of the result, so it applies when the project has reviews on or
+its [merge queue](merge-queue.md) lands on the job's target. No job pushes to its target
+itself. In a project with neither, the job's branch is all that Vespiary checks before a
+person or the Git host merges it. There, a job goes back whenever the target moved, reruns
+all its checks on the merged result, and fails after three times. The same happens on a
+satellite that runs an older version. Integration jobs of the merge queue follow the
+[queue's own rules](merge-queue.md#failure-handling).
+
+A review starts with the same check. It keeps the pinned commit, and its diff has only the
+work's own changes: what the target gained later is left out, and so is what a fix took in
+from the target between two rounds. Real conflicts trigger a branch refresh when automatic
+fixes are enabled. The refresh merges the target without rewriting commits and hands
+conflicts to the author. The refreshed branch must pass the gate before review. That review
+covers everything since the last completed one, not only the resolved conflicts.
 
 Failed reviewer jobs and invalid review output get two retries, with delays of 15 and
 30 seconds. Exhaustion raises one infrastructure alert and leaves the series stuck.

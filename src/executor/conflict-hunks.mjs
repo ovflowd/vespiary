@@ -1,11 +1,16 @@
 import { readFile, realpath, writeFile, lstat } from 'node:fs/promises';
 import { basename, dirname, resolve, sep } from 'node:path';
 
-import { conflict } from '#core/errors.mjs';
+import { conflict, isVespiaryError } from '#core/errors.mjs';
+
+import { MergeConflictError } from './git.mjs';
 
 /** @typedef {{path:string,main:string,incoming:string,base?:string,before:string,after:string,resolution?:string}} Hunk */
 /** @typedef {{files:string[],hunks:Hunk[],intent:string,equivalent?:boolean,diff?:string,comparison?:string,generate?:boolean,applied?:string[]}} ReplayReport */
 /** @typedef {(args:string[])=>Promise<string>} Run */
+
+/** A larger file in conflict always needs somebody. */
+const MAX_CONFLICT_BYTES = 2000000;
 
 /** Reject ambiguous paths, links and lossy text decoding. Only the directories
  * above the checkout may be links.
@@ -23,7 +28,7 @@ export async function rewrite(root, path, edit) {
     actual !== file ||
     !stat.isFile() ||
     stat.nlink !== 1 ||
-    stat.size > 2000000
+    stat.size > MAX_CONFLICT_BYTES
   ) {
     throw conflict('Unsafe conflict file');
   }
@@ -195,6 +200,95 @@ export async function resolveHunks(text, path, hunks, answers) {
     throw conflict('Unsupported conflict markers');
   }
   return out;
+}
+
+/** Three-way merge of a conflicted file's mode.
+ * @param {string} stages - Unmerged index entries of one path
+ * @returns {string} The mode to record */
+export function mergedMode(stages) {
+  const [base, main, incoming] = [1, 2, 3].map(
+    stage => new RegExp(`^(\\d+) \\w+ ${stage}\\t`, 'm').exec(stages)?.[1]
+  );
+  const regular = new Set(['100644', '100755']);
+  if (
+    !main ||
+    !incoming ||
+    !regular.has(main) ||
+    !regular.has(incoming) ||
+    (main !== incoming && main !== base && incoming !== base)
+  ) {
+    throw conflict('Unsupported deletion or mode conflict');
+  }
+  return main === base ? incoming : main;
+}
+
+/** Whether the rules above merge a file without help.
+ * @param {Run} run - Git in the repository
+ * @param {string} path - File in conflict
+ * @param {{tree:string,entries:string[]}} merge - Git's result and the file's index entries */
+async function mergesAlone(run, path, { tree, entries }) {
+  try {
+    mergedMode(entries.join('\n'));
+    const blob = `${tree}:${path}`;
+    const size = await run(['cat-file', '-s', blob]);
+    if (Number(size) > MAX_CONFLICT_BYTES) {
+      return false;
+    }
+    const text = await run(['cat-file', 'blob', blob]);
+    /** @type {Hunk[]} */
+    const hunks = [];
+    await resolveHunks(text, path, hunks, []);
+    return hunks.every(h => h.resolution !== undefined);
+  } catch (error) {
+    if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
+      throw error;
+    }
+    return false;
+  }
+}
+
+/** What somebody has to resolve before work can join the target. Entries that
+ * both sides added to a list, such as a changelog, are not part of it.
+ * @param {Run} run - Git in the repository
+ * @param {string} target - Newest target commit
+ * @param {string} work - Finished work
+ * @returns {Promise<string[]>} Files with a real conflict */
+export async function openConflicts(run, target, work) {
+  let merge;
+  try {
+    await run([
+      '-c',
+      'merge.conflictStyle=zdiff3',
+      'merge-tree',
+      '--write-tree',
+      '-z',
+      '--no-messages',
+      target,
+      work,
+    ]);
+    return [];
+  } catch (error) {
+    if (!(error instanceof MergeConflictError)) {
+      throw error;
+    }
+    merge = error;
+  }
+  const { tree } = merge;
+  const files = Map.groupBy(merge.entries, entry =>
+    entry.slice(entry.indexOf('\t') + 1)
+  );
+  if (!files.size) {
+    // Git names no file when two directory renames disagree.
+    return ['renamed directories'];
+  }
+  const open = [];
+  for (const [path, entries] of files) {
+    const merged = await mergesAlone(run, path, { tree, entries });
+    if (!merged) {
+      open.push(path);
+    }
+  }
+  return open;
 }
 
 /** @param {string[]} incoming - Added migrations in order

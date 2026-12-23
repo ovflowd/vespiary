@@ -37,9 +37,9 @@ at scheduling time. Resume it after resolving the dependency.
 ## Agent tools and limits
 
 The orchestrator can call `job_split` with `job` and `parts` or `job_create_followup` with
-`from_job`. Each part is queued individually. A running worker can call `job_spawn` with
-`kind` set to `sub` or `followup`, a title and prompt, and optional `depends_on`, priority,
-mode, reason, provider and model. Workers retain the account pin, node affinity and
+`from_job`. A split queues every part, or none when one is refused. A running worker can call
+`job_spawn` with `kind` set to `sub` or `followup`, a title and prompt, and optional `depends_on`,
+priority, mode, reason, provider and model. Workers retain the account pin, node affinity and
 provider. A read-only worker can only request read-only work.
 
 [Spawn settings](configuration.md) live under `swarm.spawn`. Project owners can override

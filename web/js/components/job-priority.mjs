@@ -1,4 +1,4 @@
-import { useImperativeHandle, useState } from 'preact/hooks';
+import { useEffect, useImperativeHandle, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
@@ -56,19 +56,26 @@ export const PriorityDialog = ({ job, reload, showRef }) => {
     Math.abs(priority) <= 1000;
 
   useImperativeHandle(showRef, () => () => setOpen(true), []);
-  /** Closes this editor, keeping its current draft. */
-  const close = () => setOpen(false);
-  const save = savePriority(draft, {
-    job,
-    priority,
-    reload,
-    close,
-  });
+  // The dialog goes away when the job starts, and its draft with it.
+  useEffect(
+    () => () => {
+      if (draft.isDirty()) {
+        draft.discard();
+      }
+    },
+    []
+  );
+  /** Closes this editor. One number is not worth keeping as a draft. */
+  const close = () => {
+    draft.discard();
+    setOpen(false);
+  };
+  const save = savePriority(draft, { job, priority, reload, close });
 
   return html`<${Modal}
     open=${open}
     title="Job priority"
-    onClose=${() => setOpen(false)}
+    onClose=${close}
     onSubmit=${save}
     busy=${draft.busy}
   >
@@ -89,7 +96,7 @@ export const PriorityDialog = ({ job, reload, showRef }) => {
     />
     <${DraftStatus} form=${draft} />
     <${DialogActions}
-      onCancel=${() => setOpen(false)}
+      onCancel=${close}
       label="Set priority"
       disabled=${!valid || draft.busy || !draft.dirty}
     />

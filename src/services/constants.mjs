@@ -232,6 +232,8 @@ export const ACCOUNT_COOLDOWN_MS = 15 * MINUTE_MS;
  * job whose own output only mentions a usage limit cannot requeue forever.
  */
 export const MAX_USAGE_LIMIT_REQUEUES = 20;
+/** How often a job goes back to its agent because the target moved. */
+export const MAX_BASE_REQUEUES = 3;
 /**
  * Where the leader keeps the orchestrator's usage-limit pause, for the status,
  * the dashboard and the chat auto-reply on any node.

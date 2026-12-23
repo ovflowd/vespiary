@@ -106,7 +106,7 @@ export const ReviewLoop = {
       'Another round',
       'Three more rounds',
       'Cancel loop',
-      'Land as is with follow-ups',
+      'Accept findings and file follow-ups',
     ]) {
       await expect(canvas.getByRole('button', { name })).toBeVisible();
     }
@@ -134,7 +134,7 @@ export const ReviewLoopWithoutCurrentReview = {
       canvas.getByRole('button', { name: 'Cancel loop' })
     ).toBeVisible();
     await expect(
-      canvas.queryByRole('button', { name: /Land as is/ })
+      canvas.queryByRole('button', { name: /Accept findings/ })
     ).toBeNull();
   },
 };
@@ -509,7 +509,7 @@ export const LongReview = {
       'Three more rounds',
       'Class sweep',
       'Cancel loop',
-      'Land as is with follow-ups',
+      'Accept findings and file follow-ups',
     ]) {
       await expect(canvas.getByRole('button', { name })).toBeVisible();
     }

@@ -1,4 +1,5 @@
 import { RUNTIME_LABELS } from '../../components/model-catalogue.mjs';
+import { api } from '../../lib/api.mjs';
 import { bytes, plural } from '../../lib/format.mjs';
 import { variantTags } from '../../lib/marketplace.mjs';
 /**
@@ -21,6 +22,22 @@ export const modelsOn = entry => ({
       .map((/** @type {any} */ pull) => `${pull.runtime}:${pull.model}`)
   ),
 });
+
+/**
+ * Ask one node again. An unreachable node answers with its error in the entry.
+ * @param {string} node - Node id
+ * @param {AbortSignal} signal - Cancellation signal
+ * @returns {Promise<any>} The node's answer
+ */
+export const loadNodeModels = async (node, signal) => {
+  const query = new URLSearchParams({ node });
+  const body = await api.get(`/models?${query}`, { signal });
+  const [entry] = body.nodes;
+  if (entry.error) {
+    throw new Error(entry.error);
+  }
+  return entry;
+};
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact' });
 

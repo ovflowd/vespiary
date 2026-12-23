@@ -587,6 +587,14 @@ describe('tunnel status', () => {
     t.after(() => first.terminate());
 
     const closedFirst = once(first, 'close');
+    const resumed = await rawTunnel(primary.url, {
+      token,
+      nodeId: 'n_status',
+      session: 'session-first',
+    });
+
+    t.after(() => resumed.terminate());
+
     let answerPing = true;
     const second = await rawTunnel(primary.url, {
       token,
@@ -636,12 +644,14 @@ describe('tunnel status', () => {
       )
     );
     const response = await primary.adminFetch(
-      '/api/v1/cluster/tunnel/sessions?node=n_status&limit=1'
+      '/api/v1/cluster/tunnel/sessions?node=n_status&limit=3'
     );
     const page = await response.json();
-    assert.equal(page.sessions.length, 1);
+    assert.deepEqual(
+      page.sessions.map((/** @type {{reason:string}} */ row) => row.reason),
+      ['heartbeat timeout', 'node restarted', 'network lost']
+    );
     assert.equal(page.more, true);
-    assert.equal(page.sessions[0].reason, 'heartbeat timeout');
     assert.equal(page.sessions[0].firstConnection, false);
     assert.ok(summary.trackedSince <= page.sessions[0].connectedAt);
     await closedSecond;

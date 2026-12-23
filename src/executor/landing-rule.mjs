@@ -27,7 +27,7 @@ const review =
 
 /** @param {Iterable<string>} paths - Files
  * @returns {string} The first few names */
-function named(paths) {
+export function named(paths) {
   const names = [...paths];
   const rest = names.length > 5 ? ` and ${names.length - 5} more` : '';
   return names.slice(0, 5).join(', ') + rest;

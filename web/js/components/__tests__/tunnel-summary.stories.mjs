@@ -127,8 +127,8 @@ const day = {
 export const Errors = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('reconnecting')).toBeVisible();
-    await expect(canvas.getByText('down')).toBeVisible();
+    await expect(canvas.getByText('Reconnecting')).toBeVisible();
+    await expect(canvas.getByText('Down')).toBeVisible();
     const removed = await canvas.findByText('Retired worker');
     await expect(removed).toBeVisible();
     await expect(canvas.getByText('Disconnected')).toBeVisible();

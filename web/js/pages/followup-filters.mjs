@@ -1,4 +1,8 @@
-export const statuses = ['Open', 'Dismissed', 'Exported', 'Job queued'];
+export const statuses = ['Open', 'Job queued', 'Exported', 'Dismissed'];
+/** The daemon closes most of these by itself.
+ * @param {string} status - Stored state */
+export const statusLabel = status =>
+  status === 'Dismissed' ? 'Closed' : status;
 export const defaults = {
   search: '',
   project: '',
@@ -66,9 +70,7 @@ export function bulkScope(page, ids) {
   const queueable =
     selected.length > 0 &&
     selected.length <= 100 &&
-    selected.every(
-      item => !item.privateContext && item.projectId === selected[0].projectId
-    );
+    selected.every(item => item.projectId === selected[0].projectId);
   return {
     selected,
     queueable,

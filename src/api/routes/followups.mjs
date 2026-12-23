@@ -16,7 +16,13 @@ import {
 
 /** @import {RouteContext,Auth} from '../types.d.ts' */
 /** @import {FastifyInstance} from 'fastify' */
+const audience = z
+  .enum(['person', 'agents', 'checks'])
+  .describe(
+    'person needs a decision, agents can do without one, checks are failed checks no reviewed change caused. Everything but checks when left out.'
+  );
 export const followupQuery = z.strictObject({
+  for: audience.optional(),
   groupId: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -41,11 +47,21 @@ export const followupQuery = z.strictObject({
 export const dismissInput = z
   .strictObject({ reason: z.string().trim().max(500).optional() })
   .optional();
+const decision = z
+  .string()
+  .trim()
+  .max(2000)
+  .optional()
+  .describe('Your decision, for the agent');
 export const jobInput = z.strictObject({
   ids: z
     .array(z.string().regex(/^[a-f0-9]{64}$/))
     .min(1)
     .max(100),
+  note: decision,
+});
+export const cleanUpInput = z.strictObject({
+  project: z.string().min(1).max(200).describe('Project name or ID'),
 });
 export const exportInput = z.strictObject({
   issue: z.boolean().default(false),
@@ -57,11 +73,19 @@ export const exportInput = z.strictObject({
     ),
 });
 
+/** Only an administrator of every project reads follow-ups from private work.
+ * @param {Auth} auth - Requester
+ * @param {string[]|null} projects - Their projects */
+export const followupScope = (auth, projects) => ({
+  projects,
+  private: auth.role === 'admin' && projects === null,
+});
+
 /** @param {RouteContext} ctx - Routes
  * @param {Auth} auth - Requester */
 async function scopeFor(ctx, auth) {
   const projects = await readScope(ctx.services, auth);
-  return { projects, private: auth.role === 'admin' && projects === null };
+  return followupScope(auth, projects);
 }
 
 /** @param {FastifyInstance} app - API
@@ -101,8 +125,8 @@ const metricsRoute = {
   async handler(context, request) {
     const scope = await scopeFor(context, authOf(request));
     const metrics = await context.services.reviews.metrics(scope.projects);
-    const followUpCount = await context.services.followups.count(scope);
-    return { ...metrics, followUpCount };
+    const { person } = await context.services.followups.counts(scope);
+    return { ...metrics, followUpCount: person };
   },
 };
 
@@ -121,13 +145,21 @@ const registryRoutes = [
       const load = options.grouped ? service.groups : service.list;
       const page = await load(scope, options);
       const swarm = await context.services.settings.get('swarm');
-      const { enabled, paused, convergence } = swarm.review;
+      const { enabled, paused, convergence, autoCleanUp } = swarm.review;
       const items = await withExport(
         context,
         authOf(request).role === 'admin',
         page.items
       );
-      return { ...page, review: { enabled, paused, convergence }, items };
+      const open = await service.counts(scope);
+      const cleanUps = await service.cleanUps(scope);
+      return {
+        ...page,
+        review: { enabled, paused, convergence, autoCleanUp },
+        open,
+        cleanUps: cleanUps.map(({ due: _due, ...item }) => item),
+        items,
+      };
     },
   },
   {
@@ -158,8 +190,26 @@ const registryRoutes = [
      * @param request - HTTP request */
     async handler(context, request) {
       const scope = await scopeFor(context, authOf(request));
-      const { ids } = validate(jobInput, request.body);
-      return context.services.followups.queueJob(scope, ids, actorOf(request));
+      const { ids, note } = validate(jobInput, request.body);
+      return context.services.followups.queueJob(scope, ids, actorOf(request), {
+        note,
+      });
+    },
+  },
+  {
+    method: 'POST',
+    url: '/followups/clean-up',
+    preHandler: requireAdmin(),
+    /** @param context - Services
+     * @param request - HTTP request */
+    async handler(context, request) {
+      const scope = await scopeFor(context, authOf(request));
+      const { project } = validate(cleanUpInput, request.body);
+      return context.services.followups.cleanUp(
+        scope,
+        project,
+        actorOf(request)
+      );
     },
   },
 ];

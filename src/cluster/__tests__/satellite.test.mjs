@@ -248,6 +248,35 @@ describe('satellite cluster API', () => {
     await primary.services.queue.cancel(queued.id, { by: 'test' });
   });
 
+  it('takes back a job an older satellite returns whenever its target moved', async () => {
+    const token = await nodeToken('sat-older');
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    await client.join({
+      nodeId: 'n_older',
+      name: 'sat-older',
+      version: VERSION,
+    });
+    const queued = await primary.services.queue.enqueue(
+      { project: 'demo', title: 'long', prompt: 'p', maxAttempts: 1 },
+      { by: 'test' }
+    );
+    const leased = await client.lease({});
+    assert.equal(leased?.id, queued.id);
+    const returned = await client.fail(queued.id, leased.leaseToken, {
+      error: `blocked: stale base (${'a'.repeat(40)}). Recheck work on the updated base.`,
+      baseMoved: true,
+      retryable: true,
+      exitCode: 0,
+    });
+    assert.equal(returned.state, 'queued');
+    assert.equal(returned.attempts, 0);
+    assert.equal(returned.nodeAffinity, 'n_older');
+    assert.equal(returned.metadata.baseRequeues, 1);
+    const again = await client.lease({});
+    assert.equal(again?.metadata.baseRequeues, 1);
+    await primary.services.queue.cancel(queued.id, { by: 'test' });
+  });
+
   it('keeps a node id with the token that holds it until that token is revoked or expires', async () => {
     const first = await primary.services.tokens.create({
       label: 'sat-own',

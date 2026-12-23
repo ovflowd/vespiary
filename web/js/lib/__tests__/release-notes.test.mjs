@@ -6,6 +6,7 @@ import {
   releaseOrder,
   sectionsFor,
   updateReleases,
+  upstreamVersion,
 } from '../release-notes.mjs';
 
 it('keeps fenced examples and accepts linked Keep a Changelog headings', () => {
@@ -87,4 +88,22 @@ it('limits updates to unique releases after installation through the selected ta
   assert.deepEqual(updateReleases(rows, '1.2.0', '1.2.0'), [rows[4]]);
   assert.deepEqual(updateReleases(rows, '1.2.0', null), [rows[3]]);
   assert.deepEqual(updateReleases(rows, null, '1.0.0'), [rows[0]]);
+});
+
+it('reads the upstream version of a system package', () => {
+  const rows = [{ version: '1.9.0' }, { version: '1.9.1' }];
+  for (const [installed, latest] of [
+    ['1.9.0-1', '1.9.1-1'],
+    ['2:1.9.0-1ubuntu7.3+esm1', '2:1.9.1-0ubuntu1~24.04'],
+    ['1.9.0-3.fc41', '1.9.1-1.fc41'],
+  ]) {
+    const [from, to] = [installed, latest].map(version =>
+      upstreamVersion({ install: 'package' }, version)
+    );
+    assert.deepEqual(updateReleases(rows, from, to), [rows[1]]);
+  }
+  const prerelease = '0.3.0-rc.4';
+  assert.equal(upstreamVersion({ install: 'package' }, prerelease), prerelease);
+  assert.equal(upstreamVersion({ install: 'npm' }, '1.0.0-1'), '1.0.0-1');
+  assert.equal(upstreamVersion({ install: 'package' }, null), undefined);
 });

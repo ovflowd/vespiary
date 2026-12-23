@@ -2,7 +2,7 @@ import { satelliteReadiness } from '#cluster/lease-terms.mjs';
 
 import { LEASE_OFFERS } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
-import { routeJob } from './fallbacks.mjs';
+import { lacksModel, routeJob } from './fallbacks.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -16,6 +16,9 @@ import { schedulingMetadata } from './metadata.mjs';
  */
 
 const NO_PIN = 'no node has a usable account for this pin';
+
+/** @param {string} provider - Provider that needs a model */
+const noModel = provider => `no online node has a model for ${provider}`;
 
 /**
  * Keep what a node last offered, so a job it refuses can say why. Written
@@ -119,7 +122,10 @@ const refusal = async (deps, row, nodeId, policy) => {
     now,
   });
   if (decision === null) {
-    return unavailableReason(row, offer, accounts);
+    const waits = await lacksModel(deps, row);
+    return waits
+      ? noModel(row.provider)
+      : unavailableReason(row, offer, accounts);
   }
   if (!offer.remote || (decision && 'park' in decision)) {
     return null;
@@ -153,9 +159,13 @@ export const nodeHold = async (deps, row, nodes, policy) => {
   }
   let reason = null;
   for (const { id } of nodes) {
-    reason = await refusal(deps, row, id, policy);
-    if (!reason) {
+    const refused = await refusal(deps, row, id, policy);
+    if (!refused) {
       return null;
+    }
+    // A missing model is only the reason when every node lacks it.
+    if (!reason || refused !== noModel(row.provider)) {
+      reason = refused;
     }
   }
   return reason;

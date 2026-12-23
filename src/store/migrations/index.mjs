@@ -72,6 +72,7 @@ import * as issueEndpoints from './071_issue_endpoints.mjs';
 import * as hotReads from './072_hot_reads.mjs';
 import * as memoryVersions from './074_memory_versions.mjs';
 import * as alertLifecycle from './077_alert_lifecycle.mjs';
+import * as followupTriage from './078_followup_triage.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -151,4 +152,5 @@ export const MIGRATIONS = [
   hotReads,
   memoryVersions,
   alertLifecycle,
+  followupTriage,
 ];

@@ -22,7 +22,8 @@ In a review export set `VESPIARY_GATE_REPO` to the read-only checkout for Git hi
 
 The changed gate compares the working tree (including untracked files) with the merge base of
 HEAD and `origin/main`. Set `VESPIARY_TEST_BASE` for another base. It follows imports from Node
-tests and stories and runs affected stories in light mode at phone and desktop widths.
+tests and stories and runs affected stories in light mode at phone and desktop widths. Tests that
+read the whole source tree are listed in `scripts/affected.mjs`, so add a new one there.
 Use `npm run test:changed` or `npm run test:storybook:changed` for either suite alone.
 Shared setup, config, CSS, preview dependencies, package or selector edits, missing history,
 deletions and unknown inputs run both full suites in the gate. Changelog edits include docs

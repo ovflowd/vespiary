@@ -1,7 +1,15 @@
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, spyOn, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { CiChip, ProjectCi, CiSettings, CiActions, RefreshCi } from '../ci.mjs';
+import {
+  CiChip,
+  ProjectCi,
+  CiSettings,
+  CiActions,
+  KnownChecks,
+  RefreshCi,
+} from '../ci.mjs';
 
 const settings = { observe: true, notify: true, workflows: ['Build', 'Tests'] };
 const current = {
@@ -30,7 +38,7 @@ const project = {
 export default {
   title: 'Components/CI',
   component: CiChip,
-  subcomponents: { ProjectCi, CiSettings, CiActions, RefreshCi },
+  subcomponents: { ProjectCi, CiSettings, CiActions, KnownChecks, RefreshCi },
 };
 export const States = {
   render: () =>
@@ -68,5 +76,28 @@ export const Unreadable = {
     await expect(canvas.getByText(current.sha.slice(0, 12))).toBeVisible();
     await expect(canvas.getByRole('status')).toHaveTextContent('Retrying');
     await expect(canvas.queryByText('Create fix job')).toBeNull();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const KnownProblems = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      items: [
+        ['src/services/__tests__/review-convergence.test.mjs', 'retries', 41],
+        ['web/js/components/__tests__/logs.stories.mjs', 'Follow', 1],
+      ].map(([file, symbol, reports]) => ({
+        id: String(file),
+        reports,
+        seenAt: 1700000000000,
+        finding: { location: { file, symbol, line: 1 } },
+      })),
+    });
+    return () => get.mockRestore();
+  },
+  render: () => html`<${KnownChecks} project=${project} />`,
+  play: async ({ canvas }) => {
+    await canvas.findByText(/Reported 41 times/);
+    await expect(canvas.getByText(/Reported once/)).toBeVisible();
   },
 };

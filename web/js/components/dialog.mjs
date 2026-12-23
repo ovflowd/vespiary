@@ -22,6 +22,9 @@ import { usePrefixedId } from './ui.mjs';
 /** @import { Signal } from '@preact/signals' */
 /** @import { ConfirmOptions, ConfirmRequest, Markup, Submission } from '../types.d.ts' */
 
+/** Dialogs on screen, the top one last. */
+export const openDialogs = signal(/** @type {HTMLDialogElement[]} */ ([]));
+
 const DismissGuard = createContext(
   /** @type {((close: () => void) => Promise<void>) | null} */ (null)
 );
@@ -242,6 +245,7 @@ const useModalFocus = (ref, open, titleId, focusTitle) => {
     const dialog = ref.current;
     if (open && dialog?.isConnected && !dialog.open) {
       dialog.showModal();
+      openDialogs.value = [...openDialogs.value, dialog];
       if (focusTitle) {
         /** @type {HTMLElement | null} */ (
           dialog.querySelector(`#${CSS.escape(titleId)}`)
@@ -250,6 +254,9 @@ const useModalFocus = (ref, open, titleId, focusTitle) => {
     } else if (!open && dialog?.open) {
       dialog.close();
     }
+    return () => {
+      openDialogs.value = openDialogs.value.filter(item => item !== dialog);
+    };
   }, [open]);
 };
 /** Ask before abandoning an edited document. */

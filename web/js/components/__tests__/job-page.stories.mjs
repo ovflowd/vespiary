@@ -6,6 +6,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { jobPath, location, navigate } from '../../lib/router.mjs';
 import { JobFileTabs, JobPage, ResultBody } from '../../pages/job.mjs';
+import { JobComments } from '../../pages/job/comments.mjs';
 import { JobDetailsCard, JobTimeline } from '../../pages/job/job-details.mjs';
 import { JobHeader, PromptCard } from '../../pages/job/job-header.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
@@ -241,6 +242,98 @@ export const HeaderParentChain = {
 };
 
 /** @type {StoryObj<typeof JobHeader>} */
+export const HeaderLongParents = {
+  render: () => {
+    const parents = PARENTS.map((row, i) => ({
+      ...row,
+      title: `Keep the unsaved checkout address when the session expires, part ${i}`,
+    }));
+    return html`<${JobHeader}
+      job=${{
+        ...JOB,
+        stack: [
+          ...parents,
+          { ...JOB, type: 'fixOf', relatedId: parents.at(-1)?.id },
+        ],
+        relations: [parents.at(-1)],
+        relatedJobs: REVIEWS.slice(0, 1),
+      }}
+    />`;
+  },
+  play: async ({ canvas }) => {
+    for (const name of ['Parent', 'Root']) {
+      const label = canvas.getByText(name);
+      const line = Number.parseFloat(getComputedStyle(label).lineHeight);
+      await expect(label.offsetHeight).toBeLessThan(line * 1.5);
+    }
+    for (const link of canvas.getAllByRole('link', { name: /, part/ })) {
+      await expect(link.clientWidth).toBeGreaterThan(150);
+    }
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const HeaderOfReview = {
+  render: () =>
+    html`<${JobHeader}
+      job=${{
+        ...JOB,
+        id: 'j_review_1',
+        kind: 'review',
+        state: 'running',
+        metadata: { reviewRound: 1 },
+        relations: [{ ...JOB, type: 'reviewOf' }],
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Reviews this work, round 1' })
+    );
+    const sheet = await canvas.findByRole('dialog', { name: 'Job relations' });
+    const dialog = within(sheet);
+    await expect(
+      dialog.getByRole('link', { name: `#${JOB.id.slice(-8)}` })
+    ).toHaveAttribute('href', `#${jobPath(JOB.id)}`);
+    await expect(dialog.getByText('Succeeded')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const CommentErrors = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path.includes('before=')) {
+        throw new Error('Older comments are unavailable');
+      }
+      return {
+        comments: [
+          { id: 'jc_1', author: 'Alice', text: 'Done', createdAt: Date.now() },
+        ],
+        next: 'jc_1',
+      };
+    });
+    const post = spyOn(api, 'post').mockRejectedValue(
+      new Error('The comment is too long')
+    );
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  render: () => html`<${JobComments} job=${JOB} />`,
+  play: async ({ canvas }) => {
+    const older = await canvas.findByRole('button', { name: 'Older comments' });
+    await userEvent.click(older);
+    await canvas.findByText('Older comments are unavailable');
+    const box = canvas.getByRole('textbox', { name: 'Comment' });
+    await userEvent.type(box, 'A long report');
+    await userEvent.click(canvas.getByRole('button', { name: 'Post comment' }));
+    await canvas.findByText('The comment is too long');
+    await expect(box).toHaveValue('A long report');
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
 export const HeaderRunning = {
   play: async ({ canvas }) => {
     const trigger = canvas.getByRole('button', {
@@ -316,6 +409,39 @@ export const LocalBranch = {
     await expect(
       canvas.getByRole('link', { name: /Turn on pushing/ })
     ).toHaveAttribute('href', `#/projects?edit=${JOB.projectId}`);
+  },
+};
+
+/**
+ * The target moved while the job ran, and the branch conflicts with it.
+ *
+ * @type {StoryObj<typeof JobHeader>}
+ */
+export const TargetMoved = {
+  render: () =>
+    html`<div style="max-width: 32rem">
+      <${JobDetailsCard}
+        job=${{
+          ...JOB,
+          metadata: {
+            ...JOB.metadata,
+            baseCommit: 'a'.repeat(40),
+            targetCommit: 'b'.repeat(40),
+            targetConflicts: ['src/checkout/total.ts', 'package.json'],
+          },
+        }}
+        project=${PROJECT}
+      />
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/^Checked on/)).toBeVisible();
+    for (const commit of ['aaaaaaa', 'bbbbbbb']) {
+      await expect(canvas.getByText(commit)).toBeVisible();
+    }
+    await expect(
+      canvas.getByText(/^Conflicts with the target in src/)
+    ).toBeVisible();
   },
 };
 

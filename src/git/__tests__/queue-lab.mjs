@@ -229,7 +229,11 @@ export async function lab(t, policy) {
     const running = held;
     held = [];
     for (const job of running) {
-      await perform(job);
+      const { state } = await jobs.get(job.id);
+      // The executor stops a cancelled worker.
+      if (state !== 'cancelled') {
+        await perform(job);
+      }
     }
   }
   /** Drive one entry until it settles.

@@ -39,7 +39,7 @@ const PinCell = ({ remote }) => {
     return html`<${Badge}
       plain=${true}
       tone=${remote.protection === 'encrypt' ? 'ok' : 'warn'}
-      >${remote.protection === 'encrypt' ? 'encrypted' : 'signed only'}<//
+      >${remote.protection === 'encrypt' ? 'Encrypted' : 'Signed only'}<//
     >`;
   }
 

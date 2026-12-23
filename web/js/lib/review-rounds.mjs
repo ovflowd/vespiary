@@ -128,15 +128,38 @@ export function findingUrl(path, root, sha) {
   return `${base}${encodeURIComponent(sha)}/${segments.map(encodeURIComponent).join('/')}#${bitbucket ? 'lines-' : 'L'}${start}${range}`;
 }
 
-/** @param {any} next - Next valid round
+/** @param {string} text - Strict report */
+const fileOf = text => parseFinding(text).paths[0]?.replace(/:\d.*$/, '');
+
+/** A blocker can come back with another line or id. The daemon records which
+ * strict blockers recur. Structured ones match as in its `carried`, unless
+ * their id names another finding of this round.
+ * @param {any} round - Saved review
+ * @param {any} next - Next valid round
  * @param {any} item - Structured finding
  * @param {string} text - Strict report */
-function repeatedIn(next, item, text) {
-  return item?.id
-    ? next?.findings?.some(
-        (/** @type {any} */ other) => other.id === item.id && other.blocks
-      )
-    : next?.blockers?.includes(text);
+function repeatedIn(round, next, item, text) {
+  if (!item?.id) {
+    const file = fileOf(text);
+    return (
+      next.blockers?.includes(text) ||
+      next.recurring?.some((/** @type {string} */ id) => {
+        const other = fileOf(next.blockers[Number(id.slice(1)) - 1]);
+        return !file || !other || file === other;
+      })
+    );
+  }
+  const known = new Set(round.findings.map((/** @type {any} */ f) => f.id));
+  return next.findings?.some(
+    (/** @type {any} */ other) =>
+      other.blocks &&
+      (other.id === item.id ||
+        (other.origin === 'previous-unfixed' &&
+          !known.has(other.id) &&
+          other.location.file === item.location.file &&
+          (other.location.symbol === item.location.symbol ||
+            other.class === item.class)))
+  );
 }
 
 /** @param {any} round - Review
@@ -151,15 +174,11 @@ function responseFor(round, blocker, index) {
   );
 }
 
-/** @param {any} response - Fix report
+/** @param {any} round - Saved review
  * @param {any} next - Next completed review
- * @param {any} item - Structured decision
- * @param {string} text - Strict report */
-function findingStatus(response, next, item, text) {
-  const fixed =
-    response?.status === 'fixed' && next && !repeatedIn(next, item, text);
-  return fixed ? 'Fixed in next round' : 'Open';
-}
+ * @param {{item:any,text:string,response:any}} row - Finding and fix report */
+const isFixed = (round, next, { item, text, response }) =>
+  response?.status === 'fixed' && next && !repeatedIn(round, next, item, text);
 
 /** @param {any} round - Saved review
  * @param {boolean} blocker - Severity
@@ -167,8 +186,15 @@ function findingStatus(response, next, item, text) {
 const findingPosition = (round, blocker, index) =>
   blocker ? index : (round.blockers?.length ?? 0) + index;
 
-/** Follow-ups are filed for non-blockers first, then for any blockers
- * accepted at triage. Keep unmatched links at round level for old reports.
+/** @param {any} round - Saved review
+ * @param {any} item - Structured finding
+ * @param {string[]} links - Follow-ups of older rounds, in the order of their findings
+ * @returns {string|undefined} The record it was filed as */
+const followUpOf = (round, item, links) =>
+  item && (round.filed?.[item.id] ?? links.shift());
+
+/** Older rounds filed a follow-up for every non-blocker first, then for any
+ * blocker accepted at triage. Keep their unmatched links at round level.
  * @param {any} round - Saved review
  * @param {any} [next] - Next completed review */
 export function findingRows(round, next) {
@@ -191,8 +217,10 @@ export function findingRows(round, next) {
         ...describe(item, text),
         text,
         response,
-        followUp: item ? links.shift() : undefined,
-        status: findingStatus(response, next, item, text),
+        followUp: followUpOf(round, item, links),
+        status: isFixed(round, next, { item, text, response })
+          ? 'Fixed in next round'
+          : 'Open',
       });
     }
   }

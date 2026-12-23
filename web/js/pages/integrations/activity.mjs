@@ -139,7 +139,10 @@ export const Activity = ({ receipts, category, q, names, hub }) => {
     row =>
       row &&
       (!category || row.category === category) &&
-      (!names || names.includes(row.name) || names.includes(row.data?.kind)) &&
+      (!names ||
+        [row.name, row.data?.kind, row.data?.provider].some(name =>
+          names.includes(name)
+        )) &&
       (!hub ||
         !(row.data?.hub ?? row.hub) ||
         (row.data?.hub ?? row.hub) === hub) &&

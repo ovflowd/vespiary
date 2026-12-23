@@ -1,5 +1,7 @@
+import { MAX_LISTED } from './constants.mjs';
+import { recordAnswers } from './decisions.mjs';
 import { doctorAction, observeDoctor } from './doctor-policy.mjs';
-import { nudgeText, workForTimeouts } from './messages.mjs';
+import { nudgeText, validDecision, workForTimeouts } from './messages.mjs';
 import { classifyPane, promptInput } from './pane.mjs';
 import { endAlerts } from './start-backoff.mjs';
 
@@ -58,9 +60,17 @@ const setBlocker = (state, reason) => {
 const wakeDoctor = async (driver, pending) => {
   const { runtime } = driver;
   const now = runtime.clock.now();
-  const delivery = await driver.typeLine(nudgeText(pending), {
+  const approvals = pending.approvals
+    .filter(validDecision)
+    .slice(0, MAX_LISTED);
+  const approvalRefs = approvals.map(item => item.ref);
+  /** A turn can also be confirmed on a later pass. */
+  const onReply = () => recordAnswers(runtime, approvalRefs);
+  const delivery = await driver.typeLine(nudgeText({ ...pending, approvals }), {
     kind: 'direct',
     requests: pending.requests,
+    approvalRefs,
+    onReply,
   });
   if (delivery === 'uncertain') {
     runtime.guard.wakeReason = 'delivery uncertain';
@@ -68,6 +78,7 @@ const wakeDoctor = async (driver, pending) => {
   }
   if (delivery === 'sent') {
     runtime.guard.lastNudgeAt = now;
+    await onReply();
     await runtime.logNudge({ by: 'doctor', reason: 'stale status' });
   }
 };

@@ -252,6 +252,16 @@ export const RetiredWithoutAudit = {
 };
 
 /** @type {StoryObj} */
+export const NoQueues = {
+  render: () => page([]),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('link', { name: 'Merge queue settings' })
+    ).toHaveAttribute('href', '#/settings/mergeQueue');
+  },
+};
+
+/** @type {StoryObj} */
 export const EmptyTabs = {
   parameters: { entries: [] },
   play: async ({ canvas }) => {

@@ -67,7 +67,8 @@ function declaration(item, initial) {
 /** @param {{item:any}} props - Published tools and inherited approval policy */
 function ToolAccess({ item }) {
   const server = item.category === 'servers';
-  const tools = item.server?.tools ?? item.tools ?? [];
+  const declared = item.update?.server ?? item.server ?? item;
+  const tools = declared.tools ?? [];
   return html`<p>
       ${server ? 'File access depends on sandbox policy.' : 'Instructions can direct agents to use their existing file, network and tool access. Tool approvals follow the job policy.'}
     </p>
@@ -81,9 +82,7 @@ function ToolAccess({ item }) {
                 html`<tr>
                   <td>${tool.name}</td>
                   <td>${tool.description ?? 'Not declared'}</td>
-                  <td>
-                    ${tool.policy ?? item.server?.policy ?? item.policy ?? 'ask'}
-                  </td>
+                  <td>${tool.policy ?? declared.policy ?? 'ask'}</td>
                 </tr>`
             )}<//
           >`

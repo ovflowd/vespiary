@@ -5,22 +5,28 @@ import { html } from '../lib/html.mjs';
 import { sentence } from '../lib/review-rounds.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath, location } from '../lib/router.mjs';
-import { decideApproval } from '../pages/approvals/decide.mjs';
 import { ActionButton, IconActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { RelatedRunAgain } from './job-actions.mjs';
+import { FreshReview, OwnerActions } from './review-decisions.mjs';
 import { ReviewProblem } from './review-problem.mjs';
 import { ReviewCommit, ReviewRounds } from './review-rounds.mjs';
 import { SkeletonText } from './skeleton.mjs';
 import { Toggletip } from './tooltip.mjs';
 import { Badge, Card } from './ui.mjs';
 
+/** Accepting the findings ends the loop, but the merge queue still wants an
+ * approved review. A blocker then remains in the last round.
+ * @param {any} pilot - Review loop */
+const accepted = pilot =>
+  pilot.status === 'approved' && pilot.counts?.at(-1) > 0;
+
 /** @param {any} pilot - Review loop */
 export const loopStatus = pilot => {
   const text = [
     pilot.round && `Round ${pilot.round} of ${pilot.limit}`,
     pilot.automatic && 'extended automatically',
-    pilot.status && statusLabel(pilot.status),
+    pilot.status && statusLabel(pilot),
   ]
     .filter(Boolean)
     .join(', ');
@@ -29,7 +35,7 @@ export const loopStatus = pilot => {
 
 /** @param {any} pilot - Current review loop */
 export const loopLabel = pilot =>
-  `Review loop${pilot.round ? `: round ${pilot.round}/${pilot.limit}` : ''}${pilot.automatic ? ', extended automatically' : ''}${pilot.status ? `, ${statusLabel(pilot.status)}` : ''}`;
+  `Review loop${pilot.round ? `: round ${pilot.round}/${pilot.limit}` : ''}${pilot.automatic ? ', extended automatically' : ''}${pilot.status ? `, ${statusLabel(pilot)}` : ''}`;
 
 /** @param {{job:any}} props - Work, review or fix */
 export const AutopilotBadge = ({ job }) =>
@@ -113,7 +119,7 @@ export function ReviewChip({ job }) {
   }
   const label = pilot.round
     ? loopLabel({ round: pilot.round, limit: pilot.limit })
-    : `Review loop: ${statusLabel(pilot.status)}`;
+    : `Review loop: ${statusLabel(pilot)}`;
   if (pilot.root && pilot.root !== job.id) {
     return html`<a class="badge info" href=${href(jobPath(pilot.root))}
       >${label}</a
@@ -193,18 +199,17 @@ export function ReviewHistory({ job, reload, approval }) {
   />`;
 }
 
-/** @param {{approval:any,reload:()=>void}} props - Allowed owner decisions */
-function OwnerActions({ approval, reload }) {
-  const choices = approval?.detail?.choices ?? [];
-  /** @param {'approve'|'land'} decision - Owner choice */
-  const decide = async decision => {
-    const changed = await decideApproval(approval, decision);
-    if (changed) {
-      reload();
-    }
-  };
-  return html` ${choices.includes('another') && html`<${ActionButton} class="small primary" opensDialog onClick=${() => decide('approve')}>Run another round<//>`}
-  ${choices.includes('land') && html`<${ActionButton} class="small" opensDialog onClick=${() => decide('land')}>Land as is<//>`}`;
+/** @param {{pilot:any,active:boolean,owner:boolean}} props - Current phase */
+function LoopBadge({ pilot, active, owner }) {
+  if (accepted(pilot)) {
+    return html`<${Badge} tone="warn">Findings accepted<//>`;
+  }
+  const waiting = pilot.status === 'paused' || owner;
+  const finishedTone = pilot.status === 'approved' ? 'ok' : 'neutral';
+  const progressTone = active ? 'info' : finishedTone;
+  return html`<${Badge} tone=${waiting ? 'warn' : progressTone}
+    >${sentence(pilot.status || 'pending')}<//
+  >`;
 }
 
 /** @param {{pilot:any,child:boolean,active:boolean,open:boolean,setOpen:(open:boolean)=>void,change:(action:string)=>Promise<void>,owner:boolean,approval:any,reload:()=>void}} props - Header actions */
@@ -220,20 +225,16 @@ function LoopHeader({
   reload,
 }) {
   const paused = pilot.status === 'paused';
-  const waiting = paused || owner;
   const policy = pilot.policy;
-  const finishedTone = pilot.status === 'approved' ? 'ok' : 'neutral';
-  const progressTone = active ? 'info' : finishedTone;
   const view = html`<${Icon} name="clock" /> View rounds`;
   return html`
-    <${Badge} tone=${waiting ? 'warn' : progressTone}
-      >${sentence(pilot.status || 'pending')}<//
-    >
+    <${LoopBadge} pilot=${pilot} active=${active} owner=${owner} />
     ${policy && html`<${Badge} plain>${sentence(policy)} policy<//>`}
     <${Rounds} pilot=${pilot} />
     <${ReviewProgress} pilot=${pilot} />
     <div class="row review-actions control-row" data-size="small">
       ${!child && owner && isAdmin() && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
+      ${!child && accepted(pilot) && isAdmin() && html`<${FreshReview} id=${pilot.reviewId} reload=${reload} />`}
       ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
       ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}
     </div>
@@ -322,9 +323,11 @@ function description(job, pilot) {
     case 'needs owner decision':
       return 'The owner needs to decide how to proceed.';
     case 'approved':
-      return 'Review approved. The work is ready to land.';
+      return accepted(pilot)
+        ? 'Findings accepted. The merge queue still needs a fresh approved review of this commit.'
+        : 'Review approved. The work is ready to land.';
     case 'stopped':
-      return 'The review loop was cancelled.';
+      return 'The review loop stopped.';
     case 'fix failed':
       return 'The fix failed. Check the fix job before continuing.';
     case 'review cancelled':
@@ -336,12 +339,12 @@ function description(job, pilot) {
   }
 }
 
-/** @param {string} status - Loop phase */
-function statusLabel(status) {
-  if (status === 'approved') {
-    return 'ready to land';
+/** @param {any} pilot - Review loop */
+function statusLabel(pilot) {
+  if (pilot.status === 'approved') {
+    return accepted(pilot) ? 'findings accepted' : 'ready to land';
   }
-  return status === 'fixing' ? 'awaiting fix' : status;
+  return pilot.status === 'fixing' ? 'awaiting fix' : pilot.status;
 }
 
 /** @param {{paused:boolean,change:(action:string)=>Promise<void>}} props - Loop actions */

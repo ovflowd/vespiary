@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { findingStatus, reviewNumber } from '../review-history.mjs';
+import { findingStatus, reviewNumber, roundLabel } from '../review-history.mjs';
 
 it('marks only explicitly linked findings as filed', () => {
   const title = 'Same title';
@@ -30,6 +30,10 @@ it('keeps review numbers and dispute rulings across failed attempts', () => {
       { reviewedSha: 'b', rulings: [{ id: 'B1', status: 'dismissed' }] },
     ];
     assert.equal(reviewNumber(history, failures), 1);
+    assert.equal(roundLabel(history, failures), 'Round 1');
+    if (failures) {
+      assert.equal(roundLabel(history, 0), 'Round 1, failed attempt');
+    }
     assert.equal(reviewNumber(history, history.length - 1), 2);
     assert.equal(reviewNumber(history, failures, { round: 4 }), 4);
     assert.equal(

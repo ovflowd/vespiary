@@ -1,7 +1,9 @@
+import { useState } from 'preact/hooks';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { DraftProvider, DraftTitle } from '../draft-status.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { PriorityBadge, PriorityDialog } from '../job-priority.mjs';
 import { JobModelButton } from '../model-picker.mjs';
@@ -94,6 +96,60 @@ export const QueuedJob = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Cancel' })
     );
+  },
+};
+
+/** @type {StoryObj<typeof PriorityBadge>} */
+export const CancelledPriorityEdit = {
+  render: () =>
+    html`<${DraftProvider} scope="cancelled-priority">
+      <${DraftTitle} title="Queue" />
+      <${JobActions} labelled job=${JOB} reload=${() => {}} />
+    <//>`,
+  play: async ({ canvas }) => {
+    const open = canvas.getByRole('button', {
+      name: `Priority of ${JOB.title}`,
+    });
+    for (const leave of ['Cancel', 'Close']) {
+      await userEvent.click(open);
+      const editor = await canvas.findByRole('dialog', {
+        name: 'Job priority',
+      });
+      const dialog = within(editor);
+      const input = dialog.getByRole('spinbutton', { name: 'Priority' });
+      await expect(input).toHaveValue(2);
+      await userEvent.clear(input);
+      await userEvent.type(input, '65');
+      await waitFor(() => expect(document.title).toMatch(/unsaved/i));
+      await userEvent.click(dialog.getByRole('button', { name: leave }));
+      await waitFor(() => expect(document.title).not.toMatch(/unsaved/i));
+    }
+  },
+};
+
+/** @type {() => void} */
+let startJob;
+
+/** @type {StoryObj<typeof PriorityBadge>} */
+export const JobStartsDuringPriorityEdit = {
+  render: () => {
+    const [state, setState] = useState(JOB.state);
+    startJob = () => setState('running');
+    return html`<${DraftProvider} scope="started-priority">
+      <${DraftTitle} title="Queue" />
+      <${JobActions} labelled job=${{ ...JOB, state }} reload=${() => {}} />
+    <//>`;
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: `Priority of ${JOB.title}` })
+    );
+    const input = await canvas.findByRole('spinbutton', { name: 'Priority' });
+    await userEvent.type(input, '5');
+    await waitFor(() => expect(document.title).toMatch(/unsaved/i));
+    startJob();
+    await waitFor(() => expect(document.title).not.toMatch(/unsaved/i));
+    await expect(canvas.queryByRole('dialog')).toBeNull();
   },
 };
 

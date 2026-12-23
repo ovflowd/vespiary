@@ -1,4 +1,5 @@
 import { isSecretField } from '../../components/schema-fields.mjs';
+import { rowsOfFallbacks } from '../../components/schema-form.mjs';
 import { fieldValue, sameValue } from '../../lib/draft-store.mjs';
 import { MANAGED_ELSEWHERE } from '../../lib/settings-labels.mjs';
 import { useDraftForm } from '../../lib/use-draft-form.mjs';
@@ -39,6 +40,16 @@ function fieldsOf(schema, value, section, prefix = '') {
   );
 }
 
+/**
+ * Adds the rows the swarm form edits, so that a change of the list elsewhere
+ * is noticed like one of any other field.
+ * @param {string} section - Settings section
+ * @param {any} value - Stored section */
+export const draftValue = (section, value) =>
+  section === 'swarm'
+    ? { ...value, fallbackRows: rowsOfFallbacks(value) }
+    : value;
+
 /** @param {string} section - Settings section
  * @param {any} schema - Section schema
  * @param {import('../../types.d.ts').Resource<import('../../types.d.ts').SettingsEntry | undefined>} entry - Shared settings */
@@ -47,7 +58,7 @@ export function useSectionDraft(section, schema, entry) {
   return useDraftForm({
     key: 'settings',
     entityId: section,
-    serverValue: value,
+    serverValue: draftValue(section, value),
     revision: entry.data?.version,
     fields: {
       ...fieldsOf(schema, value, section),

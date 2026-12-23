@@ -15,6 +15,7 @@ import { claimTools } from './tools/claims.mjs';
 import { confirmsDestructive } from './tools/confirm.mjs';
 import { decisionTools } from './tools/decisions.mjs';
 import { fleetTools } from './tools/fleet.mjs';
+import { followupTools } from './tools/followups.mjs';
 import { historyTools } from './tools/history.mjs';
 import { integrationTools } from './tools/integrations.mjs';
 import { issueTools } from './tools/issues.mjs';
@@ -54,7 +55,7 @@ import { statusTools } from './tools/status.mjs';
 export const TOOL_GROUPS = Object.freeze([
   { title: 'Status and usage', tools: statusTools },
   { title: 'Queue', tools: queueTools },
-  { title: 'Jobs', tools: [...jobTools, ...historyTools] },
+  { title: 'Jobs', tools: [...jobTools, ...historyTools, ...followupTools] },
   { title: 'Requests', tools: requestTools },
   { title: 'Memory', tools: memoryTools },
   { title: 'Issues', tools: issueTools },

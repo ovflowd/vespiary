@@ -6,12 +6,27 @@ import {
   policyFor as reviewPolicyFor,
 } from '#services/review/policy.mjs';
 
+import { dismiss } from './gate-workers.mjs';
 import { incidents, joined, resolveApproval } from './queue-alerts.mjs';
 import { digest, laneFor } from './queue-policy.mjs';
+import { group } from './queue-summary.mjs';
 /** @import {Project, Job, Services} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Lane,Enrollment} from './merge.mjs' */
+/** @import {Lane,Entry,Enrollment} from './merge.mjs' */
 const ns = 'merge.queue';
+
+/** A failed entry keeps its workers as evidence until someone retries it.
+ * @param {Entry[]} entries - Queue
+ * @returns {string[]} Integrations, checks and conflict repairs that still count */
+const workersOf = entries =>
+  entries
+    .flatMap(e =>
+      group(e) === 'Retired'
+        ? []
+        : [e.integration, ...(e.checks ?? []), e.repair?.active]
+    )
+    .filter(id => id !== undefined);
+
 /** Resolve the lane under the same policy for owner decisions and queue requests.
  * @param {{services: Pick<Services, 'settings'|'kv'>}} ctx - Queue settings and storage
  * @param {Project} p - Project
@@ -70,6 +85,12 @@ export async function saveLane(ctx, old, next) {
     const saved = await kv.compareAndSet(ns, old.key, stored, next);
     if (!saved) {
       throw conflict('Queue changed');
+    }
+    const needed = new Set(workersOf(next.entries));
+    for (const id of new Set(workersOf(old.entries))) {
+      if (!needed.has(id)) {
+        await dismiss(ctx, id, 'The merge queue no longer needs this job');
+      }
     }
     await ctx.services.eventsLog.append('merge.updated');
   });

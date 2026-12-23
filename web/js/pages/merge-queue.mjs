@@ -43,7 +43,7 @@ export function MergeList({ resource, projects = [], approvals = false }) {
       loading=${resource.loading}
       skeleton=${html`<${SkeletonCard} shape="table" columns=${5} label="Loading merge queue" />`}
     >
-      ${!resource.data?.length && html`<p>Enable branch pushes and set a default branch on a Git project to use the merge queue.</p>`}
+      ${!resource.data?.length && html`<p>Turn on the merge queue in <a href=${href('/settings/mergeQueue')}>Merge queue settings</a>, then enable branch pushes and set a default branch on a Git project.</p>`}
       ${resource.data?.map((/** @type {any} */ lane) => html`<${MergeLane} key=${lane.key} lane=${lane} project=${projects.find(p => p.id === lane.project)} prefix=${lanePrefix(lane, resource.data.length)} approvals=${approvals} reload=${resource.reload} />`)}
     <//>
   </div>`;

@@ -118,6 +118,7 @@ describe('settings schema', () => {
         maxRounds: 7,
         convergence: 'converge',
         autoShipWhenTriaged: false,
+        autoCleanUp: false,
         softLimit: 4,
       },
     });

@@ -163,6 +163,7 @@ export function Installed({
     matches
   );
   const transfers = modelTransfers(nodes, query);
+  const unreachable = unreachableNodes(nodes, query);
   const ready = !failed && !loading && !list.loading && !list.error;
   const filtered = ['q', 'node', 'category', 'status'].some(key =>
     query.get(key)?.trim()
@@ -170,11 +171,12 @@ export function Installed({
   const groups = Object.keys(GROUP_TITLES).filter(
     group =>
       connections.some(item => item.group === group) ||
-      (ready && !filtered && !extra.some(row => row.category === group))
+      (ready && !filtered && isEmptyGroup(group, extra, unreachable))
   );
   const empty = !connections.length && !extra.length && !transfers.length;
   return html`<div class="stack">
-    ${empty && ready ? installedEmpty(query, filtered) : null}
+    ${unreachable.map(entry => html`<p class="muted">${modelNodeLabel(entry.node)} · ${entry.error}</p>`)}
+    ${empty && ready && !unreachable.length ? installedEmpty(query, filtered) : null}
     ${
       transfers.length
         ? html`<section class="stack">
@@ -233,6 +235,27 @@ function installedPins(pins) {
       };
     });
 }
+
+/** Nodes whose models are unknown, so an empty result proves nothing.
+ * @param {any[]} nodes - Runtime inventory
+ * @param {URLSearchParams} query - Inventory filters */
+const unreachableNodes = (nodes, query) =>
+  nodes.filter(
+    entry =>
+      entry.error &&
+      [null, '', entry.node.id].includes(query.get('node')) &&
+      [null, '', 'models'].includes(query.get('category'))
+  );
+
+/** The empty agent card says there are no local models, which takes an answer
+ * from every node.
+ * @param {string} group - Integration group without connections
+ * @param {any[]} extra - Installed models, tools and publications
+ * @param {any[]} unreachable - Nodes that gave no answer */
+const isEmptyGroup = (group, extra, unreachable) =>
+  !(group === 'agent' && unreachable.length) &&
+  !extra.some(row => row.category === group);
+
 /** @param {any[]} nodes - Live model transfers
  * @param {URLSearchParams} query - Inventory filters */
 function modelTransfers(nodes, query) {

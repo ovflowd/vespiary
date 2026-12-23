@@ -154,7 +154,10 @@ export const spawnTools = [
     /** @param args - Work
      * @param call - Caller */
     run(args, call) {
-      return spawn(call, args.job, args.parts, false);
+      // A refused part must not leave the parts before it queued.
+      return call.services.kv.transaction(() =>
+        spawn(call, args.job, args.parts, false)
+      );
     },
   }),
 ];

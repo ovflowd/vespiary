@@ -1,5 +1,6 @@
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { currentBranchRules } from '#services/job-branch.mjs';
+import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 
 import { MINTED_NAMESPACE, WORKFLOW_PERMISSION } from './constants.mjs';
 import { apiCredential, transportFor } from './credentials.mjs';
@@ -10,6 +11,7 @@ import {
   relativeRepository,
 } from './hosts.mjs';
 import { revokeInstallationToken, revokeProjectToken } from './minting.mjs';
+import { laneFor } from './queue-policy.mjs';
 import { parseRemote } from './remote.mjs';
 import { checkTransportExpiry } from './transport.mjs';
 
@@ -255,15 +257,43 @@ async function pushProject(settings, project, { account, repo }) {
 }
 
 /**
+ * Whether a review or the merge queue checks finished work before it lands.
+ * No job pushes to its target. Without either of them, the branch it leaves is
+ * the last thing Vespiary checks, and a person or the Git host merges it.
+ *
+ * @param {Services['settings']} settings - Instance settings
+ * @param {Project} project - The job's project
+ * @param {string | null | undefined} target - Branch the work is for, or
+ * null for the default
+ * @returns {Promise<boolean>} True when another check follows
+ */
+async function checkedLater(settings, project, target) {
+  const review = await reviewPolicyFor(settings, project);
+  if (review.enabled) {
+    return true;
+  }
+  const lane = await laneFor(
+    { services: { settings } },
+    project,
+    target ?? project.defaultBranch ?? undefined
+  ).catch(() => null);
+  return lane !== null;
+}
+
+/**
  * Build the executor's transport, identity and signing grant on the primary.
  * The legacy tools field stays null for satellites running older releases.
  *
  * @param {GrantDeps} deps - Services and host access
- * @param {{ jobId: string, projectId: string, purpose: GrantPurpose, mode: Job['mode'] }}
- * request - The job, its project, what the grant is for and the job's mode
+ * @param {{ jobId: string, projectId: string, purpose: GrantPurpose, mode: Job['mode'], baseRef?: string | null }}
+ * request - The job, its project, what the grant is for, the job's mode and
+ * the branch its work is for
  * @returns {Promise<GitGrant>} The grant
  */
-export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
+export const buildGrant = async (
+  deps,
+  { jobId, projectId, purpose, mode, baseRef }
+) => {
   const project = await deps.services.projects.find(projectId);
   if (!project) {
     throw notFound(`project ${projectId} not found`);
@@ -279,7 +309,9 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
     notes: [],
   };
   const { settings } = deps.services;
-  if (purpose !== 'job') {
+  if (purpose === 'job') {
+    grant.checkedLater = await checkedLater(settings, project, baseRef);
+  } else {
     grant.branchRules = await currentBranchRules(project, settings);
   }
   if (purpose === 'commit') {

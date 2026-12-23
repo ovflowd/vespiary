@@ -15,7 +15,7 @@ const REVIEW_CHOICES = new Map([
   ['another', 'One more round'],
   ['three', 'Three more rounds'],
   ['sweep', 'Class sweep'],
-  ['land', 'Land as is with follow-ups'],
+  ['land', 'Accept findings and file follow-ups'],
   ['cancel', 'Cancel loop'],
 ]);
 

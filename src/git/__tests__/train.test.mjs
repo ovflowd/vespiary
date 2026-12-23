@@ -377,17 +377,7 @@ it('preserves independently reviewed deletions across fixOf links', async () => 
 });
 
 it('prefers independent tree verification over integration reports', async () => {
-  const complete = 'INTEGRATED\nEQUIVALENCE: COMPLETE';
-  for (const [report, present, accepted] of /** @type {const} */ ([
-    [
-      'INTEGRATED\nTarget already contains part one but part two is missing',
-      true,
-      false,
-    ],
-    [`${complete}\nOnly part one is present`, true, false],
-    [complete, false, false],
-    [complete, true, true],
-  ])) {
+  for (const present of [false, true]) {
     await using t = await createTestServices();
     const { add, step, finish, reviewed, copy, different, run } =
       await patches(t);
@@ -398,15 +388,19 @@ it('prefers independent tree verification over integration reports', async () =>
     await run('branch', '-f', 'main', moved);
     const stillRunning = await step();
     assert.equal(stillRunning.integration, first.integration);
-    await finish(report, {
-      baseCommit: moved,
-      commit: moved,
-      committed: false,
-      commits: 0,
-    });
+    const job = await t.services.jobs.get(String(first.integration));
+    assert.equal(job.state, present ? 'cancelled' : 'queued');
+    if (!present) {
+      await finish('INTEGRATED\nEQUIVALENCE: COMPLETE', {
+        baseCommit: moved,
+        commit: moved,
+        committed: false,
+        commits: 0,
+      });
+    }
     const done = await step();
     assert.equal(done.state, present ? 'landed-equivalent' : 'failed');
-    if (accepted) {
+    if (present) {
       assert.equal(done.observedBase, moved);
       assert.ok(
         t.eventsOf('alert').some(e => e.data.resolves === 'review.autopilot')

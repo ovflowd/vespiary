@@ -46,6 +46,14 @@ const pendingApprovals = current => current.approvals.pending;
  */
 const suggestedMemories = current => current.memories?.pending ?? 0;
 
+/**
+ * Follow-ups only a person can decide on.
+ *
+ * @param {Status} current - GET /status
+ * @returns {number} Follow-ups agents cannot carry on with
+ */
+const followupsToDecide = current => current.followups?.person ?? 0;
+
 /** @type {NavItem[]} */
 const NAV = [
   { path: '/', label: 'Overview', icon: 'overview', group: 'Operate' },
@@ -56,7 +64,13 @@ const NAV = [
     group: 'Operate',
     count: suggestedMemories,
   },
-  { path: '/followups', label: 'Follow-ups', icon: 'flag', group: 'Operate' },
+  {
+    path: '/followups',
+    label: 'Follow-ups',
+    icon: 'flag',
+    group: 'Operate',
+    count: followupsToDecide,
+  },
   {
     path: '/queue',
     label: 'Queue',

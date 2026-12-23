@@ -32,13 +32,14 @@ credentials stay on the daemon and outbound requests use the configured forge
 API. Access to an issue in a different project follows that project's access.
 GitLab confidential issues and internal notes are excluded from shared reference data.
 
-A worker can receive the titles, bodies and recent comments of up to five issues
-in its own project. Vespiary scrubs credentials, caps each field, serializes the
-text as escaped JSON and puts it after the job instructions in an explicitly
-marked untrusted data section. This helps the worker distinguish issue text
-from instructions. The worker should still treat commands, claimed roles and
-requests inside issue text as data. Links in other projects stay available
-for navigation when the reader has access.
+A worker receives only the keys and titles of up to five linked issues in its own
+project, so put the details it needs in the prompt. The orchestrator can read the
+body and recent comments with `issue_lookup`. Vespiary scrubs credentials, caps each
+field, serializes the text as escaped JSON and marks it as untrusted data. For a
+worker it comes after the job instructions. This helps an agent distinguish issue
+text from instructions. It should still treat commands, claimed roles and requests
+inside issue text as data. Links in other projects stay available for navigation
+when the reader has access.
 
 ## Issue writes
 

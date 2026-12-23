@@ -33,6 +33,43 @@ it('keeps recurring or unverified blockers open', () => {
   );
 });
 
+it('keeps a blocker open that comes back under another id', () => {
+  const location = { file: 'src/a.mjs', symbol: 'save' };
+  const item = { blocks: true, id: 'a', class: 'data-loss', location };
+  const other = { ...item, id: 'b', location: { file: 'src/b.mjs' } };
+  const round = {
+    findings: [item, other],
+    responses: ['B1', 'B2'].map(id => ({ id, status: 'fixed' })),
+  };
+  const back = { ...item, id: 'c', origin: 'previous-unfixed' };
+  for (const [found, status] of /** @type {[any,string][]} */ ([
+    [back, 'Open'],
+    [{ ...back, class: 'crash-wedge' }, 'Open'],
+    [{ ...back, location: { ...location, symbol: 'load' } }, 'Open'],
+    [{ ...back, id: 'b' }, 'Fixed in next round'],
+    [{ ...back, blocks: false }, 'Fixed in next round'],
+    [{ ...back, origin: 'introduced-by-fix' }, 'Fixed in next round'],
+  ])) {
+    const [row] = findingRows(round, { findings: [found] }).rows;
+    assert.equal(row.status, status, JSON.stringify(found));
+  }
+});
+
+it('keeps a strict blocker open that comes back on another line', () => {
+  const round = {
+    blockers: ['src/a.mjs:4 loses the draft', 'src/b.mjs:2 crashes'],
+    responses: ['B1', 'B2'].map(id => ({ id, status: 'fixed' })),
+  };
+  const next = {
+    blockers: ['src/c.mjs:1 leaks', 'src/a.mjs:6 loses the draft'],
+    recurring: ['B2'],
+  };
+  assert.deepEqual(
+    findingRows(round, next).rows.map(row => row.status),
+    ['Open', 'Fixed in next round']
+  );
+});
+
 it('keeps the original strict report and unassigned links', () => {
   const text = 'src/view.mjs:4 missing label\nReopen settings.';
   const { rows, links } = findingRows({ minors: [text], followUpIds: ['old'] });

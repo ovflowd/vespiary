@@ -70,7 +70,7 @@ describe('queue push badge', () => {
     assert.equal(found?.props.tone, 'warn');
     assert.equal(found?.props.plain, true);
     assert.match(found?.props.detail ?? '', /GH013: unverified signature/);
-    assert.equal(found?.props.children, 'not pushed');
+    assert.equal(found?.props.children, 'Not pushed');
     assert.ok(
       nodes(PushBadge({ reason: 'x' })).includes(' '),
       'a space keeps it off the state badge'

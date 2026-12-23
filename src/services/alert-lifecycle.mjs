@@ -144,6 +144,11 @@ const jobOutcome = (job, data) => {
   if (data.kind === 'branch.unsaved') {
     return fromJson(job.metadata, {}).pushed === true ? 'Branch saved' : null;
   }
+  if (data.kind === 'branch.conflict') {
+    // The review loop continued in another job, which merges the target.
+    const { workId = job.id } = fromJson(job.review_data, {});
+    return workId === job.id ? null : 'Review moved on';
+  }
   return data.transient === true &&
     ['succeeded', 'failed', 'cancelled'].includes(job.state)
     ? 'Job finished'

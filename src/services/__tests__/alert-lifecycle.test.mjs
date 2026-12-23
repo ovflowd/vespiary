@@ -351,6 +351,25 @@ for (const driver of DRIVERS) {
       assert.equal(now[cleanup], null);
     });
 
+    it('closes a conflict alert once the review loop continued in another job', async () => {
+      await using t = await createTestServices({ driver });
+      const work = await setup(t);
+      const about = { kind: 'job', id: work.id };
+      const conflict = await raise(t, 'branch.conflict', about);
+      for (const [workId, reason] of [
+        [undefined, null],
+        [work.id, null],
+        ['j_refresh', 'Review moved on'],
+      ]) {
+        await t.store.run('UPDATE jobs SET review_data = ? WHERE id = ?', [
+          workId ? JSON.stringify({ workId }) : null,
+          work.id,
+        ]);
+        const now = await outcomes(t);
+        assert.equal(now[conflict], reason);
+      }
+    });
+
     it('brings a screen alert back when the screen returns within the hour', async () => {
       await using t = await createTestServices({ driver });
       await enter(t, 'needs_login');

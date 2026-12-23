@@ -65,8 +65,9 @@ export default {
 };
 
 /** @param {HTMLElement} root - Story canvas
- * @param {string} action - Decision to confirm */
-const decide = async (root, action) => {
+ * @param {string} action - Decision to confirm
+ * @param {boolean} [elsewhere] - Move to another control before the list refreshes */
+const decide = async (root, action, elsewhere) => {
   const canvas = within(root);
   const button = await canvas.findByRole('button', { name: `${action} R18` });
   const next = canvas.getByRole('button', { name: 'Approve R19' });
@@ -82,11 +83,15 @@ const decide = async (root, action) => {
   await expect(card).toBeInTheDocument();
   await expect(card?.offsetHeight).toBe(height);
   await expect(window.scrollY).toBe(top);
+  const other = canvas.getByRole('button', { name: 'Deny R20' });
+  if (elsewhere) {
+    other.focus({ preventScroll: true });
+  }
   refreshed.resolve(undefined);
   await canvas.findByText(/35 approvals shown/);
   await new Promise(requestAnimationFrame);
   await expect(window.scrollY).toBe(top);
-  await expect(next).toHaveFocus();
+  await expect(elsewhere ? other : next).toHaveFocus();
 };
 
 /** @type {StoryObj<typeof PendingView>} */
@@ -96,6 +101,10 @@ export const Approve = {
 /** @type {StoryObj<typeof PendingView>} */
 export const Deny = {
   play: ({ canvasElement }) => decide(canvasElement, 'Deny'),
+};
+/** @type {StoryObj<typeof PendingView>} */
+export const FocusMoved = {
+  play: ({ canvasElement }) => decide(canvasElement, 'Approve', true),
 };
 
 /** @type {StoryObj<typeof PendingView>} */

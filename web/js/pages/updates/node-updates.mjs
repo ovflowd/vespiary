@@ -414,7 +414,7 @@ export const CurrentNode = ({ node, reload }) => {
     <span class="row"
       ><strong><${NodeName} node=${node} /></strong>
       <${Badge} tone=${sure ? 'ok' : 'neutral'}
-        >${sure ? 'up to date' : 'nothing to update'}<//
+        >${sure ? 'Up to date' : 'Nothing to update'}<//
       ></span
     >
     <span class="row"><${NodeCheck} node=${node} reload=${reload} /></span>

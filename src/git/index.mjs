@@ -9,6 +9,7 @@ import { CLI_REFRESH_MS, refreshCliAccounts } from './cli-tokens.mjs';
 import { MIGRATED_KEY } from './constants.mjs';
 import { refreshPulls } from './delivery.mjs';
 import { createDeviceFlows } from './device.mjs';
+import { inspectPlaces } from './followup-places.mjs';
 import { hostDeps } from './host-deps.mjs';
 import { tick } from './processor.mjs';
 import { registerGitRoutes } from './routes.mjs';
@@ -83,6 +84,18 @@ const pollReviews = ctx =>
     err => ctx.log.warn({ err }, 'Review autopilot failed')
   );
 
+/** @param {ModuleContext} ctx - Daemon */
+const pollFollowups = ctx =>
+  every(
+    30000,
+    async () => {
+      if (ctx.isLeader()) {
+        await ctx.services.followups.tick(sites => inspectPlaces(ctx, sites));
+      }
+    },
+    err => ctx.log.warn({ err }, 'Could not check the review follow-ups')
+  );
+
 /**
  * The `git` module: accounts, profiles and mappings for the dashboard and
  * CLI, device sign-ins, job signing, and the grants satellites ask for.
@@ -95,10 +108,8 @@ export const createGitModule = (options = {}) => {
   let devices = null;
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
-  /** @type {NodeJS.Timeout|undefined} */ let queueTimer;
   /** @type {NodeJS.Timeout|undefined} */ let ciTimer;
-  /** @type {NodeJS.Timeout|undefined} */ let issuesTimer;
-  /** @type {NodeJS.Timeout|undefined} */ let reviewTimer;
+  /** @type {NodeJS.Timeout[]} */ let polls = [];
 
   return {
     name: 'git',
@@ -137,9 +148,12 @@ export const createGitModule = (options = {}) => {
           }
         };
         void resume();
-        reviewTimer = pollReviews(ctx);
-        queueTimer = pollQueue(ctx);
-        issuesTimer = pollIssues(ctx);
+        polls = [
+          pollReviews(ctx),
+          pollFollowups(ctx),
+          pollQueue(ctx),
+          pollIssues(ctx),
+        ];
       }
     },
 
@@ -149,10 +163,8 @@ export const createGitModule = (options = {}) => {
      * @returns {Promise<void>}
      */
     async stop() {
-      clearInterval(queueTimer);
+      polls.forEach(clearInterval);
       clearInterval(ciTimer);
-      clearInterval(issuesTimer);
-      clearInterval(reviewTimer);
       devices?.stop();
       clearInterval(timer);
     },

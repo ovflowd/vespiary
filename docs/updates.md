@@ -422,6 +422,8 @@ of `preview`, `start`, `status`, `pause`, `resume` or `cancel` and an optional `
    the rollout. If recovery is unavailable, the node stays drained. After 37 minutes without a
    verified result the primary stops waiting. Inspect the card, node logs and doctor before
    repairing the node and starting a fresh preview. Package rollback does not revert store data.
+   A daemon of version 0.3.0-rc.4 or older cannot file review follow-ups in a store a newer one
+   has opened. Review loops with something to file then wait until the daemon is updated again.
 
 ### Deployment channels
 

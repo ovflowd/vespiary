@@ -163,6 +163,8 @@ export interface GitGrant {
   /** Legacy wire field, ignored by the executor and always null on new grants. */
   tools: Record<string, string> | null;
   notes: string[];
+  /** For `job` grants: a review or the merge queue checks the finished work before it lands. */
+  checkedLater?: boolean;
 }
 
 /** A token minted for one job, revoked when it ends. */

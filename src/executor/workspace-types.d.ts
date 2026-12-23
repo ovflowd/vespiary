@@ -126,6 +126,11 @@ export interface WorkspaceManager {
     project: Project,
     auth: Record<string, string>
   ): Promise<string | null>;
+  compareTarget(
+    workspace: Workspace,
+    job: Job,
+    target: string
+  ): Promise<{ tested: string | null; conflicts: string[] }>;
   /**
    * `auth` is added to the environment of clone and fetch; `before` runs
    * first, under the project's lock (a file project's snapshot).

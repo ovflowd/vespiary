@@ -56,6 +56,12 @@ export function manualCutoff({ store, tx }, id) {
   });
 }
 
+/** Work with accepted findings still needs an approved review.
+ * @param {string} status - Transition
+ * @param {Partial<import('./autopilot.mjs').Series>} [data] - Current rounds */
+const canLand = (status, data) =>
+  status === 'approved' && data?.history?.at(-1)?.verdict === 'APPROVED';
+
 /** @param {string} status - Transition
  * @param {Partial<import('./autopilot.mjs').Series>} [data] - Current rounds */
 function reviewDetails(status, data) {
@@ -63,7 +69,7 @@ function reviewDetails(status, data) {
   let cta;
   if (decision) {
     cta = 'Decide';
-  } else if (status === 'approved') {
+  } else if (canLand(status, data)) {
     cta = 'Land';
   } else if (!automatic.includes(status)) {
     cta = 'Review';

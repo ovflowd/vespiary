@@ -8,6 +8,7 @@ import { parse as parseYaml } from 'yaml';
 import { createAuthModule } from '#api/auth/index.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { createIntegrationsModule } from '#integrations/index.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -283,6 +284,84 @@ describe('vespiary init (non-interactive)', () => {
       'claude:install'
     );
     assert.equal(receipt.version, 'previous');
+  });
+
+  it('requires consent for the first install of an agent on an existing home', async t => {
+    const bin = await fakeBin(join(temp.dir, 'first'), { npm: 'exit 0' });
+    const target = await startTestDaemon({
+      modules: [createAuthModule(), createIntegrationsModule()],
+    });
+    t.after(() => target.stop());
+    // Only the fake tools: this computer may have the real CLI.
+    const local = { HOME: join(temp.dir, 'first'), PATH: bin };
+    const init = [
+      'init',
+      '--home',
+      target.home,
+      '--install-agents',
+      'codex',
+      '--service',
+      'none',
+      '--non-interactive',
+    ];
+    const install = ['install', 'agents', 'codex', '--home', target.home];
+    for (const command of [init, install]) {
+      const refused = await cli(command, { env: local });
+      assert.equal(refused.code, 1);
+      assert.match(
+        refused.stderr,
+        /OpenAI Codex.*Acknowledge with --accept-terms/
+      );
+      assert.doesNotMatch(refused.stderr, /terms changed/);
+    }
+
+    await fakeBin(join(temp.dir, 'first'), { codex: 'echo 1.0.0' });
+    const upgraded = await cli(install, { env: local });
+    assert.equal(upgraded.code, 0, upgraded.stderr);
+    assert.match(upgraded.stderr, /OpenAI Codex terms changed/);
+  });
+
+  it('requires consent for another local model while the daemon runs', async t => {
+    const target = await startTestDaemon({
+      modules: [createAuthModule(), createIntegrationsModule()],
+    });
+    t.after(() => target.stop());
+    const file = join(temp.dir, 'models.yaml');
+    /** @param {string} model @param {string[]} flags */
+    const apply = async (model, ...flags) => {
+      await writeFile(
+        file,
+        `seed:\n  settings:\n    providers:\n      ollama:\n        model: ${model}\n`
+      );
+      const result = await cli(
+        [
+          'init',
+          '--config',
+          file,
+          '--home',
+          target.home,
+          '--service',
+          'none',
+          '--non-interactive',
+          ...flags,
+        ],
+        { env }
+      );
+      return result;
+    };
+    const first = await apply('alpha', '--force', '--accept-terms');
+    assert.equal(first.code, 0, first.stderr);
+    const replayed = await apply('alpha', '--force');
+    assert.equal(replayed.code, 0, replayed.stderr);
+    const refused = await apply('beta', '--force');
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /Ollama.*Acknowledge with --accept-terms/);
+    const kept = await apply('beta');
+    assert.equal(kept.code, 0, kept.stderr);
+    const accepted = await apply('beta', '--force', '--accept-terms');
+    assert.equal(accepted.code, 0, accepted.stderr);
+    const providers = await target.services.settings.get('providers');
+    assert.equal(providers.ollama.model, 'beta');
   });
 
   it('keeps settings changed since the first run unless --force', async () => {

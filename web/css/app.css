@@ -1413,6 +1413,10 @@ button.badge.neutral:hover {
   font-weight: 700;
   text-align: center;
 }
+.count.calm {
+  background: var(--neutral-soft);
+  color: var(--text);
+}
 
 /* Buttons and forms */
 
@@ -7083,7 +7087,7 @@ body:has(.console-full) {
 .inbox-row[data-read='false'] {
   border-inline-start-color: var(--accent);
 }
-.inbox-row:is([data-read='false'], :has(input[type='checkbox']:checked)) {
+.inbox-row:where([data-read='false'], :has(input[type='checkbox']:checked)) {
   background: var(--accent-soft);
   color: var(--text);
 }
@@ -8657,6 +8661,22 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+}
+.finding-reason {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.clean-ups,
+.known-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.known-checks li {
+  display: grid;
 }
 .finding-detail {
   max-width: min(76ch, 80vw);

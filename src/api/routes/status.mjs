@@ -18,6 +18,7 @@ import { inboxOwner } from '../auth/event-filter.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { readScope, requestPosterOf } from '../auth/scope.mjs';
 import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
+import { followupScope } from './followups.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -230,7 +231,7 @@ const decisionStatus = async (ctx, projectIds, admin) => {
 
 /**
  * The instance at a glance: this node, the orchestrator, jobs, requests,
- * approvals, today's usage, the cluster and the hold on the store's files.
+ * follow-ups, approvals, today's usage, the cluster and the hold on the store's files.
  * A caller limited to some projects counts the jobs, approvals and usage of
  * those, and its own requests, and is not told why an orchestrator failed.
  *
@@ -273,6 +274,9 @@ const getStatus = async (ctx, request) => {
   const nodes = await services.nodes.list();
   const held = await services.queue.holds(nodes, { projectIds });
   const extras = await storeAndChat(ctx, auth, projectIds);
+  const followups = await services.followups.counts(
+    followupScope(auth, projectIds)
+  );
 
   return {
     now,
@@ -285,6 +289,7 @@ const getStatus = async (ctx, request) => {
     jobs: counts,
     held,
     requests,
+    followups,
     approvals: { pending: pendingApprovals, ...decisions },
     memories: { pending: pendingMemories },
     usage: { today: usageToday },

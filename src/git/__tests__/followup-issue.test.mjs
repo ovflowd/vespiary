@@ -61,8 +61,8 @@ describe('recovers follow-up exports without duplicating issues', () => {
         });
         const id = 'a'.repeat(64);
         await db.store.run(
-          `INSERT INTO review_followups (id, project_id, work_id, review_id, head, source_digest, fingerprint, finding, reason, created_at, private_context)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+          `INSERT INTO review_followups (id, project_id, work_id, review_id, head, source_digest, fingerprint, finding, reason, created_at, seen_at, works, private_context)
+    VALUES (?,?,?,?,?,?,?,?,?,?,1,'work',?)`,
           [
             id,
             project.id,

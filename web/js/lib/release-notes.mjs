@@ -72,6 +72,17 @@ export const releaseOrder = (version, installed) => {
 };
 
 /**
+ * The upstream version of a system package, without the epoch and revision
+ * its distribution adds.
+ * @param {{install?:string}} item - Component
+ * @param {string|null} [version] - Reported version, such as `1:1.9.0-1.fc41`
+ */
+export const upstreamVersion = ({ install }, version) =>
+  install === 'package'
+    ? version?.replaceAll(/^\d+:|-\d[\w.+~]*$/g, '')
+    : version;
+
+/**
  * Match individual entries with their continuation lines. A security label
  * applies to every entry under it, until the next heading.
  * @param {Release} release - One version

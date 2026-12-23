@@ -16,7 +16,7 @@ import { IconButton } from './buttons.mjs';
 import { useChat } from './chat/dock.mjs';
 import { ChatButton, ChatDock } from './chat/panel.mjs';
 import { Icon } from './icons.mjs';
-import { JobPalette } from './job-actions.mjs';
+import { JobPalette } from './job-palette.mjs';
 import { Navigation } from './navigation.mjs';
 import { Bell, Notifications } from './notifications.mjs';
 import { Tooltip } from './tooltip.mjs';

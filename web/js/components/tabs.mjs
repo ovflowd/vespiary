@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { html } from '../lib/html.mjs';
+import { classes, html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -86,7 +86,7 @@ const fadeEnds = list => {
 };
 
 /**
- * @typedef {{id:string,label:Markup,text?:string,group?:string,icon?:string,count?:number}} Tab
+ * @typedef {{id:string,label:Markup,text?:string,group?:string,icon?:string,count?:number,calm?:boolean}} Tab - A calm count asks nothing of the reader
  * @typedef {{tabs:Tab[],value:string,onChange:(id:string)=>void,label:string,primary?:boolean,vertical?:boolean}} TabsProps
  */
 
@@ -234,11 +234,20 @@ export const Tabs = props => {
  *
  * @param {Tab} tab - The tab
  */
-const contentOf = ({ icon, label, count }) => [
+const contentOf = ({ icon, label, count, calm }) => [
   icon ? html`<${Icon} name=${icon} />` : null,
   label,
-  count ? html`<span class="count">${count}</span>` : null,
+  count
+    ? html`<span class=${classes('count', calm && 'calm')}>${count}</span>`
+    : null,
 ];
+
+/** Keyed like the tabs, so the focused one survives when others come and go.
+ * @param {string} group - Name above the tabs of a vertical list */
+const groupHeading = group =>
+  html`<span key=${`group-${group}`} class="tab-group" role="presentation"
+    >${group}</span
+  >`;
 
 /** @param {TabsProps & {hidden?:string[]}} props - Arrow keys, Home and End move among all tabs */
 const TabList = ({
@@ -279,8 +288,9 @@ const TabList = ({
     aria-label=${label}
     onKeyDown=${onKeyDown}
   >
-    ${tabs.map((tab, index) => {
+    ${tabs.flatMap((tab, index) => {
       const button = html`<button
+        key=${tab.id}
         type="button"
         role="tab"
         id=${`tab-${tab.id}`}
@@ -295,10 +305,7 @@ const TabList = ({
         ${contentOf(tab)}
       </button>`;
       if (vertical && tab.group && tab.group !== tabs[index - 1]?.group) {
-        return [
-          html`<span class="tab-group" role="presentation">${tab.group}</span>`,
-          button,
-        ];
+        return [groupHeading(tab.group), button];
       }
       return button;
     })}

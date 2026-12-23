@@ -233,7 +233,7 @@ export const IntegrationDetail = ({
         <td><${ActionButton} onClick=${onAdd}>Configure<//></td>
       </tr><//
     >`}
-    history=${isAdmin() ? html`<${Activity} category=${kind.group} names=${[kind.kind, ...(connections ?? []).flatMap(row => [row.id, row.name]).filter(Boolean)]} q="" receipts=${[]} />` : null}
+    history=${isAdmin() ? html`<${Activity} category=${kind.group} names=${[kind.kind, ...(connections ?? []).flatMap(row => [row.id, row.ref, row.name]).filter(Boolean)]} q="" receipts=${[]} />` : null}
   >
     ${
       platform

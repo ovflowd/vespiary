@@ -33,8 +33,9 @@ connection. Each acknowledgement uses its own challenge.
 
 The CLI prompts interactively. For unattended creation and first installs, including through
 `init`, the operator must explicitly pass `--accept-terms` after reviewing the selected services.
-Upgrades reuse the target installation's receipts. Updating software and restarting a service
-leave changed terms pending without accepting them. When a job or orchestrator selects the
+Choosing another Ollama or MLX model needs it too. Upgrades reuse the target installation's
+receipts. Updating software and restarting a service leave changed terms pending without accepting
+them. When a job or orchestrator selects the
 account, or an enabled chat channel connects, the dashboard shows one notice per connection and
 version. An owner can choose **Review terms** in notifications. Queued jobs and held replies
 resume after review. Disabled channels and unused accounts do not generate notices.

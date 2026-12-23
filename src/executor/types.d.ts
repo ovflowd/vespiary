@@ -46,6 +46,8 @@ export type ExecJob = LeasedJob & {
   project?: Project;
   agent?: AgentAccess;
   restart?: Pick<Workspace, 'repositoryIdentity'>;
+  /** From the grant this run started with. */
+  checkedLater?: boolean;
 };
 
 /** Isolated: the login files copied into the job's own account home, by name, with the digest they had then. */

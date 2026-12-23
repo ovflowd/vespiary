@@ -12,7 +12,7 @@ import { toast } from '../../lib/toast.mjs';
 const DECIDED = {
   three: 'extended by three rounds',
   sweep: 'approved for a class sweep',
-  land: 'authorized for landing',
+  land: 'findings accepted',
   approve: 'approved',
   deny: 'denied',
   cancel: 'withdrawn',
@@ -82,9 +82,9 @@ const confirmed = (approval, decision, facts) => {
   }
   if (decision === 'land') {
     return confirmAction({
-      title: `Land ${approval.detail.head} as is?`,
-      body: 'Accept the outstanding findings on this exact commit and record MINOR follow-ups. Merge queue checks and landing permissions still apply.',
-      confirmLabel: 'Land as is',
+      title: `Accept the findings on ${approval.detail.head}?`,
+      body: 'Accept the outstanding findings on this exact commit and record MINOR follow-ups. The merge queue still needs a fresh approved review of it.',
+      confirmLabel: 'Accept findings',
       danger: true,
     });
   }

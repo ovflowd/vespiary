@@ -71,10 +71,14 @@ export function groupAlerts(events, names, query = '', may = () => true) {
   );
 }
 
-/** Reviewed work that waits to land.
+/** Reviewed work that waits to land. With accepted findings it still needs an
+ * approved review.
  * @param {Record<string,any>} d - Alert fields */
 const isReady = d =>
-  d.status === 'approved' && d.kind === 'review.autopilot' && !d.resolved;
+  d.status === 'approved' &&
+  (d.verdict ?? 'APPROVED') === 'APPROVED' &&
+  d.kind === 'review.autopilot' &&
+  !d.resolved;
 
 /** Whether someone has to do something now. A limit that resets by itself
  * needs nobody, and an old alert no longer asks.

@@ -12,6 +12,12 @@ export function reviewNumber(history, index, reviewed) {
   );
 }
 
+/** Name an attempt by the round it belongs to. A failed one is repeated.
+ * @param {any[]} history - Attempts
+ * @param {number} index - History position */
+export const roundLabel = (history, index) =>
+  `Round ${reviewNumber(history, index)}${validReview(history[index]) ? '' : ', failed attempt'}`;
+
 /** @param {any} round - Review attempt
  * @param {number} position - Finding index */
 export const findingKey = (round, position) => `${round.reviewId}:${position}`;

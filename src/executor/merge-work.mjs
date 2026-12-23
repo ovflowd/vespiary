@@ -2,6 +2,9 @@ import { join } from 'node:path';
 
 import { conflict, VespiaryError } from '#core/errors.mjs';
 import { lstatOrNull, readJson, writeFileAtomic } from '#core/fs.mjs';
+
+import { MergeConflictError } from './git.mjs';
+
 /** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
 
 /** Pending work that needs another agent pass. */
@@ -9,6 +12,36 @@ export class UnresolvedMerge extends VespiaryError {
   /** @param {string} message - Resolution instructions */
   constructor(message) {
     super('E_CONFLICT', message);
+  }
+}
+
+/** Author of commits that never reach a branch. */
+export const identity = [
+  '-c',
+  'user.name=Vespiary',
+  '-c',
+  'user.email=vespiary@localhost',
+];
+/** A full commit or tree id. */
+export const objectId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+
+/** Compute a merge without moving the branch or touching the index.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {GitOptions} options - Job worktree
+ * @param {string} ours - Job snapshot
+ * @param {string} base - Updated target */
+export async function mergeTree(context, options, ours, base) {
+  try {
+    const tree = await context.run(
+      ['merge-tree', '--write-tree', '-z', '--no-messages', ours, base],
+      options
+    );
+    return { tree: tree.split('\0')[0].trim(), entries: [] };
+  } catch (error) {
+    if (!(error instanceof MergeConflictError)) {
+      throw error;
+    }
+    return { tree: error.tree, entries: error.entries };
   }
 }
 

@@ -173,19 +173,17 @@ export function nodeRequirements(variant, entry) {
   if (fit?.level === 'none') {
     reasons.push(`Insufficient memory: ${fit.text}`);
   }
+  // Only the disk with Vespiary's data is measured. Models can be on another.
   const free = entry.freeDiskBytes;
-  if (Number.isFinite(free) && free < variant.sizeBytes) {
-    reasons.push(
-      `Insufficient disk space: ${bytes(free)} free, ${bytes(variant.sizeBytes)} needed`
-    );
+  let disk = null;
+  if (!Number.isFinite(free)) {
+    disk = 'Disk space unknown';
+  } else if (free < variant.sizeBytes) {
+    disk = `Low disk space: ${bytes(free)} free on the Vespiary disk, ${bytes(variant.sizeBytes)} needed`;
   }
   return {
     denied: reasons.join(' · ') || null,
-    message: [
-      ...reasons,
-      fit && fit.level !== 'none' ? fit.text : null,
-      Number.isFinite(free) ? null : 'Disk space unknown',
-    ]
+    message: [...reasons, fit && fit.level !== 'none' ? fit.text : null, disk]
       .filter(Boolean)
       .join(' · '),
   };

@@ -468,6 +468,7 @@ const PANEL_NODE = row({
         installed: '0.3.0-rc.3',
         latest: '0.2.0',
         restartPending: false,
+        install: 'checkout',
         note: `newer than the latest release 0.2.0 ${RESTART}`,
         command: COMMAND,
       },
@@ -489,6 +490,27 @@ const PANEL_NODE = row({
     ],
   },
 });
+
+/** @type {StoryObj<typeof NodeUpdatesCard>} */
+export const AheadOfCachedLatest = {
+  render: () =>
+    html`<${ComponentsTable}
+      node=${row({ report: { ...row({}).report, items: [item({ id: 'agent:codex', label: 'Codex', install: 'npm', state: 'current', installed: '2.1.5', latest: '2.1.3', command: 'npm install --global @openai/codex@2.1.3' })] } })}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Up to date')).toBeVisible();
+    await expect(canvas.queryByText('→ 2.1.3')).toBeNull();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Codex update details' })
+    );
+    await expect(
+      canvas.getByRole('group', { name: 'Codex update details' })
+    ).toHaveTextContent('Installed with npm.');
+    await expect(
+      canvas.queryByRole('button', { name: 'Copy command' })
+    ).toBeNull();
+  },
+};
 
 /** @type {StoryObj<typeof NodeUpdatesCard>} */
 export const NarrowComponentPanel = {

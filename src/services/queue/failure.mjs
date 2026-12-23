@@ -5,6 +5,7 @@ import { MODEL_REJECTION } from '#providers/limits.mjs';
 import {
   ACTIVE_STATES_SQL,
   JOB_ERROR_MAX,
+  MAX_BASE_REQUEUES,
   MAX_USAGE_LIMIT_REQUEUES,
 } from '../constants.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
@@ -20,7 +21,8 @@ import { jobSubject } from './rows.mjs';
 /**
  * @typedef {object} Failure
  * @property {string} error - What went wrong
- * @property {boolean} [baseMoved] - Checks ran on an earlier target
+ * @property {boolean} [baseMoved] - The agent has to work on a newer target.
+ * Older satellites send it whenever the target moved
  * @property {boolean} [modelRejected] - Confirmed by the agent
  * @property {boolean} [memoryRetry] - A free retry after OOM
  * @property {boolean} [memoryFailure] - A confirmed OOM
@@ -238,7 +240,7 @@ function retryBudget(row, failure) {
   // Only the node holding the retained worktree can recheck these edits.
   const baseRetry = Boolean(failure.baseMoved && failure.retryable);
   const retryable = baseRetry
-    ? (metadata.baseRequeues ?? 0) < 3
+    ? (metadata.baseRequeues ?? 0) < MAX_BASE_REQUEUES
     : failure.retryable;
   const requeues = metadata.usageLimitRequeues ?? 0;
   const usageLimited =

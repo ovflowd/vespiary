@@ -19,7 +19,7 @@ import {
   queueReview,
   queueTriage,
 } from './dispatch.mjs';
-import { fileFollowups } from './followups.mjs';
+import { fileRemaining } from './followup-filing.mjs';
 import { enrollOnApproval, policyFor } from './policy.mjs';
 import { summary } from './prompts.mjs';
 import { decisionDetails } from './rounds.mjs';
@@ -203,7 +203,7 @@ function ownerRequest({ deps, data, work, root }, reason, actions, ruleId) {
   const options = choices.map(
     choice =>
       ({
-        land: 'land with follow-ups filed (recommended)',
+        land: 'accept findings and file follow-ups (recommended)',
         sweep: 'class sweep',
         another: 'one more round',
         three: 'three more rounds',
@@ -279,6 +279,7 @@ async function applyStandingApproval(ctx, approval, rule, action) {
 export async function approve(ctx, job, owner) {
   const { data, work, policy, deps } = ctx;
   const head = work.metadata.commit;
+  await fileRemaining(ctx);
   data.approvedSha = head;
   if (owner) {
     data.ownerDecision = owner;
@@ -334,10 +335,6 @@ export async function resolveOwner(ctx) {
   if (approval.detail.choice === 'land') {
     if (!actions.land || actions.land.id !== approval.detail.reviewId) {
       return save(ctx, 'stopped', 'Owner decision superseded.');
-    }
-    const last = data.history.at(-1);
-    if (last?.triage?.answers) {
-      await fileFollowups(ctx, last, true);
     }
     return approve(ctx, actions.land, approval.id);
   }

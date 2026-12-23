@@ -1393,6 +1393,12 @@ the daemon's orchestrator can receive personal context for the requester.
 The orchestrator uses a shared session, so only save information suitable for
 the relevant provider and worker. Agents may repeat context in output or logs.
 An administrator who controls the host and master key can read stored data.
+A review of work that read personal notes files private follow-ups, which only
+an administrator of every project sees. A job queued for one carries the same
+personal marker as that review, and it cannot be exported as an issue. After
+the reviewed work and its review are deleted from the history, no job can be
+queued for it. If a shared review reports the same defect later, its text
+replaces the private one, and the answers of private jobs are removed.
 
 Titles, tags and bodies use authenticated encryption under the master key.
 Audit entries carry actions, identifiers and why the janitor archived a note.

@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../components/buttons.mjs';
-import { CiChip, ProjectCi } from '../components/ci.mjs';
+import { CiChip, KnownChecks, ProjectCi } from '../components/ci.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
@@ -131,7 +131,21 @@ const ProjectRow = ({ project, icon, git, onEdit, onRemove }) =>
       />
     </td>
     <td>
-      ${project.ci && html`<div class="row control-row"><button type="button" class="small" aria-label=${`CI for ${project.name}`} onClick=${() => setQuery({ ci: project.id })}>CI</button><${CiChip} ci=${project.ci.problem ? { state: 'unknown' } : project.ci.current} /></div>`}
+      ${
+        (project.ci || project.knownChecks) &&
+        html`<div class="row control-row" data-size="small">
+          <button
+            type="button"
+            class="small"
+            aria-label=${`CI for ${project.name}`}
+            onClick=${() => setQuery({ ci: project.id })}
+          >
+            CI
+          </button>
+          ${project.ci && html`<${CiChip} ci=${project.ci.problem ? { state: 'unknown' } : project.ci.current} />`}
+          ${project.knownChecks > 0 && html`<${Badge} tone="warn" plain>${project.knownChecks} known ${project.knownChecks === 1 ? 'problem' : 'problems'}<//>`}
+        </div>`
+      }
       ${project.defaultBranch ? html`<${TruncatedText} text=${project.defaultBranch}><span>${project.defaultBranch}</span><//>` : html`<span class="muted">default</span>`}
     </td>
     <td>
@@ -401,7 +415,7 @@ export const ProjectsPage = () => {
 /** @param {{list:any[]}} props - Visible projects */
 function CiDialog({ list }) {
   const selected = list.find(
-    p => p.ci && p.id === location.value.query.get('ci')
+    p => (p.ci || p.knownChecks) && p.id === location.value.query.get('ci')
   );
   return html`
     <${Modal}
@@ -409,7 +423,8 @@ function CiDialog({ list }) {
       title=${`CI · ${selected?.name ?? ''}`}
       onClose=${() => setQuery({ ci: null })}
     >
-      ${selected && html`<${ProjectCi} project=${selected} />`}
+      ${selected?.ci && html`<${ProjectCi} project=${selected} />`}
+      ${selected?.knownChecks > 0 && html`<${KnownChecks} project=${selected} />`}
     <//>
   `;
 }

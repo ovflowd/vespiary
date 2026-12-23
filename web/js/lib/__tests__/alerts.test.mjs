@@ -61,15 +61,19 @@ it('groups pending landings and keeps earlier landed work in history', () => {
   };
   const groups = groupAlerts(
     [
+      event(5, { ...data, cta: 'Review', verdict: 'CHANGES REQUESTED' }),
       event(4, { ...data, workId: 'another' }),
-      event(3, data),
+      event(3, { ...data, verdict: 'APPROVED' }),
       event(2, { resolves: data.kind, severity: 'success' }),
       event(1, { ...data, resolved: true }),
     ],
     new Map()
   );
-  assert.equal(groups[0].ready, true);
-  assert.equal(groups[0].events.length, 2);
+  const ready = groups.filter(g => g.ready);
+  assert.deepEqual(
+    ready.map(g => g.events.map(e => e.id)),
+    [[4, 3]]
+  );
   assert.equal(groups.find(g => g.resolved)?.events[0].id, 1);
 });
 

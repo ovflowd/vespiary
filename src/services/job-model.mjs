@@ -157,6 +157,8 @@ export function completionOutcome(row, result) {
     'committed',
     'pullRequest',
     'baseCommit',
+    'targetCommit',
+    'targetConflicts',
     'mergeSource',
     'mergeBranch',
     'mergeReport',

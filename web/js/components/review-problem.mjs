@@ -3,10 +3,18 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { status } from '../lib/status.mjs';
 import { CopyButton } from './buttons.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { PushBranch } from './job-actions.mjs';
 import { Notice } from './notice.mjs';
+
+/** Only the node that ran a job can push its commit.
+ * @param {any} job - Job with the saved commit, once loaded */
+function savedElsewhere(job) {
+  const here = status.value?.node.id;
+  return Boolean(here && job?.leaseNode && job.leaseNode !== here);
+}
 
 /** @param {{reason:string,job:any,reload:()=>void}} props - Failed publication */
 function Recovery({ reason, job, reload }) {
@@ -33,14 +41,16 @@ function Recovery({ reason, job, reload }) {
       </p>
       <${Details} reason=${reason} node=${node.data} />`;
   }
+  const elsewhere = savedElsewhere(target);
   return html`<p>
-      Check the destination branch and push permissions. Retry with the saved
-      commit on ${name}.
+      Check the destination branch and push permissions.
+      ${elsewhere ? `Then retry from the dashboard on ${name}, which has the saved commit.` : `Retry with the saved commit on ${name}.`}
     </p>
     <div class="row">
       ${workId !== job.id && html`<a href=${href(jobPath(workId))}>Open fix job</a>`}
       ${
         target &&
+        !elsewhere &&
         html`<${PushBranch}
           labelled
           job=${target}

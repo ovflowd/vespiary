@@ -6,6 +6,7 @@ import { isFileProject } from '#services/projects.mjs';
 
 import {
   behindBase,
+  compareTarget,
   integrateBase,
   stageResolution,
 } from './base-freshness.mjs';
@@ -263,6 +264,19 @@ export const createWorkspaceManager = deps => {
         }
         return behindBase(context, workspace, job);
       });
+    },
+
+    /**
+     * Compares finished work with a target it does not contain.
+     *
+     * @param {Workspace} workspace - Completed checkout
+     * @param {Job} job - Finished job
+     * @param {string} target - Newest target commit
+     * @returns {ReturnType<typeof compareTarget>} The target commit it was
+     * checked on, and its conflicts
+     */
+    compareTarget(workspace, job, target) {
+      return compareTarget(context, workspace, job, target);
     },
 
     /**

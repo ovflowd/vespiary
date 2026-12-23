@@ -5,6 +5,7 @@ import { api } from '../../lib/api.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { focusMoved } from '../../lib/list-focus.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { decideApproval } from './decide.mjs';
@@ -65,6 +66,7 @@ export const SingleView = ({ reference: ref }) => {
     const card = document.querySelector(
       `.approval[data-row="${CSS.escape(approval.data.id)}"]`
     );
+    const moved = focusMoved(card);
     // The shorter status badge can unwrap the heading on phones. Keep
     // the body anchored and leave room for the disappearing action bar.
     if (card && window.scrollY > 0) {
@@ -76,7 +78,7 @@ export const SingleView = ({ reference: ref }) => {
       }
     }
     await approval.reload();
-    if (card instanceof HTMLElement) {
+    if (card instanceof HTMLElement && !moved()) {
       card.tabIndex = -1;
       card.focus({ preventScroll: true });
     }

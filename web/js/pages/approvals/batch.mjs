@@ -6,6 +6,7 @@ import { Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
+import { focusMoved } from '../../lib/list-focus.mjs';
 import {
   batchDraft,
   batchDraftKey,
@@ -23,7 +24,7 @@ const reviews = {
   another: 'Another round',
   three: 'Three more rounds',
   sweep: 'Class sweep',
-  land: 'Land as is with follow-ups',
+  land: 'Accept findings and file follow-ups',
 };
 
 /** @param {any} row - Selected approval
@@ -128,7 +129,7 @@ async function submit(command, rows) {
         Decisions cannot be undone. Requests that fail checks stay open.
       </p>
       ${action === 'approve' && html`<p>Each request uses its default option.</p>`}
-      ${reviewChoice === 'land' && html`<p>Accept outstanding findings on these commits and record MINOR follow-ups.</p>`}
+      ${reviewChoice === 'land' && html`<p>Accept outstanding findings on these commits and record MINOR follow-ups. The merge queue still needs a fresh approved review of each.</p>`}
       <ul>
         ${rows.map(row => html`<li key=${row.id}><strong>${row.ref}</strong> ${effect(row, command)}</li>`)}
       </ul>
@@ -189,9 +190,12 @@ export function useApprovalBatch(bulk, reload, focus) {
         })
       ),
     ]);
+    const moved = focusMoved();
     bulk.clear();
     await reload();
-    focus();
+    if (!moved()) {
+      focus();
+    }
   }
   const actions = commands(selected).map(command => ({
     label: command.label,

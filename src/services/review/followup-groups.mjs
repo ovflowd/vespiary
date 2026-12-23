@@ -1,12 +1,14 @@
-/** @import {Store, SqlValue} from '#store/types.d.ts' */
-/** @typedef {{limit:number,groupId?:string,offset?:number,status?:string,search?:string,category?:string,project?:string,severity?:string,grouped?:string}} GroupQuery */
+import { findingJson, severities } from './followup-rules.mjs';
 
-/** Extract only fields needed before pagination. Both drivers store finding as text.
- * @param {boolean} postgres - Cast JSON for PostgreSQL
+/** @import {Store, SqlValue} from '#store/types.d.ts' */
+/** @typedef {{for?:import('./followup-rules.mjs').Audience,limit:number,groupId?:string,offset?:number,status?:string,search?:string,category?:string,project?:string,severity?:string,grouped?:string}} GroupQuery */
+
+/** Extract only fields needed before pagination.
+ * @param {Store} store - Registry database
  * @param {boolean} search - Include evidence in the search
  * @param {string} where - Visibility predicate */
-function projection(postgres, search, where) {
-  const json = postgres ? 'CAST(f.finding AS json)' : 'f.finding';
+function projection(store, search, where) {
+  const json = findingJson(store);
   const site = `(${json}->'location')`;
   return `SELECT f.id, f.project_id, f.source_digest, f.private_context,
     p.name AS project, ${json}->>'class' AS category, ${json}->>'severity' AS severity,
@@ -18,6 +20,8 @@ function projection(postgres, search, where) {
     ${json}->>'reproduction' AS reproduction,`
         : ''
     }
+    CASE ${json}->>'severity' ${severities.map((name, i) => `WHEN '${name}' THEN ${i}`).join(' ')}
+      ELSE ${severities.length} END AS urgency,
     CASE WHEN f.dismissed_at IS NOT NULL THEN 'Dismissed'
       WHEN f.issue_url IS NOT NULL THEN 'Exported'
       WHEN f.job_id IS NOT NULL THEN 'Job queued' ELSE 'Open' END AS disposition
@@ -53,7 +57,7 @@ function predicate(options, params) {
 // A review fingerprint follows a symbol across line shifts. Older records
 // without symbols only have an exact line to identify the site.
 const groups = `ranked AS (
-  SELECT id, project_id, source_digest, private_context, disposition, matches,
+  SELECT id, project_id, source_digest, private_context, disposition, matches, urgency,
     COUNT(*) OVER (PARTITION BY project_id, category) AS recurrence,
     MIN(id) OVER (PARTITION BY project_id, source_digest, private_context,
       disposition, category, file_name, NULLIF(symbol_name,''),
@@ -64,30 +68,30 @@ const groups = `ranked AS (
 ), eligible AS (
   SELECT * FROM ranked WHERE disposition=?
 ), matching AS (
-  SELECT DISTINCT group_id FROM eligible WHERE matches=1
+  SELECT group_id, MIN(urgency) AS place FROM eligible WHERE matches=1 GROUP BY group_id
 )`;
 
 /** @param {boolean} compact - Closed groups only need a representative and ids
  * @param {boolean} detail - Expand one scoped group */
 function page(compact, detail) {
   const members = compact
-    ? "SELECT 'item', string_agg(id, ','), 0, MIN(id), group_id, 1, MIN(recurrence) FROM eligible JOIN page USING(group_id) GROUP BY group_id"
-    : "SELECT 'item', NULL, 0, id, group_id, matches, recurrence FROM eligible JOIN page USING(group_id)";
+    ? "SELECT 'item', string_agg(id, ','), 0, MIN(id), group_id, 1, MIN(recurrence), MIN(place) FROM eligible JOIN page USING(group_id) GROUP BY group_id"
+    : "SELECT 'item', NULL, 0, id, group_id, matches, recurrence, place FROM eligible JOIN page USING(group_id)";
   return `page AS (
-  SELECT group_id FROM matching ${detail ? 'WHERE group_id=?' : ''} ORDER BY group_id LIMIT ? OFFSET ?
-), output(kind, label, amount, item_id, group_id, matches, recurrence) AS (
+  SELECT group_id, place FROM matching ${detail ? 'WHERE group_id=?' : ''} ORDER BY place, group_id LIMIT ? OFFSET ?
+), output(kind, label, amount, item_id, group_id, matches, recurrence, place) AS (
   ${members}
-  UNION ALL SELECT 'total', NULL, COUNT(*), NULL,NULL,0,0 FROM matching
-  UNION ALL SELECT 'status', disposition, COUNT(*), NULL,NULL,0,0 FROM filtered WHERE matches=1 GROUP BY disposition
-  UNION ALL SELECT DISTINCT 'project', project, 0,NULL,NULL,0,0 FROM filtered
-  UNION ALL SELECT DISTINCT 'severity', severity, 0,NULL,NULL,0,0 FROM filtered
-  UNION ALL SELECT DISTINCT 'category', category, 0,NULL,NULL,0,0 FROM filtered
+  UNION ALL SELECT 'total', NULL, COUNT(*), NULL,NULL,0,0,0 FROM matching
+  UNION ALL SELECT 'status', disposition, COUNT(*), NULL,NULL,0,0,0 FROM filtered WHERE matches=1 GROUP BY disposition
+  UNION ALL SELECT DISTINCT 'project', project, 0,NULL,NULL,0,0,0 FROM filtered
+  UNION ALL SELECT DISTINCT 'severity', severity, 0,NULL,NULL,0,0,0 FROM filtered
+  UNION ALL SELECT DISTINCT 'category', category, 0,NULL,NULL,0,0,0 FROM filtered
 )`;
 }
 
 // All matching needs only ids and one export eligibility check per source.
-const selection = `output(kind, label, amount, item_id, group_id, matches, recurrence) AS (
-  SELECT 'item', string_agg(id, ','), 0, MIN(id), MIN(group_id), 1, 0
+const selection = `output(kind, label, amount, item_id, group_id, matches, recurrence, place) AS (
+  SELECT 'item', string_agg(id, ','), 0, MIN(id), MIN(group_id), 1, 0, 0
   FROM eligible WHERE matches=1 GROUP BY project_id, source_digest, private_context
 )`;
 
@@ -95,11 +99,7 @@ const selection = `output(kind, label, amount, item_id, group_id, matches, recur
  * @param {{where:string,params:SqlValue[]}} scope - Visibility predicate
  * @param {GroupQuery} options - Group page or selection */
 export async function groupedRows(store, { where, params }, options) {
-  const fields = projection(
-    store.driver === 'postgres',
-    Boolean(options.search?.trim()),
-    where
-  );
+  const fields = projection(store, Boolean(options.search?.trim()), where);
   const match = predicate(options, params);
   params.push(options.status ?? 'Open');
   const all = options.grouped === 'selection';
@@ -117,7 +117,7 @@ export async function groupedRows(store, { where, params }, options) {
     FROM output o LEFT JOIN review_followups f ON f.id=o.item_id
     LEFT JOIN projects p ON p.id=f.project_id
     LEFT JOIN jobs j ON j.id=f.work_id AND j.project_id=f.project_id
-    ORDER BY o.group_id, o.matches DESC, f.id`,
+    ORDER BY o.place, o.group_id, o.matches DESC, f.id`,
     params
   );
   const facets = /** @type {Record<string,string[]>} */ ({

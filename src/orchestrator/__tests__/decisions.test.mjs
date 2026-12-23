@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { createCodexAdapter } from '#providers/codex/index.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { detectDecision, ownerQuestion } from '../decisions.mjs';
+import {
+  detectDecision,
+  finalPaneReply,
+  ownerQuestion,
+} from '../decisions.mjs';
 import { nudgeText } from '../messages.mjs';
 /** @import { OrchestratorRuntime } from '../runtime.mjs' */
 
@@ -31,6 +36,29 @@ it('detects an unresolved decision at the end of the assistant turn', () => {
     'Waiting for you to confirm the version.',
   ]) {
     assert.equal(ownerQuestion(text), null, text);
+  }
+});
+
+it('finds the question a Codex reply ends with above its completion row', () => {
+  for (const done of [
+    '  Worked for 12s',
+    `─ Worked for 1m 02s ${'─'.repeat(40)}`,
+  ]) {
+    const pane = [
+      '› help',
+      '',
+      '• The checks are green.',
+      '',
+      '  Can I merge?',
+      '',
+      done,
+      '',
+      '› Ask Codex to do anything',
+      '',
+      '  ? for shortcuts      98% context left',
+    ].join('\n');
+    const { text } = finalPaneReply(pane, createCodexAdapter());
+    assert.equal(ownerQuestion(text), 'Can I merge?', done);
   }
 });
 

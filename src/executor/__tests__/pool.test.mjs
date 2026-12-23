@@ -10,6 +10,7 @@ import { createProject } from '#test/services.mjs';
 
 import { STOP_FILE } from '../constants.mjs';
 import { newTrackedJob } from '../job-files.mjs';
+import { waitingForMemory } from '../limits.mjs';
 import { heartbeat, monitor } from '../monitor.mjs';
 import {
   growing,
@@ -19,7 +20,7 @@ import {
   resolveMemory,
 } from '../pool-model.mjs';
 import { pressureOrder, relievePressure } from '../pool-pressure.mjs';
-import { sliceHint, updatePool } from '../pool.mjs';
+import { setPoolReason, sliceHint, updatePool } from '../pool.mjs';
 import { createRuntime } from '../runtime.mjs';
 import { freshState } from '../state.mjs';
 
@@ -398,6 +399,23 @@ it('holds growth only in the first two minutes before reaching the estimate', ()
   assert.equal(growing(0, 120000, gib, 3 * gib), false);
   assert.equal(growing(0, 30000, 3 * gib, 3 * gib), false);
   assert.equal(growing(null, 30000, 0, 3 * gib), false);
+});
+
+it('tells waiting jobs when memory holds every new start', () => {
+  const services = {};
+  const runtime = /** @type {any} */ ({ ctx: { services } });
+  for (const [reason, waits] of /** @type {const} */ ([
+    ['Memory pressure', true],
+    ['CPU load', false],
+    ['Job held by its memory limit', true],
+    ['Job starting', false],
+    ['Paused for memory', true],
+    [null, false],
+    ['Insufficient memory', true],
+  ])) {
+    setPoolReason(runtime, reason);
+    assert.equal(waitingForMemory.has(/** @type {any} */ (services)), waits);
+  }
 });
 
 it('identifies the manager to check for missing slice enforcement', () => {

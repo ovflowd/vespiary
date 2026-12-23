@@ -25,7 +25,7 @@ const subject = title =>
 /** @param {{job:any,edge:any}} props - Current work and one relation */
 const Target = ({ job, edge }) => {
   const same = subject(edge.title ?? '') === subject(job.title);
-  return html`<a class="truncate" href=${href(jobPath(edge.id))}
+  return html`<a href=${href(jobPath(edge.id))}
     >${same || !edge.title ? html`This work · <code>${edge.id.slice(-8)}</code>` : edge.title}</a
   >`;
 };

@@ -1,4 +1,11 @@
-import { bytes, DASH, dateTime, duration, num } from '../lib/format.mjs';
+import {
+  bytes,
+  DASH,
+  dateTime,
+  duration,
+  num,
+  sentenceCase,
+} from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { Badge, DataTable, Time } from './ui.mjs';
@@ -83,7 +90,7 @@ export const TunnelBadge = ({ tunnel, health }) => {
     return html`<${Badge}
       tone="ok"
       detail=${`Up since ${dateTime(tunnel.since)}.${ms === null ? '' : ` Latency is the last ping's round trip.`}`}
-      >connected${
+      >Connected${
         ms === null
           ? null
           : html`<span class="muted"
@@ -97,7 +104,7 @@ export const TunnelBadge = ({ tunnel, health }) => {
     return html`<${Badge}
       tone="warn"
       detail="Dropped a moment ago. Calls to the node wait for it to come back."
-      >reconnecting<//
+      >Reconnecting<//
     >`;
   }
 
@@ -106,7 +113,7 @@ export const TunnelBadge = ({ tunnel, health }) => {
   return html`<${Badge}
     tone=${seen && health !== 'asleep' ? 'warn' : 'neutral'}
     detail=${seen ? DOWN.seen : DOWN.unseen}
-    >down<//
+    >Down<//
   >`;
 };
 
@@ -122,7 +129,7 @@ export const ReasonBadge = ({ reason }) => {
   return html`<${Badge}
     tone=${known?.tone ?? 'neutral'}
     detail=${known?.detail ?? 'Closed with a code this dashboard does not name.'}
-    >${reason.replaceAll('-', ' ')}<//
+    >${sentenceCase(reason.replaceAll('-', ' '))}<//
   >`;
 };
 

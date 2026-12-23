@@ -132,15 +132,44 @@ const eligibleNodes = (nodes, key, action) => {
     return !installed.has(key) && !pulling.has(key);
   });
 };
+/** Say why the picked node cannot take the model typed since.
+ * @param {any} entry - Node report
+ * @param {string} runtime - Selected runtime
+ * @param {string} model - Requested model */
+const refusal = (entry, runtime, model) => {
+  const { installed, pulling } = modelsOn(entry);
+  const key = `${runtime}:${model}`;
+  if (installed.has(key)) {
+    return `${entry.node.name} already has ${model}.`;
+  }
+  return pulling.has(key)
+    ? `${entry.node.name} is already pulling ${model}.`
+    : `${entry.node.name} cannot take this model.`;
+};
+/** Follow the first eligible node until one is picked.
+ * @param {any[]} nodes - Node reports
+ * @param {any[]} targets - Eligible nodes
+ * @param {string} nodeId - Node the page is filtered to
+ * @param {boolean} typed - Whether the model can still change, which must not
+ * send the download to another node than the picked one */
+const useTarget = (nodes, targets, nodeId, typed) => {
+  const [selected, select] = useState(
+    targets.some(entry => entry.node.id === nodeId) ? nodeId : ''
+  );
+  const target = (typed ? nodes : targets).find(
+    entry => entry.node.id === selected
+  );
+  return { target: target ?? targets[0], select };
+};
 /** @param {ActionProps} props - Selected transfer */
 const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
   const [runtime, setRuntime] = useState(row?.runtime ?? 'ollama');
   const [name, setName] = useState(row?.name ?? '');
-  const [selected, setSelected] = useState(nodeId);
   const removing = action === 'Remove from a node…';
-  const targets = eligibleNodes(nodes, `${runtime}:${name.trim()}`, action);
-  const target =
-    targets.find(entry => entry.node.id === selected) ?? targets[0];
+  const model = name.trim();
+  const targets = eligibleNodes(nodes, `${runtime}:${model}`, action);
+  const { target, select } = useTarget(nodes, targets, nodeId, !row);
+  const blocked = Boolean(target && !targets.includes(target));
   /** Start a transfer or ask for confirmation on the selected node. */
   const submit = async () => {
     if (removing && row) {
@@ -151,9 +180,9 @@ const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
     await api.post('/models/pull', {
       node: target.node.id,
       runtime,
-      model: name.trim(),
+      model,
     });
-    toast(`Pulling ${name.trim()} onto ${modelNodeLabel(target.node)}.`, 'ok');
+    toast(`Pulling ${model} onto ${modelNodeLabel(target.node)}.`, 'ok');
     close();
     await reload();
   };
@@ -177,12 +206,13 @@ const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
       ? html`<${SelectField}
             label=${removing ? 'Remove from' : 'Install on'}
             value=${target.node.id}
-            onChange=${setSelected}
-            options=${targets.map(({ node }) => ({ value: node.id, label: modelNodeLabel(node) }))}
+            onChange=${select}
+            options=${nodes.filter(entry => entry === target || targets.includes(entry)).map(({ node }) => ({ value: node.id, label: modelNodeLabel(node) }))}
+            error=${blocked ? refusal(target, runtime, model) : undefined}
           />
           <${ActionButton}
             class="primary"
-            disabled=${!name.trim()}
+            disabled=${!model || blocked}
             onClick=${submit}
             >${removing ? 'Review removal' : 'Pull model'}<//
           >`

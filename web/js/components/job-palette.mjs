@@ -1,0 +1,92 @@
+import { useEffect, useState } from 'preact/hooks';
+
+import { api } from '../lib/api.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { href, jobPath } from '../lib/router.mjs';
+import { Modal } from './dialog.mjs';
+import { runAgainAction } from './job-actions.mjs';
+import { RowActions } from './row-actions.mjs';
+import { JobTitle } from './truncated-text.mjs';
+import { ErrorNotice, StateBadge, Time } from './ui.mjs';
+
+/** Search only while the command palette is open.
+ * @param {{close:()=>void}} props - Leaves the palette for a job's page */
+const JobCommands = ({ close }) => {
+  const [query, setQuery] = useState('');
+  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  /** @type {Map<string,string>} */
+  const projectNames = new Map(
+    projects.data?.projects.map((/** @type {any} */ p) => [
+      p.id,
+      `${p.name} · `,
+    ])
+  );
+  const { data, error, reload } = useResource(
+    signal =>
+      api.get(
+        `/jobs?view=summary&limit=8&q=${encodeURIComponent(query.trim())}`,
+        {
+          signal,
+        }
+      ),
+    [query],
+    { events: ['job.*', 'queue.*'] }
+  );
+  return html`<input
+      type="search"
+      aria-label="Find a job"
+      placeholder="Find a job"
+      maxlength="200"
+      value=${query}
+      onInput=${(/** @type {any} */ event) => setQuery(event.currentTarget.value)}
+    />
+    <${ErrorNotice} error=${error} retry=${reload} />
+    ${data?.jobs.length === 0 ? html`<p>No matching jobs.</p>` : null}
+    ${data?.jobs.map(
+      (/** @type {any} */ job) =>
+        html`<div class="job-result" key=${job.id}>
+          <div>
+            <${JobTitle}
+              job=${job}
+              href=${href(jobPath(job.id))}
+              onClick=${close}
+            />
+            <div class="row small muted">
+              <${StateBadge} state=${job.state} />
+              <span>
+                ${projectNames.get(job.projectId)}
+                <${Time} at=${job.createdAt} compact />
+              </span>
+            </div>
+          </div>
+          <${RowActions}>${runAgainAction({ job, reload, labelled: true })}<//>
+        </div>`
+    )}`;
+};
+
+/** Keep the shortcut out of existing modal dialogs. */
+export const JobPalette = () => {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    /** @param {KeyboardEvent} event - Global shortcut */
+    const shortcut = event => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === 'k' &&
+        !event.defaultPrevented &&
+        !document.querySelector('dialog[open]')
+      ) {
+        event.preventDefault();
+        setOpen(true);
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+  return open
+    ? html`<${Modal} open title="Run again" onClose=${() => setOpen(false)}
+        ><${JobCommands} close=${() => setOpen(false)}
+      /><//>`
+    : null;
+};

@@ -130,6 +130,23 @@ const fieldFor = (schema, name, value) => {
 /** @typedef {{provider:string,model?:string|null,effort?:string|null}} FallbackRow */
 
 /**
+ * The fallbacks as rows the form edits. An unset effort has no key, so the
+ * rows stay equal after a draft is stored as JSON.
+ * @param {any} value - Swarm settings
+ * @returns {FallbackRow[]} One row per target
+ */
+export const rowsOfFallbacks = ({ fallbacks = [], fallbackEfforts }) =>
+  fallbacks.map((/** @type {string} */ spec) => {
+    const [provider, ...parts] = spec.split(':');
+    const effort = fallbackEfforts?.[spec];
+    return {
+      provider,
+      model: parts.join(':'),
+      ...(effort !== undefined && { effort }),
+    };
+  });
+
+/**
  * Duplicate targets can exist while editing, but the settings map has one
  * effort per target. Only convert the rows when the user saves.
  * @param {any} draft - Edited swarm settings
@@ -170,16 +187,7 @@ export const swarmPatch = draft => {
  */
 const Fallbacks = ({ value, onChange }) => {
   /** @type {FallbackRow[]} */
-  const rows =
-    value.fallbackRows ??
-    value.fallbacks.map((/** @type {string} */ spec) => {
-      const [provider, ...parts] = spec.split(':');
-      return {
-        provider,
-        model: parts.join(':'),
-        effort: value.fallbackEfforts?.[spec],
-      };
-    });
+  const rows = value.fallbackRows ?? rowsOfFallbacks(value);
   /** @param {FallbackRow[]} fallbackRows - Updated targets */
   const edit = fallbackRows => onChange({ ...value, fallbackRows });
   return html`<${Fieldset} legend="Fallbacks">

@@ -16,6 +16,7 @@ const titles = new Map([
 
 /** Titles for alerts whose text can be too long to be one. */
 const summaries = new Map([
+  ['branch.conflict', 'Branch conflicts with its target'],
   ['branch.unsaved', 'Branch not pushed'],
   ['hooks', 'Security hooks need repair'],
   ['integration.host_key_changed', 'Host key of a file remote changed'],

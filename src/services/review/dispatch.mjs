@@ -15,7 +15,8 @@ import { inheritContext } from '../queue/continuation.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
 import { matchesReview } from './children.mjs';
 import { independentReviewer } from './convergence.mjs';
-import { fixPrompt } from './prompts.mjs';
+import { knownFindings } from './followup-filing.mjs';
+import { fitPrompt, fixPrompt } from './prompts.mjs';
 import { retireParked, save } from './state.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
@@ -147,17 +148,20 @@ async function childSpec(ctx, kind) {
       return null;
     }
   }
-  return {
-    target,
-    prompt: triage
-      ? triagePrompt(data.history, reviewBase(work))
-      : reviewPrompt(
-          work,
-          policy,
-          data.history,
-          Boolean(data.contractFailures)
-        ),
-  };
+  if (triage) {
+    return { target, prompt: triagePrompt(data.history, reviewBase(work)) };
+  }
+  const prompt = reviewPrompt(
+    work,
+    policy,
+    data.history,
+    Boolean(data.contractFailures)
+  );
+  if (policy.convergence === 'strict') {
+    return { target, prompt };
+  }
+  const known = await knownFindings(ctx);
+  return { target, prompt: fitPrompt(prompt, [known]) };
 }
 
 /** @param {Context} ctx - Locked series
@@ -170,6 +174,7 @@ async function enqueueChild(ctx, kind) {
   }
   const { target, prompt } = spec;
   const fix = kind === 'fix' || kind === 'refresh';
+  const reviewed = data.history.findLast(round => round.reviewedSha);
   const child = await deps.queue.enqueue(
     {
       project: project.id,
@@ -178,7 +183,10 @@ async function enqueueChild(ctx, kind) {
       title: childTitle(ctx, kind),
       reason: fix ? 'Address review blockers' : 'Review the current commit',
       metadata: {
-        ...(fix && { originalBase: ctx.root.metadata.baseCommit }),
+        ...(fix && {
+          originalBase: ctx.root.metadata.baseCommit,
+          lastReviewed: reviewed?.head ?? null,
+        }),
         reviewRound:
           data.history.filter(r => r.reviewedSha).length + Number(!fix),
       },
@@ -199,12 +207,11 @@ async function enqueueChild(ctx, kind) {
     { by: kind === 'triage' ? 'review-triage' : 'review-autopilot' }
   );
   // The prompt may quote the previous review and its fix outcomes.
-  const source = data.history.findLast(round => round.reviewedSha);
-  if (source) {
+  if (reviewed) {
     await inheritContext(
       deps,
       child.id,
-      new Set([source.reviewId, data.workId, ctx.root.id])
+      new Set([reviewed.reviewId, data.workId, ctx.root.id])
     );
   }
   return child;

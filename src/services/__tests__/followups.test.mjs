@@ -1,0 +1,952 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
+import { followupOutcomes, refOf } from '#services/review/followup-rules.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
+
+import {
+  block,
+  by,
+  finding,
+  finish,
+  head,
+  inspected,
+  next,
+  report,
+  setup,
+} from './review-fixtures.mjs';
+
+/** @import {TestServices} from '#test/types.d.ts' */
+/** @import {Finding} from '#src/review/contract.mjs' */
+
+const all = { projects: null, private: true };
+const converge = { convergence: 'converge' };
+/** @param {string} symbol - Place
+ * @param {Partial<Finding>} [values] - Differences */
+const minor = (symbol, values) =>
+  finding({
+    class: 'logic',
+    severity: 'medium',
+    blocking: false,
+    location: { ...finding().location, symbol },
+    ...values,
+  });
+
+/** @param {string} symbol - Place
+ * @param {Partial<Finding>} [values] - Differences */
+const outside = (symbol, values) =>
+  minor(symbol, { origin: 'out-of-scope', ...values });
+
+/** @param {TestServices} t - Services
+ * @param {Finding[]} findings - Last review
+ * @param {{branch?:string,commit?:string,prose?:string}} [options] - Work item */
+async function reviewed(
+  t,
+  findings,
+  { branch = 'topic', commit = head, prose = '' } = {}
+) {
+  const { queue, projects, reviews } = t.services;
+  const known = await projects.find('demo');
+  let root;
+  if (known) {
+    root = await queue.enqueue(
+      { project: 'demo', title: branch, prompt: 'edit', branch },
+      by
+    );
+    await finish(t, 'done', { commit });
+  } else {
+    root = await setup(t, converge, branch, {
+      checkout: { commit },
+      title: branch,
+    });
+  }
+  await reviews.tick();
+  await finish(t, `${prose}\n${report(commit, findings)}`, {
+    baseCommit: commit,
+  });
+  await reviews.tick();
+  return root.id;
+}
+
+/** @param {TestServices} t - Services
+ * @param {'person'|'agents'|'checks'} [audience] - Part of the list */
+async function listed(t, audience) {
+  const { items } = await t.services.followups.list(all, {
+    for: audience,
+    dismissed: true,
+    limit: 100,
+  });
+  return items.toSorted((a, b) =>
+    a.finding.location.symbol.localeCompare(b.finding.location.symbol)
+  );
+}
+
+/** @param {TestServices} t - Services
+ * @param {Parameters<TestServices['services']['followups']['tick']>[0]} [inspect] - Target */
+async function pass(t, inspect) {
+  t.clock.advance(2 * MINUTE_MS);
+  await t.services.followups.tick(inspect);
+}
+
+/** @param {TestServices} t - Services
+ * @param {string} id - Landed work */
+const land = (t, id) =>
+  t.services.audit.record({
+    actor: 'merge-queue',
+    via: 'merge-queue',
+    action: 'merge.landed',
+    target: id,
+  });
+
+/** Review work whose agent read a person's notes.
+ * @param {TestServices} t - Services
+ * @param {string} person - Whose notes
+ * @param {string} branch - Work item
+ * @param {Finding[]} findings - Last review */
+async function privately(t, person, branch, findings) {
+  const { queue, reviews } = t.services;
+  const root = await queue.enqueue(
+    { project: 'demo', title: branch, prompt: 'edit', branch },
+    by
+  );
+  await t.store.run('INSERT INTO job_personal_context VALUES (?,?,?)', [
+    root.id,
+    person,
+    1,
+  ]);
+  await finish(t, 'done', { commit: head });
+  await reviews.tick();
+  await finish(t, report(head, findings));
+  await reviews.tick();
+  return root.id;
+}
+
+/** Approve work by hand after its loop ended.
+ * @param {TestServices} t - Services
+ * @param {string} parentId - Its last round */
+async function approveByHand(t, parentId) {
+  await t.services.queue.enqueue(
+    { project: 'demo', title: 'manual', prompt: 'r', kind: 'review', parentId },
+    by
+  );
+  await finish(t, 'APPROVED', {
+    baseCommit: head,
+    verdict: 'APPROVED',
+    reviewedSha: head,
+  });
+}
+
+/** @param {TestServices} t - Services
+ * @param {{id:string,state:string}[]} entries - Merge queue of the project */
+async function setQueue(t, entries) {
+  const project = await t.services.projects.get('demo');
+  await t.services.kv.set('merge.queue', 'lane', {
+    project: project.id,
+    entries,
+  });
+}
+
+/** @param {TestServices} t - Services
+ * @param {(string|null)[][]} expected - Symbol and closing reason of each record */
+async function assertClosed(t, expected) {
+  const items = await listed(t);
+  assert.deepEqual(
+    items.map(item => [
+      item.finding.location.symbol,
+      item.dismissalReason ? String(item.dismissalReason) : null,
+    ]),
+    expected
+  );
+}
+
+it('reads one outcome per follow-up and ignores contradictions', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map(char => char.repeat(12));
+  assert.deepEqual(
+    [
+      ...followupOutcomes(
+        [
+          `Follow-up ${a} fixed: save.test.mjs`,
+          `- **Follow-up ${b} needs a person:** Which limit?`,
+          `Follow-up ${c} fixed: yes`,
+          `Follow-up ${c} open: no`,
+          `Follow-up ${'d'.repeat(8)} fixed: too short`,
+          `I think Follow-up ${'e'.repeat(12)} fixed: is wrong`,
+        ].join('\n')
+      ),
+    ],
+    [
+      [a, { status: 'fixed', detail: 'save.test.mjs' }],
+      [b, { status: 'needs a person', detail: 'Which limit?' }],
+    ]
+  );
+});
+
+for (const driver of DRIVERS) {
+  const services = () => createTestServices({ driver });
+
+  it(`files only defects somebody can hit and that the loop leaves (${driver})`, async () => {
+    await using t = await services();
+    const root = await reviewed(t, [
+      minor('a-real'),
+      minor('b-low', { severity: 'low' }),
+      minor('c-polish', { class: 'ux-polish' }),
+      minor('d-tests', { class: 'test-gap', severity: 'high' }),
+      minor('e-docs', { class: 'docs' }),
+      minor('f-theory', { reachable: 'theoretical' }),
+      minor('g-outside', { origin: 'out-of-scope' }),
+      minor('h-check', { class: 'failing-check', origin: 'out-of-scope' }),
+    ]);
+    await assertClosed(t, [
+      ['a-real', null],
+      ['g-outside', null],
+    ]);
+    const checks = await listed(t, 'checks');
+    assert.deepEqual(
+      checks.map(item => item.finding.location.symbol),
+      ['h-check']
+    );
+    // Everything else is still in the report.
+    const job = await t.services.jobs.get(root);
+    assert.equal(job.autopilot?.history?.[0].minors.length, 8);
+    assert.equal(
+      Object.keys(job.autopilot?.history?.[0].filed ?? {}).length,
+      3
+    );
+  });
+
+  it(`waits for the last round and skips what a later review calls fixed (${driver})`, async () => {
+    await using t = await services();
+    const stays = minor('stays');
+    const goes = minor('goes');
+    const other = outside('outside');
+    await reviewed(t, [finding(), stays, goes, other]);
+    await assertClosed(t, [['outside', null]]);
+    const { queue, reviews } = t.services;
+    await finish(t, 'B1 fixed: tests/save.test.mjs', { commit: next });
+    await reviews.tick();
+    const [review] = await queue.list();
+    assert.match(review.prompt, new RegExp(`${refOf(stays.id)} logic in`));
+    assert.match(review.prompt, new RegExp(refOf(other.id)));
+    await finish(
+      t,
+      `Follow-up ${refOf(goes.id)} fixed: save.mjs\n${report(next, [])}`,
+      { baseCommit: next }
+    );
+    await reviews.tick();
+    await assertClosed(t, [
+      ['outside', null],
+      ['stays', null],
+    ]);
+  });
+
+  it(`files what an ended loop left once a manual review approves it (${driver})`, async () => {
+    await using t = await services();
+    const root = await reviewed(t, [finding(), minor('left')]);
+    await t.services.reviews.control(root, 'cancel');
+    await assertClosed(t, []);
+    await approveByHand(t, root);
+    await pass(t);
+    await assertClosed(t, [['left', null]]);
+    await land(t, root);
+    await pass(t);
+    await assertClosed(t, [['left', null]]);
+  });
+
+  it(`keeps what replaced work left while its approval by hand can land (${driver})`, async () => {
+    await using t = await services();
+    const root = await reviewed(t, [
+      finding(),
+      minor('left', { class: 'crash-wedge', severity: 'critical' }),
+    ]);
+    await t.services.reviews.control(root, 'cancel');
+    await t.store.run("UPDATE jobs SET review_status='superseded' WHERE id=?", [
+      root,
+    ]);
+    await approveByHand(t, root);
+    await setQueue(t, []);
+    await pass(t);
+    await assertClosed(t, [['left', null]]);
+    await setQueue(t, [{ id: root, state: 'removed' }]);
+    await pass(t);
+    await assertClosed(t, [
+      ['left', 'Its work was taken out of the merge queue'],
+    ]);
+  });
+
+  it(`opens again what it closed too early once the work lands (${driver})`, async () => {
+    await using t = await services();
+    const item = minor('left', { class: 'data-loss', severity: 'critical' });
+    const removed = await reviewed(t, [item]);
+    const stopped = await reviewed(t, [minor('stopped')], { branch: 'stop' });
+    const dropped = await reviewed(t, [minor('unused')], { branch: 'drop' });
+    await t.store.run("UPDATE jobs SET review_status='stopped' WHERE id=?", [
+      stopped,
+    ]);
+    await t.store.run("UPDATE jobs SET state='cancelled' WHERE id=?", [
+      dropped,
+    ]);
+    await setQueue(t, [{ id: removed, state: 'removed' }]);
+    await pass(t);
+    const none = await t.services.followups.counts(all);
+    assert.deepEqual(none, { person: 0, agents: 0 });
+    // The owner adds it back and it lands. The other one is merged by hand.
+    await setQueue(t, [{ id: removed, state: 'waiting' }]);
+    await pass(t);
+    await setQueue(t, [{ id: removed, state: 'landed' }]);
+    await pass(t, async sites => {
+      const byHand = sites.filter(site => site.symbol === 'stopped');
+      assert.deepEqual(
+        byHand.map(site => site.onTarget),
+        [false]
+      );
+      return new Map(byHand.map(site => [site.id, { landed: true }]));
+    });
+    await pass(t);
+    await assertClosed(t, [
+      ['left', null],
+      ['stopped', null],
+      ['unused', 'Its work was cancelled'],
+    ]);
+    const counts = await t.services.followups.counts(all);
+    assert.deepEqual(counts, { person: 1, agents: 1 });
+    // It stops looking after 30 days.
+    t.clock.advance(30 * DAY_MS);
+    await pass(t);
+    await land(t, dropped);
+    await pass(t);
+    const [, , unused] = await listed(t);
+    assert.equal(unused.dismissalReason, 'Its work was cancelled');
+  });
+
+  it(`waits for every work item that reported a defect (${driver})`, async () => {
+    await using t = await services();
+    const item = minor('both', { severity: 'high' });
+    const first = await reviewed(t, [item], { branch: 'first' });
+    const second = await reviewed(t, [item], { branch: 'second' });
+    /** @param {string} id - Work item */
+    const cancel = id =>
+      t.store.run("UPDATE jobs SET state='cancelled' WHERE id=?", [id]);
+    await cancel(second);
+    await pass(t);
+    await assertClosed(t, [['both', null]]);
+    await cancel(first);
+    await pass(t);
+    await assertClosed(t, [['both', 'Its work was cancelled']]);
+    await land(t, first);
+    await pass(t);
+    await assertClosed(t, [['both', null]]);
+    const [record] = await listed(t);
+    assert.equal(record.reports, 2);
+  });
+
+  it(`asks reviewers only about defects their checkout has (${driver})`, async () => {
+    await using t = await services();
+    const { queue, reviews } = t.services;
+    const waiting = minor('only-in-a', { severity: 'high' });
+    const shared = outside('on-target');
+    const a = await reviewed(t, [waiting, shared], { branch: 'a' });
+    const b = await queue.enqueue(
+      { project: 'demo', title: 'b', prompt: 'edit', branch: 'b' },
+      by
+    );
+    await finish(t, 'done', { commit: next });
+    await reviews.tick();
+    const [review] = await queue.list();
+    assert.doesNotMatch(review.prompt, new RegExp(refOf(waiting.id)));
+    assert.match(review.prompt, new RegExp(`${refOf(shared.id)} logic in`));
+    assert.match(review.prompt, /report it as a finding too/);
+    t.clock.advance(20 * DAY_MS);
+    await finish(
+      t,
+      [
+        `Follow-up ${refOf(waiting.id)} fixed: no such symbol`,
+        `Follow-up ${refOf(shared.id)} open: still in feature.mjs`,
+        report(next, []),
+      ].join('\n'),
+      { baseCommit: next }
+    );
+    await reviews.tick();
+    await land(t, b.id);
+    await land(t, a);
+    await pass(t);
+    // Seen again 20 days after it was filed, so 30 days start there.
+    t.clock.advance(15 * DAY_MS);
+    await pass(t);
+    await assertClosed(t, [
+      ['on-target', null],
+      ['only-in-a', null],
+    ]);
+    t.clock.advance(15 * DAY_MS);
+    await pass(t);
+    await assertClosed(t, [
+      ['on-target', 'Nobody reported it again for 30 days'],
+      ['only-in-a', null],
+    ]);
+  });
+
+  it(`files a blocker let through with the severity triage gave it (${driver})`, async () => {
+    await using t = await services();
+    const { reviews, settings } = t.services;
+    await settings.update('swarm', { fallbacks: ['claude'] });
+    await setup(t, {
+      ...converge,
+      softLimit: 1,
+      autoShipWhenTriaged: true,
+    });
+    await reviews.tick();
+    const item = finding();
+    await finish(t, report(head, [item]));
+    await reviews.tick();
+    await finish(
+      t,
+      block('vespiary-triage', {
+        version: 1,
+        inspected,
+        head,
+        status: 'complete',
+        answers: [
+          {
+            id: item.id,
+            severity: 'low',
+            reachable: 'theoretical',
+            ship: true,
+            justification: 'Nobody can reach it.',
+          },
+        ],
+      })
+    );
+    await reviews.tick();
+    const [filed] = await listed(t);
+    assert.equal(filed.rule, 'triaged-release');
+    assert.equal(filed.finding.severity, 'low');
+    assert.equal(filed.needsPerson, null);
+    await pass(t);
+    await assertClosed(t, [['save', null]]);
+  });
+
+  it(`keeps one record per project, class and place (${driver})`, async () => {
+    await using t = await services();
+    const { followups } = t.services;
+    const item = minor('save', { origin: 'out-of-scope' });
+    await reviewed(t, [item]);
+    t.clock.advance(DAY_MS);
+    const again = { ...item, suggestion: 'Newer words.' };
+    const second = await reviewed(t, [again], { branch: 'second' });
+    const [record, ...others] = await listed(t);
+    assert.deepEqual(others, []);
+    assert.equal(record.reports, 2);
+    assert.equal(record.workId, second);
+    assert.equal(record.finding.suggestion, 'Newer words.');
+    assert.equal(record.seenAt - record.createdAt, DAY_MS);
+
+    await followups.update(all, record.id, 'owner', { reason: 'On purpose' });
+    await reviewed(t, [item], { branch: 'third' });
+    const [dismissed, ...more] = await listed(t);
+    assert.deepEqual(more, []);
+    assert.equal(dismissed.reports, 3);
+    assert.equal(dismissed.dismissalReason, 'On purpose');
+  });
+
+  it(`shows a dismissed or exported place again when it gets worse (${driver})`, async () => {
+    await using t = await services();
+    const { followups } = t.services;
+    const accepted = outside('accepted', { class: 'access-control' });
+    const exported = outside('exported', { class: 'access-control' });
+    await reviewed(t, [accepted, exported]);
+    const [first, second] = await listed(t);
+    await followups.update(all, first.id, 'owner', { reason: 'Fine' });
+    await followups.update(all, second.id, 'owner', {
+      issueUrl: 'https://github.com/example/repo/issues/1',
+    });
+    await reviewed(t, [accepted, exported], { branch: 'same' });
+    const same = await followups.counts(all);
+    assert.deepEqual(same, { person: 0, agents: 0 });
+    const critical = /** @type {const} */ ({
+      severity: 'critical',
+      suggestion: 'Anyone can read every secret.',
+    });
+    await reviewed(
+      t,
+      [
+        { ...accepted, ...critical },
+        { ...exported, ...critical },
+      ],
+      { branch: 'worse' }
+    );
+    const counts = await followups.counts(all);
+    assert.deepEqual(counts, { person: 2, agents: 0 });
+    const [again] = await listed(t);
+    assert.equal(again.finding.suggestion, critical.suggestion);
+    assert.equal(again.dismissalReason, null);
+  });
+
+  it(`keeps the highest severity any report gave (${driver})`, async () => {
+    await using t = await services();
+    const item = outside('wedge', { class: 'crash-wedge' });
+    await reviewed(t, [{ ...item, severity: 'critical' }]);
+    await reviewed(t, [{ ...item, suggestion: 'Newer.' }], { branch: 'two' });
+    t.clock.advance(31 * DAY_MS);
+    await pass(t);
+    const [record] = await listed(t);
+    assert.equal(record.dismissalReason, null);
+    assert.equal(record.finding.severity, 'critical');
+    assert.equal(record.finding.suggestion, 'Newer.');
+  });
+
+  it(`never shows the words of a private review on a public record (${driver})`, async () => {
+    await using t = await services();
+    const { people, followups } = t.services;
+    const person = await people.create({ name: 'Ada', roles: ['owner'] });
+    const item = minor('save', { origin: 'out-of-scope' });
+    const { queue } = t.services;
+    await reviewed(t, [item]);
+    await privately(t, person.id, 'private', [
+      { ...item, suggestion: 'Secret.' },
+    ]);
+    const [record] = await listed(t);
+    assert.equal(record.reports, 2);
+    assert.equal(record.finding.suggestion, item.suggestion);
+    assert.equal(record.privateContext, false);
+
+    const hidden = minor('hidden', { origin: 'out-of-scope' });
+    await privately(t, person.id, 'only', [hidden]);
+    const shared = await followups.list({ projects: null }, { limit: 10 });
+    assert.equal(shared.items.length, 1);
+    const records = await listed(t);
+    // A job of its own, with the marker of the review it quotes.
+    const { jobId, count } = await followups.queueJob(
+      all,
+      records.flatMap(entry => (entry.privateContext ? [entry.id] : [])),
+      by
+    );
+    assert.equal(count, 1);
+    const marked = await t.store.get(
+      'SELECT person_id FROM job_personal_context WHERE job_id=?',
+      [jobId]
+    );
+    assert.equal(marked?.person_id, person.id);
+    await queue.cancel(jobId, by);
+    await pass(t);
+    const cleanUp = await followups.cleanUp(all, 'demo', by);
+    assert.equal(cleanUp.count, 1);
+
+    // The agent read personal notes while it worked on a shared record.
+    await t.store.run('INSERT INTO job_personal_context VALUES (?,?,?)', [
+      cleanUp.jobId,
+      person.id,
+      1,
+    ]);
+    await finish(t, `Follow-up ${refOf(item.id)} already fixed: secret words`, {
+      commit: next,
+    });
+    await pass(t);
+    const [, closed] = await listed(t);
+    assert.equal(
+      closed.dismissalReason,
+      'Already fixed. See the report of “Address logic in src/feature.mjs”.'
+    );
+  });
+
+  it(`drops private words when a record becomes shared (${driver})`, async () => {
+    await using t = await services();
+    const { people, followups, reviews } = t.services;
+    const person = await people.create({ name: 'Ada', roles: ['owner'] });
+    const items = [outside('a-queued'), outside('b-dismissed')];
+    await reviewed(t, []);
+    await privately(t, person.id, 'private', items);
+    const [record, other] = await listed(t);
+    await followups.update(all, other.id, 'owner', { reason: 'Secret plan' });
+    const { jobId } = await followups.queueJob(all, [record.id], by);
+    await t.store.run("UPDATE jobs SET branch='fix' WHERE id=?", [jobId]);
+    await finish(t, `Follow-up ${refOf(items[0].id)} fixed: Secret words`, {
+      commit: next,
+    });
+    await pass(t);
+    const [claimed] = await listed(t);
+    assert.equal(claimed.evidence, 'Secret words');
+    await reviews.tick();
+    await finish(t, report(next, []), { baseCommit: next });
+    await reviews.tick();
+
+    await reviewed(t, items, { branch: 'shared' });
+    const visible = async () => {
+      const page = await followups.list(
+        { projects: null },
+        { dismissed: true, limit: 10 }
+      );
+      assert.equal(page.items.length, 2);
+      return page.items.map(row => `${row.evidence} ${row.dismissalReason}`);
+    };
+    const before = await visible();
+    assert.doesNotMatch(before.join(), /Secret/);
+    await land(t, jobId);
+    await pass(t);
+    const after = await visible();
+    assert.doesNotMatch(after.join(), /Secret/);
+    assert.match(after.join(), /Fixed by .* See the report of/);
+  });
+
+  it(`never quotes private notes without their marker (${driver})`, async () => {
+    await using t = await services();
+    const { people, followups, jobs, queue, settings } = t.services;
+    const person = await people.create({ name: 'Ada', roles: ['owner'] });
+    await reviewed(t, []);
+    await privately(t, person.id, 'private', [outside('hidden')]);
+    const [record] = await listed(t);
+    t.clock.advance(1);
+    await jobs.remove({ ids: [record.reviewId, record.workId] }, by);
+    await assert.rejects(
+      followups.queueJob(all, [record.id], by),
+      /quotes work that was deleted/
+    );
+    await assert.rejects(
+      followups.cleanUp(all, 'demo', by),
+      /Nothing to clean up/
+    );
+    await settings.update('swarm', { review: { autoCleanUp: true } });
+    await pass(t);
+    const waiting = await queue.list({ state: 'queued' });
+    assert.deepEqual(waiting, []);
+  });
+
+  it(`closes what cannot land and keeps what the target has (${driver})`, async () => {
+    await using t = await services();
+    const { kv } = t.services;
+    const cancelled = await reviewed(t, [
+      minor('a-cancelled'),
+      minor('b-outside', { origin: 'out-of-scope' }),
+    ]);
+    const removed = await reviewed(t, [minor('c-removed')], { branch: 'r' });
+    const landed = await reviewed(t, [minor('d-landed')], { branch: 'l' });
+    const equal = await reviewed(t, [minor('e-equal')], { branch: 'e' });
+    const waiting = await reviewed(t, [minor('f-waiting')], { branch: 'w' });
+    const stopped = await reviewed(t, [minor('g-stopped')], { branch: 's' });
+    await t.store.run("UPDATE jobs SET review_status='stopped' WHERE id=?", [
+      stopped,
+    ]);
+    await t.store.run("UPDATE jobs SET state='cancelled' WHERE id IN (?,?)", [
+      cancelled,
+      landed,
+    ]);
+    await land(t, landed);
+    await kv.set('merge.queue', 'lane', {
+      project: 'p',
+      entries: [
+        { id: removed, state: 'removed' },
+        { id: equal, state: 'landed-equivalent' },
+        { id: waiting, state: 'waiting' },
+      ],
+    });
+    await pass(t);
+    await assertClosed(t, [
+      ['a-cancelled', 'Its work was cancelled'],
+      ['b-outside', null],
+      ['c-removed', 'Its work was taken out of the merge queue'],
+      ['d-landed', null],
+      ['e-equal', null],
+      ['f-waiting', null],
+      ['g-stopped', 'Its review was stopped, so the work never landed'],
+    ]);
+    const [first] = await listed(t);
+    assert.equal(first.dismissedBy, 'vespiary');
+
+    // A new report brings back what the daemon closed.
+    await reviewed(t, [minor('a-cancelled')], { branch: 'again' });
+    const [back] = await listed(t);
+    assert.equal(back.dismissedAt, null);
+    assert.equal(back.reports, 2);
+  });
+
+  it(`closes what is gone from the target or that nobody saw for 30 days (${driver})`, async () => {
+    await using t = await services();
+    await reviewed(t, [
+      outside('a-gone', { class: 'access-control', severity: 'high' }),
+      outside('b-old'),
+      outside('c-high', { severity: 'high' }),
+      outside('d-security', { class: 'access-control' }),
+      outside('e-loss', { class: 'data-loss' }),
+      outside('f-upgrade', { class: 'upgrade-break' }),
+      outside('g-check', { class: 'failing-check', severity: 'high' }),
+    ]);
+    const [gone] = await listed(t);
+    await pass(t, async sites => {
+      assert.ok(sites.every(site => site.onTarget));
+      return new Map([
+        [gone.id, { gone: 'save.mjs is no longer in the code' }],
+      ]);
+    });
+    t.clock.advance(29 * DAY_MS);
+    await pass(t);
+    await assertClosed(t, [
+      ['a-gone', 'save.mjs is no longer in the code'],
+      ...['b-old', 'c-high', 'd-security', 'e-loss', 'f-upgrade'].map(name => [
+        name,
+        null,
+      ]),
+    ]);
+    t.clock.advance(DAY_MS);
+    await pass(t);
+    await assertClosed(t, [
+      ['a-gone', 'save.mjs is no longer in the code'],
+      ['b-old', 'Nobody reported it again for 30 days'],
+      ...['c-high', 'd-security', 'e-loss', 'f-upgrade'].map(name => [
+        name,
+        null,
+      ]),
+    ]);
+    const [check] = await listed(t, 'checks');
+    assert.equal(check.dismissalReason, 'Nobody reported it again for 30 days');
+  });
+
+  it(`closes a follow-up once the work its reviewer calls the fix has landed (${driver})`, async () => {
+    await using t = await services();
+    const item = minor('save', { origin: 'out-of-scope' });
+    await reviewed(t, [item]);
+    const prose = `Follow-up ${refOf(item.id)} fixed: save() keeps the draft`;
+    const dropped = await reviewed(t, [], { branch: 'dropped', prose });
+    const [claimed] = await listed(t);
+    assert.equal(claimed.jobId, dropped);
+    await t.store.run("UPDATE jobs SET state='cancelled' WHERE id=?", [
+      dropped,
+    ]);
+    await pass(t);
+    const [released] = await listed(t);
+    assert.equal(released.jobId, null);
+    const slow = await reviewed(t, [], { branch: 'slow', prose });
+    await pass(t);
+    const [waiting] = await listed(t);
+    assert.equal(waiting.jobId, slow);
+    t.clock.advance(30 * DAY_MS);
+    await pass(t);
+    const [abandoned] = await listed(t);
+    assert.deepEqual([abandoned.jobId, abandoned.dismissedAt], [null, null]);
+    const fix = await reviewed(t, [], { branch: 'fix', prose });
+    await pass(t);
+    await assertClosed(t, [['save', null]]);
+    await land(t, fix);
+    await pass(t);
+    await assertClosed(t, [['save', 'Fixed by “fix”. save() keeps the draft']]);
+  });
+
+  it(`cleans up related follow-ups in one job and follows each to its end (${driver})`, async () => {
+    await using t = await services();
+    const { followups, queue, reviews, jobs } = t.services;
+    await reviewed(t, [
+      ...['a-already', 'b-fixed', 'c-ask', 'd-open', 'e-silent'].map(name =>
+        outside(name)
+      ),
+      outside('z-elsewhere', {
+        class: 'draft-loss',
+        location: {
+          file: 'web/js/page.mjs',
+          symbol: 'z-elsewhere',
+          component: 'web',
+          line: 1,
+        },
+      }),
+    ]);
+    const items = await listed(t);
+    const [already, fixed, ask, open] = items.map(item =>
+      refOf(item.fingerprint)
+    );
+    const { jobId, count } = await followups.cleanUp(all, 'demo', by);
+    assert.equal(count, 5);
+    await assert.rejects(followups.cleanUp(all, 'demo', by), /already running/);
+    const [overview] = await followups.cleanUps(all);
+    assert.deepEqual([overview.open, overview.jobId], [1, jobId]);
+    const job = await jobs.get(jobId);
+    assert.equal(job.mode, 'rw');
+    assert.equal(job.title, 'Clean up 5 follow-ups');
+    await t.store.run("UPDATE jobs SET branch='clean-up' WHERE id=?", [jobId]);
+    await finish(
+      t,
+      [
+        `Follow-up ${already} already fixed: commit 1234567`,
+        `Follow-up ${fixed} fixed: save.test.mjs`,
+        `Follow-up ${ask} needs a person: Keep the old format?`,
+        `Follow-up ${open} open: needs a larger change`,
+      ].join('\n'),
+      { commit: next }
+    );
+    await pass(t);
+    const settled = await listed(t);
+    assert.deepEqual(
+      settled.map(item => [
+        item.finding.location.symbol,
+        item.jobId === jobId,
+        item.dismissalReason,
+        item.needsPerson,
+        item.tries,
+      ]),
+      [
+        ['a-already', true, 'Already fixed. commit 1234567', null, 0],
+        ['b-fixed', true, null, null, 0],
+        ['c-ask', false, null, 'An agent asks: Keep the old format?', 1],
+        ['d-open', false, null, null, 1],
+        ['e-silent', false, null, null, 1],
+        ['z-elsewhere', false, null, null, 0],
+      ]
+    );
+    const counts = await followups.counts(all);
+    assert.deepEqual(counts, { person: 1, agents: 3 });
+    const mine = await listed(t, 'person');
+    assert.equal(mine.length, 1);
+
+    await reviews.tick();
+    await finish(t, report(next, []), { baseCommit: next });
+    await reviews.tick();
+    await land(t, jobId);
+    await pass(t);
+    const [, done] = await listed(t);
+    assert.match(String(done.dismissalReason), /Fixed by “Clean up 5/);
+
+    const { jobId: answered } = await followups.queueJob(
+      all,
+      [mine[0].id],
+      by,
+      { note: 'Drop it.' }
+    );
+    const answer = await jobs.get(answered);
+    assert.match(answer.prompt, /An agent asked: Keep the old format\?/);
+    assert.match(answer.prompt, /Drop it\./);
+    await queue.cancel(answered, by);
+    await pass(t);
+    const after = await followups.counts(all);
+    assert.deepEqual(after, { person: 0, agents: 4 });
+
+    // What nobody tried goes first.
+    const again = await followups.cleanUp(all, 'demo', by);
+    const second = await jobs.get(again.jobId);
+    assert.match(second.prompt, /z-elsewhere/);
+  });
+
+  it(`asks a person only about serious security, data loss and upgrades (${driver})`, async () => {
+    await using t = await services();
+    await reviewed(t, [
+      minor('a-security', { class: 'access-control', severity: 'high' }),
+      minor('b-security', { class: 'access-control' }),
+      minor('c-logic', { severity: 'critical' }),
+    ]);
+    const mine = await listed(t, 'person');
+    assert.deepEqual(
+      mine.map(item => [item.finding.location.symbol, item.needsPerson]),
+      [
+        [
+          'a-security',
+          'A high-severity security problem. Fix it now or accept it.',
+        ],
+      ]
+    );
+    const agents = await listed(t, 'agents');
+    assert.equal(agents.length, 2);
+    const page = await t.services.followups.groups(all, {
+      for: 'person',
+      limit: 10,
+    });
+    assert.deepEqual([page.total, page.counts], [1, { Open: 1 }]);
+  });
+
+  it(`cleans up by itself only when asked, once a day and one at a time (${driver})`, async () => {
+    await using t = await services();
+    const { settings, queue, followups } = t.services;
+    await reviewed(t, [
+      minor('a', { origin: 'out-of-scope' }),
+      minor('b', { origin: 'out-of-scope' }),
+    ]);
+    const jobs = async () => {
+      const queued = await queue.list({ state: 'queued' });
+      return queued.filter(job => job.createdBy === 'vespiary');
+    };
+    await pass(t);
+    const none = await jobs();
+    assert.deepEqual(none, []);
+    await settings.update('swarm', { review: { autoCleanUp: true } });
+    await pass(t);
+    const [job, ...others] = await jobs();
+    assert.deepEqual(others, []);
+    await queue.cancel(job.id, by);
+    await pass(t);
+    const open = await followups.counts(all);
+    assert.equal(open.agents, 2);
+    const sameDay = await jobs();
+    assert.deepEqual(sameDay, []);
+    t.clock.advance(DAY_MS);
+    const { projects } = t.services;
+    const { id } = await projects.get('demo');
+    /** @param {boolean} enabled - Whether the project reviews its work */
+    const review = enabled =>
+      projects.update(id, {
+        providerOverrides: { review: { ...converge, enabled } },
+      });
+    await review(false);
+    await pass(t);
+    const unreviewed = await jobs();
+    assert.deepEqual(unreviewed, []);
+    await review(true);
+    await pass(t);
+    const nextDay = await jobs();
+    assert.equal(nextDay.length, 1);
+    t.clock.advance(DAY_MS);
+    await pass(t);
+    const stillOne = await jobs();
+    assert.equal(stillOne.length, 1);
+  });
+
+  it(`tidies an existing list in batches and says so once (${driver})`, async () => {
+    await using t = await services();
+    const { projects, followups } = t.services;
+    const project = await projects.create({
+      name: 'demo',
+      sourceKind: 'path',
+      source: '/srv/demo',
+    });
+    for (let i = 0; i < 120; i++) {
+      const item = minor(`site${i}`, {
+        severity: i % 3 ? 'low' : 'medium',
+        class: i % 4 ? 'logic' : 'failing-check',
+      });
+      await t.store.run(
+        `INSERT INTO review_followups (id, project_id, work_id, review_id, head, source_digest, fingerprint, finding, reason, created_at, seen_at, private_context, works)
+         VALUES (?,?,?,'review',?,'source',?,?,'below-release-bar',?,?,0,?)`,
+        [
+          item.id,
+          project.id,
+          `j_${i}`,
+          head,
+          item.id,
+          JSON.stringify(item),
+          t.clock.now(),
+          t.clock.now(),
+          `j_${i}`,
+        ]
+      );
+    }
+    const closed = async () => {
+      const row = await t.store.get(
+        'SELECT COUNT(*) AS n FROM review_followups WHERE checked_at>0'
+      );
+      return Number(row?.n);
+    };
+    t.clock.advance(2 * MINUTE_MS);
+    await followups.tick();
+    const first = await closed();
+    assert.equal(first, 50);
+    assert.equal(t.eventsOf('alert').length, 0);
+    await followups.tick();
+    await followups.tick();
+    const last = await closed();
+    assert.equal(last, 120);
+    const alerts = t.eventsOf('alert');
+    assert.equal(alerts.length, 1);
+    assert.equal(
+      alerts[0].data.text,
+      'Closed as minor or out of date: 60. Failed checks moved to the known problems of their project: 30. Follow-ups that need you: 0.'
+    );
+    const open = await followups.counts(all);
+    assert.deepEqual(open, { person: 0, agents: 30 });
+    await pass(t);
+    assert.equal(t.eventsOf('alert').length, 1);
+  });
+}

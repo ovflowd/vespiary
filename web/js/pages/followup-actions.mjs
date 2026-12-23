@@ -1,5 +1,8 @@
+import { useState } from 'preact/hooks';
+
 import { ActionButton, CopyButton } from '../components/buttons.mjs';
 import { confirmAction } from '../components/dialog.mjs';
+import { TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
 import { RowAction } from '../components/row-actions.mjs';
 import { Toggletip } from '../components/tooltip.mjs';
@@ -24,17 +27,19 @@ function groupDraftKey(item) {
   ])}`;
 }
 
-/** @param {{items:any[],refresh:()=>void,bulk?:boolean,group?:any}} props - Open findings */
-export function FindingActions({ items, refresh, bulk = false, group }) {
+/** @param {{items:any[],refresh:()=>void,bulk?:boolean,labelled?:boolean,group?:any}} props - Open findings, and whether the main action shows its name */
+export function FindingActions({
+  items,
+  refresh,
+  bulk = false,
+  labelled = bulk,
+  group,
+}) {
   const key = group ? groupDraftKey(group) : `finding:${items[0].id}`;
   const [reason, setReason] = useDraftValue(bulk ? 'bulk' : key, '');
   const ids = items.map(item => item.id);
   const { queueable, exportable } = bulkScope(items, ids);
-  const privateSelection = items.some(item => item.privateContext);
-  const jobHint = privateSelection
-    ? 'Private findings cannot be copied into a job.'
-    : 'Select up to 100 findings from one project.';
-  const exportHint = privateSelection
+  const exportHint = items.some(item => item.privateContext)
     ? 'Private findings cannot be published.'
     : 'Connect a GitHub or GitLab account to each project’s original repository in Git settings.';
   /** @param {'job'|'export'|'dismiss'} action - Selected operation */
@@ -46,12 +51,12 @@ export function FindingActions({ items, refresh, bulk = false, group }) {
   };
   return html`<${RowAction}
       primary=${bulk}
-      labelled=${bulk}
-      label="Create job"
-      title="Create job"
-      icon="plus"
+      labelled=${labelled}
+      label="Fix with an agent"
+      title="Fix with an agent"
+      icon="robot"
       opensDialog
-      denied=${queueable ? null : jobHint}
+      denied=${queueable ? null : 'Select up to 100 findings from one project.'}
       onClick=${() => run('job')}
     />
     <${RowAction}
@@ -91,20 +96,50 @@ export const MoreActions = ({ item }) =>
       /></div
   ><//>`;
 
+/** @param {{items:any[],onInput:(note:string)=>void}} props - What the job gets, and the person's decision for it */
+function JobRequest({ items, onInput }) {
+  const [note, setNote] = useState('');
+  return html`<div class="stack">
+    <p>
+      One job in ${items[0].project} checks
+      ${items.length === 1 ? 'this follow-up' : `these ${items.length} follow-ups`}
+      against the code, closes what is fixed already and fixes the rest on one
+      branch.
+    </p>
+    <${TextField}
+      label="Your decision (optional)"
+      hint="The agent gets this with the reports."
+      multiline
+      rows=${3}
+      value=${note}
+      onInput=${(/** @type {string} */ text) => {
+        setNote(text);
+        onInput(text);
+      }}
+    />
+  </div>`;
+}
+
 /** @param {'job'|'export'|'dismiss'} action - Apply only to the selection at confirmation time
  * @param {any[]} items - Selected rows
  * @param {string} reason - Dismissal note
  * @param {()=>void} refresh - Reload registry */
 async function perform(action, items, reason, refresh) {
   const ids = items.map(item => item.id);
+  let note = '';
   if (action !== 'dismiss') {
     const job = action === 'job';
     const confirmed = await confirmAction({
-      title: job ? 'Create one job?' : 'Export as issue?',
+      title: job ? 'Fix with an agent?' : 'Export as issue?',
       body: job
-        ? `Queue a job in ${items[0].project} for ${items.length} selected finding(s).`
+        ? html`<${JobRequest}
+            items=${items}
+            onInput=${(/** @type {string} */ text) => {
+              note = text;
+            }}
+          />`
         : `Publish ${items.length} finding(s) as separate issues in their connected repositories.`,
-      confirmLabel: job ? 'Create job' : 'Export',
+      confirmLabel: job ? 'Queue job' : 'Export',
     });
     if (!confirmed) {
       return;
@@ -112,7 +147,7 @@ async function perform(action, items, reason, refresh) {
   }
   try {
     if (action === 'job') {
-      await api.post('/followups/job', { ids });
+      await api.post('/followups/job', { ids, ...(note && { note }) });
     } else {
       for (const id of ids) {
         if (action === 'export') {

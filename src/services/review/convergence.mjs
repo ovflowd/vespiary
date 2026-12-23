@@ -6,7 +6,7 @@ import {
   sweepSites,
 } from '#src/review/convergence.mjs';
 
-import { fileFollowups } from './followups.mjs';
+import { fileRound } from './followup-filing.mjs';
 import { structuredVerdict } from './reports.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
@@ -72,7 +72,7 @@ export async function recordConvergence(ctx, round) {
   }
   const previous = ctx.data.history.filter(item => item.reviewedSha);
   round.sweep = sweepSites(previous.map(item => item.findings ?? []));
-  await fileFollowups(ctx, round);
+  await fileRound(ctx, round);
   const counts = previous
     .filter(item => item.findings)
     .map(item => item.blockers.length);

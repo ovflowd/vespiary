@@ -70,7 +70,7 @@ export const Connected = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const badge = canvas.getByRole('button', {
-      name: /connected · round trip 23 ms/,
+      name: /Connected · round trip 23 ms/,
     });
     const tip = /** @type {HTMLElement} */ (
       document.getElementById(badge.getAttribute('aria-describedby') ?? '')
@@ -124,13 +124,13 @@ export const States = {
     const canvas = within(canvasElement);
 
     await expect(
-      canvas.getByRole('button', { name: /^connected$/ })
+      canvas.getByRole('button', { name: /^Connected$/ })
     ).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: /reconnecting/ })
+      canvas.getByRole('button', { name: /Reconnecting/ })
     ).toBeVisible();
 
-    const down = canvas.getAllByRole('button', { name: /down/ });
+    const down = canvas.getAllByRole('button', { name: 'Down' });
 
     await expect(down).toHaveLength(3);
     await expect(down[0]).toHaveClass('warn');
@@ -158,7 +158,7 @@ export const Details = {
       canvas.getByText('23 ms · avg 21 ms · p95 38 ms')
     ).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: /missed pong/ })
+      canvas.getByRole('button', { name: /Missed pong/ })
     ).toBeVisible();
     await expect(
       canvas.getByRole('cell', { name: /^POST \/cluster\/lease/ })
@@ -263,7 +263,7 @@ export const Reasons = {
     </div>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const badge = canvas.getByRole('button', { name: 'something new' });
+    const badge = canvas.getByRole('button', { name: 'Something new' });
     const tip = /** @type {HTMLElement} */ (
       document.getElementById(badge.getAttribute('aria-describedby') ?? '')
     );

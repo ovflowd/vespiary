@@ -207,6 +207,7 @@ export interface Status {
   };
   jobs: Record<string, number>;
   requests: { open: number; waitingForHuman?: number; behind?: number };
+  followups?: { person: number; agents: number };
   approvals: { pending: number; staleDecisions?: number };
   memories?: { pending: number };
   usage: { today: Record<string, number> };

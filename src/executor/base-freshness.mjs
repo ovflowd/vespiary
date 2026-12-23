@@ -4,22 +4,23 @@ import { conflict } from '#core/errors.mjs';
 import { readJson, writeFileAtomic } from '#core/fs.mjs';
 
 import { resolveBase } from './branches.mjs';
-import { PermanentJobError } from './errors.mjs';
-import { MergeConflictError } from './git.mjs';
+import { openConflicts } from './conflict-hunks.mjs';
 import { isIntegration } from './integration-job.mjs';
 import {
   addWork,
   confirmationFile,
+  identity,
+  mergeTree,
+  objectId,
   protectIgnored,
   stageWork,
   UnresolvedMerge,
 } from './merge-work.mjs';
-import { reviewPaths } from './worktree.mjs';
+import { prepareReview } from './review-base.mjs';
 
-/** @import {FinalizeInput,GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
+/** @import {ExecJob,FinalizeInput,GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
 /** @import {Job} from '#services/types.d.ts' */
-
-export const staleBase = 'blocked: stale base';
+/** @typedef {Job & Pick<ExecJob,'checkedLater'>} CheckedJob */
 
 /** Legacy reviews with no recoverable source have no known target.
  * @param {Job} job - Pinned review or writable work */
@@ -31,11 +32,11 @@ function targetRef(job) {
   return typeof target === 'string' || target === null ? target : undefined;
 }
 
-/** Return the current target when the worktree has yet to integrate it.
+/** Return the current target of work that has to follow it.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
  * @param {Job} job - Job whose base is tracked */
-async function missingFromHead(context, workspace, job) {
+async function currentTarget(context, workspace, job) {
   if (
     !workspace.repoDir ||
     !workspace.isGit ||
@@ -48,10 +49,21 @@ async function missingFromHead(context, workspace, job) {
   if (baseRef === undefined) {
     return null;
   }
-  const base = await resolveBase(context, workspace.repoDir, {
+  return resolveBase(context, workspace.repoDir, {
     baseRef,
     remote: workspace.remote,
   });
+}
+
+/** Return the current target when the worktree has yet to integrate it.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {Workspace} workspace - Prepared worktree
+ * @param {Job} job - Job whose base is tracked */
+async function missingFromHead(context, workspace, job) {
+  const base = await currentTarget(context, workspace, job);
+  if (!base) {
+    return null;
+  }
   const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
   const head = await context.probe(
     ['merge-base', '--is-ancestor', base, 'HEAD'],
@@ -85,51 +97,52 @@ export async function behindBase(context, workspace, job) {
   return base;
 }
 
-/** Check mergeability without changing the commit named by the verdict.
+/** How finished work relates to a target it does not contain. The branch and
+ * the files stay as they are.
  * @param {WorkspaceContext} context - Trusted Git runner
- * @param {Workspace} workspace - Detached review
- * @param {Job} job - Pinned review
- * @param {string} base - Current target */
-async function prepareReview(context, workspace, job, base) {
+ * @param {Workspace} workspace - Completed worktree
+ * @param {Job} job - Finished job
+ * @param {string} target - Newest target commit
+ * @returns {Promise<{tested:string|null,conflicts:string[]}>} The target commit it was checked on, and the files somebody has to resolve */
+export async function compareTarget(context, workspace, job, target) {
   const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
-  try {
-    await context.run(['merge-tree', '--write-tree', base, 'HEAD'], options);
-  } catch (error) {
-    if (!(error instanceof MergeConflictError)) {
-      throw error;
-    }
-    throw new PermanentJobError(
-      `${staleBase} (${base}). Resolve merge conflicts with the target on the author's branch and request a review of the new commit.`,
-      { cause: error }
-    );
-  }
-  // Preserve the narrower verification delta for follow-up reviews.
-  if (job.metadata.reviewBase) {
-    return workspace;
-  }
-  const ancestor = await context.run(['merge-base', base, 'HEAD'], options);
-  const boundary = ancestor.trim();
-  const reviewFiles = await reviewPaths(boundary, 'HEAD', args =>
-    context.run(args, options)
+  const pending = await context.probe(
+    ['rev-parse', '--verify', 'MERGE_HEAD'],
+    options
   );
-  return {
-    ...workspace,
-    reviewFiles,
-    baseUpdate: `Review the pinned commit against merge base ${boundary}.`,
-  };
+  const work = await retainWork(context, options, workspace.gitDir, {
+    jobId: job.id,
+    pending: pending?.trim(),
+  });
+  const conflicts = await openConflicts(
+    args => context.run(args, options),
+    target,
+    work
+  );
+  const { baseCommit } = workspace;
+  const base = await context.run(['merge-base', target, work], options);
+  const tested = base.trim();
+  // An agent can merge a newer target by itself, and a rewritten target can
+  // drop the commit the job started from.
+  const newer = await context.probe(
+    ['merge-base', '--is-ancestor', String(baseCommit), tested],
+    options
+  );
+  return { tested: newer === null ? baseCommit : tested, conflicts };
 }
 
 /** Prepare the newest base without rewriting any existing commits.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
- * @param {Job} job - Job about to launch */
+ * @param {CheckedJob} job - Job about to launch */
 export async function integrateBase(context, workspace, job) {
+  if (job.kind === 'review') {
+    const target = await currentTarget(context, workspace, job);
+    return target ? prepareReview(context, workspace, job, target) : workspace;
+  }
   const base = await missingFromHead(context, workspace, job);
   if (!base) {
     return workspace;
-  }
-  if (job.kind === 'review') {
-    return prepareReview(context, workspace, job, base);
   }
   const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
   const pending = await context.probe(
@@ -146,7 +159,7 @@ export async function integrateBase(context, workspace, job) {
   // never against a snapshot that already includes the agent's edits.
   let integrated;
   const fix = String(job.metadata?.fixCommit);
-  if (/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(fix)) {
+  if (objectId.test(fix)) {
     integrated = await mergeTree(context, options, fix, target);
   }
   return {
@@ -154,7 +167,11 @@ export async function integrateBase(context, workspace, job) {
     baseCommit: target,
     pendingMerge: conflicts ? target : undefined,
     integratedTree: integrated?.tree,
-    baseUpdate: instructions(target, conflicts),
+    baseUpdate: instructions(
+      target,
+      conflicts,
+      Boolean(job.checkedLater && job.metadata?.baseRequeues)
+    ),
   };
 }
 
@@ -272,40 +289,21 @@ async function installMerge(context, options, gitDir, { merged, resume }) {
   );
 }
 
-const identity = [
-  '-c',
-  'user.name=Vespiary',
-  '-c',
-  'user.email=vespiary@localhost',
-];
-
 /** @param {string} base - Current target
- * @param {boolean} conflicts - Whether resolution is needed */
-function instructions(base, conflicts) {
+ * @param {boolean} conflicts - Whether resolution is needed
+ * @param {boolean} finished - Whether the conflicts are all that is left to do */
+function instructions(base, conflicts, finished) {
   const next = conflicts
     ? `Resolve conflicts on disk and remove all conflict markers. After resolving ALL binary and structural conflicts (including deletions), confirm the on-disk result with touch "$TMPDIR/${confirmationFile(base)}".`
     : 'Preserve the merged changes.';
-  return `The executor merged base ${base}. ${next} Rerun checks on this tree. The executor stages and commits the result.`;
-}
-
-/** Compute a merge without moving the branch or touching the index.
- * @param {WorkspaceContext} context - Git runner
- * @param {GitOptions} options - Job worktree
- * @param {string} ours - Job snapshot
- * @param {string} base - Updated target */
-async function mergeTree(context, options, ours, base) {
-  try {
-    const tree = await context.run(
-      ['merge-tree', '--write-tree', '-z', '--no-messages', ours, base],
-      options
-    );
-    return { tree: tree.split('\0')[0].trim(), entries: [] };
-  } catch (error) {
-    if (!(error instanceof MergeConflictError)) {
-      throw error;
-    }
-    return { tree: error.tree, entries: error.entries };
-  }
+  const [before, checks] =
+    conflicts && finished
+      ? [
+          ' An earlier run finished this job. Its work is in this checkout, so do not start over.',
+          'Rerun only the checks that the files in conflict affect, not all of them.',
+        ]
+      : ['', 'Rerun checks on this tree.'];
+  return `The executor merged base ${base}.${before} ${next} ${checks} The executor stages and commits the result.`;
 }
 
 /** Keep a private recovery point before changing any files. Including the

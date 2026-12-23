@@ -60,6 +60,8 @@ export const FINAL_SETTLE_ERRORS = new Set([
   'E_UNAUTHENTICATED',
 ]);
 
+/** Start of the error of work that has to follow its target. */
+export const STALE_BASE = 'blocked: stale base';
 export const SUMMARY_CHARS = 500;
 export const STDERR_TAIL = Object.freeze({
   lines: 20,

@@ -343,10 +343,11 @@ Search for “tunnel” there and use **View Tunnel** to return.
 The [Nodes screenshot](dashboard.md#screenshots) predates the move. Look just below
 **Nodes** in the sidebar for the listener, traffic chart and recent connections.
 
-**Recent connections** on Tunnel and in the satellite's Tunnel dialog shows one row per
-session. Filter by node and time range or choose **View all** to page through retained sessions.
-Hover over a relative time for the local date, time and time zone. The bars show uptime in
-five-minute intervals over the last hour. Three or more reconnects in that hour get a warning.
+**Recent connections** on Tunnel and in the satellite's Tunnel dialog shows one row per node with
+its latest session. Filter by node and time range, or choose **View all** to page through the
+individual sessions. Hover over a relative time for the local date, time and time zone. The bars
+show uptime in twelve equal intervals over the selected range. Three or more reconnects in that
+range get a warning.
 
 Run `vespiary nodes tunnel --history` for the latest 20 sessions. Add a node id to filter
 or `--offset 20` for the next page. Owners can also read `GET /api/v1/cluster/tunnel/sessions`.

@@ -4,6 +4,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { pathExists, readTextFile, writeJsonAtomic } from '#core/fs.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { shellJoin } from '#core/shell.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
@@ -62,6 +63,23 @@ export const writeAgentFiles = async (runtime, item, invocation) => {
   }
 };
 
+/** `npm ci` refuses the lockfile a regeneration still has to update. The rule
+ * runs again with the others, which report how each command ended.
+ * @param {string} command - Project setup
+ * @param {Job['metadata']} [metadata] - Merge queue inputs
+ * @returns {string} Setup that starts with a conflicted lockfile */
+const lockfileFirst = (command, { generateFrom, regenerate, prior } = {}) => {
+  const rule =
+    generateFrom &&
+    regenerate?.find((/** @type {{paths:string[]}} */ { paths }) =>
+      paths.some(
+        path =>
+          path.endsWith('package-lock.json') && prior?.files.includes(path)
+      )
+    );
+  return rule ? `${shellJoin(rule.command)} || exit; ${command}` : command;
+};
+
 /**
  * The setup the wrapper runs first, as the agent's user (it runs the
  * repository's code): only in a new worktree, or when the setup command changed
@@ -92,6 +110,7 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
   if (!command) {
     return null;
   }
+  command = lockfileFirst(command, job.metadata);
 
   const marker = await readTextFile(
     join(runtime.paths.job(jobId).dir, SETUP_MARKER)

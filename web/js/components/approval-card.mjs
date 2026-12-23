@@ -176,7 +176,7 @@ const Outcome = ({ approval: a }) => {
     /></span>
     ${via && html`<span class="approval-cut">${via === 'passkey' && html`<${Icon} name="key" />`} via ${via}</span>`}
     <${Time} at=${a.decidedAt} />
-    ${a.kind === 'approval' && a.detail?.choice ? html`<${Badge}>${a.detail.choice}<//>` : html`<${ApprovalState} state=${a.state} />`}
+    ${a.kind === 'approval' && a.detail?.choice ? html`<${Badge}>${a.detail.choice === 'land' ? 'findings accepted' : a.detail.choice}<//>` : html`<${ApprovalState} state=${a.state} />`}
   </div>`;
 };
 
@@ -219,7 +219,7 @@ const Decisions = ({
       ${choices.includes('three') && action('three', 'Three more rounds', 'Allow three additional rounds', 'rerun')}
       ${choices.includes('sweep') && action('sweep', 'Class sweep', 'Authorize a class sweep', 'layers')}
       ${action('deny', 'Cancel loop', 'Stop the review loop without landing', 'circleStop')}
-      ${choices.includes('land') && action('land', 'Land as is with follow-ups', 'Accept outstanding findings and record minor follow-ups for this commit')}
+      ${choices.includes('land') && action('land', 'Accept findings and file follow-ups', 'Accept outstanding findings and record minor follow-ups for this commit. The merge queue still needs a fresh approved review.')}
     </div>`;
   }
   return html`<div class="row approval-actions control-row" data-size="small">

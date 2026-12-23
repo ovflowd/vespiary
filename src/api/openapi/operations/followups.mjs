@@ -1,5 +1,6 @@
 import { idParams } from '#api/helpers.mjs';
 import {
+  cleanUpInput,
   jobInput,
   dismissInput,
   exportInput,
@@ -21,6 +22,17 @@ export const FOLLOWUP_OPERATIONS = [
     summary: 'Queue one job for open review follow-ups in one project',
   },
   {
+    method: 'POST',
+    path: `${V1}/followups/clean-up`,
+    id: 'cleanUpReviewFollowups',
+    tag: 'Jobs',
+    roles: ADMIN,
+    body: cleanUpInput,
+    summary: 'Queue one job that checks and fixes up to 20 related follow-ups',
+    description:
+      'The job closes what the target already fixed, with evidence, and fixes the rest on one branch. One such job runs per project at a time. Answers 409 while one runs or when nothing is open.',
+  },
+  {
     method: 'GET',
     path: `${V1}/followups`,
     id: 'listReviewFollowups',
@@ -29,6 +41,8 @@ export const FOLLOWUP_OPERATIONS = [
     projects: 'scoped',
     query: followupQuery,
     summary: 'List registered review follow-ups',
+    description:
+      'With `for`, only what needs a person (`person`), what agents can do (`agents`) or known failed checks (`checks`). Every answer has the open counts and the clean-up jobs that run.',
   },
   {
     method: 'GET',

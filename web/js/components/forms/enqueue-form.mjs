@@ -1,8 +1,9 @@
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
+import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { inheritedEffort } from '../../lib/model-choices.mjs';
 import {
   jobRole,
   matchesLabels,
@@ -13,6 +14,7 @@ import {
   useNodes,
 } from '../../lib/provider-hosts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
+import { loadSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { AccountChoice } from '../account-status.mjs';
@@ -92,11 +94,20 @@ const placement = (nodes, labels, pin) => {
  * The optional fields of a job: agent, mode, priority and base ref.
  *
  * @param
- * {{ model:ReturnType<typeof useJobModel>, labels: string[], draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string>, node: ReturnType<typeof placement> }}
- * props - Field values, a setter factory and the inline errors
+ * {{ model:ReturnType<typeof useJobModel>, labels: string[], draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string>, node: ReturnType<typeof placement>, defaultEffort?: string }}
+ * props - Field values, a setter factory, the inline errors and the inherited
+ * effort
  * @returns {Markup} The field grid
  */
-const JobOptions = ({ draft, set, errors, labels, node, model }) =>
+const JobOptions = ({
+  draft,
+  set,
+  errors,
+  labels,
+  node,
+  model,
+  defaultEffort,
+}) =>
   html`<div class="form-grid">
     ${node.options.length > 1 ? html`<${SelectField} label="Node" value=${draft.nodeAffinity} onChange=${set('nodeAffinity')} options=${node.options} error=${node.error} />` : null}
     <${ModelPicker}
@@ -118,6 +129,7 @@ const JobOptions = ({ draft, set, errors, labels, node, model }) =>
       labels=${labels}
       node=${draft.nodeAffinity}
       effort=${draft.effort}
+      defaultEffort=${defaultEffort}
       onEffort=${set('effort')}
       onInput=${set('model')}
       error=${model.error || errors.model}
@@ -314,10 +326,11 @@ const NodeFields = ({ edits }) =>
 export const EnqueueForm = ({ projects, onDone, onCancel }) => {
   const edits = useJobDraft(projects);
   const { values: draft, set } = edits;
-  const available = projects.some(item => item.name === draft.project);
+  const project = projects.find(item => item.name === draft.project);
   const nodes = useNodes();
+  const swarm = useResource(() => loadSection('swarm'), []);
   const requiredLabels = [
-    ...(projects.find(project => project.name === draft.project)?.labels ?? []),
+    ...(project?.labels ?? []),
     ...draft.labels,
     ...(draft.gpu ? ['gpu'] : []),
   ];
@@ -332,7 +345,7 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
     <${FormLock} busy=${form.busy}>
       <${JobBasics}
         projects=${projects}
-        draft=${available ? draft : { ...draft, project: '' }}
+        draft=${project ? draft : { ...draft, project: '' }}
         set=${set}
         errors=${form.errors}
       />
@@ -343,6 +356,7 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
         labels=${requiredLabels}
         node=${node}
         model=${model}
+        defaultEffort=${inheritedEffort(swarm.data?.value, project?.providerOverrides, draft)}
         errors=${form.errors}
       />
       <${NodeFields} edits=${edits} />

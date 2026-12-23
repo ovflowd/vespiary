@@ -110,7 +110,7 @@ const rejected = (row, metadata) =>
 /**
  * @param {import('#config/types.d.ts').Settings['providers']} providers - Provider settings
  * @param {Row} row - Job restrictions
- * @param {ReturnType<typeof fallbackTarget>} target - Effective choice
+ * @param {{provider:string,model:string|null}} target - Effective choice
  * @param {boolean} [reported] - The node reported provider availability
  */
 const roleAllows = (providers, row, { provider, model }, reported) => {
@@ -263,6 +263,20 @@ const explain = (target, reason) => {
 };
 
 /**
+ * A job can rely on other nodes for a model that this one never sets.
+ * @param {QueueDeps} deps - Services
+ * @param {Row} row - Queued job with the target of this node
+ */
+export const lacksModel = async (deps, row) => {
+  const { provider, model } = row;
+  if (model || !row.node_targets) {
+    return false;
+  }
+  const providers = await deps.settings.get('providers');
+  return !roleAllows(providers, row, { provider, model }, true);
+};
+
+/**
  * Isolate malformed job data before making any changes to the lease.
  * @param {QueueDeps} deps - Services
  * @param {Row} candidate - Queued job
@@ -282,11 +296,14 @@ export const routeJob = async (deps, candidate, nodeId, routing) => {
       const settings = await deps.settings.getAll();
       checkWorker(toJob(candidate), project, settings);
     }
-    if (!routing) {
-      return false;
+    if (routing) {
+      const decision = await routeUnavailable(deps, candidate, routing);
+      if (decision !== false) {
+        return decision;
+      }
     }
-    const decision = await routeUnavailable(deps, candidate, routing);
-    return decision;
+    const waits = await lacksModel(deps, candidate);
+    return waits ? null : false;
   } catch (error) {
     return {
       park: `Check job target and retry: ${error instanceof Error ? error.message : String(error)}`,

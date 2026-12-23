@@ -122,6 +122,32 @@ const Delivery = ({ pull }) =>
       >`
     : null;
 
+/** @param {string} commit - Full commit id */
+const shortCommit = commit =>
+  html`<${Tooltip} content=${commit}
+    ><code tabindex="0">${commit.slice(0, 7)}</code><//
+  >`;
+
+/**
+ * What a branch was checked on, when its target had moved by the time the job
+ * finished.
+ *
+ * @param {{ metadata?: Record<string, any> }} props - The job's metadata
+ * @returns {Markup} The note, or nothing when the branch has the target
+ */
+export const TargetNote = ({ metadata = {} }) => {
+  const { baseCommit, targetCommit, targetConflicts } = metadata;
+  if (typeof baseCommit !== 'string' || typeof targetCommit !== 'string') {
+    return null;
+  }
+
+  return html`<p>
+      Checked on ${shortCommit(baseCommit)}. The target has moved to
+      ${' '}${shortCommit(targetCommit)} since.
+    </p>
+    ${Array.isArray(targetConflicts) && targetConflicts.length > 0 ? html`<p class="error">Conflicts with the target in ${targetConflicts.join(', ')}.</p>` : null}`;
+};
+
 /**
  * Resources, branch, worktree and node of a job.
  *
@@ -141,7 +167,8 @@ const WhereItRuns = ({ job, nodeName }) =>
                 <${LongValue} value=${job.branch} label="branch" />
                 ${job.baseRef ? html`<span class="job-line">from <${LongValue} value=${job.baseRef} label="base reference" /></span>` : null}
               </span>
-              ${job.pushSkipped ? html`<p>Not pushed: this project keeps branches local. <a href=${href(`/projects?edit=${encodeURIComponent(job.projectId)}`)}>Turn on pushing in the project's settings</a></p>` : null}`
+              ${job.pushSkipped ? html`<p>Not pushed: this project keeps branches local. <a href=${href(`/projects?edit=${encodeURIComponent(job.projectId)}`)}>Turn on pushing in the project's settings</a></p>` : null}
+              <${TargetNote} metadata=${job.metadata} />`
           : DASH
       }
     <//>

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'preact/hooks';
 
+import { calendarDate } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { releaseOrder, sectionsFor } from '../lib/release-notes.mjs';
 import { CheckField, SearchField } from './fields.mjs';
@@ -54,10 +55,15 @@ const reference = ({ kind, value }, repo) => {
  */
 const Version = ({ release, installed, fresh }) => {
   const url = imageTarget(release.url ?? '');
-  const date = Date.parse(release.date ?? '');
-  const time = Number.isFinite(date)
-    ? html`<${Time} exact at=${date} />`
-    : null;
+  const at = Date.parse(release.date ?? '');
+  let time = null;
+  if (Number.isFinite(at)) {
+    time = /^\d{4}-\d{2}-\d{2}$/.test(release.date ?? '')
+      ? html`<time datetime=${release.date}
+          >${calendarDate(release.date ?? '')}</time
+        >`
+      : html`<${Time} exact at=${at} />`;
+  }
   return html`<div class="row release-version">
     <${Badge}>${release.version}<//>
     ${installed && releaseOrder(release.version, installed) === 0 ? html`<${Badge} tone="info">Current<//>` : null}

@@ -7,7 +7,7 @@ import {
   targetId,
 } from '../security/names.mjs';
 import { grantMessage } from './git-grant.mjs';
-import { job, label, projectPart, who } from './references.mjs';
+import { job, label, projectPart, textDetail, who } from './references.mjs';
 
 /** @import {LogEntry} from './rows.mjs' */
 /** @import {Part} from '../../components/log-table.mjs' */
@@ -74,7 +74,8 @@ const ACTIONS = new Map([
   ['job.cancel', 'cancelled @'],
   ['job.delete', 'deleted @'],
   ['followup.queue', 'queued a job for review follow-ups'],
-  ['followup.dismiss', 'dismissed a review follow-up'],
+  ['followup.dismiss', 'closed review follow-ups'],
+  ['followup.reopen', 'opened review follow-ups again'],
   ['alert.dismiss', 'dismissed alerts for everyone'],
   ['followup.export', 'exported a review follow-up as an issue'],
   ['review.transition', 'updated the review loop for @'],
@@ -295,14 +296,6 @@ const otherTarget = (type, rawTarget, name, names) => {
   }
   return { name: name || '(unavailable)' };
 };
-
-/**
- * Free-form audit data can contain objects. Only resolved references
- * can supply a structured message fragment.
- * @param {unknown} value - Recorded detail
- * @returns {string|undefined} Text, when present
- */
-const textDetail = value => (typeof value === 'string' ? value : undefined);
 
 /**
  * A secondary name or fact when the action has one.

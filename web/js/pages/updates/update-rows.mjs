@@ -138,6 +138,22 @@ const guidanceSummary = (item, owner) => {
 };
 
 /**
+ * Whether a component's command brings anything newer. The latest version is
+ * cached, so a current component can be ahead of it and its command would
+ * install the older one. A checkout only pulls.
+ * @param {any} item - The component
+ * @param {string | null} pending - A fix the cached version does not have yet
+ * @returns {boolean} True when it helps
+ */
+const helpfulCommand = (item, pending) =>
+  item.state === 'outdated' ||
+  item.restartPending ||
+  (!pending &&
+    (item.state !== 'current' ||
+      item.install === 'checkout' ||
+      hasFixableAdvisories(item)));
+
+/**
  * Present older reports' prose alongside newer structured install fields.
  * @param {any} item - The component
  * @param {Map<string, string>} shared - Guidance repeated below the table
@@ -150,10 +166,7 @@ const guidanceFor = (item, shared) => {
     /^sudo\s/.test(item.command ?? '') ||
     owner?.[3] === 'Upgrading requires root.';
   const pending = pendingFixNote(item);
-  const command =
-    item.state === 'outdated' || item.restartPending || !pending
-      ? item.command
-      : null;
+  const command = helpfulCommand(item, pending) ? item.command : null;
   const start = note.indexOf(SERVICE_NOTE);
   const restart = start === -1 ? '' : note.slice(start);
   const detail = (start === -1 ? note : note.slice(0, start)).trim();
@@ -350,7 +363,9 @@ export const UpdateRow = ({
           <span class="version">${item.installed ?? DASH}</span>
           <${ItemStatus} item=${item} guidance=${guidance} />
           ${
-            item.latest && item.latest !== item.installed
+            (item.state !== 'current' || item.restartPending) &&
+            item.latest &&
+            item.latest !== item.installed
               ? html`<span class="version">→ ${item.latest}</span>`
               : null
           }

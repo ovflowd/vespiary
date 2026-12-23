@@ -193,3 +193,12 @@ export const useLogNames = (entries, items) => {
 
   return names;
 };
+
+/**
+ * Free-form audit data can contain objects. Only resolved references
+ * can supply a structured message fragment.
+ * @param {unknown} value - Recorded detail
+ * @returns {string|undefined} Text, when present
+ */
+export const textDetail = value =>
+  typeof value === 'string' ? value : undefined;

@@ -180,7 +180,7 @@ it('runs merge checks without an agent and records failed command output', async
   assert.equal(done.metadata.mergeReport[1], 'ok');
 });
 
-it('fails a regeneration job with the command that failed', async t => {
+it('regenerates the lockfile before setup and names the command that failed', async t => {
   const h = await createExecutorHarness();
   const source = await createSourceRepo();
   h.track(source);
@@ -194,8 +194,14 @@ it('fails a regeneration job with the command that failed', async t => {
     sourceKind: 'git',
     source: `file://${source}`,
     pushBranches: true,
+    // Like npm ci, this needs the lockfile first.
+    setupCommand: 'grep -q new package-lock.json',
   });
   const base = git(source, ['rev-parse', 'HEAD']);
+  const lockfile = {
+    paths: ['package-lock.json'],
+    command: ['/bin/sh', '-c', 'echo "new" > package-lock.json'],
+  };
   const job = await h.services.queue.enqueue(
     {
       project: 'demo',
@@ -208,10 +214,9 @@ it('fails a regeneration job with the command that failed', async t => {
         deterministic: true,
         replayChange: true,
         generateFrom: base,
-        checks: [
-          [process.execPath, '--version'],
-          [process.execPath, '-e', 'process.exit(3)'],
-        ],
+        prior: { files: lockfile.paths },
+        regenerate: [lockfile],
+        checks: [lockfile.command, [process.execPath, '-e', 'process.exit(3)']],
       },
     },
     { by: 'merge-queue' }

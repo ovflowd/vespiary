@@ -1,5 +1,4 @@
 import { createRef } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { ACTIVE_STATES } from '../lib/constants.mjs';
@@ -8,13 +7,11 @@ import { html } from '../lib/html.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
 import { RepeatAccount } from './account-status.mjs';
-import { confirmAction, Modal } from './dialog.mjs';
+import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { PriorityDialog } from './job-priority.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
 import { SplitButton } from './split-button.mjs';
-import { TruncatedText } from './truncated-text.mjs';
-import { ErrorNotice, StateBadge } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -384,69 +381,6 @@ export const JobActions = ({
       ${CANCELLABLE.has(job.state) ? html`<${RowAction} ...${action} danger opensDialog label=${cancelLabel} onClick=${cancel} icon="cancel" title=${cancelTitle} />` : null}
     <//>
     ${WAITING.has(job.state) ? html`<${PriorityDialog} key=${`priority-${job.id}`} job=${job} reload=${reload} showRef=${priority} />` : null}`;
-};
-/** Search only while the command palette is open. */
-const JobCommands = () => {
-  const [query, setQuery] = useState('');
-  const { data, error, reload } = useResource(
-    signal =>
-      api.get(
-        `/jobs?view=summary&limit=8&q=${encodeURIComponent(query.trim())}`,
-        {
-          signal,
-        }
-      ),
-    [query],
-    { events: ['job.*', 'queue.*'] }
-  );
-  return html`<input
-      type="search"
-      aria-label="Find a job"
-      placeholder="Find a job"
-      maxlength="200"
-      value=${query}
-      onInput=${(/** @type {any} */ event) => setQuery(event.currentTarget.value)}
-    />
-    <${ErrorNotice} error=${error} retry=${reload} />
-    ${data?.jobs.length === 0 ? html`<p>No matching jobs.</p>` : null}
-    ${data?.jobs.map(
-      (/** @type {any} */ job) =>
-        html`<div
-          class="row-actions control-row"
-          data-size="small"
-          key=${job.id}
-        >
-          <${TruncatedText} text=${job.title} />
-          <${StateBadge} state=${job.state} />
-          ${runAgainAction({ job, reload, labelled: true })}
-        </div>`
-    )}`;
-};
-
-/** Keep the shortcut out of existing modal dialogs. */
-export const JobPalette = () => {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    /** @param {KeyboardEvent} event - Global shortcut */
-    const shortcut = event => {
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase() === 'k' &&
-        !event.defaultPrevented &&
-        !document.querySelector('dialog[open]')
-      ) {
-        event.preventDefault();
-        setOpen(true);
-      }
-    };
-    window.addEventListener('keydown', shortcut);
-    return () => window.removeEventListener('keydown', shortcut);
-  }, []);
-  return open
-    ? html`<${Modal} open title="Run again" onClose=${() => setOpen(false)}
-        ><${JobCommands}
-      /><//>`
-    : null;
 };
 
 /** @param {{title:string,row:import('./notifications.mjs').Entry,project?:import('./project-link.mjs').Project,change:import('./notifications.mjs').Change}} props - Job notice */

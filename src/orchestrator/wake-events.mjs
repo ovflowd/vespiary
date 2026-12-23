@@ -211,6 +211,8 @@ export const resumeHeadlessTurn = async (
  * @param {boolean} continued - Whether the session resumes
  */
 export const startResume = async (driver, reason, wake, continued) => {
+  // Only tmux has a doctor, so nothing here would end its last episode.
+  delete driver.runtime.guard.doctor;
   const { requests } = await driver.runtime.gatherPending();
   const prompt = await resumePromptFor(driver.runtime, {
     reason,

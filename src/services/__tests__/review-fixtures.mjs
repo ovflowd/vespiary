@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 
+import { fingerprint } from '#src/review/contract.mjs';
 import { createProject } from '#test/services.mjs';
+
+/** @import {Finding} from '#src/review/contract.mjs' */
 const head = 'a'.repeat(40);
 const next = 'b'.repeat(40);
 const by = { by: 'tester' };
@@ -63,3 +66,51 @@ export async function awaitRetry(t, delay) {
   t.clock.advance(1);
   await reviews.tick();
 }
+
+/** @param {Partial<Finding>} [values] - Fixture overrides */
+export function finding(values = {}) {
+  /** @type {Finding} */
+  const item = {
+    id: '',
+    class: 'data-loss',
+    origin: 'pre-existing-in-branch',
+    blocking: true,
+    severity: 'high',
+    reachable: 'ordinary single-user flow',
+    reproduction: 'tests/save.test.mjs',
+    suggestion: 'Persist the value before closing.',
+    location: {
+      file: 'src/feature.mjs',
+      symbol: 'save',
+      component: 'editor',
+      line: 12,
+    },
+    ...values,
+  };
+  item.id = fingerprint(item);
+  return item;
+}
+
+export const paths = ['src/feature.mjs'];
+export const inspected = {
+  sha: head,
+  files: paths,
+  checks: [{ command: 'git diff --check', result: 'exit 0' }],
+};
+
+/** @param {string} tag - Fence tag
+ * @param {unknown} data - Contract payload */
+export const block = (tag, data) =>
+  `Completed inspection.\n\n\`\`\`${tag}\n${JSON.stringify(data)}\n\`\`\``;
+
+/** @param {string} commit - Exact head
+ * @param {Finding[]} findings - Reported issues
+ * @param {string[]|number[]} [files] - Inspected paths or indices */
+export const report = (commit, findings, files = paths) =>
+  block('vespiary-review', {
+    version: 1,
+    inspected: { ...inspected, sha: commit, files },
+    head: commit,
+    status: 'complete',
+    findings,
+  });

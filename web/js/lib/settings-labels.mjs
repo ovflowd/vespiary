@@ -70,6 +70,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Extra rounds per automatic extension (1–8).',
   'swarm.review.maxTotalRounds':
     'Maximum rounds without owner approval (1–20).',
+  'swarm.review.autoCleanUp':
+    'Once a day per project, one job checks up to 20 open follow-ups and fixes what is left. It uses your provider’s usage.',
   'dashboard.rpId':
     'Passkey relying-party id (a host name). Changing it invalidates existing passkeys.',
   'dashboard.origins':
@@ -158,7 +160,9 @@ export const MANAGED_ELSEWHERE =
 const LABELS = /** @type {Record<string, string>} */ ({
   resizeToFitViewer: 'Resize to fit the viewer',
   mergeQueue: 'Merge queue',
+  fallbackRows: 'Fallbacks',
   queueReviewedWork: 'Add reviewed work automatically',
+  autoCleanUp: 'Clean up follow-ups automatically',
   waitForRequiredCI: 'Wait for required host CI checks',
   rpId: 'Relying party ID',
   rpName: 'Relying party name',

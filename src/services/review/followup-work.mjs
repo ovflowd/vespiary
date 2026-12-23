@@ -1,0 +1,171 @@
+import { fromJson, sqlList } from '../utils.mjs';
+
+/** @import {ServiceDeps} from '../types.d.ts' */
+/** @import {Row} from '#store/types.d.ts' */
+/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,followups:boolean,updatedAt:number}} Work */
+
+/** Reporters kept per record. Only one that still has a future matters. */
+const REPORTERS = 20;
+
+/** @param {Row} row - Record
+ * @returns {string[]} Work items that reported it, the newest last */
+export const reportersOf = row => String(row.works).split(',');
+
+/** @param {string[]} known - Earlier reporters
+ * @param {string} id - Newest one */
+export const withReporter = (known, id) =>
+  [...known.filter(item => item !== id), id].slice(-REPORTERS).join(',');
+
+/** One landing puts a defect on the target. It only goes away with its work
+ * when none of its reporters can land any more.
+ * @param {string[]} ids - Work items that reported it
+ * @param {Map<string,Work>} works - Their states
+ * @returns {Work|undefined} The landed or the last ended one, or nothing while that is open */
+export function settledWork(ids, works) {
+  const reporters = ids.map(id => works.get(id));
+  return (
+    reporters.find(work => work?.state === 'landed') ??
+    (reporters.every(work => work?.state === 'ended')
+      ? reporters.at(-1)
+      : undefined)
+  );
+}
+
+/** Read the merge queues once: a landing the queue found on the target by
+ * itself has no audit record, and only the queue knows what was taken out.
+ * @param {ServiceDeps} deps - Services */
+async function queued({ store }) {
+  const rows = await store.all(
+    "SELECT value FROM kv WHERE namespace='merge.queue'"
+  );
+  const landed = new Set();
+  const live = new Set();
+  const removed = new Set();
+  const projects = new Set();
+  for (const row of rows) {
+    const lane = fromJson(row.value, {});
+    projects.add(lane.project);
+    for (const { id, state, gate } of lane.entries ?? []) {
+      if (['landed', 'landed-equivalent'].includes(state)) {
+        landed.add(id).add(gate?.of);
+      } else if (state === 'removed') {
+        removed.add(id);
+      } else if (!['retired', 'superseded'].includes(state)) {
+        live.add(id).add(gate?.of);
+      }
+    }
+  }
+  return { landed, live, removed, projects };
+}
+
+/** Find work a person had reviewed outside its loop. It can land although the
+ * loop ended without an approval.
+ * @param {ServiceDeps} deps - Services
+ * @param {string[]} ids - Rounds of all work items
+ * @returns {Promise<Set<string>>} Approved rounds */
+async function approvedOutside({ store }, ids) {
+  const reviews = await store.all(
+    `SELECT parent_id, metadata FROM jobs WHERE kind='review' AND state='succeeded'
+     AND review_root IS NULL AND parent_id IN ${sqlList(ids)}`,
+    ids
+  );
+  return new Set(
+    reviews
+      .filter(row => fromJson(row.metadata, {}).verdict === 'APPROVED')
+      .map(row => String(row.parent_id))
+  );
+}
+
+/** @param {Row} root - Work item
+ * @param {string[]} ids - Its rounds
+ * @param {Awaited<ReturnType<typeof queued>> & {approved:Set<string>}} queue - Merge queues and approvals outside a loop
+ * @returns {string|undefined} Why it will not land, as far as anybody knows */
+function ending(root, ids, queue) {
+  if (ids.some(id => queue.live.has(id))) {
+    return;
+  }
+  if (root.state === 'cancelled') {
+    return 'Its work was cancelled';
+  }
+  if (root.state === 'failed') {
+    return 'Its work failed';
+  }
+  if (ids.some(id => queue.removed.has(id))) {
+    return 'Its work was taken out of the merge queue';
+  }
+  if (ids.some(id => queue.approved.has(id))) {
+    return;
+  }
+  if (root.review_status === 'stopped') {
+    return 'Its review was stopped, so the work never landed';
+  }
+  // Without a merge queue this can also mean the branch was merged by hand.
+  if (
+    root.review_status === 'superseded' &&
+    queue.projects.has(root.project_id)
+  ) {
+    return 'Its work was replaced before it landed';
+  }
+  const { commit } = fromJson(root.metadata, {});
+  if (root.state === 'succeeded' && !commit) {
+    return 'Its work changed nothing';
+  }
+}
+
+/** Find out what became of work items, by the job ID of their first round.
+ * Deleted jobs are left out: nothing is known about them.
+ * @param {ServiceDeps} deps - Services
+ * @param {string[]} roots - Work items
+ * @returns {Promise<Map<string,Work>>} Their state */
+export async function workStates(deps, roots) {
+  const works = new Map();
+  if (!roots.length) {
+    return works;
+  }
+  const list = sqlList(roots);
+  const rows = await deps.store.all(
+    `SELECT id, project_id, review_root, title, state, review_status, base_ref, metadata, updated_at FROM jobs
+     WHERE kind='agent' AND (id IN ${list} OR review_root IN ${list})`,
+    [...roots, ...roots]
+  );
+  if (!rows.length) {
+    return works;
+  }
+  const ids = rows.map(row => String(row.id));
+  const audited = await deps.store.all(
+    `SELECT target FROM audit WHERE action='merge.landed' AND target IN ${sqlList(ids)}`,
+    ids
+  );
+  const lanes = await queued(deps);
+  const approved = await approvedOutside(deps, ids);
+  const queue = { ...lanes, approved };
+  const landed = new Set([...queue.landed, ...audited.map(row => row.target)]);
+  const groups = Map.groupBy(rows, row => row.review_root ?? row.id);
+  for (const [id, members] of groups) {
+    const root = members.find(row => row.id === id);
+    if (!root) {
+      continue;
+    }
+    const reason = ending(
+      root,
+      members.map(row => row.id),
+      queue
+    );
+    const done = members.some(
+      row =>
+        landed.has(row.id) ||
+        fromJson(row.metadata, {}).pullRequest?.state === 'merged'
+    );
+    const pending = reason ? 'ended' : 'active';
+    works.set(id, {
+      state: done ? 'landed' : pending,
+      reason: reason ?? '',
+      title: root.title,
+      base: root.base_ref,
+      finished: root.state === 'succeeded',
+      updatedAt: Number(root.updated_at),
+      followups: fromJson(root.metadata, {}).followups === true,
+    });
+  }
+  return works;
+}

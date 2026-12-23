@@ -154,6 +154,8 @@ export const LongRelations = {
     await userEvent.click(canvas.getByRole('button', { name }));
     const panel = await canvas.findByRole('group', { name });
     const last = canvas.getByRole('link', { name: /^Dependency 64/ });
+    // Nothing else shows the end of a title, so it wraps.
+    await expect(last.scrollWidth).toBeLessThanOrEqual(last.clientWidth);
     await expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
     await expect(getComputedStyle(panel).overflowY).toBe('auto');
     panel.scrollTop = panel.scrollHeight;

@@ -86,10 +86,10 @@ export const TruncatedText = ({
 
 /**
  * A job link with the stored title available even when prefixes were removed.
- * @param {{job:any, href:string, class?:string, description?:string}} props - Job and destination
+ * @param {{job:any, href:string, class?:string, description?:string, onClick?:()=>void}} props - Job, destination and what else a click does
  * @returns {Markup} Job link
  */
-export const JobTitle = ({ job, href, class: extra, description }) => {
+export const JobTitle = ({ job, href, class: extra, description, onClick }) => {
   const title = job.title ?? job.id;
   const original = job.originalTitle ?? title;
   const text = workTitle(title, job.autopilot?.rootTitle);
@@ -97,7 +97,11 @@ export const JobTitle = ({ job, href, class: extra, description }) => {
     text=${text}
     original=${original}
     detail=${description ?? (job.state ? [job.state, job.provider, job.relations?.[0]?.type, job.createdAt && new Date(job.createdAt).toLocaleString()].filter(Boolean).join(' · ') : undefined)}
-    ><a aria-description=${description} class=${extra} href=${href}
+    ><a
+      aria-description=${description}
+      class=${extra}
+      href=${href}
+      onClick=${onClick}
       >${text}</a
     ><//
   >`;

@@ -202,6 +202,7 @@ const gitWorkspace = async (runtime, item, project) => {
   for (const note of grant.notes) {
     runtime.log.warn({ jobId: item.id }, note);
   }
+  item.state.job.checkedLater = grant.checkedLater;
 
   const transport = await prepareTransport(runtime.paths.home, grant.transport);
   try {

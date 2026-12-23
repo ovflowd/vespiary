@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { Markdown } from '../../components/markdown.mjs';
 import { ReferenceTextarea } from '../../components/reference-textarea.mjs';
-import { Card, ErrorNotice, Time } from '../../components/ui.mjs';
+import { Card, ErrorNotice, FormError, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -42,36 +42,44 @@ export const JobComments = ({ job }) => {
   return html`<${Card} title="Comments">
     <${ErrorNotice} error=${comments.error} retry=${comments.reload} />
     <${CommentList} rows=${rows} />
-    ${
-      (next ?? (next === undefined ? comments.data?.next : null))
-        ? html` <form onSubmit=${loadMore.onSubmit}>
-            <button type="submit" class="secondary" disabled=${loadMore.busy}>
-              Older comments
-            </button>
-          </form>`
-        : null
-    }
-    ${
-      deniedReason('request', { id: job.projectId })
-        ? null
-        : html` <form class="form" onSubmit=${form.onSubmit}>
-            <${ReferenceTextarea}
-              project=${job.projectId}
-              label="Comment"
-              text=${text}
-              onInput=${setText}
-            />
-            <button
-              type="submit"
-              class="primary"
-              disabled=${form.busy || !text.trim()}
-            >
-              Post comment
-            </button>
-          </form>`
-    }
+    <div class="stack">
+      ${
+        (next ?? (next === undefined ? comments.data?.next : null))
+          ? html`<${OlderComments} load=${loadMore} />`
+          : null
+      }
+      ${
+        deniedReason('request', { id: job.projectId })
+          ? null
+          : html` <form class="form" onSubmit=${form.onSubmit}>
+              <${ReferenceTextarea}
+                project=${job.projectId}
+                label="Comment"
+                text=${text}
+                onInput=${setText}
+              />
+              <${FormError} message=${form.error} />
+              <button
+                type="submit"
+                class="primary"
+                disabled=${form.busy || !text.trim()}
+              >
+                Post comment
+              </button>
+            </form>`
+      }
+    </div>
   <//>`;
 };
+
+/** @param {{load:import('../../types.d.ts').Submission}} props - Next page */
+const OlderComments = ({ load }) =>
+  html`<form class="row" onSubmit=${load.onSubmit}>
+    <button type="submit" class="secondary" disabled=${load.busy}>
+      Older comments
+    </button>
+    <${FormError} message=${load.error} />
+  </form>`;
 
 /**
  * Show discussion using the escaped Markdown renderer.

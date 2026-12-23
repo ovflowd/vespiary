@@ -226,6 +226,13 @@ export const updatePool = async (runtime, limit) => {
   return snapshot;
 };
 
+const MEMORY_REASONS = new Set([
+  'Memory pressure',
+  'Job held by its memory limit',
+  'Paused for memory',
+  'Insufficient memory',
+]);
+
 /**
  * Share the scheduler's decision with existing consumers of the wait flag.
  * @param {ExecutorRuntime} runtime - Local executor
@@ -237,7 +244,7 @@ export const setPoolReason = (runtime, reason) => {
   if (snapshot) {
     snapshot.reason = reason;
   }
-  if (reason === 'Memory pressure' || reason === 'Insufficient memory') {
+  if (reason && MEMORY_REASONS.has(reason)) {
     waitingForMemory.add(services);
   } else {
     waitingForMemory.delete(services);
