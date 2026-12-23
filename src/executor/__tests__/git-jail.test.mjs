@@ -112,7 +112,7 @@ describe('what git sees in the jail', () => {
       mine,
       `git ls-remote http://127.0.0.1:${address.port}/x`
     );
-    assert.match(stderr, /connect/i);
+    assert.match(stderr, /connect|open socket/i);
     assert.equal(connections, 0);
   });
 

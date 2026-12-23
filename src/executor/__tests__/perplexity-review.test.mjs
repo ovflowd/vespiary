@@ -39,6 +39,8 @@ it('gives the key of a Perplexity review to its CLI only, and the reviewed commi
     t.skip(probe.stderr || 'Bubblewrap user namespace probe failed');
     return;
   }
+  // The reviewer cannot write coverage outside its folder, and would say so.
+  delete process.env.NODE_V8_COVERAGE;
   const h = await createExecutorHarness();
   const executor = h.executor();
   t.after(async () => {

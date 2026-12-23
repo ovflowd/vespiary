@@ -41,22 +41,30 @@ const modeOf = async path => {
 };
 
 describe('the limits of the jail', () => {
-  it('allow no socket', async t => {
+  it('allow no socket but a pair that is joined only to each other', async t => {
     const h = await jailHome(t);
     if (!h) {
       return;
     }
     const mine = await h.prepare('j_mine');
+    const sendmsg = process.arch === 'x64' ? 46 : 211;
     const script = `
 use Socket;
 for my $kind (PF_UNIX, PF_INET) {
   print socket(my $s, $kind, SOCK_STREAM, 0) ? "open\\n" : "$!\\n";
 }
-print socketpair(my $a, my $b, PF_UNIX, SOCK_STREAM, 0) ? "open\\n" : "$!\\n";
+for my $pair ([PF_INET, SOCK_SEQPACKET], [PF_UNIX, SOCK_STREAM], [PF_UNIX, SOCK_DGRAM]) {
+  print socketpair(my $c, my $d, $pair->[0], $pair->[1], 0) ? "open\\n" : "$!\\n";
+}
+print socketpair(my $a, my $b, PF_UNIX, SOCK_SEQPACKET, 0) ? "a pair\\n" : "$!\\n";
+$! = 0;
+syscall(${sendmsg}, fileno($a), 0, 0);
+print "$!\\n";
 `;
     await writeFile(join(mine.root, 'sockets.pl'), script);
     const { stdout } = await runInside(h.deps, mine, 'perl sockets.pl');
-    assert.equal(stdout, 'Operation not permitted\n'.repeat(3));
+    const refused = 'Operation not permitted\n';
+    assert.equal(stdout, `${refused.repeat(5)}a pair\n${refused}`);
   });
 
   it('keep the sticky bit of the Git folder', async t => {

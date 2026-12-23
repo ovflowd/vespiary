@@ -137,7 +137,8 @@ export const runCommand = (command, args, options = {}) => {
     file,
     argv,
     {
-      env,
+      // Node.js adds a variable of its own when it measures coverage.
+      env: { ...env },
       cwd: options.cwd,
       timeout: timeoutMs,
       maxBuffer: MAX_COMMAND_OUTPUT_BYTES,

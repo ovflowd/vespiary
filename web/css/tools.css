@@ -217,6 +217,10 @@
   }
 }
 @container row-cards (40rem <= width < 56rem) {
+  /* Room for wider fonts than ours. */
+  .row-cards :is(th, td) {
+    padding-inline: 0.45rem;
+  }
   /* The name has the source's icon too. */
   .projects-table td > .with-icon > .integration-icon {
     display: none;

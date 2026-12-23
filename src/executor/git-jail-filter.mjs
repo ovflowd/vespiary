@@ -1,7 +1,8 @@
 /**
  * The seccomp filter of the Git jail. It refuses what Git does not need there:
  * the setuid bit, new namespaces, which bubblewrap cannot switch off itself in
- * the daemon's unit, and sockets, except for the commands that use one.
+ * the daemon's unit, and sockets to anything outside, except for the commands
+ * that use one.
  *
  * The Git folder of a repository that jobs share keeps its sticky bit: a change
  * of mode that opens a folder to others without it does nothing. Git makes
@@ -29,6 +30,9 @@ const ENOSYS = 0x00050026;
 const ALLOW = 0x7fff0000;
 /** Every flag of `clone` that makes a namespace. */
 const NAMESPACES = 0x7e020000;
+const AF_UNIX = 1;
+const SOCK_SEQPACKET = 5;
+const SOCK_TYPE = 0xf;
 
 /**
  * @typedef {object} SystemCalls
@@ -45,6 +49,7 @@ const NAMESPACES = 0x7e020000;
  * @property {number[]} namespaces - Other ways into another namespace
  * @property {number[]} sockets - All that opens or uses a socket, or takes an
  * open file from another process
+ * @property {number} pair - Makes two sockets that are joined only to each other
  * @property {boolean} [x32] - It has a second set of numbers
  */
 
@@ -74,9 +79,10 @@ const CALLS = {
     opaque: [437, 425, 435],
     // unshare, setns
     namespaces: [272, 308],
-    // socket, connect, accept, sendmsg, recvmsg, bind, listen, socketpair,
-    // ptrace, accept4, recvmmsg, sendmmsg, pidfd_getfd
-    sockets: [41, 42, 43, 46, 47, 49, 50, 53, 101, 288, 299, 307, 438],
+    // socket, connect, accept, sendmsg, recvmsg, bind, listen, ptrace, accept4,
+    // recvmmsg, sendmmsg, pidfd_getfd
+    sockets: [41, 42, 43, 46, 47, 49, 50, 101, 288, 299, 307, 438],
+    pair: 53,
     x32: true,
   },
   arm64: {
@@ -98,7 +104,8 @@ const CALLS = {
     opaque: [437, 425, 435],
     namespaces: [97, 268],
     // The same calls in the order of their numbers here.
-    sockets: [117, 198, 199, 200, 201, 202, 203, 211, 212, 242, 243, 269, 438],
+    sockets: [117, 198, 200, 201, 202, 203, 211, 212, 242, 243, 269, 438],
+    pair: 199,
   },
 };
 
@@ -186,6 +193,20 @@ const instructions = (calls, { sockets, shared }) => [
     ...calls.namespaces,
     ...(sockets ? [] : calls.sockets),
   ].flatMap(call => when(call, [[DONE, 0, 0, EPERM]])),
+  // Programs written in Rust, such as `timeout` in Ubuntu 26.04, start others
+  // with such a pair. This kind is no more than a pipe: it sends nothing to an
+  // address, and `sendmsg` is refused.
+  ...(sockets
+    ? []
+    : when(calls.pair, [
+        argument(0),
+        [EQUAL, 0, 3, AF_UNIX],
+        argument(1),
+        [AND, 0, 0, SOCK_TYPE],
+        [EQUAL, 1, 0, SOCK_SEQPACKET],
+        [DONE, 0, 0, EPERM],
+        [DONE, 0, 0, ALLOW],
+      ])),
   [DONE, 0, 0, ALLOW],
 ];
 

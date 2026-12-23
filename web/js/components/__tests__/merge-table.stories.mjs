@@ -167,13 +167,15 @@ export const Active = tab('', all, async ({ canvas }) => {
       name: 'Approve Land Refresh the navigation 3',
     })
   ).toBeVisible();
+  // Where the line is cut, its tooltip says the same.
   const reason = /automatic rebuilding is off/;
-  await expect(canvas.queryByText(reason)).toBeNull();
+  const line = { selector: '.merge-reason' };
+  await expect(canvas.queryByText(reason, line)).toBeNull();
   await expect(
     canvas.getByText(`${failed.length + 1} failed entries`)
   ).toBeVisible();
   await userEvent.click(canvas.getByText('Show failed work'));
-  const shown = await canvas.findByText(reason);
+  const shown = await canvas.findByText(reason, line);
   await expect(shown).toBeVisible();
 });
 export const Approve = tab('landing', landing, async ({ canvas }) => {

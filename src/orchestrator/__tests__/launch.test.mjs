@@ -67,6 +67,8 @@ describe('orchestrator launcher', () => {
     }
     const own = process.umask();
     t.after(() => process.umask(own));
+    // Node.js hands this one to every program it starts.
+    delete process.env.NODE_V8_COVERAGE;
     /** @type {string[]} */
     const seen = [];
     for (const umask of [0o007, 0o002, 0o077]) {
