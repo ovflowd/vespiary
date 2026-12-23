@@ -328,7 +328,10 @@ describe('file share reads', () => {
   it('answers for a file dated before 1970 as the primary accepts it', async () => {
     await using node = await setup();
     const old = new Date('1969-12-31T00:00:00Z');
-    await utimes(join(node.outbox, 'hello.txt'), old, old);
+    const file = join(node.outbox, 'hello.txt');
+    await utimes(file, old, old);
+    // Windows reads such a date back as one far in the future.
+    const { mtimeMs } = await statFile(file);
     const pending = node.share['files.ls']({ root: 'outbox' });
 
     if (!supported) {
@@ -338,7 +341,7 @@ describe('file share reads', () => {
     const listed = await pending;
     const { entries } = FILE_OP_RESULTS['files.ls'].parse(listed);
 
-    assert.equal(entries[0]?.mtime, old.getTime());
+    assert.equal(entries[0]?.mtime, mtimeMs);
   });
 
   it('stats a file with its sha256', async () => {
