@@ -379,7 +379,8 @@ export const createRemoteQueueClient = options => {
      *
      * @param {string} id - The job
      * @param {string} leaseToken - The lease's fencing token
-     * @param {GrantPurpose} purpose - Cloning for the job, or pushing
+     * @param {GrantPurpose} purpose - Cloning for the job, pushing, or only
+     * committing
      * @returns {Promise<GitGrant>} The grant
      */
     gitGrant: (id, leaseToken, purpose) =>

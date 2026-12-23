@@ -1,6 +1,6 @@
 import { matchesGlob } from 'node:path';
 
-import { conflict } from '#core/errors.mjs';
+import { conflict, unavailable } from '#core/errors.mjs';
 import { authHeader, relativeRepository } from '#git/hosts.mjs';
 import { hostRequest } from '#git/http.mjs';
 import { parseRemote } from '#git/remote.mjs';
@@ -51,7 +51,24 @@ const inspectTips = (refs, destination, isProtected) => {
 };
 
 /**
- * @param {{observe?:import('#git/ownership.mjs').Observer,url:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'probe'>}} target - Verified destination
+ * A login or host that fails here says nothing about the branch, so the same
+ * push can work later. Git gives no reason for a server without protocol v2.
+ * @param {Error} error - Failed advertisement
+ * @returns {null} The server answered without usable refs
+ */
+const unadvertised = error => {
+  if (error.message === 'git transport failed: rejected') {
+    return null;
+  }
+  throw /^git transport failed: (?:authentication failed|network error)/.test(
+    error.message
+  )
+    ? unavailable(error.message, error)
+    : error;
+};
+
+/**
+ * @param {{observe?:import('#git/ownership.mjs').Observer,url:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'>}} target - Verified destination
  * @param {GitOptions} pushOptions - Private transport
  * @param {string[]} args - Hardened Git options
  */
@@ -63,7 +80,7 @@ export const inspectBranch = async (target, pushOptions, args) => {
    * option makes a downgrade fail closed. Dangling aliases may still be hidden.
    */
   const advertise = () =>
-    context.probe(
+    context.run(
       [
         ...protocol,
         ...args,
@@ -75,7 +92,7 @@ export const inspectBranch = async (target, pushOptions, args) => {
       ],
       pushOptions
     );
-  const refs = await advertise();
+  const refs = await advertise().catch(unadvertised);
   const head = refs && /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs);
   if (!refs || !head) {
     return 'push skipped: cannot verify symbolic refs and remote default. Enable Git protocol v2 with server-option and server-side branch protection';
@@ -133,11 +150,18 @@ export const verifyCreation = async (before, commit, accepted) => {
 };
 
 /**
+ * A public repository shows its refs without a login, so a login that stopped
+ * working can fail here first.
  * @param {string} branch - Unqualified ref
+ * @param {import('#git/http.mjs').HostResponse|null} [response] - Failed request
  * @returns {Error} Refuse ambiguous answers without including host data.
  */
-const unknownProtection = branch =>
-  conflict(`push refused: cannot verify branch protection for ${branch}`);
+const unknownProtection = (branch, response) => {
+  const reason = `cannot verify branch protection for ${branch}`;
+  return response && (response.status === 401 || response.status >= 500)
+    ? unavailable(`${reason}: HTTP ${response.status}`)
+    : conflict(`push refused: ${reason}`);
+};
 
 /**
  * A branch GET cannot distinguish an absent branch from hidden access.
@@ -270,7 +294,7 @@ const matchesClassic = (response, branch) => {
     rules?.pageInfo?.hasNextPage !== false ||
     !Array.isArray(rules.nodes)
   ) {
-    throw unknownProtection(branch);
+    throw unknownProtection(branch, response);
   }
   return rules.nodes.some((/** @type {any} */ node) => {
     const pattern = node?.pattern;
@@ -297,7 +321,7 @@ const existingProtection = async (target, response) => {
     await target.observe?.(branch, null);
   }
   if (response?.status !== 200 || response.body?.name !== branch) {
-    throw unknownProtection(branch);
+    throw unknownProtection(branch, response);
   }
   const { commit, protected: protectedBranch } = response.body;
   if (commit) {
@@ -332,7 +356,7 @@ export const checkProtection = async (
     protectedBranch = await existingProtection(target, response);
   } else {
     if (response?.status !== 200) {
-      throw unknownProtection(branch);
+      throw unknownProtection(branch, response);
     }
     protectedBranch = creationProtected(response, type, branch);
     if (type === 'github' && !protectedBranch) {

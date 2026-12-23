@@ -6,7 +6,7 @@ import { VespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#services/logs.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 
-import { git as run, gitEnvironmentFrom, gitTry } from '../git.mjs';
+import { git as run, gitEnvironmentFrom } from '../git.mjs';
 import {
   publish,
   publishFinalCommit,
@@ -112,7 +112,6 @@ it('repeats a push after a network error that quotes the server', async t => {
   const { remote, input } = await fixture(t);
   let pushes = 0;
   const context = {
-    probe: gitTry,
     /** @type {typeof run} */
     run: async (args, options) => {
       if (args.includes('push')) {

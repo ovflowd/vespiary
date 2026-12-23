@@ -65,7 +65,7 @@ export const checkTransportExpiry = (transport, now) => {
         now + (transport.refreshDetail ? CLI_MARGIN_MS : 0))
   ) {
     throw unavailable(
-      `git credential expired or too close to expiry, ${transport.refreshDetail ?? 'request a fresh grant'}`
+      `git credential expired or too close to expiry${transport.refreshDetail ? `, ${transport.refreshDetail}` : ''}`
     );
   }
 };

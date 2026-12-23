@@ -43,7 +43,7 @@ export const signBody = z.strictObject({
 export const grantBody = z.strictObject({
   jobId: z.string().min(1).max(100),
   leaseToken: z.string().min(1).max(200),
-  purpose: z.enum(['job', 'push']).default('job'),
+  purpose: z.enum(['job', 'push', 'commit']).default('job'),
 });
 
 export const releaseBody = z.strictObject({

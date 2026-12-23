@@ -18573,7 +18573,8 @@
                     "type": "string",
                     "enum": [
                       "job",
-                      "push"
+                      "push",
+                      "commit"
                     ]
                   }
                 },

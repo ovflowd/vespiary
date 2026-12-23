@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { createServer as tcpServer } from 'node:net';
@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 
+import { pathExists } from '#core/fs.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import {
@@ -19,6 +20,7 @@ import {
   git,
   waitForState,
 } from '#test/executor.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { gitEnvironmentFrom } from '../git.mjs';
 import { publish, repositoryIdentity } from '../publish.mjs';
@@ -509,4 +511,156 @@ it('contacts HTTPS for an SSH origin with a prepared HTTPS account', async t => 
     })
   );
   assert.ok(tls, 'expected TLS handshake');
+});
+
+/** @typedef {(req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,serve:Function) => void} Fault */
+/** @typedef {{fault?:Fault,expiresAt?:number}} Breakage */
+
+/**
+ * Finish a job on a Git host that starts to fail while its agent works.
+ * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {Breakage} breakage - What stops working
+ */
+const brokenRun = async (t, { fault, expiresAt }) => {
+  const h = await createExecutorHarness();
+  const root = await createSourceRepo();
+  h.track(root);
+  const env = {
+    ...process.env,
+    HOME: h.paths.home,
+    XDG_CONFIG_HOME: join(h.paths.home, '.config'),
+    PATH: `${h.paths.home}/bin:${process.env.PATH}`,
+  };
+  const executor = h.executor({ env });
+  t.after(async () => {
+    await executor.stop();
+    await h.cleanup();
+  });
+  const server = await secureBackend(t, h.paths.home, root);
+  const [serve] = server.listeners('request');
+  let broken = false;
+  server.removeAllListeners('request');
+  server.on('request', (req, res) =>
+    broken && fault ? fault(req, res, serve) : serve(req, res)
+  );
+  const host = await listen(t, server);
+  const { git: accounts, projects, queue, reviews, settings } = h.services;
+  await settings.update('security', { gitHostAllowList: ['127.0.0.1'] });
+  const account = await accounts.createAccount({
+    label: 'demo',
+    host,
+    hostType: 'github',
+    method: 'token',
+    username: 'demo',
+    secret: 'secret',
+    isDefault: true,
+  });
+  await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: `https://${host}/acme/demo.git`,
+    pushBranches: true,
+    setupCommand: 'echo edit > edit.txt',
+  });
+  const { id } = await queue.enqueue(
+    { project: 'demo', title: 'Edit', prompt: 'Go.', provider: 'claude' },
+    { by: 'test' }
+  );
+  const pause = join(h.paths.home, 'pause');
+  const pid = join(h.paths.home, 'pid');
+  await writeFile(pause, '');
+  await h.agentEnv({ FAKE_AGENT_PAUSE_FILE: pause, FAKE_AGENT_PIDFILE: pid });
+  await executor.start();
+  await waitUntil(() => pathExists(pid));
+  broken = true;
+  await accounts.updateAccount(account.id, { expiresAt });
+  await rm(pause);
+  const done = await waitForState(h.services, id, [
+    'succeeded',
+    'failed',
+    'parked',
+  ]);
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.equal(done.attempts, 0);
+  assert.equal(done.metadata.pushed, false);
+  return {
+    done,
+    /** Push what the daemon would push now, five minutes after the last time. */
+    async recover() {
+      h.clock.advance(5 * 60_000);
+      await reviews.recoverPushes(h.nodeId, job =>
+        pushJob({ ...h.ctx, env }, job)
+      );
+      await reviews.tick();
+      return h.services.jobs.get(id);
+    },
+    async repair() {
+      broken = false;
+      await accounts.updateAccount(account.id, {
+        secret: 'secret',
+        expiresAt: null,
+      });
+    },
+    tip: () => git(root, ['rev-parse', `vespiary/${id}`]),
+  };
+};
+
+/** @param {import('node:http').ServerResponse} res - Refused login */
+const unauthorized = res =>
+  res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Git"' }).end();
+
+for (const [name, breakage] of /** @type {[string,Breakage][]} */ ([
+  ['login that expired', { expiresAt: 1 }],
+  ['revoked login', { fault: (_req, res) => unauthorized(res) }],
+  [
+    'revoked login of a public repository',
+    {
+      fault(req, res, serve) {
+        if (/^\/api\/|git-receive-pack/.test(req.url ?? '')) {
+          return unauthorized(res);
+        }
+        const login = Buffer.from('demo:secret').toString('base64');
+        req.headers.authorization = `Basic ${login}`;
+        serve(req, res);
+      },
+    },
+  ],
+  ['host that was down', { fault: req => req.socket.destroy() }],
+])) {
+  it(`pushes by itself once a ${name} works again`, async t => {
+    const run = await brokenRun(t, breakage);
+    const saved = /saved on node .*login stopped working/;
+    assert.match(run.done.pushError ?? '', saved);
+    for (let round = 1; round <= 4; round++) {
+      const waiting = await run.recover();
+      assert.equal(waiting.autopilot?.status, 'pending');
+      assert.equal(waiting.metadata.pushed, false);
+      assert.match(waiting.pushError ?? '', saved);
+    }
+    await run.repair();
+    const sent = await run.recover();
+    assert.equal(sent.metadata.pushed, true, sent.pushError ?? '');
+    assert.equal(sent.pushError, null);
+    assert.equal(run.tip(), run.done.metadata.commit);
+  });
+}
+
+it('asks the owner when the login may read but not write', async t => {
+  const run = await brokenRun(t, {
+    fault(req, res, serve) {
+      if (!/git-receive-pack/.test(req.url ?? '')) {
+        return serve(req, res);
+      }
+      res
+        .writeHead(403, { 'Content-Type': 'text/plain' })
+        .end('Permission to acme/demo.git denied to demo.');
+    },
+  });
+  const denied = /Permission to acme\/demo\.git denied to demo\.$/;
+  assert.match(run.done.pushError ?? '', denied);
+  await run.recover();
+  await run.recover();
+  const stuck = await run.recover();
+  assert.equal(stuck.autopilot?.status, 'stuck');
+  assert.match(stuck.pushError ?? '', denied);
 });

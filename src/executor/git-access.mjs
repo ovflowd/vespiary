@@ -79,7 +79,8 @@ export const createGitGrants = (ctx, hostOptions = {}) => {
      * The job's grant.
      *
      * @param {TrackedJob} item - The job
-     * @param {GrantPurpose} purpose - Cloning for the job, or pushing
+     * @param {GrantPurpose} purpose - Cloning for the job, pushing, or only
+     * committing
      * @returns {Promise<GitGrant>} The grant
      */
     async grant(item, purpose) {

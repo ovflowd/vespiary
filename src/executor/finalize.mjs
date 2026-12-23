@@ -12,11 +12,12 @@ import { scrubText } from '#services/logs.mjs';
 
 import { stageLeftovers } from './base-freshness.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
-import { recoveryRef } from './git.mjs';
 import { integrationBase } from './integration-job.mjs';
+import { UnresolvedMerge } from './merge-work.mjs';
 import { publishFinalCommit, UNKNOWN_REPOSITORY } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
 import { applyApproved, repairCommit, replay, squash } from './replay.mjs';
+import { retain, unanswered } from './unpushed.mjs';
 
 /**
  * @import {
@@ -276,16 +277,14 @@ export const finalizeWorkspace = async (context, input) => {
       result.securityAlert = true;
     }
     result.error = scrubText(/** @type {Error} */ (error).message, 1000);
-    if (result.commit && result.commits > 0 && input.push) {
-      const pin = await recoveryRef(options, input.job.id, result.commit);
-      if (pin === null) {
-        result.error += ' Could not retain a recovery ref.';
-      }
-    }
+    result.unanswered = unanswered(error);
+    result.retryable = error instanceof UnresolvedMerge;
   }
+  await retain(context, input, options, result);
 
   return result;
 };
+
 /** @param {WorkspaceContext} context - Git context
  * @param {FinalizeInput} input - Work and grant
  * @param {string} commit - Saved object

@@ -156,6 +156,9 @@ export async function lab(t, policy) {
       })
     );
     const { error: failure, ...evidence } = result;
+    if (!result.commit) {
+      return { failure: failure ?? 'No commit' };
+    }
     const error = failure ?? hooks.publish?.(job) ?? null;
     if (result.committed && !error) {
       await work('push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
@@ -177,7 +180,15 @@ export async function lab(t, policy) {
     /** @type {string|undefined} */
     let error;
     if (job.metadata.mergeHead) {
-      metadata = await integrate(job);
+      const { failure, ...evidence } = await integrate(job);
+      if (failure) {
+        await queue.fail(job.id, job.leaseToken, {
+          error: failure,
+          retryable: false,
+        });
+        return;
+      }
+      metadata = evidence;
       text = 'INTEGRATED';
     } else if (job.kind === 'review') {
       text = await hooks.verdict(job);

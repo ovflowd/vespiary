@@ -312,9 +312,9 @@ async function mergeTree(context, options, ours, base) {
  * previous merge parent prevents replaying changes already resolved on disk.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Retained worktree
- * @param {string} gitDir - Private Git directory
+ * @param {string|null} gitDir - Private Git directory
  * @param {{jobId:string,pending?:string}} merge - Scratch owner and previous parent */
-async function retainWork(context, options, gitDir, merge) {
+export async function retainWork(context, options, gitDir, merge) {
   const { pending } = merge;
   await stageWork(context, options, gitDir, merge);
   const tree = await context.run(['write-tree'], options);

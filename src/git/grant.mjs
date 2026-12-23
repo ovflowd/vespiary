@@ -232,6 +232,29 @@ function workflowNote(account, grant, workflows) {
 }
 
 /**
+ * The destination a push checks before it writes.
+ * @param {Services['settings']} settings - Host allow-list
+ * @param {Project} project - Current project
+ * @param {Resolution} resolution - Its account and repository
+ * @returns {Promise<NonNullable<GitGrant['pushProject']>>} The destination
+ */
+async function pushProject(settings, project, { account, repo }) {
+  const { sourceKind, source, defaultBranch } = project;
+  if (!account || !repo) {
+    return { sourceKind, source, defaultBranch };
+  }
+  const security = await settings.get('security');
+  const protection = {
+    type: account.hostType,
+    api: apiBase(account),
+    baseUrl: installationBase(account),
+    allowList: security.gitHostAllowList,
+    method: account.method,
+  };
+  return { sourceKind, source, defaultBranch, protection };
+}
+
+/**
  * Build the executor's transport, identity and signing grant on the primary.
  * The legacy tools field stays null for satellites running older releases.
  *
@@ -255,21 +278,15 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
     tools: null,
     notes: [],
   };
-  if (purpose === 'push') {
-    const { sourceKind, source, defaultBranch } = project;
-    grant.pushProject = { sourceKind, source, defaultBranch };
-    const { settings } = deps.services;
-    if (account && repo) {
-      const security = await settings.get('security');
-      grant.pushProject.protection = {
-        type: account.hostType,
-        api: apiBase(account),
-        baseUrl: installationBase(account),
-        allowList: security.gitHostAllowList,
-        method: account.method,
-      };
-    }
+  const { settings } = deps.services;
+  if (purpose !== 'job') {
     grant.branchRules = await currentBranchRules(project, settings);
+  }
+  if (purpose === 'commit') {
+    return grant;
+  }
+  if (purpose === 'push') {
+    grant.pushProject = await pushProject(settings, project, resolution);
   }
   if (!account) {
     return unmappedGrant(grant, resolution);

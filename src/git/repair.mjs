@@ -164,6 +164,12 @@ export async function response(request, job, integration) {
   return replacements(request, job, r, { valid, usage, text });
 }
 
+/** Older nodes report a replay without a commit as a success.
+ * @param {Job} job - Executor result
+ * @returns {string|null|undefined} Why there is no commit */
+const replayFailure = ({ state, error, metadata }) =>
+  metadata.gitError ?? (state === 'failed' ? error : undefined);
+
 /** @param {Request} request - Active integration
  * @param {Job} job - Executor result */
 export async function inspectReplay(request, job) {
@@ -172,11 +178,12 @@ export async function inspectReplay(request, job) {
   /** @type {ReplayReport} */
   const report = m.replay;
   if (!report) {
+    const failure = replayFailure(job);
     if (e.repair) {
-      await retryRepair(request, m.gitError ?? 'Replay failed');
+      await retryRepair(request, failure ?? 'Replay failed');
       return true;
     }
-    if (m.replayChange && m.gitError) {
+    if (m.replayChange && failure) {
       e.repair = {
         policy: '',
         models: [],
@@ -184,7 +191,7 @@ export async function inspectReplay(request, job) {
         attempts: [],
         report: { files: [], intent: '', hunks: [] },
       };
-      throw conflict(m.gitError);
+      throw conflict(failure);
     }
     if (m.replayChange && m.committed) {
       throw conflict('Missing replay evidence');

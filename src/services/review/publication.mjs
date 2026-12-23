@@ -1,13 +1,15 @@
+import { hasErrorCode } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
-import { fromJson } from '../utils.mjs';
+import { fromJson, toJson } from '../utils.mjs';
 import { policyFor } from './policy.mjs';
 import { save } from './state.mjs';
 
 /** @import {Context,Deps,Series} from './autopilot.mjs' */
 const recoveryWindowMs = 180000;
+const loginRetryMs = 300000;
 
 /** @import {Job} from '../types.d.ts' */
 
@@ -21,6 +23,11 @@ export function needsPublication({ work, project, policy }) {
     Boolean(work.pushError || work.metadata.commits)
   );
 }
+
+/** @param {Context} ctx - Current work
+ * @returns {Series['publication']} Earlier attempts to publish it */
+const lastAttempt = ({ data, work }) =>
+  data.publication?.workId === work.id ? data.publication : undefined;
 
 /** @param {Deps} deps - Services
  * @param {string} id - Work item
@@ -43,8 +50,7 @@ async function claim(deps, id, node) {
   ) {
     return;
   }
-  const previous =
-    data.publication?.workId === work.id ? data.publication : undefined;
+  const previous = lastAttempt(ctx);
   const now = deps.clock.now();
   if (previous && previous.next > now) {
     return;
@@ -62,12 +68,48 @@ async function claim(deps, id, node) {
     attempts,
     next: now + 15000 * 2 ** (attempts - 1),
   };
-  await save(
-    ctx,
-    row.review_status,
-    `Retrying publication for ${work.branch} (${attempts}/2).`
-  );
+  // The owner already knows that this push waits for a login.
+  if (previous?.waiting) {
+    await saveQuietly(deps, id, data);
+  } else {
+    await save(
+      ctx,
+      row.review_status,
+      `Retrying publication for ${work.branch} (${attempts}/2).`
+    );
+  }
   return work.id;
+}
+
+/** Store a retry without another audit entry or alert.
+ * @param {Deps} deps - Services
+ * @param {string} id - Locked series
+ * @param {Series} data - Publication state */
+const saveQuietly = (deps, id, data) =>
+  deps.store.run('UPDATE jobs SET review_data=? WHERE id=?', [
+    toJson(data),
+    id,
+  ]);
+
+/** Without a working login or host nobody judged the branch, so the attempt does
+ * not count and the push happens once they work again.
+ * @param {Deps} deps - Services
+ * @param {string} id - Series
+ * @param {string} workId - Work holding the saved object */
+async function keepWaiting(deps, id, workId) {
+  const row = await lockJob(deps, id);
+  /** @type {Series} */
+  const data = fromJson(row.review_data, {});
+  if (data.publication?.workId !== workId) {
+    return;
+  }
+  data.publication = {
+    workId,
+    attempts: data.publication.attempts - 1,
+    next: deps.clock.now() + loginRetryMs,
+    waiting: true,
+  };
+  await saveQuietly(deps, id, data);
 }
 
 /** Retry from the node that owns the clone. The push uses its normal branch
@@ -83,7 +125,12 @@ export async function recoverPushes(deps, node, push) {
     try {
       const job = await deps.tx.run(() => claim(deps, id, node));
       if (job) {
-        await push(job);
+        await push(job).catch(async error => {
+          if (hasErrorCode(error, 'E_UNAVAILABLE')) {
+            await deps.tx.run(() => keepWaiting(deps, id, job));
+          }
+          throw error;
+        });
       }
     } catch (error) {
       deps.log.warn(
@@ -112,9 +159,8 @@ async function publicationContext(deps, root, data) {
 /** Bound the time spent waiting for the node with the saved object.
  * @param {Context} ctx - Locked work item */
 export function waitForPublication(ctx) {
-  const { work, deps, data } = ctx;
-  const previous =
-    data.publication?.workId === work.id ? data.publication : undefined;
+  const { work, deps } = ctx;
+  const previous = lastAttempt(ctx);
   const after = previous?.next ?? work.finishedAt ?? work.updatedAt;
   if (deps.clock.now() > after + recoveryWindowMs) {
     return save(

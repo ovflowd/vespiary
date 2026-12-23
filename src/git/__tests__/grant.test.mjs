@@ -504,6 +504,47 @@ describe('git grants', () => {
   });
 });
 
+it('gives the name and signing of a commit while the login is expired', async () => {
+  await using t = await withProject();
+  const { git: accounts } = t.services;
+  await accounts.createAccount({
+    label: 'expired',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    secret: 'private',
+    isDefault: true,
+    expiresAt: 1,
+  });
+  await accounts.createProfile({
+    name: 'default',
+    userName: 'Ada',
+    userEmail: 'ada@example.com',
+    signing: 'signer',
+    publicKey: 'ssh-ed25519 AAAA test',
+    isDefault: true,
+  });
+  const deps = {
+    services: t.services,
+    host: { fetch, now: Date.now },
+    log: silent,
+  };
+  const request = {
+    jobId: 'j_1',
+    projectId: t.projectId,
+    mode: /** @type {const} */ ('rw'),
+  };
+  await assert.rejects(buildGrant(deps, { ...request, purpose: 'push' }), {
+    code: 'E_UNAVAILABLE',
+  });
+  const grant = await buildGrant(deps, { ...request, purpose: 'commit' });
+  assert.equal(grant.transport, null);
+  assert.equal(grant.pushProject, undefined);
+  assert.deepEqual(grant.identity, { name: 'Ada', email: 'ada@example.com' });
+  assert.equal(grant.signing?.kind, 'signer');
+  assert.deepEqual(grant.branchRules, []);
+});
+
 it('rechecks the CLI deadline after audit before dispatch to a satellite', async () => {
   await using t = await withProject();
   let now = Date.now();

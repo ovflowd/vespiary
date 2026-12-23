@@ -346,32 +346,19 @@ for (const scenario of [
       'failed',
       'parked',
     ]);
+    const refused = {
+      'conflicting additions': /^Reviewed changes conflict with target$/,
+      'reverted prefix': /restore a change the target removed.* in first\./,
+      'missing base': /^(?!Reviewed changes conflict with target)./,
+      'unrelated base': /^(?!Reviewed changes conflict with target)./,
+    }[scenario];
+    if (refused) {
+      assert.equal(done.state, 'failed');
+      assert.match(done.error ?? '', refused);
+      assert.equal(done.metadata.commit, undefined);
+      return;
+    }
     assert.equal(done.state, 'succeeded', done.error ?? '');
-    if (scenario === 'conflicting additions') {
-      assert.match(
-        done.resultSummary ?? '',
-        /Reviewed changes conflict with target/
-      );
-      assert.equal(done.metadata.pushed, false);
-      return;
-    }
-    if (scenario === 'reverted prefix') {
-      assert.match(
-        String(done.metadata.gitError),
-        /restore a change the target removed.* in first\./
-      );
-      assert.equal(done.metadata.pushed, false);
-      return;
-    }
-    if (scenario.endsWith('base')) {
-      assert.doesNotMatch(
-        String(done.metadata.gitError),
-        /Reviewed changes conflict with target/
-      );
-      assert.ok(done.metadata.gitError);
-      assert.equal(done.metadata.pushed, false);
-      return;
-    }
     assert.equal(done.resultSummary, 'INTEGRATED', done.metadata.gitError);
     assert.equal(done.metadata.baseCommit, base);
     if (scenario === 'automatic replay') {

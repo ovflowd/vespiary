@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { providerId } from '#config/fields.mjs';
-import { invalid } from '#core/errors.mjs';
+import { invalid, unavailable } from '#core/errors.mjs';
+import { uncommittedNotice } from '#executor/unpushed.mjs';
 import { reviewPaths } from '#executor/worktree.mjs';
 import { digest } from '#git/queue-policy.mjs';
 import { JOB_PROMPT_MAX, RESULT_TEXT_MAX } from '#services/constants.mjs';
@@ -626,6 +627,33 @@ it('backs off twice before marking a failed fix stuck', async () => {
   );
 });
 
+it('leaves a finished fix without a commit to the owner', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  const { reviews, queue, jobs } = t.services;
+  await reviews.tick();
+  await finish(t, report(head, [finding()]));
+  await reviews.tick();
+  const job = await queue.lease({ nodeId: 'node' });
+  assert.ok(job);
+  const node = /** @type {any} */ ({
+    config: { cluster: { nodeName: 'node' } },
+  });
+  await queue.fail(job.id, job.leaseToken, {
+    error: uncommittedNotice(node, 'signing failed', 'refs/vespiary/kept'),
+    retryable: false,
+  });
+  for (const delay of [15000, 30000]) {
+    await reviews.tick();
+    t.clock.advance(delay);
+  }
+  await reviews.tick();
+  const failed = await jobs.get(job.id);
+  assert.equal(failed.state, 'failed');
+  const { autopilot } = await jobs.get(root.id);
+  assert.equal(autopilot?.status, 'fix failed');
+});
+
 it('waits for the saved branch to publish before dispatching its review', async () => {
   await using t = await createTestServices();
   const { projects, queue, reviews, jobs } = t.services;
@@ -675,6 +703,58 @@ it('waits for the saved branch to publish before dispatching its review', async 
   await reviews.tick();
   const [review] = await queue.list();
   assert.equal(attempts, 2);
+  assert.equal(review.baseRef, head);
+});
+
+it('waits for a login without giving up or repeating its alert', async () => {
+  await using t = await createTestServices();
+  const { projects, queue, reviews, jobs } = t.services;
+  const project = await projects.create({
+    name: 'login',
+    sourceKind: 'git',
+    source: 'https://example.org/org/repo.git',
+    defaultBranch: 'main',
+    pushBranches: true,
+  });
+  const root = await queue.enqueue(
+    { project: project.id, title: 'login', prompt: 'edit' },
+    by
+  );
+  const lease = await queue.lease({ nodeId: 'node' });
+  assert.ok(lease);
+  await queue.markRunning(lease.id, lease.leaseToken, {
+    branch: `vespiary/${root.id}`,
+  });
+  await queue.complete(lease.id, lease.leaseToken, {
+    resultText: 'saved',
+    metadata: { commit: head, commits: 1, pushed: false, gitError: 'expired' },
+  });
+  let login = false;
+  let attempts = 0;
+  /** @param {string} id - Saved work */
+  const push = async id => {
+    attempts += 1;
+    const job = await jobs.get(id);
+    const recorded = await jobs.recordPush(job, login ? null : 'expired');
+    if (!login) {
+      throw unavailable('expired');
+    }
+    return recorded;
+  };
+  for (let round = 1; round <= 12; round++) {
+    await reviews.recoverPushes('node', push);
+    await reviews.recoverPushes('node', push);
+    assert.equal(attempts, round);
+    await reviews.tick();
+    const waiting = await jobs.get(root.id);
+    assert.equal(waiting.autopilot?.status, 'pending');
+    t.clock.advance(5 * 60_000);
+  }
+  assert.equal(t.eventsOf('alert').length, 1);
+  login = true;
+  await reviews.recoverPushes('node', push);
+  await reviews.tick();
+  const [review] = await queue.list();
   assert.equal(review.baseRef, head);
 });
 

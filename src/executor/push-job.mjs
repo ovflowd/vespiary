@@ -1,13 +1,12 @@
 import { join } from 'node:path';
 
-import { conflict } from '#core/errors.mjs';
+import { conflict, unavailable } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { buildGrant, releaseGrants } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { watchPush } from '#git/ownership.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
-import { prepareTransport } from '#git/transport.mjs';
 import { DEFAULT_BRANCH_PREFIX } from '#services/constants.mjs';
 import { scrubText } from '#services/logs.mjs';
 import { isFileProject } from '#services/projects.mjs';
@@ -21,6 +20,7 @@ import {
   UNKNOWN_REPOSITORY,
 } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
+import { pushAccess, savedNotice, unanswered } from './unpushed.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
@@ -97,6 +97,25 @@ const securityAlert = async ({ services, log }, id, message) => {
       data: { level: 'error', kind: 'security', jobId: id, text: message },
     })
     .catch(() => log.warn({ jobId: id }, 'could not raise alert'));
+};
+
+/**
+ * Records why the branch is still only here.
+ *
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Job} job - Finished job
+ * @param {unknown} error - What stopped the push
+ * @returns {Promise<Error>} E_UNAVAILABLE when the same push can work later
+ */
+const recordFailure = async (ctx, job, error) => {
+  const reason = scrubText(/** @type {Error} */ (error).message, 1000);
+  if (error instanceof PushSecurityError) {
+    await securityAlert(ctx, job.id, reason);
+  }
+  const later = unanswered(error);
+  const message = later ? savedNotice(ctx, reason) : reason;
+  await ctx.services.jobs.recordPush(job, message);
+  return later ? unavailable(message) : conflict(message);
 };
 
 /**
@@ -182,13 +201,14 @@ const pushOnce = async (ctx, id, destination) => {
     if (destination !== undefined) {
       identity = await repositoryIdentity(project, options);
     }
-    const grant = await buildGrant(deps, {
-      jobId: id,
-      projectId: project.id,
-      purpose: 'push',
-      mode: job.mode,
-    });
-    const transport = await prepareTransport(paths.home, grant.transport);
+    const { grant, transport } = await pushAccess(paths.home, () =>
+      buildGrant(deps, {
+        jobId: id,
+        projectId: project.id,
+        purpose: 'push',
+        mode: job.mode,
+      })
+    );
     try {
       if (!grant.pushProject || !grant.branchRules) {
         throw conflict('missing project or branch rules for push');
@@ -211,12 +231,8 @@ const pushOnce = async (ctx, id, destination) => {
       await transport.dispose();
     }
   } catch (error) {
-    const message = scrubText(/** @type {Error} */ (error).message, 1000);
-    if (error instanceof PushSecurityError) {
-      await securityAlert(ctx, id, message);
-    }
-    await services.jobs.recordPush(job, message);
-    throw conflict(message);
+    const failure = await recordFailure(ctx, job, error);
+    throw failure;
   } finally {
     await releaseGrants(deps, id);
   }

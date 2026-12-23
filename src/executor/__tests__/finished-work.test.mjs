@@ -1,0 +1,420 @@
+import assert from 'node:assert/strict';
+import { renameSync } from 'node:fs';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { connect, createServer } from 'node:net';
+import { join } from 'node:path';
+import { it } from 'node:test';
+
+import { pathExists } from '#core/fs.mjs';
+import { transient } from '#git/queue-retry.mjs';
+import { ensureSigningKey } from '#security/signer-setup.mjs';
+import { serveSigner } from '#security/signer.mjs';
+import {
+  createExecutorHarness,
+  createSourceRepo,
+  git,
+  waitForState,
+} from '#test/executor.mjs';
+import { socketPath } from '#test/socket.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { finish } from '../finish.mjs';
+import { newTrackedJob } from '../job-files.mjs';
+import { pushJob } from '../push-job.mjs';
+import { createRuntime } from '../runtime.mjs';
+import { freshState } from '../state.mjs';
+
+/** @import { FinalizeInput, FinalizeResult } from '../types.d.ts' */
+
+const commit = 'a'.repeat(40);
+const saved =
+  /^The work is saved on node \S+ but not pushed: .+\. Sign in to the Git host again if the login stopped working, then retry the push\.$/;
+
+/**
+ * Finish one job whose agent succeeded. The Git login is real, workspaces are
+ * stubbed.
+ * @param {{expireAt?:'during-run'|'after-refresh',hostDown?:boolean,integration?:boolean,outcome?:Partial<FinalizeResult>}} options - What goes wrong
+ */
+const scenario = async ({ expireAt, hostDown, integration, outcome }) => {
+  await using h = await createExecutorHarness();
+  const now = Date.now();
+  h.clock.set(now);
+  await h.services.git.createAccount({
+    label: 'demo',
+    host: 'git.example.com',
+    hostType: 'gitea',
+    method: 'token',
+    username: 'demo',
+    secret: 'secret',
+    isDefault: true,
+    expiresAt: now + 60_000,
+  });
+  await h.services.git.createProfile({
+    name: 'default',
+    userName: 'Ada',
+    userEmail: 'ada@example.com',
+    signing: 'none',
+    isDefault: true,
+  });
+  const project = await h.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://git.example.com/acme/demo.git',
+    pushBranches: true,
+  });
+  await h.services.queue.enqueue(
+    { project: 'demo', title: 'Edit', prompt: 'Go.', provider: 'claude' },
+    { by: 'test' }
+  );
+  const leased = await h.services.queue.lease({ nodeId: h.nodeId });
+  assert.ok(leased);
+  if (integration) {
+    leased.createdBy = 'merge-queue';
+    leased.metadata = { ...leased.metadata, mergeHead: 'c'.repeat(40) };
+  }
+  const runtime = createRuntime(h.ctx, {}, { release() {} });
+  runtime.flags.running = true;
+  /** @type {FinalizeInput[]} */
+  const inputs = [];
+  runtime.workspaces = /** @type {any} */ ({
+    repair: async () => [],
+    async refreshBase() {
+      if (hostDown) {
+        throw new Error('could not read from remote');
+      }
+      if (expireAt === 'after-refresh') {
+        h.clock.advance(120_000);
+      }
+      return null;
+    },
+    /** @param {FinalizeInput} input - Commit request */
+    async finalize(input) {
+      inputs.push(input);
+      return {
+        commit,
+        commits: 1,
+        committed: true,
+        pushed: input.push,
+        error: null,
+        ...outcome,
+      };
+    },
+  });
+  const job = { ...leased, project };
+  const item = newTrackedJob(h.clock, job, {
+    ...freshState(job),
+    phase: 'launched',
+    push: true,
+    launchedAt: now,
+    workspace: {
+      cwd: h.paths.home,
+      root: h.paths.home,
+      isGit: true,
+      remote: true,
+      repoDir: h.paths.home,
+      commonDir: null,
+      gitDir: null,
+      branch: `vespiary/${leased.id}`,
+      baseCommit: 'b'.repeat(40),
+      created: true,
+      repositoryIdentity: null,
+    },
+  });
+  const files = h.paths.job(leased.id);
+  await mkdir(files.dir, { recursive: true });
+  await writeFile(
+    files.status,
+    JSON.stringify({
+      exitCode: 0,
+      signal: null,
+      reason: 'exit',
+      error: null,
+      isError: false,
+      sessionId: null,
+      resultText: 'Done',
+      usage: [],
+      startedAt: now,
+      finishedAt: now,
+    })
+  );
+  if (expireAt === 'during-run') {
+    h.clock.advance(120_000);
+  }
+  await finish(runtime, item);
+  const done = await h.services.jobs.get(leased.id);
+  return { done, inputs, alerts: h.eventsOf('alert') };
+};
+
+it('pushes finished work while the login works', async () => {
+  const { done, inputs } = await scenario({});
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.equal(done.metadata.commit, commit);
+  assert.equal(done.metadata.pushed, true);
+  assert.equal(done.pushError, null);
+  assert.equal(inputs[0].account?.kind, 'https');
+});
+
+for (const [name, options] of /** @type {const} */ ([
+  ['the login expires while the agent runs', { expireAt: 'during-run' }],
+  ['the login expires after the base check', { expireAt: 'after-refresh' }],
+  ['the host is down at the end', { hostDown: true }],
+])) {
+  it(`commits finished work and explains the missing push when ${name}`, async () => {
+    const { done, inputs, alerts } = await scenario(options);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.attempts, 0);
+    assert.equal(done.metadata.commit, commit);
+    assert.equal(done.metadata.committed, true);
+    assert.equal(done.metadata.pushed, false);
+    assert.match(done.pushError ?? '', saved);
+    const [input, ...others] = inputs;
+    assert.equal(others.length, 0);
+    assert.equal(input.push, false);
+    assert.equal(input.pin, true);
+    assert.equal(input.account, null);
+    assert.equal(input.gitUser.name, 'Ada');
+    assert.deepEqual(input.branchRules, []);
+    assert.ok(
+      alerts.some(({ data }) =>
+        String(data.text).startsWith('Branch not pushed: The work is saved')
+      )
+    );
+  });
+}
+
+it('says nothing about a push when nothing changed', async () => {
+  const { done } = await scenario({
+    expireAt: 'during-run',
+    outcome: { commits: 0, committed: false },
+  });
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.equal(done.metadata.commits, 0);
+  assert.equal(done.pushError, null);
+});
+
+it('gives the merge queue the bare reason for an integration that was not pushed', async () => {
+  const { done } = await scenario({
+    integration: true,
+    expireAt: 'during-run',
+  });
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.equal(done.metadata.commit, commit);
+  assert.equal(done.metadata.pushed, false);
+  assert.match(done.pushError ?? '', /^git credential expired/);
+});
+
+for (const integration of [false, true]) {
+  it(`fails a job without a commit (integration ${integration})`, async () => {
+    const outcome = {
+      commit: null,
+      commits: 0,
+      committed: false,
+      pushed: false,
+      error: 'Signing failed',
+    };
+    const { done } = await scenario({ integration, outcome });
+    assert.equal(done.state, 'failed');
+    assert.equal(done.error, 'Signing failed');
+    assert.equal(done.metadata.commit, undefined);
+  });
+}
+
+it('gives an unresolved merge back to the agent', async () => {
+  const { done } = await scenario({
+    outcome: {
+      commit: null,
+      commits: 0,
+      committed: false,
+      pushed: false,
+      retryable: true,
+      error: 'Check merged files for unresolved conflict markers',
+    },
+  });
+  assert.equal(done.state, 'queued');
+  assert.equal(done.attempts, 1);
+});
+
+/**
+ * An approved change that failed its checks, for an agent to repair.
+ * @param {string} source - Project repository
+ */
+const checkRepair = async source => {
+  const repairFrom = git(source, ['rev-parse', 'HEAD']);
+  git(source, ['checkout', '--quiet', '-b', 'candidate']);
+  await writeFile(join(source, 'feature.txt'), 'approved\n');
+  git(source, ['add', '.']);
+  git(source, ['commit', '--quiet', '-m', 'approved']);
+  const mergeHead = git(source, ['rev-parse', 'HEAD']);
+  git(source, ['checkout', '--quiet', 'main']);
+  return {
+    maxAttempts: 1,
+    baseRef: mergeHead,
+    metadata: { mergeHead, repairFrom },
+  };
+};
+
+/**
+ * Real Git, a real signer and an agent that waits, so the test can break
+ * something while it runs.
+ * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {typeof checkRepair} [prepare] - Sets up a job of the merge queue
+ */
+const signedRun = async (t, prepare) => {
+  const h = await createExecutorHarness();
+  const source = await createSourceRepo();
+  h.track(source);
+  const keys = join(h.paths.home, 'keys');
+  await mkdir(keys);
+  const key = await ensureSigningKey({ keyDir: keys, comment: 'test' });
+  const socket = socketPath(h.paths.home, 'sign.sock');
+  const signer = await serveSigner({ socket, keyFile: key.keyFile });
+  const executor = h.executor();
+  t.after(async () => {
+    await executor.stop();
+    await signer.close();
+    await h.cleanup();
+  });
+  await h.services.settings.update('executor', {
+    gitUser: { name: 'Ada', email: 'ada@example.com' },
+    signing: { enabled: true, socket, publicKey: key.publicKey },
+  });
+  await h.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: `file://${source}`,
+    pushBranches: true,
+    setupCommand: 'echo work > work.txt',
+  });
+  const work = await prepare?.(source);
+  const { id } = await h.services.queue.enqueue(
+    {
+      project: 'demo',
+      title: 'Edit',
+      prompt: 'Go.',
+      provider: 'claude',
+      ...work,
+    },
+    { by: prepare ? 'merge-queue' : 'test' }
+  );
+  const pause = join(h.paths.home, 'pause');
+  const pid = join(h.paths.home, 'pid');
+  await writeFile(pause, '');
+  await h.agentEnv({ FAKE_AGENT_PAUSE_FILE: pause, FAKE_AGENT_PIDFILE: pid });
+  await executor.start();
+  await waitUntil(() => pathExists(pid));
+  const repo = h.paths.repo('demo');
+  /** @returns {ReturnType<typeof waitForState>} The settled job */
+  const done = async () => {
+    await rm(pause);
+    return waitForState(h.services, id, ['succeeded', 'failed', 'parked']);
+  };
+  /** Push what the daemon would push now, five minutes after the last time. */
+  const recover = async () => {
+    h.clock.advance(5 * 60_000);
+    await h.services.reviews.recoverPushes(h.nodeId, job =>
+      pushJob(h.ctx, job)
+    );
+    await h.services.reviews.tick();
+    return h.services.jobs.get(id);
+  };
+  const start = git(repo, ['rev-parse', `vespiary/${id}`]);
+  return { h, id, source, signer, socket, key, done, recover, repo, start };
+};
+
+it('signs and pins the commit of a job whose host went away, and pushes it once the host is back', async t => {
+  const { h, id, source, done, recover, repo } = await signedRun(t);
+  const away = `${source}-away`;
+  h.track(away);
+  await rename(source, away);
+  const job = await done();
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.match(job.pushError ?? '', saved);
+  const { commit: head } = job.metadata;
+  assert.equal(git(repo, ['show', `${head}:work.txt`]), 'work');
+  const object = git(repo, ['cat-file', 'commit', head]);
+  assert.match(object, /^author Ada <ada@example.com>/m);
+  assert.match(object, /^gpgsig -----BEGIN SSH SIGNATURE-----/m);
+  assert.equal(
+    git(repo, ['rev-parse', `refs/vespiary/unpushed/${id}/${head}`]),
+    head
+  );
+  for (let round = 1; round <= 4; round++) {
+    const waiting = await recover();
+    assert.equal(waiting.autopilot?.status, 'pending');
+    assert.equal(waiting.metadata.pushed, false);
+    assert.match(waiting.pushError ?? '', saved);
+  }
+  await rename(away, source);
+  const sent = await recover();
+  assert.equal(sent.metadata.pushed, true);
+  assert.equal(sent.pushError, null);
+  assert.equal(git(source, ['rev-parse', `vespiary/${id}`]), head);
+  assert.equal(git(repo, ['for-each-ref', 'refs/vespiary']), '');
+});
+
+it('saves the commit when the host goes away after the base check', async t => {
+  const { h, id, source, signer, socket, key, done, recover } =
+    await signedRun(t);
+  const away = `${source}-away`;
+  h.track(away);
+  // The first signature is the last commit, made after the base check.
+  await signer.close();
+  await rm(socket, { force: true });
+  const inner = socketPath(h.paths.home, 'inner.sock');
+  const behind = await serveSigner({ socket: inner, keyFile: key.keyFile });
+  let gone = false;
+  const relay = createServer({ allowHalfOpen: true }, client => {
+    if (!gone) {
+      gone = true;
+      renameSync(source, away);
+    }
+    const upstream = connect({ path: inner, allowHalfOpen: true });
+    client.pipe(upstream).pipe(client);
+  });
+  relay.listen(socket);
+  t.after(async () => {
+    relay.close();
+    await behind.close();
+  });
+  const job = await done();
+  assert.equal(gone, true);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.equal(job.metadata.pushed, false);
+  assert.match(job.pushError ?? '', saved);
+  // The merge queue tries again after the same text.
+  assert.equal(transient(job.pushError ?? ''), true);
+  await rename(away, source);
+  const sent = await recover();
+  assert.equal(sent.metadata.pushed, true, sent.pushError ?? '');
+  assert.equal(
+    git(source, ['rev-parse', `vespiary/${id}`]),
+    job.metadata.commit
+  );
+});
+
+for (const prepare of [undefined, checkRepair]) {
+  it(`keeps work the signer refused without ever committing it unsigned (${prepare?.name ?? 'job'})`, async t => {
+    const { h, id, signer, done, repo, start } = await signedRun(t, prepare);
+    await signer.close();
+    const job = await done();
+    assert.equal(job.state, 'failed');
+    assert.equal(job.metadata.commit, undefined);
+    const ref = git(repo, [
+      'for-each-ref',
+      '--format=%(refname)',
+      'refs/vespiary/unpushed',
+    ]);
+    assert.match(ref, new RegExp(`^refs/vespiary/unpushed/${id}/`));
+    assert.ok(
+      job.error?.startsWith('The work is finished but could not be signed: ')
+    );
+    assert.ok(job.error?.includes(ref), job.error ?? '');
+    assert.equal(git(repo, ['show', `${ref}:work.txt`]), 'work');
+    assert.equal(git(repo, ['rev-parse', `vespiary/${id}`]), start);
+    const left = await readFile(
+      join(h.paths.worktree('demo', id), 'work.txt'),
+      'utf8'
+    );
+    assert.equal(left, 'work\n');
+  });
+}

@@ -97,7 +97,7 @@ const pushFailure = diagnostic => {
     return 'authentication failed';
   }
   if (
-    /could not resolve|unable to access|timed out|connection|network/i.test(
+    /could not resolve|unable to access|timed out|connection|network|no route to host|does not appear to be a git repository/i.test(
       diagnostic
     )
   ) {
@@ -244,6 +244,12 @@ export const gitEnvironmentFrom = baseEnv =>
     ),
   });
 
+/** @param {string} id - Job
+ * @param {string} commit - Saved object
+ * @returns {string} Where its recovery ref is */
+export const recoveryName = (id, commit) =>
+  `refs/vespiary/unpushed/${id}/${commit}`;
+
 /** Keep detached work reachable until the successful push has been recorded.
  * @param {GitOptions} options - Original repository
  * @param {string} id - Job
@@ -257,7 +263,7 @@ export const recoveryRef = (options, id, commit, remove = false) =>
       'update-ref',
       '--no-deref',
       ...(remove ? ['-d'] : []),
-      `refs/vespiary/unpushed/${id}/${commit}`,
+      recoveryName(id, commit),
       commit,
     ],
     options

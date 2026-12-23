@@ -12,18 +12,15 @@ import { fail } from './finish-failure.mjs';
 import { integrationBase, isIntegration } from './integration-job.mjs';
 import { readStatus } from './job-files.mjs';
 import { saveUsage } from './job-usage.mjs';
+import { UnresolvedMerge } from './merge-work.mjs';
 import { reap } from './reap.mjs';
 import { bestEffort } from './runtime.mjs';
-import {
-  alert,
-  commitAndPush,
-  deliverBranch,
-  reportBranchError,
-} from './save-branch.mjs';
+import { alert, deliverBranch, saveBranch } from './save-branch.mjs';
 import { settle } from './settle.mjs';
 import { proposeSourceWrite } from './sources.mjs';
 import { saveState } from './state.mjs';
 
+/** @import { Failure } from './save-branch.mjs' */
 /**
  * @import {
  *   ExecutorRuntime,
@@ -131,80 +128,12 @@ const releaseGit = async (runtime, item) => {
   );
 };
 
-/**
- * Saves writable branches and reports unsaved detached changes in metadata.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @param {Record<string, unknown>} metadata - The job's result metadata,
- * changed in place
- * @returns {Promise<string | undefined>} Fatal security failure, if any
- */
-const saveBranch = async (runtime, item, metadata) => {
-  const { workspace, job } = item.state;
-  if (
-    !workspace ||
-    (job.mode === 'ro' && (!workspace.isGit || workspace.branch))
-  ) {
-    return;
-  }
-
-  const settings = await runtime.ctx.services.settings.get('executor');
-  let git;
-  try {
-    if (workspace.branch) {
-      git = await commitAndPush(runtime, item, settings);
-    } else {
-      git = await runtime.workspaces.finalize({
-        workspace,
-        job,
-        push: false,
-        gitUser: settings.gitUser,
-        signing: null,
-        pushEnv: {},
-      });
-    }
-  } catch (error) {
-    git = {
-      commit: null,
-      commits: 0,
-      committed: false,
-      pushed: false,
-      error: `no git credentials for this job: ${scrubText(/** @type {Error} */ (error).message)}`,
-    };
-  }
-  const gitError = git.error
-    ? scrubText(git.error, Infinity, item.token)
-    : null;
-  if (job.mode === 'rw') {
-    Object.assign(metadata, {
-      repositoryIdentity: workspace.repositoryIdentity,
-      commit: git.commit,
-      subjectBody: git.subjectBody,
-      issueText: git.issueText,
-      commits: git.commits,
-      diffStat: git.diffStat,
-      testsOnlyFix: git.testsOnlyFix ?? false,
-      replay: git.replay,
-      committed: git.committed,
-      pushed: git.pushed,
-      pushSkipped:
-        item.state.localBranches && !git.error && git.commits > 0
-          ? 'project-disabled'
-          : null,
-    });
-  }
-  // Null, not absent: completing merges into the old metadata, so a clean
-  // run must overwrite the error an earlier one left.
-  metadata.gitError = gitError;
-
-  return reportBranchError(runtime, item, gitError, git.securityAlert);
-};
-
 /** Recheck the target after the agent and its checks have stopped.
  * @param {ExecutorRuntime} runtime - Executor
- * @param {TrackedJob} item - Job holding the worktree */
-async function completionBaseError(runtime, item) {
+ * @param {TrackedJob} item - Job holding the worktree
+ * @returns {Promise<{failure?:Failure,unasked?:string}>} Why the agent has to
+ * run again, or why nobody could say */
+async function checkTarget(runtime, item) {
   const { workspace, job } = item.state;
   if (
     !workspace?.isGit ||
@@ -214,7 +143,7 @@ async function completionBaseError(runtime, item) {
     !runtime.workspaces.refreshBase ||
     !['path', 'git'].includes(job.project.sourceKind)
   ) {
-    return null;
+    return {};
   }
   try {
     let transport;
@@ -231,15 +160,23 @@ async function completionBaseError(runtime, item) {
       );
       return base
         ? {
-            error: `${staleBase} (${base}). Recheck work on the updated base.`,
-            baseMoved: true,
+            failure: {
+              error: `${staleBase} (${base}). Recheck work on the updated base.`,
+              baseMoved: true,
+              retryable: true,
+            },
           }
-        : null;
+        : {};
     } finally {
       await transport?.dispose();
     }
   } catch (error) {
-    return { error: `Could not refresh the job base: ${scrubError(error)}` };
+    const reason = scrubError(error, 1000);
+    if (error instanceof UnresolvedMerge) {
+      return { failure: { error: reason, retryable: true } };
+    }
+    runtime.log.warn({ jobId: item.id, reason }, 'could not check the target');
+    return { unasked: reason };
   }
 }
 
@@ -277,28 +214,18 @@ function recordMetadata(item, status, metadata) {
  */
 const succeed = async (runtime, item, { status, metadata }) => {
   recordMetadata(item, status, metadata);
-  const baseError = await completionBaseError(runtime, item);
-  if (baseError) {
+  const target = await checkTarget(runtime, item);
+  let failure = target.failure ?? generatorFailure(item, status);
+  if (!failure) {
+    failure = await saveBranch(runtime, item, metadata, target.unasked);
+  }
+  if (failure) {
     await releaseGit(runtime, item);
     return settle(runtime, item, usage =>
       runtime.queue.fail(item.id, item.token, {
         ...usage,
-        ...baseError,
-        retryable: true,
-      })
-    );
-  }
-  let error = generatorError(item, status);
-  if (!error) {
-    error = await saveBranch(runtime, item, metadata);
-  }
-  if (error) {
-    await releaseGit(runtime, item);
-    return settle(runtime, item, usage =>
-      runtime.queue.fail(item.id, item.token, {
-        ...usage,
-        error,
         retryable: false,
+        ...failure,
         exitCode: 0,
         memory: {
           peak: Math.max(status.memoryPeak ?? 0, item.memoryPeak ?? 0),
@@ -466,8 +393,8 @@ function integrationResult(item, metadata) {
 /** The failed regeneration command, which its job reports instead of a branch.
  * @param {TrackedJob} item - Active job
  * @param {JobStatus} status - Command results
- * @returns {string | undefined} Reason, if any command failed */
-function generatorError(item, status) {
+ * @returns {Failure | undefined} Reason, if any command failed */
+function generatorFailure(item, status) {
   const { createdBy, metadata } = item.state.job;
   if (createdBy !== 'merge-queue' || !metadata?.generateFrom) {
     return;
@@ -478,9 +405,9 @@ function generatorError(item, status) {
   if (failed !== -1) {
     const command = scrubText(checks[failed]?.join(' ') ?? '');
     const code = report[failed].split('-', 1)[0];
-    return `Regeneration failed: ${command} (exit code ${code})`;
+    return { error: `Regeneration failed: ${command} (exit code ${code})` };
   }
   if (!report.length || report.length !== checks.length) {
-    return 'Regeneration failed: missing command results';
+    return { error: 'Regeneration failed: missing command results' };
   }
 }

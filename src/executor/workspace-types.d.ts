@@ -74,6 +74,8 @@ export interface FinalizeInput {
   workspace: Workspace;
   job: Job;
   push: boolean;
+  /** Keep the commit reachable for a push that cannot happen now. */
+  pin?: boolean;
   retryPush?: boolean;
   gitUser: { name: string; email: string | null };
   /** git config pairs that sign commits, or null. */
@@ -89,6 +91,12 @@ export interface FinalizeResult {
   issueText?: string;
   createdBranch?: string;
   securityAlert?: boolean;
+  /** The login or the host failed before the branch was judged. */
+  unanswered?: boolean;
+  /** Without a commit: the unsigned recovery ref that holds the work. */
+  kept?: string;
+  /** Without a commit: the agent has to finish something first. */
+  retryable?: boolean;
   commit: string | null;
   commits: number;
   diffStat?: string;

@@ -62,8 +62,9 @@ queue still applies its landing policy and required checks. Set
 `providerOverrides.review.autoQueue` to false for manual queue enrollment.
 
 The daemon retries failed fixes and reviews twice with backoff and marks the work
-item stuck if recovery fails. Publication retries use the saved commit and the
-normal branch protection checks. A satellite retries transport failures during
+item stuck if recovery fails. A finished fix that could not be committed, for
+example because the signing key is unavailable, waits for you instead. Publication
+retries use the saved commit and the normal branch protection checks. A satellite retries transport failures during
 completion while its grant is valid. If the executor's saved commit is unavailable,
 the next round waits and the work item becomes stuck with the executor node recorded.
 Once the branch is available, a fresh manual review can assess the saved commit.

@@ -405,21 +405,19 @@ describe('job workspaces', () => {
     const workspace = await preparePush(task);
     await writeFile(join(workspace.cwd, 'new'), 'work');
     const context = createWorkspaceContext(deps);
-    const { probe } = context;
+    const { run } = context;
     let downgrade = true;
-    context.probe = async (args, options) => {
+    context.run = async (args, options) => {
       if (!args.includes('ls-remote')) {
-        return probe(args, options);
+        return run(args, options);
       }
       if (downgrade) {
-        return probe(['-c', 'protocol.version=0', ...args.slice(2)], options);
+        return run(['-c', 'protocol.version=0', ...args.slice(2)], options);
       }
-      const refs = await probe(args, options);
-      return (
-        refs?.replace(
-          'ref: refs/heads/main\trefs/heads/vespiary/j_hidden\n',
-          ''
-        ) ?? null
+      const refs = await run(args, options);
+      return refs.replace(
+        'ref: refs/heads/main\trefs/heads/vespiary/j_hidden\n',
+        ''
       );
     };
     const finalize = () =>
@@ -462,11 +460,11 @@ describe('job workspaces', () => {
       const workspace = await preparePush(task);
       await writeFile(join(workspace.cwd, 'new'), 'work');
       const context = createWorkspaceContext(deps);
-      const { probe } = context;
+      const { run } = context;
       let reads = 0;
-      context.probe = async (args, options) => {
-        const refs = await probe(args, options);
-        if (!refs || !args.includes('ls-remote') || ++reads === 1) {
+      context.run = async (args, options) => {
+        const refs = await run(args, options);
+        if (!args.includes('ls-remote') || ++reads === 1) {
           return refs;
         }
         const topic = git(bare, ['rev-parse', 'vespiary/j_verify']);
@@ -487,7 +485,7 @@ describe('job workspaces', () => {
               `${topic}\trefs/heads/main`
             );
           default:
-            return null;
+            throw new Error('unavailable');
         }
       };
       const result = await finalizeWorkspace(context, {

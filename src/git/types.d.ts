@@ -16,7 +16,8 @@ export type PushProject = Pick<
 export type HostType = 'github' | 'gitlab' | 'gitea' | 'generic';
 export type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh' | 'cli';
 export type SigningKind = 'none' | 'signer' | 'ssh' | 'gpg';
-export type GrantPurpose = 'job' | 'push';
+/** `commit`: the name and signing of a push without its login. */
+export type GrantPurpose = 'job' | 'push' | 'commit';
 /** `info`: nothing to fix, such as a profile check that cannot run. */
 export type CheckStatus = 'ok' | 'warn' | 'fail' | 'info';
 

@@ -1,15 +1,18 @@
 import { join } from 'node:path';
 
-import { scrubError } from '#core/scrub.mjs';
+import { scrubError, scrubText } from '#core/scrub.mjs';
 import { deliver } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { watchPush } from '#git/ownership.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 
 import { commitAccess, grantSigningConfig } from './git-access.mjs';
+import { isIntegration } from './integration-job.mjs';
 import { bestEffort } from './runtime.mjs';
+import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
 /** @import {ExecutorRuntime, TrackedJob, Workspace, FinalizeResult} from './types.d.ts' */
 /** @typedef {import('#config/types.d.ts').Settings['executor']} ExecutorSettings */
+/** @typedef {{error:string,retryable?:boolean,baseMoved?:boolean}} Failure */
 /**
  * Raises an alert about a job on the events log.
  *
@@ -36,23 +39,57 @@ export const alert = async (runtime, jobId, text, kind = 'job') => {
 };
 
 /**
+ * What the last commit is made and pushed with, asked for now: a short-lived
+ * token minted at the start may have expired while the agent ran. The name and
+ * the signature need no login, so a failed one never holds up the commit.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {string} [unasked] - Why the host could not be asked before
+ * @returns {Promise<Awaited<ReturnType<typeof pushAccess>> & { offline?: string }>}
+ * The grant, its credential and why there is none
+ */
+const finalAccess = async (runtime, item, unasked) => {
+  const { home } = runtime.paths;
+  let offline = unasked;
+  if (!offline) {
+    try {
+      const access = await pushAccess(home, () =>
+        runtime.git.grant(item, 'push')
+      );
+      return access;
+    } catch (error) {
+      offline = scrubError(error, 1000);
+    }
+  }
+  const grant = await runtime.git.grant(item, 'commit');
+  const transport = await prepareTransport(home, null);
+  return { grant, transport, offline };
+};
+
+/**
  * Commits as the job's git profile (else `executor.gitUser`) and pushes with
- * its account, from a grant asked for now: a short-lived token minted at
- * the start may have expired while the agent ran.
+ * its account. When the host cannot be asked, the commit stays on this node.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
  * @param {ExecutorSettings} settings - The `executor` settings
+ * @param {string} [unasked] - Why the target could not be checked
  * @returns {Promise<FinalizeResult>} What was committed and pushed
  */
-export const commitAndPush = async (runtime, item, settings) => {
+const commitAndPush = async (runtime, item, settings, unasked) => {
   const { workspace, job, push } = item.state;
-  const grant = await runtime.git.grant(item, 'push');
-  const signing = await grantSigningConfig(runtime, grant, settings.signing);
-  const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
-  const access = await commitAccess(runtime, item, held);
-  const transport = await prepareTransport(runtime.paths.home, grant.transport);
+  const { grant, transport, offline } = await finalAccess(
+    runtime,
+    item,
+    unasked
+  );
+  /** @type {Awaited<ReturnType<typeof commitAccess>> | undefined} */
+  let access;
   try {
+    const signing = await grantSigningConfig(runtime, grant, settings.signing);
+    const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
+    access = await commitAccess(runtime, item, held);
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
@@ -62,7 +99,8 @@ export const commitAndPush = async (runtime, item, settings) => {
           : watchPush(runtime.ctx.services, job.projectId, item.id, grant),
       account: grant.transport,
       job,
-      push,
+      push: push && !offline,
+      pin: push,
       retryPush: runtime.ctx.config.cluster.mode === 'satellite',
       branchRules: grant.branchRules,
       messagePath: join(runtime.paths.job(item.id).scratch, 'commit-message'),
@@ -74,6 +112,13 @@ export const commitAndPush = async (runtime, item, settings) => {
       pushEnv: { ...runtime.gitEnvironment, ...transport.env },
     });
 
+    if (push && result.commits > 0 && (offline || result.unanswered)) {
+      const reason = [offline, result.error].filter(Boolean).join('. ');
+      // The queue reads the bare reason to decide on another integration.
+      result.error = isIntegration(job)
+        ? reason
+        : savedNotice(runtime.ctx, reason);
+    }
     return result;
   } finally {
     // Cleanup must never mask a protected-ref change reported by finalize.
@@ -85,7 +130,7 @@ export const commitAndPush = async (runtime, item, settings) => {
     await bestEffort(
       runtime,
       { what: 'revoke the commit token', jobId: item.id },
-      access.revoke
+      async () => access?.revoke()
     );
   }
 };
@@ -96,7 +141,7 @@ export const commitAndPush = async (runtime, item, settings) => {
  * @param {string|null} gitError - Scrubbed diagnostic
  * @param {boolean|undefined} security - Whether verification failed
  */
-export const reportBranchError = async (runtime, item, gitError, security) => {
+const reportBranchError = async (runtime, item, gitError, security) => {
   if (security && gitError) {
     runtime.log.error({ jobId: item.id }, gitError);
     await alert(runtime, item.id, `Job ${item.id}: ${gitError}`, 'security');
@@ -110,6 +155,114 @@ export const reportBranchError = async (runtime, item, gitError, security) => {
       'branch.unsaved'
     );
   }
+};
+
+/**
+ * Commits and pushes a writable branch, or checks a detached checkout for
+ * edits nobody saves.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {Workspace} workspace - Its checkout
+ * @param {string} [unasked] - Why the target could not be checked
+ * @returns {Promise<FinalizeResult>} The outcome, also when Git never ran
+ */
+const finalize = async (runtime, item, workspace, unasked) => {
+  const settings = await runtime.ctx.services.settings.get('executor');
+  try {
+    if (workspace.branch) {
+      const saved = await commitAndPush(runtime, item, settings, unasked);
+      return saved;
+    }
+    const checked = await runtime.workspaces.finalize({
+      workspace,
+      job: item.state.job,
+      push: false,
+      gitUser: settings.gitUser,
+      signing: null,
+      pushEnv: {},
+    });
+    return checked;
+  } catch (error) {
+    return {
+      commit: null,
+      commits: 0,
+      committed: false,
+      pushed: false,
+      retryable: true,
+      error: `Could not prepare the commit: ${scrubError(error, 1000)}`,
+    };
+  }
+};
+
+/**
+ * What the job's page, its reviews and the merge queue read about its branch.
+ *
+ * @param {TrackedJob} item - The job
+ * @param {FinalizeResult} git - What was committed and pushed
+ * @returns {Record<string, unknown>} Result metadata
+ */
+const branchMetadata = ({ state }, git) => ({
+  repositoryIdentity: state.workspace?.repositoryIdentity,
+  commit: git.commit,
+  subjectBody: git.subjectBody,
+  issueText: git.issueText,
+  commits: git.commits,
+  diffStat: git.diffStat,
+  testsOnlyFix: git.testsOnlyFix ?? false,
+  replay: git.replay,
+  committed: git.committed,
+  pushed: git.pushed,
+  pushSkipped:
+    state.localBranches && !git.error && git.commits > 0
+      ? 'project-disabled'
+      : null,
+});
+
+/**
+ * Saves writable branches and reports unsaved detached changes in metadata.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {Record<string, unknown>} metadata - The job's result metadata,
+ * changed in place
+ * @param {string} [unasked] - Why the target could not be checked
+ * @returns {Promise<Failure | undefined>} Why the job cannot succeed: its work
+ * has no commit, or its push changed a protected ref
+ */
+export const saveBranch = async (runtime, item, metadata, unasked) => {
+  const { workspace, job } = item.state;
+  if (
+    !workspace ||
+    (job.mode === 'ro' && (!workspace.isGit || workspace.branch))
+  ) {
+    return;
+  }
+
+  const git = await finalize(runtime, item, workspace, unasked);
+  const gitError = git.error
+    ? scrubText(git.error, Infinity, item.token)
+    : null;
+  if (job.mode === 'rw') {
+    if (gitError && !git.commit) {
+      const error = git.kept
+        ? uncommittedNotice(runtime.ctx, gitError, git.kept)
+        : gitError;
+      return { error, retryable: git.retryable ?? false };
+    }
+    Object.assign(metadata, branchMetadata(item, git));
+  }
+  // Null, not absent: completing merges into the old metadata, so a clean
+  // run must overwrite the error an earlier one left.
+  metadata.gitError = gitError;
+
+  const error = await reportBranchError(
+    runtime,
+    item,
+    gitError,
+    git.securityAlert
+  );
+  return error ? { error } : undefined;
 };
 
 /** Apply delivery policy after a successful push on the primary.
