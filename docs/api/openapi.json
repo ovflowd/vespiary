@@ -6511,6 +6511,29 @@
                           "mlx"
                         ]
                       },
+                      "fallbacks": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "grok",
+                                "copilot",
+                                "perplexity",
+                                "ollama",
+                                "mlx"
+                              ]
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "effort": {
                         "anyOf": [
                           {
@@ -6681,6 +6704,29 @@
                                 "perplexity",
                                 "ollama",
                                 "mlx"
+                              ]
+                            },
+                            "fallbacks": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "claude",
+                                      "codex",
+                                      "opencode",
+                                      "grok",
+                                      "copilot",
+                                      "perplexity",
+                                      "ollama",
+                                      "mlx"
+                                    ]
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
                               ]
                             },
                             "effort": {
@@ -8107,7 +8153,7 @@
                         "maximum": 1440
                       },
                       "retentionDays": {
-                        "default": 14,
+                        "default": 2,
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 3650
@@ -14810,6 +14856,29 @@
                       "mlx"
                     ]
                   },
+                  "fallbacks": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "claude",
+                            "codex",
+                            "opencode",
+                            "grok",
+                            "copilot",
+                            "perplexity",
+                            "ollama",
+                            "mlx"
+                          ]
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "effort": {
                     "anyOf": [
                       {
@@ -14965,6 +15034,29 @@
                       {
                         "type": "string",
                         "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fallbacks": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "claude",
+                            "codex",
+                            "opencode",
+                            "grok",
+                            "copilot",
+                            "perplexity",
+                            "ollama",
+                            "mlx"
+                          ]
+                        }
                       },
                       {
                         "type": "null"
@@ -17197,7 +17289,7 @@
         "tags": [
           "Git"
         ],
-        "summary": "Preview or confirm merged job branch deletion",
+        "summary": "Preview, delete or restore landed job branches",
         "description": "Roles: `admin`.",
         "requestBody": {
           "required": true,
@@ -17213,6 +17305,10 @@
                   "confirm": {
                     "type": "string",
                     "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "restore": {
+                    "type": "string",
+                    "pattern": "^vespiary\\/j_[a-z0-9]{22}$"
                   }
                 },
                 "required": [

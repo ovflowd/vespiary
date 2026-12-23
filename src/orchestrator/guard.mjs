@@ -83,6 +83,7 @@ export const initialGuardState = now => ({
   lastBatchAt: null,
   lastHeartbeatAt: 0,
   lastRestartAt: 0,
+  continuedAt: 0,
   nudgesInRow: 0,
   heartbeatsInRow: 0,
   jobNudges: {},
@@ -91,6 +92,21 @@ export const initialGuardState = now => ({
   usageLimit: null,
   screen: null,
   prompt: null,
+});
+
+/**
+ * The state for a new session, which keeps what outlives one.
+ *
+ * @param {GuardState} state - The last session's state
+ * @param {number} now - The current time
+ * @returns {GuardState} A fresh state
+ */
+export const renewedGuardState = (state, now) => ({
+  ...initialGuardState(now),
+  lastRestartAt: state.lastRestartAt,
+  doctor: state.doctor,
+  alerts: state.alerts,
+  recoveredKeys: state.recoveredKeys,
 });
 
 /**

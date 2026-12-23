@@ -1,6 +1,6 @@
 import { WINDOWS_ENV_KEYS, WINDOWS_POLL_MS } from './constants.mjs';
 
-/** @import { ProviderAdapter } from '#providers/types.d.ts' */
+/** @import { ObservedWindow, ProviderAdapter } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 
 /**
@@ -123,3 +123,20 @@ export class WindowsPoll {
     this.#source = null;
   }
 }
+
+/**
+ * The usage windows last seen for the session's account, or for the
+ * provider's own login.
+ *
+ * @param {OrchestratorRuntime} runtime - The session owner
+ * @param {string} provider - The provider the settings select
+ * @returns {Promise<ObservedWindow[]>} The windows
+ */
+export const sessionWindows = async ({ services, session }, provider) => {
+  const record = await services.usageWindows.get({
+    provider: session?.provider ?? provider,
+    accountId: session?.accountId ?? null,
+  });
+
+  return record?.windows ?? [];
+};

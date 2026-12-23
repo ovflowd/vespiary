@@ -406,7 +406,7 @@ export const AdvancedPreservesUnfinishedLists = {
     let accepted = { ...initial, retentionDays: 20 };
     await enter(JSON.stringify(accepted));
     await expect(
-      canvas.getByRole('spinbutton', { name: 'Retention' })
+      canvas.getByRole('spinbutton', { name: 'Keep landed branches for' })
     ).toHaveValue(20);
     await expect(
       canvas.queryByRole('button', { name: 'Discard invalid JSON' })
@@ -466,14 +466,25 @@ export const AdvancedPreservesUnfinishedLists = {
 export const CleanupPreview = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const branches = [{ name: 'jobs/complete', commit: { sha: 'ab34de' } }];
+    const branches = [
+      { name: 'jobs/complete', reason: 'landed', commit: { sha: 'ab34de' } },
+    ];
     const post = spyOn(api, 'post')
       .mockResolvedValueOnce({
         remove: branches,
         keep: [],
         confirm: 'preview-digest',
       })
-      .mockResolvedValueOnce({ deleted: branches, keep: [] });
+      .mockResolvedValueOnce({
+        deleted: branches,
+        keep: [],
+        backups: [{ name: 'jobs/complete', sha: 'ab34de' }],
+      })
+      .mockResolvedValueOnce({ restored: true })
+      .mockResolvedValueOnce({
+        remove: [],
+        keep: [{ name: 'jobs/complete', reason: 'landed, kept for 2 days' }],
+      });
     try {
       await userEvent.click(
         canvas.getByRole('button', { name: 'Preview cleanup' })
@@ -493,6 +504,16 @@ export const CleanupPreview = {
         confirm: 'preview-digest',
       });
       await expect(dialog).toHaveTextContent('Deleted');
+      await expect(dialog).toHaveTextContent('landed (1)');
+      await userEvent.click(within(dialog).getByText(/Restore branches/));
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Restore jobs/complete' })
+      );
+      await expect(post).toHaveBeenCalledWith('/git/cleanup', {
+        project: 'docs',
+        restore: 'jobs/complete',
+      });
+      await expect(dialog).toHaveTextContent('landed, kept for 2 days (1)');
     } finally {
       post.mockRestore();
     }

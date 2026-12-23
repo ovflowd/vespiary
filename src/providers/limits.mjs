@@ -19,10 +19,10 @@ export const SHORT_RATE_LIMIT_PATTERN =
 
 /**
  * Failures that last until the account's quota resets: Claude's weekly and
- * 5-hour limits, Codex's usage limit, an exhausted quota.
+ * 5-hour limits, Codex's usage limit, an exhausted quota, xAI's credits.
  */
 const USAGE_LIMIT_PATTERN =
-  /usage limit|(?:weekly|5-hour|session|opus|daily|monthly) limit|hit your (?:\w+ )?limit|limit reached|quota exceeded|exceeded your (?:current )?quota|insufficient_quota/i;
+  /usage limit|(?:weekly|5-hour|session|opus|daily|monthly) limit|hit your (?:\w+ )?limit|limit reached|quota exceeded|exceeded your (?:current )?quota|insufficient_quota|used all available credits|spending limit/i;
 
 /** How long a usage limit is assumed to last when its notice gives no reset. */
 export const USAGE_LIMIT_FALLBACK_MS = HOUR_MS;

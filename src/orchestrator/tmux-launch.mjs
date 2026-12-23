@@ -8,9 +8,50 @@ import { emptyPrompt } from './pane.mjs';
 import { resumePromptFor } from './resume.mjs';
 import { startCursor, transcriptDir } from './transcripts.mjs';
 
+/** @import { Settings } from '#config/types.d.ts' */
 /** @import { Invocation, ProviderAdapter } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { Prepared, Tmux, TranscriptCursor } from './types.d.ts' */
+
+/**
+ * How a provider's last session on this node was started.
+ *
+ * @param {OrchestratorRuntime} runtime - The shared runtime
+ * @param {string} provider - The provider
+ * @returns {Promise<any>} The record, undefined before its first start
+ */
+export const lastStart = (runtime, provider) =>
+  runtime.kvGet(`started:${runtime.nodeId}:${provider}`);
+
+/**
+ * Records the session that now runs in the pane.
+ *
+ * @param {OrchestratorRuntime} runtime - The shared runtime
+ * @param {string} provider - Its provider
+ * @param {Record<string, unknown>} start - How it was started
+ * @returns {Promise<void>}
+ */
+export const saveStart = async (runtime, provider, start) => {
+  await runtime.kvSet(`started:${runtime.nodeId}:${provider}`, start);
+  await runtime.kvSet(`pane:${runtime.nodeId}`, provider);
+};
+
+/**
+ * What runs in a pane this daemon did not start. A saved change waits for a
+ * restart, so that can be another provider than the settings name.
+ *
+ * @param {OrchestratorRuntime} runtime - The shared runtime
+ * @returns {Promise<{ settings: Settings['orchestrator'], started: any }>} The
+ * settings with its provider, and how it was started
+ */
+export const paneStart = async runtime => {
+  const active = await runtime.activeSettings();
+  const pane = await runtime.kvGet(`pane:${runtime.nodeId}`);
+  const provider = pane ?? active.provider;
+  const started = await lastStart(runtime, provider);
+
+  return { settings: { ...active, provider }, started };
+};
 
 /**
  * Why a session that exited right after it started failed: its exit status and

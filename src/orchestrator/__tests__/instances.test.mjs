@@ -37,11 +37,14 @@ describe('orchestrator instances', () => {
   it("merges an orchestrator's own fields over the shared ones", () => {
     const value = section({
       promptAppend: 'house rules',
+      fallbacks: ['grok'],
       effort: 'max',
       instances: [{ id: 'night', provider: 'codex', mode: 'headless' }],
     });
     const night = settingsFor(value, 'night');
     assert.equal(night.provider, 'codex');
+    assert.equal(night.fallbacks, undefined);
+    assert.deepEqual(settingsFor(value, 'main').fallbacks, ['grok']);
     assert.equal(night.effort, undefined);
     assert.equal(night.mode, 'headless');
     assert.equal(night.promptAppend, 'house rules');
@@ -148,6 +151,11 @@ describe('orchestrator instances', () => {
       }),
       { model: 'opus' }
     );
+    assert.deepEqual(
+      updateInstancePatch(withNight, 'main', { fallbacks: null }),
+      { fallbacks: null },
+      'back to staying put'
+    );
     const changed = updateInstancePatch(withNight, 'night', { enabled: false });
     assert.equal(changed.instances?.[0]?.enabled, false);
     assert.equal(changed.instances?.[0]?.provider, 'codex');
@@ -157,6 +165,13 @@ describe('orchestrator instances', () => {
     });
     assert.throws(() => removeInstancePatch(withNight, 'main'), /disable/);
     assert.throws(() => removeInstancePatch(value, 'nope'), /not found/);
+  });
+
+  it('refuses a local model as a fallback, which has no accounts', () => {
+    assert.throws(
+      () => section({ fallbacks: ['grok', 'ollama'] }),
+      /only to providers with accounts/
+    );
   });
 
   it('refuses duplicate ids in the section', () => {

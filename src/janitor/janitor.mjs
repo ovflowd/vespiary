@@ -14,6 +14,7 @@
 
 import { HOUR_MS } from '#core/constants.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
+import { expireArchives } from '#git/branch-archive.mjs';
 
 import {
   COMMAND_TIMEOUT_MS,
@@ -120,6 +121,9 @@ export const pressureLevel = (usedPct, thresholds = DEFAULT_THRESHOLDS) => {
  * does not prune tables
  */
 const runSteps = async (pass, { deps, settings, leader }) => {
+  if (pass.apply) {
+    await expireArchives(pass.paths.home, pass.now);
+  }
   await cleanWorktrees(pass, deps.git);
   await cleanJobDirs(pass);
   await cleanLogDir(pass);

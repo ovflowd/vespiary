@@ -25,6 +25,9 @@ export const TICK_MS = 10_000;
 /** How long to wait before trusting an empty prompt on a second look. */
 export const REDRAW_MS = 500;
 
+/** The start reason a new provider is told, which knows nothing of the last. */
+export const PROVIDER_MOVED = 'Vespiary moved it to another provider';
+
 /** How long unsent text may hold an account change before an alert. */
 export const ACCOUNT_WAIT_ALERT_MS = 5 * 60_000;
 
@@ -220,10 +223,11 @@ export const JOB_NUDGE_CAP = 2;
 export const NUDGES_BEFORE_RESTART = 2;
 
 /**
- * Ticks in a row a usage-limited session must be busy before the pause ends:
- * the retry nudge can show a spinner for a moment and fail again.
+ * Ticks in a row a usage-limited session must be busy, or idle without a new
+ * refusal after the retry, before the pause ends: the retry nudge can show a
+ * spinner for a moment and fail again.
  */
-export const USAGE_RESTORED_BUSY_TICKS = 2;
+export const USAGE_RESTORED_TICKS = 2;
 
 /** The most alert keys the guard remembers. */
 export const MAX_ALERT_KEYS = 200;

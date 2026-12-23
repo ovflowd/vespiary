@@ -85,7 +85,7 @@ export const gitPolicyTools = [
     name: 'git_cleanup',
     title: 'Preview or confirm branch cleanup',
     description:
-      'Preview merged GitHub job branches. Show the plan to the owner before passing its confirm digest to delete those branches.',
+      'Preview which landed GitHub job branches to delete. Show the plan to the owner before passing its confirm digest to delete those branches.',
     access: 'admin',
     confirm: 'ask',
     input: cleanupBody.extend(confirmInput),
@@ -111,7 +111,7 @@ export const gitPolicyTools = [
       return confirmIfPerson(call, {
         tool: 'git_cleanup',
         target: project,
-        summary: `Delete ${plan.remove.length} merged branches in ${project} from plan ${confirm}`,
+        summary: `Delete ${plan.remove.length} landed branches in ${project} from plan ${confirm}`,
         args: { project, confirm },
         ref: args.approval_ref,
         waitSec: args.wait_sec,

@@ -1,6 +1,6 @@
-import type { DoctorState, Tmux } from './tmux-types.d.ts';
-export type { DoctorState, Tmux };
-export type { PaneState, Presence } from './tmux-types.d.ts';
+import type { DoctorState, PanePrompt, Tmux } from './tmux-types.d.ts';
+export type { DoctorState, PanePrompt, Tmux };
+export type { PaneState, PaneView, Presence } from './tmux-types.d.ts';
 export type { TmuxProbe, TmuxRunner } from './tmux-types.d.ts';
 import type { ChildProcess } from 'node:child_process';
 
@@ -25,6 +25,7 @@ export interface OrchestratorSpec {
   model: string | null;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   account: string | null;
+  fallbacks?: Settings['orchestrator']['fallbacks'];
   accountFailover?: boolean;
   mode: SessionMode;
   enabled: boolean;
@@ -97,6 +98,8 @@ export type SessionMode = 'tmux' | 'headless';
 
 export interface Session extends Omit<OrchestratorSpec, 'id' | 'enabled'> {
   accountId: string | null;
+  /** The credential a lasting process got at its start, by fingerprint. */
+  credential?: string | null;
   startedAt: number;
   reason: string;
   /** Started with the PreToolUse gate, which only a new session can add or drop. */
@@ -186,6 +189,8 @@ export interface GuardState {
   lastNudgeAt: number;
   lastHeartbeatAt: number;
   lastRestartAt: number;
+  /** When this session continued an old conversation, 0 for a new one. */
+  continuedAt: number;
   /** Unanswered response windows since the last activity. */
   nudgesInRow: number;
   /** Heartbeats since work was last flagged. */
@@ -198,7 +203,7 @@ export interface GuardState {
   /** The usage-limit pause going on, if any. */
   usageLimit: UsageLimitEpisode | null;
   /** The sign-in or first-run screen it has waited on since then, if any. */
-  screen: { kind: SetupScreen; since: number } | null;
+  screen: { kind: SetupScreen; since: number; unconfirmed?: boolean } | null;
   /**
    * The select prompt the session waits on (what tells it apart, since when,
    * and whether the humans were told), if any.
@@ -217,6 +222,10 @@ export interface UsageLimitEpisode extends UsageLimit {
   retriedFor: number | null;
   /** Ticks in a row it was seen busy: one could be the retry failing again. */
   busyTicks: number;
+  /** Ticks in a row it was idle after the retry, without a new refusal. */
+  answeredTicks?: number;
+  /** Everyone was told, so everyone hears when it ends. */
+  announced?: boolean;
 }
 
 /** The usage-limit pause as the status and the other modules see it. */
@@ -240,6 +249,8 @@ export interface PaneObservation {
   activity?: boolean;
   /** A sign-in or first-run screen it waits on (tmux only). */
   screen?: SetupScreen | null;
+  /** Its sign-in screen can be a draft that reads like one. */
+  unconfirmed?: boolean;
   /**
    * A select prompt it waits on, which only a human answers: the CLI's name
    * and the prompt (tmux only)
@@ -304,26 +315,6 @@ export interface GuardResult {
   actions: GuardAction[];
 }
 
-export interface PaneView {
-  busy: boolean;
-  ready: boolean;
-  dialog: boolean;
-  screen: SetupScreen | null;
-  limited: UsageLimit | null;
-  /** A select prompt that is not a permission dialog or a sign-in screen. */
-  prompt: PanePrompt | null;
-}
-
-/** A select prompt the CLI waits on. Vespiary reports it, never answers it. */
-export interface PanePrompt {
-  /** The id of the prompt the provider names, or null for any other. */
-  id?: string | null;
-  /** Its question or title. */
-  title: string;
-  /** Its option labels, as far as the pane shows them. */
-  options: string[];
-}
-
 export interface TurnResult {
   completed: boolean;
   exitCode: number | null;
@@ -382,7 +373,7 @@ export interface Prepared {
   all: Settings;
   settings: Settings['orchestrator'];
   adapter: ProviderAdapter;
-  account: AccountCredential | null;
+  account: (AccountCredential & { fingerprint: string | null }) | null;
   /** The key of each login in the account's home, by file. */
   logins: Record<string, string>;
   build: BuildOptions;
@@ -429,6 +420,8 @@ export interface OrchestratorStatus {
   stoppedManually: boolean;
   modeChange?: string;
   modelChange?: string;
+  /** Set while it runs on a fallback for its configured provider. */
+  failover?: { from: string; since: number; reason?: string };
   configured?: Omit<OrchestratorSpec, 'id' | 'enabled' | 'account'> & {
     account?: string | null;
   };

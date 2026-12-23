@@ -1,7 +1,9 @@
 import { transcriptOf } from './composer.mjs';
 import { markTyped } from './guard.mjs';
 import { paneSignature } from './pane.mjs';
+import { endAlerts } from './start-backoff.mjs';
 import { turnWatch } from './turn-watch.mjs';
+import { queuedMessages } from './wake-events.mjs';
 
 /** @import { Reader } from './tmux-input.mjs' */
 /** @import { TurnEvidence } from './turn-watch.mjs' */
@@ -138,6 +140,29 @@ const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
     level: 'warn',
     text: 'Orchestrator delivery is uncertain. Check the pane (vespiary orchestrator attach) before retrying.',
   });
+};
+
+/**
+ * Ends the alert about uncertain deliveries once what they carried no longer
+ * waits.
+ * @param {Reader['driver']} driver - Active session
+ * @param {{ref:string}[]} approvals - Decisions that still wait
+ */
+export const settleUncertain = async (driver, approvals) => {
+  const { runtime, unconfirmed } = driver;
+  if (!driver.uncertain) {
+    return;
+  }
+  const messages = await queuedMessages(runtime);
+  const waiting = [...messages.map(m => m.key), ...approvals.map(a => a.ref)];
+  if (!waiting.some(key => unconfirmed.has(key))) {
+    await endAlerts(
+      runtime,
+      'orchestrator.delivery_uncertain',
+      'No longer waiting'
+    );
+    driver.uncertain = false;
+  }
 };
 
 /** @typedef {{before:string,text:string,input:string,chip:string}} TypedInput */

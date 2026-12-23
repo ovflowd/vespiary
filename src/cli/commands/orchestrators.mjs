@@ -6,7 +6,13 @@ import { DEFAULT_PANE_LINES, MAX_PANE_LINES } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { formatProvider } from '../format.mjs';
 import { readValueArg } from '../input.mjs';
-import { parseBoolean, parseProviderSpec } from '../values.mjs';
+import {
+  describeFallbacks,
+  fallbackPatch,
+  parseBoolean,
+  parseFallbacks,
+  parseProviderSpec,
+} from '../values.mjs';
 import { attach, printOrchestratorStatus, showPane } from './orchestrator.mjs';
 
 /** @import { Command } from 'commander' */
@@ -21,12 +27,13 @@ const LIFECYCLE = /** @type {const} */ ([
 ]);
 
 /**
- * A row's provider and model.
+ * A row's provider and model, and the provider it stands in for.
  *
  * @param {any} row - An orchestrator's status
  * @returns {string} The provider, with `:model` when set
  */
-const providerCell = row => formatProvider(row);
+const providerCell = row =>
+  formatProvider(row) + (row.failover ? ` (for ${row.failover.from})` : '');
 
 /**
  * Whether a row is paused on a usage limit.
@@ -86,6 +93,7 @@ const specFields = (ctx, spec) => {
     ...(ctx.opts.accountFailover && { accountFailover: true }),
     ...(account ? { account: account === 'auto' ? null : account } : {}),
     ...(enabled === undefined ? {} : { enabled }),
+    ...fallbackPatch(ctx.opts),
   };
 };
 
@@ -105,6 +113,11 @@ const withSpecOptions = command =>
     )
     .option('--account-failover', 'allow another account of this provider')
     .option('--account <id>', 'pin an account ("auto" = pick by weight)')
+    .option(
+      '--fallbacks <providers>',
+      'where it runs during an outage, in order: grok,codex, "none" or "auto"',
+      parseFallbacks
+    )
     .option('--enabled <on|off>', 'run it or keep it stopped', parseBoolean);
 
 /**
@@ -143,7 +156,7 @@ const registerList = (io, orchestrators) => {
   );
 
   examples(add, [
-    'vespiary orchestrators add second claude --account acc_123',
+    'vespiary orchestrators add second claude --account acc_123 --fallbacks grok',
     'vespiary orchestrators add night codex:gpt-5 --mode headless',
   ]);
   bind(io, clientOptions(add), async (ctx, id, spec) => {
@@ -157,6 +170,25 @@ const registerList = (io, orchestrators) => {
       ctx.out.success(`added orchestrator ${data.id} (${formatProvider(data)})`)
     );
   });
+};
+
+/**
+ * What `set` saved, and whether it waits for a restart. During an outage
+ * another provider runs than the saved one.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {Record<string, unknown>} fields - What it sent
+ * @param {any} status - The orchestrator's status after it
+ * @returns {string} The change
+ */
+const describeChange = (ctx, fields, status) => {
+  const moves = describeFallbacks(ctx.opts);
+  if (Object.keys(fields).every(key => key === 'fallbacks')) {
+    return moves;
+  }
+  const target = formatProvider(status.configured ?? status);
+
+  return `${[target, moves].filter(Boolean).join(', ')}; restart it to apply`;
 };
 
 /**
@@ -192,7 +224,7 @@ const registerChanges = (io, orchestrators) => {
 
     ctx.out.result(status, data =>
       ctx.out.success(
-        `orchestrator ${data.id}: ${formatProvider(data)}; restart it to apply`
+        `orchestrator ${data.id}: ${describeChange(ctx, fields, data)}`
       )
     );
   });

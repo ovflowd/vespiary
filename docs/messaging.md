@@ -161,6 +161,9 @@ instructions.
 - **Usage-limit notices**: when a [usage limit](architecture.md#usage-limits) pauses the
   orchestrator and when it resumes, delivered privately regardless of progress level. Someone who writes
   during the pause gets one reply saying their message is saved and when the limit resets.
+- **Provider moves**: when an orchestrator [moves to another
+  provider](providers.md#failover-to-another-provider) during an outage, stops because none can run,
+  or is back on its own. They go out like the usage-limit notices.
 - **Approvals**, with a short reference such as `K7Q2`, go privately to people who may
   approve the underlying action. Vespiary creates approval notices from pending decisions.
 - **A daily brief** at `messaging.progress.dailyBrief` (11:00 by default, in `instance.timezone`).

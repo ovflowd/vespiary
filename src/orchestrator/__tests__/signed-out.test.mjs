@@ -158,7 +158,9 @@ describe('an orchestrator whose login expired', () => {
     const provider = createFakeProvider();
     provider.paneHints = CLAUDE;
     provider.loginFiles = ['.credentials.json'];
-    h = await createHarness({ provider });
+    const grok = createFakeProvider();
+    grok.id = 'grok';
+    h = await createHarness({ provider, alternatives: { grok } });
     own = await addLogin('work');
     await h.services.settings.update('orchestrator', {
       account: own.id,
@@ -384,7 +386,8 @@ describe('an orchestrator whose login expired', () => {
     const key = await addKey();
     await h.services.settings.update('orchestrator', { account: key.id });
     await h.orchestrator.restart({ by: 'admin' });
-    h.tmux.state.pane = IDLE;
+    // The session picks the new key up once its prompt is empty.
+    h.tmux.state.pane = claudeScreen(EARLIER, { input: 'my careful draft' });
     await h.services.accounts.update(key.id, { secret: 'new' });
     await ticks(60);
     const before = h.tmux.sessions.length;
@@ -399,6 +402,37 @@ describe('an orchestrator whose login expired', () => {
     const refused = await h.services.accounts.get(key.id);
     assert.equal(refused.lastErrorClass, 'auth');
     assert.equal(h.tmux.sessions.length, before + 1);
+  });
+
+  it('tries a new login of its own before it moves to another provider', async () => {
+    const { accounts, settings } = h.services;
+    await reviewedAccount(h.services, {
+      provider: 'grok',
+      label: 'grok',
+      authKind: 'api_key',
+      secret: 'test',
+    });
+    accounts.registerTester('grok', async () => ({ ok: true }));
+    await settings.update('orchestrator', { fallbacks: ['grok'] });
+    await ticks(60);
+    await signIn(own.id);
+    h.tmux.state.pane = claudeScreen([...message('go on'), NOTICE], {
+      input: 'my careful draft',
+      footer: FOOTER,
+    });
+    await ticks(3);
+    const waiting = await h.orchestrator.status();
+    assert.equal(waiting.error, 'account work is signed out');
+    h.tmux.state.pane = EXPIRED;
+    await ticks();
+    const fresh = await h.orchestrator.status();
+    assert.equal(fresh.session?.accountId, own.id);
+    assert.equal(h.tmux.sessions.length, 2);
+
+    h.tmux.state.pane = EXPIRED;
+    await ticks(4);
+    const moved = await h.orchestrator.status();
+    assert.equal(moved.session?.provider, 'grok');
   });
 
   it('keeps a draft before it tries a new login, and says what it waits for', async () => {

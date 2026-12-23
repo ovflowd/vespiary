@@ -182,7 +182,8 @@ export class SignInWatch {
       return true;
     }
     if (own.authKind !== 'cli_login') {
-      return runtime.guard.screen?.kind === 'login';
+      const { screen } = runtime.guard;
+      return screen?.kind === 'login' && !screen.unconfirmed;
     }
 
     const stamp = await this.#stamp(own);

@@ -77,9 +77,10 @@ vespiary accounts update claude/team --weight 3              # three times the r
 Choose **Account** on a new job or **Run again**. A pin waits for that account unless you
 enable **Allow failover**. If it is disabled, signed out or limited, job details show why, and until
 when if it is known, and **Switch to Automatic** clears the pin. The account used by the latest
-attempt is recorded separately. Automatic stays within the provider. Providers with no enabled managed
-account use their default CLI login for Automatic jobs, never for pinned ones. When no live node
-can run a job, for example because no satellite has a usable account for its pin, job details and
+attempt is recorded separately. Automatic stays within the provider. When none of its accounts can
+run, work can [move to another provider](#failover-to-another-provider). Providers with no enabled
+managed account use their default CLI login for Automatic jobs, never for pinned ones. When no live
+node can run a job, for example because no satellite has a usable account for its pin, job details and
 queue holds show the reason.
 
 Set defaults with `account` and `accountFailover` in `orchestrator`, individual orchestrator
@@ -183,7 +184,8 @@ falls to 38%.
 
 An account that has used 90% or more only gets runs while no other account is below that. An account
 at its limit is skipped until the reset. A job that hits the limit goes back to the queue without
-using up an attempt and runs on another account. When none is left, it waits for the first reset.
+using up an attempt and runs on another account. When none is left, it goes to [another
+provider](#failover-to-another-provider) you listed, or waits for the first reset.
 
 Until 0.3.0 the account with the highest weight took every run until it was full. To keep an account
 as a spare now, give the main account weight 1000 and the spare 1. The spare then gets fewer than one
@@ -196,7 +198,65 @@ account gets now. `vespiary accounts ls`, `GET /api/v1/accounts` and the MCP too
 show the same share.
 
 An orchestrator keeps its account, and with it the conversation, until the account reaches its limit
-or gets weight 0.
+or gets weight 0 while another account is free. With none free, it moves to another provider or
+waits for the reset. One on the CLI's own login changes to an account you added once that login hits
+its limit.
+
+### Failover to another provider
+
+Another account of the same provider always comes first. When none can run, because it is signed out,
+disabled, at its usage limit or kept for pinned runs (weight 0), work can go on with another
+provider.
+
+**Orchestrators** do this once you turn it on. During an outage, or when its CLI fails twice in a
+row, an orchestrator then moves to the first provider of its list that has a working account in
+Vespiary. The usual list is Claude Code, Grok and Codex. It returns once its own provider works
+again. A single error or a short rate limit never moves it.
+
+- It is off by default. An orchestrator that stays waits for the reset of a usage limit and then
+  [tries again](architecture.md#usage-limits).
+- Any account you added can be used, drawn by weight, except those of weight 0. One with an API key
+  is billed per use, and heartbeats and reminders go on there too. A CLI's own login without an
+  account is never used as a fallback.
+- Only Claude Code has the [confirmation gate](security.md#the-confirmation-gate), so an
+  orchestrator that moves away from it works without one until it returns.
+- Vespiary tests an account before it moves there, unless a test passed within the last day. API keys
+  are checked against the vendor's model list, which costs no tokens.
+- The move waits until the agent is idle and its prompt is empty, like a change of accounts. A
+  terminal whose prompt Vespiary cannot read (Grok, OpenCode, Copilot) is left alone while it runs.
+- A fallback starts from the board, the queue and the open requests, not from the conversation, with
+  its provider's default model. Grok, and Codex with an API key, run in headless turns.
+- It returns after at least five minutes there, once it has been idle for 30 seconds, and then
+  resumes its old conversation. Requests that are still open go back with it.
+- A provider at its limit is left alone until the reset, and one that fails or hits its limit for at
+  least 5 minutes. If it fails again within an hour of its next start, that becomes 10 minutes, then
+  20, up to 6 hours. Restart the orchestrator to end that wait. A limited account still waits for
+  its reset, while a CLI's own login is tried again. An account you add to that provider is used
+  without waiting for the login's reset.
+- If the fallback stops working too, the orchestrator goes to its own provider if that can run, else
+  to another account of the fallback, else to the next provider. If nothing can run, it ends there
+  and its status shows what its own provider waits for. It starts again with the first one that can
+  run, but never on an account or CLI login before its limit resets.
+- Each move raises an `orchestrator.moved` alert. The orchestrator's page and `vespiary
+  orchestrators status <id>` show which provider it stands in for and why.
+
+```sh
+vespiary orchestrators set main --fallbacks auto         # the usual order
+vespiary orchestrators set main --fallbacks codex,grok   # your own order
+vespiary orchestrators set main --fallbacks none         # never move
+```
+
+In the dashboard, use **Move to another provider during an outage** on the orchestrator's page.
+
+**Jobs** move only when you list targets, since a job's model matters more:
+
+```sh
+vespiary swarm fallbacks set grok codex:gpt-5.5
+```
+
+A job that hits a limit goes back to the queue without using up an attempt, and the next node to
+lease it takes the first target that can run. Its page shows the switch and the reason. Pinned jobs
+wait for their account. See [job models and fallback order](cli.md#job-models-and-fallback-order).
 
 ### Usage windows
 

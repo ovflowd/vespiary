@@ -3,8 +3,10 @@ import { targetOf } from '#src/githosts/adapters.mjs';
 import { permissionDenied } from '#src/githosts/inspection.mjs';
 import { requestPermission } from '#src/githosts/requests.mjs';
 
+import { checkLimit, checkResponse } from './ci/client.mjs';
 import { APP_TOOLS_PERMISSIONS } from './constants.mjs';
-import { httpsToken } from './credentials.mjs';
+import { httpsToken, httpsUsername } from './credentials.mjs';
+import { refusal } from './github-rate-limit.mjs';
 import { resolveProject } from './grant.mjs';
 import { apiBase, installationRepository } from './hosts.mjs';
 import { hostRequest, expectOk } from './http.mjs';
@@ -31,7 +33,7 @@ const capabilityOf = suffix => {
  * Limit GitHub API calls to the project's configured installation.
  * @param {import('./types.d.ts').GitAccountRecord} account - Project connection
  * @param {import('./types.d.ts').RepoRef} repo - Repository
- * @returns {{target:{apiUrl:string},path:string}} Repository API identity
+ * @returns {{target:{apiUrl:string,baseUrl:string},path:string}} Repository API identity
  */
 const repositoryTarget = (account, repo) => {
   const target =
@@ -58,11 +60,53 @@ const repositoryTarget = (account, repo) => {
   return { target, path };
 };
 
+/** @param {boolean|'ci'|'cleanup'} pulls - Requested capability */
+function permissionsFor(pulls) {
+  let permissions = /** @type {Readonly<Record<string,string>>|undefined} */ (
+    pulls ? APP_TOOLS_PERMISSIONS : undefined
+  );
+  if (pulls === 'cleanup') {
+    permissions = {
+      contents: 'write',
+      metadata: 'read',
+      pull_requests: 'read',
+    };
+  }
+  if (pulls === 'ci') {
+    permissions = {
+      contents: 'read',
+      metadata: 'read',
+      checks: 'read',
+      statuses: 'read',
+      administration: 'read',
+    };
+  }
+
+  return permissions;
+}
+
+/** @param {Context} ctx - Primary
+ * @param {string} id - Git account
+ * @param {Awaited<ReturnType<typeof hostRequest>>} response - GitHub API */
+async function observeLimit(ctx, id, response) {
+  await checkResponse(
+    ctx,
+    id,
+    {
+      status: response.status,
+      headers: response.headers,
+      ...refusal(response.body),
+    },
+    null
+  );
+  await checkLimit(ctx, id);
+}
+
 /**
  * Open only the configured GitHub repository.
  * @param {Context} ctx - Primary
  * @param {import('#services/types.d.ts').Project} project - Saved source
- * @param {boolean|'ci'} pulls - Request PR or required CI permissions for an app
+ * @param {boolean|'ci'|'cleanup'} pulls - Request PR or required CI permissions for an app
  */
 export const githubRepository = async (ctx, project, pulls = false) => {
   const { services } = ctx;
@@ -73,18 +117,11 @@ export const githubRepository = async (ctx, project, pulls = false) => {
     );
   }
   const { target, path } = repositoryTarget(account, repo);
-  let permissions = /** @type {Readonly<Record<string,string>>|undefined} */ (
-    pulls ? APP_TOOLS_PERMISSIONS : undefined
-  );
-  if (pulls === 'ci') {
-    permissions = {
-      contents: 'read',
-      metadata: 'read',
-      checks: 'read',
-      statuses: 'read',
-      administration: 'read',
-    };
+
+  if (pulls === 'cleanup') {
+    await checkLimit(ctx, account.id);
   }
+  const permissions = permissionsFor(pulls);
   const { token, apiHost, expiresAt } = await httpsToken(ctx, account, {
     repo: path,
     permissions,
@@ -94,11 +131,17 @@ export const githubRepository = async (ctx, project, pulls = false) => {
    * @param {string} method - HTTP verb
    * @param {unknown} [body] - Request payload */
   const get = async (suffix, method = 'GET', body = undefined) => {
+    if (pulls === 'cleanup') {
+      await checkLimit(ctx, account.id);
+    }
     const response = await hostRequest(
       fetch,
       `${target.apiUrl}/repos/${path}${suffix}`,
       { token, verifyEndpoint: true, method, body }
     );
+    if (pulls === 'cleanup') {
+      await observeLimit(ctx, account.id, response);
+    }
     if (account.connection && permissionDenied(response)) {
       await requestPermission(services.git, account.id, {
         group: capabilityOf(suffix),
@@ -122,5 +165,24 @@ export const githubRepository = async (ctx, project, pulls = false) => {
     }
     return expectOk(response, 'GitHub cleanup').body;
   };
-  return { get, repo: { ...repo, path }, account, token, expiresAt };
+  const auth = { account, token, expiresAt };
+  return { get, repo: { ...repo, path }, ...auth, target, fetch };
 };
+
+/** @param {string} base - Validated installation
+ * @param {string} path - Installation-relative repository
+ * @param {Pick<Awaited<ReturnType<typeof githubRepository>>, 'account'|'token'|'expiresAt'>} auth - Cleanup access */
+export function cleanupDestination(base, path, { account, token, expiresAt }) {
+  const installation = new URL(base);
+  return {
+    gitUrl: `${base}/${path}.git`,
+    credential: {
+      kind: /** @type {const} */ ('https'),
+      host: installation.host,
+      installationPath: installation.pathname.replace(/\/+$/, ''),
+      username: httpsUsername(account),
+      password: token,
+      expiresAt,
+    },
+  };
+}

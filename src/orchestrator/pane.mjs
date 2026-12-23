@@ -503,7 +503,7 @@ const suggestion = (rows, width) => {
  * @param {PaneHints} [hints] - Provider patterns for screens that block typing
  * @returns {string} Plain pane for the guard and input checks
  */
-const inputPane = (capture, hints) => {
+export const inputPane = (capture, hints) => {
   if (!capture.includes('\x1b')) {
     return capture;
   }

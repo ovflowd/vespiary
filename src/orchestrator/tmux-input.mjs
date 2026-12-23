@@ -2,6 +2,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { matchesTurn } from './composer.mjs';
 import { MAX_TYPED_LINE, PASTE_WAITS, REDRAW_MS } from './constants.mjs';
+import { unconfirmedLogin } from './login-screen.mjs';
 import {
   blocksTyping,
   classifyPane,
@@ -129,6 +130,7 @@ export const readForGuard = async (driver, provider, activity) => {
       limited: view.limited,
       activity,
       screen: view.screen,
+      unconfirmed: unconfirmedLogin(driver, view, text, hints),
       prompt: view.prompt && {
         cli: provider.label,
         ...view.prompt,
@@ -240,7 +242,7 @@ const typeText = async (pane, text, wake) => {
   const { runtime, tmux, driver, capture, idle, leading, hints } = pane;
   const paste = text.includes('\n') || text.length > MAX_TYPED_LINE;
 
-  const verified = await runtime.stillLeader('typing into the orchestrator');
+  const verified = await runtime.maySend('typing into the orchestrator');
   if (!verified) {
     return null;
   }
@@ -279,11 +281,8 @@ const typeText = async (pane, text, wake) => {
     return null;
   }
 
-  runtime.guard.outstanding = {
-    kind: wake.kind,
-    messageKey: wake.messageKey,
-    input,
-  };
+  const { kind, messageKey } = wake;
+  runtime.guard.outstanding = { kind, messageKey, input };
   return { before, input, chip };
 };
 
@@ -312,7 +311,7 @@ const prepare = async (
     return false;
   }
   if (recover) {
-    const verified = await runtime.stillLeader('clearing a stuck nudge');
+    const verified = await runtime.maySend('clearing a stuck nudge');
     if (!verified) {
       return false;
     }
@@ -340,7 +339,7 @@ const submitEnter = async (
   input,
   wake
 ) => {
-  const verified = await runtime.stillLeader('submitting orchestrator input');
+  const verified = await runtime.maySend('submitting orchestrator input');
   if (!verified) {
     return false;
   }

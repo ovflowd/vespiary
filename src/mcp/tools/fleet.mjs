@@ -13,6 +13,7 @@ import { getReport, getRequest } from '#updates/state.mjs';
 import { gitPolicyTools } from './git-policy.mjs';
 import { clip, defineTool, isoTime, result } from './shared.mjs';
 
+/** @import { OrchestratorSpec } from '#orchestrator/types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
 /** How many audit entries one call returns at most. */
@@ -37,14 +38,36 @@ const claimCounts = async call => {
   return counts;
 };
 
+/**
+ * What an orchestrator runs. During an outage that is another provider than
+ * the configured one, with a model of its own.
+ *
+ * @param {OrchestratorSpec} spec - Its settings
+ * @param {Partial<OrchestratorSpec>} [last] - Its last state event
+ * @returns {Pick<OrchestratorSpec, 'provider' | 'model' | 'effort' | 'mode'> & { insteadOf?: string }}
+ * The target, and the configured provider when it is not the one that runs
+ */
+const targetOf = (spec, last = {}) => {
+  const moved = Boolean(last.provider) && last.provider !== spec.provider;
+  const { provider, model, effort, mode } = moved ? { ...spec, ...last } : spec;
+
+  return {
+    provider,
+    model: model ?? null,
+    effort: effort ?? null,
+    mode,
+    ...(moved && { insteadOf: spec.provider }),
+  };
+};
+
 export const fleetTools = [
   ...gitPolicyTools,
   defineTool({
     name: 'orchestrators_list',
     title: 'Orchestrators',
     description:
-      'Every orchestrator: whether it is on, its provider, model and mode, its last known state and where it runs, ' +
-      'the requests and finished jobs it holds, and its usage windows.',
+      'Every orchestrator: whether it is on, its provider, model and mode (insteadOf names the configured provider ' +
+      'while it runs on another one), its last known state and where it runs, the requests and finished jobs it holds, and its usage windows.',
     access: 'observe',
     input: z.strictObject({}),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -70,10 +93,7 @@ export const fleetTools = [
         orchestrators.push({
           id: spec.id,
           enabled: spec.enabled,
-          provider: spec.provider,
-          model: spec.model ?? null,
-          effort: spec.effort ?? null,
-          mode: spec.mode,
+          ...targetOf(spec, event?.data),
           state:
             /** @type {string | undefined} */ (event?.data.state) ?? 'unknown',
           since: event?.at ?? null,
@@ -86,7 +106,7 @@ export const fleetTools = [
       const lines = orchestrators.map(
         item =>
           `- ${item.id}${item.enabled ? '' : ' (disabled)'}: ${item.state}${item.since ? ` since ${ago(item.since, now)}` : ''}, ` +
-          `${item.provider}${item.model ? `/${item.model}` : ''} ${item.effort ? `${item.effort} ` : ''}${item.mode}${item.nodeId ? ` on ${item.nodeId}` : ''}, holds ${item.holds}`
+          `${item.provider}${item.model ? `/${item.model}` : ''}${item.insteadOf ? ` in place of ${item.insteadOf}` : ''} ${item.effort ? `${item.effort} ` : ''}${item.mode}${item.nodeId ? ` on ${item.nodeId}` : ''}, holds ${item.holds}`
       );
 
       return result(lines.join('\n'), {

@@ -63,6 +63,58 @@ it('changes a queue target on daemons that only expose the POST route', async t 
   assert.equal(requests.length, 2);
 });
 
+it('says what a change of an orchestrator saved, and what needs a restart', async t => {
+  // Grok stands in for Claude Code during an outage.
+  const status = {
+    id: 'main',
+    provider: 'grok',
+    model: null,
+    configured: { provider: 'claude', model: 'opus' },
+    failover: { from: 'claude', since: 0, reason: 'it is signed out' },
+  };
+  const server = createServer((_request, response) => {
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify(status));
+  });
+  t.after(() => server.close());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  /** @param {string[]} args - What `orchestrators set main` gets */
+  const set = args =>
+    cli([
+      'orchestrators',
+      'set',
+      'main',
+      ...args,
+      '--url',
+      `http://127.0.0.1:${address.port}`,
+    ]);
+
+  for (const [args, said] of /** @type {const} */ ([
+    [['--fallbacks', 'none'], 'main: fallbacks off'],
+    [['--fallbacks', 'auto'], 'main: fallbacks in the usual order'],
+    [['--fallbacks', 'grok,codex'], 'main: fallbacks grok, then codex'],
+    [['--mode', 'headless'], 'main: claude:opus; restart it to apply'],
+    [
+      ['claude:opus', '--fallbacks', 'none'],
+      'main: claude:opus, fallbacks off; restart it to apply',
+    ],
+  ])) {
+    const { code, stdout, stderr } = await set([...args]);
+    assert.equal(code, 0, stderr);
+    assert.ok(stdout.trimEnd().endsWith(`orchestrator ${said}`), stdout);
+  }
+
+  for (const value of ['grok:grok-4', 'gemini', 'AUTO']) {
+    const { code, stderr } = await set(['--fallbacks', value]);
+    assert.notEqual(code, 0);
+    assert.ok(stderr.includes(`${value} is not a provider`), stderr);
+    assert.match(stderr, /"none", "auto" or provider ids/);
+  }
+});
+
 /**
  * A Telegram adapter whose start fails the way a rejected bot token does: it
  * reports `error` and returns, so the hub keeps it as the channel's platform
@@ -969,6 +1021,26 @@ describe('swarm and orchestrator settings', () => {
     assert.equal(settings.model, 'opus');
     assert.equal(settings.effort, 'max');
     assert.equal(settings.mode, 'headless');
+    /** @param {string} value - What --fallbacks takes */
+    const fallbacks = async value => {
+      await ok(['orchestrator', 'use', 'claude', '--fallbacks', value]);
+      const saved = await setting('orchestrator');
+      return saved.fallbacks;
+    };
+    const listed = await fallbacks('grok, codex');
+    assert.deepEqual(listed, ['grok', 'codex']);
+    const off = await fallbacks('none');
+    assert.deepEqual(off, []);
+    const usual = await fallbacks('auto');
+    assert.deepEqual(usual, ['claude', 'grok', 'codex']);
+    const unknown = await fails([
+      'orchestrator',
+      'use',
+      'claude',
+      '--fallbacks',
+      'grok,gemini',
+    ]);
+    assert.match(unknown, /gemini is not a provider/);
     await ok(['orchestrator', 'disable']);
     const disabled = await setting('orchestrator.enabled');
     assert.equal(disabled, false);

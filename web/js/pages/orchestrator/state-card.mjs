@@ -10,7 +10,14 @@ import {
   Time,
 } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
-import { compact, DASH, duration, plural, usd } from '../../lib/format.mjs';
+import {
+  compact,
+  DASH,
+  duration,
+  plural,
+  providerLabel,
+  usd,
+} from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { status } from '../../lib/status.mjs';
 
@@ -103,6 +110,24 @@ export const StateHistory = ({ data }) => {
 };
 
 /**
+ * The provider that stands in for the configured one during an outage.
+ *
+ * @param {{ data: any }} props - GET /orchestrator/status
+ * @returns {Markup} The key-value pair, if it applies
+ */
+const StandsIn = ({ data: { provider, failover } }) => {
+  if (!failover) {
+    return null;
+  }
+  const { from, since, reason } = failover;
+  const swap = `${providerLabel(provider)} instead of ${providerLabel(from)}, since `;
+
+  return html`<${Entry} term="Runs on"
+    >${swap}<${Time} at=${since} />: ${reason}<//
+  >`;
+};
+
+/**
  * The orchestrator's state as a key-value list.
  *
  * @param {{ data: any }} props - GET /orchestrator/status
@@ -115,6 +140,7 @@ const StateFacts = ({ data }) =>
     <${Entry} term="Agent"
       >${data.provider ? html`<${AgentLabel} agent=${data} />` : DASH}${data.modelChange ? ` · ${data.modelChange}` : ''}<//
     >
+    <${StandsIn} data=${data} />
     <${Entry} term="Mode"
       >${data.mode ?? DASH}${data.modeChange ? ` · ${data.modeChange}` : ''}<//
     >

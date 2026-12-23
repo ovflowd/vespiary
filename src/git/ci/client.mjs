@@ -125,7 +125,7 @@ export function excerpt(raw, failure, token) {
 
 /** @param {Context} ctx - Daemon
  * @param {string} id - Git account */
-async function checkLimit(ctx, id) {
+export async function checkLimit(ctx, id) {
   const until = await ctx.services.kv.get('ci.limit', id);
   if (until > ctx.host.now()) {
     throw new Limited(until);
@@ -137,7 +137,7 @@ async function checkLimit(ctx, id) {
  * @param {string} id - Git account
  * @param {Response|HostHttpError['response']} response - GitHub API
  * @param {Error|null} failure - Original failure or null for a usable result */
-async function checkResponse(ctx, id, response, failure) {
+export async function checkResponse(ctx, id, response, failure) {
   let flags;
   if (response.status === 403) {
     if ('rateLimitMessage' in response) {

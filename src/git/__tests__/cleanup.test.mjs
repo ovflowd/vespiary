@@ -1,0 +1,688 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { it } from 'node:test';
+
+import { DAY_MS } from '#core/constants.mjs';
+import { git, gitTry } from '#executor/git.mjs';
+import {
+  archive,
+  expireArchives,
+  pushTips,
+  recoverable,
+} from '#git/branch-archive.mjs';
+import { batchSize } from '#git/branch-plan.mjs';
+import { cleanup, sweepBranches } from '#git/cleanup.mjs';
+import { cleanupDestination } from '#git/github-repository.mjs';
+import { hostDeps } from '#git/host-deps.mjs';
+import { activeSeries } from '#services/review/state.mjs';
+import { createFakeHost } from '#test/fake-git-host.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
+
+/** @import {TestServices} from '#test/types.d.ts' */
+const source = 'https://github.com/acme/demo.git';
+const root = 'GET https://api.github.com/repos/acme/demo';
+const graphql = 'POST https://api.github.com/graphql';
+/** @param {string[]} patterns - Classic protections */
+function classic(patterns) {
+  return {
+    body: {
+      data: {
+        repository: {
+          branchProtectionRules: {
+            nodes: patterns.map(pattern => ({ pattern })),
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      },
+    },
+  };
+}
+
+/** Build a real squash and keep GitHub policy responses under test control.
+ * @param {TestServices} t - Temporary primary */
+async function setup(t) {
+  const project = await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source,
+    pushBranches: true,
+  });
+  const account = await t.services.git.createAccount({
+    label: 'gh',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    secret: 'fake',
+    isDefault: true,
+  });
+  const cwd = t.paths.home;
+  const env = {
+    PATH: process.env.PATH ?? '/usr/bin',
+    HOME: cwd,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+  };
+  const remote = join(cwd, 'remote.git');
+  const options = { cwd: remote, env };
+  /** @param {string[]} args - Git command */
+  const run = (...args) => git(args, { cwd, env });
+  await run('init', '--bare', '--template=', remote);
+  await run('init', '--template=', '-b', 'main');
+  await run('commit', '--allow-empty', '-m', 'initial');
+  const initial = await run('rev-parse', 'HEAD');
+  await writeFile(join(cwd, 'file'), 'change');
+  await run('add', 'file');
+  await run('commit', '-m', 'work');
+  const tip = await run('rev-parse', 'HEAD');
+  const sha = tip.trim();
+  await run('commit', '--amend', '-m', 'squashed');
+  await run('push', remote, 'main', `${sha}:refs/heads/work`);
+  /** @type {{name:string,protected:boolean,commit:{sha:string}}[]} */
+  const branches = [];
+  /** @type {{head:{ref:string},base:{ref:string}}[]} */
+  const pulls = [];
+  const info = {
+    full_name: 'acme/demo',
+    default_branch: 'main',
+    delete_branch_on_merge: false,
+  };
+  /** @type {Parameters<typeof createFakeHost>[0]} */
+  const routes = {
+    [root]: { body: info },
+    [`${root}/pulls`]: { body: pulls },
+    [`${root}/branches`]: ({ url }) => {
+      const start = (Number(new URL(url).searchParams.get('page')) - 1) * 100;
+      return { body: branches.slice(start, start + 100) };
+    },
+  };
+  const host = createFakeHost(routes);
+  const ctx = /** @type {Parameters<typeof cleanup>[0]} */ (
+    /** @type {unknown} */ ({
+      ...t,
+      isLeader: () => true,
+      log: { warn: () => {} },
+      host: hostDeps(t, host),
+    })
+  );
+  /** @param {string} [state] - Completion
+   * @param {string|null} [status] - Review status */
+  async function add(state = 'cancelled', status = null) {
+    const { id } = await t.services.queue.enqueue(
+      { project: project.id, title: 'job', prompt: 'work' },
+      { by: 'cli' }
+    );
+    const name = `vespiary/${id}`;
+    const branch = { name, protected: false, commit: { sha } };
+    await t.store.run(
+      'UPDATE jobs SET branch=?,state=?,review_status=?,metadata=?,finished_at=? WHERE id=?',
+      [
+        name,
+        state,
+        status,
+        JSON.stringify({
+          commit: sha,
+          baseCommit: initial.trim(),
+          pushed: true,
+        }),
+        t.clock.now(),
+        id,
+      ]
+    );
+    routes[`${root}/branches/${encodeURIComponent(name)}`] = { body: branch };
+    branches.push(branch);
+    return { id, name, branch };
+  }
+  /** @param {{confirm?:string,restore?:string}} [request] - Cleanup operation */
+  const scan = (request = {}) =>
+    cleanup(ctx, { project: project.id, ...request }, 'owner', remote);
+  /** @param {string} parent - Commit to build on
+   * @param {Record<string,string|null>} files - New content, or null to delete
+   * @returns {Promise<string>} New commit */
+  async function commit(parent, files) {
+    await run('checkout', '--quiet', '--detach', parent);
+    for (const [name, text] of Object.entries(files)) {
+      if (text === null) {
+        await run('rm', '--quiet', name);
+      } else {
+        await writeFile(join(cwd, name), text);
+        await run('add', name);
+      }
+    }
+    await run('commit', '--quiet', '--allow-empty', '-m', 'change');
+    const head = await run('rev-parse', 'HEAD');
+    return head.trim();
+  }
+  /** Publish work of its own on a new job branch.
+   * @param {string} head - Commit
+   * @param {Record<string,unknown>} [metadata] - More about the job */
+  async function work(head, metadata = {}) {
+    const job = await add('succeeded');
+    job.branch.commit.sha = head;
+    await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+      JSON.stringify({ commit: head, pushed: true, ...metadata }),
+      job.id,
+    ]);
+    return job;
+  }
+  /** Publish in one push.
+   * @param {string} [target] - New tip of a target
+   * @param {string} [name] - That branch */
+  async function publish(target, name = 'main') {
+    if (target) {
+      await run('push', '--force', remote, `${target}:refs/heads/${name}`);
+    }
+    await run(
+      'push',
+      remote,
+      ...branches.map(b => `${b.commit.sha}:refs/heads/${b.name}`)
+    );
+  }
+  return {
+    project,
+    account,
+    ctx,
+    sha,
+    scan,
+    add,
+    publish,
+    commit,
+    work,
+    branches,
+    pulls,
+    options,
+    info,
+    host,
+    routes,
+    base: initial.trim(),
+  };
+}
+
+it('checks squash equivalence, rechecks protection, archives, leases and restores until expiry', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  const { id, name, branch } = await f.add('succeeded');
+  await f.publish();
+  await t.services.kv.set('merge.queue', 'old', {
+    project: f.project.id,
+    base: 'main',
+    entries: [{ id, head: f.sha, state: 'removed', reviewedBase: f.base }],
+  });
+  const young = await f.scan();
+  assert.equal(
+    young.keep?.[0].reason,
+    'already on the target, kept for 2 days'
+  );
+  t.clock.advance(2 * DAY_MS);
+  const plan = await f.scan();
+  assert.equal(plan.remove?.[0].reason, 'already on the target');
+  const input = { confirm: plan.confirm };
+  f.info.delete_branch_on_merge = true;
+  await assert.rejects(f.scan(input), /plan changed/);
+  f.info.delete_branch_on_merge = false;
+  const key = `${root}/branches/${encodeURIComponent(name)}`;
+  f.routes[key] = { body: { ...branch, protected: true } };
+  await assert.rejects(f.scan(input), /plan changed/);
+  f.routes[key] = { body: branch };
+  const result = await f.scan(input);
+  assert.equal(result.deleted?.length, 1);
+  const absent = await gitTry(
+    ['rev-parse', '--verify', `refs/heads/${name}`],
+    f.options
+  );
+  assert.equal(absent, null);
+  const audit = await t.services.audit.list({ action: 'git.branch.deleted' });
+  assert.equal(audit[0].data.reason, 'already on the target');
+  f.branches.length = 0;
+  const archived = await f.scan();
+  assert.equal(archived.backups?.[0].name, name);
+  f.routes[`${root}/rules/branches/${encodeURIComponent(name)}`] = { body: [] };
+  f.routes[graphql] = classic([]);
+  await f.scan({ restore: name });
+  f.branches.push(branch);
+  const grace = await f.scan();
+  assert.equal(grace.remove?.length, 0);
+  const restored = await git(['rev-parse', `refs/heads/${name}`], f.options);
+  assert.equal(restored.trim(), f.sha);
+  const local = await archive(t.paths.home, f.project, {});
+  await assert.rejects(
+    pushTips(local, f.options.cwd, [{ name, commit: { sha: f.base } }])
+  );
+  await git(['branch', '-f', name, f.base], f.options);
+  await assert.rejects(f.scan({ restore: name }));
+  t.clock.advance(30 * DAY_MS);
+  const damaged = join(t.paths.home, 'branch-archive', '0'.repeat(64));
+  await mkdir(damaged);
+  await expireArchives(t.paths.home, t.clock.now());
+  const rows = await recoverable(local, 0);
+  assert.deepEqual(rows, []);
+});
+
+for (const driver of DRIVERS) {
+  it(`blocks active dependencies even when the branch otherwise qualifies (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const f = await setup(t);
+    const protectedBranch = await f.add();
+    protectedBranch.branch.protected = true;
+    const moved = await f.add();
+    moved.branch.commit.sha = f.base;
+    const review = await f.add('succeeded', 'paused');
+    const pull = await f.add();
+    f.pulls.push({ head: { ref: pull.name }, base: { ref: 'main' } });
+    const base = await f.add();
+    const parent = await f.add();
+    const used = await f.add();
+    const approval = await f.add();
+    const active = await f.add('parked');
+    await t.store.run(
+      'UPDATE jobs SET base_ref=?,parent_id=?,metadata=? WHERE id=?',
+      [
+        `origin/${base.name}`,
+        parent.id,
+        JSON.stringify({ commit: f.sha, fixBranch: used.name }),
+        active.id,
+      ]
+    );
+    const entries = [];
+    for (const state of [
+      'waiting',
+      'blocked',
+      'failed',
+      'landing',
+      'unknown: verify',
+    ]) {
+      const job = await f.add();
+      entries.push({
+        state,
+        id: job.id,
+        sourceBranch: job.name,
+        head: 'b'.repeat(40),
+      });
+    }
+    await t.services.kv.set('merge.queue', 'old', {
+      project: f.project.id,
+      base: 'main',
+      entries,
+    });
+    await f.publish();
+    t.clock.advance(8 * DAY_MS);
+    await t.services.approvals.create({
+      kind: 'git.push',
+      summary: 'push',
+      requestedBy: 'cli',
+      jobId: approval.id,
+    });
+    const plan = await f.scan();
+    assert.deepEqual(plan.remove, []);
+    const reasons = new Map(plan.keep?.map(row => [row.name, row.reason]));
+    assert.equal(reasons.get(protectedBranch.name), 'protected');
+    assert.equal(reasons.get(moved.name), 'tip changed');
+    assert.equal(reasons.get(review.name), 'open review');
+    assert.equal(reasons.get(pull.name), 'open pull request');
+    assert.equal(reasons.get(approval.name), 'pending approval');
+    for (const job of [base, parent, used, active]) {
+      assert.equal(reasons.get(job.name), 'unfinished job');
+    }
+    for (const row of entries) {
+      assert.equal(reasons.get(row.sourceBranch), `merge queue: ${row.state}`);
+    }
+  });
+}
+
+it('stops after three failed ticks with one alert', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  f.routes[root] = { status: 500 };
+  for (let i = 0; i < 5; i++) {
+    await sweepBranches(f.ctx);
+  }
+  assert.equal(f.host.calls.length, 3);
+  const alerts = await t.services.eventsLog.list({ types: ['alert'] });
+  assert.equal(alerts.filter(a => a.data.kind === 'git.cleanup').length, 1);
+});
+
+it('honours the shared GitHub cooldown across ticks', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  f.routes[root] = { status: 429, headers: { 'retry-after': '3600' } };
+  await sweepBranches(f.ctx);
+  await sweepBranches(f.ctx);
+  assert.equal(f.host.calls.length, 1);
+  t.clock.advance(3600001);
+  await sweepBranches(f.ctx);
+  assert.equal(f.host.calls.length, 2);
+});
+
+it('keeps the branches of every open review', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  for (const status of activeSeries) {
+    await f.add('succeeded', status);
+  }
+  await f.publish();
+  t.clock.advance(8 * DAY_MS);
+  const plan = await f.scan();
+  assert.deepEqual(plan.remove, []);
+  assert.equal(
+    plan.keep?.filter(row => row.reason === 'open review').length,
+    activeSeries.length
+  );
+});
+
+it('scopes cleanup Git URLs and credentials to the validated installation', async () => {
+  await using t = await createTestServices();
+  const { account } = await setup(t);
+  for (const prefix of ['', '/forge', '/org/forge']) {
+    const base = `https://github.com${prefix}`;
+    const { gitUrl, credential } = cleanupDestination(base, 'acme/demo', {
+      account,
+      token: 'fake',
+      expiresAt: null,
+    });
+    assert.equal(gitUrl, `${base}/acme/demo.git`);
+    assert.equal(credential.host, 'github.com');
+    assert.equal(credential.installationPath, prefix);
+  }
+});
+
+it('refuses restore when live creation rules protect the branch or cannot be verified', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  const { name } = await f.add();
+  await f.publish();
+  t.clock.advance(8 * DAY_MS);
+  const plan = await f.scan();
+  await f.scan({ confirm: plan.confirm });
+  f.branches.length = 0;
+  for (const [rules, patterns, error] of /** @type {const} */ ([
+    [{ body: [{ type: 'creation' }] }, classic([]), /host protects/],
+    [{ status: 403 }, classic([]), /cannot verify/],
+    [{ body: [] }, classic([name]), /host protects/],
+    [{ body: [] }, { status: 503 }, /cannot verify/],
+  ])) {
+    f.routes[`${root}/rules/branches/${encodeURIComponent(name)}`] = rules;
+    f.routes[graphql] = patterns;
+    await assert.rejects(f.scan({ restore: name }), error);
+    const tip = await gitTry(
+      ['rev-parse', '--verify', `refs/heads/${name}`],
+      f.options
+    );
+    assert.equal(tip, null);
+  }
+});
+
+/** @param {Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['scan']>>} plan - Preview
+ * @returns {Map<string,string>} Reason by branch, with + for a removal */
+const reasons = plan =>
+  new Map([
+    ...(plan.keep ?? []).map(
+      row => /** @type {const} */ ([row.name, row.reason])
+    ),
+    ...(plan.remove ?? []).map(
+      row => /** @type {const} */ ([row.name, `+ ${row.reason}`])
+    ),
+  ]);
+
+it('works through a backlog in small batches after the retention', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  for (let i = 0; i < 105; i++) {
+    await f.add(i % 2 ? 'succeeded' : 'cancelled');
+  }
+  await f.publish();
+  const young = await f.scan();
+  assert.deepEqual(young.remove, []);
+  t.clock.advance(2 * DAY_MS);
+  const plan = await f.scan();
+  assert.equal(plan.remove?.length, batchSize);
+  const applied = await f.scan({ confirm: plan.confirm });
+  assert.equal(applied.deleted?.length, batchSize);
+  const deleted = new Set(applied.deleted?.map(b => b.name));
+  f.branches.splice(
+    0,
+    f.branches.length,
+    ...f.branches.filter(b => !deleted.has(b.name))
+  );
+  const next = await f.scan();
+  assert.ok(next.remove?.every(b => !deleted.has(b.name)));
+  const refs = await git(
+    ['for-each-ref', '--format=%(refname)', 'refs/heads/vespiary'],
+    f.options
+  );
+  assert.equal(refs.trim().split('\n').length, 105 - batchSize);
+  await t.services.settings.update('gitPolicy', { retentionDays: 0 });
+  const disabled = await f.scan();
+  assert.deepEqual(disabled.remove, []);
+});
+
+it('never removes work that is not on the target', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  const base = await f.commit(f.base, { shared: 'one\ntwo\nthree\n' });
+  const change = { shared: 'one\n2\nthree\n', extra: 'x\n' };
+  const head = await f.commit(base, change);
+  const missing = await f.commit(base, { other: 'y\n' });
+  const cancelled = await f.work(missing);
+  const failed = await f.work(missing);
+  for (const [state, job] of /** @type {const} */ ([
+    ['cancelled', cancelled],
+    ['failed', failed],
+  ])) {
+    await t.store.run('UPDATE jobs SET state=? WHERE id=?', [state, job.id]);
+  }
+  const complete = await f.work(head);
+  // A follow-up that takes back what its parent added leaves the target alone
+  // when only the whole branch is compared.
+  const followup = await f.commit(head, { extra: null });
+  const removal = await f.work(followup, { fixOf: complete.id });
+  const nothing = await f.commit(base, {});
+  const empty = await f.work(nothing);
+  const unknown = 'vespiary/j_0000000000000000000000';
+  const custom = `${complete.name}-r2`;
+  for (const name of [unknown, custom]) {
+    f.branches.push({ ...complete.branch, name });
+  }
+
+  const other = await f.commit(base, { 'someone-else': 'z\n' });
+  const partial = await f.commit(other, { shared: change.shared });
+  await f.publish(partial);
+  t.clock.advance(400 * DAY_MS);
+  const before = await f.scan();
+  // Without the file it takes back, the follow-up only holds the shared change.
+  assert.deepEqual(
+    before.remove?.map(row => row.name),
+    [removal.name]
+  );
+  assert.equal(reasons(before).get(complete.name), 'not on the target');
+
+  // One commit of a person with the work of several jobs.
+  const batch = await f.commit(partial, { extra: change.extra });
+  await f.publish(batch);
+  const batched = await f.scan();
+  const plan = reasons(batched);
+  assert.equal(plan.get(complete.name), '+ already on the target');
+  for (const job of [cancelled, failed, removal, empty]) {
+    assert.equal(plan.get(job.name), 'not on the target');
+  }
+  assert.equal(plan.get(unknown), 'no matching job');
+  assert.equal(plan.get(custom), 'foreign name');
+
+  const later = await f.commit(batch, { shared: 'one\n22\nthree\n' });
+  await f.publish(later);
+  const after = await f.scan();
+  assert.equal(reasons(after).get(complete.name), 'not on the target');
+});
+
+it('compares a branch with the target of its job, not with the default branch', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  const base = await f.commit(f.base, { shared: 'one\ntwo\nthree\n' });
+  const newer = await f.commit(base, { other: 'y\n' });
+  const fix = { shared: 'one\n2\nthree\n', extra: 'x\n' };
+  const fixed = await f.commit(newer, fix);
+  // The fix is on the default branch and still has to reach the old release.
+  const head = await f.commit(base, fix);
+  const release = 'release/1.x';
+  const backport = await f.work(head);
+  const repair = await f.work(head);
+  const again = await f.work(head, { rerunOf: backport.id });
+  const stacked = await f.work(head);
+  const integration = await f.work(head, { targetBranch: release });
+  const usual = await f.work(head);
+  const jobs = [backport, repair, again, stacked, integration];
+  for (const [job, ref, parent] of /** @type {const} */ ([
+    [backport, `origin/${release}`, null],
+    [repair, base, backport.id],
+    [again, base, null],
+    [stacked, `${backport.name}-r2`, null],
+    [integration, base, null],
+    [usual, 'main', null],
+  ])) {
+    await t.store.run('UPDATE jobs SET base_ref=?,parent_id=? WHERE id=?', [
+      ref,
+      parent,
+      job.id,
+    ]);
+  }
+  await f.publish(fixed);
+  await f.publish(base, release);
+  t.clock.advance(3 * DAY_MS);
+  const early = await f.scan();
+  assert.deepEqual(
+    early.remove?.map(row => row.name),
+    [usual.name]
+  );
+  for (const job of jobs) {
+    assert.equal(reasons(early).get(job.name), 'not on the target');
+  }
+
+  const landed = await f.commit(base, { ...fix, more: 'z\n' });
+  await f.publish(landed, release);
+  const late = await f.scan();
+  for (const job of jobs) {
+    assert.equal(reasons(late).get(job.name), '+ already on the target');
+  }
+
+  await git(['update-ref', '-d', `refs/heads/${release}`], f.options);
+  const gone = await f.scan();
+  assert.equal(reasons(gone).get(backport.name), 'not on the target');
+});
+
+it('trusts the queue only while the commit that landed is on its target', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  const base = await f.commit(f.base, { a: '1\n', b: '1\n', c: '1\n' });
+  const first = await f.commit(base, { a: '2\n' });
+  const last = await f.commit(first, { a: '3\n' });
+  const round = await f.work(first);
+  const landed = await f.work(last, { baseCommit: base });
+  await t.store.run(
+    "UPDATE jobs SET review_root=?,review_status='approved' WHERE id IN (?,?)",
+    [round.id, round.id, landed.id]
+  );
+  // Another job stands on an earlier round without being part of its review.
+  const inside = await f.work(first);
+  const memberHead = await f.commit(base, { b: '2\n' });
+  const member = await f.work(memberHead);
+  const originHead = await f.commit(base, { c: '2\n' });
+  const origin = await f.work(originHead);
+  const repairHead = await f.commit(base, { c: '3\n' });
+  const repair = await f.work(repairHead);
+  // Two members of one batch, then the repair of a third job.
+  const one = await f.commit(base, { a: '3\n' });
+  const two = await f.commit(one, { b: '2\n' });
+  const three = await f.commit(two, { c: '3\n' });
+  const tip = await f.commit(three, { a: '4\n', b: '4\n', c: '4\n' });
+  const entry = { reviewedAt: 0, reviewedBase: base, depends: [] };
+  const gate = { of: origin.id, chain: [origin.id], attempts: 1 };
+  /** @param {string} state - Progress of the repair */
+  const queue = state =>
+    t.services.kv.set('merge.queue', 'main', {
+      project: f.project.id,
+      base: 'main',
+      entries: [
+        {
+          ...entry,
+          id: landed.id,
+          head: last,
+          state: 'landed',
+          candidate: one,
+        },
+        {
+          ...entry,
+          id: member.id,
+          head: memberHead,
+          state: 'landed',
+          candidate: two,
+        },
+        {
+          ...entry,
+          id: origin.id,
+          head: originHead,
+          state: 'superseded',
+          supersededBy: repair.id,
+        },
+        {
+          ...entry,
+          id: repair.id,
+          head: repairHead,
+          state,
+          candidate: three,
+          gate,
+        },
+      ],
+    });
+  await queue('waiting');
+  await f.publish(tip);
+  t.clock.advance(3 * DAY_MS);
+  const held = await f.scan();
+  const waiting = reasons(held);
+  assert.equal(waiting.get(landed.name), '+ landed');
+  assert.equal(waiting.get(member.name), '+ landed');
+  assert.equal(waiting.get(round.name), '+ superseded');
+  assert.equal(waiting.get(inside.name), 'not on the target');
+  assert.equal(waiting.get(origin.name), 'merge queue: waiting');
+  assert.equal(waiting.get(repair.name), 'merge queue: waiting');
+
+  await queue('landed');
+  const settled = await f.scan();
+  const done = reasons(settled);
+  assert.equal(done.get(origin.name), '+ landed');
+  assert.equal(done.get(repair.name), '+ landed');
+
+  await f.publish(base);
+  const rewritten = await f.scan();
+  assert.deepEqual(rewritten.remove, []);
+});
+
+it('ends an approval whose branch was deleted elsewhere, but not for its own cleanup', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  const gone = await f.add('succeeded', 'approved');
+  const pruned = await f.add('succeeded', 'approved');
+  await f.publish();
+  for (const { id, name } of [gone, pruned]) {
+    await t.store.run('UPDATE jobs SET review_data=? WHERE id=?', [
+      JSON.stringify({ approvedSha: f.sha, workId: id }),
+      id,
+    ]);
+    const key = JSON.stringify([f.project.id, source, name]);
+    await t.services.kv.set('git-created', key, { commit: f.sha });
+  }
+  t.clock.advance(3 * DAY_MS);
+  f.branches.shift();
+  const plan = await f.scan();
+  await f.scan({ confirm: plan.confirm });
+  f.branches.length = 0;
+  await f.scan();
+  const [left, kept] = await Promise.all([
+    t.services.jobs.get(gone.id),
+    t.services.jobs.get(pruned.id),
+  ]);
+  assert.equal(left.autopilot?.status, 'superseded');
+  assert.equal(kept.autopilot?.status, 'approved');
+});

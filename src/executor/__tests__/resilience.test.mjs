@@ -438,6 +438,29 @@ describe('executor resilience', () => {
   ] of /** @type {const} */ ([
     ['only a tool failed', { type: 'system' }, false],
     [
+      'its result quotes provider wording',
+      {
+        type: 'result',
+        is_error: true,
+        result: 'The registry answered Invalid API key · Fix external API key',
+      },
+      false,
+    ],
+    [
+      'the provider reports status 403 with authentication required',
+      { type: 'error', message: 'HTTP 403 Forbidden: authentication required' },
+      false,
+    ],
+    [
+      'its result reports status 403 with an invalid key',
+      {
+        type: 'result',
+        is_error: true,
+        result: 'Invalid API key · Fix external API key (HTTP 403 Forbidden)',
+      },
+      false,
+    ],
+    [
       'the provider refused a model',
       { type: 'error', message: 'HTTP 403 Forbidden' },
       false,
@@ -491,6 +514,7 @@ describe('executor resilience', () => {
       'Login expired · Please run /login',
       'Session expired. Please run /login to sign in again.',
       'API Error: 401 Invalid bearer token',
+      'Please run /login · API Error: 401 {"type":"error","error":{"type":"authentication_error"}}',
     ].map(
       result =>
         /** @type {const} */ ([

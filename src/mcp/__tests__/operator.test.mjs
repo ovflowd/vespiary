@@ -386,6 +386,22 @@ describe('MCP for people: the operator role and its tools', () => {
   it('reads orchestrators, accounts, limits, git, updates and, for admins, the audit log', async () => {
     const orchestrators = await ok(observer, 'orchestrators_list', {});
     assert.equal(orchestrators.data.orchestrators[0].id, 'main');
+    await d.services.eventsLog.append('orchestrator.state', {
+      subject: { kind: 'orchestrator', id: d.daemon.ctx.nodeId },
+      data: {
+        orchestratorId: 'main',
+        state: 'idle',
+        provider: 'grok',
+        model: null,
+        mode: 'headless',
+      },
+    });
+    const moved = await ok(observer, 'orchestrators_list', {});
+    const [main] = moved.data.orchestrators;
+    assert.equal(main.provider, 'grok');
+    assert.equal(main.insteadOf, 'claude');
+    assert.equal(main.mode, 'headless');
+    assert.match(moved.text, /grok in place of claude headless/);
     await d.services.accounts.create({
       provider: 'claude',
       label: 'work',
@@ -472,7 +488,7 @@ describe('MCP for people: the operator role and its tools', () => {
     });
     assert.equal(changed.data.policy.retentionDays, 27);
     const defaults = await ok(admin, 'git_policy', {});
-    assert.equal(defaults.data.policy.retentionDays, 14);
+    assert.equal(defaults.data.policy.retentionDays, 2);
   });
 
   it('gives people the live status and nodes as resources, and two prompts', async () => {

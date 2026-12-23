@@ -11,6 +11,7 @@ import { parseInput } from '#services/utils.mjs';
 import { KV, TMUX_SESSION } from './constants.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
+/** @import { ProviderRoute } from './failover-types.d.ts' */
 /** @import { Paths } from '#core/types.d.ts' */
 /**
  * @import {
@@ -28,6 +29,7 @@ const OWN_FIELDS = /** @type {const} */ ([
   'effort',
   'account',
   'accountFailover',
+  'fallbacks',
   'mode',
   'enabled',
 ]);
@@ -45,6 +47,7 @@ export const orchestratorSpecs = section => [
   {
     id: MAIN_ORCHESTRATOR,
     provider: section.provider,
+    ...(section.fallbacks && { fallbacks: section.fallbacks }),
     model: section.model,
     ...(section.effort !== undefined ? { effort: section.effort } : {}),
     account: section.account,
@@ -75,6 +78,7 @@ export const settingsFor = (section, id) => {
   return {
     ...section,
     ...spec,
+    fallbacks: spec.fallbacks,
     accountFailover: spec.accountFailover,
     effort: spec.effort,
   };
@@ -236,25 +240,35 @@ export const launchTarget = settings => ({
  * Show pending changes alongside the active session.
  * @param {OrchestratorSection} settings - Saved target
  * @param {import('./types.d.ts').Session|null} session - Running target
+ * @param {ProviderRoute} route - Where it runs during an outage
  */
-export const statusTarget = (settings, session) => ({
-  provider: session?.provider ?? settings.provider,
-  model: session ? session.model : settings.model,
-  effort: session ? session.effort : settings.effort,
-  configured: {
-    ...displayTarget(settings),
-    ...(settings.account && {
-      account: settings.account,
-      accountFailover: settings.accountFailover,
-    }),
-  },
-  ...(session &&
-    session.model !== settings.model && {
-      modelChange: `restart to apply ${settings.model ?? 'the provider default model'}`,
-    }),
-  ...(session &&
-    session.mode !== settings.mode && {
-      modeChange: `mode change pending: ${settings.mode} (applies on restart)`,
-    }),
-  mode: session?.mode ?? settings.mode,
-});
+export const statusTarget = (settings, session, route) => {
+  const { since, reason } = route;
+  const fallback = Boolean(session && route.alternate);
+  // A fallback runs its own default model; its saved target is not pending.
+  const pending = fallback ? null : session;
+  const { provider, model, effort, mode } = session ?? settings;
+  return {
+    provider,
+    model,
+    effort,
+    configured: {
+      ...displayTarget(settings),
+      fallbacks: settings.fallbacks,
+      ...(settings.account && {
+        account: settings.account,
+        accountFailover: settings.accountFailover,
+      }),
+    },
+    ...(fallback && { failover: { from: settings.provider, since, reason } }),
+    ...(pending &&
+      pending.model !== settings.model && {
+        modelChange: `restart to apply ${settings.model ?? 'the provider default model'}`,
+      }),
+    ...(pending &&
+      pending.mode !== settings.mode && {
+        modeChange: `mode change pending: ${settings.mode} (applies on restart)`,
+      }),
+    mode,
+  };
+};

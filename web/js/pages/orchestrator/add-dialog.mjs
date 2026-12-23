@@ -1,6 +1,7 @@
 import { DialogActions, Modal } from '../../components/dialog.mjs';
 import { SelectField, TextField } from '../../components/fields.mjs';
 import { TargetFields } from '../../components/model-picker.mjs';
+import { ProviderFallback } from '../../components/provider-fallback.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
@@ -12,6 +13,7 @@ const INITIAL = {
   id: '',
   account: '',
   accountFailover: false,
+  fallbacks: null,
   provider: 'claude',
   model: '',
   effort: '',
@@ -21,6 +23,14 @@ const MODE_OPTIONS = [
   { value: 'tmux', label: 'tmux (long-lived session)' },
   { value: 'headless', label: 'headless (one turn per wake-up)' },
 ];
+
+/** @param {any} draft - The form's values, empty where nothing was chosen */
+const orchestratorOf = ({ account, effort, model, ...draft }) => ({
+  ...draft,
+  account: account || null,
+  effort: effort || null,
+  model: model?.trim() || null,
+});
 
 /**
  * Adds an orchestrator with its own provider, model and mode.
@@ -42,14 +52,7 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
       const id = draft.id.trim();
       const saved = await edits.save(
         async ({ values }) => {
-          await api.post('/orchestrators', {
-            ...values,
-            id,
-            account: values.account || null,
-
-            effort: values.effort || null,
-            model: values.model?.trim() || null,
-          });
+          await api.post('/orchestrators', { ...orchestratorOf(values), id });
         },
         { reset: true }
       );
@@ -89,6 +92,7 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
       onChange=${edits.set('mode')}
       options=${MODE_OPTIONS}
     />
+    <${ProviderFallback} target=${draft} onChange=${edits.replace} />
     <${DialogActions} disabled=${edits.busy} onCancel=${onClose} label="Add" />
   <//>`;
 };

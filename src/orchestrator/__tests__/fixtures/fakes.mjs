@@ -305,7 +305,7 @@ export async function settle(rounds = 20) {
  * An orchestrator over fresh services, a fake tmux, a fake provider and a
  * manual clock; ticks run only when called.
  * @param
- * {{ provider?: ReturnType<typeof createFakeProvider>, leader?: boolean, spawn?: Spawner }}
+ * {{ alternatives?: Record<string,ProviderAdapter>, provider?: ReturnType<typeof createFakeProvider>, leader?: boolean, spawn?: Spawner }}
  * [options]
  */
 export async function createHarness(options = {}) {
@@ -339,7 +339,7 @@ export async function createHarness(options = {}) {
     ctx,
     spawn: options.spawn,
     tmux,
-    getProvider: () => provider,
+    getProvider: id => options.alternatives?.[id] ?? provider,
     sleep: async () => {},
     tickMs: 0,
     wakeDebounceMs: 0,

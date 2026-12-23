@@ -1,11 +1,13 @@
-import { usageLimitOf } from '#providers/limits.mjs';
 import { blameLogin } from '#providers/login-files.mjs';
 import { classifyFailure } from '#services/account-failure.mjs';
 
+import { leavesLogin, resolveLogin } from './cli-login.mjs';
+import { routeProvider } from './failover.mjs';
+import { staleCredential } from './provider-route.mjs';
 import { changeAccount, WAITING } from './replacement.mjs';
 import { providerReady } from './setup.mjs';
 import { endAlerts } from './start-backoff.mjs';
-import { dropPause, retryAt } from './usage-pause.mjs';
+import { endPause, PAUSED, retryAt } from './usage-pause.mjs';
 
 const SIGNED_OUT = 'signed out';
 
@@ -31,24 +33,47 @@ export async function reconcileAccount(...args) {
  * @param {import('./controller.mjs').Orchestrator} controller - Active instance
  * @param {import('#config/types.d.ts').Settings['orchestrator']} settings - Policy
  * @param {import('./types.d.ts').TmuxProbe | {state:'headless'}} current - What runs now
- * @param {()=>Promise<void>} launch - Start a fresh session
  */
-async function reconcile(controller, settings, current, launch) {
+async function reconcile(controller, settings, current) {
   const { runtime } = controller;
-  const { session, draftWait } = runtime;
+  const { draftWait } = runtime;
   runtime.draftWait = null;
   if (runtime.lastError?.startsWith(WAITING)) {
     runtime.lastError = null;
   }
-  const active = await runtime.activeSettings();
-  if (!session?.accountId) {
-    return providerReady(runtime, active);
+  const routed = await routeProvider(controller, current, draftWait);
+  if (routed !== null) {
+    return routed;
   }
-  const selected = await runtime.services.accounts.resolve(session.provider, {
-    pinned: active.account,
-    accountFailover: active.accountFailover,
-    prefer: session.accountId,
-  });
+  const { session } = runtime;
+  const active = await runtime.activeSettings();
+  const kept = await (session?.accountId
+    ? keepsSession(runtime, session, active)
+    : keepsLogin(runtime, active));
+  return (
+    kept ?? changeAccount(controller, settings, { session, current, draftWait })
+  );
+}
+
+/** The CLI's own login has no account to change, only one to leave it for.
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {import('#config/types.d.ts').Settings['orchestrator']} active - What runs
+ * @returns {Promise<boolean|null>} Whether the guard goes on, null to change
+ */
+async function keepsLogin(runtime, active) {
+  // The guard itself restarts a session that waits to sign in.
+  const waits = runtime.guard.screen?.kind === 'login';
+  const leaves = await leavesLogin(runtime, active);
+  return leaves && !waits ? null : providerReady(runtime, active);
+}
+
+/** @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {import('./types.d.ts').Session} session - What it runs on
+ * @param {import('#config/types.d.ts').Settings['orchestrator']} active - Its policy
+ * @returns {Promise<boolean|null>} Whether the guard goes on, null to change
+ */
+async function keepsSession(runtime, session, active) {
+  const selected = await resolveLogin(runtime, active);
   if (
     selected.reason?.endsWith(SIGNED_OUT) &&
     runtime.guard.screen?.kind === 'login'
@@ -64,15 +89,34 @@ async function reconcile(controller, settings, current, launch) {
       return true;
     }
   }
-  if (selected.account?.id === session.accountId) {
-    return providerReady(runtime, active);
+  return selected.account?.id === session.accountId &&
+    !staleCredential(session, selected.account)
+    ? providerReady(runtime, active)
+    : null;
+}
+
+/** Let another account or provider take over from a session that just hit its
+ * limit, before anyone is told of a pause that would end at once.
+ * @param {import('./controller.mjs').Orchestrator} controller - Active instance
+ * @param {import('./types.d.ts').GuardAction[]} actions - What the guard asks for
+ * @returns {Promise<boolean>} Whether they still apply: the session goes on
+ */
+export async function pauseStands(controller, actions) {
+  if (!actions.some(item => item.type === 'alert' && item.kind === PAUSED)) {
+    return true;
   }
-  return changeAccount(controller, settings, {
-    session,
-    current,
-    launch,
-    draftWait,
-  });
+  const { runtime, probe } = controller;
+  const { session } = runtime;
+  const current = await probe.check();
+  if (current.state !== 'unknown') {
+    const settings = await runtime.orchestratorSettings();
+    await reconcileAccount(controller, settings, current);
+  }
+  const stands = runtime.session === session;
+  if (stands && runtime.guard.usageLimit) {
+    runtime.guard.usageLimit.announced = true;
+  }
+  return stands;
 }
 
 /** @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
@@ -100,16 +144,22 @@ async function keepsAccount({ services }, { provider, accountId }, policy) {
 
 /** @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
  * @param {import('./types.d.ts').GuardState} next - Updated guard
- * @param {import('./types.d.ts').PaneObservation['account']} account - The
- * account its CLI waits to sign in
+ * @param {import('./types.d.ts').PaneObservation} observation - What the pane
+ * shows, with the account its CLI waits to sign in
  */
-async function observeSignIn(runtime, next, account) {
-  const waited = runtime.guard.screen?.kind === 'login';
-  const waits = next.screen?.kind === 'login';
+async function observeSignIn(runtime, next, { account, unconfirmed = false }) {
+  const before = runtime.guard.screen;
+  const waited = before?.kind === 'login';
+  const { screen } = next;
+  const waits = screen?.kind === 'login';
   if (waited && !waits && runtime.lastError?.endsWith(SIGNED_OUT)) {
     runtime.lastError = null;
   }
-  if (waited || !waits || !account) {
+  if (!waits || (waited && !before.unconfirmed)) {
+    return;
+  }
+  next.screen = { ...screen, unconfirmed };
+  if (unconfirmed || !account) {
     return;
   }
   runtime.lastError ??= `account ${account.label} is ${SIGNED_OUT}`;
@@ -120,12 +170,12 @@ async function observeSignIn(runtime, next, account) {
 
 /** @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
  * @param {import('./types.d.ts').GuardState} next - Updated guard
- * @param {import('./types.d.ts').PaneObservation['account']} [account] - The
- * account its CLI waits to sign in
+ * @param {import('./types.d.ts').PaneObservation} observation - What the pane
+ * shows
  */
-export async function observeAccount(runtime, next, account) {
+export async function observeAccount(runtime, next, observation) {
   const { session } = runtime;
-  await observeSignIn(runtime, next, account);
+  await observeSignIn(runtime, next, observation);
   const { usageLimit } = next;
   const known = runtime.guard.usageLimit;
   if (
@@ -160,7 +210,7 @@ export async function carryPause(runtime, provider, accountId) {
     (login.provider !== provider ||
       (accountId !== undefined && login.accountId !== accountId))
   ) {
-    await dropPause(runtime);
+    await endPause(runtime);
   }
   return runtime.guard.usageLimit;
 }
@@ -190,12 +240,14 @@ export async function startPause(runtime, settings, prefer) {
  * @param {import('./headless-driver.mjs').HeadlessDriver} driver - Its driver
  * @param {import('./types.d.ts').Prepared} prepared - What the turn ran with
  * @param {string} error - Why it failed
+ * @param {import('#providers/types.d.ts').UsageLimit | null} limited - The usage limit it hit
  */
-export async function blameTurn(driver, { adapter, account, logins }, error) {
+export async function blameTurn(driver, prepared, error, limited) {
+  const { adapter, account, logins } = prepared;
   if (!account) {
     return;
   }
-  const { runtime, limited } = driver;
+  const { runtime } = driver;
   const again = driver.renewed === account.id;
   const signedOut = !limited && classifyFailure(error) === 'auth';
   const renewed = await blameLogin(
@@ -204,22 +256,4 @@ export async function blameTurn(driver, { adapter, account, logins }, error) {
     () => runtime.blameAccount(account.id, error, limited)
   );
   driver.renewed = renewed ? account.id : null;
-}
-
-/** Read the limit a headless turn hit. Any other failure ends a pause, so the
- * guard's usual wakes take over.
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
- * @param {string} error - Why the turn failed
- * @param {string} provider - What it ran on
- * @param {{id:string}|null} account - Its account
- */
-export async function turnLimit(runtime, error, provider, account) {
-  const limit = usageLimitOf(error, runtime.clock.now());
-  if (!limit && runtime.guard.usageLimit) {
-    await dropPause(runtime);
-    await runtime.publishUsageLimit();
-  }
-  return (
-    limit && { ...limit, login: { provider, accountId: account?.id ?? null } }
-  );
 }

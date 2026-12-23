@@ -317,10 +317,20 @@ A provider account can run out of usage: Claude's weekly and 5-hour limits, Code
 exhausted quota. The CLI then refuses every prompt until the limit resets, which is not the same as
 being idle.
 
-The orchestrator is paused when its newest reply in the pane is the provider's limit notice
+The orchestrator is at its limit when its newest reply in the pane is the provider's limit notice
 (`⎿  You've hit your weekly limit · resets Dec 19, 12am (UTC)`), or, headless, when its last turn
-failed on one. An old notice above a newer prompt doesn't count, and neither does a message that
-only quotes the words. While it is paused, the guard:
+failed on one. An old notice above a newer prompt doesn't count, nor one that a resumed conversation
+shows in its first 30 seconds, and neither does a message that only quotes the words. Then, once its
+prompt is empty:
+
+1. another account of the provider takes over, drawn by [weight](providers.md#account-weights),
+   never one of weight 0. That also holds for an orchestrator on the CLI's own login once you add an
+   account;
+2. if none is free, [another provider](providers.md#failover-to-another-provider) does, if you
+   turned that on;
+3. if none can, it waits for the reset and tries again once.
+
+While it waits, for the reset or for a draft in its prompt, it is paused, and the guard:
 
 - sends no nudge or heartbeat, doesn't restart it and raises no `orchestrator.stale` alert;
 - raises one `orchestrator.usage_limited` alert per pause, to every channel whatever the progress
@@ -331,13 +341,18 @@ only quotes the words. While it is paused, the guard:
   on a limit, which no prompt gets past, a restart that continues the conversation takes the nudge's
   place. Any other prompt that holds the retry back raises `orchestrator.prompt`. A headless
   orchestrator keeps the events that arrive until then for the turn after the retry;
-- ends the pause when the session is busy two ticks in a row or spends tokens again, and raises
-  `orchestrator.usage_restored` with how long the pause lasted. Moving to another account or
-  provider also ends it, and so does a headless turn that fails for another reason.
+- ends the pause when the session is busy two ticks in a row, spends tokens again or sits at an
+  empty prompt for two ticks after a retry that was not refused, or when another account takes over,
+  and raises `orchestrator.usage_restored` with how long the pause lasted. A move to another
+  provider ends it with `orchestrator.moved` instead. A headless turn that fails for another reason
+  ends it too.
 
-[`orchestrator.guard.usageLimitAlert`](configuration.md#orchestrator) turns the two alerts off; the
-pause stays. Someone who writes in a chat during a pause gets one reply per pause saying so and when
-the limit resets; the message is saved as a request as usual.
+Another account or provider that takes over at once leaves no pause to tell of, so only the move to
+another provider raises an alert.
+[`orchestrator.guard.usageLimitAlert`](configuration.md#orchestrator) turns the two alerts of a
+pause off; the pause stays. Someone who writes in a chat during a pause gets one reply per pause
+saying so and when the limit resets; the message is saved as a request as usual. An orchestrator
+that ended because every provider waits counts as paused until the first limit resets.
 
 A job that fails on a usage limit puts its account on a cooldown until the reset, or for an hour
 when the notice gives no reset. The job goes back to the queue without using up an attempt; after
@@ -352,6 +367,7 @@ which account a job waits for and until when. A reset or a new credential ends a
 | ----------------------------- | ----- | --------------------------------------------------------------------- |
 | `orchestrator.usage_limited`  | warn  | The orchestrator is paused on a usage limit, once per pause           |
 | `orchestrator.usage_restored` | info  | The pause ended, with its length                                      |
+| `orchestrator.moved`          | warn  | It runs on another provider, or none can run; info once it is back    |
 | `executor.provider_exhausted` | warn  | Every account for a provider's automatic runs waits for a reset, once |
 | `executor.provider_available` | info  | An account of that provider is available again                        |
 
@@ -361,13 +377,15 @@ orchestrator's status, `GET /api/v1/status` and `get_live_status` carry its acco
 `usageWindows`.
 
 The pause is in the orchestrator's status as `usageLimited`: `{ text, resetsAt, since }`, or `null`.
-`resetsAt` is `null` when the notice gave no reset or the provider still refuses after it.
-`GET /api/v1/orchestrator/status`, `GET /api/v1/status` (under `orchestrator`) and
-`get_live_status` report it, and the dashboard's overview shows a banner while it lasts.
+`resetsAt` is `null` when the notice gave no reset or the provider still refuses after it, and the
+first reset when every provider waits. `GET /api/v1/orchestrator/status`, `GET /api/v1/status`
+(under `orchestrator`) and `get_live_status` report it, and the dashboard's overview shows a banner
+while it lasts.
 
 ### Several orchestrators
 
-One orchestrator is one provider account, and its usage limit stops all planning until it resets.
+One orchestrator is one conversation on one provider account, and when nothing can take over at its
+usage limit, all planning stops until the reset.
 `orchestrator.instances` adds more orchestrators, each with its own provider, model and account, so
 they share the work and the limits ([configuration](configuration.md#orchestrator),
 [`vespiary orchestrators`](cli.md#orchestrators)). The section's own fields stay the orchestrator

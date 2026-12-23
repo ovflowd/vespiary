@@ -1,4 +1,3 @@
-import { unavailable } from '#core/errors.mjs';
 import { commandsOf } from '#security/deployed-hooks.mjs';
 
 import { carryPause, observeAccount } from './account.mjs';
@@ -7,11 +6,10 @@ import {
   EXIT_LINES,
   NO_PANE_HINTS,
   QUICK_EXIT_MS,
-  STARTING_GRACE_MS,
 } from './constants.mjs';
 import { detectDecision, finalPaneReply } from './decisions.mjs';
 import { manageDoctor } from './doctor.mjs';
-import { evaluateGuard, initialGuardState } from './guard.mjs';
+import { evaluateGuard, renewedGuardState } from './guard.mjs';
 import { launchTarget } from './instances.mjs';
 import * as panes from './pane.mjs';
 import { endAlerts, StartBackoff } from './start-backoff.mjs';
@@ -20,10 +18,14 @@ import {
   buildInteractiveInvocation,
   hookRefresh,
   describeQuickExit as quickExit,
+  lastStart,
+  paneStart,
+  saveStart,
   startTmuxSession,
 } from './tmux-launch.mjs';
+import { settleUncertain } from './tmux-receipt.mjs';
 import { TranscriptUsage } from './transcript-usage.mjs';
-import { deliverQueuedToPane, settleUncertain } from './wake-events.mjs';
+import { deliverQueuedToPane } from './wake-events.mjs';
 import { beforeDelivery, sendWake } from './wake.mjs';
 
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -72,6 +74,8 @@ export class TmuxDriver {
    * @param {object} deps - What the driver works with
    * @param {OrchestratorRuntime} deps.runtime - The shared runtime
    * @param {SessionSetup} deps.setup - Prepares sessions
+   * @param {(actions: GuardAction[]) => Promise<boolean>} deps.stands - Whether
+   * the session goes on after the guard looked at it
    * @param {(reason: string) => Promise<void>} deps.relaunch - Controller launch policy
    * @param {Tmux} deps.tmux - The tmux session
    * @param {(ms: number) => Promise<void>} deps.sleep - Waits
@@ -85,6 +89,7 @@ export class TmuxDriver {
     this.setup = deps.setup;
     this.tmux = deps.tmux;
     this.captureInput = panes.inputReader(this.tmux);
+    this.stands = deps.stands;
     this.relaunch = deps.relaunch;
     this.sleep = deps.sleep;
     this.typeDelayMs = deps.typeDelayMs;
@@ -94,31 +99,29 @@ export class TmuxDriver {
   }
 
   /**
-   * The key the start of a provider's session is saved under.
-   *
-   * @param {string} providerId - The provider
-   * @returns {string} The key
-   */
-  #startedKey(providerId) {
-    return `started:${this.runtime.nodeId}:${providerId}`;
-  }
-
-  /**
    * Records a session that just started: its start, its usage, and a fresh
    * guard.
    *
    * @param {Prepared} prepared - The prepared session
-   * @param {string} reason - Why it started
+   * @param {{ reason: string, continued: boolean }} start - Why it started, and
+   * whether it continues the last conversation
    * @returns {Promise<Session>} The session
    */
-  async #recordStart({ adapter, account, build, settings }, reason) {
+  async #recordStart(
+    { adapter, account, build, settings },
+    { reason, continued }
+  ) {
     const { runtime } = this;
-    const accountId = account?.id ?? null;
+    const now = runtime.clock.now();
+    const login = {
+      accountId: account?.id ?? null,
+      credential: account?.fingerprint,
+    };
     const gated = build.gateCommand !== null;
     const target = launchTarget({ ...settings, mode: 'tmux' });
-    await runtime.kvSet(this.#startedKey(adapter.id), {
+    await saveStart(runtime, adapter.id, {
       target,
-      accountId,
+      ...login,
       gated,
       hookCommands: commandsOf(build),
     });
@@ -135,24 +138,21 @@ export class TmuxDriver {
     );
     // A new session on a limited account is limited too; busy or spending
     // tokens ends the pause, with one restored alert.
-    const usageLimit = await carryPause(runtime, adapter.id, accountId);
+    const usageLimit = await carryPause(runtime, adapter.id, login.accountId);
     runtime.guard = {
-      ...initialGuardState(runtime.clock.now()),
-      lastRestartAt: runtime.guard.lastRestartAt,
-      doctor: runtime.guard.doctor,
-      alerts: runtime.guard.alerts,
-      recoveredKeys: runtime.guard.recoveredKeys,
+      ...renewedGuardState(runtime.guard, now),
+      continuedAt: continued ? now : 0,
       usageLimit,
     };
     runtime.lastError = null;
-    await runtime.signIn.begin({ adopted: false, accountId });
+    await runtime.signIn.begin({ adopted: false, ...login });
     this.#exitText = '';
     this.#exitProvider = null;
 
     return {
       ...target,
-      accountId,
-      startedAt: runtime.clock.now(),
+      ...login,
+      startedAt: now,
       reason,
       gated,
     };
@@ -167,15 +167,9 @@ export class TmuxDriver {
    */
   async launch({ reason, resume }) {
     const { runtime } = this;
-    const leading = await runtime.stillLeader(
-      'starting the orchestrator session'
-    );
-    if (!leading) {
-      throw unavailable('this node no longer leads the cluster');
-    }
-
+    await runtime.ensureMayStart();
     const current = await runtime.activeSettings();
-    const started = await runtime.kvGet(this.#startedKey(current.provider));
+    const started = await lastStart(runtime, current.provider);
     const prepared = await this.setup.prepare('tmux', {
       preferAccount: started?.accountId,
     });
@@ -192,7 +186,7 @@ export class TmuxDriver {
     });
     const cursor = await startTmuxSession(this, prepared, invocation);
     this.#wakeRequests = requests;
-    const session = await this.#recordStart(prepared, reason);
+    const session = await this.#recordStart(prepared, { reason, continued });
     const env = prepared.envFor(invocation);
     await this.usage.start(prepared.adapter, accountId, { cursor, env });
     runtime.session = session;
@@ -209,11 +203,11 @@ export class TmuxDriver {
    *
    * @returns {Promise<Session>} The adopted session
    */
-  async #adopt() {
+  async adopt() {
     const { runtime } = this;
-    const settings = await runtime.orchestratorSettings();
-    const started = await runtime.kvGet(this.#startedKey(settings.provider));
-    const accountId = await this.usage.adopt(settings.provider);
+    const { settings, started } = await paneStart(runtime);
+    const counted = await this.usage.adopt(settings.provider);
+    const accountId = started?.accountId ?? counted;
     const stale = await this.setup.staleHooks(settings, started?.hookCommands);
     await runtime.signIn.begin({ adopted: true, accountId });
     runtime.log.info('adopted the running orchestrator session');
@@ -222,6 +216,7 @@ export class TmuxDriver {
       ...(started?.target ?? launchTarget(settings)),
       mode: 'tmux',
       accountId,
+      credential: started?.credential,
       startedAt: runtime.clock.now(),
       reason: ADOPTED,
       // Without a record of its start the session is not known to have the
@@ -261,7 +256,7 @@ export class TmuxDriver {
   async #restart({ reason, by, launchReason }) {
     await this.kill();
     await this.runtime.logRestart(reason, by);
-    await this.relaunch(launchReason);
+    await this.#autoStart(launchReason);
   }
 
   /**
@@ -408,7 +403,7 @@ export class TmuxDriver {
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
     const next = beforeDelivery(runtime.guard, result);
-    await observeAccount(runtime, next, observed.account);
+    await observeAccount(runtime, next, observed);
     runtime.observe(result.idleMs, gathered, {
       busy: view.busy,
       dialog: view.dialog || view.prompt !== null,
@@ -453,7 +448,7 @@ export class TmuxDriver {
     }
 
     if (!runtime.session) {
-      runtime.session = await this.#adopt();
+      runtime.session = await this.adopt();
     }
 
     const session = runtime.session;
@@ -468,6 +463,10 @@ export class TmuxDriver {
 
     const activity = await this.usage.collect();
     const { result, view, pending } = await this.#watch(session, activity);
+    const stands = await this.stands(result.actions);
+    if (!stands) {
+      return;
+    }
     const sent = await deliverQueuedToPane(this);
     if (sent) {
       return;
@@ -484,31 +483,7 @@ export class TmuxDriver {
       return;
     }
 
-    await this.#publishState(view, result);
-  }
-
-  /**
-   * Publish the observed state after deliveries have settled.
-   * @param {PaneView} view - Captured controls
-   * @param {GuardResult} result - Guard pass
-   */
-  async #publishState(view, result) {
-    const { runtime } = this;
-    const starting =
-      runtime.state === 'starting' &&
-      !view.busy &&
-      !view.ready &&
-      result.idleMs < STARTING_GRACE_MS;
-    if (runtime.guard.wakeReason === 'nudge pending submit') {
-      await runtime.setState('nudge pending submit');
-      return;
-    }
-    const status =
-      result.status === 'nudge pending submit' ? 'idle' : result.status;
-    const reason = status === 'needs_login' ? runtime.lastError : null;
-    await runtime.setState(starting ? 'starting' : status, {
-      ...(reason && { reason }),
-    });
+    await runtime.publishState(view, result);
   }
 
   /**

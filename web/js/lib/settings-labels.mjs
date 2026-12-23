@@ -23,11 +23,11 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'mergeQueue.queueReviewedWork':
     'Add reviewed work automatically unless the queue has a manual enrollment override.',
   'gitPolicy.deleteMerged':
-    'Delete verified job branches merged into the GitHub default branch.',
+    'Delete GitHub job branches once their work is on the target branch.',
   'gitPolicy.ownershipMaxAgeMinutes':
-    'Maximum gap between branch observations. Cleanup runs every 30 minutes.',
+    'Receipt freshness for branch observations. Gaps do not block cleanup.',
   'gitPolicy.retentionDays':
-    'Stored preference. Expiry is inactive and unmerged work stays on the remote.',
+    'Days to keep a branch after its work landed. Zero keeps them all.',
   'gitPolicy.delivery':
     'Pull requests require a GitHub account. Queue delivery alerts the owner. Enroll reviewed jobs in the merge queue.',
   'gitPolicy.prePush':

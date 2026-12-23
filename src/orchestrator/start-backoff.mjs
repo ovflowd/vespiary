@@ -40,6 +40,11 @@ export class StartBackoff {
     return this.runtime.clock.now() < this.#nextAt;
   }
 
+  /** Whether it failed to start again after a first retry. */
+  get keepsFailing() {
+    return this.#failures > 1;
+  }
+
   /**
    * Counts a failed start, backs off before the next one, and marks the
    * orchestrator failed, alerting the humans while it keeps failing and no

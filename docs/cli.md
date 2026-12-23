@@ -502,6 +502,7 @@ vespiary orchestrators add work claude --account acc_01...   # a second Claude a
 vespiary orchestrators add night codex:gpt-5 --mode headless
 vespiary orchestrators ls                    # state, claims, usage limit, tokens today
 vespiary orchestrators set work --enabled off
+vespiary orchestrators set work --fallbacks grok,codex   # where it goes during an outage
 vespiary orchestrators restart work
 vespiary orchestrators attach work           # its tmux session; Ctrl-b d detaches
 vespiary orchestrators rm night              # ends its session and revokes its token

@@ -6,7 +6,7 @@ import { localUrl } from '#core/net.mjs';
 import { every } from '#core/schedule.mjs';
 import { getProvider as lookup } from '#providers/registry.mjs';
 
-import { reconcileAccount } from './account.mjs';
+import { pauseStands, reconcileAccount } from './account.mjs';
 import { chatViewOf } from './chat-view.mjs';
 import {
   DISABLED,
@@ -20,22 +20,25 @@ import {
 import { subscribeEvents } from './controller-events.mjs';
 import { soloCoordinator } from './coordinator.mjs';
 import { doctorSummary } from './doctor-policy.mjs';
+import { manualRoute } from './failover.mjs';
 import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
 import { statusTarget, identityOf } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
 import { manualWake } from './manual-wake.mjs';
 import { maskedCapture, viewableCapture } from './pane.mjs';
+import { takeRoute } from './provider-route.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionProbe } from './session-probe.mjs';
 import { providerReady, SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux-driver.mjs';
+import { sessionWindows } from './windows-poll.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
-/** @import { ObservedWindow } from '#providers/types.d.ts' */
 /**
  * @import {
  *   Actor,
+ *   GuardAction,
  *   OrchestratorDeps,
  *   OrchestratorStatus,
  * } from './types.d.ts'
@@ -81,6 +84,8 @@ export class Orchestrator {
       identity,
       settingsOf: runtime.activeSettings.bind(runtime),
     });
+    /** @param {GuardAction[]} actions - What the guard asks for */
+    const stands = actions => pauseStands(this, actions);
     this.id = identity.id;
     this.coordinator = coordinator;
     this.ctx = ctx;
@@ -90,8 +95,9 @@ export class Orchestrator {
     this.tmuxDriver = new TmuxDriver({
       runtime,
       setup,
+      stands,
       tmux,
-      relaunch: this.#launch.bind(this),
+      relaunch: this.launch.bind(this),
       sleep: deps.sleep ?? sleep,
       typeDelayMs: deps.typeDelayMs ?? TYPE_DELAY_MS,
       nodePath: deps.nodePath ?? process.execPath,
@@ -100,6 +106,7 @@ export class Orchestrator {
     this.headless = new HeadlessDriver({
       runtime,
       setup,
+      stands,
       spawn: deps.spawn,
       wakeDebounceMs: deps.wakeDebounceMs ?? WAKE_DEBOUNCE_MS,
     });
@@ -129,7 +136,7 @@ export class Orchestrator {
    * exit clear it first, so the saved mode takes effect.
    * @param {string} reason - Why the session starts
    */
-  async #launch(reason) {
+  async launch(reason) {
     const previous = await this.probe.check();
     if (previous.state !== 'absent') {
       return;
@@ -173,9 +180,7 @@ export class Orchestrator {
     if (current.state === 'unknown') {
       return;
     }
-    const ready = await reconcileAccount(this, settings, current, () =>
-      this.#launch('account changed')
-    );
+    const ready = await reconcileAccount(this, settings, current);
     if (!ready) {
       return;
     }
@@ -234,15 +239,12 @@ export class Orchestrator {
   }
 
   /**
-   * The orchestrator's settings, refusing an action while it is disabled.
+   * Refuses a nudge while the orchestrator is disabled or cannot run.
    *
-   * @param {boolean} [active] - Check a running session for a nudge
-   * @returns {Promise<Settings['orchestrator']>} The settings
+   * @returns {Promise<void>}
    */
-  async #enabledSettings(active = false) {
-    const settings = await (active
-      ? this.runtime.activeSettings()
-      : this.runtime.orchestratorSettings());
+  async #ensureReady() {
+    const settings = await this.runtime.activeSettings();
     if (!settings.enabled) {
       throw conflict(DISABLED);
     }
@@ -251,7 +253,6 @@ export class Orchestrator {
     if (!ready) {
       throw conflict('Check provider settings and terms in the dashboard');
     }
-    return settings;
   }
 
   /**
@@ -315,23 +316,6 @@ export class Orchestrator {
   }
 
   /**
-   * The usage windows last seen for the session's account, or for the
-   * provider's own login.
-   *
-   * @param {string} provider - The provider the settings select
-   * @returns {Promise<ObservedWindow[]>} The windows
-   */
-  async #usageWindows(provider) {
-    const session = this.runtime.session;
-    const record = await this.runtime.services.usageWindows.get({
-      provider: session?.provider ?? provider,
-      accountId: session?.accountId ?? null,
-    });
-
-    return record?.windows ?? [];
-  }
-
-  /**
    * Ends this orchestrator for good, as it was removed from the settings: its
    * session, its controller and its token.
    *
@@ -353,7 +337,7 @@ export class Orchestrator {
     const settings = await runtime.orchestratorSettings();
     const { session, lastObservation, guard } = runtime;
     const { lastTurn } = this.headless;
-    const usageWindows = await this.#usageWindows(settings.provider);
+    const usageWindows = await sessionWindows(runtime, settings.provider);
 
     const usageToday = await runtime.usageToday();
 
@@ -367,8 +351,8 @@ export class Orchestrator {
       node: runtime.nodeId,
       enabled: settings.enabled,
       stoppedManually: runtime.manualStop,
-      ...statusTarget(settings, session),
-      session: session ? { ...session } : null,
+      ...statusTarget(settings, session, runtime.route),
+      session: session ? { ...session, credential: undefined } : null,
       busy: lastObservation.busy,
       dialog: lastObservation.dialog,
       screen: lastObservation.screen,
@@ -396,16 +380,26 @@ export class Orchestrator {
   }
 
   /**
+   * Where a start by hand runs, refusing it when nothing can. Clears a manual
+   * stop and looks for the CLIs again.
+   */
+  async #startRoute() {
+    this.#ensureActive();
+    this.setup.redetectNext();
+    const route = await manualRoute(this);
+    await this.runtime.setManualStop(false);
+
+    return route;
+  }
+
+  /**
    * Starts the session a human asked for, clearing a manual stop.
    *
    * @param {Actor} actor - Who started it
    * @returns {Promise<OrchestratorStatus>} The status
    */
   async startSession(actor) {
-    this.#ensureActive();
-    await this.#enabledSettings();
-    await this.runtime.setManualStop(false);
-    this.setup.redetectNext();
+    const route = await this.#startRoute();
     await this.runtime.serial(async () => {
       const current = await this.probe.check();
       if (current.state !== 'absent') {
@@ -413,7 +407,8 @@ export class Orchestrator {
       }
       this.runtime.session = null;
       await this.tmuxDriver.starts.reset('Orchestrator started by hand');
-      await this.#launch(`${actor.by} started it`);
+      await takeRoute(this.runtime, route);
+      await this.launch(`${actor.by} started it`);
     });
 
     return this.status();
@@ -446,16 +441,17 @@ export class Orchestrator {
    */
   async restart(actor) {
     const { runtime } = this;
-    this.#ensureActive();
-    await this.#enabledSettings();
-    await this.runtime.setManualStop(false);
-    this.setup.redetectNext();
+    const route = await this.#startRoute();
     await this.probe.restart(async () => {
       await this.stopCurrent();
+      // A turn that did not stop still runs where it was sent.
+      if (!runtime.session) {
+        await takeRoute(runtime, route);
+      }
       await runtime.logRestart('manual', actor.by);
       runtime.guard = { ...runtime.guard, lastRestartAt: runtime.clock.now() };
 
-      await this.#launch(`${actor.by} restarted it`);
+      await this.launch(`${actor.by} restarted it`);
     });
 
     return this.status();
@@ -473,7 +469,7 @@ export class Orchestrator {
   async nudge({ by, text }) {
     this.#ensureActive();
     await this.runtime.serial(async () => {
-      await this.#enabledSettings(true);
+      await this.#ensureReady();
       if (this.runtime.manualStop) {
         throw conflict(STOPPED);
       }

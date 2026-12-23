@@ -48,6 +48,7 @@ const recoveries = new Map([
   ['node.recovered', 'node.stale'],
   ['executor.provider_available', 'executor.provider_exhausted'],
   ['orchestrator.usage_restored', 'orchestrator.usage_limited'],
+  ['orchestrator.moved', 'orchestrator.usage_limited'],
   ['orchestrator.prompt_cleared', 'orchestrator.prompt'],
   ['disk.normal', 'disk'],
   ['usage.normal', 'usage.high'],

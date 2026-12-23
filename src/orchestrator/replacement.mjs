@@ -1,12 +1,12 @@
-import { ACCOUNT_WAIT_ALERT_MS, LIVE_LINES, REDRAW_MS } from './constants.mjs';
+import { ACCOUNT_WAIT_ALERT_MS, REDRAW_MS } from './constants.mjs';
+import { unconfirmedLogin } from './login-screen.mjs';
 import { classifyPane, promptInput } from './pane.mjs';
 import { providerReady } from './setup.mjs';
-import { dropPause, limitMenu } from './usage-pause.mjs';
+import { endPause, limitMenu } from './usage-pause.mjs';
 
 /** @import { Orchestrator } from './controller.mjs' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { Settings } from '#config/types.d.ts' */
-/** @import { PaneHints } from '#providers/types.d.ts' */
 /** @import { GuardState, Session, TmuxProbe } from './types.d.ts' */
 
 export const WAITING = 'Account change is waiting: ';
@@ -14,20 +14,6 @@ export const WAITING = 'Account change is waiting: ';
 const DRAFT = 'draft in prompt';
 
 const UNREADABLE = 'no readable prompt';
-
-/**
- * Codex replaces its composer with a sign-in screen, whose own `›` only marks
- * a numbered option. A composer still in view means a reply quotes the screen.
- * @param {string} text - Captured terminal
- * @param {PaneHints} hints - Provider markers
- */
-const quotedScreen = (text, hints) =>
-  hints.composer === 'codex' &&
-  text
-    .trimEnd()
-    .split('\n')
-    .slice(-LIVE_LINES)
-    .some(line => /^›\s+(?!\d+\.\s)\S/u.test(line));
 
 /**
  * An automatic wake left in the prompt is still queued, or rebuilt from its
@@ -54,12 +40,16 @@ const promptBlocker = async (driver, session) => {
   const view = classifyPane(text, hints, runtime.clock.now());
   // A CLI signed out beside its live prompt can still hold a draft.
   if (view.screen && !view.ready) {
-    return quotedScreen(text, hints) ? UNREADABLE : undefined;
+    const login =
+      view.screen === 'login' && !unconfirmedLogin(driver, view, text, hints);
+    return login ? undefined : UNREADABLE;
   }
   if (limitMenu(view.prompt)) {
     return undefined;
   }
-  if (view.busy) {
+  // The guard has yet to record that a message was answered. Without that, the
+  // new session would get it again.
+  if (view.busy || driver.pendingTurn) {
     return 'agent busy';
   }
   if (view.dialog || view.prompt) {
@@ -77,12 +67,12 @@ const promptBlocker = async (driver, session) => {
  * nothing. The transcripts are read first, so nothing slow runs between that
  * look and the end.
  * @param {Orchestrator} controller - Active instance
- * @param {Session} session - What it runs on
+ * @param {Session | null} session - What it runs on, unknown for an ended pane
  * @param {TmuxProbe | {state:'headless'}} current - What runs now
  * @returns {Promise<string|undefined>} Why the session was kept
  */
-const endSession = async (controller, session, current) => {
-  if (current.state !== 'present' || current.pane.dead) {
+export const endSession = async (controller, session, current) => {
+  if (!session || current.state !== 'present' || current.pane.dead) {
     await controller.stopCurrent();
     return undefined;
   }
@@ -131,39 +121,48 @@ const reportDraft = async (runtime, previous) => {
 };
 
 /**
+ * Keep the old session, and show in the status why.
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {string} blocker - What holds the change
+ * @param {OrchestratorRuntime['draftWait']} draftWait - The wait so far
+ */
+export const reportBlocker = async (runtime, blocker, draftWait) => {
+  runtime.lastError = WAITING + blocker;
+  if (blocker === DRAFT) {
+    await reportDraft(runtime, draftWait);
+  }
+};
+
+/**
  * Move to the account the settings now select, unless text in the live prompt
  * would die with the session.
  * @param {Orchestrator} controller - Active instance
  * @param {Settings['orchestrator']} settings - Policy
  * @param {object} change - The change
- * @param {Session} change.session - What it runs on
+ * @param {Session | null} change.session - What it runs on
  * @param {TmuxProbe | {state:'headless'}} change.current - What runs now
- * @param {() => Promise<void>} change.launch - Start a fresh session
  * @param {OrchestratorRuntime['draftWait']} change.draftWait - The wait so far
  * @returns {Promise<boolean>} Whether the guard may go on with the old session
  */
 export const changeAccount = async (
   controller,
   settings,
-  { session, current, launch, draftWait }
+  { session, current, draftWait }
 ) => {
   const { runtime } = controller;
   const blocker = await endSession(controller, session, current);
   if (blocker) {
-    runtime.lastError = WAITING + blocker;
-    if (blocker === DRAFT) {
-      await reportDraft(runtime, draftWait);
-    }
+    await reportBlocker(runtime, blocker, draftWait);
     // The guard still reports dialogs and never types over a draft.
     return true;
   }
   if (runtime.session) {
     return false;
   }
-  await dropPause(runtime);
   const runnable = await providerReady(runtime, settings);
   if (runnable) {
-    await launch();
+    await endPause(runtime);
+    await controller.launch('account changed');
   }
   return false;
 };

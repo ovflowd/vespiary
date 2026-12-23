@@ -150,6 +150,7 @@ export const screenPass = (state, observation, { now, pending }) => {
   const restarts =
     login &&
     observation.accountReady === true &&
+    !observation.unconfirmed &&
     !observation.draft &&
     now - state.lastRestartAt >= SCREEN_RESTART_MIN_MS;
   const alert = trackScreen(state, observation, { now, restarts });

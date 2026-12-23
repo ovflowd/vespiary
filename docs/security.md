@@ -734,7 +734,9 @@ the checkout's `.claude/settings*.json` or `.mcp.json` ([providers.md](providers
 
 The gate is a seatbelt, not a sandbox. It matches the text of a command, so it stops mistakes and
 prompt-injected one-liners. It doesn't stop an agent that sets out to get around it with a script,
-another binary or an encoded command. Providers other than Claude Code have no hook at all.
+another binary or an encoded command. Providers other than Claude Code have no hook at all. An
+orchestrator that [moves to another provider](providers.md#failover-to-another-provider) during an
+outage works without the gate until it returns. That is why it moves only once you turn it on.
 
 Beyond the gate:
 

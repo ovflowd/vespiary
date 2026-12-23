@@ -366,10 +366,20 @@ describe('orchestrators routes', () => {
     ]);
     const mainChanged = await call('PATCH', '/orchestrators/main', {
       enabled: false,
+      fallbacks: ['grok'],
     });
     assert.equal(mainChanged.status, 200);
+    assert.deepEqual(mainChanged.json.configured.fallbacks, ['grok']);
     const afterMain = await daemon.services.settings.get('orchestrator');
     assert.equal(afterMain.enabled, false);
+    const unknown = await call('PATCH', '/orchestrators/main', {
+      fallbacks: ['gemini'],
+    });
+    assert.equal(unknown.status, 400);
+    const usual = await call('PATCH', '/orchestrators/main', {
+      fallbacks: null,
+    });
+    assert.equal(usual.json.configured.fallbacks, undefined);
 
     const started = await call('POST', '/orchestrators/second/start', {});
     assert.equal(started.status, 200);

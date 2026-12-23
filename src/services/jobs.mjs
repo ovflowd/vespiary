@@ -59,6 +59,28 @@ import {
  * } from './types.d.ts'
  */
 
+/** Read branch dependencies without loading prompts, results or per-job trees.
+ * @param {ServiceDeps} deps - Primary
+ * @param {string} project - Project id */
+async function branchHistory({ store }, project) {
+  const rows = await store.all(
+    `SELECT j.id,j.project_id,j.branch,j.base_ref,j.kind,j.parent_id,j.state,
+            j.updated_at,j.finished_at,j.metadata,j.review_root,j.review_status,j.review_data,
+            COALESCE(j.review_series_id,j.id) AS series
+       FROM jobs j WHERE j.project_id=?`,
+    [project]
+  );
+  const links = await store.all(
+    `SELECT r.related_id FROM job_relations r JOIN jobs j ON j.id=r.job_id
+      WHERE j.project_id=? AND j.state NOT IN ${sqlList(HISTORY_STATES)} AND r.relation<>'references'`,
+    [project, ...HISTORY_STATES]
+  );
+  return {
+    jobs: rows.map(row => ({ ...toJob(row), series: String(row.series) })),
+    sources: links.map(row => String(row.related_id)),
+  };
+}
+
 /** Batch the display fields for queue polls, tolerating deleted jobs.
  * @param {ServiceDeps} deps - Job store
  * @param {string[]} ids - Work and review ids */
@@ -364,6 +386,7 @@ export const createJobsService = (deps, { projects }) =>
       setStack,
       mergeLabels,
       projectsOf,
+      branchHistory,
       reviewContext,
       latestReview,
       latestRound,

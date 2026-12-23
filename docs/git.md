@@ -44,21 +44,47 @@ delivery. Enforce mandatory reviews in GitHub branch protection. Comparisons wit
 
 ## Cleanup
 
-Use **Clean up now** to preview saved settings. The CLI equivalent is
-`vespiary projects policy demo --cleanup`. Inspect the names and commit IDs under
-`remove`, then pass the returned digest to `vespiary projects policy demo --confirm DIGEST`.
-The daemon rebuilds the plan and rejects changes. Each successful removal records
-`git.branch.deleted`. A failure can leave part of the list deleted. Preview again.
+Every 30 minutes the leader deletes job branches whose work is on their target branch, in GitHub
+projects with branch pushes enabled. The target is the branch the job started from, such as
+`release/1.x` for a backport, or else the default branch. A branch stays for
+`gitPolicy.retentionDays` (2 by default, 0 keeps every branch), counted from the last change to its
+job or from its landing in the merge queue. Set `gitPolicy.deleteMerged` to false to turn cleanup
+off. It needs Contents write and Pull requests read access, and does nothing while GitHub deletes
+head branches itself.
 
-Every 30 minutes the leader checks projects with recorded creations. Automatic deletion
-requires a recent observation, an unchanged tip merged into the remote default branch,
-and the same GitHub activity ID recorded at creation. A missing branch, a different
-tip or a gap longer than `ownershipMaxAgeMinutes` (default 60) invalidates the receipt.
-If continuity cannot be verified, **Clean up now** marks otherwise eligible branches
-**ownership unverified**. Check these names before confirming the whole list.
-Host-managed deletion takes precedence. Protected branches and queue bases stay. Older branches without creation evidence appear under
-`keep`. Review these manually. Squashed, abandoned and other unmerged tips stay
-even past the retention preference. Worktrees follow the existing janitor schedule.
+A branch counts as landed in one of these cases:
+
+- Its commit is in the history of its target.
+- The merge queue landed it, alone or in a batch, and the commit that landed is still in the
+  history of the branch it landed on. Work whose failing checks the queue repaired lands with the repair,
+  and earlier rounds of the same review land with the last one.
+- Merging it into its target would change nothing. This covers a pull request or a
+  commit of your own that holds the complete change.
+
+Everything else stays as **not on the target**, also after a cancelled or failed job or while the
+target branch is missing. If you land several jobs in one commit and the target changed the same
+lines, Git cannot show that the work is there. Delete such branches yourself.
+
+A landed branch also stays while something needs it: an unfinished job that uses it, an open
+review, an entry in the merge queue, an open pull request, a pending approval or a branch
+rule. Only names of the form `vespiary/<job-id>` qualify, and only while the branch points
+to the commit that the job recorded.
+
+Use **Preview cleanup** in the project Git policy or run
+`vespiary projects policy demo --cleanup`. Inspect the names and commit IDs under
+`remove`. The `groups` field lists counts and names by reason for deletion and retention.
+Confirm the batch with `vespiary projects policy demo --confirm DIGEST`.
+The daemon rebuilds the preview, checks everything again and deletes a branch only if it
+still points to the listed commit. Each removal records `git.branch.deleted`.
+
+Each sweep removes up to 20 branches. Cleanup observes GitHub account cooldowns. After three
+consecutive errors it pauses that project and sends one alert. Correct the problem and
+confirm a fresh preview to resume.
+
+Before deletion the daemon keeps a copy of each branch in the `branch-archive` directory of
+its node. For 30 days, use **Restore branches** in the preview or run
+`vespiary projects policy demo --restore vespiary/JOB_ID` on the same primary. Restoring
+never overwrites an existing branch and starts the retention again.
 
 ## Hooks and landing
 

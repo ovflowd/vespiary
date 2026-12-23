@@ -47,7 +47,11 @@ const ELSEWHERE = new Set(['job', 'request']);
 const passing = new Set(['orchestrator.dialog', 'orchestrator.nudge_pending']);
 
 /** Each of these names the whole problem, so a newer one replaces the last. */
-const replaced = new Set(['usage.high', 'updates.security']);
+const replaced = new Set([
+  'orchestrator.moved',
+  'updates.security',
+  'usage.high',
+]);
 
 /** @param {...unknown} parts - Alert kind and what it is about */
 const keyOf = (...parts) => JSON.stringify(parts);

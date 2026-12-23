@@ -1,9 +1,9 @@
-import { invalid } from '#core/errors.mjs';
+import { hasErrorCode, invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
-import { blameTurn, startPause, turnLimit } from './account.mjs';
+import { startPause } from './account.mjs';
 import { TURN_TIMEOUT_MS } from './constants.mjs';
 import {
   HeadlessTermination,
@@ -16,8 +16,10 @@ import {
   headlessSessionKey,
   resumeHeadlessTurn,
   evaluateHeadless,
+  failTurn,
   flushEvents,
   deliverQueued,
+  startFresh,
   startResume,
   startWake,
 } from './wake-events.mjs';
@@ -76,19 +78,25 @@ export class HeadlessDriver {
   /** A turn got through since the last guard pass. */
   #activity = false;
 
+  /** Turns in a row that failed. */
+  #failures = 0;
+
   /**
    * Creates the driver of one controller.
    *
    * @param {object} deps - What the driver works with
    * @param {OrchestratorRuntime} deps.runtime - The shared runtime
    * @param {SessionSetup} deps.setup - Prepares turns
+   * @param {(actions: GuardAction[]) => Promise<boolean>} deps.stands - Whether
+   * the session goes on after the guard looked at it
    * @param {Spawner} [deps.spawn] - Starts the provider, for tests
    * @param {number} deps.wakeDebounceMs - How long events gather before they
    * wake the orchestrator
    */
-  constructor({ runtime, setup, spawn, wakeDebounceMs }) {
+  constructor({ runtime, setup, stands, spawn, wakeDebounceMs }) {
     this.runtime = runtime;
     this.setup = setup;
+    this.stands = stands;
     this.spawn = spawn;
     this.wakeDebounceMs = wakeDebounceMs;
   }
@@ -104,33 +112,20 @@ export class HeadlessDriver {
    */
   async #settle(prepared, result, resumed) {
     const { runtime } = this;
-    const { adapter, account } = prepared;
-    if (!result.error) {
-      runtime.lastError = null;
-      this.limited = null;
-      this.renewed = null;
-      this.#activity = true;
-      await runtime.setState('idle');
+    if (result.error) {
+      this.limited = await failTurn(this, prepared, result, resumed);
+      // A limit or a login renewed meanwhile is no failure of the CLI.
+      this.#failures += this.limited || this.renewed ? 0 : 1;
 
       return;
     }
 
-    runtime.lastError = result.error;
-    runtime.log.warn(
-      { error: result.error, exitCode: result.exitCode },
-      'headless orchestrator turn failed'
-    );
-
-    this.limited = await turnLimit(runtime, result.error, adapter.id, account);
-    if (resumed && !result.sessionId && !this.limited) {
-      // The CLI could not open the saved session, which says nothing about the
-      // account: the next turn starts afresh.
-      await runtime.kvDelete(headlessSessionKey(runtime, adapter.id));
-    } else {
-      await blameTurn(this, prepared, result.error);
-    }
-
-    await runtime.setState('failed', { error: result.error });
+    runtime.lastError = null;
+    this.limited = null;
+    this.renewed = null;
+    this.#failures = 0;
+    this.#activity = true;
+    await runtime.setState('idle');
   }
 
   /**
@@ -154,7 +149,7 @@ export class HeadlessDriver {
       await runtime.setState('idle');
       return null;
     }
-    const leading = await runtime.stillLeader('starting the headless provider');
+    const leading = await runtime.maySend('starting the headless provider');
     if (
       !leading ||
       runtime.manualStop ||
@@ -252,7 +247,7 @@ export class HeadlessDriver {
       return null;
     }
 
-    const leading = await runtime.stillLeader('running an orchestrator turn');
+    const leading = await runtime.maySend('running an orchestrator turn');
     if (!leading) {
       return null;
     }
@@ -319,6 +314,8 @@ export class HeadlessDriver {
       }
       return result;
     } catch (error) {
+      // An account that may not run now is no failure of the CLI.
+      this.#failures += hasErrorCode(error, 'E_CONFLICT') ? 0 : 1;
       runtime.lastError = scrubText(
         error instanceof Error ? error.message : String(error)
       );
@@ -407,6 +404,7 @@ export class HeadlessDriver {
     );
     // The guard retries only while a notice shows, and this turn may not run.
     this.limited = await startPause(runtime, current, previous?.accountId);
+    this.#failures = 0;
     runtime.session = {
       ...launchTarget(current),
       accountId: null,
@@ -432,14 +430,7 @@ export class HeadlessDriver {
     if (action.type === 'alert') {
       await runtime.raise(action);
     } else if (action.type === 'restart') {
-      await runtime.kvDelete(headlessSessionKey(runtime, session.provider));
-      await runtime.logRestart(action.reason, 'guard');
-      await startResume(
-        this,
-        `the guard started a fresh session (${action.reason})`,
-        'restart',
-        false
-      );
+      await startFresh(this, session.provider, action.reason);
     } else if (action.type !== 'queued') {
       startWake(this, action, planned);
     }
@@ -482,6 +473,10 @@ export class HeadlessDriver {
       activity: this.#activity,
     });
     this.#activity = false;
+    const stands = await this.stands(result.actions);
+    if (!stands) {
+      return;
+    }
     for (const action of result.actions) {
       await this.#perform(action, session, result.state);
     }
@@ -494,6 +489,11 @@ export class HeadlessDriver {
         result.status === 'working' ? 'idle' : result.status
       );
     }
+  }
+
+  /** Whether a turn failed again after a first retry. */
+  get keepsFailing() {
+    return this.#failures > 1;
   }
 
   /** Whether another turn has taken the session since the last stop. */
@@ -520,6 +520,7 @@ export class HeadlessDriver {
   halt() {
     clearTimeout(this.#wakeTimer);
     this.#wakeTimer = undefined;
+    this.#failures = 0;
     this.termination.halt(this.running);
   }
 

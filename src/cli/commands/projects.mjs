@@ -228,19 +228,21 @@ const registerPolicy = (io, projects) => {
       '--set <json>',
       'replace project overrides or patch global defaults'
     )
-    .option('--cleanup', 'preview merged branch cleanup')
+    .option('--cleanup', 'preview the cleanup of landed branches')
+    .option('--restore <branch>', 'restore a deleted job branch')
     .option('--confirm <digest>', 'apply the reviewed cleanup plan')
     .description('inspect or change Git policy');
   bind(io, clientOptions(policy), async (ctx, name) => {
     const client = await ctx.client();
-    const { cleanup, confirm, set } = ctx.opts;
-    if (cleanup || confirm) {
+    const { cleanup, confirm, restore, set } = ctx.opts;
+    if (cleanup || confirm || restore) {
       if (!name || set) {
         throw invalid('Cleanup requires a project and no --set');
       }
       const plan = await client.post('/git/cleanup', {
         project: name,
         confirm,
+        restore,
       });
       ctx.out.result(plan);
       return;

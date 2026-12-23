@@ -128,10 +128,12 @@ describe('usage limits and rate limits', () => {
       text: "exit code 1: You've hit your weekly limit · resets Dec 19, 12am (UTC)",
       resetsAt: Date.UTC(2026, 11, 19),
     });
-    assert.equal(
-      usageLimitOf('Error: insufficient_quota', NOW)?.resetsAt,
-      null
-    );
+    for (const quota of [
+      'Error: insufficient_quota',
+      'Error 429: your team has either used all available credits or reached its monthly spending limit.',
+    ]) {
+      assert.equal(usageLimitOf(quota, NOW)?.resetsAt, null, quota);
+    }
   });
 
   it('cools an account down to the reset, or an hour without one', () => {

@@ -52,11 +52,14 @@ const REPORTED_SIGN_IN =
  * quote another service.
  */
 const CLAUDE_SIGN_IN =
-  /^\s*(?:Failed to authenticate[.:]|(?:Login|Session) expired\b.*(?:\/login\b|\bsign in again\b)|API Error: 401\b)/i;
+  /^\s*(?:Failed to authenticate[.:]|(?:Login|Session) expired\b.*(?:\/login\b|\bsign in again\b)|(?:Please run \/login · )?API Error: 401\b|(?:Not logged in|Invalid API key|OAuth token (?:(?:has )?expired|(?:has been )?revoked))[ ·.:–-]+(?:(?:please )?run \/(?:login|status)|sign in again|fix external api key)\b)/i;
 
-/** @param {string|null|undefined} text - Failed result */
-const claudeSignIn = text =>
-  CLAUDE_SIGN_IN.test(text ?? '') && !/\b403\b/.test(text ?? '');
+/**
+ * @param {string|null|undefined} text - What the provider said
+ * @param {RegExp} pattern - Its wording there
+ */
+const refusedLogin = (text, pattern) =>
+  Boolean(text && !/\b403\b/.test(text) && pattern.test(text));
 
 /**
  * What the provider's output stream said, apart from stderr. Claude Code ends a
@@ -65,10 +68,10 @@ const claudeSignIn = text =>
  * @param {JobStatus} status - Wrapper exit record
  */
 const reportedSignIn = (provider, { error, isError, resultText }) =>
-  REPORTED_SIGN_IN.test(error ?? '') ||
+  refusedLogin(error, REPORTED_SIGN_IN) ||
   (provider === 'claude' &&
     isError &&
-    (signInFailed(provider, resultText) || claudeSignIn(resultText)));
+    refusedLogin(resultText, CLAUDE_SIGN_IN));
 
 const SIGNED_OUT = 'the account is signed out: ';
 
@@ -88,9 +91,9 @@ const signInReason = (provider, { error, resultText }, diagnosis) => {
     .flatMap(text => text?.split('\n') ?? [])
     .find(
       line =>
-        REPORTED_SIGN_IN.test(line) ||
+        refusedLogin(line, REPORTED_SIGN_IN) ||
         signInFailed(provider, line) ||
-        claudeSignIn(line)
+        refusedLogin(line, CLAUDE_SIGN_IN)
     )
     ?.trim()
     .slice(0, RATE_LIMIT_NOTE_CHARS);

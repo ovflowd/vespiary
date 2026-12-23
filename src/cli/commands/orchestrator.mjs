@@ -13,7 +13,12 @@ import { readValueArg } from '../input.mjs';
 import { isInteractive } from '../io.mjs';
 import { CliExit } from '../prompts.mjs';
 import { patchSection } from '../settings.mjs';
-import { parseProviderSpec } from '../values.mjs';
+import {
+  describeFallbacks,
+  fallbackPatch,
+  parseFallbacks,
+  parseProviderSpec,
+} from '../values.mjs';
 import { registerOrchestratorSettings } from './orchestrator-settings.mjs';
 
 /** @import { Command } from 'commander' */
@@ -32,9 +37,15 @@ const LIFECYCLE = /** @type {const} */ ([
  * @param {any} status - `GET /orchestrator/status`
  * @returns {void}
  */
-export const printOrchestratorStatus = (out, status) => {
+export const printOrchestratorStatus = (out, { failover, ...status }) => {
+  const shown = {
+    ...status,
+    ...(failover && {
+      failover: `in place of ${failover.from} since ${formatTime(failover.since)}: ${failover.reason}`,
+    }),
+  };
   out.pairs(
-    Object.entries(status)
+    Object.entries(shown)
       .filter(([key]) => key !== 'attach')
       .map(([key, value]) => [
         key,
@@ -301,6 +312,7 @@ const useProvider = async (ctx, spec) => {
     ...(mode ? { mode } : {}),
     ...(ctx.opts.accountFailover && { accountFailover: true }),
     ...(account ? { account: account === 'auto' ? null : account } : {}),
+    ...fallbackPatch(ctx.opts),
   });
 
   ctx.out.result(entry, data => {
@@ -308,9 +320,9 @@ const useProvider = async (ctx, spec) => {
       ? 'run `vespiary orchestrator restart` to apply'
       : 'it is disabled: `vespiary orchestrator enable` starts it with this';
 
-    ctx.out.success(
-      `orchestrator: ${formatProvider(data.value)} (${data.value.mode}); ${next}`
-    );
+    const target = `${formatProvider(data.value)} (${data.value.mode})`;
+    const saved = [target, describeFallbacks(ctx.opts)].filter(Boolean);
+    ctx.out.success(`orchestrator: ${saved.join(', ')}; ${next}`);
   });
 };
 
@@ -337,6 +349,11 @@ const registerUse = (io, orchestrator) => {
     )
     .option('--account-failover', 'allow another account of this provider')
     .option('--account <id>', 'pin an account ("auto" = pick by weight)')
+    .option(
+      '--fallbacks <providers>',
+      'where it runs during an outage, in order: grok,codex, "none" or "auto"',
+      parseFallbacks
+    )
     .description(
       "switch the orchestrator's provider/model (takes effect on the next restart)"
     );

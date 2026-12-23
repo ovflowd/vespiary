@@ -92,6 +92,31 @@ it('closes only the recovered node and separates new incidents', async () => {
   assert.notEqual(events[0].data.dedupeKey, events[2].data.dedupeKey);
 });
 
+it('closes a pause once the orchestrator moves, and the move once it is back', async () => {
+  await using t = await createTestServices();
+  const log = t.services.eventsLog;
+  for (const data of [
+    { kind: 'orchestrator.usage_limited', level: 'warn' },
+    { kind: 'orchestrator.moved', level: 'warn', severity: 'warning' },
+    { kind: 'orchestrator.moved', level: 'info', severity: 'success' },
+  ]) {
+    await log.append('alert', {
+      subject: { kind: 'orchestrator', id: 'node' },
+      data: { orchestratorId: 'main', text: data.level, ...data },
+    });
+  }
+  await log.sweepAlerts();
+  const events = await log.recent({ types: ['alert'] });
+  assert.deepEqual(
+    events.map(({ data }) => [data.severity, Boolean(data.resolved)]),
+    [
+      ['success', false],
+      ['warning', true],
+      ['warning', true],
+    ]
+  );
+});
+
 it('reports a high usage window once and retires it at reset', async () => {
   await using t = await createTestServices();
   const now = t.clock.now();

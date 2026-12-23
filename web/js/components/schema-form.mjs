@@ -13,6 +13,7 @@ import { FieldRow } from './field-row.mjs';
 import { Fieldset, TextField } from './fields.mjs';
 import { TargetFields } from './model-picker.mjs';
 import { modelSetting } from './model-settings.mjs';
+import { ProviderFallback } from './provider-fallback.mjs';
 import {
   BooleanField,
   BytesField,
@@ -235,17 +236,28 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
         return null;
       }
       if (key === 'fallbacks') {
-        return html`<${Fallbacks} value=${value} onChange=${onChange} />`;
+        return path === 'swarm'
+          ? html`<${Fallbacks} value=${value} onChange=${onChange} />`
+          : html`<${ProviderFallback} target=${value} onChange=${onChange} />`;
       }
       if (key === 'instances') {
         return value.instances?.map(
-          (/** @type {any} */ item, /** @type {number} */ index) =>
-            html` <${Fieldset} legend=${item.id}
+          (/** @type {any} */ item, /** @type {number} */ index) => {
+            /** @param {any} next - Edited orchestrator */
+            const change = next =>
+              onChange({
+                ...value,
+                instances: value.instances.with(index, next),
+              });
+            return html` <${Fieldset} legend=${item.id}
               ><${TargetFields}
                 role="orchestrator"
                 target=${item}
-                onChange=${(/** @type {any} */ next) => onChange({ ...value, instances: value.instances.with(index, next) })}
-            /><//>`
+                onChange=${change} /><${ProviderFallback}
+                target=${item}
+                onChange=${change}
+            /><//>`;
+          }
         );
       }
     }

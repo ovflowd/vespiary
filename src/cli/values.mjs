@@ -2,6 +2,7 @@ import { InvalidArgumentError } from 'commander';
 
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { invalid } from '#core/errors.mjs';
+import { USUAL_FALLBACKS } from '#web/lib/orchestrator-fallbacks.mjs';
 
 import { DURATION_UNITS_SEC, FALSE_WORDS, TRUE_WORDS } from './constants.mjs';
 
@@ -30,6 +31,65 @@ export const parseProviderSpec = value => {
     provider: /** @type {typeof PROVIDER_IDS[number]} */ (provider),
     model,
   };
+};
+
+/**
+ * Reads the providers an orchestrator may move to (a commander argParser,
+ * which cannot give null).
+ *
+ * @param {string} value - `auto`, `none` or provider ids with commas between
+ * @returns {string[] | 'auto'} The providers in order
+ */
+export const parseFallbacks = value => {
+  if (value === 'auto') {
+    return value;
+  }
+  if (value === 'none') {
+    return [];
+  }
+
+  return value.split(',').map(item => {
+    const id = item.trim();
+    if (!(/** @type {readonly string[]} */ (PROVIDER_IDS).includes(id))) {
+      throw new InvalidArgumentError(
+        `${id} is not a provider. Use "none", "auto" or provider ids such as grok,codex. A fallback runs its provider's default model.`
+      );
+    }
+
+    return id;
+  });
+};
+
+/**
+ * The setting `--fallbacks` changes.
+ *
+ * @param {{ fallbacks?: string[] | 'auto' }} options - The command's options
+ * @returns {{ fallbacks?: string[] }} The change, or nothing without the option
+ */
+export const fallbackPatch = ({ fallbacks }) => {
+  if (fallbacks === undefined) {
+    return {};
+  }
+
+  return { fallbacks: fallbacks === 'auto' ? USUAL_FALLBACKS : fallbacks };
+};
+
+/**
+ * What `--fallbacks` saved, for people. It applies at once, unlike the rest of
+ * an orchestrator's target.
+ *
+ * @param {{ fallbacks?: string[] | 'auto' }} options - The command's options
+ * @returns {string} e.g. `fallbacks grok, then codex`, empty without the option
+ */
+export const describeFallbacks = ({ fallbacks }) => {
+  if (fallbacks === undefined) {
+    return '';
+  }
+  if (fallbacks === 'auto') {
+    return 'fallbacks in the usual order';
+  }
+
+  return `fallbacks ${fallbacks.join(', then ') || 'off'}`;
 };
 
 /**

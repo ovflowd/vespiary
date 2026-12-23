@@ -190,6 +190,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `orchestrator.model`                       | `null`               | Model id; `null` uses the CLI's default                                                                                                                                                    |
 | `orchestrator.effort`                      | unset                | Reasoning effort for the main orchestrator                                                                                                                                                 |
 | `orchestrator.account`                     | `null`               | Account id; `null` picks one the way a job does                                                                                                                                            |
+| `orchestrator.fallbacks`                   | unset                | Provider ids to [move to during an outage](providers.md#failover-to-another-provider), in order. Unset, it stays where it is                                                               |
 | `orchestrator.mode`                        | `tmux`               | `tmux` (long-lived, interactive) or `headless` (one turn per wake)                                                                                                                         |
 | `orchestrator.enabled`                     | `true`               | `false` keeps the orchestrator stopped; jobs still run                                                                                                                                     |
 | `orchestrator.promptAppend`                | `''`                 | Your text, added to the built-in instructions (house rules, project notes)                                                                                                                 |
@@ -203,20 +204,22 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `orchestrator.guard.restartMinIntervalSec` | `3600`               | At most one restart this often                                                                                                                                                             |
 | `orchestrator.guard.heartbeatAfterMin`     | `[30, 60, 120, 240]` | Wake an idle orchestrator with nothing waiting after these many minutes in a row                                                                                                           |
 | `orchestrator.guard.usageLimitAlert`       | `true`               | Alert everyone when a [usage limit](architecture.md#usage-limits) pauses it, and when it resumes                                                                                           |
-| `orchestrator.instances`                   | `[]`                 | More orchestrators besides `main`, each `{ id, provider, model, effort, account, mode, enabled }` with the defaults above ([several orchestrators](architecture.md#several-orchestrators)) |
+| `orchestrator.instances`                   | `[]`                 | More orchestrators besides `main`, each `{ id, provider, fallbacks, model, effort, account, mode, enabled }` with the defaults above ([the design](architecture.md#several-orchestrators)) |
 | `orchestrator.routing`                     | `least-loaded`       | How new requests and finished jobs are shared out: `least-loaded` or `round-robin`                                                                                                         |
 
-- The section's own `provider`, `model`, `effort`, `account`, `mode` and `enabled` are the orchestrator
-  `main`. The prompt, `statusLine`, the console settings, the guard and the routing are shared by every orchestrator. An
-  `id` is a lowercase letter and up to 23 lowercase letters, digits or dashes, and `main` is taken.
+- The section's own `provider`, `fallbacks`, `model`, `effort`, `account`, `mode` and `enabled` are
+  the orchestrator `main`. The prompt, `statusLine`, the console settings, the guard and the routing
+  are shared by every orchestrator. An `id` is a lowercase letter and up to 23 lowercase letters, digits or dashes, and `main` is taken.
   `vespiary orchestrators add|set|rm` edits the list.
 - Changes to provider, model, effort or mode take effect on restart. Choose **Restart now**
   after saving to apply them immediately. Keeping the same provider and account lets the
   CLI resume its conversation.
   `statusLine` applies from each orchestrator's next session; `vespiary orchestrator restart`
   applies it to `main` now and `vespiary orchestrators restart <id>` to another.
-- It keeps the account its session started on while that account is enabled and not cooling down
-  after an error. When it has to switch, it starts a fresh session with a resume prompt.
+  `fallbacks` applies at once.
+- It keeps the account its session started on while that account is enabled, above weight 0 and not
+  cooling down after an error or at its limit, or while no other is free. When it has to switch, it
+  starts a fresh session with a resume prompt.
 - `vespiary usage --by role` counts its tokens as role `orchestrator`. In `tmux` mode only a Claude
   Code orchestrator is counted; headless turns are counted for every provider.
 
@@ -376,9 +379,9 @@ The project override `providerOverrides.ci` accepts `observe` and `notify` (both
   `gitPolicy.fallback`. Configure `gitPolicy.pullRequest.base`, `gitPolicy.pullRequest.draft`,
   `gitPolicy.pullRequest.template`, `gitPolicy.pullRequest.labels`, `gitPolicy.pullRequest.reviewers`,
   `gitPolicy.pullRequest.assignees` and `gitPolicy.pullRequest.requiredReviewers`.
-- `gitPolicy.deleteMerged` defaults on. `gitPolicy.retentionDays` defaults to 14 (0 disables expiry).
-- `gitPolicy.ownershipMaxAgeMinutes` defaults to 60 (31–1440, above the 30-minute sweep interval).
-  A longer gap, missing branch or changed creation event requires manual confirmation.
+- `gitPolicy.deleteMerged` defaults on. `gitPolicy.retentionDays` defaults to 2 days after the
+  work landed (0 keeps every branch). See [branch cleanup](git.md#cleanup).
+- `gitPolicy.ownershipMaxAgeMinutes` controls observation receipts. Gaps do not block cleanup.
 - `gitPolicy.landing.baseBranches` adds protected names. Stored landing preferences include
   `gitPolicy.landing.mergeMethod`, `gitPolicy.landing.message`, `gitPolicy.landing.approvalMode`,
   `gitPolicy.landing.approvalHours`, `gitPolicy.landing.requireSignature`, `gitPolicy.landing.checks`,
@@ -386,7 +389,7 @@ The project override `providerOverrides.ci` accepts `observe` and `notify` (both
 - `gitPolicy.prePush`, `gitPolicy.preMerge` and `gitPolicy.postMerge` default to empty lists.
   Pre-push hooks require Bubblewrap with user namespaces. Each gets an empty home and scratch
   directory. Only configured commands can opt into network access with `network: true`.
-  `gitPolicy.repoPrePush` defaults off. Landing hooks and retention expiry are inactive.
+  `gitPolicy.repoPrePush` defaults off. Landing hooks are inactive.
 
 See [issue settings](issues.md#issue-writes) for per-project forge writes and lifecycle updates.
 

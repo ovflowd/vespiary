@@ -33,6 +33,7 @@ import {
   READY_PANE,
   settle,
 } from './fixtures/fakes.mjs';
+import { drafts, logins } from './fixtures/login-panes.mjs';
 import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 
 /** @import { InteractiveSeed } from '#providers/types.d.ts' */
@@ -641,12 +642,57 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(seeds[0]?.env.HOME, '/home/test');
   });
 
+  for (const [adapter, name, pane] of drafts) {
+    it(`preserves multiline drafts on automatic restart (${name})`, async () => {
+      await h.orchestrator.tick();
+      h.provider.paneHints = adapter().paneHints;
+      h.tmux.state.pane = pane;
+      await addAccount(h, 'main');
+      await h.orchestrator.tick();
+      assert.equal(h.tmux.state.kills, 0);
+      assert.equal(h.tmux.sessions.length, 1);
+    });
+  }
+
+  for (const [adapter, name, pane] of logins) {
+    it(`automatically restarts from a complete login screen (${name})`, async () => {
+      await h.orchestrator.tick();
+      h.provider.paneHints = adapter().paneHints;
+      h.tmux.state.pane = pane;
+      const account = await addAccount(h, 'main');
+      await h.orchestrator.tick();
+      assert.equal(h.tmux.sessions.length, 2);
+      const status = await h.orchestrator.status();
+      assert.equal(status.session?.accountId, account.id);
+    });
+  }
+
+  for (const [adapter, pane] of /** @type {const} */ ([
+    [
+      createCodexAdapter,
+      '  1. Sign in with ChatGPT\n  2. Provide your own API key\n› 1. Review the build',
+    ],
+    [
+      createClaudeAdapter,
+      'Select login method:\n❯ 1. Claude account with subscription\n  2. Anthropic Console account\n❯ my careful draft',
+    ],
+  ])) {
+    it(`avoids automatic restart on quoted login options for ${adapter.name}`, async () => {
+      await h.orchestrator.tick();
+      h.provider.paneHints = adapter().paneHints;
+      h.tmux.state.pane = pane;
+      await addAccount(h, 'main');
+      await h.orchestrator.tick();
+      assert.equal(h.tmux.state.kills, 0);
+      assert.equal(h.tmux.sessions.length, 1);
+    });
+  }
+
   it('waits on a sign-in screen without nudging, then restarts once an account is usable', async () => {
     await h.orchestrator.tick();
     await postRequest(h);
     await settle();
-    h.tmux.state.pane =
-      ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
+    h.tmux.state.pane = fixture('claude-login-method');
     for (let step = 0; step < 12; step += 1) {
       h.clock.advance(10 * MIN);
       await h.orchestrator.tick();
@@ -683,8 +729,7 @@ describe('orchestrator controller (tmux mode)', () => {
   it('restarts for a CLI login only once it is signed in, and again after a new sign-in', async () => {
     h.provider.loginFiles = ['.credentials.json'];
     await h.orchestrator.tick();
-    h.tmux.state.pane =
-      ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
+    h.tmux.state.pane = fixture('claude-login-method');
     await h.orchestrator.tick();
     const account = await reviewedAccount(h.services, {
       provider: 'claude',
@@ -714,8 +759,7 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(status.session?.accountId, account.id);
 
     // The login was refused after all: the new session asks again.
-    h.tmux.state.pane =
-      ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
+    h.tmux.state.pane = fixture('claude-login-method');
     for (let step = 0; step < 3; step += 1) {
       h.clock.advance(10 * MIN);
       await h.orchestrator.tick();
@@ -746,8 +790,7 @@ describe('orchestrator controller (tmux mode)', () => {
     await h.orchestrator.tick();
     const status = await h.orchestrator.status();
     assert.equal(status.session?.accountId, account.id);
-    const login =
-      ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
+    const login = fixture('claude-login-method');
     h.tmux.state.pane = login;
     h.clock.advance(10 * MIN);
     await h.orchestrator.tick();

@@ -74,11 +74,18 @@ export async function saveLane(ctx, old, next) {
   }
   await kv.transaction(async () => {
     await incidents(ctx, old, next);
-    const existing = new Map(old.entries.map(e => [e.id, e.review]));
+    const existing = new Map(old.entries.map(e => [e.id, e]));
     for (const entry of next.entries) {
-      if (entry.state === 'landed-equivalent' && !existing.has(entry.id)) {
+      const before = existing.get(entry.id);
+      if (
+        before?.state !== entry.state &&
+        ['landed', 'landed-equivalent'].includes(entry.state)
+      ) {
+        entry.finishedAt = ctx.clock.now();
+      }
+      if (entry.state === 'landed-equivalent' && !before) {
         await resolveApproval(ctx, next, entry);
-      } else if (existing.get(entry.id) !== entry.review) {
+      } else if (before?.review !== entry.review) {
         await joined(ctx, entry);
       }
     }

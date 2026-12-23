@@ -45,6 +45,7 @@ const ALERT_KINDS = /** @type {Record<string, [TimelineKind, string]>} */ ({
   'node.recovered': ['node-up', 'Node back'],
   'orchestrator.usage_limited': ['paused', 'Orchestrator paused'],
   'orchestrator.usage_restored': ['resumed', 'Orchestrator resumed'],
+  'orchestrator.moved': ['resumed', 'Orchestrator failover'],
   'updates.security': ['security', 'Security advisories'],
   'updates.security.resolved': ['security-resolved', 'Advisories resolved'],
 });

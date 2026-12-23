@@ -1,13 +1,15 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { usageLimitOf } from '#providers/limits.mjs';
 
+import { blameTurn } from './account.mjs';
 import { RESUME_REASONS } from './constants.mjs';
 import { detectHeadlessDecision, recordAnswers } from './decisions.mjs';
 import { evaluateGuard, holdsWakes } from './guard.mjs';
 import { wakePrompt } from './headless.mjs';
 import { nudgeLine, withRequestWake } from './messages.mjs';
 import { resumePromptFor } from './resume.mjs';
-import { endAlerts } from './start-backoff.mjs';
+import { dropPause } from './usage-pause.mjs';
 import {
   beforeDelivery,
   requestKey,
@@ -15,9 +17,10 @@ import {
   usageProbe,
 } from './wake.mjs';
 
+/** @import { UsageLimit } from '#providers/types.d.ts' */
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
-/** @import { SavedSession } from './types.d.ts' */
+/** @import { Prepared, SavedSession, TurnResult } from './types.d.ts' */
 
 const QUEUED_RETRY_MS = 60_000;
 
@@ -168,6 +171,50 @@ export const headlessSessionKey = (runtime, providerId) =>
   `session:${runtime.nodeId}:${providerId}`;
 
 /**
+ * Records a failed turn, and the session or the account to blame for it. Any
+ * failure but a usage limit ends a pause, so the guard's usual wakes take over.
+ *
+ * @param {HeadlessDriver} driver - Active session
+ * @param {Prepared} prepared - What the turn ran with
+ * @param {TurnResult} result - The turn's result, with its error
+ * @param {boolean} resumed - Whether it resumed a saved session
+ * @returns {Promise<(UsageLimit & { login: { provider: string, accountId: string | null } }) | null>}
+ * The usage limit it hit, if any
+ */
+export const failTurn = async (
+  driver,
+  prepared,
+  { error, exitCode, sessionId },
+  resumed
+) => {
+  const { runtime } = driver;
+  const { adapter, account } = prepared;
+  const detail = String(error);
+  runtime.lastError = detail;
+  runtime.log.warn(
+    { error: detail, exitCode },
+    'headless orchestrator turn failed'
+  );
+
+  const limit = usageLimitOf(detail, runtime.clock.now());
+  if (!limit) {
+    await dropPause(runtime);
+  }
+  if (resumed && !sessionId && !limit) {
+    // The CLI could not open the saved session, which says nothing about the
+    // account: the next turn starts afresh.
+    await runtime.kvDelete(headlessSessionKey(runtime, adapter.id));
+  } else {
+    await blameTurn(driver, prepared, detail, limit);
+  }
+
+  await runtime.setState('failed', { error: detail });
+
+  const login = { provider: adapter.id, accountId: account?.id ?? null };
+  return limit && { ...limit, login };
+};
+
+/**
  * The session a turn resumes, if any. Sessions live in the account's home, so
  * one saved under another account is dropped; a turn that cannot resume and
  * is not a resume prompt already gets one in front.
@@ -220,6 +267,20 @@ export const startResume = async (driver, reason, wake, continued) => {
     requests,
   });
   driver.startTurn(prompt, wake, { requests });
+};
+
+/**
+ * A guard restart begins a new conversation.
+ * @param {HeadlessDriver} driver - Active session
+ * @param {string} provider - What it runs on
+ * @param {string} reason - Why the guard gave up on the old one
+ */
+export const startFresh = async (driver, provider, reason) => {
+  const { runtime } = driver;
+  await runtime.kvDelete(headlessSessionKey(runtime, provider));
+  await runtime.logRestart(reason, 'guard');
+  const why = `the guard started a fresh session (${reason})`;
+  await startResume(driver, why, 'restart', false);
 };
 
 /**
@@ -335,29 +396,6 @@ export const deliverQueued = async driver => {
       return true;
     },
   });
-};
-
-/**
- * Ends the alert about uncertain deliveries once what they carried no longer
- * waits.
- * @param {import('./tmux-driver.mjs').TmuxDriver} driver - Active session
- * @param {{ref:string}[]} approvals - Decisions that still wait
- */
-export const settleUncertain = async (driver, approvals) => {
-  const { runtime, unconfirmed } = driver;
-  if (!driver.uncertain) {
-    return;
-  }
-  const messages = await queuedMessages(runtime);
-  const waiting = [...messages.map(m => m.key), ...approvals.map(a => a.ref)];
-  if (!waiting.some(key => unconfirmed.has(key))) {
-    await endAlerts(
-      runtime,
-      'orchestrator.delivery_uncertain',
-      'No longer waiting'
-    );
-    driver.uncertain = false;
-  }
 };
 
 /**

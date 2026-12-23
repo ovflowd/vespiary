@@ -14,6 +14,7 @@ import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
 import { hookEntry, hookPaths } from '#security/hook-entry.mjs';
 
+import { resolveLogin, runsOnLogin } from './cli-login.mjs';
 import { STATUS_LINE_FILE } from './constants.mjs';
 import { orchestratorSpecs } from './instances.mjs';
 import { buildInstructions, writeInstructions } from './prompt.mjs';
@@ -268,7 +269,13 @@ export class SessionSetup {
       return null;
     }
 
-    return accountCredential(this.services.accounts, this.paths.home, picked);
+    const credential = await accountCredential(
+      this.services.accounts,
+      this.paths.home,
+      picked
+    );
+
+    return { ...credential, fingerprint: picked.secret.fingerprint ?? null };
   }
 
   /**
@@ -335,6 +342,71 @@ export class SessionSetup {
   }
 
   /**
+   * @param {Settings} all - Effective configuration
+   * @param {SessionMode} mode - Session kind
+   * @param {{account:BuildOptions['account'],detected:DetectResult}} selected - Login and CLI
+   * @param {string} bearer - MCP credential
+   * @returns {BuildOptions} Invocation options
+   */
+  #build(all, mode, { account, detected }, bearer) {
+    const settings = all.orchestrator;
+    return {
+      cwd: this.identity.dir,
+      settings: all.providers[settings.provider],
+      allProviders: all.providers,
+      model: settings.model,
+      effort: settings.effort,
+      mcp: { url: `${this.apiUrl}/mcp`, token: bearer },
+      ...this.#hooks(mode, all.security.gate.enabled, settings.statusLine),
+      approvalTimeoutSec: all.messaging.approvals.timeoutSec,
+      filesDir: this.filesDir,
+      account,
+      detected,
+    };
+  }
+
+  /**
+   * Try the launch builder without writing files or issuing a token.
+   * @param {Settings} all - Candidate configuration
+   * @param {import('#services/types.d.ts').Account | undefined} selected - Candidate login
+   */
+  async canLaunch(all, selected) {
+    const { provider, mode } = all.orchestrator;
+    const adapter = this.getProvider(provider);
+    try {
+      const detected = await detectProvider({
+        adapter,
+        all,
+        mode,
+        detector: this.detector,
+        redetect: this.#redetect,
+      });
+      let account = null;
+      if (selected) {
+        account = await accountCredential(
+          this.services.accounts,
+          this.paths.home,
+          selected
+        );
+      }
+      const options = {
+        ...this.#build(all, mode, { account, detected }, 'preflight'),
+        initialPrompt: '',
+      };
+      if (mode === 'tmux') {
+        adapter.buildInteractive(options);
+      } else if (adapter.buildHeadlessTurn) {
+        adapter.buildHeadlessTurn(options);
+      } else {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Prepares a session or a turn.
    *
    * @param {SessionMode} mode - How the orchestrator runs
@@ -375,20 +447,7 @@ export class SessionSetup {
     // read them before the new TUI draws its first status line.
     await rm(join(this.filesDir, STATUS_LINE_FILE), { force: true });
 
-    /** @type {BuildOptions} */
-    const build = {
-      cwd: this.identity.dir,
-      settings: providerSettings,
-      allProviders: all.providers,
-      model: settings.model,
-      effort: settings.effort,
-      mcp: { url: `${this.apiUrl}/mcp`, token: bearer },
-      ...this.#hooks(mode, all.security.gate.enabled, settings.statusLine),
-      approvalTimeoutSec: all.messaging.approvals.timeoutSec,
-      filesDir: this.filesDir,
-      account,
-      detected,
-    };
+    const build = this.#build(all, mode, { account, detected }, bearer);
     if (adapter.id === 'claude' && (build.gateCommand || build.statusLine)) {
       hookEntry(this.paths.home);
     }
@@ -431,11 +490,11 @@ export async function providerReady(runtime, settings) {
     });
     return false;
   }
-  const selected = await services.accounts.resolve(provider, {
-    pinned: settings.account,
-    accountFailover: settings.accountFailover,
-    prefer: session?.provider === provider ? session.accountId : null,
-  });
+  /** @type {Awaited<ReturnType<typeof resolveLogin>>} */
+  let selected = {};
+  if (!runsOnLogin(session, provider)) {
+    selected = await resolveLogin(runtime, settings);
+  }
   if (selected.reason) {
     runtime.lastError =
       selected.until === undefined

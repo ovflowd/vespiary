@@ -7,6 +7,7 @@ import { effort } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
 import {
   MAIN_ORCHESTRATOR,
+  orchestratorFallbacks,
   orchestratorId,
   orchestratorInstanceSchema,
 } from '#config/sections/agents.mjs';
@@ -60,6 +61,7 @@ export const updateBody = z.strictObject({
   provider: providerId.optional(),
   effort,
   model: z.string().min(1).nullable().optional(),
+  fallbacks: orchestratorFallbacks,
   accountFailover: z.boolean().optional(),
   account: z.string().min(1).nullable().optional(),
   mode: z.enum(['tmux', 'headless']).optional(),
@@ -130,6 +132,7 @@ const idleStatus = async (ctx, fleet, id) => {
     enabled: spec.enabled,
     account: spec.account,
     accountFailover: spec.accountFailover,
+    fallbacks: spec.fallbacks,
     provider: spec.provider,
     model: spec.model,
     effort: spec.effort,

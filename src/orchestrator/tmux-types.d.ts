@@ -1,3 +1,5 @@
+import type { SetupScreen, UsageLimit } from '#providers/types.d.ts';
+
 /** Runs one tmux command (arguments after `-L <socket>`); rejects on a non-zero exit. */
 /** `input` is written to the client's stdin (`load-buffer -`). */
 export type TmuxRunner = (args: string[], input?: string) => Promise<string>;
@@ -57,4 +59,24 @@ export interface DoctorState {
   blockedReason?: string;
   episodeKeys?: string[];
   waiting: Record<string, number>;
+}
+
+export interface PaneView {
+  busy: boolean;
+  ready: boolean;
+  dialog: boolean;
+  screen: SetupScreen | null;
+  limited: UsageLimit | null;
+  /** A select prompt that is not a permission dialog or a sign-in screen. */
+  prompt: PanePrompt | null;
+}
+
+/** A select prompt the CLI waits on. Vespiary reports it, never answers it. */
+export interface PanePrompt {
+  /** The id of the prompt the provider names, or null for any other. */
+  id?: string | null;
+  /** Its question or title. */
+  title: string;
+  /** Its option labels, as far as the pane shows them. */
+  options: string[];
 }

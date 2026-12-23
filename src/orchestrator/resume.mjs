@@ -3,6 +3,7 @@ import { ACTIVE_STATES, FINISHED_STATES } from '#services/constants.mjs';
 
 import {
   MAX_ITEMS,
+  PROVIDER_MOVED,
   RECENT_TYPES,
   RESUME_EVENT_LIMIT,
   RESUME_JOB_LIMIT,
@@ -53,6 +54,7 @@ const startReason = reason => {
       'the Vespiary daemon started',
       'its session ended (exit or crash)',
       'its previous session could not be resumed',
+      PROVIDER_MOVED,
     ].includes(reason) ||
     /^of a leader failover from node n_[a-z0-9]{1,62}$/u.test(reason)
   ) {

@@ -7,6 +7,8 @@ import { reviewedAccount } from '#test/terms.mjs';
 
 import { queueMessage, queuedMessages } from '../wake-events.mjs';
 import { createHarness, createFakeProvider } from './fixtures/fakes.mjs';
+import { drafts, logins } from './fixtures/login-panes.mjs';
+import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 
 const MIN = 60_000;
 
@@ -189,20 +191,78 @@ it('keeps text typed while the old session is being ended', async () => {
   assert.equal(h.tmux.state.kills, 0);
 });
 
-it('keeps a Codex draft below a reply that quotes the sign-in options', async () => {
-  h.provider.paneHints = createCodexAdapter().paneHints;
-  const options = '  1. Sign in with ChatGPT\n  2. Provide your own API key\n';
-  h.tmux.state.pane = `• Codex asks:\n${options}\n› my careful draft\n`;
-  await limit();
-  await h.orchestrator.tick();
-  const kept = await current();
-  assert.deepEqual(kept, {
-    id: first.id,
-    error: 'Account change is waiting: no readable prompt',
+const codexLogin = '  1. Sign in with ChatGPT\n  2. Provide your own API key\n';
+const claudeLogin =
+  'Select login method:\n  1. Claude account with subscription\n  2. Anthropic Console account\n';
+
+for (const [adapter, options, draft] of /** @type {const} */ ([
+  [createCodexAdapter, codexLogin, '› my careful draft'],
+  [createCodexAdapter, codexLogin, '› 1. Review the build'],
+  [createClaudeAdapter, claudeLogin, '❯ my careful draft'],
+  [createClaudeAdapter, claudeLogin, '❯ 2. Review the build'],
+])) {
+  it(`keeps ${draft} below quoted sign-in options on failover`, async () => {
+    h.provider.paneHints = adapter().paneHints;
+    h.tmux.state.pane = `• The CLI asks:\n${options}\n${draft}\n`;
+    await limit();
+    await h.orchestrator.tick();
+    const kept = await current();
+    assert.deepEqual(kept, {
+      id: first.id,
+      error: 'Account change is waiting: no readable prompt',
+    });
+
+    assert.equal(h.tmux.state.kills, 0);
+    h.tmux.state.pane =
+      adapter === createCodexAdapter
+        ? fixture('codex-login')
+        : fixture('claude-login-method');
+    await h.orchestrator.tick();
+    const moved = await current();
+    assert.equal(moved.id, other.id);
+  });
+}
+
+for (const [adapter, name, pane] of drafts) {
+  it(`preserves multiline drafts on failover (${name})`, async () => {
+    h.provider.paneHints = adapter().paneHints;
+    h.tmux.state.pane = pane;
+    await h.orchestrator.tick();
+    const accountState = await h.services.accounts.get(first.id);
+    assert.equal(accountState.lastError, null);
+    await limit();
+    await h.orchestrator.tick();
+    const kept = await current();
+    assert.equal(kept.id, first.id);
+    assert.equal(h.tmux.state.kills, 0);
+  });
+}
+
+for (const [adapter, name, pane] of logins) {
+  it(`fails over from a complete login screen (${name})`, async () => {
+    h.provider.paneHints = adapter().paneHints;
+    h.tmux.state.pane = pane;
+    await limit();
+    await h.orchestrator.tick();
+    const moved = await current();
+    assert.equal(moved.id, other.id);
   });
 
-  h.tmux.state.pane = `› 1. Sign in with ChatGPT\n  2. Provide your own API key\n`;
-  await h.orchestrator.tick();
-  const moved = await current();
-  assert.equal(moved.id, other.id);
-});
+  it(`records sign-out on confirmed login and fails over (${name})`, async () => {
+    h.provider.paneHints = adapter().paneHints;
+    h.tmux.state.pane = `${pane}  Unfinished draft`;
+    await h.orchestrator.tick();
+    const before = await h.services.accounts.get(first.id);
+    assert.equal(before.lastError, null);
+    const status = await h.orchestrator.status();
+    assert.equal(status.screen, 'login');
+    h.tmux.state.pane = pane;
+    await h.orchestrator.tick();
+    const after = await h.services.accounts.get(first.id);
+    assert.equal(after.lastError, 'Not signed in');
+    assert.equal(h.tmux.sessions.length, 1);
+    await h.orchestrator.tick();
+    const moved = await current();
+    assert.equal(moved.id, other.id);
+  });
+}

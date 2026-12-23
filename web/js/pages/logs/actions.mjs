@@ -57,6 +57,7 @@ const ACTIONS = new Map([
   ['git.account.permission-request', 'requested Git permissions for @'],
   ['git.account.signin', 'signed in to Git account @'],
   ['git.branch.deleted', 'deleted a branch in @'],
+  ['git.branch.restored', 'restored a branch in @'],
   ['git.policy.update', 'updated the Git policy'],
   ['git.mapping.set', 'set the Git mapping for @'],
   ['git.mapping.delete', 'removed the Git mapping for @'],
@@ -238,10 +239,7 @@ const auditTarget = ({ type, subject, data }, names) => {
   const target = subject?.id;
   const id = targetId({ action: type, target }) ?? '';
   const name =
-    label(names, id) ||
-    [data.label, data.name, data.title].find(
-      value => typeof value === 'string' && value
-    );
+    label(names, id) || [data.label, data.name, data.title].find(textDetail);
   if (id.startsWith('j_') && type !== 'job.delete') {
     return { name: job(id, names, name), link: href(jobPath(id)) };
   }

@@ -9,6 +9,7 @@ import {
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { TargetFields } from '../../components/model-picker.mjs';
+import { ProviderFallback } from '../../components/provider-fallback.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { StartFailure } from '../../components/terms.mjs';
 import { FormError } from '../../components/ui.mjs';
@@ -71,6 +72,7 @@ const SwitchFields = ({ draft, set, setDraft }) => {
         options=${MODE_OPTIONS}
       />
     </div>
+    <${ProviderFallback} target=${draft} onChange=${setDraft} />
     <${CheckField}
       label="Run the orchestrator"
       hint="Off keeps it stopped; queued jobs still run."
@@ -109,7 +111,9 @@ export const SwitchForm = ({ id, status, onSaved }) => {
 
   return html`<form class="form orchestrator-switch" onSubmit=${form.onSubmit}>
     <${FormLock} busy=${form.busy}>
-      <p class="muted">Each change takes effect on restart.</p>
+      <p class="muted">
+        Changes to the model, account and mode take effect on restart.
+      </p>
       ${
         initial.account &&
         html`<${ActionButton}
@@ -181,7 +185,10 @@ function useOrchestratorSave(id, edits, onSaved) {
                   : { 'if-match': String(revision) },
             }
           );
-          restart = values.enabled;
+          // Where it may move is read at the next outage, not at its start.
+          restart =
+            values.enabled &&
+            Object.keys(patch).some(key => key !== 'fallbacks');
           return { value: configured(result), revision: result.revision };
         },
         { reloadConflict: true }
@@ -203,14 +210,15 @@ function useOrchestratorSave(id, edits, onSaved) {
 
 /** @param {any} status - Live or stopped orchestrator */
 function configured(status) {
-  const current = status?.configured ?? status;
+  const current = status?.configured ?? status ?? {};
   return {
-    account: current?.account ?? null,
-    accountFailover: current?.accountFailover ?? false,
-    provider: current?.provider,
-    effort: current?.effort ?? '',
-    model: current?.model ?? '',
-    mode: current?.mode,
+    account: current.account ?? null,
+    accountFailover: current.accountFailover ?? false,
+    fallbacks: current.fallbacks ?? null,
+    provider: current.provider,
+    effort: current.effort ?? '',
+    model: current.model ?? '',
+    mode: current.mode,
     enabled: status?.enabled,
   };
 }

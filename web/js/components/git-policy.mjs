@@ -70,6 +70,17 @@ function replacedLists(before, after) {
     .map(path => `policy.${path}`);
 }
 
+/** @param {{name:string,reason:string,commit?:{sha:string}}[]} branches - Preview decisions */
+function decisions(branches) {
+  return Object.entries(Object.groupBy(branches, b => b.reason)).map(
+    ([reason, rows]) =>
+      html` <p>${reason} (${rows?.length})</p>
+        <ul>
+          ${rows?.map(row => html`<li>${row.name} ${row.commit && html`<code>${row.commit.sha}</code>`}</li>`)}
+        </ul>`
+  );
+}
+
 /**
  * Confirm only the digest returned by the preview on screen.
  * @param {{project:string}} props - Saved project id
@@ -81,10 +92,15 @@ const Cleanup = ({ project }) => {
     const next = await api.post('/git/cleanup', { project, confirm });
     setPlan(next);
   };
+  /** @param {string} name - Saved branch */
+  const restore = async name => {
+    await api.post('/git/cleanup', { project, restore: name });
+    await scan();
+  };
   const branches = plan?.deleted ?? plan?.remove ?? [];
   return html`<div class="settings-foot settings-line">
     <span class="muted small"
-      >Check merged GitHub branches using saved settings.</span
+      >Check for landed job branches using saved settings.</span
     >
     <${ActionButton} class="small" onClick=${() => scan()}>Preview cleanup<//>
     <${Modal}
@@ -99,15 +115,20 @@ const Cleanup = ({ project }) => {
             >${plan.deleted ? 'Deleted' : 'Would delete'} ${branches.length}
             branches</strong
           >
-          <ul>
-            ${branches.map((/** @type {any} */ branch) => html`<li>${branch.name} · <code>${branch.commit.sha}</code>${branch.reason && ` · ${branch.reason}`}</li>`)}
-          </ul>
+          ${decisions(branches)}
           <details>
             <summary>Kept (${plan.keep.length})</summary>
-            <ul>
-              ${plan.keep.map((/** @type {any} */ branch) => html`<li>${branch.name} · ${branch.reason}</li>`)}
-            </ul>
+            ${decisions(plan.keep)}
           </details>
+          ${
+            plan.backups?.length > 0 &&
+            html`<details>
+              <summary>Restore branches (${plan.backups.length})</summary>
+              <ul>
+                ${plan.backups.map((/** @type {any} */ row) => html`<li><code>${row.sha}</code> <${ActionButton} onClick=${() => restore(row.name)}>Restore ${row.name}<//></li>`)}
+              </ul>
+            </details>`
+          }
           <div class="actions control-row">
             <button type="button" onClick=${() => setPlan(null)}>
               ${plan.deleted ? 'Done' : 'Cancel'}

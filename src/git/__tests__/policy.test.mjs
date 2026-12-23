@@ -9,7 +9,7 @@ import { instanceSchema } from '#config/sections/system.mjs';
 import { runGitHooks } from '#executor/git-hooks.mjs';
 import { checkProtection } from '#executor/push.mjs';
 import { createSupervisor } from '#executor/supervisor.mjs';
-import { cleanup, keepReason, preview } from '#git/cleanup.mjs';
+import { cleanup } from '#git/cleanup.mjs';
 import { deliver, refreshPulls } from '#git/delivery.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
 import { buildGrant } from '#git/grant.mjs';
@@ -38,84 +38,6 @@ const creation = {
   after: sha,
   pushed_at: new Date().toISOString(),
 };
-
-it('keeps protected, default, queue, foreign and moved refs', () => {
-  assert.equal(keepReason(branch, [], receipt, source), null);
-  for (const rule of [name, 'vespiary/*', `origin/${name}`]) {
-    assert.equal(keepReason(branch, [rule], receipt, source), 'protected');
-  }
-  assert.equal(
-    keepReason({ ...branch, protected: true }, [], receipt, source),
-    'protected'
-  );
-  assert.equal(
-    keepReason(branch, [], undefined, source),
-    'creation unverified'
-  );
-  assert.equal(keepReason(branch, [], receipt, 'other'), 'creation unverified');
-  assert.equal(
-    keepReason(branch, [], { ...receipt, commit: 'other' }, source),
-    'tip changed'
-  );
-  assert.equal(
-    keepReason({ ...branch, name: 'vespiary/custom' }, [], receipt, source),
-    'foreign name'
-  );
-});
-
-it('previews only witnessed merged tips and defers host-managed deletions', async () => {
-  await using t = await createTestServices();
-  const fix = {
-    ...branch,
-    name: `${name}-r2`,
-    commit: { sha: 'b'.repeat(40) },
-  };
-  for (const ref of [branch, fix]) {
-    await t.services.kv.set(
-      'git-created',
-      JSON.stringify(['demo', source, ref.name]),
-      { ...receipt, branch: ref.name, commit: ref.commit.sha }
-    );
-  }
-  /** @param {string} url - Simulated GitHub request */
-  const get = async url => {
-    if (url.startsWith('/activity')) {
-      return [creation];
-    }
-    if (url.startsWith('/branches')) {
-      return [branch, fix];
-    }
-    return url.includes(sha)
-      ? { status: 'behind', ahead_by: 0 }
-      : { status: 'diverged', ahead_by: 1 };
-  };
-  const options = {
-    projectId: 'demo',
-    base: 'main',
-    rules: ['main'],
-    skip: null,
-  };
-  const plan = await preview(t.services, source, get, options);
-  assert.deepEqual(plan.remove, [branch]);
-  assert.deepEqual(plan.keep, [{ name: fix.name, reason: 'unmerged' }]);
-  const unavailable = await preview(
-    t.services,
-    source,
-    async url => {
-      if (url.startsWith('/activity')) {
-        return [];
-      }
-      return get(url);
-    },
-    options
-  );
-  assert.deepEqual(unavailable.remove, []);
-  const hosted = await preview(t.services, source, get, {
-    ...options,
-    skip: 'host managed',
-  });
-  assert.deepEqual(hosted.remove, []);
-});
 
 it('pins the push activity and invalidates on a later not-found response', async test => {
   await using t = await createTestServices();
@@ -172,38 +94,6 @@ it('pins the push activity and invalidates on a later not-found response', async
   await observer(name, sha);
   const later = await t.services.kv.get('git-created', key);
   assert.equal(later.invalidated, true);
-});
-
-it('never refreshes away absence or a gap longer than the ownership window', async () => {
-  await using t = await createTestServices();
-  const options = { projectId: 'demo', base: 'main', rules: [], skip: null };
-  const key = JSON.stringify(['demo', source, name]);
-  let visible = false;
-  /** @param {string} url - Repository endpoint */
-  const get = async url => {
-    if (url.startsWith('/branches')) {
-      return visible ? [branch] : [];
-    }
-    if (url.startsWith('/activity')) {
-      return [creation];
-    }
-    return { status: 'behind', ahead_by: 0 };
-  };
-  assert.equal(gitPolicySchema.parse({}).ownershipMaxAgeMinutes, 60);
-  await t.services.kv.set('git-created', key, receipt);
-  await preview(t.services, source, get, options);
-  visible = true;
-  const again = await preview(t.services, source, get, options);
-  assert.deepEqual(again.remove, []);
-  assert.equal(again.keep[0].reason, 'ownership unverified');
-  await t.services.kv.set('git-created', key, {
-    ...receipt,
-    observedAt: Date.now() - 61 * 60000,
-  });
-  for (let i = 0; i < 2; i++) {
-    const stale = await preview(t.services, source, get, options);
-    assert.deepEqual(stale.remove, []);
-  }
 });
 
 it('preserves defaults, uses ordered matches and never expands job text twice', () => {
@@ -365,98 +255,6 @@ it('runs argv hooks in order, strips secrets, warns and blocks', async test => {
   assert.match(refused ?? '', /isolated/);
 });
 
-it('rebuilds the dry run and audits exactly the confirmed deletion', async () => {
-  await using t = await createTestServices();
-  const project = await t.services.projects.create({
-    name: 'demo',
-    sourceKind: 'git',
-    source,
-  });
-  await t.services.git.createAccount({
-    label: 'gh',
-    host: 'github.com',
-    hostType: 'github',
-    method: 'token',
-    secret: 'fake',
-    isDefault: true,
-  });
-  const key = JSON.stringify([project.id, source, name]);
-  await t.services.kv.set('git-created', key, receipt);
-  const root = 'https://api.github.com/repos/acme/demo';
-  const live = { ...branch };
-  const activity = { ...creation };
-  const fake = createFakeHost({
-    [`GET ${root}`]: {
-      body: {
-        full_name: 'acme/demo',
-        default_branch: 'main',
-        delete_branch_on_merge: false,
-      },
-    },
-    [`GET ${root}/activity`]: { body: [activity] },
-    [`GET ${root}/branches`]: {
-      body: [live, { ...branch, name: 'vespiary/foreign' }],
-    },
-    [`GET ${root}/branches/${encodeURIComponent(name)}`]: { body: live },
-    [`GET ${root}/compare/main...${sha}`]: {
-      body: { ahead_by: 0, status: 'behind' },
-    },
-  });
-  const ctx = /** @type {Parameters<typeof cleanup>[0]} */ (
-    /** @type {unknown} */ ({ ...t, host: hostDeps(t, fake) })
-  );
-  /** @type {typeof branch[]} */
-  const deleted = [];
-  /** @type {NonNullable<Parameters<typeof cleanup>[3]>} */
-  const remove = async (_url, ref) => {
-    deleted.push(ref);
-  };
-  const input = { project: project.id };
-  const plan = await cleanup(ctx, input, 'system', remove);
-  assert.deepEqual(deleted, []);
-  assert.deepEqual(plan.remove, [branch]);
-  const confirmed = { ...input, confirm: plan.confirm };
-  live.protected = true;
-  await assert.rejects(
-    cleanup(ctx, confirmed, 'system', remove),
-    /plan changed/
-  );
-  assert.deepEqual(deleted, []);
-  live.protected = false;
-  await cleanup(ctx, confirmed, 'system', remove);
-  assert.deepEqual(deleted, plan.remove);
-  const entries = await t.services.audit.list({ action: 'git.branch.deleted' });
-  assert.equal(entries.length, 1);
-  assert.equal(entries[0].target, project.id);
-  const record = await t.services.kv.get('git-created', key);
-  assert.equal(record, undefined);
-  await t.services.kv.set('git-created', key, receipt);
-  activity.id = 2;
-  const recreated = await cleanup(ctx, input, 'system', remove);
-  assert.deepEqual(recreated.remove, []);
-  const invalid = await t.services.kv.get('git-created', key);
-  assert.equal(invalid.invalidated, true);
-  await assert.rejects(
-    cleanup(ctx, confirmed, 'system', remove),
-    /plan changed/
-  );
-  assert.equal(deleted.length, 1);
-  const manual = await cleanup(ctx, input, 'owner', remove);
-  assert.deepEqual(manual.remove, [
-    { ...branch, reason: 'ownership unverified' },
-  ]);
-  await cleanup(ctx, { ...input, confirm: manual.confirm }, 'owner', remove);
-  assert.equal(deleted.length, 2);
-  const audit = await t.services.audit.list({ action: 'git.branch.deleted' });
-  assert.ok(
-    audit.some(
-      entry =>
-        entry.actor === 'owner' &&
-        entry.data.ownership === 'ownership unverified'
-    )
-  );
-});
-
 it('opens one mention-free PR and follows the host merge', async () => {
   await using t = await createTestServices();
   const project = await t.services.projects.create({
@@ -575,7 +373,7 @@ it('refuses damaged settings before granting, enqueueing, delivering or deleting
   const ctx = /** @type {Parameters<typeof cleanup>[0]} */ (
     /** @type {unknown} */ ({ ...t, host: hostDeps(t, fake) })
   );
-  let removed = false;
+
   for (const raw of [
     '{',
     'null',
@@ -603,13 +401,11 @@ it('refuses damaged settings before granting, enqueueing, delivering or deleting
     );
     await assert.rejects(deliver(ctx, job, name, sha), error);
     await assert.rejects(
-      cleanup(ctx, { project: project.id, confirm: sha }, 'owner', async () => {
-        removed = true;
-      }),
+      cleanup(ctx, { project: project.id, confirm: sha }, 'owner'),
       error
     );
   }
-  assert.equal(removed, false);
+
   assert.equal(fake.calls.length, 0);
   const checks = await doctorChecks(t.services, Date.now());
   assert.ok(

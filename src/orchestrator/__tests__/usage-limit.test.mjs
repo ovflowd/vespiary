@@ -7,9 +7,11 @@ import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createOrchestrator } from '../controller.mjs';
+import { queueMessage } from '../wake-events.mjs';
 import { createFakeProvider, createHarness } from './fixtures/fakes.mjs';
 import { paneFixture } from './fixtures/pane-fixture.mjs';
 
+const TICK = 10_000;
 const MIN = 60_000;
 const START = Date.UTC(2026, 0, 1, 10);
 
@@ -191,6 +193,37 @@ describe('usage limits in the pane', () => {
     h.clock.advance(MIN);
     await h.orchestrator.tick();
     assert.equal(typedLines().length, 2);
+  });
+
+  it('goes on when the retry is answered between two passes', async () => {
+    await openPane(createCodexAdapter().paneHints);
+    h.tmux.state.pane = refusedPane('check the queue');
+    await h.orchestrator.tick();
+    h.clock.advance(5 * MIN);
+    await h.orchestrator.tick();
+    const [retry] = typedLines();
+    assert.ok(retry);
+
+    h.tmux.state.pane = refusedPane('check the queue', String(retry)).replace(
+      new RegExp(`${CODEX_NOTICE}(?![^]*${CODEX_NOTICE})`, 'u'),
+      '• Nothing to do.'
+    );
+    h.clock.advance(TICK);
+    await h.orchestrator.tick();
+    const early = await paused();
+    assert.ok(early, 'one pass can still be a redraw');
+    h.clock.advance(TICK);
+    await h.orchestrator.tick();
+    const over = await paused();
+    assert.equal(over, null);
+    await h.services.eventsLog.sweepAlerts();
+    const alerted = await limitAlert();
+    assert.equal(alerted, false);
+
+    await queueMessage(h.orchestrator.runtime, { line: 'waited' });
+    h.clock.advance(TICK);
+    await h.orchestrator.tick();
+    assert.match(String(typedLines().at(-1)), /waited/);
   });
 
   it('continues the conversation after the reset when the limit menu is open', async () => {

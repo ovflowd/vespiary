@@ -58,6 +58,7 @@ const TARGETS = new Map([
   ['queue', 'j'],
   ['catalog.available', 'j'],
   ['git.branch.deleted', 'p'],
+  ['git.branch.restored', 'p'],
   ['git.policy.update', 'p'],
   ['merge.settings', 'p'],
   ['runner', 'rn'],

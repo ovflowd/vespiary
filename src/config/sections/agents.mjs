@@ -7,6 +7,7 @@ import {
 } from '../constants.mjs';
 import { effort, validEffort } from '../effort.mjs';
 import {
+  accountProviderId,
   envMap,
   extraArgs,
   modelId,
@@ -34,6 +35,19 @@ export const orchestratorId = z
   );
 
 /**
+ * The providers an orchestrator moves to during an outage, in order. Unset or
+ * empty stays put.
+ */
+export const orchestratorFallbacks = z
+  .array(
+    providerId.refine(
+      id => accountProviderId.safeParse(id).success,
+      'an orchestrator moves only to providers with accounts'
+    )
+  )
+  .nullish();
+
+/**
  * One more orchestrator besides `main`, each with its own provider, account
  * and session; the prompt, guard and routing are shared.
  */
@@ -43,6 +57,7 @@ export const orchestratorInstanceSchema = z
       message: `"${MAIN_ORCHESTRATOR}" is reserved for the default orchestrator`,
     }),
     provider: providerId.default('claude'),
+    fallbacks: orchestratorFallbacks,
     effort,
     model: modelId.nullable().default(null),
     account: z.string().min(1).nullable().default(null),
@@ -55,6 +70,7 @@ export const orchestratorInstanceSchema = z
 export const orchestratorSchema = z
   .strictObject({
     provider: providerId.default('claude'),
+    fallbacks: orchestratorFallbacks,
     effort,
     model: modelId.nullable().default(null),
     account: z.string().min(1).nullable().default(null),

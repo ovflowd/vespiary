@@ -16,7 +16,7 @@ import { publicView } from '#services/git.mjs';
 import { gitHostRoutes } from '#src/githosts/routes.mjs';
 
 import { ciRoutes } from './ci/routes.mjs';
-import { cleanup, cleanupBody } from './cleanup.mjs';
+import { cleanup, cleanupRequest } from './cleanup.mjs';
 import { MAX_SIGN_BYTES } from './constants.mjs';
 import { doctorChecks } from './doctor.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
@@ -199,7 +199,7 @@ export const registerGitRoutes = async (app, ctx) => {
        */ handler: (context, request) =>
         cleanup(
           context,
-          validate(cleanupBody, request.body, 'body'),
+          validate(cleanupRequest, request.body, 'body'),
           authOf(request).actor
         ),
     },

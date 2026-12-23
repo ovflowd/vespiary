@@ -1,3 +1,4 @@
+import { conflict, unavailable } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { cooldownUntil } from '#providers/limits.mjs';
 import {
@@ -5,8 +6,15 @@ import {
   readWrittenWindows,
 } from '#providers/usage-windows.mjs';
 
+import { STARTING_GRACE_MS } from './constants.mjs';
 import { initialGuardState, usageLimitedOf } from './guard.mjs';
 import { settingsFor } from './instances.mjs';
+import {
+  activeTarget,
+  directRoute,
+  fallbackRefusal,
+  mayWork,
+} from './provider-route.mjs';
 import { SignInWatch } from './sign-in.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -23,16 +31,19 @@ import { SignInWatch } from './sign-in.mjs';
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Coordinator } from './coordinator.mjs' */
+/** @import { ProviderRoute } from './failover-types.d.ts' */
 /**
  * @import {
  *   DecidedApproval,
  *   GuardAction,
  *   CoordinatedMember,
+ *   GuardResult,
  *   GuardState,
  *   MemberHealth,
  *   Observation,
  *   OrchestratorIdentity,
  *   OrchestratorState,
+ *   PaneView,
  *   PendingWork,
  *   Session,
  *   UsageToday,
@@ -52,6 +63,9 @@ export class OrchestratorRuntime {
 
   /** @type {Session | null} */
   session = null;
+
+  /** Where it runs instead of on the configured provider, during an outage. */
+  route = directRoute();
 
   /** This node runs the controller: it is the leader and the module started. */
   active = false;
@@ -145,23 +159,7 @@ export class OrchestratorRuntime {
    */
   async activeSettings() {
     const settings = await this.orchestratorSettings();
-    if (!this.session) {
-      return settings;
-    }
-    const { provider, model, effort, mode, account, accountFailover } =
-      this.session;
-    return {
-      ...settings,
-      account: account ?? null,
-      accountFailover:
-        provider === settings.provider && account === settings.account
-          ? settings.accountFailover
-          : accountFailover,
-      provider,
-      model,
-      effort,
-      mode,
-    };
+    return activeTarget(this, settings);
   }
 
   /**
@@ -253,6 +251,25 @@ export class OrchestratorRuntime {
 
     const stoppedFlag = await this.kvGet('manualStop');
     this.manualStop = Boolean(stoppedFlag);
+    const route = await this.kvGet(this.#routeKey);
+    this.route = route ?? directRoute();
+  }
+
+  /** CLIs and their logins are the node's own, and so is the choice. */
+  get #routeKey() {
+    return `route:${this.nodeId}`;
+  }
+
+  /**
+   * Records where the next session runs. Only call it while none does, so
+   * that a pane found after a daemon restart is the route's.
+   *
+   * @param {ProviderRoute} route - The route
+   * @returns {Promise<void>}
+   */
+  async setRoute(route) {
+    this.route = route;
+    await this.kvSet(this.#routeKey, route);
   }
 
   /**
@@ -282,6 +299,36 @@ export class OrchestratorRuntime {
     }
 
     return leading && this.active;
+  }
+
+  /**
+   * Whether work may go to the session now: this node leads, and a fallback
+   * provider still has its access.
+   *
+   * @param {string} action - What is about to happen, for the log
+   * @returns {Promise<boolean>} True when it may
+   */
+  async maySend(action) {
+    const leading = await this.stillLeader(action);
+
+    return leading && mayWork(this);
+  }
+
+  /**
+   * Refuses to start a session off the leading node, or on a fallback that lost
+   * its access.
+   *
+   * @returns {Promise<void>}
+   */
+  async ensureMayStart() {
+    const leading = await this.stillLeader('starting the orchestrator session');
+    if (!leading) {
+      throw unavailable('this node no longer leads the cluster');
+    }
+    const refusal = await fallbackRefusal(this);
+    if (refusal) {
+      throw conflict(`the fallback cannot start: ${refusal}`);
+    }
   }
 
   /**
@@ -327,13 +374,36 @@ export class OrchestratorRuntime {
   }
 
   /**
+   * Publish the observed state after deliveries have settled.
+   * @param {PaneView} view - Captured controls
+   * @param {GuardResult} result - Guard pass
+   */
+  async publishState(view, result) {
+    const starting =
+      this.state === 'starting' &&
+      !view.busy &&
+      !view.ready &&
+      result.idleMs < STARTING_GRACE_MS;
+    if (this.guard.wakeReason === 'nudge pending submit') {
+      await this.setState('nudge pending submit');
+      return;
+    }
+    const status =
+      result.status === 'nudge pending submit' ? 'idle' : result.status;
+    const reason = status === 'needs_login' ? this.lastError : null;
+    await this.setState(starting ? 'starting' : status, {
+      ...(reason && { reason }),
+    });
+  }
+
+  /**
    * Raises an alert for the humans.
    *
    * @param {string} kind - The alert's kind
    * @param {'info' | 'warn' | 'error'} level - How bad it is
    * @param {string} text - What to tell them
-   * @param {{ broadcast?: boolean,details?:Record<string,unknown> }} [options] - Send it to every channel
-   * whatever the progress level
+   * @param {{ broadcast?: boolean,details?:Record<string,unknown>,severity?:'success'|'warning' }} [options] - Send it to every channel
+   * whatever the progress level, and how the dashboard shows it
    * @returns {Promise<void>}
    */
   async alert(kind, level, text, options = {}) {
@@ -343,6 +413,7 @@ export class OrchestratorRuntime {
       text,
       ...(options.details && { details: options.details }),
       ...(options.broadcast && { broadcast: true }),
+      ...(options.severity && { severity: options.severity }),
     });
   }
 
