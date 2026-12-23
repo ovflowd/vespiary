@@ -97,6 +97,22 @@ export async function behindBase(context, workspace, job) {
   return base;
 }
 
+/** The agent's own commits can land while it works. Measured from there, the
+ * job would seem to have changed nothing.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {GitOptions} options - Completed worktree
+ * @param {string} tested - Newest commit the work shares with its target
+ * @param {string} work - Snapshot of the work
+ * @returns {Promise<boolean>} Whether the target has all of it */
+async function alreadyThere(context, options, tested, work) {
+  const head = await context.run(['rev-parse', 'HEAD'], options);
+  const same = await context.probe(
+    ['diff', '--quiet', tested, work, '--'],
+    options
+  );
+  return head.trim() === tested && same !== null;
+}
+
 /** How finished work relates to a target it does not contain. The branch and
  * the files stay as they are.
  * @param {WorkspaceContext} context - Trusted Git runner
@@ -128,7 +144,9 @@ export async function compareTarget(context, workspace, job, target) {
     ['merge-base', '--is-ancestor', String(baseCommit), tested],
     options
   );
-  return { tested: newer === null ? baseCommit : tested, conflicts };
+  const landed = await alreadyThere(context, options, tested, work);
+  const kept = newer === null || landed;
+  return { tested: kept ? baseCommit : tested, conflicts };
 }
 
 /** Prepare the newest base without rewriting any existing commits.

@@ -16,6 +16,8 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 - Keep the providers' sandboxes on, such as Codex's `workspace-write` and Claude Code's permission
   modes ([providers.md](providers.md)). The [confirmation gate](#the-confirmation-gate) is no
   sandbox.
+- Grok Build checks and npm scripts execute repository code. Review the project before running
+  checks and keep `providers.grok.allowRules` narrow. Those grants also apply during reviews.
 - Serve the dashboard over HTTPS, or only on `localhost` through an SSH tunnel.
 - Back up the master key somewhere other than the store's backups.
 - Give a role (owner, approver, member or observer) only to people you would give a shell to, and
@@ -536,10 +538,13 @@ before requesting a named branch on a git project or a project with pushing enab
 The executor skips pushes without a current push policy or an identifiable remote default.
 Before each push the executor requires a protocol v2 ref advertisement with server-option
 support. It rejects advertised symbolic destinations and any destination sharing a protected
-tip, including on retries. It checks ancestry and leases the full destination against the
-advertised commit or absence. For branch creation it requests symbolic targets for all refs,
-then checks again after the push. The destination must resolve directly to the pushed commit
-and all advertised protected refs, including configured bases, must remain unchanged.
+tip, including on retries. A host can hide that a branch is symbolic, so a branch that only happens
+to share that tip is treated the same. The branch of work that just landed often does, so a later
+fix of that work goes to a new branch, `vespiary/<job-id>-r1`. The executor checks ancestry and
+leases the full destination against the advertised commit or absence. For branch creation it
+requests symbolic targets for all refs, then checks again after the push. The destination must
+resolve directly to the pushed commit and all advertised protected refs, including configured
+bases, must remain unchanged.
 A failed verification triggers an owner alert and fails the job without automatic retry or
 rollback. Inspect the remote before taking further action. Concurrent base updates can also
 trigger this alert.
@@ -587,9 +592,11 @@ value. The fingerprint is an HMAC keyed from the master key, so it can't be used
 Logs redact token-shaped values, and events carry ids, never secrets.
 
 A setting or a provider account can refer to a secret you added with `vespiary secrets add`, never to
-one another record keeps for itself, such as a Git account's token. A stored transcription key or
-Telegram bot token stays with the address it was entered for: a new `baseUrl` or `apiRoot` is refused
-unless the same request gives the credential again.
+one another record keeps for itself, such as a Git account's token. A setting that stops using a
+secret you added leaves it stored, and a record's new credential never reaches anything else that
+refers to its old one. A stored transcription key or Telegram bot token stays with the address it was
+entered for: a new `baseUrl` or `apiRoot` is refused unless the same request gives the credential
+again.
 
 A job gets its own provider credential and `agent` token in its environment, plus its account's CLI
 login. The orchestrator gets its account and its token. Neither is handed the master key, chat
@@ -686,8 +693,23 @@ a Grep or Glob over a folder that holds `master.key`. Local branch and tag delet
 resets are not gated.
 
 An `ask` becomes an [approval](#approvals) that names every rule the command matches and carries the
-whole command. The dashboard shows all of it, and chat shows the first 300 characters. A command
-longer than 2000 characters is denied instead.
+whole command. The dashboard shows all of it. Chat shows the first 300 characters, and a command it
+cuts or masks can be denied there but not approved. An invisible or control character appears as
+`�`. For a file edit, the approval names the tool and the file, not the change.
+
+The gate denies a command without asking if an approver could not read all of it:
+
+- a command longer than 2000 characters
+- a command in which Vespiary masks anything:
+  - a token, or a name that looks like one, such as a long one with `sk-` in it
+  - the value of a name that contains `key`, `token`, `secret`, `password` or `credential`, such as
+    `key=…`
+  - an `Authorization` header, the query of a URL, or everything after the word `basic` or `bearer`
+
+The agent is told what an approver would have seen and what to leave out. A `curl` call to GitHub's
+API with an `Authorization` header is therefore always denied, and one that reads its headers or
+login from a file asks. An approval requested over MCP or the API is refused the same way if
+Vespiary would mask a part of its `detail.command`, or if that is not one string.
 
 Gated jobs and orchestrators require Claude Code 2.1.295 or later. Vespiary refuses to launch
 them if it cannot verify that version. Claude Code blocks the call if the hook cannot start,
@@ -713,7 +735,8 @@ existing leases. If a session is still blocked, run
 Every ask, denial and gate error goes to `$VESPIARY_HOME/logs/gate-audit.jsonl`. Allowed calls are
 not. Read it with `vespiary security log` or `GET /api/v1/security/gate/audit`. To test your own
 patterns, `vespiary security rules` prints the rules, and `vespiary security check git push --force`
-shows what the gate decides for a command.
+shows which of them a command matches. The gate still denies an `ask` if an approver could not read
+the whole command.
 
 Hooks report their entries to the daemon (a satellite's jobs report to the primary) instead of
 writing the file. With an [agent user](#agent-user), jobs can't read or rewrite earlier entries. A

@@ -5,6 +5,8 @@ import { PROVIDERS } from './constants.mjs';
  * (keyed by dotted path).
  */
 export const HINTS = /** @type {Record<string, string>} */ ({
+  'providers.grok.allowRules':
+    'Add one Grok Build rule at a time. Bash(cargo test) allows that prefix across all projects, including reviews.',
   'mergeQueue.checks':
     'One executable and its arguments per check. For Vespiary try npm test, npm run lint and npm run typecheck.',
   'mergeQueue.baseBranches':
@@ -159,6 +161,8 @@ export const MANAGED_ELSEWHERE =
 
 const LABELS = /** @type {Record<string, string>} */ ({
   resizeToFitViewer: 'Resize to fit the viewer',
+  providers: 'Agents',
+  allowRules: 'Allowed commands',
   mergeQueue: 'Merge queue',
   fallbackRows: 'Fallbacks',
   queueReviewedWork: 'Add reviewed work automatically',

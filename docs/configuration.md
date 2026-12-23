@@ -282,6 +282,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `providers.opencode.command`         | `opencode`               | OpenCode binary                                                                                                     |
 | `providers.grok.command`             | `grok`                   | xAI's Grok CLI binary                                                                                               |
 | `providers.grok.via`                 | `auto`                   | `cli` (the Grok CLI), `opencode` (OpenCode with `xai/<model>`) or `auto` (the CLI when installed)                   |
+| `providers.grok.allowRules`          | `[]`                     | Additional Grok Build command rules such as `Bash(cargo test)`, including for read-only jobs                        |
 | `providers.grok.model`               | `null`                   | Grok model                                                                                                          |
 | `providers.copilot.command`          | `copilot`                | GitHub Copilot CLI binary                                                                                           |
 | `providers.copilot.model`            | `null`                   | Copilot model, such as `gpt-5.3-codex`; Copilot's default without one ([providers.md](providers.md#github-copilot)) |
@@ -380,7 +381,8 @@ The project override `providerOverrides.ci` accepts `observe` and `notify` (both
   `gitPolicy.pullRequest.template`, `gitPolicy.pullRequest.labels`, `gitPolicy.pullRequest.reviewers`,
   `gitPolicy.pullRequest.assignees` and `gitPolicy.pullRequest.requiredReviewers`.
 - `gitPolicy.deleteMerged` defaults on. `gitPolicy.retentionDays` defaults to 2 days after the
-  work landed (0 keeps every branch). See [branch cleanup](git.md#cleanup).
+  work landed, or after cleanup first found it if the merge queue did not land it (0 keeps every
+  branch). See [branch cleanup](git.md#cleanup).
 - `gitPolicy.ownershipMaxAgeMinutes` controls observation receipts. Gaps do not block cleanup.
 - `gitPolicy.landing.baseBranches` adds protected names. Stored landing preferences include
   `gitPolicy.landing.mergeMethod`, `gitPolicy.landing.message`, `gitPolicy.landing.approvalMode`,
@@ -419,7 +421,9 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   `mergeQueue.requireLightweightReview` (on by default). `mergeQueue.autoLandAfterRepair`
   (on by default) lets standing approval land a verified repair; turn it off to decide on
   each repaired candidate. `mergeQueue.regenerate` lists commands that rebuild conflicted
-  generated files. Repair sends the conflicting hunks to the selected providers.
+  generated files. Repair sends the conflicting hunks to the selected providers and needs at
+  least one entry in `mergeQueue.checks`. The review gets the reviewed change and the result of
+  every file that [differs or had a conflict](merge-queue.md#what-may-land).
 
 ### security
 

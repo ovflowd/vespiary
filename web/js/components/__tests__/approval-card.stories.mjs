@@ -345,6 +345,34 @@ export const ToolCall = {
   },
 };
 
+const COMMAND = `git push --force origin main ↵ && gh pr merge 41 --body "${'long text '.repeat(40)}" ; rm -rf *.log *.tmp`;
+
+/**
+ * A gated command, as an approver who is no owner sees it: all of it, with
+ * the characters Markdown would take for formatting.
+ *
+ * @type {StoryObj<typeof ApprovalCard>}
+ */
+export const GatedCommand = {
+  parameters: {
+    rights: { admin: false, actions: ['approve'], projects: null },
+  },
+  args: {
+    approval: approval({
+      kind: 'gate',
+      summary: `git push that forces, deletes or rewrites: ${COMMAND.slice(0, 300)}… (+${COMMAND.length - 300} more characters in the detail)`,
+      detail: { scope: 'job', tool: 'Bash', command: COMMAND, cwd: '/w' },
+    }),
+    withdraw: false,
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('Details'));
+    await expect(
+      canvas.getByRole('region', { name: 'Command' }).textContent?.trim()
+    ).toBe(COMMAND);
+  },
+};
+
 /** @type {StoryObj<typeof ApprovalCard>} */
 export const JobApproval = {
   args: {

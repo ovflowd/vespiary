@@ -250,7 +250,7 @@ it('scrubs spaced and quoted credentials before persistence and approval renderi
     requestedBy: 'bot',
     kind: 'command',
     summary: 'Review',
-    detail: { command: text },
+    detail: { reason: text },
   });
   assert.doesNotMatch(JSON.stringify(approval.detail), leaked);
   await h.settle();

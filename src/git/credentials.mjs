@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { invalid } from '#core/errors.mjs';
+import { invalid, unavailable } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { parseInput } from '#services/utils.mjs';
 
@@ -73,6 +73,32 @@ export const parseOauthSecret = value => {
 
 const refreshLocks = createKeyedLocks();
 
+/** The refresh token expired or was revoked. GitHub and Gitea have their own
+ * names for that, and GitHub reports it with status 200. */
+const SIGNED_OUT = new Set([
+  'invalid_grant',
+  'bad_refresh_token',
+  'unauthorized_client',
+]);
+
+/**
+ * @param {import('./http.mjs').HostResponse} response - Answer to a refresh
+ * @returns {any} The new tokens
+ */
+const refreshedTokens = response => {
+  if (SIGNED_OUT.has(response.body?.error)) {
+    throw unavailable('the OAuth login expired, sign in again');
+  }
+  expectOk(response, 'refresh the OAuth token');
+  const body = response.body ?? {};
+  if (typeof body.access_token !== 'string') {
+    throw invalid(
+      `refreshing the OAuth token failed: ${body.error ?? 'no token'}`
+    );
+  }
+  return body;
+};
+
 /**
  * Refreshes an OAuth token that is about to expire, when the host gave a
  * refresh token (GitHub Apps also need the client secret). Stores the new
@@ -111,13 +137,7 @@ const refreshed = async (deps, account, secret) => {
       ...(secret.clientSecret ? { client_secret: secret.clientSecret } : {}),
     },
   });
-  expectOk(response, 'refresh the OAuth token');
-  const body = response.body ?? {};
-  if (typeof body.access_token !== 'string') {
-    throw invalid(
-      `refreshing the OAuth token failed: ${body.error ?? 'no token'}`
-    );
-  }
+  const body = refreshedTokens(response);
 
   const next = {
     accessToken: body.access_token,

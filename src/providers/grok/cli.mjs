@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 
+import { grokExtraArgs } from '#config/grok-args.mjs';
+
 import { PRIVATE_FILE_MODE } from '../constants.mjs';
 import { accountEnv } from '../utils.mjs';
 import { grokCliModel } from './backend.mjs';
@@ -10,6 +12,7 @@ import {
   GROK_MCP_ENV,
   ORCHESTRATOR_PROMPT_FILE,
 } from './constants.mjs';
+import { permissionFlags } from './permissions.mjs';
 
 /**
  * @import {
@@ -100,12 +103,9 @@ const runFlags = (opts, kind) => {
     ...(kind === 'exec' ? [] : [GROK_FLAGS.trust]),
     GROK_FLAGS.cwd,
     opts.cwd,
-    GROK_FLAGS.permissionMode,
-    opts.mode === 'ro'
-      ? GROK_FLAGS.roPermissionMode
-      : GROK_FLAGS.rwPermissionMode,
+    ...permissionFlags(opts, kind),
     ...(model ? [GROK_FLAGS.model, grokCliModel(model)] : []),
-    ...opts.settings.extraArgs,
+    ...grokExtraArgs(opts.settings.extraArgs),
     ...(kind === 'interactive' && opts.initialPrompt
       ? [opts.initialPrompt]
       : []),

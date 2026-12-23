@@ -66,7 +66,10 @@ const recordFix = (data, original) => {
     data.baseRef === original.branch ||
     data.baseRef === original.metadata.commit
   ) {
-    data.baseRef = original.baseRef;
+    // A check repair starts at the failing commit. A review from there would
+    // leave out the change that failed.
+    const { repairFrom, targetBranch } = original.metadata;
+    data.baseRef = repairFrom ? targetBranch : original.baseRef;
   }
 };
 

@@ -23,6 +23,7 @@ import {
 } from './provider-route.mjs';
 import { endSession, reportBlocker } from './replacement.mjs';
 import { providerReady } from './setup.mjs';
+import { launchable, strandedPause } from './stranded.mjs';
 import { endPause } from './usage-pause.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
@@ -110,27 +111,14 @@ const configuredLogin = async (runtime, { orchestrator, providers }) => {
 };
 
 /**
- * How a fallback may run. Without a prompt it can read, Vespiary could neither
- * wake a terminal nor tell whether it holds a draft, so the orchestrator could
- * never move back. Some logins work only for headless turns.
- * @param {OrchestratorRuntime} runtime - Session owner
- * @param {Policy} settings - Configured orchestrator
- * @param {Provider} provider - Fallback
- * @returns {Policy['mode'][]} The modes to try, in order
- */
-const modesOf = (runtime, { mode }, provider) =>
-  mode === 'tmux' && runtime.getProvider(provider).paneHints.composer
-    ? ['tmux', 'headless']
-    : ['headless'];
-
-/**
  * @param {Orchestrator} controller - Session owner
  * @param {Settings} all - Settings of this orchestrator
  * @param {Provider} provider - Candidate
  * @returns {Promise<{ alternate: Alternate | null } | null>} Where it runs, or
  * null when it cannot start
  */
-const candidate = async ({ runtime, setup }, all, provider) => {
+const candidate = async (controller, all, provider) => {
+  const { runtime, setup } = controller;
   const { orchestrator: settings, providers } = all;
   const held = runtime.route.holds[provider]?.until ?? 0;
   if (!providers[provider].enabled || held > runtime.clock.now()) {
@@ -152,19 +140,8 @@ const candidate = async ({ runtime, setup }, all, provider) => {
   if (!account) {
     return null;
   }
-  for (const mode of modesOf(runtime, settings, provider)) {
-    const alternate = {
-      provider,
-      mode,
-      account: account.id,
-    };
-    const orchestrator = alternateSettings(settings, alternate);
-    const runs = await setup.canLaunch({ ...all, orchestrator }, account);
-    if (runs) {
-      return { alternate };
-    }
-  }
-  return null;
+  const alternate = await launchable(controller, all, provider, account);
+  return alternate && { alternate };
 };
 
 /**
@@ -318,36 +295,6 @@ const endCurrent = async (controller, current, draftWait) => {
 };
 
 /**
- * With nowhere to go it waits for the first limit to reset, and whoever writes
- * meanwhile hears so, as in any pause.
- * @param {OrchestratorRuntime} runtime - Session owner
- * @param {Settings} all - Settings of this orchestrator
- * @param {string} [text] - Why the last fallback ended
- * @returns {Promise<OrchestratorRuntime['guard']['usageLimit']>} The pause, null
- * when it waits for something else
- */
-const strandedPause = async (runtime, all, text = '') => {
-  const last = await runtime.activeSettings();
-  const resets = [];
-  for (const settings of [all.orchestrator, last]) {
-    const { reason, until } = await resolveLogin(runtime, settings);
-    if (reason?.endsWith('usage limited') && until) {
-      resets.push(until);
-    }
-  }
-  return resets.length
-    ? {
-        text,
-        resetsAt: Math.min(...resets),
-        since: runtime.clock.now(),
-        login: { provider: last.provider, accountId: last.account },
-        retriedFor: null,
-        busyTicks: 0,
-      }
-    : null;
-};
-
-/**
  * End the session, then start on the other provider. The route changes only
  * while nothing runs, so it always names the provider of a pane found later.
  * @param {Orchestrator} controller - Session owner
@@ -380,7 +327,7 @@ const move = async (controller, all, change) => {
   const stranded = !to && !ready;
   runtime.guard = renewedGuardState(runtime.guard, now);
   if (stranded) {
-    runtime.guard.usageLimit = await strandedPause(runtime, all, reason);
+    runtime.guard.usageLimit = await strandedPause(controller, all, reason);
   }
   await runtime.saveGuard();
   await runtime.publishUsageLimit();

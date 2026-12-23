@@ -63,15 +63,16 @@ const canLand = (status, data) =>
   status === 'approved' && data?.history?.at(-1)?.verdict === 'APPROVED';
 
 /** @param {string} status - Transition
- * @param {Partial<import('./autopilot.mjs').Series>} [data] - Current rounds */
-function reviewDetails(status, data) {
+ * @param {Partial<import('./autopilot.mjs').Series>} [data] - Current rounds
+ * @param {boolean} [settled] - Whether nobody has to do anything */
+function reviewDetails(status, data, settled) {
   const decision = status.startsWith('needs owner');
   let cta;
   if (decision) {
     cta = 'Decide';
   } else if (canLand(status, data)) {
     cta = 'Land';
-  } else if (!automatic.includes(status)) {
+  } else if (!settled && !automatic.includes(status)) {
     cta = 'Review';
   }
   return {
@@ -100,8 +101,13 @@ function reviewDetails(status, data) {
  * @param {ServiceDeps} deps - Services
  * @param {Job} root - Locked work
  * @param {string} status - New state
- * @param {{data?:Partial<import('./autopilot.mjs').Series>,message?:string}} [options] - Round data and notification */
-export async function transition(deps, root, status, { data, message } = {}) {
+ * @param {{data?:Partial<import('./autopilot.mjs').Series>,message?:string,settled?:boolean}} [options] - Round data and notification */
+export async function transition(
+  deps,
+  root,
+  status,
+  { data, message, settled } = {}
+) {
   const now = deps.clock.now();
   await deps.store.run(
     'UPDATE jobs SET review_status=?, review_data=COALESCE(?,review_data), review_cutoff_at=?, updated_at=? WHERE id=?',
@@ -129,7 +135,7 @@ export async function transition(deps, root, status, { data, message } = {}) {
       kind: 'review.autopilot',
       text: message,
       subjectTitle: root.title,
-      ...reviewDetails(status, data),
+      ...reviewDetails(status, data, settled),
     });
   }
 }
@@ -171,12 +177,18 @@ export const outsideReview = [
 
 /** @param {import('./autopilot.mjs').Context} ctx - Locked series
  * @param {string} status - New state
- * @param {string} [message] - Owner notification */
-export async function save({ deps, root, data, policy }, status, message) {
+ * @param {string} [message] - Owner notification
+ * @param {boolean} [settled] - Whether nobody has to do anything */
+export async function save(
+  { deps, root, data, policy },
+  status,
+  message,
+  settled
+) {
   if (status === 'stopped') {
     await withdrawOwnerRequest(deps, data);
   }
-  if (status === 'stuck' && message) {
+  if (['stuck', 'stopped'].includes(status) && message) {
     data.reason = message;
   }
   data.policy = policy.convergence;
@@ -184,7 +196,7 @@ export async function save({ deps, root, data, policy }, status, message) {
   data.round =
     data.history.filter(r => r.reviewedSha).length +
     Number(['reviewing', 'tie-break'].includes(status));
-  return transition(deps, root, status, { data, message });
+  return transition(deps, root, status, { data, message, settled });
 }
 
 /** Check a manual replacement against the latest ended loop and its exact checkout.

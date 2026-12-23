@@ -25,8 +25,10 @@ const EMOJI = new Map(
   })
 );
 
+// A repository starts only at the first of its characters: trying each one of
+// a long row of dots or dashes freezes the page.
 const WORD =
-  /(?<![\w@/])(?:#?j_[a-z0-9]{22}|[\w.-]+\/[\w.-]+#\d+|#\d+|@[\w-]+|[0-9a-f]{7,40})(?![\w@/])|:[\w+-]+:/gi;
+  /(?<![\w@/])(?:#?j_[a-z0-9]{22}|(?<![.-])[\w.-]+\/[\w.-]+#\d+|#\d+|@[\w-]+|[0-9a-f]{7,40})(?![\w@/])|:[\w+-]+:/gi;
 
 /**
  * Builds an anchor with the dashboard's fixed navigation policy.

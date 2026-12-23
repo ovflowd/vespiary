@@ -168,8 +168,11 @@ for (const ruling of ['dismissed', 'upheld', 'absent']) {
     await reviews.tick();
     await finish(t, changes);
     await reviews.tick();
+    // The work landed meanwhile, so the fix also starts from its own base.
     await finish(t, 'B1 disputed: the guard rejects null before entry', {
       commit: head,
+      baseCommit: head,
+      committed: false,
     });
     await reviews.tick();
     const [tie] = await queue.list();

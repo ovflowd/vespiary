@@ -5,7 +5,6 @@ import { batchBinding, leaderOf } from './batch.mjs';
 import { approver, ciReady } from './land.mjs';
 import { digest, policyFor } from './queue-policy.mjs';
 import { readLane, saveLane } from './queue-state.mjs';
-import { allowGrant } from './repair-policy.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Approval} from '#services/types.d.ts' */
@@ -225,7 +224,7 @@ export const fileDecision = async (ctx, input, origin) => {
 export const requestLanding = async (ctx, p, { lane, entry }, policy) => {
   if (
     entry.state !== 'needs decision' ||
-    approver(lane, entry, ctx.clock.now(), allowGrant(policy, entry))
+    approver(lane, entry, ctx.clock.now(), policy)
   ) {
     return;
   }

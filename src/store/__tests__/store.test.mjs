@@ -6,6 +6,7 @@ import { createTestStore, DRIVERS } from '#test/stores.mjs';
 
 import { readStoreTime } from '../index.mjs';
 import { migrate } from '../migrate.mjs';
+import * as grokPermissions from '../migrations/073_grok_permissions.mjs';
 import { MIGRATIONS } from '../migrations/index.mjs';
 import * as legacyHistory from './legacy-installation-history.mjs';
 
@@ -51,6 +52,81 @@ for (const driver of DRIVERS) {
       t = await createTestStore(driver);
     });
     afterEach(() => t.cleanup());
+
+    if (driver === 'sqlite') {
+      it('preserves unreadable Grok settings during upgrade', async () => {
+        for (const value of [
+          '{bad',
+          'null',
+          '{}',
+          '{"grok":{"extraArgs":42}}',
+        ]) {
+          await using fresh = await createTestStore(driver, { migrate: false });
+          await migrate(fresh.store, {
+            migrations: MIGRATIONS.filter(({ id }) => id < '073'),
+          });
+          await fresh.store.run(
+            "INSERT INTO settings (key,value,version,updated_at) VALUES ('providers',?,1,1)",
+            [value]
+          );
+          await migrate(fresh.store);
+          const row = await fresh.store.get(
+            "SELECT value,version FROM settings WHERE key='providers'"
+          );
+          assert.equal(row?.value, value);
+          assert.equal(row?.version, 1);
+        }
+      });
+    }
+
+    it('removes legacy Grok approvals while keeping other provider settings', async () => {
+      const fresh = await createTestStore(driver, { migrate: false });
+      await t.cleanup();
+      t = fresh;
+      await migrate(t.store, {
+        migrations: MIGRATIONS.filter(({ id }) => id < '073'),
+      });
+      const claude = { permissionMode: 'bypassPermissions' };
+      const grok = {
+        command: '/opt/grok',
+        env: { GROK_THEME: 'dark' },
+        extraArgs: [
+          '--always-approve',
+          '--yolo',
+          '--dangerously-skip-permissions',
+          '--permission-mode',
+          'bypassPermissions',
+          '--allow',
+          'Bash',
+          '--allowedTools=Bash',
+          '--allowed-tools',
+          'Bash',
+          '--sandbox=disabled',
+          '--tools',
+          'write',
+          '--deny=Read',
+          '--disallowedTools',
+          'Edit',
+          '--disallowed-tools=Edit',
+          '--quiet',
+          '--permission-mode=bypassPermissions',
+        ],
+      };
+      await t.store.run(
+        "INSERT INTO settings (key,value,version,updated_at) VALUES ('providers',?,1,1)",
+        [JSON.stringify({ claude, grok })]
+      );
+      await migrate(t.store);
+      await grokPermissions.backfill(t.store);
+      const row = await t.store.get(
+        "SELECT value,version FROM settings WHERE key='providers'"
+      );
+      assert.equal(row?.version, 2);
+      assert.deepEqual(
+        typeof row.value === 'string' ? JSON.parse(row.value) : row.value,
+        { claude, grok: { ...grok, extraArgs: ['--quiet'] } }
+      );
+    });
 
     it('expires week-old alerts and leaves the rest to the daemon', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
@@ -160,6 +236,7 @@ for (const driver of DRIVERS) {
         '070_git_host_grants',
         '071_issue_endpoints',
         '072_hot_reads',
+        '073_grok_permissions',
         '074_memory_versions',
         '077_alert_lifecycle',
         '078_followup_triage',
@@ -393,6 +470,7 @@ for (const driver of DRIVERS) {
         '070_git_host_grants',
         '071_issue_endpoints',
         '072_hot_reads',
+        '073_grok_permissions',
         '074_memory_versions',
         '077_alert_lifecycle',
         '078_followup_triage',

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { createOutputCollector } from '#executor/output-collector.mjs';
+
 import { parseStream } from '../../__tests__/fixtures/stream.mjs';
-import { parseGrokLine } from '../parser.mjs';
+import { grokConfigurationError, parseGrokLine } from '../parser.mjs';
 
 /**
  * Parses one `end` event.
@@ -14,6 +16,51 @@ const ended = fields =>
   parseGrokLine(JSON.stringify({ type: 'end', sessionId: 'g', ...fields }));
 
 describe('grok streaming-json', () => {
+  it('keeps only failed policy denials through end_turn', () => {
+    const denial = 'Denied by permission policy: deny rule on edit';
+    for (const [status, text, blocked] of [
+      ['failed', denial, true],
+      [
+        'failed',
+        `Tool \`run_terminal_command\` was not executed: ${denial}`,
+        true,
+      ],
+      ['failed', 'exit code 1', false],
+      ['completed', denial, false],
+    ]) {
+      const collector = createOutputCollector(parseGrokLine);
+      for (const event of [
+        {
+          type: 'tool_call_update',
+          status,
+          content: [{ type: 'content', content: { type: 'text', text } }],
+        },
+        { type: 'end', stopReason: 'end_turn' },
+      ]) {
+        collector.push(Buffer.from(`${JSON.stringify(event)}\n`));
+      }
+      const result = collector.result();
+      assert.equal(result.isError, blocked);
+      assert.equal(
+        Boolean(grokConfigurationError('', result.lastError)),
+        blocked
+      );
+    }
+  });
+
+  it('recognizes permission errors from stderr or a failed stream', () => {
+    const message = 'permission required: Execute `make check` was not run';
+    const end = ended({ error: message });
+    assert.equal(end?.message, message);
+    const denial = grokConfigurationError('', end?.message ?? null);
+    assert.match(String(denial), /Execute `make check`/);
+    assert.equal(
+      grokConfigurationError(`warning\n${message}\nfooter`, null),
+      denial
+    );
+    assert.equal(grokConfigurationError('network failure', null), null);
+  });
+
   it("reads Grok Build's text, tools, usage and end events", () => {
     const { events, usage } = parseStream(parseGrokLine, [
       { type: 'text', data: 'Checking.' },

@@ -67,7 +67,7 @@ const lendAccount = async (runtime, item, { credential, adapter }) => {
     throw conflict(`${home} is not a directory of the daemon's`);
   }
 
-  /** @type {Required<Omit<LentLogin, 'replaced'>>} */
+  /** @type {Required<Omit<LentLogin, 'replaced' | 'renewed'>>} */
   const lent = { accountId: credential.id, files: {}, owners: {} };
   for (const name of adapter.loginFiles) {
     const text = await readTextFile(join(credential.home, name), {
@@ -176,13 +176,21 @@ const borrowers = runtime =>
  * @returns {Promise<void>}
  */
 const recordCopy = async (runtime, { item, lent, name }, copy) => {
-  const renewed = lent.files[name] !== copy.lent.key;
-  lent.files[name] = copy.lent.key;
+  const { key, renewed } = copy.lent;
+  const changed = lent.files[name] !== key;
+  const noted = lent.renewed?.[name] !== renewed;
+  lent.files[name] = key;
+  if (noted) {
+    lent.renewed = { ...lent.renewed, [name]: renewed };
+  }
   if (!copy.event) {
+    if (noted) {
+      await saveState(runtime.paths, item);
+    }
     return;
   }
 
-  if (renewed) {
+  if (changed) {
     lent.replaced = copy.event === 'given';
   }
   await saveState(runtime.paths, item);
@@ -223,7 +231,11 @@ const levelAccount = async (runtime, { accountId, adapter, ended }) => {
         const copy = {
           path: join(lentHome(runtime, item.id), name),
           mode: LENT_LOGIN_MODE,
-          lent: { key, owner: lent.owners?.[name] ?? null },
+          lent: {
+            key,
+            owner: lent.owners?.[name] ?? null,
+            renewed: lent.renewed?.[name],
+          },
           ended: item === ended,
         };
 

@@ -1,6 +1,10 @@
+import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { effectivePolicy } from '#git/policy.mjs';
+import { grokChecks } from '#providers/grok/permissions.mjs';
 
 import { SETUP_ENV } from './constants.mjs';
+import { isIntegration } from './integration-job.mjs';
 
 /** Prepare configured checks and a continuation of the original provider invocation.
  * @param {string[][]} commands - Project checks
@@ -28,4 +32,44 @@ export function resumeArgs(args, session) {
     return null;
   }
   return args.map(arg => arg.replace('VESPIARY_RESUME_SESSION', session));
+}
+
+/**
+ * Integration jobs have separate baseline-aware checks. Grok also needs
+ * permission to run checks during read-only jobs and reviews.
+ * @param {import('#services/types.d.ts').LeasedJob} job - Job being prepared
+ * @param {import('./types.d.ts').ResolvedJob} resolved - Checkout and backend
+ * @param {import('#config/types.d.ts').Settings} all - Instance defaults
+ */
+export async function invocationChecks(
+  job,
+  { project, workspace, detected },
+  all
+) {
+  const gate = job.mode === 'rw' && job.kind === 'agent' && !isIntegration(job);
+  const grok = job.provider === 'grok' && detected.via === 'cli';
+  const checks =
+    gate || grok
+      ? landPolicy.parse({
+          ...all.mergeQueue,
+          .../** @type {object} */ (project.providerOverrides.land),
+          .../** @type {object} */ (project.providerOverrides.mergeQueue),
+        }).checks
+      : [];
+  let checkCommands;
+  if (grok) {
+    const policy = effectivePolicy(all.gitPolicy, project.providerOverrides);
+    checkCommands = await grokChecks(workspace.cwd, [
+      ...checks,
+      ...policy.landing.checks,
+    ]);
+  }
+  return {
+    commands: gate ? checks : [],
+    permissions: {
+      instructionCwd: workspace.cwd,
+      review: job.kind === 'review',
+      checkCommands,
+    },
+  };
 }

@@ -13,7 +13,6 @@ import { enqueueCheck, enqueueChecks } from './integration.mjs';
 import { approver, ciReady, UnknownSwap } from './land.mjs';
 import { requestLanding } from './landing-decision.mjs';
 import { transient } from './queue-retry.mjs';
-import { allowGrant } from './repair-policy.mjs';
 import { prepare } from './train.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -98,13 +97,13 @@ export function failBatch({ lane, entry: e }, policy, error) {
  * @param {Policy} policy - Batch limits */
 async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
   const now = ctx.clock.now();
-  const granted = policy.approvalMode === 'standing' && approver(lane, e, now);
+  const granted = approver(lane, e, now, policy);
   /** Work that needs its own decision must not hold back work that does not.
    * @param {Entry} item - Waiting work */
   const fits = item =>
     !batch.skipped?.includes(item.id) &&
     (item.retryAt ?? 0) <= now &&
-    (!granted || Boolean(approver(lane, item, now)));
+    (!granted || Boolean(approver(lane, item, now, policy)));
   for (;;) {
     const units = landingUnits(lane, e);
     const last = /** @type {Entry} */ (units.at(-1));
@@ -284,9 +283,7 @@ async function decide(ctx, p, { lane, entry: e }, policy) {
     // The required CI of the tested commit already passed.
     const rules = { ...policy, waitForRequiredCI: false };
     await requestLanding(ctx, p, { lane, entry }, rules);
-    actors.push(
-      approver(lane, entry, now, allowGrant(policy, entry)) || undefined
-    );
+    actors.push(approver(lane, entry, now, policy));
   }
   if (!actors.every(Boolean)) {
     return;

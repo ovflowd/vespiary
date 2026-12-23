@@ -79,12 +79,31 @@ it('masks spaced userinfo through the last @ in git diagnostics', async () => {
 it('distinguishes HTTP status codes from digits in a scratch path', async () => {
   for (const [path, reason] of [
     ['job37403y/scratch', 'rejected'],
-    ['HTTP 403', 'authentication failed'],
-    ['403 Forbidden', 'authentication failed'],
+    ['HTTP 401', 'authentication failed'],
+    ['HTTP 403', 'permission denied'],
+    ['403 Forbidden', 'permission denied'],
   ]) {
     await assert.rejects(
       git(['-C', path, 'ls-remote'], { env: gitEnv(process.env) }),
       { message: `git transport failed: ${reason}` }
+    );
+  }
+});
+
+it('tells an SSH key without access from a host that is away', async () => {
+  for (const [said, reason] of [
+    ['git@example.org: Permission denied (publickey).', 'permission denied'],
+    ['ssh: connect to host example.org: timed out', 'network error'],
+  ]) {
+    const env = {
+      ...gitEnv(process.env),
+      GIT_SSH_COMMAND: `echo "${said}" >&2; false`,
+    };
+    await assert.rejects(
+      git(['ls-remote', 'ssh://git@example.org/o/r'], { env }),
+      {
+        message: `git transport failed: ${reason}`,
+      }
     );
   }
 });
@@ -109,7 +128,7 @@ it('classifies an HTTP error by the transport and still shows its body', async t
   answer = { code: 403, body: 'Permission to o/r.git denied to bot.' };
   await assert.rejects(list(), {
     message:
-      'git transport failed: authentication failed: Permission to o/r.git denied to bot.',
+      'git transport failed: permission denied: Permission to o/r.git denied to bot.',
   });
   for (const [code, name, reason] of /** @type {const} */ ([
     [500, 'authentication-svc', 'network error'],

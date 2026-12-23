@@ -109,19 +109,3 @@ export function checkWorker(job, project, settings) {
     throw conflict('Repair policy or model changed');
   }
 }
-
-/** A waived review leaves a changed patch to the owner.
- * @param {Policy} policy - Queue requirements
- * @param {import('./merge.mjs').Entry} entry - Tested work */
-export function allowGrant(policy, entry) {
-  const { repair, gate, candidate } = entry;
-  const vetted =
-    !repair ||
-    repair.report.equivalent === true ||
-    Boolean(candidate && repair.approved === candidate);
-  return (
-    policy.approvalMode === 'standing' &&
-    vetted &&
-    (policy.autoLandAfterRepair || (!repair && !gate?.of))
-  );
-}

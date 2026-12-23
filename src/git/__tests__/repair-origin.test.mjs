@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
@@ -51,6 +53,46 @@ async function assertUntouched(repo) {
   );
   const files = await filesAt(repo, 'main');
   assert.deepEqual(files, ['target']);
+}
+
+/** Review more work on top of a repair.
+ * @param {Lab} repo - Fixture
+ * @param {'target'|'repair'} [start] - Where its review starts. An executor merges the target first and starts there
+ * @returns {Promise<string>} Its queue entry */
+async function continueRepair(repo, start = 'target') {
+  const { work, commit, submit, review } = repo;
+  const [first] = await repairs(repo);
+  let base = String(first.metadata.commit);
+  await work('fetch', '-q', 'origin');
+  await work('switch', '-qC', 'more', base);
+  if (start === 'target') {
+    await work('merge', '-q', '--no-edit', 'origin/main');
+    base = await work('rev-parse', 'origin/main');
+  }
+  await commit('more', { more: 'more\n' });
+  const next = await submit(base, first.id);
+  await review(next);
+  return next.id;
+}
+
+/** Another round of the original, whose approval replaces that of its repair.
+ * @param {Lab} repo - Fixture
+ * @param {string} parentId - Original work
+ * @param {string} [merged] - Commit the round merges first
+ * @returns {Promise<string>} Its queue entry */
+async function continueOriginal(repo, parentId, merged) {
+  const { work, commit, submit, review } = repo;
+  await work('fetch', '-q', 'origin');
+  await work('switch', '-qC', 'round', 'bad');
+  await work('merge', '-q', '--no-edit', 'origin/main');
+  if (merged) {
+    await work('merge', '-q', '--no-edit', merged);
+  }
+  await commit('round', { fix: 'fixed by the author\n' });
+  const base = await work('rev-parse', 'origin/main');
+  const next = await submit(base, parentId);
+  await review(next);
+  return next.id;
 }
 
 it('drops a running repair once the original approval is revoked', async () => {
@@ -146,35 +188,219 @@ it('follows the original approval through repeated repairs', async () => {
   await assertUntouched(repo);
 });
 
-for (const revoked of [false, true]) {
-  const outcome = revoked ? 'leaves the original out' : 'keeps the original';
-  it(`${outcome} when more work continues a repair`, async () => {
+for (const [start, revoked] of /** @type {const} */ ([
+  ['target', false],
+  ['target', true],
+  ['repair', false],
+  ['repair', true],
+])) {
+  // A review from the target covers the original too, whatever became of it.
+  const lost = revoked && start === 'repair';
+  const outcome = lost ? 'leaves the original out' : 'keeps the original';
+  it(`${outcome} when more work continues a repair (from the ${start}, ${revoked ? 'revoked' : 'approved'})`, async () => {
     await using t = await createTestServices();
     const repo = await lab(t, policy);
-    const { work, commit, submit, review } = repo;
     script(repo);
     const ids = await submitAll(repo, ['bad']);
     await settle(repo, repairIn(repo, 'checking'));
     await repo.serve();
-    const [first] = await repairs(repo);
-    const head = String(first.metadata.commit);
-    await work('fetch', '-q', 'origin');
-    await work('switch', '-qC', 'more', head);
-    await commit('more', { more: 'more\n' });
-    const next = await submit(head, first.id);
-    await review(next);
+    const id = await continueRepair(repo, start);
     if (revoked) {
       await reviewAgain(repo, ids.bad, rejected);
     }
     await settle(repo);
     const entries = await entriesOf(repo);
-    const entry = entries.get(next.id);
+    const entry = entries.get(id);
     assert.equal(entry?.state, 'landed', entry?.reason);
     const files = await filesAt(repo, 'main');
-    const repaired = revoked ? [] : ['bad', 'fix'];
+    const repaired = lost ? [] : ['bad', 'fix'];
     assert.deepEqual(files, [...repaired, 'more', 'target']);
   });
 }
+
+for (const cause of ['the policy', 'the grant']) {
+  it(`carries a decision that ${cause} requires into work that continues a repair`, async () => {
+    await using t = await createTestServices();
+    const strict = cause === 'the policy';
+    const repo = await lab(t, { ...policy, autoLandAfterRepair: !strict });
+    const { ctx, p, run } = repo;
+    script(repo);
+    await submitAll(repo, ['bad']);
+    if (!strict) {
+      // This grant starts after the review of the original.
+      await control(ctx, { action: 'revoke', id: p.id }, 'operator', true);
+      t.clock.advance(60000);
+      await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+      t.clock.advance(1000);
+    }
+    await settle(repo, repairIn(repo, 'needs decision'));
+    const id = await continueRepair(repo);
+    await settle(repo, async () => {
+      const entries = await entriesOf(repo);
+      return entries.get(id)?.state === 'needs decision';
+    });
+    await processProject(ctx, p);
+    await assertUntouched(repo);
+    const entries = await entriesOf(repo);
+    const { candidate, base } = entries.get(id) ?? {};
+    const decision = { id, candidate, expected: base };
+    await control(ctx, { action: 'approve', ...decision }, 'operator', true);
+    await settle(repo);
+    const files = await filesAt(repo, 'main');
+    assert.deepEqual(files, ['bad', 'fix', 'more', 'target']);
+    const tip = await run('rev-parse', 'main');
+    assert.equal(tip, candidate);
+  });
+}
+
+it('checks right before the push whether a continued repair needs a decision', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, policy);
+  const { ctx, p } = repo;
+  script(repo);
+  await submitAll(repo, ['bad']);
+  await settle(repo, repairIn(repo, 'checking'));
+  await repo.serve();
+  const id = await continueRepair(repo);
+  await settle(repo, async () => {
+    const entries = await entriesOf(repo);
+    return entries.get(id)?.state === 'landing';
+  });
+  const { land } = /** @type {any} */ (p.providerOverrides);
+  await t.services.projects.update(p.id, {
+    providerOverrides: { land: { ...land, autoLandAfterRepair: false } },
+  });
+  await processProject(ctx, p);
+  await assertUntouched(repo);
+  const entries = await entriesOf(repo);
+  assert.match(String(entries.get(id)?.reason), /authorization changed/);
+});
+
+it('lands the approved change that a repair and its Queue fix continue', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { ...policy, conflicts: false });
+  const { ctx, work, commit, publish, review, run } = repo;
+  script(repo);
+  const { repair } = repo.hooks;
+  repo.hooks.repair = async job => {
+    await repair?.(job);
+    await writeFile(join(repo.root, 'shared'), 'repair\n');
+  };
+  const start = await commit('start', { shared: 'start\n' });
+  await publish('HEAD');
+  await submitAll(repo, ['bad']);
+  await settle(repo, repairIn(repo, 'checking'));
+  // The target changes the same line as the repair before that can land.
+  await work('switch', '-qf', 'target');
+  await commit('later', { shared: 'target\n' });
+  await publish('HEAD');
+  await settle(repo, async () => {
+    // The queue waits a little before it builds on the new target.
+    t.clock.advance(10000);
+    return false;
+  });
+  const [first] = await repairs(repo);
+  const parked = await entriesOf(repo);
+  assert.match(String(parked.get(first.id)?.reason), /conflict .* in shared/);
+
+  await control(ctx, { action: 'fix', id: first.id }, 'owner', true);
+  const entries = await entriesOf(repo);
+  const fix = await repo.jobs.get(String(entries.get(first.id)?.fix));
+  assert.equal(fix.baseRef, 'main');
+  const tip = await run('rev-parse', 'main');
+  await work('fetch', '-q', 'origin');
+  await work('switch', '-qfC', 'fixed', String(fix.metadata.fixCommit));
+  await work('merge', '-q', '--no-edit', '-X', 'ours', 'origin/main');
+  const head = await commit('resolve', { shared: 'both\n' });
+  await work('push', '-q', 'origin', `HEAD:refs/heads/${fix.branch}`);
+  const leased = await repo.queue.lease({ nodeId: 'node' });
+  assert.equal(leased?.id, fix.id);
+  await repo.queue.complete(fix.id, leased.leaseToken, {
+    resultSummary: 'Done',
+    metadata: {
+      mergeSource: first.metadata.mergeSource,
+      commit: head,
+      baseCommit: tip,
+      pushed: true,
+      mergeBranch: fix.branch,
+    },
+  });
+  await review({ id: fix.id, head });
+  await settle(repo);
+  const landed = await entriesOf(repo);
+  assert.equal(landed.get(fix.id)?.state, 'landed', landed.get(fix.id)?.reason);
+  const files = await run('diff', '--name-only', start, 'main');
+  assert.deepEqual(files.split('\n'), ['bad', 'fix', 'shared', 'target']);
+});
+
+for (const merged of [false, true]) {
+  it(`asks about another round of the original only if it holds the repair (${merged ? 'merged' : 'without it'})`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, { ...policy, autoLandAfterRepair: false });
+    script(repo);
+    const ids = await submitAll(repo, ['bad']);
+    await settle(repo, repairIn(repo, 'needs decision'));
+    const [first] = await repairs(repo);
+    const commit = String(first.metadata.commit);
+    const id = await continueOriginal(
+      repo,
+      ids.bad,
+      merged ? commit : undefined
+    );
+    await settle(repo, async () => {
+      const entries = await entriesOf(repo);
+      return ['needs decision', 'landed'].includes(
+        String(entries.get(id)?.state)
+      );
+    });
+    await processProject(repo.ctx, repo.p);
+    if (merged) {
+      await assertUntouched(repo);
+      return;
+    }
+    await settle(repo);
+    const files = await filesAt(repo, 'main');
+    assert.deepEqual(files, ['bad', 'fix', 'target']);
+  });
+}
+
+it('needs a decision if the grant does not cover earlier work in the same range', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, {});
+  const { ctx, p, work, commit, submit, review } = repo;
+  const ids = await submitAll(repo, ['first']);
+  await control(ctx, { action: 'revoke', id: p.id }, 'operator', true);
+  t.clock.advance(60000);
+  await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+  t.clock.advance(1000);
+  await work('switch', '-q', 'first');
+  const head = await work('rev-parse', 'HEAD');
+  await commit('more', { more: 'more\n' });
+  const next = await submit(head, ids.first);
+  await review(next);
+  await settle(repo, async () => {
+    const entries = await entriesOf(repo);
+    return entries.get(next.id)?.state === 'needs decision';
+  });
+  await processProject(ctx, p);
+  await assertUntouched(repo);
+});
+
+it('needs no decision for work that returned without its repair', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { ...policy, autoLandAfterRepair: false });
+  script(repo);
+  const ids = await submitAll(repo, ['bad']);
+  await settle(repo, repairIn(repo, 'needs decision'));
+  const [first] = await repairs(repo);
+  await reviewAgain(repo, first.id, rejected);
+  repo.hooks.check = async () => 'ok';
+  await settle(repo);
+  const entries = await entriesOf(repo);
+  assert.equal(entries.get(ids.bad)?.state, 'landed');
+  const files = await filesAt(repo, 'main');
+  assert.deepEqual(files, ['bad', 'target']);
+});
 
 it('takes work back into the queue once it is approved again', async () => {
   await using t = await createTestServices();

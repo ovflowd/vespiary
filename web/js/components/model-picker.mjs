@@ -1,16 +1,14 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { FINISHED_STATES } from '../lib/constants.mjs';
-import { useResource, useSubmit } from '../lib/hooks.mjs';
+import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { jobRole } from '../lib/provider-hosts.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
-import { toast, toastError } from '../lib/toast.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { useModelName } from './agent-label.mjs';
-import { DialogActions, Modal } from './dialog.mjs';
 import { FilterChips } from './filter-chips.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
@@ -18,6 +16,7 @@ import { ModelPicker } from './model-popover.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 export { ModelPicker };
+export { PreferenceList, ProviderListSetting } from './provider-list.mjs';
 
 /** @import {ProviderRole} from '../lib/provider-hosts.mjs' */
 /** @import {Selection} from './model-popover.mjs' */
@@ -228,100 +227,6 @@ export const JobModelButton = ({ job: source, reload }) => {
       />`
     }
     ${defaults.error && html`<span class="error">${defaults.error.message}</span>`}
-  <//>`;
-};
-
-/** Ordered defaults shared by provider settings and the integration card.
- * @param {{provider:string,values:string[],onChange:(models:string[])=>void}} props - Provider preferences
- */
-export const PreferenceList = ({ provider, values = [], onChange }) =>
-  html`<fieldset class="form">
-    <legend>Preferred models</legend>
-    <small
-      >The first is the default for new jobs. Remove and add again to move a
-      model to the end.</small
-    >
-    ${values.map(
-      (value, index) =>
-        html`<div class="actions control-row">
-          <${ModelPicker}
-            summary
-            provider=${provider}
-            value=${value}
-            label=${`Preference ${index + 1}`}
-            onInput=${(/** @type {string} */ model) => onChange(model ? values.with(index, model) : values.toSpliced(index, 1))}
-          />
-          <button
-            type="button"
-            onClick=${() => onChange(values.toSpliced(index, 1))}
-          >
-            Remove ${index + 1}
-          </button>
-        </div>`
-    )}
-    <${ModelPicker}
-      provider=${provider}
-      value=""
-      label="Add preferred model"
-      triggerContent="Add preferred model"
-      onInput=${(/** @type {string} */ model) => {
-        if (model && !values.includes(model)) {
-          onChange([...values, model]);
-        }
-      }}
-    />
-  </fieldset>`;
-
-/**
- * Edit just this agent's ordered preferences with a settings version check.
- * @param {{provider:string,close:()=>void}} props - Provider id and dismissal
- * @returns {Markup} Preferences dialog
- */
-export const PreferredModels = ({ provider, close }) => {
-  const { data, error: loadError } = useResource(async () => {
-    const entry = await loadSection('providers');
-    return {
-      version: entry.version,
-      values: entry.value[provider].preferredModels,
-    };
-  }, [provider]);
-  const [draft, setDraft] = useState(/** @type {string[]|null} */ (null));
-  const values = draft ?? data?.values;
-  useEffect(() => {
-    if (loadError) {
-      toastError(loadError);
-      close();
-    }
-  }, [loadError]);
-  const form = useSubmit(async () => {
-    if (!data) {
-      return;
-    }
-    try {
-      await patchSection(
-        'providers',
-        { [provider]: { preferredModels: values } },
-        data.version
-      );
-      close();
-      toast('Preferred models saved.', 'ok');
-    } catch (error) {
-      toastError(error);
-    }
-  });
-  return html`<${Modal}
-    open=${Boolean(data)}
-    title=${`Preferred models for ${provider}`}
-    onClose=${close}
-    onSubmit=${form.onSubmit}
-    busy=${form.busy}
-  >
-    <${PreferenceList}
-      provider=${provider}
-      values=${values}
-      onChange=${setDraft}
-    />
-    <${DialogActions} label="Save" onCancel=${close} />
   <//>`;
 };
 

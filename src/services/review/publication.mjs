@@ -156,12 +156,29 @@ async function publicationContext(deps, root, data) {
   return { deps, root, work, project, policy, data };
 }
 
-/** Bound the time spent waiting for the node with the saved object.
+/** @param {Deps} deps - Services
+ * @param {string|null} id - Node
+ * @returns {Promise<{role?:string,seen:number}>} When it last reported */
+async function nodeState({ store }, id) {
+  const row = await store.get(
+    'SELECT role,last_seen_at FROM nodes WHERE id=?',
+    [id]
+  );
+  return { role: row?.role, seen: Number(row?.last_seen_at ?? 0) };
+}
+
+/** Bound the time spent waiting for the node with the saved object. One slow
+ * push can hold up the others of a node that is there. A satellite never
+ * pushes by itself, so waiting for one is no use.
  * @param {Context} ctx - Locked work item */
-export function waitForPublication(ctx) {
+export async function waitForPublication(ctx) {
   const { work, deps } = ctx;
   const previous = lastAttempt(ctx);
-  const after = previous?.next ?? work.finishedAt ?? work.updatedAt;
+  const node = await nodeState(deps, work.leaseNode);
+  const after = Math.max(
+    previous?.next ?? work.finishedAt ?? work.updatedAt,
+    node.role === 'satellite' ? 0 : node.seen
+  );
   if (deps.clock.now() > after + recoveryWindowMs) {
     return save(
       ctx,
@@ -193,11 +210,8 @@ export async function expireLocalContinuation(ctx, child, source) {
   ) {
     return false;
   }
-  const heartbeat = await deps.store.get(
-    'SELECT last_seen_at FROM nodes WHERE id=?',
-    [node]
-  );
-  const after = Math.max(child.updatedAt, Number(heartbeat?.last_seen_at ?? 0));
+  const { seen } = await nodeState(deps, node);
+  const after = Math.max(child.updatedAt, seen);
   if (deps.clock.now() <= after + recoveryWindowMs) {
     return false;
   }

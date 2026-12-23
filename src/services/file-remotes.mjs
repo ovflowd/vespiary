@@ -264,11 +264,14 @@ const create = async (deps, input) => {
     throw conflict(`file remote ${data.name} already exists`);
   }
 
-  const secret = await deps.secretsService.create({
-    kind: 'file-remote',
-    label: `file remote ${data.name}`,
-    value: credentials?.value ?? '{}',
-  });
+  const secret = await deps.secretsService.create(
+    {
+      kind: 'file-remote',
+      label: `file remote ${data.name}`,
+      value: credentials?.value ?? '{}',
+    },
+    'owned'
+  );
   const smb = data.kind === 'smb' ? data : null;
 
   await tx.run(async () => {
@@ -376,11 +379,13 @@ const update = async (deps, idOrName, patch) => {
     const columns = changedColumns(data, current);
 
     if (credentials) {
-      await deps.secretsService.update(
-        refToId(String(row.secret_ref)),
-        credentials.value
-      );
-      columns.push(['auth', credentials.auth]);
+      const ref = await deps.secretsService.replace(row.secret_ref ?? null, {
+        user: { table: 'file_remotes', id: current.id },
+        kind: 'file-remote',
+        label: `file remote ${current.name}`,
+        value: credentials.value,
+      });
+      columns.push(['auth', credentials.auth], ['secret_ref', ref]);
     }
 
     await deps.store.run(
@@ -456,7 +461,8 @@ const usedBy = async ({ store }, id) => {
 };
 
 /**
- * Deletes a remote and its secret. Refused while a project uses it.
+ * Deletes a remote, and its secret if nothing else uses it. Refused while a
+ * project uses the remote.
  *
  * @param {FileRemotesDeps} deps - The store, transactor and secrets
  * @param {string} idOrName - The id or name
@@ -479,7 +485,7 @@ const remove = async (deps, idOrName) => {
   });
 
   if (row.secret_ref) {
-    await deps.secretsService.remove(refToId(String(row.secret_ref)));
+    await deps.secretsService.release(refToId(String(row.secret_ref)));
   }
 };
 

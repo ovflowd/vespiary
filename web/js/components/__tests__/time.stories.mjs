@@ -1,3 +1,5 @@
+import { expect } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
 import { Time } from '../ui.mjs';
 
@@ -22,6 +24,18 @@ export const Future = { args: { at: Date.now() + 3 * 60 * MINUTE } };
 
 /** @type {StoryObj<typeof Time>} */
 export const Never = { args: { at: null } };
+
+/**
+ * Git accepts author dates that JavaScript cannot hold.
+ *
+ * @type {StoryObj<typeof Time>}
+ */
+export const OutOfRange = {
+  args: { at: 1e20 },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('unknown date')).toBeVisible();
+  },
+};
 
 /** @type {StoryObj<typeof Time>} */
 export const InText = {

@@ -1,7 +1,7 @@
 import { plural } from './format.mjs';
 
 const unconfirmed =
-  'This change may already be on the target, but the queue could not confirm it. Check the target, then remove the entry or retry.';
+  'This change may already be on the target, but the queue could not confirm it. Check the target, then remove the entry or queue a fix.';
 const moving =
   'The target branch kept moving. Retry when fewer changes land on it.';
 const candidate =
@@ -28,6 +28,10 @@ const failures = [
   [
     /^Reviewed changes conflict with target\. Landing them[\s\S]*/,
     'Landing this would bring back a change the target has since removed. Queue a fix, or remove it.',
+  ],
+  [
+    /^Reviewed changes conflict with target in (.+)/,
+    'Conflicts with the target branch in $1. Queue a fix, or remove it.',
   ],
   [
     /^Reviewed changes conflict with target[\s\S]*/,

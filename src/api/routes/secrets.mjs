@@ -49,7 +49,7 @@ const getSecret = (ctx, request) => {
  */
 const createSecret = async (ctx, request, reply) => {
   const body = validate(createBody, request.body, 'body');
-  const meta = await ctx.services.secrets.create(body);
+  const meta = await ctx.services.secrets.create(body, 'manual');
 
   await audit(ctx.services, request, {
     action: 'secret.create',

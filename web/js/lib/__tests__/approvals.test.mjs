@@ -324,6 +324,16 @@ describe('what approving does', () => {
     const effect = approvalEffect(approval({}));
     assert.equal(effect.tone, 'info');
     assert.match(effect.text, /^Says yes to east, which goes ahead/);
+    assert.match(effect.text, /judge it by the summary\.$/);
+    assert.match(
+      approvalEffect(approval({ detail: { command: 'make deploy' } })).text,
+      /read the whole command under Details\.$/
+    );
+    assert.match(
+      approvalEffect(approval({ detail: {}, omitted: ['command'] })).text,
+      /read the whole command under Details\.$/,
+      'a list leaves a long command out'
+    );
   });
 });
 

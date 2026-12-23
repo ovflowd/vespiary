@@ -4,6 +4,8 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { invalid } from '#core/errors.mjs';
+import { pushAccess } from '#executor/unpushed.mjs';
 import { testAccount } from '#git/checks.mjs';
 import { MINTED_NAMESPACE } from '#git/constants.mjs';
 import { transportFor } from '#git/credentials.mjs';
@@ -654,6 +656,84 @@ it('rejects a GitHub installation response reflecting its App JWT', async () => 
     ),
     { code: 'E_INVALID' }
   );
+});
+
+/** Ask for a push credential that the host refuses.
+ * @param {'github-app'|'oauth'} method - Account
+ * @param {()=>Promise<Response>} answer - Answer to the last request */
+async function refusedPush(method, answer) {
+  await using t = await withProject();
+  await t.services.git.createAccount({
+    label: 'web',
+    host: 'github.com',
+    hostType: 'github',
+    isDefault: true,
+    ...(method === 'oauth'
+      ? {
+          method,
+          clientId: 'client',
+          expiresAt: 1,
+          secret: JSON.stringify({
+            accessToken: 'old',
+            refreshToken: 'first',
+            clientSecret: 'client-secret',
+          }),
+        }
+      : { method, secret: APP_KEY, appId: '12345' }),
+  });
+  const deps = {
+    services: t.services,
+    host: {
+      now: Date.now,
+      /** @param {string} url - Endpoint */
+      fetch: async url =>
+        url.endsWith('/installation') ? Response.json({ id: 7 }) : answer(),
+    },
+    log: silent,
+  };
+  await pushAccess(t.paths.home, () =>
+    buildGrant(deps, {
+      jobId: 'j_push',
+      projectId: t.projectId,
+      purpose: 'push',
+      mode: 'rw',
+    })
+  );
+}
+
+for (const [method, status, body, code] of /** @type {const} */ ([
+  ['github-app', 422, { message: 'Permission denied' }, 'E_CONFLICT'],
+  ['github-app', 403, { message: 'Installation suspended' }, 'E_CONFLICT'],
+  ['github-app', 401, { message: 'Wrong key' }, 'E_CONFLICT'],
+  ['github-app', 403, { message: 'API rate limit exceeded' }, 'E_UNAVAILABLE'],
+  ['github-app', 429, {}, 'E_UNAVAILABLE'],
+  ['github-app', 503, {}, 'E_UNAVAILABLE'],
+  ['oauth', 400, { error: 'invalid_grant' }, 'E_UNAVAILABLE'],
+  ['oauth', 200, { error: 'bad_refresh_token' }, 'E_UNAVAILABLE'],
+  ['oauth', 401, { error: 'invalid_client' }, 'E_CONFLICT'],
+])) {
+  const answer = JSON.stringify(body);
+  const wait = code === 'E_UNAVAILABLE' ? 'waits' : 'stops';
+  it(`${wait} after a push grant was refused: ${method} ${status} ${answer}`, async () => {
+    await assert.rejects(
+      refusedPush(method, async () => Response.json(body, { status })),
+      { code }
+    );
+  });
+}
+
+it('waits for a host that is away, but not for an address the settings block', async () => {
+  for (const [error, code] of /** @type {const} */ ([
+    [new Error('timeout'), 'E_UNAVAILABLE'],
+    [invalid('Git host address is blocked'), 'E_CONFLICT'],
+  ])) {
+    await assert.rejects(
+      refusedPush('github-app', async () => {
+        throw error;
+      }),
+      { code }
+    );
+  }
 });
 
 it('grants mapped SSH aliases and custom ports only over SSH', async () => {

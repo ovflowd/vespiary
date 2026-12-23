@@ -292,6 +292,88 @@ export const EditableTasks = {
   },
 };
 
+/**
+ * @param {string} open - Start of one level
+ * @param {string} close - Its end
+ * @returns {string} More levels than a page can draw, between two plain lines
+ */
+const nested = (open, close) =>
+  `first = 1\n${open.repeat(900)} ${close.repeat(900)}\nlast = 1\n`;
+
+const NESTED = Object.entries({
+  bash: nested('"$(', ')"'),
+  js: nested('`${', '}`'),
+  python: nested('f"{', '}"'),
+  rust: nested('/*', '*/'),
+  // The highlighter takes one block at a time, so it is done after this one.
+  ts: 'const after = true;\n',
+});
+
+/**
+ * Colouring code this deep fails halfway, which must not hide its end.
+ *
+ * @type {StoryObj<typeof Markdown>}
+ */
+export const NestedCode = {
+  args: {
+    source: NESTED.map(
+      ([language, code]) => `\`\`\`${language}\n${code}\`\`\``
+    ).join('\n\n'),
+  },
+  play: async ({ canvasElement }) => {
+    await findRenderedMarkdown(canvasElement);
+    await waitFor(
+      () => expect(canvasElement.querySelector('.hljs-keyword')).toBeTruthy(),
+      { timeout: 10_000 }
+    );
+    await expect(
+      Array.from(canvasElement.querySelectorAll('pre'), pre => pre.textContent)
+    ).toEqual(NESTED.map(([, code]) => code));
+  },
+};
+
+const SLOW = '[a]('.repeat(2900);
+
+/**
+ * One regular expression of the Markdown grammar takes far too long on the
+ * first block, during which the page must still work.
+ *
+ * @type {StoryObj<typeof Markdown>}
+ */
+export const SlowCode = {
+  render: () => html`<div></div>`,
+  play: async ({ canvasElement }) => {
+    let last = performance.now();
+    let frozen = 0;
+    /** Notes how long the page let no timer run. */
+    const beat = () => {
+      const now = performance.now();
+      frozen = Math.max(frozen, now - last);
+      last = now;
+    };
+    const heartbeat = setInterval(beat, 50);
+    try {
+      render(
+        html`<${Markdown}
+          source=${`\`\`\`md\n${SLOW}\n\`\`\`\n\n\`\`\`js\nconst after = true;\n\`\`\``}
+        />`,
+        /** @type {HTMLElement} */ (canvasElement.querySelector('div'))
+      );
+      await waitFor(
+        () => expect(canvasElement.querySelector('.hljs-keyword')).toBeTruthy(),
+        { timeout: MARKDOWN_LIMITS.workerTimeoutMs + 10_000 }
+      );
+      beat();
+    } finally {
+      clearInterval(heartbeat);
+    }
+    await expect(frozen).toBeLessThan(MARKDOWN_LIMITS.workerTimeoutMs);
+    await expect(canvasElement.querySelector('pre')?.textContent).toBe(
+      `${SLOW}\n`
+    );
+  },
+};
+
 /** @type {StoryObj<typeof Markdown>} */
 export const Diagram = {
   args: {

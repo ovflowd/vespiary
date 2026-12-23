@@ -22,26 +22,28 @@ export const describeCall = (tool, input) => {
 };
 
 /**
- * Replaces one character an approver must not see raw: tabs become spaces,
- * control characters �.
+ * Replaces one character an approver must not see raw: tabs become spaces, and
+ * control characters, invisible ones, such as those that reverse the text
+ * after them, and blanks the shell takes for part of a word, �.
  *
  * @param {string} char - One character
  * @returns {string} What the approver sees
  */
 const visibleChar = char => {
-  if (char === '\t') {
+  if (char === '\t' || char === ' ') {
     return ' ';
   }
 
-  const code = char.charCodeAt(0);
-
-  return code < 0x20 || code === 0x7f ? '\ufffd' : char;
+  // U+2800 is an empty Braille cell, which Unicode counts as a symbol.
+  return /[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u.test(char)
+    ? '\ufffd'
+    : char;
 };
 
 /**
  * The command as an approver sees it: line breaks shown as ↵ (they separate
- * commands), other control characters as �, and runs of blanks collapsed, so
- * padding cannot push part of the command out of view.
+ * commands), other control characters and invisible ones as �, and runs of
+ * blanks collapsed, so padding cannot push part of the command out of view.
  *
  * @param {string} command - The raw command
  * @returns {string} The displayed command

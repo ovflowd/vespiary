@@ -81,6 +81,20 @@ function decisions(branches) {
   );
 }
 
+/** @param {{remove:{length:number},paused:boolean}} plan - Preview
+ * @param {()=>Promise<void>} confirm - Apply the displayed digest */
+function cleanupAction(plan, confirm) {
+  if (plan.remove.length) {
+    return html`<${ActionButton} class="danger" onClick=${confirm}
+      >Confirm deletion<//
+    >`;
+  }
+  return (
+    plan.paused &&
+    html`<${ActionButton} onClick=${confirm}>Resume automatic cleanup<//>`
+  );
+}
+
 /**
  * Confirm only the digest returned by the preview on screen.
  * @param {{project:string}} props - Saved project id
@@ -133,7 +147,7 @@ const Cleanup = ({ project }) => {
             <button type="button" onClick=${() => setPlan(null)}>
               ${plan.deleted ? 'Done' : 'Cancel'}
             </button>
-            ${plan.remove?.length > 0 && plan.confirm && html`<${ActionButton} class="danger" onClick=${() => scan(plan.confirm)}>Confirm deletion<//>`}
+            ${plan.confirm && cleanupAction(plan, () => scan(plan.confirm))}
           </div>`
       }
     <//>

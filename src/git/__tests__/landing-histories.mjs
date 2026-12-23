@@ -7,7 +7,7 @@ import { MergeConflictError, git, gitTry } from '#executor/git.mjs';
 import { assertCandidate, assertRange } from '../reviewed-range.mjs';
 
 /** @typedef {Awaited<ReturnType<typeof createHistory>>} History */
-/** @typedef {{sha:string,by:'target'|'work'|'landing',copy?:boolean}} Step */
+/** @typedef {{sha:string,by:'target'|'work'|'landing'}} Step */
 /** @typedef {{fork:string,head:string,base:string}} Review */
 /** @typedef {{files:number,lines:number,work:number,target:number,merges:number,revert:number,part:number,tricks:number,hot:number,partial:number,crossed?:number}} Profile */
 /** @typedef {{outcome:'landed'|'conflict'|'asked'|'unchanged',reason?:string,result?:string,repaired?:boolean,hunks?:string}} Outcome */
@@ -220,7 +220,7 @@ export async function createHistory(home, seed, profile) {
     }
     const sha = await run('rev-parse', 'HEAD');
     if (sha !== before) {
-      steps.push({ sha, by, copy: flags.includes('--squash') });
+      steps.push({ sha, by });
     }
     return sha;
   }
@@ -236,7 +236,7 @@ export async function createHistory(home, seed, profile) {
       return;
     }
     const head = await run('rev-parse', 'HEAD');
-    steps.push({ sha: head, by, copy: action === 'cherry-pick' });
+    steps.push({ sha: head, by });
   }
 
   await write('CHANGELOG.md', ['# Changes', '']);
@@ -425,7 +425,7 @@ export async function land(history, { fork, head, base }, policy) {
     await gitTry(['reset', '-q', '--hard'], options);
     if (done.error) {
       const reason = String(done.error);
-      const asked = /new review$|Candidate differs/.test(reason);
+      const asked = reason.endsWith('new review');
       return { outcome: asked ? 'asked' : 'conflict', reason };
     }
     const open = done.replay?.hunks.filter(
@@ -443,7 +443,9 @@ export async function land(history, { fork, head, base }, policy) {
       continue;
     }
     if (!done.committed) {
-      return { outcome: 'unchanged' };
+      // The leader refuses to call such work landed.
+      const differs = done.replay?.equivalent === false;
+      return { outcome: differs ? 'asked' : 'unchanged' };
     }
     const result = await run('rev-parse', 'queue');
     const repaired = done.replay?.equivalent === false;
@@ -528,7 +530,7 @@ const items = (...sides) => new Set(sides.flatMap(side => [...side.keys()]));
 /** What nobody can see in the queue: which side made which change.
  * @param {History} history - Repository
  * @param {Review} review - Reviewed range and target
- * @returns {Promise<{authored:Map<string,Share>,copied:Map<string,Share>,settled:Set<string>,touched:Set<string>}>} The work's own changes, its copies of target changes, its choices in conflicts, and what the target did since the work last took it */
+ * @returns {Promise<{authored:Map<string,Share>,settled:Set<string>,touched:Set<string>}>} The work's own changes, with its copies of target changes, its choices in conflicts, and what the target did since the work last took it */
 async function origins(history, { fork, head, base }) {
   const { run, steps } = history;
   /** @type {Set<string>} */
@@ -537,8 +539,6 @@ async function origins(history, { fork, head, base }) {
   const touched = new Set();
   /** @type {Map<string,Share>} */
   const authored = new Map();
-  /** @type {Map<string,Share>} */
-  const copied = new Map();
   /** @param {string} range - Revision limit
    * @param {string} not - Known commits */
   const list = async (range, not) => {
@@ -548,20 +548,19 @@ async function origins(history, { fork, head, base }) {
   const later = await list(base, head);
   const inReview = await list(head, fork);
   /** @param {string} item - Changed line
-   * @param {{change:number,own:boolean,chosen:boolean,copy?:boolean}} step - By how many, whether the work did it, whether a person settled a conflict, and whether it repeats a target change */
-  function record(item, { change, own, chosen, copy }) {
+   * @param {{change:number,own:boolean,chosen:boolean}} step - By how many, whether the work did it, and whether a person settled a conflict */
+  function record(item, { change, own, chosen }) {
     if (!own || chosen) {
       (own ? settled : touched).add(item);
       return;
     }
-    const shares = copy ? copied : authored;
-    const sum = shares.get(item) ?? { net: 0, lost: 0, gained: 0 };
+    const sum = authored.get(item) ?? { net: 0, lost: 0, gained: 0 };
     sum.net += change;
     sum.lost += Math.max(0, -change);
     sum.gained += Math.max(0, change);
-    shares.set(item, sum);
+    authored.set(item, sum);
   }
-  for (const { sha, by, copy } of steps) {
+  for (const { sha, by } of steps) {
     const parents = await run('show', '-s', '--format=%P', sha);
     const sides = parents.split(' ');
     const own = by === 'work';
@@ -581,11 +580,11 @@ async function origins(history, { fork, head, base }) {
     for (const item of items(now, ...old)) {
       const changes = old.map(side => count(now, item) - count(side, item));
       if (changes.some(Boolean)) {
-        record(item, { change: changes[0], own, chosen: !source, copy });
+        record(item, { change: changes[0], own, chosen: !source });
       }
     }
   }
-  return { authored, copied, settled, touched };
+  return { authored, settled, touched };
 }
 
 /** @param {string} item - Line, file or mode */
@@ -624,7 +623,7 @@ export async function judge(history, review, landing) {
   const [start, reviewed, target, after] = await Promise.all(
     [fork, head, base, result].map(tree => content(history, tree))
   );
-  const { authored, copied, settled, touched } = await origins(history, review);
+  const { authored, settled, touched } = await origins(history, review);
   const fresh = await additions(history, review);
   /** @param {string} item - Changed line */
   const shown = item => count(reviewed, item) - count(start, item);
@@ -633,11 +632,7 @@ export async function judge(history, review, landing) {
   const explained = (item, landed) => {
     const side = landed < 0 ? 'lost' : 'gained';
     const size = Math.abs(landed);
-    // A copy only counts while the target stands by the original.
-    const stands = !touched.has(item) || (landed > 0 && target.has(item));
-    const events =
-      (authored.get(item)?.[side] ?? 0) +
-      (stands ? (copied.get(item)?.[side] ?? 0) : 0);
+    const events = authored.get(item)?.[side] ?? 0;
     return (
       (settled.has(item) || events >= size) &&
       (repaired ||

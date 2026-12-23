@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 
 import { waitingEntry } from './edit-entry.mjs';
+import { digest } from './queue-policy.mjs';
 /** @import {Lane,Entry} from './merge.mjs' */
 /** @import {policyFor} from './queue-policy.mjs' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
@@ -104,6 +105,28 @@ function retryLogin(lane, e, reason, now) {
 /** Failures that may pass without a change to the work or its base.
  * @param {string} reason - Scrubbed failure */
 export const transient = reason => login.test(reason) || network.test(reason);
+
+/** Failures that follow from the target, the work and the settings alone. An
+ * agent that ran out of attempts can still find another answer. */
+const settled =
+  /^(?:\w*Error: )*(?:Conflicts with |Reviewed changes conflict with target|What would land differs|The result needs another review|The lightweight review rejected|Cannot establish the reviewed range|Keeping both parents|Rebase requires linear|Applying the reviewed range changes nothing|Unsupported deletion|Unsupported conflict|Ambiguous nested|Binary conflict|Unsafe conflict|Conflict exceeds)/;
+
+/** @param {Policy} policy - Queue settings */
+const version = policy => digest(JSON.stringify(policy));
+
+/** @param {string} reason - Scrubbed failure
+ * @param {Policy} policy - Settings of the failed attempt
+ * @returns {string|undefined} Settings with which another try fails the same way */
+export const settledWith = (reason, policy) =>
+  settled.test(reason) ? version(policy) : undefined;
+
+/** @param {Entry} e - Queue entry
+ * @param {Policy} policy - Current settings
+ * @returns {boolean} Whether a retry can only repeat the last failure */
+export const unchanged = (e, policy) =>
+  e.state === 'failed' &&
+  e.settled === version(policy) &&
+  e.inspected === e.base;
 
 /** Retry only before a write or an ambiguous outcome.
  * @param {Lane} lane - Current queue

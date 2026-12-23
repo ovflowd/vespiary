@@ -68,6 +68,9 @@ example because the signing key is unavailable, waits for you instead. Publicati
 retries use the saved commit and the normal branch protection checks. A satellite retries transport failures during
 completion while its grant is valid. If the executor's saved commit is unavailable,
 the next round waits and the work item becomes stuck with the executor node recorded.
+An expired login, a rate limit or a Git host that is away does not use up a retry. A missing
+permission or a wrong setting does.
+A loop also ends when the job changed nothing, since there is nothing to review.
 Once the branch is available, a fresh manual review can assess the saved commit.
 
 ## Reviewer contract

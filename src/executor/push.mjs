@@ -1,8 +1,9 @@
 import { matchesGlob } from 'node:path';
 
 import { conflict, unavailable } from '#core/errors.mjs';
+import { hasRateLimitMessage } from '#git/github-rate-limit.mjs';
 import { authHeader, relativeRepository } from '#git/hosts.mjs';
-import { hostRequest } from '#git/http.mjs';
+import { canAskAgain, HostHttpError, hostRequest } from '#git/http.mjs';
 import { parseRemote } from '#git/remote.mjs';
 import { assertJobBranch, protectedRefMatcher } from '#services/job-branch.mjs';
 import { guardedFetch } from '#src/githosts/network.mjs';
@@ -11,6 +12,11 @@ import { guardedFetch } from '#src/githosts/network.mjs';
 
 /** The remote may already have changed. Never retry or roll back automatically. */
 export class PushSecurityError extends Error {}
+
+/** Not every host tells an alias of a protected branch from a branch that only
+ * points to the same commit, so neither is ever pushed to. */
+export const SHARED_TIP =
+  'push refused: destination shares a protected branch commit and may be symbolic';
 
 const protocol = ['-c', 'protocol.version=2'];
 
@@ -110,7 +116,7 @@ export const inspectBranch = async (target, pushOptions, args) => {
   }
   const { expected, protectedTip } = tips;
   if (expected && protectedTip) {
-    return 'push skipped: destination shares a protected branch commit and may be symbolic';
+    throw conflict(SHARED_TIP, { tip: expected });
   }
   return {
     destination,
@@ -149,18 +155,46 @@ export const verifyCreation = async (before, commit, accepted) => {
   );
 };
 
+/** GraphQL reports a rate limit in an answer with status 200.
+ * @param {import('#git/http.mjs').HostResponse} response - Failed request */
+const isLimited = ({ body }) =>
+  Array.isArray(body?.errors) &&
+  body.errors.some(
+    (/** @type {any} */ error) =>
+      error?.type === 'RATE_LIMITED' || hasRateLimitMessage(error)
+  );
+
 /**
  * A public repository shows its refs without a login, so a login that stopped
  * working can fail here first.
  * @param {string} branch - Unqualified ref
- * @param {import('#git/http.mjs').HostResponse|null} [response] - Failed request
+ * @param {import('#git/http.mjs').HostResponse} [response] - Failed request
  * @returns {Error} Refuse ambiguous answers without including host data.
  */
 const unknownProtection = (branch, response) => {
   const reason = `cannot verify branch protection for ${branch}`;
-  return response && (response.status === 401 || response.status >= 500)
+  if (response && isLimited(response)) {
+    return unavailable(`${reason}: the Git host limits requests`);
+  }
+  return response &&
+    (response.status === 401 ||
+      canAskAgain(new HostHttpError(response, reason)))
     ? unavailable(`${reason}: HTTP ${response.status}`)
     : conflict(`push refused: ${reason}`);
+};
+
+/**
+ * @param {string} branch - Unqualified ref
+ * @returns {(error: unknown) => never} Refuse without an answer, for now if
+ * the host can still give one
+ */
+const noAnswer = branch => error => {
+  throw canAskAgain(error)
+    ? unavailable(
+        `cannot verify branch protection for ${branch}: the Git host did not answer`,
+        error
+      )
+    : unknownProtection(branch);
 };
 
 /**
@@ -278,18 +312,18 @@ const classicProtection = async (
     }`,
       variables: { owner, name },
     },
-  }).catch(() => null);
+  }).catch(noAnswer(branch));
   return matchesClassic(response, branch);
 };
 
 /**
- * @param {import('#git/http.mjs').HostResponse|null} response - Classic protections
+ * @param {import('#git/http.mjs').HostResponse} response - Classic protections
  * @param {string} branch - Proposed name
  */
 const matchesClassic = (response, branch) => {
-  const rules = response?.body?.data?.repository?.branchProtectionRules;
+  const rules = response.body?.data?.repository?.branchProtectionRules;
   if (
-    response?.status !== 200 ||
+    response.status !== 200 ||
     response.body.errors ||
     rules?.pageInfo?.hasNextPage !== false ||
     !Array.isArray(rules.nodes)
@@ -313,14 +347,14 @@ const matchesClassic = (response, branch) => {
 /**
  * A not-found response while inspecting an existing ref also ends ownership.
  * @param {ProtectionTarget} target - Advertised destination
- * @param {import('#git/http.mjs').HostResponse|null} response - Branch lookup
+ * @param {import('#git/http.mjs').HostResponse} response - Branch lookup
  */
 const existingProtection = async (target, response) => {
   const { branch } = target;
-  if (response?.status === 404) {
+  if (response.status === 404) {
     await target.observe?.(branch, null);
   }
-  if (response?.status !== 200 || response.body?.name !== branch) {
+  if (response.status !== 200 || response.body?.name !== branch) {
     throw unknownProtection(branch, response);
   }
   const { commit, protected: protectedBranch } = response.body;
@@ -350,12 +384,12 @@ export const checkProtection = async (
       ? authHeader({ hostType: type, method: target.protection?.method }, token)
       : undefined,
     verifyEndpoint: true,
-  }).catch(() => null);
+  }).catch(noAnswer(branch));
   let protectedBranch;
   if (exists) {
     protectedBranch = await existingProtection(target, response);
   } else {
-    if (response?.status !== 200) {
+    if (response.status !== 200) {
       throw unknownProtection(branch, response);
     }
     protectedBranch = creationProtected(response, type, branch);

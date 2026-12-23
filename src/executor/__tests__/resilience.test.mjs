@@ -435,8 +435,30 @@ describe('executor resilience', () => {
     event,
     signedOut,
     provider = 'claude',
+    stderr = 'git fetch origin: HTTP 403 repository access denied',
   ] of /** @type {const} */ ([
     ['only a tool failed', { type: 'system' }, false],
+    [
+      'its diagnostics name an invalid key and a 403',
+      { type: 'system' },
+      false,
+      'claude',
+      'Invalid API key · Fix external API key (HTTP 403 Forbidden)',
+    ],
+    [
+      'its diagnostics quote a sign-in failure of another service',
+      { type: 'system' },
+      false,
+      'claude',
+      'The registry answered: Not logged in · Please run /login',
+    ],
+    [
+      'its diagnostics name a refused login next to the 403 of a tool',
+      { type: 'system' },
+      true,
+      'claude',
+      'git fetch origin: HTTP 403 denied\nNot logged in · Please run /login',
+    ],
     [
       'its result quotes provider wording',
       {
@@ -561,8 +583,7 @@ describe('executor resilience', () => {
         h,
         {
           FAKE_AGENT_EXIT: '1',
-          FAKE_AGENT_STDERR:
-            'git fetch origin: HTTP 403 repository access denied',
+          FAKE_AGENT_STDERR: stderr,
           FAKE_AGENT_LINES_FILE: lines,
         },
         { maxAttempts: 1, provider }

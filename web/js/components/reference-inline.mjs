@@ -27,7 +27,9 @@ export const inlineReferences = (text, urls = false) => {
     if ((url && !urls) || count === 24) {
       continue;
     }
-    const token = raw.replace(/[),.;:!?]+$/, '');
+    // Only the first mark of a row starts a match: trying each one of a long
+    // row freezes the page in some browsers.
+    const token = raw.replace(/(?<![),.;:!?])[),.;:!?]+$/, '');
     if (url && !safeHref(token)) {
       continue;
     }

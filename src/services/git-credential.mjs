@@ -1,7 +1,7 @@
 import { conflict, hasErrorCode, invalid } from '#core/errors.mjs';
 
 import { toAccount } from './git-records.mjs';
-import { decrypt, refToId } from './secrets.mjs';
+import { decrypt } from './secrets.mjs';
 
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { GitAccountRecord } from '#git/types.d.ts' */
@@ -54,34 +54,44 @@ export const storedCredential = async ({ secretsService }, { secretRef }) => {
 };
 
 /**
- * Replaces an account's credential, or stores it anew when its secret was
- * deleted. Runs inside the account's update.
+ * The ref an account holds now. A record read before its row was locked can
+ * name a secret that was left to another user since.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The account
+ * @returns {Promise<string | null>} The ref, or null
+ */
+export const currentRef = async ({ store }, id) => {
+  const row = await store.get(
+    'SELECT secret_ref FROM git_accounts WHERE id = ?',
+    [id]
+  );
+
+  return row?.secret_ref ?? null;
+};
+
+/**
+ * Replaces an account's credential. Runs inside the account's update.
  *
  * @param {CredentialDeps} deps - The store and secrets
- * @param {GitAccountRecord & { secretRef: string }} account - The account
+ * @param {GitAccountRecord} account - The account
  * @param {string} value - The new credential
  * @returns {Promise<void>}
  */
 export const replaceCredential = async (deps, account, value) => {
-  const { id, label, method, secretRef } = account;
+  const { id, label, method } = account;
+  const held = await currentRef(deps, id);
+  const ref = await deps.secretsService.replace(held, {
+    user: { table: 'git_accounts', id },
+    kind: `git-${method}`,
+    label: `git account ${label}`,
+    value,
+  });
 
-  try {
-    await deps.secretsService.update(refToId(secretRef), value);
-  } catch (error) {
-    if (!hasErrorCode(error, 'E_NOT_FOUND')) {
-      throw error;
-    }
-
-    const secret = await deps.secretsService.create({
-      kind: `git-${method}`,
-      label: `git account ${label}`,
-      value,
-    });
-    await deps.store.run(
-      'UPDATE git_accounts SET secret_ref = ? WHERE id = ?',
-      [secret.ref, id]
-    );
-  }
+  await deps.store.run('UPDATE git_accounts SET secret_ref = ? WHERE id = ?', [
+    ref,
+    id,
+  ]);
 };
 
 /**

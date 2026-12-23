@@ -354,8 +354,8 @@ for (const scenario of [
       'parked',
     ]);
     const refused = {
-      'conflicting additions': /^Reviewed changes conflict with target$/,
-      'reverted prefix': /restore a change the target removed.* in first\./,
+      'conflicting additions': /^Reviewed changes conflict with target in /,
+      'reverted prefix': /differs from the reviewed change in first\./,
       'missing base': /^(?!Reviewed changes conflict with target)./,
       'unrelated base': /^(?!Reviewed changes conflict with target)./,
     }[scenario];

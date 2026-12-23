@@ -17,7 +17,7 @@ const changes = `${defect}\n${note}\nVERDICT: CHANGES REQUESTED ${head}`;
 /** @param {TestServices} t - Test store
  * @param {Record<string,unknown>} [review] - Project options
  * @param {string} [branch] - Work branch
- * @param {{checkout?:{commit:string,baseCommit?:string},title?:string}} [options] - Root checkout and original work title */
+ * @param {{checkout?:{commit:string,baseCommit?:string,committed?:boolean,pushed?:boolean,mergeBranch?:string},title?:string}} [options] - Root checkout and original work title */
 async function setup(t, review = {}, branch = 'topic', options = {}) {
   const { queue, projects } = t.services;
   const project = await createProject(t.services);

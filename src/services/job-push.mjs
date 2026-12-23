@@ -14,10 +14,12 @@ import { toJson } from './utils.mjs';
  * @param {JobsDeps} deps - Store and clock
  * @param {Job} job - The attempt pushed
  * @param {string | null} error - Remote rejection, or null on success
- * @param {string|null} [branch] - Published branch after recovery
+ * @param {{branch:string|null,landedTip?:string}} [sent] - Published branch
+ * after recovery, and the tip of the landed one it could not use
  * @returns {Promise<Job>} Updated job
  */
-export const recordPush = async (deps, job, error, branch = job.branch) => {
+export const recordPush = async (deps, job, error, sent = job) => {
+  const { branch, landedTip } = sent;
   return deps.tx.run(async () => {
     const row = await lockJob(deps, job.id);
     const current = toJob(row);
@@ -35,7 +37,7 @@ export const recordPush = async (deps, job, error, branch = job.branch) => {
       pushed: error === null,
       gitError: error,
       pushSkipped: null,
-      ...(error === null && branch && { mergeBranch: branch }),
+      ...(error === null && branch && { mergeBranch: branch, landedTip }),
     };
     await deps.store.run(
       'UPDATE jobs SET metadata = ?, branch = ?, updated_at = ? WHERE id = ?',

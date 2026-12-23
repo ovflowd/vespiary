@@ -217,6 +217,27 @@ for (const [name, change] of Object.entries(merging)) {
   });
 }
 
+it('has work reviewed that landed while the job ran, although the target moved on', async t => {
+  const run = await movedRun(t, {
+    work: { new: 'job\n' },
+    move: { upstream: 'main\n' },
+  });
+  const { h, id, root, source, start } = run;
+  git(root, ['add', '.']);
+  git(root, ['commit', '--quiet', '-m', 'work']);
+  const work = git(root, ['rev-parse', 'HEAD']);
+  git(source, ['fetch', '--quiet', root, work]);
+  git(source, ['reset', '--quiet', '--hard', work]);
+  git(source, ['commit', '--quiet', '--allow-empty', '-m', 'later']);
+  const { metadata } = await run.done();
+  assert.equal(metadata.commit, work);
+  assert.equal(metadata.baseCommit, start);
+  assert.equal(metadata.commits, 1);
+  await run.review();
+  const { autopilot } = await h.services.jobs.get(id);
+  assert.equal(autopilot?.status, 'reviewing');
+});
+
 it('goes back to its agent for a real conflict, to resolve only that', async t => {
   const run = await movedRun(t, {
     base: { 'CHANGELOG.md': list },

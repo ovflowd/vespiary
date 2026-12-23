@@ -4,7 +4,25 @@ import { redactUserinfo } from '#core/url.mjs';
 
 import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
 
-/** @import { JobStatus, TrackedJob } from './types.d.ts' */
+/** @import { JobStatus, OutputCollector, TrackedJob, WrapperRun } from './types.d.ts' */
+
+/**
+ * Check the CLI's own diagnostics before running hooks or publishing work.
+ *
+ * @param {WrapperRun} run - Current agent invocation
+ * @param {OutputCollector} collector - Parsed agent stream
+ * @returns {Promise<string | null>} Permanent provider error, if any
+ */
+export const configurationFailure = async (run, collector) => {
+  const classify = run.adapter?.configurationError;
+  if (!classify) {
+    return null;
+  }
+  const log = await readTail(run.files.stderr, 0, {
+    maxBytes: STDERR_TAIL.maxBytes,
+  });
+  return classify(log.text, collector.result().lastError, run.spec.args);
+};
 
 /**
  * The last lines of the agent's stderr, short enough for an error message.
@@ -80,6 +98,14 @@ export const describeFailure = (item, status, rawTail) => {
 
   if (!status) {
     return `the agent process died without writing a status (crash, OOM or reboot)${withTail}`;
+  }
+
+  if (status.reason === 'provider-config') {
+    return scrubText(
+      redactUserinfo(status.error ?? 'provider configuration error'),
+      Infinity,
+      item.token
+    );
   }
 
   if (status.reason === 'spawn-error') {

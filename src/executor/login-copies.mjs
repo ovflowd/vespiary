@@ -65,8 +65,8 @@ const sameOwner = (owner, other) => !owner || !other || owner === other;
 
 /**
  * Whether a copy's login should become the account's own. An account without a
- * login takes only one the holder renewed: what the holder was given may be the
- * refused login the account's CLI has just cleared.
+ * login takes only one a job renewed: any other may be the refused login the
+ * account's CLI has just cleared.
  *
  * @param {LoginFile} own - The account's own file
  * @param {LoginFile} file - What the copy holds
@@ -87,7 +87,7 @@ const isBetter = (own, { login }, { lent, latest }) => {
   }
 
   if (!own.login) {
-    return login.key !== lent.key;
+    return login.key !== lent.key || login.key === lent.renewed;
   }
 
   return (
@@ -130,6 +130,31 @@ const isOutdated = ({ login: own }, { login }, lent) =>
   !(login && isNewer(login, own));
 
 /**
+ * Notes on each copy whether a job renewed the login it holds. Another CLI that
+ * still had the old one can clear the account's file later. A login that is
+ * cleared again after it was put back is refused itself.
+ *
+ * @param {[LoginCopy, LoginFile][]} held - The copies and what they hold
+ * @param {LoginFile} own - The account's own file
+ * @param {{ taken: string | null, restored: string | null }} moved - The login
+ * the account took from a job, and the one it got back
+ */
+const noteRenewed = (held, own, { taken, restored }) => {
+  const key = own.login?.key;
+  if (!key) {
+    return;
+  }
+  const renewed =
+    key !== restored &&
+    (key === taken || held.some(([{ lent }]) => lent.renewed === key));
+  for (const [{ lent }, { login }] of held) {
+    if (login?.key === key) {
+      lent.renewed = renewed ? key : undefined;
+    }
+  }
+};
+
+/**
  * Brings the account's own login file and its copies level. Each copy's `lent`
  * follows, and its `event` says what happened to it.
  *
@@ -143,6 +168,8 @@ export const levelLogins = async (target, copies, { shape, now }) => {
   let own = await readLogin(target.path, shape);
   /** @type {[LoginCopy, LoginFile][]} */
   const held = [];
+  /** @type {Parameters<typeof noteRenewed>[2]} */
+  const moved = { taken: null, restored: null };
   for (const copy of copies) {
     const file = await readCopy(copy, shape);
     if (!file) {
@@ -156,11 +183,16 @@ export const levelLogins = async (target, copies, { shape, now }) => {
       withLogin(own, file, shape);
     if (next) {
       await writeFileAtomic(target.path, next.text, { mode: target.mode });
+      const key = loginKey(next);
+      const back = !own.login && key === copy.lent.renewed;
+      moved[back ? 'restored' : 'taken'] = key;
       own = next;
-      copy.lent.key = loginKey(next);
+      copy.lent.key = key;
       copy.event = 'taken';
     }
   }
+
+  noteRenewed(held, own, moved);
 
   for (const [copy, file] of held) {
     if (copy.ended || !own.login || !isOutdated(own, file, copy.lent)) {

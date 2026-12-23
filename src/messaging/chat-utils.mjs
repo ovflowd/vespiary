@@ -1,7 +1,6 @@
 import { collapseWhitespace } from '#core/text.mjs';
-import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
 
-import { SUMMARY_CHARS, SUMMARY_QUOTED } from './constants.mjs';
+import { SUMMARY_QUOTED } from './constants.mjs';
 
 /** @import { Approval, Person } from '#services/types.d.ts' */
 /**
@@ -97,18 +96,6 @@ export const verdictText = (person, approval, approve) => {
 
   return `${person.name} ${verdict} ref \`${approval.ref}\`.\n> ${summary}`;
 };
-
-/**
- * Whether chat may approve an approval: not a write back whose change list a
- * chat announcement cuts, since nobody may approve a delete they were not
- * shown. Denying is always allowed.
- *
- * @param {Approval} approval - The approval
- * @returns {boolean} True when chat shows enough of it to approve
- */
-export const approvableInChat = approval =>
-  approval.kind !== SOURCE_WRITE_KIND ||
-  approval.summary.length <= SUMMARY_CHARS;
 
 /**
  * Explains that an approval cannot be answered any more.

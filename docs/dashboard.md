@@ -407,7 +407,7 @@ kind, then its credential, host or group, with any command in it as code), its s
 category as tags, what uses it, and an agent account's usage windows. Each group lists its boxes by
 name, so a box never moves when its status changes, and on a wider screen every box of a group is
 as tall as the tallest, its buttons lined up. Use Marketplace to add a connection. A local model runtime has no record
-to disconnect: its card links to Settings → Providers, where it is turned off.
+to disconnect: its card links to Settings → Agents, where it is turned off.
 
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
 **Disabled** (`ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and `disabled` in the API

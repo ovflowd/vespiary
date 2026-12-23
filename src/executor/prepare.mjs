@@ -1,6 +1,5 @@
 import { mkdir, rm } from 'node:fs/promises';
 
-import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { checkWorker, hunkJob } from '#git/repair-policy.mjs';
@@ -13,7 +12,7 @@ import { isFileProject } from '#services/projects.mjs';
 import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
 import { deliver } from './catalog.mjs';
-import { gateSpec } from './completion-gate.mjs';
+import { gateSpec, invocationChecks } from './completion-gate.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { agentGit, grantSigningConfig } from './git-access.mjs';
@@ -307,30 +306,12 @@ const agentSigning = async (runtime, item, grant, all) => {
   return config;
 };
 
-/** Integration jobs have their own baseline-aware checks after integration.
- * @param {LeasedJob} job - Job to check
- * @param {Project} project - Project overrides
- * @param {Settings} all - Instance settings */
-function completionChecks(job, project, all) {
-  return job.mode === 'rw' && job.kind === 'agent' && !isIntegration(job)
-    ? landPolicy.parse({
-        ...all.mergeQueue,
-        .../** @type {object} */ (project.providerOverrides.land),
-        .../** @type {object} */ (project.providerOverrides.mergeQueue),
-      }).checks
-    : [];
-}
-
 /** @param {ExecutorRuntime} runtime - The executor
  * @param {TrackedJob} item - Job to check
  * @param {ResolvedJob} resolved - Checkout and project
  * @param {Settings} all - Instance settings */
-async function prepareInvocation(
-  runtime,
-  item,
-  { workspace, project, account, detected },
-  all
-) {
+async function prepareInvocation(runtime, item, resolved, all) {
+  const { workspace, project, account, detected } = resolved;
   const { job } = item.state;
   const adapter = getProvider(job.provider);
   const settings = providerSettings(all, job.provider);
@@ -346,8 +327,9 @@ async function prepareInvocation(
   const gate = await gateCommand(runtime, endpoint, job.provider);
 
   const files = runtime.paths.job(job.id);
+  const { commands, permissions } = await invocationChecks(job, resolved, all);
   const options = {
-    instructionCwd: workspace.cwd,
+    ...permissions,
     reviewExport,
     cwd: reviewExport ? reviewCwd(workspace, scratch) : workspace.cwd,
     settings,
@@ -366,7 +348,6 @@ async function prepareInvocation(
     detected,
   };
   const invocation = adapter.buildExec(options);
-  const commands = completionChecks(job, project, all);
   const completionGate = commands.length
     ? gateSpec(
         commands,

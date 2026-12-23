@@ -11,7 +11,8 @@ import { digest } from './queue-policy.mjs';
 
 /** @typedef {{name:string,commit:{sha:string}}} Tip */
 /** @import {GitOptions} from '#executor/types.d.ts' */
-export const jobName = /^vespiary\/j_[a-z0-9]{22}$/;
+/** Also the branch of a later round. */
+export const jobName = /^vespiary\/j_[a-z0-9]{22}(?:-r[1-9]\d*)?$/;
 const prefix = 'refs/vespiary/recovery';
 const flags = [...HARDENED_GIT, '-c', 'http.followRedirects=false'];
 

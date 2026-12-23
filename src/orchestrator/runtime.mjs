@@ -466,9 +466,11 @@ export class OrchestratorRuntime {
    * @param {string} accountId - The account
    * @param {string} error - The error
    * @param {UsageLimit | null} limit - The usage limit it is, if any
+   * @param {import('#services/types.d.ts').AccountFailure} [failure] - What kind
+   * of error it is, unless its text tells
    * @returns {Promise<void>}
    */
-  async blameAccount(accountId, error, limit) {
+  async blameAccount(accountId, error, limit, failure) {
     const { accounts } = this.services;
     if (limit) {
       await accounts.setCooldown(accountId, {
@@ -476,7 +478,7 @@ export class OrchestratorRuntime {
         error,
       });
     } else {
-      await accounts.setError(accountId, error);
+      await accounts.setError(accountId, error, failure);
     }
   }
 

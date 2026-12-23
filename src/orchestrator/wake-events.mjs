@@ -184,7 +184,7 @@ export const headlessSessionKey = (runtime, providerId) =>
 export const failTurn = async (
   driver,
   prepared,
-  { error, exitCode, sessionId },
+  { error, exitCode, sessionId, signedOut },
   resumed
 ) => {
   const { runtime } = driver;
@@ -205,7 +205,7 @@ export const failTurn = async (
     // account: the next turn starts afresh.
     await runtime.kvDelete(headlessSessionKey(runtime, adapter.id));
   } else {
-    await blameTurn(driver, prepared, detail, limit);
+    await blameTurn(driver, prepared, { error: detail, signedOut }, limit);
   }
 
   await runtime.setState('failed', { error: detail });

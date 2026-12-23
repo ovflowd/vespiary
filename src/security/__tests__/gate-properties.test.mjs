@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   array,
   assert as check,
+  asyncProperty,
   constantFrom,
   oneof,
   property,
@@ -12,7 +13,12 @@ import {
   tuple,
 } from 'fast-check';
 
+import { scrubApproval } from '#services/approval-input.mjs';
+
+import { displayCommand } from '../call-text.mjs';
+import { loadGateConfig } from '../gate-config.mjs';
 import { classifyBash, maskSecrets } from '../gate-rules.mjs';
+import { evaluateGate } from '../gate.mjs';
 import { splitSegments } from '../segments.mjs';
 
 /** @import { GateRules } from '../types.d.ts' */
@@ -53,6 +59,16 @@ const TOKEN_PREFIXES = [
   'glpat-',
   'xoxb-',
   'AKIA',
+];
+
+/** What masking hides text after. */
+const SECRETIVE = [
+  'token=',
+  'my-key: ',
+  'authorization: ',
+  ' basic ',
+  ' bearer ',
+  'https://x.example/a?b=',
 ];
 
 /**
@@ -182,6 +198,45 @@ describe('the gate, for any input', () => {
           assert.ok(masked.includes(`${prefix}***`), masked);
           assert.ok(!masked.includes(`${prefix}${secret}`), masked);
           assert.ok(masked.length <= text.length, masked);
+        }
+      )
+    );
+  });
+
+  it('asks only for what the server then shows whole', async () => {
+    const config = await loadGateConfig({ file: '/nowhere/gate.json' });
+    await check(
+      asyncProperty(
+        array(
+          oneof(
+            shellText(true),
+            constantFrom(...SECRETIVE),
+            tuple(constantFrom(...TOKEN_PREFIXES), shellText(true)).map(
+              ([prefix, rest]) => `${prefix}abcdef${rest}`
+            )
+          ),
+          { maxLength: 4 }
+        ),
+        async parts => {
+          const command = `git push --force origin x; ${parts.join('')}`;
+          /** @type {any[]} */
+          const asked = [];
+          const result = await evaluateGate({
+            input: { tool_name: 'Bash', tool_input: { command } },
+            config,
+            scope: 'job',
+            env: { VESPIARY_URL: 'http://127.0.0.1:1', VESPIARY_TOKEN: 'x' },
+            fetch: async (_url, init) => {
+              asked.push(JSON.parse(String(init?.body)));
+              return Response.json({ ref: 'K7Q2', state: 'approved' });
+            },
+          });
+
+          assert.equal(result.decision, asked.length ? 'allow' : 'deny');
+          for (const approval of asked) {
+            scrubApproval(approval);
+            assert.equal(approval.detail.command, displayCommand(command));
+          }
         }
       )
     );

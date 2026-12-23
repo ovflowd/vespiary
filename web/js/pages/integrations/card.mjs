@@ -5,7 +5,7 @@ import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
-import { PreferredModels } from '../../components/model-picker.mjs';
+import { ProviderListSetting } from '../../components/model-picker.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { Time } from '../../components/ui.mjs';
@@ -312,7 +312,7 @@ export const IntegrationItem = ({
         denied=${reason}
         dialog=${blocked ? undefined : (/** @type {()=>void} */ close) => html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} close=${close} />`}
       />
-      ${item.group === 'agent' && isAdmin() ? html`<${CardAction} label="Models" icon="sparkles" dialog=${(/** @type {()=>void} */ close) => html`<${PreferredModels} provider=${item.kind} close=${close} />`} />` : null}
+      ${item.group === 'agent' && isAdmin() ? html`<${CardAction} label="Models" icon="sparkles" dialog=${(/** @type {()=>void} */ close) => html`<${ProviderListSetting} setting="preferredModels" provider=${item.kind} close=${close} />`} />` : null}
       <${CardAction}
         label="Test"
         icon="check"

@@ -37,7 +37,7 @@ const SECURITY = [
     tag: 'Security',
     summary: 'Dry-run the gate on a command or path',
     description:
-      'What the gate would decide for a Bash `command`, or another tool on a `path`. Changes nothing, so the read roles may ask.',
+      'Which rules a Bash `command`, or another tool on a `path`, matches. The gate still denies an `ask` if an approver could not read the whole command. Changes nothing, so the read roles may ask.',
     roles: READ,
     body: checkBody,
   },

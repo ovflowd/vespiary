@@ -431,7 +431,7 @@ for (const mergeMethod of ['squash', 'rebase', 'keep']) {
 
 it('asks about a change the target took back without holding up its batch', async () => {
   await using t = await createTestServices();
-  const repo = await lab(t, policy);
+  const repo = await lab(t, { ...policy, conflicts: false });
   const { work, commit, publish, submit, review } = repo;
   const start = await commit('start', { start: 'start\n' });
   await publish('HEAD');
@@ -454,7 +454,10 @@ it('asks about a change the target took back without holding up its batch', asyn
   assert.equal(entries.get(two.id)?.state, 'landed');
   const asked = entries.get(one.id);
   assert.equal(asked?.state, 'failed');
-  assert.match(String(asked?.reason), /cannot tell which is right/);
+  assert.match(
+    String(asked?.reason),
+    /differs from the reviewed change in x\./
+  );
 });
 
 it('tests the rest again after a member leaves', async () => {

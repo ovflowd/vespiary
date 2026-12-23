@@ -46,6 +46,10 @@ describe('merge queue failures in plain words', () => {
       'Conflicts with the target branch. Queue a fix, or remove it.',
     ],
     [
+      'Error: Reviewed changes conflict with target in src/a.mjs, b.md',
+      'Conflicts with the target branch in src/a.mjs, b.md. Queue a fix, or remove it.',
+    ],
+    [
       'VespiaryError: Reviewed changes conflict with target. Landing them would restore a change the target removed after the work merged it',
       /^Landing this would bring back a change/,
     ],

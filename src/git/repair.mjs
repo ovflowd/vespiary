@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { providerId } from '#config/fields.mjs';
 import { conflict } from '#core/errors.mjs';
+import { named, newReview } from '#executor/landing-rule.mjs';
 
 import { trainKey } from './queue-lease.mjs';
 import { fingerprint, targets } from './repair-policy.mjs';
@@ -18,6 +19,8 @@ import { landingMethod } from './reviewed-range.mjs';
 const actor = { by: 'merge-queue' };
 const baseRule =
   'Each hunk includes the base both sides started from. Lines in incoming that base also has are not part of the approved change. If main lacks them, leave them out.';
+const reviewRule =
+  'The comparison holds patches of every file that had a conflict or differs from the approved change. Approved is what the first review saw, target is what the target branch changed since then and actual is what would land. Every other file lands exactly as approved. Approve only if actual does what was approved, undoes nothing of the target and adds nothing else. Later changes of the target always stay, so an approved line may be missing if the target replaced or removed it.';
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Entry} e - Active work
@@ -54,7 +57,7 @@ async function dispatch({ ctx, e, source }, r, target, review) {
   const [provider, ...model] = target.split(':');
   const { intent, hunks, comparison } = r.report;
   const instruction = review
-    ? `Check the resulting patch against both sides and the approved intent. ${baseRule} If the comparison lists commits, check each one, because all of them land. Reply exactly APPROVED or BLOCKER.`
+    ? `Check the resulting patch against both sides and the approved intent. ${reviewRule} ${baseRule} If the comparison lists commits, check each one, because all of them land. Reply exactly APPROVED or BLOCKER.`
     : `Return a JSON array with one replacement string per hunk in order, preserving what each side changed. ${baseRule} No markers. Limit output to 3000 tokens.`;
   const payload = review
     ? { intent, hunks, comparison }
@@ -129,6 +132,13 @@ export async function retryRepair(request, reason) {
   throw conflict(`Repair attempts exhausted. ${reason}`);
 }
 
+/** @param {Repair} r - Reviewed result
+ * @param {{valid:boolean,text:string}} reply - Answer of the reviewer */
+const refusal = ({ report }, { valid, text }) =>
+  valid && text.startsWith('BLOCKER')
+    ? `The lightweight review rejected the result in ${named(report.files)}. ${newReview}`
+    : 'The lightweight review gave no verdict';
+
 /** @param {Request} request - Active repair
  * @param {Job} job - Worker result
  * @param {Job} integration - Current replay */
@@ -159,7 +169,7 @@ export async function response(request, job, integration) {
       r.approved = integration.metadata.commit;
       return;
     }
-    return retryRepair(request, 'Lightweight review rejected repair');
+    return retryRepair(request, refusal(r, { valid, text }));
   }
   return replacements(request, job, r, { valid, usage, text });
 }
@@ -208,14 +218,17 @@ export async function inspectReplay(request, job) {
   }
   const r = e.repair;
   r.report = report;
-  if (!policy.checks.length) {
-    throw conflict('Configure checks before repairing conflicts');
-  }
   const pending = report.hunks.filter(h => h.resolution === undefined);
   if (pending.length) {
     r.pending = pending;
     r.prefix = m.answers;
-    await retryRepair(request, 'Unresolved conflicts');
+    const files = named(new Set(pending.map(h => h.path)));
+    const reason = `Conflicts with ${m.targetBranch} in ${files}. Queue fix starts a job that resolves them.`;
+    // Only checks can tell whether text that an agent writes here works.
+    if (!policy.checks.length) {
+      throw conflict(reason);
+    }
+    await retryRepair(request, reason);
     return true;
   }
   if (report.generate) {
@@ -371,15 +384,20 @@ async function generate({ ctx, policy, source, e }, job, r) {
   r.stage = 'regenerating';
 }
 
-/** @param {Request} request - Current entry
+/** Even if a resolved conflict adds exactly the reviewed lines, nobody has seen
+ * them next to those of the target.
+ * @param {Request} request - Current entry
  * @param {Repair} r - Attempt
  * @param {Job} job - Replay */
 async function reviewPatch(request, r, job) {
   const { report } = r;
   const { policy } = request;
   const m = job.metadata;
+  // An older node sends no comparison for a result that it found equal. The
+  // leader still compares that result before the push.
+  const reviewable = report.comparison || !report.equivalent;
   if (
-    !report.equivalent &&
+    reviewable &&
     policy.requireLightweightReview &&
     (!r.approved || r.approved !== m.commit)
   ) {

@@ -10,8 +10,9 @@ const methods = /** @type {const} */ (['squash', 'rebase', 'keep']);
 const checks = [['npm', 'test']];
 
 /** Everyday histories. Each publishes its target and returns the files that
- * must be there after landing.
- * @type {Record<string,{merges?:boolean,build:(repo:Lab,start:string)=>Promise<Record<string,string>>}>} */
+ * must be there after landing. Some need another review, because the target no
+ * longer has something that the review showed in a file the work edited.
+ * @type {Record<string,{merges?:boolean,review?:boolean,build:(repo:Lab,start:string)=>Promise<Record<string,string>>}>} */
 const everyday = {
   'the target changed other files': {
     async build({ commit, work, publish }, start) {
@@ -48,7 +49,7 @@ const everyday = {
       return { file: page({ 5: '3' }), other3: '3', later: 'later\n' };
     },
   },
-  'the target changed a merged file again': {
+  'the target changed a merged line again': {
     merges: true,
     async build({ commit, work, publish }, start) {
       await work('switch', '-qc', 'target', start);
@@ -64,6 +65,7 @@ const everyday = {
   },
   'the target reworked a part of what the work had merged': {
     merges: true,
+    review: true,
     async build({ commit, work, publish }, start) {
       await work('switch', '-qc', 'target', start);
       await commit('other', { file: page({ 2: 'a\nother' }), other: 'x\n' });
@@ -74,6 +76,21 @@ const everyday = {
       await commit('rework', { file: page({}), other: 'x\ny\n' });
       await publish('HEAD');
       return { file: page({ 25: 'wanted' }), other: 'x\ny\n' };
+    },
+  },
+  'both sides added to the same place before a merge': {
+    merges: true,
+    async build({ commit, work, publish }, start) {
+      await work('switch', '-qc', 'target', start);
+      await commit('other', { file: page({ 12: 'a\nother' }) });
+      await work('switch', '-q', 'topic');
+      await work('merge', '-q', '--no-edit', 'target');
+      await commit('approved', { file: page({ 12: 'a\nother\nwanted' }) });
+      await work('switch', '-q', 'target');
+      const later = { 12: 'a\nother', 27: 'later' };
+      await commit('later', { file: page(later) });
+      await publish('HEAD');
+      return { file: page({ 12: 'a\nother\nwanted', 27: 'later' }) };
     },
   },
   'both sides added to a file before and after a merge': {
@@ -102,11 +119,12 @@ const page = edits =>
 
 for (const mergeMethod of methods) {
   for (const conflicts of [true, false]) {
-    for (const [name, { merges, build }] of Object.entries(everyday)) {
+    for (const [name, history] of Object.entries(everyday)) {
+      const { merges, review: again = false, build } = history;
       if (merges && mergeMethod === 'rebase') {
         continue;
       }
-      it(`lands without asking when ${name} (${mergeMethod}, conflicts ${conflicts})`, async () => {
+      it(`lands ${again ? 'after another review' : 'without asking'} when ${name} (${mergeMethod}, conflicts ${conflicts})`, async () => {
         await using t = await createTestServices();
         const repo = await lab(t, { mergeMethod, conflicts, checks });
         const { commit, work, submit, review, drain, run } = repo;
@@ -116,9 +134,16 @@ for (const mergeMethod of methods) {
         await work('switch', '-q', 'topic');
         const item = await submit(start);
         await review(item);
-        const { entry, reviews } = await drain(item.id);
+        const { entry, reviews } = await drain(item.id, {
+          verdict: again ? 'APPROVED' : 'BLOCKER',
+        });
+        assert.equal(reviews, Number(again && conflicts));
+        if (again && !conflicts) {
+          assert.equal(entry.state, 'failed');
+          assert.match(String(entry.reason), /differs from the reviewed/);
+          return;
+        }
         assert.equal(entry.state, 'landed', entry.reason);
-        assert.equal(reviews, 0);
         for (const [path, text] of Object.entries(expected)) {
           const landed = await run('show', `main:${path}`);
           assert.equal(landed, text.trim(), path);

@@ -9,6 +9,7 @@
 - A gate hook checks your tool calls. **Deny** (credentials, deciding approvals, the admin socket) is final: never look
   for another way. **Ask** creates an approval that the owners and approvers answer from chat or the dashboard within
   {{approvalTimeoutMin}} min; while it waits your tool call blocks. Denied or unanswered means: skip that step, tell
-  the humans what you wanted to do (`notify_humans`), and carry on with the rest of the queue. For a decision that is
-  not a single command, use `request_approval`. Never ask a person to approve something through a request or a reply.
+  the humans what you wanted to do (`notify_humans`), and carry on with the rest of the queue. "Not sent for approval"
+  means nobody was asked: change the command as the message says and run it again. For a decision that is not a single
+  command, use `request_approval`. Never ask a person to approve something through a request or a reply.
 - Never read, print or pass on tokens, keys or credentials, and never put them in job prompts, requests or messages.

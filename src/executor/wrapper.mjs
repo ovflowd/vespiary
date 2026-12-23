@@ -3,7 +3,6 @@ import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { finished } from 'node:stream/promises';
 
-import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import {
   readJson,
@@ -12,7 +11,6 @@ import {
   writeJsonAtomic,
 } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
-import { scrubText } from '#core/scrub.mjs';
 import { getProvider, listProviders } from '#providers/registry.mjs';
 import {
   newestWindows,
@@ -23,6 +21,7 @@ import { boundResultText } from '#src/review/contract.mjs';
 
 import { checkOutput } from './check-output.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
+import { configurationFailure } from './failure.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 import { gitConfigEnv, workspaceConfig } from './git.mjs';
 import { jobEnvironment } from './job-environment.mjs';
@@ -37,7 +36,7 @@ import { sandboxedCommand } from './sandbox-probe.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { setupInvocation } from './setup-invocation.mjs';
 import { createSupervisor } from './supervisor.mjs';
-import { collectJobOutput } from './wrapper-usage.mjs';
+import { collectJobOutput, describeExit } from './wrapper-usage.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { FileHandle } from 'node:fs/promises' */
@@ -46,7 +45,6 @@ import { collectJobOutput } from './wrapper-usage.mjs';
  *   AgentIo,
  *   ChildExit,
  *   ChildrenEnd,
- *   CollectedOutput,
  *   JobStatus,
  *   LaunchSpec,
  *   OutputCollector,
@@ -223,6 +221,9 @@ const runAgent = async (run, supervisor, io) => {
   clearTimeout(timeout);
   io.collector.flush();
   await pidWrite;
+  if (supervisor.reason === 'exit' && !exit.spawnError) {
+    exit.configurationError = await configurationFailure(run, io.collector);
+  }
 
   return exit;
 };
@@ -283,6 +284,11 @@ async function runChecks(run, supervisor, output) {
   }
   return exit;
 }
+/** @param {ChildExit} exit - Provider result
+ * @param {Supervisor} supervisor - Child lifecycle */
+const canRunHooks = (exit, supervisor) =>
+  exit.code === 0 && !exit.configurationError && supervisor.reason === 'exit';
+
 /**
  * Runs setup (when the launch asks for it) and then the agent, with the job's
  * output files open.
@@ -348,55 +354,13 @@ const runChildren = async (run, collector) => {
   }
 
   await saveLogin?.().catch(() => {});
-  if (exit.code === 0 && supervisor.reason === 'exit') {
+  if (canRunHooks(exit, supervisor)) {
     const hookFailure = await runGitHooks(spec, supervisor, stderr, run.env);
     if (hookFailure) {
       exit = { ...exit, code: 1 };
     }
   }
   return { exit, setupError, reason: supervisor.reason };
-};
-
-/**
- * The status the daemon reads: how the agent ended, why, and what it produced.
- *
- * @param {WrapperRun} run - The launch
- * @param {ChildrenEnd} ended - How the children ended
- * @param {CollectedOutput} output - What the agent's output held
- * @returns {Omit<JobStatus, 'resultText' | 'startedAt' | 'finishedAt'>} The
- * status, without result text and times
- */
-const describeExit = (run, { exit, setupError, reason }, output) => {
-  const setupFailed =
-    setupError !== null &&
-    (reason === 'exit' || setupError.startsWith('blocked: gate failing'));
-  /** @type {JobStatus['reason']} */
-  let finalReason = reason;
-  let error = output.lastError;
-  if (setupFailed) {
-    finalReason = 'setup-error';
-    error = setupError;
-  } else if (cliMissing(exit, run.spec.command, run.env, run.spec.cwd)) {
-    finalReason = 'spawn-error';
-    error = missingCliMessage(run.adapter?.label ?? run.spec.command);
-  } else if (exit.spawnError) {
-    finalReason = 'spawn-error';
-    error = `could not start ${run.spec.command}: ${exit.spawnError}`;
-  }
-
-  return {
-    attempt: run.spec.attempt,
-    exitCode: exit.code,
-    signal: exit.signal,
-    reason: finalReason,
-    error: error ? scrubText(error, Infinity, run.env.VESPIARY_TOKEN) : null,
-    isError: output.isError,
-    sessionId: output.sessionId,
-    usage: output.usage.map(entry => ({
-      ...entry,
-      model: entry.model ?? run.spec.model,
-    })),
-  };
 };
 
 /**
@@ -473,6 +437,7 @@ export const runExecWrapper = async options => {
         ended.exit.code === 0 &&
         ended.reason === 'exit' &&
         !ended.setupError &&
+        !ended.exit.configurationError &&
         !output.isError,
     }),
     ...(run.mergeReport && { mergeReport: run.mergeReport }),

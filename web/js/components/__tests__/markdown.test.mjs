@@ -4,13 +4,17 @@ import { describe, it } from 'node:test';
 import { anchorsOf } from '#scripts/docs/markdown.mjs';
 import { renderMarkdown } from '#scripts/docs/site.mjs';
 
+import core from '../../../vendor/highlight/core.mjs';
 import { toggleTask } from '../markdown/extensions.mjs';
 import { headingTarget, sectionUrl } from '../markdown/heading-links.mjs';
+import { highlight } from '../markdown/highlight.mjs';
 import { InlineCode } from '../markdown/inline-code.mjs';
 import { boundMarkdown, MARKDOWN_LIMITS } from '../markdown/limits.mjs';
 import { parseMarkdown, textOfMarkdown } from '../markdown/parse.mjs';
+import { words } from '../markdown/references.mjs';
 import { findHeading, renderNodes } from '../markdown/render.mjs';
 import { imageTarget, safeHref } from '../markdown/urls.mjs';
+import { inlineReferences } from '../reference-inline.mjs';
 
 /** @import { MarkdownProps, Node } from '../markdown/types.d.ts' */
 
@@ -81,6 +85,47 @@ describe('CommonMark and GFM', () => {
     }
   });
 
+  it('keeps the text of lists and quotes nested too deep to show', () => {
+    /** @param {string} source - Markdown document
+     * @returns {string} All its visible text */
+    const visible = source =>
+      walk(parseMarkdown(source))
+        .map(node => node.text ?? '')
+        .join('');
+
+    for (const marker of ['- ', '1. ', '> ', '> - ']) {
+      for (const levels of [11, 12, 23, 24, 25, 2000]) {
+        const nested = `${marker.repeat(levels)}Send the token.`;
+        const text = visible(`${nested}\n\nThe last line.`);
+
+        assert.match(text, /Send the token\./, `${marker}${levels}`);
+        assert.match(text, /The last line\./, `${marker}${levels}`);
+      }
+    }
+    const lines = Array.from({ length: 20 }, (_, level) => {
+      const indent = '  '.repeat(level);
+      return `${indent}- Level ${level}.\n\n${indent}  # Heading ${level}.\n`;
+    });
+    const text = visible(`${lines.join('\n')}\nThe last line.`);
+    for (let level = 0; level < 20; level++) {
+      assert.ok(text.includes(`Level ${level}.`));
+      assert.ok(text.includes(`Heading ${level}.`));
+    }
+    assert.match(text, /The last line\./);
+
+    const [list] = parseMarkdown(
+      `${'- '.repeat(11)}a\n${'  '.repeat(11)}- b\n`
+    );
+    const deepest = walk([list]).findLast(node => node.kind === 'li');
+    assert.deepEqual(
+      deepest?.children.map(node => [node.kind, node.children[0]?.text]),
+      [
+        ['p', 'a'],
+        ['p', '- b'],
+      ]
+    );
+  });
+
   it('handles reference links, loose and tight lists, and nested emphasis', () => {
     const source =
       '[commonmark][spec]\n\n[spec]: https://spec.commonmark.org/\n\n3. ***one***\n\n4. two';
@@ -144,6 +189,32 @@ describe('CommonMark and GFM', () => {
           source
         );
       }
+    }
+  });
+
+  it('keeps the text of footnotes inside other footnotes', () => {
+    for (const [source, notes] of /** @type {const} */ ([
+      ['See ^[a ^[b ^[c]]] ^[d].', ['a [2]', 'b [3]', 'c', 'd']],
+      ['See ^[a [^x]] [^x].\n\n[^x]: b', ['a [2]', 'b']],
+      [
+        'See [^x] [^y].\n\n[^x]: a\n\n    [^y]: b\n\n        c\n\n    d\n\ne',
+        ['ad', 'bc'],
+      ],
+    ])) {
+      const nodes = walk(parseMarkdown(source));
+      assert.deepEqual(
+        nodes
+          .filter(node => node.kind === 'footnote_open')
+          .map(node =>
+            walk(node.children)
+              .map(({ kind, start, text }) =>
+                kind === 'footnote_ref' ? `[${start}]` : (text ?? '')
+              )
+              .join('')
+          ),
+        notes,
+        source
+      );
     }
   });
 
@@ -526,6 +597,22 @@ describe('Markdown trust boundaries', () => {
     }
   });
 
+  it('reads long runs of marks and footnotes without freezing the page', () => {
+    const run = MARKDOWN_LIMITS.maxChars - 20;
+    const started = performance.now();
+    for (const source of [
+      '.'.repeat(run),
+      '-'.repeat(run),
+      `a/${'.'.repeat(run)}`,
+      `https://example.com/${','.repeat(run)}a`,
+    ]) {
+      words(source, { source }, false);
+      inlineReferences(source, true);
+    }
+    textOfMarkdown('^[a]'.repeat(run / 4));
+    assert.ok(performance.now() - started < 2000);
+  });
+
   it('uses the permitted destination for link, chip, and image tooltips', () => {
     const destination = 'https://example.org/';
     for (const [source, props, label] of /** @type {const} */ ([
@@ -672,6 +759,52 @@ describe('Markdown trust boundaries', () => {
       assert.equal(image.props.src, undefined, path);
       assert.equal(image.props.href, undefined, path);
     }
+  });
+});
+
+describe('Code highlighting', () => {
+  /**
+   * @param {any[]} tokens - Highlight.js token tree
+   * @returns {string} Its text
+   */
+  const textOf = tokens =>
+    tokens
+      .map(token =>
+        typeof token === 'string' ? token : textOf(token.children)
+      )
+      .join('');
+
+  it('returns tokens that hold all of the code', async () => {
+    const code = 'const total = `${run("a")} of ${count}`; // Done.\n';
+    const tokens = await highlight(code, 'javascript');
+    assert.equal(textOf(tokens ?? []), code);
+    assert.ok(tokens?.some(token => token.scope === 'keyword'));
+    const diagram = await highlight('flowchart LR\nA --> B\n', 'mermaid');
+    assert.equal(textOf(diagram ?? []), 'flowchart LR\nA --> B\n');
+  });
+
+  it('returns none for code nested deeper than a page can draw', async () => {
+    for (const [language, open, close] of /** @type {const} */ ([
+      ['bash', '"$(', ')"'],
+      ['javascript', '`${', '}`'],
+      ['python', 'f"{', '}"'],
+      ['rust', '/*', '*/'],
+    ])) {
+      const shallow = `${open.repeat(5)} 1 ${close.repeat(5)}\nlast\n`;
+      const tokens = await highlight(shallow, language);
+      assert.equal(textOf(tokens ?? []), shallow, language);
+      const deep = `${open.repeat(900)} 1 ${close.repeat(900)}\nlast\n`;
+      const none = await highlight(deep, language);
+      assert.equal(none, null, language);
+    }
+  });
+
+  it('returns none when highlight.js gives up halfway', async context => {
+    context.mock.method(core, 'highlight', () => ({
+      _emitter: { rootNode: { children: ['echo first'] } },
+    }));
+    const tokens = await highlight('echo first\necho last', 'bash');
+    assert.equal(tokens, null);
   });
 });
 

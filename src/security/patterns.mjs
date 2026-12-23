@@ -130,7 +130,8 @@ export const GH_API_MUTATION =
   /(?:-X|--method)[ =]+(?:POST|PUT|PATCH|DELETE)|\s-[fF]\s|--(?:raw-)?field\b|--input\b/;
 
 /**
- * An HTTP client, GitHub's API host and a credential in the same command.
+ * An HTTP client and GitHub's API host in the same command. With a credential
+ * in it too, or in a file the client reads, the call needs approval.
  * Host names and header names are case-insensitive, and so are binary names
  * on macOS and Windows filesystems (`CURL` runs curl), so the patterns are too.
  * They look anywhere in the command, never at a parsed URL: matching more
@@ -139,8 +140,18 @@ export const GH_API_MUTATION =
 export const RAW_GITHUB_API = [
   /\b(?:curl|wget|http|httpie|xh)\b/i,
   /github\.com/i,
-  /(?:authorization|token\s|\s-u\s|--user|\bbearer\b)/i,
 ];
+export const CREDENTIAL = /(?:authorization|token\s|\s-u\s|--user|\bbearer\b)/i;
+
+/**
+ * curl or wget reading headers or a login from a file, which is as good as a
+ * credential in the command. Checked per command segment: other programs have
+ * a `--config` too. `-n` is curl's only, since wget has `-nc` and `-nv`, and
+ * only before a pipe: many programs have one, and quotes keep `$(curl … | head
+ * -n 1)` in one segment.
+ */
+export const CREDENTIAL_FILE =
+  /\b(?:curl\b[^|]*\s-(?-i:[a-mo-zA-Z\d]*n[a-zA-Z\d]*)(?=["'\s]|$)|(?:curl|wget)\b.*\s(?:-[a-z\d]*(?:h\s*["']?@|(?-i:K))|--header[ =]["']?@|--config\b|--netrc))/i;
 
 /**
  * The `vespiary` commands that change who or what Vespiary trusts: people,
@@ -291,9 +302,13 @@ export const SUBSTITUTION = /\$\(([^()]*)\)|`([^`]*)`/g;
 export const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g;
 export const GLOB_WILDCARD = /[*?[{]/;
 
+const TOKEN_START = String.raw`\b(gh[pousr]_|github_pat_|sk-ant-[a-z0-9]*-?|sk-proj-|sk-|xai-|pplx-|vsp_|glpat-|xox[abprs]-|AKIA)`;
+
 /**
  * Masks token-looking strings before a command reaches an audit line or an
  * approval summary.
  */
-export const TOKEN_PATTERN =
-  /\b(gh[pousr]_|github_pat_|sk-ant-[a-z0-9]*-?|sk-proj-|sk-|xai-|pplx-|vsp_|glpat-|xox[abprs]-|AKIA)[A-Za-z0-9_-]{6,}/g;
+export const TOKEN_PATTERN = new RegExp(`${TOKEN_START}[A-Za-z0-9_-]{6,}`, 'g');
+
+/** A token that a gate hook has masked. */
+export const MASKED_TOKEN = new RegExp(String.raw`${TOKEN_START}\*{3}`);

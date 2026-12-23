@@ -1,9 +1,9 @@
 import { conflict } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 import { git, gitTry } from '#executor/git.mjs';
-import { assertReverts, sameCommit } from '#executor/landing-rule.mjs';
+import { assertReviewed, unlikeCommit } from '#executor/landing-rule.mjs';
 /** @import {GitOptions} from '#executor/types.d.ts' */
-/** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:boolean|string[]}} Candidate */
+/** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[]}} Candidate */
 
 export const unreviewedParents =
   'Keeping both parents would add commits outside the reviewed range to the target';
@@ -48,7 +48,7 @@ export const candidateOf = (entry, method) => ({
   method: landingMethod(entry, method),
   reviewed: entry.head,
   reviewedBase: entry.reviewedBase,
-  // Only the files a verified repair changed may differ from Git's own merge.
+  // Only files whose exact result had another review may differ.
   repaired:
     entry.repair && !entry.repair.report.equivalent
       ? entry.repair.report.files
@@ -156,7 +156,7 @@ export async function assertCandidate(options, target) {
   if (method === 'rebase') {
     await assertCommits(options, target);
   }
-  await assertReverts(args => git(['--literal-pathspecs', ...args], options), {
+  await assertReviewed(args => git(['--literal-pathspecs', ...args], options), {
     base: expected,
     head: String(reviewed),
     fork: String(reviewedBase),
@@ -212,7 +212,8 @@ async function assertCommits(
         known = true;
         matched = Boolean(repaired);
         if (!matched) {
-          matched = await sameCommit(run, original.sha, sha);
+          const unlike = await unlikeCommit(run, original.sha, sha);
+          matched = !unlike.size;
         }
       }
       if (!matched) {
@@ -232,11 +233,12 @@ async function assertCommits(
     absent.push({ original: sha, at: head });
   }
   for (const { original, at } of repaired ? [] : absent) {
-    let present = await includesCommit(options, expected, original);
-    if (!present) {
-      present = await sameCommit(run, original, at, at);
+    const landed = await includesCommit(options, expected, original);
+    if (landed) {
+      continue;
     }
-    if (!present) {
+    const unlike = await unlikeCommit(run, original, at, at);
+    if (unlike.size) {
       throw conflict('Candidate omits a reviewed commit');
     }
   }

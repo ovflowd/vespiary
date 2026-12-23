@@ -34,6 +34,10 @@ The gate runs `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compar
 unexpected failures. For quick feedback use `npm run gate -- --only lint,test`,
 `--skip-storybook`. Use `npm run --silent gate -- --json` for JSON on stdout.
 
+Each step has 60 minutes. A timeout fails the step and sets `timedOut` in the JSON result.
+For Node tests, the summary shows up to ten running and ten queued files. The JSON result
+lists all of them under `unfinished.running` and `unfinished.queued`.
+
 Keep `test/known-failures.json` empty (`[]`) when green. A temporary entry must give
 the test script in `step`, the exact reported `id`, a `reason` and either an `issue`
 or a `date` (YYYY-MM-DD). Remove it when fixed. Crashes, incomplete runs and failures

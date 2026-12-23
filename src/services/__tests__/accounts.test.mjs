@@ -265,6 +265,18 @@ describe('accounts service', () => {
     await accounts.test(id);
     const offline = await accounts.get(id);
     assert.equal(offline.lastErrorClass, 'network');
+    for (const refusal of [
+      { detail: 'key rejected (HTTP 403)', status: 403 },
+      { detail: 'Invalid API key', code: '403' },
+    ]) {
+      accounts.registerTester('codex', async () => ({ ok: false, ...refusal }));
+      await accounts.test(id);
+      const forbidden = await accounts.get(id);
+      assert.notEqual(forbidden.lastErrorClass, 'auth');
+    }
+    await accounts.setError(id, 'HTTP 403: authentication required');
+    const forbidden = await accounts.get(id);
+    assert.equal(forbidden.lastErrorClass, 'other');
   });
 
   it('passes the pending login home to the tester and records verification', async () => {

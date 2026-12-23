@@ -2,6 +2,7 @@ import { dirname } from 'node:path';
 import { text } from 'node:stream/consumers';
 
 import { shellJoin } from '#core/shell.mjs';
+import { scrubApproval } from '#services/approval-input.mjs';
 
 import { requestApproval } from './approval-client.mjs';
 import { writeAudit } from './audit.mjs';
@@ -11,6 +12,7 @@ import {
   GATE_MATCHER,
   HOOK_TIMEOUT_SLACK_SEC,
   MAX_APPROVAL_COMMAND,
+  SHELL_TOOLS,
 } from './constants.mjs';
 import {
   hookInputSchema,
@@ -72,8 +74,31 @@ const notApprovedBecause = (approval, timeoutSec) => {
 };
 
 /**
+ * Why a call was not even sent for approval: masking would hide a part of it.
+ *
+ * @param {string} why - The matched rules
+ * @param {string} tool - The tool called
+ * @param {unknown} seen - What an approver would see of the call
+ * @returns {string} The explanation, and what the agent can do
+ */
+const hiddenReason = (why, tool, seen) => {
+  const retry = SHELL_TOOLS.has(tool)
+    ? 'Leave that out, and run the step that needs approval as a command of its own. '
+    : '';
+
+  return (
+    `Not sent for approval: ${why}, and an approver would not see all of it, because Vespiary masks what looks like a ` +
+    `secret. They would see: ${seen}\nMasked are a token or a name that looks like one (such as a long one with sk- in ` +
+    'it), a value whose name contains key, token, secret, password or credential (such as key=…), an authorization ' +
+    `header, a URL's query, and everything after the word basic or bearer. ${retry}If it has to stay, skip this step ` +
+    'and tell the humans what you wanted to do and why (notify_humans).'
+  );
+};
+
+/**
  * Turns an `ask` into an approval round trip: approved allows the call,
- * anything else denies it.
+ * anything else denies it. A command its approver could not read all of is
+ * denied without asking.
  *
  * @param {object} options - The call and where to ask
  * @param {NonNullable<GateVerdict>} options.verdict - The ask verdict
@@ -87,9 +112,7 @@ const notApprovedBecause = (approval, timeoutSec) => {
  * @returns {Promise<GateResult>} The decision
  */
 const askForApproval = async ({ verdict, call, config, scope, server }) => {
-  const command = displayCommand(
-    maskSecrets(describeCall(call.tool_name, call.tool_input))
-  );
+  const command = displayCommand(describeCall(call.tool_name, call.tool_input));
   if (command.length > MAX_APPROVAL_COMMAND) {
     return {
       decision: 'deny',
@@ -101,22 +124,32 @@ const askForApproval = async ({ verdict, call, config, scope, server }) => {
     };
   }
 
-  const approval = await requestApproval({
-    ...server,
-    approval: {
-      kind: 'gate',
-      summary: `${verdict.why}: ${summarize(command)}`,
-      detail: {
-        scope,
-        tool: call.tool_name,
-        why: verdict.why,
-        command,
-        cwd: call.cwd ?? null,
-      },
-      sessionId: call.session_id,
-      timeoutSec: config.approvalTimeoutSec,
+  const request = {
+    kind: 'gate',
+    summary: `${verdict.why}: ${summarize(command)}`,
+    detail: {
+      scope,
+      tool: call.tool_name,
+      why: verdict.why,
+      command,
+      cwd: call.cwd ?? null,
     },
-  });
+    sessionId: call.session_id,
+    timeoutSec: config.approvalTimeoutSec,
+  };
+  // What a masked token hides can be a program or the name of what is deleted.
+  const shown = structuredClone(request);
+  shown.detail.command = maskSecrets(command);
+  scrubApproval(shown);
+  if (shown.detail.command !== command) {
+    return {
+      decision: 'deny',
+      reason: hiddenReason(verdict.why, call.tool_name, shown.detail.command),
+      verdict,
+    };
+  }
+
+  const approval = await requestApproval({ ...server, approval: request });
   if (approval.approved) {
     return {
       decision: 'allow',

@@ -47,6 +47,7 @@ const failed = [
     status: `Blocked · ${reason}`,
     attempt: 4,
     limit: 4,
+    unchanged: i === 1,
     parentId: 'j_parent',
     ci: { state: 'none' },
   })
@@ -188,9 +189,11 @@ export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
   await expect(reasons[1]).toHaveTextContent(/may already be on the target/);
   await expect(reasons[2]).toHaveTextContent(/target branch kept moving/);
   await expect(reasons[3]).toHaveTextContent(/^The integration agent stopped/);
+  // Trying again cannot change one of them, so it offers the next step instead.
   await expect(canvas.getAllByRole('button', { name: 'Retry' })).toHaveLength(
-    failed.length + 1
+    failed.length
   );
+  await expect(canvas.getByRole('button', { name: 'Queue fix' })).toBeVisible();
 });
 
 export const Retired = tab('retired', outcomes, async ({ canvasElement }) => {

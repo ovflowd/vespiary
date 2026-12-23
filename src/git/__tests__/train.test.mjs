@@ -11,13 +11,13 @@ import { waitUntil } from '#test/wait.mjs';
 import { validateIntegration } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
 import { generateSshKey, keyTools } from '../keys.mjs';
+import { approver } from '../land.mjs';
 import { control, readLane, saveLane } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { incidents } from '../queue-alerts.mjs';
 import { leased, leaseKey, trainKey } from '../queue-lease.mjs';
 import { digest } from '../queue-policy.mjs';
 import { summary } from '../queue-summary.mjs';
-import { allowGrant } from '../repair-policy.mjs';
 import { repository } from './merge-repo.mjs';
 
 /** @param {import('#test/types.d.ts').TestServices} t - Manual clock and store
@@ -1553,11 +1553,23 @@ it('limits standing grants to vetted repairs', () => {
     state: 'needs decision',
     candidate: 'new',
   };
-  const policy = /** @type {import('../repair-policy.mjs').Policy} */ ({
+  const policy = /** @type {const} */ ({
     approvalMode: 'standing',
     autoLandAfterRepair: true,
   });
   const strict = { ...policy, autoLandAfterRepair: false };
+  const lane = {
+    name: 'demo',
+    key: 'key',
+    project: 'demo',
+    base: 'main',
+    paused: false,
+    entries: [entry],
+    grant: { actor: 'owner', since: 0, until: 20 },
+  };
+  /** @param {Parameters<typeof approver>[3]} rules - Queue settings
+   * @param {import('../merge.mjs').Entry} work - Tested work */
+  const granted = (rules, work) => approver(lane, work, 15, rules) === 'owner';
   /** @param {boolean} equivalent - Patch comparison
    * @param {string} [approved] - Commit seen by the reviewer */
   const repaired = (equivalent, approved) => ({
@@ -1571,12 +1583,12 @@ it('limits standing grants to vetted repairs', () => {
       approved,
     },
   });
-  assert.equal(allowGrant(policy, repaired(false)), false);
-  assert.equal(allowGrant(policy, repaired(false, 'old')), false);
-  assert.equal(allowGrant(policy, repaired(false, 'new')), true);
-  assert.equal(allowGrant(policy, repaired(true)), true);
-  assert.equal(allowGrant(strict, repaired(true)), false);
-  assert.equal(allowGrant(strict, entry), true);
+  assert.equal(granted(policy, repaired(false)), false);
+  assert.equal(granted(policy, repaired(false, 'old')), false);
+  assert.equal(granted(policy, repaired(false, 'new')), true);
+  assert.equal(granted(policy, repaired(true)), true);
+  assert.equal(granted(strict, repaired(true)), false);
+  assert.equal(granted(strict, entry), true);
 });
 
 it('keeps an entry behind other work after repeated target moves', async () => {
@@ -1844,7 +1856,7 @@ it('follows a recovered fix to the branch that holds it', async () => {
       mergeBranch: 'parent',
     });
     const done = await jobs.get(work.id);
-    const sent = await jobs.recordPush(done, null, 'topic');
+    const sent = await jobs.recordPush(done, null, { branch: 'topic' });
     assert.equal(sent.branch, 'topic');
     assert.equal(sent.metadata.mergeBranch, 'topic');
     if (stored === 'before upgrade') {

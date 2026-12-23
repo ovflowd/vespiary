@@ -16,6 +16,7 @@ import {
   positiveInt,
   providerId,
 } from '../fields.mjs';
+import { grokExtraArgs } from '../grok-args.mjs';
 import { isPlainObject } from '../plain-object.mjs';
 import { memoryPoolSchema } from './capacity.mjs';
 import { repairModels } from './merge-queue.mjs';
@@ -286,6 +287,22 @@ export const providersSchema = z
       .strictObject({
         ...providerCommon,
         command: z.string().min(1).default('grok'),
+        allowRules: z
+          .array(
+            z
+              .string()
+              .max(2048)
+              .regex(
+                /^Bash\([^()\p{Cc}]+\)$/u,
+                'Use a Grok command rule such as Bash(cargo test)'
+              )
+          )
+          .max(128)
+          .default([]),
+        extraArgs: extraArgs.refine(
+          args => grokExtraArgs(args).length === args.length,
+          'Use allowRules to approve specific commands'
+        ),
         via: z.enum(['auto', 'cli', 'opencode']).default('auto'),
         model: modelId.nullable().default(null),
       })

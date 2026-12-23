@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 
 import { claudeLogin } from '#executor/__tests__/fixtures/logins.mjs';
 import { accountHome } from '#providers/accounts.mjs';
+import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { CLAUDE_STORED_LOGIN } from '#providers/stored-logins.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -25,9 +26,12 @@ const REFUSAL =
  * A headless orchestrator on an account whose turns end as the test says.
  *
  * @param {TestContext} t - Cleans up after itself
+ * @param {Partial<ReturnType<typeof createFakeProvider>>} [parser] - Another
+ * way to read the turns
  */
-const start = async t => {
+const start = async (t, parser) => {
   const provider = createFakeProvider({ interactive: false });
+  Object.assign(provider, parser);
   provider.loginFiles = [FILE];
   provider.storedLogin = CLAUDE_STORED_LOGIN;
   const build = provider.buildHeadlessTurn;
@@ -92,7 +96,49 @@ const start = async t => {
 
 const TRUSTED = { lastError: null, lastErrorClass: null };
 
+const { parseOutputLine } = createClaudeAdapter();
+
+/** @param {object} event - How Claude Code ends the turn */
+const ends = event => `
+  console.log(${JSON.stringify(JSON.stringify(event))});
+  process.exitCode = 1;`;
+
 describe('a headless turn that is refused its login', () => {
+  for (const [name, event] of /** @type {const} */ ([
+    [
+      'quotes another service',
+      {
+        type: 'result',
+        is_error: true,
+        result: 'The registry answered HTTP 401 Unauthorized',
+      },
+    ],
+    [
+      'gets a 403',
+      {
+        type: 'result',
+        is_error: true,
+        result: 'Failed to authenticate. API Error: 403 Request not allowed',
+      },
+    ],
+  ])) {
+    it(`does not sign the account out when it ${name}`, async t => {
+      const { turn } = await start(t, { parseOutputLine });
+      const account = await turn(ends(event));
+      assert.equal(account.lastError, event.result);
+      assert.equal(account.lastErrorClass, 'other');
+    });
+  }
+
+  it('signs the account out when Claude Code ends on a refused login', async t => {
+    const { turn } = await start(t, { parseOutputLine });
+    const result = 'Login expired · Please run /login';
+    const account = await turn(
+      ends({ type: 'result', is_error: true, result })
+    );
+    assert.equal(account.lastErrorClass, 'auth');
+  });
+
   it('blames the account when the login is still the same', async t => {
     const { turn, refused } = await start(t);
     const account = await turn(refused());

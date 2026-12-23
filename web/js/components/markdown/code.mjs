@@ -41,19 +41,6 @@ const languages = new Set([
 ]);
 
 /**
- * Highlights Mermaid declarations even when its drawing engine rejects a block.
- * @returns {object} The Mermaid source grammar
- */
-const mermaidGrammar = () => ({
-  keywords:
-    'flowchart graph sequenceDiagram classDiagram stateDiagram-v2 erDiagram gantt pie gitGraph mindmap subgraph end participant branch commit checkout accTitle accDescr',
-  contains: [
-    { className: 'comment', begin: '%%', end: '$' },
-    { className: 'string', begin: '"', end: '"' },
-  ],
-});
-
-/**
  * Maps highlight.js tokens to fixed span classes without inserting its HTML.
  * @param {any[]} children - Highlight.js token tree
  * @returns {any[]} Text and syntax spans
@@ -73,26 +60,63 @@ const syntax = children =>
     );
   });
 
+/** @type {Worker | undefined} */
+let worker;
+/** @type {Promise<unknown>} */
+let queue = Promise.resolve();
+
 /**
- * Highlights a supported short fence using self-hosted grammars.
+ * Highlights code outside the page's thread: a crafted block can keep one
+ * regular expression busy for minutes, and only ending its worker stops it.
  * @param {string} text - Code
  * @param {string} language - Canonical grammar name
- * @returns {Promise<any[]>} Highlighted text nodes
+ * @returns {Promise<any[] | null>} Token tree, null to keep the plain text
  */
-const highlightCode = async (text, language) => {
-  const { default: core } = await import('../../../vendor/highlight/core.mjs');
-  if (language === 'mermaid') {
-    core.registerLanguage(language, mermaidGrammar);
-  } else {
-    const grammar = new URL(
-      `../../../vendor/highlight/${language}.mjs`,
-      import.meta.url
+const askWorker = (text, language) =>
+  new Promise(resolve => {
+    const asked = (worker ??= new Worker(
+      new URL('./highlight-worker.mjs', import.meta.url),
+      { type: 'module' }
+    ));
+    const timeout = setTimeout(() => {
+      asked.terminate();
+      worker = undefined;
+      resolve(null);
+    }, MARKDOWN_LIMITS.workerTimeoutMs);
+    asked.addEventListener(
+      'message',
+      event => {
+        clearTimeout(timeout);
+        resolve(event.data);
+      },
+      { once: true }
     );
-    const definition = await import(/* @vite-ignore */ grammar.href);
-    core.registerLanguage(language, definition.default);
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    asked.postMessage({ text, language });
+  });
+
+/**
+ * Highlights one fence at a time, so all share a worker and an answer always
+ * belongs to the fence that waits for it.
+ * @param {string} text - Code
+ * @param {string} language - Canonical grammar name
+ * @param {AbortSignal} signal - Skips a fence that changed or went away
+ * @returns {Promise<any[] | null>} Token tree, null to keep the plain text
+ */
+const highlightCode = async (text, language, signal) => {
+  const before = queue;
+  const { promise, resolve } = Promise.withResolvers();
+  queue = promise;
+  await before;
+  try {
+    if (signal.aborted) {
+      return null;
+    }
+    const tokens = await askWorker(text, language);
+    return tokens;
+  } finally {
+    resolve(null);
   }
-  const result = core.highlight(text, { language });
-  return syntax(result._emitter.rootNode.children);
 };
 
 /**
@@ -116,22 +140,21 @@ export const CodeBlock = ({ text, language = '', wrap = false }) => {
     ) {
       return;
     }
-    let current = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     /** Highlights the active source as the fence changes. */
     const load = async () => {
       try {
-        const nodes = await highlightCode(text, canonical);
-        if (current) {
-          setResult({ text, language, nodes });
+        const tokens = await highlightCode(text, canonical, signal);
+        if (tokens && !signal.aborted) {
+          setResult({ text, language, nodes: syntax(tokens) });
         }
       } catch {
         // Code is already visible while its optional grammar is unavailable.
       }
     };
     void load();
-    return () => {
-      current = false;
-    };
+    return () => controller.abort();
   }, [text, language, canonical]);
 
   return html`<div class="md-code">

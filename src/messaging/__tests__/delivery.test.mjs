@@ -1233,7 +1233,7 @@ describe('private delivery', () => {
       requestedBy: 'bot',
       kind: 'command',
       summary: marker,
-      detail: { command: marker, extra: 'privateField' },
+      detail: { reason: marker, extra: 'privateField' },
     });
     assert.ok(!JSON.stringify(approval).includes(marker));
     await h.settle();

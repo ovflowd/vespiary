@@ -72,8 +72,8 @@ export function RefreshCi({ project, jobId }) {
     : null;
 }
 
-/** @param {{value:Settings,onChange:(settings:Settings)=>void}} props - Project overrides */
-export function CiSettings({ value, onChange }) {
+/** @param {{value:Settings,form?:import('./draft-status.mjs').DraftForm,onChange:(settings:Settings)=>void}} props - Project overrides */
+export function CiSettings({ value, form, onChange }) {
   return html`<fieldset class="stack">
     <legend>Continuous integration</legend>
     <${CheckField}
@@ -83,6 +83,7 @@ export function CiSettings({ value, onChange }) {
     />
     <${ChipsField}
       label="Workflows to watch"
+      draftEntry=${form ? { form, path: 'preferences.ci.workflows' } : null}
       values=${value.workflows}
       hint="Leave empty for all checks and workflows. Use exact workflow names."
       onChange=${(/** @type {string[]} */ workflows) => onChange({ ...value, workflows })}

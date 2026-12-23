@@ -10,10 +10,16 @@ import {
   DEFAULT_BRANCH_PREFIX,
   FALLBACK_BRANCH_PREFIX,
 } from '#services/constants.mjs';
+import { ownBranch } from '#services/job-branch.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
-import { checkProtection, inspectBranch, verifyCreation } from './push.mjs';
+import {
+  checkProtection,
+  inspectBranch,
+  SHARED_TIP,
+  verifyCreation,
+} from './push.mjs';
 
 /** @import { PushProject, Transport } from '#git/types.d.ts' */
 /** @import { GitConfigPair, GitOptions, WorkspaceContext } from './types.d.ts' */
@@ -111,7 +117,7 @@ const objectPath = options =>
  * Publish only owned job refs. The private hook checks the actual receive-pack
  * advertisement too, closing the race between ls-remote and a fast-forward.
  *
- * @param {{createOnly?:boolean,observe?:import('#git/ownership.mjs').Observer,branchRules?:string[],context?:Pick<WorkspaceContext,'run'>,project:PushProject, account?:Transport|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
+ * @param {{createOnly?:boolean,start?:unknown,observe?:import('#git/ownership.mjs').Observer,branchRules?:string[],context?:Pick<WorkspaceContext,'run'>,project:PushProject, account?:Transport|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 export const publish = async input => {
@@ -161,6 +167,7 @@ export const publish = async input => {
     const created = await updateRemote(transport, {
       url,
       createOnly: input.createOnly,
+      start: input.start,
       commit,
       ref,
       observe,
@@ -193,6 +200,41 @@ export async function publishFinalCommit(input, enabled) {
     }
   }
   throw conflict('Publication retries exhausted');
+}
+
+/** @typedef {{branch:string,landedTip?:string}} Published - The branch that holds the commit, and where a landed branch was that it left */
+
+/**
+ * Leaves the branch of a series alone when its work landed. The fix goes to a
+ * new branch of its own then, with the same checks. A branch that somebody
+ * else moved holds commits the fix lacks, so the end of a job reports that and
+ * only a later push leaves such a branch.
+ *
+ * @param {Parameters<typeof publish>[0]} input - Verified publication inputs
+ * @param {string} jobId - Job that made the commit
+ * @param {{retry?:boolean,moved?:boolean}} [options] - Satellite recovery
+ * before reporting completion, and whether to leave a branch that moved
+ * @returns {Promise<Published>} Where the commit is
+ */
+export async function publishRound(input, jobId, { retry, moved } = {}) {
+  const branch = String(input.branch);
+  const fresh = ownBranch(jobId);
+  try {
+    await publishFinalCommit(input, retry === true);
+    return { branch };
+  } catch (error) {
+    const first = input.id === jobId && !/-r[1-9]\d*$/.test(branch);
+    const { message, details } = /** @type {any} */ (error);
+    const leaves = message === SHARED_TIP || (moved && message === DIVERGED);
+    if (!leaves || first || branch === fresh) {
+      throw error;
+    }
+    await publishFinalCommit(
+      { ...input, branch: fresh, recordedBranch: fresh, createOnly: true },
+      retry === true
+    );
+    return { branch: fresh, landedTip: details?.tip };
+  }
 }
 
 /**
@@ -304,7 +346,7 @@ if read -r extra; then exit 1; fi
  * Verify the live default and ancestor immediately before a normal push.
  *
  * @param {GitOptions & {cwd:string}} transport - Private bare repository
- * @param {{createOnly?:boolean,observe?:import('#git/ownership.mjs').Observer,destination:Omit<Parameters<typeof checkProtection>[0],'exists'>,url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'>}} target - Verified destination
+ * @param {{createOnly?:boolean,start?:unknown,observe?:import('#git/ownership.mjs').Observer,destination:Omit<Parameters<typeof checkProtection>[0],'exists'>,url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'>}} target - Verified destination
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 const updateRemote = async (transport, target) => {
@@ -360,14 +402,23 @@ const updateRemote = async (transport, target) => {
 /** @param {GitOptions} transport - Private repository
  * @param {string[]} args - Hardened Git options
  * @param {string} old - Advertised object
- * @param {{commit:string,createOnly?:boolean}} target - Saved object and recovery policy
+ * @param {{commit:string,createOnly?:boolean,start?:unknown}} target - Saved object and recovery policy
  */
-async function checkAncestor(transport, args, old, { commit, createOnly }) {
+async function checkAncestor(transport, args, old, target) {
+  const { commit, createOnly, start } = target;
   if (old.length !== commit.length || !/^[a-f0-9]+$/.test(old)) {
     throw conflict('push refused: invalid remote object');
   }
   if (createOnly) {
-    throw conflict('push refused: recovery branch already exists');
+    // Only an earlier attempt of the same job can have left one of these.
+    const made = await gitTry(
+      [...args, 'rev-list', '--first-parent', commit, `^${start}`],
+      transport
+    );
+    if (!made?.split('\n').includes(old)) {
+      throw conflict('push refused: recovery branch already exists');
+    }
+    return;
   }
   const ancestor = await gitTry(
     [...args, 'merge-base', '--is-ancestor', old, commit],

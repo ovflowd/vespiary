@@ -1,11 +1,11 @@
 import { accessFor, projectResource } from '#access/index.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
+import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
 import { isDecision, mayChoose } from '#services/decision-input.mjs';
 
-import { approvableInChat } from './chat-utils.mjs';
 import {
   APPROVAL_DETAIL_SHOWN,
-  APPROVAL_DETAILS_LISTED,
   APPROVAL_MESSAGES_NAMESPACE,
   SUMMARY_CHARS,
   THUMBS_DOWN,
@@ -61,6 +61,62 @@ const chatSummary = summary => {
 };
 
 /**
+ * The lines for the details an approval has among those named.
+ *
+ * @param {Approval} approval - The approval
+ * @param {string[]} keys - The details to list
+ * @returns {string[]} One line per detail
+ */
+const detailLines = ({ detail }, keys) =>
+  keys
+    .filter(key => typeof detail[key] === 'string' && detail[key] !== '')
+    .map(key => `- ${key}: ${detailValue(detail[key])}`);
+
+/**
+ * What an announcement says of an approval. A command comes first, where no
+ * platform cuts it and no markup in the text before it can end its code span
+ * or hide it. A token is not named `token:<label>`: masking takes that for a
+ * secret and hides the rest of the message.
+ *
+ * @param {Approval} approval - The approval
+ * @returns {string} The description as Markdown
+ */
+const description = approval => {
+  const job = approval.jobId ? ` for job ${short(approval.jobId)}` : '';
+
+  return [
+    ...detailLines(approval, ['command']),
+    `**${chatSummary(approval.summary)}**`,
+    `Requested by ${approval.requestedBy.replace(/^token:(.*)$/s, 'the $1 token')}${job} (${approval.kind}).`,
+    ...detailLines(approval, ['cwd', 'path', 'project', 'branch', 'reason']),
+  ].join('\n');
+};
+
+/**
+ * Whether chat may approve an approval: not a write back whose change list,
+ * or a command, that its announcement cuts, nor either when masking changes
+ * the announcement, since nobody may approve what they were not shown.
+ * Denying is always allowed.
+ *
+ * @param {Approval} approval - The approval
+ * @returns {boolean} True when chat shows enough of it to approve
+ */
+export const approvableInChat = approval => {
+  const { command } = approval.detail;
+  const isCommand = typeof command === 'string';
+  if (!isCommand && approval.kind !== SOURCE_WRITE_KIND) {
+    return true;
+  }
+
+  const fits = isCommand
+    ? command.length <= APPROVAL_DETAIL_SHOWN
+    : approval.summary.length <= SUMMARY_CHARS;
+  const text = description(approval);
+
+  return fits && scrubText(text, Infinity) === text;
+};
+
+/**
  * How to answer an approval in chat. One that chat may not approve can only
  * be denied here, and the line says where to read and approve it.
  *
@@ -84,7 +140,7 @@ const answerLine = (approval, { timezone, reactions }) => {
     return `${yes}Use \`no ${approval.ref}\` to cancel. All options are in Approvals. ${expires}`;
   }
   if (!approvableInChat(approval)) {
-    return `This list is cut here: read the whole of it, and approve it, on the dashboard's Approvals page or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`. ${expires}`;
+    return `Chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`. ${expires}`;
   }
 
   const how = reactions
@@ -95,7 +151,8 @@ const answerLine = (approval, { timezone, reactions }) => {
 };
 
 /**
- * Writes the announcement of a pending approval.
+ * Writes the announcement of a pending approval. How to answer one that chat
+ * may not approve comes first: masking can hide all that follows a word.
  *
  * @param {Approval} approval - The approval
  * @param {{ timezone: string, reactions: boolean }} options - Instance time
@@ -103,28 +160,9 @@ const answerLine = (approval, { timezone, reactions }) => {
  * @returns {string} The announcement as Markdown
  */
 const announcement = (approval, options) => {
-  const detail = Object.entries(approval.detail)
-    .filter(
-      ([key, value]) =>
-        ['command', 'cwd', 'path', 'project', 'branch', 'reason'].includes(
-          key
-        ) &&
-        typeof value === 'string' &&
-        value !== null &&
-        value !== undefined &&
-        value !== ''
-    )
-    .slice(0, APPROVAL_DETAILS_LISTED)
-    .map(([key, value]) => `- ${key}: ${detailValue(value)}`);
-  const job = approval.jobId ? ` for job ${short(approval.jobId)}` : '';
+  const parts = [description(approval), answerLine(approval, options)];
 
-  return [
-    `**${chatSummary(approval.summary)}**`,
-    `Requested by ${approval.requestedBy}${job} (${approval.kind}).`,
-    ...detail,
-    '',
-    answerLine(approval, options),
-  ].join('\n');
+  return (approvableInChat(approval) ? parts : parts.toReversed()).join('\n\n');
 };
 
 /** @param {Approval} approval - Decision

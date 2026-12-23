@@ -3,7 +3,10 @@ import MarkdownIt from '../../../vendor/markdown-it/markdown-it.esm.min.mjs';
 import { recallMarkdown, rememberMarkdown } from './cache.mjs';
 import {
   decorateContainer,
+  deepestRule,
   detailsRule,
+  footnoteDefinitionsRule,
+  footnoteInlineRule,
   mathInlineRule,
 } from './extensions.mjs';
 import { boundMarkdown, MARKDOWN_LIMITS } from './limits.mjs';
@@ -28,9 +31,16 @@ const configured = () => {
 const inlineParser = configured();
 const parser = configured();
 parser.use(footnote);
+parser.inline.ruler.at('footnote_inline', footnoteInlineRule);
+parser.core.ruler.before(
+  'footnote_tail',
+  'footnote_definitions',
+  footnoteDefinitionsRule
+);
 parser.block.ruler.before('html_block', 'details', detailsRule, {
   alt: ['paragraph', 'reference', 'blockquote'],
 });
+parser.block.ruler.before('blockquote', 'deepest', deepestRule);
 
 const tags = new Set([
   'p',

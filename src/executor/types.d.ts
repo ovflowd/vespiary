@@ -58,6 +58,8 @@ export interface LentLogin {
   owners?: Record<string, string | null>;
   /** The job got a newer login while it ran, so a refusal may be about the one before. */
   replaced?: boolean;
+  /** The login the job holds, if a job renewed it: the account gets it back once when another CLI clears it. */
+  renewed?: Record<string, string | undefined>;
 }
 
 /** One copy of an account's login file. */
@@ -65,7 +67,7 @@ export interface LoginCopy {
   path: string;
   mode: number;
   /** The login it last got from the account's own file, and its owner. */
-  lent: { key: string; owner: string | null };
+  lent: { key: string; owner: string | null; renewed?: string };
   /** Its CLI is gone: its login may still be taken, but it gets none. */
   ended?: boolean;
   /** What leveling did: took its login for the account, or gave it the account's. */

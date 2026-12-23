@@ -10,9 +10,11 @@ import {
   providerShown,
   useNodes,
 } from '../lib/provider-hosts.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { ActionButton, CopyCommand } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { installation } from './login-tool.mjs';
+import { ProviderListSetting } from './model-picker.mjs';
 import { Badge, Card, DataTable, ErrorNotice } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -205,9 +207,22 @@ export const LoginBadge = ({ provider }) => {
  */
 const ProviderRow = ({ provider, opencodeMissing, where }) => {
   const { roles, blocked } = rolesOf(provider);
+  const [editing, setEditing] = useState(false);
 
   return html`<tr>
-    <th scope="row">${provider.label ?? providerLabel(provider.id)}${where}</th>
+    <th scope="row">
+      ${provider.label ?? providerLabel(provider.id)}${where}
+      ${
+        provider.id === 'grok' && isAdmin()
+          ? html`<div>
+              <${ActionButton} class="small" onClick=${() => setEditing(true)}
+                >Allowed commands<//
+              >
+              ${editing ? html`<${ProviderListSetting} provider="grok" setting="allowRules" close=${() => setEditing(false)} />` : null}
+            </div>`
+          : null
+      }
+    </th>
     <td>
       <span class="provider-install-status">
         <${InstalledBadge}

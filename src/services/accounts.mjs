@@ -14,7 +14,7 @@ import {
 import * as terms from './account-terms.mjs';
 import { record } from './audit.mjs';
 import { ACCOUNT_COOLDOWN_MS } from './constants.mjs';
-import { refToId } from './secrets.mjs';
+import { refToId, secretRef } from './secrets.mjs';
 import { forgetAccountWindows, rankByHeadroom } from './usage-windows.mjs';
 import {
   forUpdate,
@@ -179,7 +179,8 @@ const create = async (deps, input) => {
 
 /**
  * The SET clauses for an account's new credential. A replaced secret keeps
- * its id; a new one is stored; dropping one is only allowed for `cli_login`.
+ * its id unless something else uses it; a new one is stored; dropping one is
+ * only allowed for `cli_login`.
  * Any change clears the account's last error.
  *
  * @param {AccountsDeps} deps - The secrets service
@@ -200,16 +201,21 @@ const credentialChange = async ({ secretsService }, row, value) => {
     }
 
     sets.push('secret_id = NULL');
-  } else if (row.secret_id) {
-    await secretsService.update(row.secret_id, value);
   } else {
-    const secretId = await storeCredential(secretsService, value, {
-      authKind: row.auth_kind,
-      name: `${row.provider}/${row.label}`,
-    });
+    const made = {
+      kind: `account.${row.auth_kind}`,
+      label: `${row.provider}/${row.label}`,
+    };
+    const ref = await (row.secret_id
+      ? secretsService.replace(secretRef(row.secret_id), {
+          ...made,
+          user: { table: 'accounts', id: row.id },
+          value,
+        })
+      : secretsService.toRef(value, made));
 
     sets.push('secret_id = ?');
-    params.push(secretId);
+    params.push(refToId(ref));
   }
 
   sets.push(
@@ -225,7 +231,7 @@ const credentialChange = async ({ secretsService }, row, value) => {
 };
 
 /**
- * Changes an account; a dropped secret is deleted.
+ * Changes an account; a dropped secret is deleted if nothing else uses it.
  *
  * @param {AccountsDeps} deps - The store, transactor and secrets service
  * @param {string} id - The account id
@@ -293,7 +299,7 @@ const update = async (deps, id, patch, actor) => {
     }
 
     if (data.secret === null && row.secret_id) {
-      await deps.secretsService.remove(row.secret_id);
+      await deps.secretsService.release(row.secret_id);
     }
   });
 
@@ -301,7 +307,7 @@ const update = async (deps, id, patch, actor) => {
 };
 
 /**
- * Deletes an account and its secret.
+ * Deletes an account, and its secret if nothing else uses it.
  *
  * @param {AccountsDeps} deps - The store, transactor and secrets service
  * @param {string} id - The account id
@@ -314,14 +320,8 @@ const remove = (deps, id) =>
     await deps.store.run('DELETE FROM accounts WHERE id = ?', [id]);
     await forgetAccountWindows(deps, id);
 
-    if (!row.secret_id) {
-      return;
-    }
-
-    try {
-      await deps.secretsService.remove(row.secret_id);
-    } catch {
-      // Already gone: nothing left to clean up.
+    if (row.secret_id) {
+      await deps.secretsService.release(row.secret_id);
     }
   });
 

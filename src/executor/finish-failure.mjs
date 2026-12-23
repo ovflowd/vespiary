@@ -8,6 +8,7 @@ import {
 } from '#providers/limits.mjs';
 import { blameLogin } from '#providers/login-files.mjs';
 import { getProvider } from '#providers/registry.mjs';
+import { namesRefusal, refusedSignIn } from '#providers/sign-in-refusal.mjs';
 
 import { triedLogins } from './account-lending.mjs';
 import { LOGIN_RENEWED, RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
@@ -18,60 +19,6 @@ import { settle } from './settle.mjs';
 
 /** @import { UsageLimit } from '#providers/types.d.ts' */
 /** @import { ExecutorRuntime, JobStatus, TrackedJob } from './types.d.ts' */
-
-/** Job stderr can include authentication errors from unrelated tools.
- * @param {string} provider - Agent CLI
- * @param {string} output - Agent diagnostic
- */
-const signInFailed = (provider, output) => {
-  switch (provider) {
-    case 'claude':
-      return /(?:not logged in|login expired|invalid api key|oauth token (?:(?:has )?expired|(?:has been )?revoked))[ ·.:–-]+(?:(?:please )?run \/(?:login|status)|sign in again|fix external api key)\b|API Error: 401\b.*\b(?:authentication_error|invalid x-api-key|invalid authentication credentials)\b/i.test(
-        output
-      );
-    case 'codex':
-      return /\bincorrect api key provided\b.*platform\.openai\.com|\bunexpected status 401\b.*(?:api\.openai\.com|chatgpt\.com\/backend-api\/codex)|\byour access token could not be refreshed because your refresh token (?:was already used|was revoked|has expired)/i.test(
-        output
-      );
-    case 'copilot':
-      return /\b(?:not logged in to github copilot|github copilot authentication failed)\b/i.test(
-        output
-      );
-    default:
-      return false;
-  }
-};
-
-/** A run's own error event, which no tool writes. A 403 can be a refused model
- * or region, so it does not prove a bad login.
- */
-const REPORTED_SIGN_IN =
-  /\b(?:HTTP|status|error)(?: code)?\s*[:=]?\s*401\b|\b401 unauthori[sz]ed\b|\bauthentication[ _](?:error|failed|required)\b|\b(?:invalid|incorrect) (?:x-)?api[ -]key\b|\bnot (?:logged|signed) in\b|\b(?:oauth|access|refresh) token (?:has |was |is )?(?:been )?(?:expired|revoked|invalid)\b|\byour access token could not be refreshed\b/i;
-
-/** Claude Code's own wording, only at the start of a result: later on it can
- * quote another service.
- */
-const CLAUDE_SIGN_IN =
-  /^\s*(?:Failed to authenticate[.:]|(?:Login|Session) expired\b.*(?:\/login\b|\bsign in again\b)|(?:Please run \/login · )?API Error: 401\b|(?:Not logged in|Invalid API key|OAuth token (?:(?:has )?expired|(?:has been )?revoked))[ ·.:–-]+(?:(?:please )?run \/(?:login|status)|sign in again|fix external api key)\b)/i;
-
-/**
- * @param {string|null|undefined} text - What the provider said
- * @param {RegExp} pattern - Its wording there
- */
-const refusedLogin = (text, pattern) =>
-  Boolean(text && !/\b403\b/.test(text) && pattern.test(text));
-
-/**
- * What the provider's output stream said, apart from stderr. Claude Code ends a
- * refused login with a result instead of an error event.
- * @param {string} provider - Agent CLI
- * @param {JobStatus} status - Wrapper exit record
- */
-const reportedSignIn = (provider, { error, isError, resultText }) =>
-  refusedLogin(error, REPORTED_SIGN_IN) ||
-  (provider === 'claude' &&
-    isError &&
-    refusedLogin(resultText, CLAUDE_SIGN_IN));
 
 const SIGNED_OUT = 'the account is signed out: ';
 
@@ -89,12 +36,7 @@ const signInReason = (provider, { error, resultText }, diagnosis) => {
   const result = provider === 'claude' ? resultText : null;
   const said = [error, result]
     .flatMap(text => text?.split('\n') ?? [])
-    .find(
-      line =>
-        refusedLogin(line, REPORTED_SIGN_IN) ||
-        signInFailed(provider, line) ||
-        refusedLogin(line, CLAUDE_SIGN_IN)
-    )
+    .find(line => namesRefusal(provider, line))
     ?.trim()
     .slice(0, RATE_LIMIT_NOTE_CHARS);
   const rest = diagnosis
@@ -216,10 +158,10 @@ const diagnoseResource = async (item, status, events, stderrTail) => {
  * @param {string} provider - Agent CLI
  * @param {JobStatus | null} status - Wrapper exit record, or null when the
  * agent is not what failed
- * @param {{ diagnosis: string, output: string, now: number }} said - The
- * failure, all its output and the time
+ * @param {{ diagnosis: string, stderr: string, output: string, now: number }} said
+ * - The failure, the agent's diagnostics, both together and the time
  */
-const refusalOf = (provider, status, { diagnosis, output, now }) => {
+const refusalOf = (provider, status, { diagnosis, stderr, output, now }) => {
   if (!status) {
     return {
       limit: null,
@@ -229,9 +171,7 @@ const refusalOf = (provider, status, { diagnosis, output, now }) => {
     };
   }
   const limit = usageLimitOf(output, now);
-  const signedOut =
-    !limit &&
-    (signInFailed(provider, output) || reportedSignIn(provider, status));
+  const signedOut = !limit && refusedSignIn(provider, { ...status, stderr });
   return {
     limit,
     signedOut,
@@ -263,21 +203,20 @@ const diagnose = async (runtime, item, status) => {
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
   const gateFailed = status?.error?.startsWith('blocked: gate failing');
+  const canRetry = !gateFailed && !resource;
   const agentFailed =
-    !gateFailed &&
-    !resource &&
-    status?.reason === 'exit' &&
-    item.stopping === null;
+    canRetry && status?.reason === 'exit' && item.stopping === null;
 
   return {
     resource,
     context: events.size ? ` (unit event: ${[...events].join(', ')})` : '',
     output,
     now,
-    gateFailed,
+    canRetry,
     agentFailed,
     refusal: refusalOf(item.state.job.provider, agentFailed ? status : null, {
       diagnosis,
+      stderr: stderrTail,
       output,
       now,
     }),
@@ -300,7 +239,7 @@ export const wasSignedOut = async (runtime, item, status) => {
 };
 
 /**
- * Fails the job (retryable unless it timed out or its agent could not start),
+ * Fails the job, skipping retries for permanent failures and timeouts,
  * cooling its account down after a rate or usage limit. A usage limit is the
  * account's, not the job's: the job goes back to the queue without using up an
  * attempt, and waits there while no account of its provider is free.
@@ -314,7 +253,7 @@ export const wasSignedOut = async (runtime, item, status) => {
  */
 export const fail = async (runtime, item, status) => {
   const ended = await diagnose(runtime, item, status);
-  const { resource, output, now, gateFailed } = ended;
+  const { resource, output, now, canRetry } = ended;
   const { limit, signedOut, modelRejected, reason } = ended.refusal;
   const oom = resource?.startsWith('ran out of memory') ?? false;
   let renewed = false;
@@ -341,10 +280,10 @@ export const fail = async (runtime, item, status) => {
       error: failure,
       modelRejected,
       retryable:
-        !resource &&
+        canRetry &&
         item.stopping !== 'timeout' &&
-        status?.reason !== 'spawn-error' &&
-        !gateFailed,
+        status?.reason !== 'provider-config' &&
+        status?.reason !== 'spawn-error',
       exitCode: status?.exitCode ?? null,
       memory: {
         peak: Math.max(item.memoryPeak ?? 0, status?.memoryPeak ?? 0),

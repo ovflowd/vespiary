@@ -205,6 +205,8 @@ const finalize = async (runtime, item, workspace, unasked) => {
 const branchMetadata = ({ state }, git) => ({
   repositoryIdentity: state.workspace?.repositoryIdentity,
   commit: git.commit,
+  mergeBranch: git.branch ?? state.workspace?.branch,
+  landedTip: git.landedTip,
   subjectBody: git.subjectBody,
   issueText: git.issueText,
   commits: git.commits,
@@ -271,9 +273,9 @@ export const saveBranch = async (runtime, item, metadata, unasked) => {
  * @param {Record<string, unknown>} metadata - Branch outcome
  */
 export async function deliverBranch(runtime, item, metadata) {
-  const branch = item.state.workspace?.branch;
+  const branch = metadata.mergeBranch;
   if (
-    branch &&
+    typeof branch === 'string' &&
     metadata.pushed &&
     typeof metadata.commit === 'string' &&
     runtime.ctx.config.cluster.mode !== 'satellite'

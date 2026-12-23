@@ -1,9 +1,9 @@
 import { secretPaths } from '#config/settings.mjs';
-import { invalid } from '#core/errors.mjs';
+import { hasErrorCode, invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 import { TELEGRAM_API_ROOT, VOICE_OPENAI_BASE } from '#messaging/constants.mjs';
 
-import { assertUnowned, isOwned, isSecretRef, refToId } from './secrets.mjs';
+import { isSecretRef, refToId } from './secrets.mjs';
 
 /** @import { SettingsSection, ValuePath } from '#config/types.d.ts' */
 /** @import { SecretsService } from './types.d.ts' */
@@ -58,16 +58,17 @@ const secretTarget = ({ voice, channels }, [area, index]) => {
  */
 const checkRef = async (secrets, section, { previous, next }, path) => {
   const ref = String(getAt(next, path));
-  const meta = await secrets.get(refToId(ref));
   const used = secretPaths(section, previous).filter(
     before => getAt(previous, before) === ref
   );
 
   if (used.length === 0) {
-    assertUnowned(meta);
+    await secrets.assertUnowned(ref);
 
     return;
   }
+
+  await secrets.get(refToId(ref));
 
   const target = secretTarget(next, path);
 
@@ -87,8 +88,8 @@ const checkRef = async (secrets, section, { previous, next }, path) => {
 /**
  * Moves plaintext in a section's secret fields to the secrets table,
  * replacing it with a ref, checks the refs it already has, and deletes the
- * secrets the previous value used that the next one does not, unless they
- * belong to another record.
+ * secrets the section made that neither its next value nor another record
+ * uses.
  *
  * @param {SecretsService} secrets - The secrets service
  * @param {SettingsSection} section - The section
@@ -124,14 +125,15 @@ export const storeSecrets = async (secrets, section, { previous, next }) => {
   for (const ref of collectRefs(section, previous)) {
     if (!keep.has(ref)) {
       try {
-        const { kind } = await secrets.get(refToId(ref));
+        const meta = await secrets.get(refToId(ref));
 
-        // Older versions let a setting borrow another record's secret.
-        if (kind === ownKind || !isOwned(kind)) {
-          await secrets.remove(refToId(ref));
+        if (meta.kind === ownKind) {
+          await secrets.release(meta.id, { table: 'settings', id: section });
         }
-      } catch {
-        // Already gone: nothing left to clean up.
+      } catch (error) {
+        if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+          throw error;
+        }
       }
     }
   }

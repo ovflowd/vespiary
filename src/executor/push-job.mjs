@@ -7,15 +7,13 @@ import { buildGrant, releaseGrants } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { watchPush } from '#git/ownership.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
-import { DEFAULT_BRANCH_PREFIX } from '#services/constants.mjs';
 import { scrubText } from '#services/logs.mjs';
 import { isFileProject } from '#services/projects.mjs';
 
 import { HARDENED_GIT } from './constants.mjs';
 import { git, gitEnvironmentFrom, recoveryRef } from './git.mjs';
 import {
-  DIVERGED,
-  publish,
+  publishRound,
   repositoryIdentity,
   UNKNOWN_REPOSITORY,
 } from './publish.mjs';
@@ -146,35 +144,6 @@ const checkDestination = (job, project, destination) => {
 };
 
 /**
- * Keep a refreshed series branch intact and continue on a fresh round ref.
- * @param {Parameters<typeof publish>[0]} target - Verified saved object
- * @param {string} id - Job requesting recovery
- */
-async function retryTarget(target, id) {
-  const branch = `${DEFAULT_BRANCH_PREFIX}${id}-r1`;
-  try {
-    await publish(target);
-    return target.branch;
-  } catch (error) {
-    if (
-      !(error instanceof Error) ||
-      error.message !== DIVERGED ||
-      (target.id === id && !target.branch?.match(/-r[1-9]\d*$/)) ||
-      target.branch === branch
-    ) {
-      throw error;
-    }
-    await publish({
-      ...target,
-      branch,
-      recordedBranch: branch,
-      createOnly: true,
-    });
-    return branch;
-  }
-}
-
-/**
  * Publishes the recorded object even after worktree cleanup. Never use HEAD
  * here, since the clone or a later job can be on a different commit.
  *
@@ -193,7 +162,7 @@ const pushOnce = async (ctx, id, destination) => {
   const commit = savedCommit(job, ctx.nodeId);
   const project = await services.projects.get(job.projectId);
   checkDestination(job, project, destination);
-  let branch, options;
+  let published, options;
   const deps = { services, host: hostDeps(ctx), log };
   try {
     options = await pushTarget(ctx, project, commit);
@@ -221,12 +190,13 @@ const pushOnce = async (ctx, id, destination) => {
         identity,
         id: job.autopilot?.root ?? id,
         recordedBranch: job.branch,
+        start: job.metadata.fixCommit,
         branch: job.branch,
         commit,
         options,
         env: { ...options.env, ...transport.env },
       };
-      branch = await retryTarget(target, id);
+      published = await publishRound(target, id, { moved: true });
     } finally {
       await transport.dispose();
     }
@@ -236,7 +206,7 @@ const pushOnce = async (ctx, id, destination) => {
   } finally {
     await releaseGrants(deps, id);
   }
-  const recorded = await services.jobs.recordPush(job, null, branch);
+  const recorded = await services.jobs.recordPush(job, null, published);
   await recoveryRef(options, id, commit, true);
   return recorded;
 };

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { finalizeWorkspace } from '#executor/finalize.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
+import { completeReport } from '../equivalence.mjs';
 import { control, readLane } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { digest } from '../queue-policy.mjs';
@@ -157,7 +158,7 @@ export async function lab(t, policy) {
     );
     const { error: failure, ...evidence } = result;
     if (!result.commit) {
-      return { failure: failure ?? 'No commit' };
+      return { failure: failure ?? 'No commit', committed: false };
     }
     const error = failure ?? hooks.publish?.(job) ?? null;
     if (result.committed && !error) {
@@ -189,7 +190,7 @@ export async function lab(t, policy) {
         return;
       }
       metadata = evidence;
-      text = 'INTEGRATED';
+      text = evidence.committed ? 'INTEGRATED' : completeReport;
     } else if (job.kind === 'review') {
       text = await hooks.verdict(job);
       error = text ? undefined : 'lease expired: node stopped heartbeating';

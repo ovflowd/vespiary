@@ -1,5 +1,6 @@
-import { hasErrorCode, unavailable } from '#core/errors.mjs';
+import { conflict, hasErrorCode, unavailable } from '#core/errors.mjs';
 import { scrubError } from '#core/scrub.mjs';
+import { canAskAgain } from '#git/http.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 
 import { retainWork } from './base-freshness.mjs';
@@ -18,8 +19,8 @@ import { isIntegration } from './integration-job.mjs';
  */
 
 /**
- * The login a push uses. Every failure here is about the login or the host,
- * never about the branch, so it can be pushed unchanged later.
+ * The login a push uses. An expired login and a host that is away say nothing
+ * about the branch, so it can be pushed unchanged later. A refusal is final.
  *
  * @param {string} home - VESPIARY_HOME
  * @param {() => Promise<GitGrant>} ask - Requests the push grant
@@ -32,7 +33,10 @@ export const pushAccess = async (home, ask) => {
     const transport = await prepareTransport(home, grant.transport);
     return { grant, transport };
   } catch (error) {
-    throw unavailable(scrubError(error, 1000), error);
+    const reason = scrubError(error, 1000);
+    throw canAskAgain(error)
+      ? unavailable(reason, error)
+      : conflict(reason, undefined, error);
   }
 };
 

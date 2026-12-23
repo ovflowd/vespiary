@@ -48,6 +48,16 @@ Markdown previews use a 24,000-character initial budget and a 100,000-character
 ceiling. Use **Show more** to expand a long document. The shared limits also
 apply to server-side diff previews. Large parses run in a same-origin worker.
 
+Highlighting runs in a worker too. A code block stays plain text when it has
+more than 12,000 characters, nests more than 24 levels deep, or takes longer
+than four seconds. Lists and quotes that nest too deep to show appear as text,
+with their markers.
+
+A preview leaves out parts of the source, for example link definitions, link
+titles, footnotes that nothing refers to or that are defined again later, words
+after the language of a code block, and table cells beyond the header's columns.
+Read the source before you rely on a text from somebody you do not trust.
+
 ## Add a reference type
 
 Pass `resolveReference({ kind, value })` to the shared `Markdown` component.

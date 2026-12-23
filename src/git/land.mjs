@@ -16,9 +16,8 @@ import { hostDeps } from './host-deps.mjs';
 import { assertLease, leaseKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { readLane, reviewed } from './queue-state.mjs';
-import { assertApprovals } from './range-approval.mjs';
+import { assertApprovals, replaced } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
-import { allowGrant } from './repair-policy.mjs';
 import { assertPolicy } from './repair.mjs';
 import { requiredCheckReader } from './required-reader.mjs';
 import { candidateOf, landingMethod } from './reviewed-range.mjs';
@@ -29,24 +28,58 @@ import { prepareTransport } from './transport.mjs';
 
 /** @typedef {{lane:Lane,entry:Entry,cleanup:AsyncDisposableStack}} QueueWork */
 
-/** @param {Lane} lane - Current policy
+/** Earlier work that lands with an entry: what its combined range adds, and
+ * check repairs, unless the queue found that the entry does not hold them.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Approved work
+ * @returns {Entry[]} The entries it replaced */
+function carried(lane, { range, repairs, ...entry }) {
+  const heads = new Set(range?.bases.slice(0, -1));
+  return replaced(lane, entry).filter(
+    ({ id, head, gate }) =>
+      heads.has(head) || (gate?.of && (repairs?.includes(id) ?? true))
+  );
+}
+
+/** Who allows an entry to land. A standing grant must cover the entry and all
+ * that lands with it. A waived review leaves a changed patch to the owner.
+ * @param {Lane} lane - Current queue and grant
  * @param {Entry} entry - Tested candidate
  * @param {number} now - Current time
- * @param {boolean} [standing] - Whether the policy accepts grants */
-export function approver(lane, entry, now, standing = true) {
-  return (
-    (entry.approvedBase === entry.base && entry.approvedHead === entry.candidate
-      ? entry.approved
-      : undefined) ??
-    (standing &&
-    lane.grant &&
-    lane.grant.actor !== entry.author &&
-    lane.grant.actor !== entry.requester &&
-    lane.grant.until > now &&
-    lane.grant.since <= entry.reviewedAt
-      ? lane.grant.actor
-      : undefined)
+ * @param {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'>} policy - Queue requirements
+ * @returns {string|undefined} Nobody if it needs a decision */
+export function approver(lane, entry, now, policy) {
+  const { repair, candidate } = entry;
+  if (
+    entry.approved &&
+    entry.approvedBase === entry.base &&
+    entry.approvedHead === candidate
+  ) {
+    return entry.approved;
+  }
+  const { grant } = lane;
+  const vetted =
+    !repair ||
+    repair.report.equivalent === true ||
+    Boolean(candidate && repair.approved === candidate);
+  const parts = [entry, ...carried(lane, entry)];
+  const repaired = repair || parts.some(({ gate }) => gate?.of);
+  if (
+    !grant ||
+    grant.until <= now ||
+    policy.approvalMode !== 'standing' ||
+    !vetted ||
+    (!policy.autoLandAfterRepair && repaired)
+  ) {
+    return;
+  }
+  const covered = parts.every(
+    ({ author, requester, reviewedAt }) =>
+      grant.actor !== author &&
+      grant.actor !== requester &&
+      grant.since <= reviewedAt
   );
+  return covered ? grant.actor : undefined;
 }
 /** @typedef {{ctx:ModuleContext,project:Project,state:Lane,policy:Awaited<ReturnType<typeof policyFor>>,options:import('#executor/types.d.ts').GitOptions}} Authority */
 
@@ -68,8 +101,7 @@ async function authorizeEntry(authority, entry) {
     active.actor !== entry.actor ||
     review.id !== entry.review ||
     job.metadata.commit !== entry.head ||
-    approver(state, active, ctx.clock.now(), allowGrant(policy, active)) !==
-      entry.actor
+    approver(state, active, ctx.clock.now(), policy) !== entry.actor
   ) {
     throw conflict('Landing authorization changed');
   }

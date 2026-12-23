@@ -323,6 +323,8 @@ export interface TurnResult {
   /** The turn's assistant text (for the pane view). */
   text: string;
   error: string | null;
+  /** Whether the provider refused the login, if the turn failed. */
+  signedOut: boolean;
   /** The usage windows the provider reported during the turn. */
   windows: ObservedWindow[];
 }

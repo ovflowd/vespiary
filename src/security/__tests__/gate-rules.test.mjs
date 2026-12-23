@@ -285,6 +285,89 @@ const NEW_CASES = [
     },
     'ask',
   ],
+  [
+    'Bash',
+    {
+      command:
+        'curl -X PUT -H @h https://api.github.com/repos/o/r/pulls/1/merge',
+    },
+    'ask',
+  ],
+  ['Bash', { command: 'curl -sSH "@h" https://api.github.com/user' }, 'ask'],
+  ['Bash', { command: 'curl --header=@h https://api.github.com/user' }, 'ask'],
+  [
+    'Bash',
+    { command: 'curl -K h -X DELETE https://api.github.com/repos/o/r' },
+    'ask',
+  ],
+  ['Bash', { command: 'curl -sK h https://api.github.com/user' }, 'ask'],
+  ['Bash', { command: 'curl --config h https://api.github.com/user' }, 'ask'],
+  [
+    'Bash',
+    { command: 'curl --netrc-file h https://api.github.com/user' },
+    'ask',
+  ],
+  [
+    'Bash',
+    { command: 'curl -n -X DELETE https://api.github.com/repos/o/r' },
+    'ask',
+  ],
+  ['Bash', { command: 'curl -nsSL https://api.github.com/user' }, 'ask'],
+  [
+    'Bash',
+    { command: 'curl "https://api.github.com/user/repos?page=2&x=1" -H @h' },
+    'ask',
+  ],
+  [
+    'Bash',
+    {
+      command:
+        'curl -sSfL https://github.com/golangci/golangci-lint/releases/download/v2/x.tar.gz | tar xz; ./golangci-lint run --config .golangci.yml',
+    },
+    null,
+  ],
+  [
+    'Bash',
+    {
+      command:
+        'wget -nc https://github.com/o/r/releases/download/v1/x && grep -rK x',
+    },
+    null,
+  ],
+  [
+    'Bash',
+    {
+      command:
+        'curl -sSL https://api.github.com/repos/o/r/tags | sort -k2 | head -n 5',
+    },
+    null,
+  ],
+  [
+    'Bash',
+    {
+      command:
+        'V="$(curl -fsSL https://api.github.com/repos/o/r/releases/latest | jq -r .tag_name | head -n 1)"',
+    },
+    null,
+  ],
+  [
+    'Bash',
+    { command: 'curl -Lonvim.tar.gz https://github.com/o/r/x.tar.gz' },
+    null,
+  ],
+  [
+    'Bash',
+    { command: 'V="$(curl -sn https://api.github.com/user | head -n 1)"' },
+    'ask',
+  ],
+  [
+    'Bash',
+    {
+      command:
+        'curl -H "Accept: application/json" https://api.github.com/repos/o/r',
+    },
+    null,
+  ],
   ['Bash', { command: "grep 'unterminated" }, null],
   [
     'Bash',

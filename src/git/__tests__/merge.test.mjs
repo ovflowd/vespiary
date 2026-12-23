@@ -50,10 +50,21 @@ it('orders eligible work, skips failed dependencies and gates standing approvals
   lane.paused = true;
   assert.equal(nextEntry(lane), undefined);
   lane.grant = { actor: 'owner', since: 9, until: 20 };
-  assert.equal(approver(lane, dependent, 19), 'owner');
-  assert.equal(approver(lane, dependent, 20), undefined);
+  const standing = { approvalMode: 'standing', autoLandAfterRepair: true };
+  /** @param {number} now - Current time
+   * @param {object} [changes] - Other settings */
+  const by = (now, changes) =>
+    approver(
+      lane,
+      dependent,
+      now,
+      /** @type {any} */ ({ ...standing, ...changes })
+    );
+  assert.equal(by(19), 'owner');
+  assert.equal(by(19, { approvalMode: 'per-entry' }), undefined);
+  assert.equal(by(20), undefined);
   delete lane.grant;
-  assert.equal(approver(lane, dependent, 15), undefined);
+  assert.equal(by(15), undefined);
 });
 it('rejects unsupported cancel, edit and bulk commands before dispatch', () => {
   for (const action of ['cancel', 'edit', 'bulk']) {

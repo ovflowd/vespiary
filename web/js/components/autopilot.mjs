@@ -302,6 +302,9 @@ function reviewTarget({ state, metadata, id }, pilot) {
   return target ? html` on commit <${ReviewCommit} sha=${target} />` : '';
 }
 
+/** @param {any} pilot - Ended loop */
+const stopped = ({ reason = 'The review loop stopped.' }) => reason;
+
 /** @param {any} job - Visible job
  * @param {any} pilot - Current phase */
 function description(job, pilot) {
@@ -327,7 +330,7 @@ function description(job, pilot) {
         ? 'Findings accepted. The merge queue still needs a fresh approved review of this commit.'
         : 'Review approved. The work is ready to land.';
     case 'stopped':
-      return 'The review loop stopped.';
+      return stopped(pilot);
     case 'fix failed':
       return 'The fix failed. Check the fix job before continuing.';
     case 'review cancelled':

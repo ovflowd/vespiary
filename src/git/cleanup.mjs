@@ -14,7 +14,7 @@ import {
   pushTips,
   recoverable,
 } from './branch-archive.mjs';
-import { classify, dependencies } from './branch-plan.mjs';
+import { SIGHTINGS, classify, dependencies } from './branch-plan.mjs';
 import { Limited } from './ci/client.mjs';
 import { cleanupDestination, githubRepository } from './github-repository.mjs';
 import { resolveProject } from './grant.mjs';
@@ -23,6 +23,8 @@ import { digest } from './queue-policy.mjs';
 import { prepareTransport } from './transport.mjs';
 
 /** @typedef {import('#src/types.d.ts').ModuleContext & {host:import('./types.d.ts').HostDeps}} Context */
+const pauseAfter = 3;
+
 export const cleanupBody = z.strictObject({
   project: z.string().min(1),
   confirm: z
@@ -165,14 +167,7 @@ async function plan(
 ) {
   const open = await pages(get, '/pulls?state=open&', pullSchema);
   const pulls = new Set(open.flatMap(pr => [pr.head.ref, pr.base.ref]));
-  const state = await dependencies(services, project);
-  const restored = await services.kv.get('git.restored', restoreKey);
-  for (const job of state.jobs.values()) {
-    job.updatedAt = Math.max(
-      job.updatedAt,
-      restored?.[`vespiary/${job.id}`] ?? 0
-    );
-  }
+  const state = await dependencies(services, project, restoreKey);
   return classify({ options, url }, branches, state, { ...current, pulls });
 }
 
@@ -235,13 +230,8 @@ async function observeAll({ ctx: { services }, project }, inventory) {
 /** @param {Session} session - Pinned remote
  * @param {Request} input - Preview or confirmation */
 async function run(session, input) {
-  const {
-    project,
-    actor,
-    get,
-    ctx: { services, clock },
-    options,
-  } = session;
+  const { project, actor, get, ctx, options, restoreKey } = session;
+  const { services, clock } = ctx;
   const config = await readPolicy(session);
   if (input.restore) {
     const restored = await restore(session, input, config);
@@ -252,17 +242,20 @@ async function run(session, input) {
   await observeAll(session, inventory);
   const names = new Set(inventory.map(b => b.name));
   const backups = saved.filter(row => !names.has(row.name));
-  const { remove, keep } = await plan(
+  const { remove, keep, seen } = await plan(
     session,
     inventory.filter(b => b.name.startsWith('vespiary/')),
     config
   );
+  await services.kv.set(SIGHTINGS, restoreKey, seen);
   const groups = { remove: grouped(remove), keep: grouped(keep) };
   const confirm = digest(
     JSON.stringify([project.id, project.source, config.base, actor, remove])
   );
   if (!input.confirm) {
-    return { remove, keep, confirm, groups, backups };
+    const errors = await services.kv.get('git.cleanup.errors', project.id);
+    const paused = (errors ?? 0) >= pauseAfter;
+    return { remove, keep, confirm, groups, backups, paused };
   }
   if (input.confirm !== confirm) {
     throw conflict('Cleanup plan changed. Preview again.');
@@ -377,7 +370,7 @@ export async function sweepBranches(ctx) {
     }
     const saved = await kv.get('git.cleanup.errors', project.id);
     const errors = saved ?? 0;
-    if (errors >= 3) {
+    if (errors >= pauseAfter) {
       continue;
     }
     try {
@@ -388,7 +381,7 @@ export async function sweepBranches(ctx) {
       }
       ctx.log.warn({ project: project.id }, 'Git branch cleanup unavailable');
       await kv.set('git.cleanup.errors', project.id, errors + 1);
-      if (errors === 2) {
+      if (errors + 1 === pauseAfter) {
         await eventsLog.append('alert', {
           subject: { kind: 'project', id: project.id },
           data: {

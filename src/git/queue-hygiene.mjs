@@ -3,7 +3,9 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { needsReconciliation, waitingEntry } from './edit-entry.mjs';
 import { reviewed, sourceBranch } from './queue-state.mjs';
 import { group } from './queue-summary.mjs';
+import { replaced } from './range-approval.mjs';
 import { assertOrigins } from './repair-origin.mjs';
+import { includesCommit } from './reviewed-range.mjs';
 /** @import {Entry,Lane} from './merge.mjs' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Job,Project} from '#services/types.d.ts' */
@@ -13,8 +15,10 @@ export const live = e =>
   group(e) !== 'Retired' && !needsReconciliation(e) && !e.inFlight;
 
 /** @param {ModuleContext} ctx - Leader
- * @param {Job} work - Published job */
-async function root(ctx, work) {
+ * @param {Job} work - Published job
+ * @returns {Promise<string[]>} The work and everything it continues. The last id names the series */
+async function lineage(ctx, work) {
+  /** @type {Set<string>} */
   const seen = new Set();
   let job = work;
   while (!seen.has(job.id)) {
@@ -30,7 +34,36 @@ async function root(ctx, work) {
     }
     job = parent;
   }
-  return job.autopilot?.root ?? job.id;
+  return [...seen, job.autopilot?.root ?? job.id];
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Job} work - Published job */
+async function root(ctx, work) {
+  const line = await lineage(ctx, work);
+  return line.at(-1);
+}
+
+/** Another round of the original replaces its check repair without holding it.
+ * @param {ModuleContext} ctx - Leader
+ * @param {import('#executor/types.d.ts').GitOptions} options - Private repo with the reviewed head
+ * @param {Lane} lane - Leased queue
+ * @param {{entry:Entry,source:Job}} work - Entry and its job
+ * @returns {Promise<string[]>} Replaced check repairs that this work continues or contains */
+export async function heldRepairs(ctx, options, lane, { entry, source }) {
+  const rows = replaced(lane, entry).filter(row => row.gate?.of);
+  if (!rows.length) {
+    return [];
+  }
+  const line = await lineage(ctx, source);
+  const held = [];
+  for (const { id, head } of rows) {
+    const contained = await includesCommit(options, entry.head, head);
+    if (contained || line.includes(id)) {
+      held.push(id);
+    }
+  }
+  return held;
 }
 
 /** @param {Entry} e - Obsolete entry

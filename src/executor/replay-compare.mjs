@@ -1,68 +1,123 @@
 import { conflict } from '#core/errors.mjs';
 
-import { patch } from './landing-diff.mjs';
-import { inspectReverts, sameCommit } from './landing-rule.mjs';
+import { differences, newReview, unlikeCommit } from './landing-rule.mjs';
 import { changedPaths } from './shared-version.mjs';
 
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
 /** @import {Range} from './shared-version.mjs' */
 
+const BUDGET = 48000;
+
+/** @param {string} reason - Why no model can do it */
+const unsuitable = reason =>
+  conflict(`The result needs another review, but ${reason}. ${newReview}`);
+const tooLarge = 'it is too large for the lightweight one';
+
+/** What a reviewer sees of some files. A renamed file shows only its changes.
+ * @param {Run} run - Protected Git
+ * @param {string} from - Commit
+ * @param {string} to - Commit
+ * @param {Iterable<string>} files - By any name */
+async function patch(run, from, to, files) {
+  const moved = await run([
+    'diff-tree',
+    '-r',
+    '-z',
+    '-M',
+    '--diff-filter=R',
+    '--name-status',
+    from,
+    to,
+  ]);
+  const rows = moved.split('\0');
+  const paths = new Set(files);
+  for (let i = 0; i + 2 < rows.length; i += 3) {
+    const pair = rows.slice(i + 1, i + 3);
+    if (pair.some(name => paths.has(name))) {
+      pair.forEach(name => paths.add(name));
+    }
+  }
+  if (!paths.size) {
+    return '';
+  }
+  const names = [...paths].join('');
+  if (names.includes('\uFFFD')) {
+    throw unsuitable('the name of a file in it is not UTF-8');
+  }
+  // Each name is in the patch too, and a command line has a limit of its own.
+  if (names.length > BUDGET) {
+    throw unsuitable(tooLarge);
+  }
+  return run([
+    '--literal-pathspecs',
+    'diff',
+    '--no-textconv',
+    '--no-ext-diff',
+    '--binary',
+    '-U0',
+    '-M',
+    from,
+    to,
+    '--',
+    ...paths,
+  ]);
+}
+
 /** @param {Run} run - Protected Git
  * @param {ReplayReport} report - Hunk evidence
  * @param {Range} range - Original and new range */
 export async function compare(run, report, { base, head, fork }) {
-  const { shared, altered, unseen, names } = await inspectReverts(run, {
+  if (report.generate) {
+    // The generator still has to replace a part of this commit.
+    return report;
+  }
+  const different = await differences(run, {
     base,
     head,
     fork,
     result: 'HEAD',
-    repaired: report.files,
   });
-  const actual = await patch(run, base, 'HEAD');
-  let approved = await patch(run, shared, head);
-  if (unseen.size) {
-    // The next reviewer has to see what the first one saw.
-    const lands = await changedPaths(run, base, 'HEAD');
-    approved = await patch(run, fork, head, [...names(lands)]);
-    report.files = [...new Set([...report.files, ...unseen])];
+  const { commits, files } = await compareCommits(run, report, base);
+  report.equivalent = !different.size && !commits.length;
+  report.files = [...new Set([...report.files, ...different, ...files])];
+  const landed = await changedPaths(run, base, 'HEAD');
+  if (!landed.size) {
+    await run(['reset', '--hard', base]);
+    return report;
   }
-  const all = await compareCommits(run, report, base);
-  // A lone commit that carries the whole approved change adds no evidence.
-  const commits = all.filter(c => all.length > 1 || c.approved !== approved);
+  if (!report.files.length) {
+    return report;
+  }
+  const approved = await patch(run, fork, head, report.files);
+  const actual = await patch(run, base, 'HEAD', report.files);
   if (/^\+(?:<<<<<<<|>>>>>>>)(?: |$)/m.test(actual)) {
     throw conflict('New conflict markers');
   }
-  report.equivalent = !altered.length && !commits.length && !unseen.size;
-  if (!actual && !report.generate) {
-    await run(['reset', '--hard', base]);
-  } else if (!report.equivalent && !report.generate) {
-    const total = commits.reduce(
-      (sum, c) => sum + c.approved.length + c.actual.length,
-      approved.length + actual.length
-    );
-    if (total > 48000) {
-      throw conflict('Replay exceeds review budget');
-    }
-    report.comparison = JSON.stringify({
-      approved,
-      actual,
-      commits: commits.length ? commits : undefined,
-    });
+  // A lone commit that carries the whole approved change adds no evidence.
+  const shown = commits.filter(
+    c => commits.length > 1 || c.approved !== approved
+  );
+  const evidence = {
+    approved,
+    actual,
+    commits: shown.length ? shown : undefined,
+  };
+  report.comparison = JSON.stringify(evidence);
+  if (report.comparison.length > BUDGET) {
+    throw unsuitable(tooLarge);
   }
-  if (report.files.length) {
-    // Every replayed commit lands, so the net diff could hide one from the owner.
-    const view = commits.length
-      ? [
-          'log',
-          '--reverse',
-          '--patch',
-          '--format=commit %h %s',
-          `${base}..HEAD`,
-        ]
-      : ['diff', base, 'HEAD'];
-    const diff = await run([...view, '--', ...report.files]);
-    report.diff = diff.slice(0, 48000);
+  // It explains the difference, but the verdict does not depend on it.
+  const target = await patch(run, fork, base, report.files);
+  const complete = JSON.stringify({ ...evidence, target });
+  if (complete.length <= BUDGET) {
+    report.comparison = complete;
   }
+  // Every replayed commit lands, so the net diff could hide one from the owner.
+  const view = shown.length
+    ? ['log', '--reverse', '--patch', '--format=commit %h %s', `${base}..HEAD`]
+    : ['diff', base, 'HEAD'];
+  const diff = await run([...view, '--', ...report.files]);
+  report.diff = diff.slice(0, BUDGET);
   return report;
 }
 
@@ -70,24 +125,29 @@ export async function compare(run, report, { base, head, fork }) {
  * @param {Run} run - Protected Git
  * @param {ReplayReport} report - Reviewed commits behind the replayed ones
  * @param {string} base - Target the replay started from
- * @returns {Promise<{commit:string,approved:string,actual:string}[]>} Commits that differ from their original */
+ * @returns {Promise<{commits:{commit:string,approved:string,actual:string}[],files:Set<string>}>} Commits that differ from their original, and in which files */
 async function compareCommits(run, { applied = [] }, base) {
+  /** @type {Set<string>} */
+  let files = new Set();
+  /** @type {{commit:string,approved:string,actual:string}[]} */
+  const commits = [];
   if (!applied.length) {
-    return [];
+    return { commits, files };
   }
   const range = await run(['rev-list', '--reverse', `${base}..HEAD`]);
   const replayed = range.trim().split('\n');
   if (replayed.length !== applied.length) {
     throw conflict('Replayed commits do not match the reviewed range');
   }
-  const changed = [];
   for (const [index, commit] of applied.entries()) {
-    const same = await sameCommit(run, commit, replayed[index]);
-    if (!same) {
-      const approved = await patch(run, `${commit}^`, commit);
-      const actual = await patch(run, `${replayed[index]}^`, replayed[index]);
-      changed.push({ commit, approved, actual });
+    const copy = replayed[index];
+    const unlike = await unlikeCommit(run, commit, copy);
+    if (unlike.size) {
+      const approved = await patch(run, `${commit}^`, commit, unlike);
+      const actual = await patch(run, `${copy}^`, copy, unlike);
+      commits.push({ commit, approved, actual });
+      files = files.union(unlike);
     }
   }
-  return changed;
+  return { commits, files };
 }

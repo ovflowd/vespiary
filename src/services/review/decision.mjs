@@ -27,9 +27,26 @@ export async function resultText({ deps }, job) {
   return String(row?.text ?? job.resultSummary ?? '');
 }
 
+/** A fix without changes can still dispute its blockers, so only the first
+ * round counts.
+ * @param {Context} ctx - Locked series
+ * @returns {boolean} Whether the work ends on the commit it started from */
+const changedNothing = ({ root, work }) =>
+  work.id === root.id &&
+  work.metadata.committed === false &&
+  work.metadata.commit === work.metadata.baseCommit;
+
 /** @param {Context} ctx - Locked series */
 export async function verifyFix(ctx) {
   const { data, work } = ctx;
+  if (changedNothing(ctx)) {
+    return save(
+      ctx,
+      'stopped',
+      'The job changed nothing, so there is nothing to review.',
+      true
+    );
+  }
   if (data.baseRefreshId === work.id) {
     return requestReview(ctx);
   }

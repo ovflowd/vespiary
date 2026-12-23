@@ -300,8 +300,12 @@ describe('executor lifecycle', () => {
     assert.equal(sent.metadata.pushed, true);
   });
 
-  for (const legacy of [false, true]) {
-    it(`recovers a ${legacy ? 'legacy' : 'managed'} Fix when the remote parent moved`, async t => {
+  for (const [legacy, landed] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ]) {
+    it(`recovers a ${legacy ? 'legacy' : 'managed'} Fix when the remote parent ${landed ? 'landed' : 'moved'}`, async t => {
       const h = await createExecutorHarness();
       const source = await createSourceRepo();
       h.track(source);
@@ -326,7 +330,9 @@ describe('executor lifecycle', () => {
       const root = 'j_0000000000000000000001';
       const parent = legacy ? `vespiary/${root}-r2` : `vespiary/${root}`;
       git(source, ['switch', '-c', parent]);
-      git(source, ['commit', '--allow-empty', '-m', 'refresh']);
+      if (!landed) {
+        git(source, ['commit', '--allow-empty', '-m', 'refresh']);
+      }
       const refreshed = git(source, ['rev-parse', 'HEAD']);
       git(source, ['switch', 'main']);
       await h.store.run('UPDATE jobs SET branch=?, review_root=? WHERE id=?', [
@@ -336,6 +342,7 @@ describe('executor lifecycle', () => {
       ]);
       const sent = await pushJob(h.ctx, job.id);
       assert.equal(sent.branch, `vespiary/${job.id}-r1`);
+      assert.equal(sent.metadata.landedTip, landed ? refreshed : undefined);
       assert.equal(
         git(source, ['rev-parse', String(sent.branch)]),
         done.metadata.commit

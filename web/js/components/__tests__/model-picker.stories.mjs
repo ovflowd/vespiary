@@ -19,7 +19,7 @@ import { ModelMenu } from '../model-menu.mjs';
 import {
   ModelPicker,
   JobModelButton,
-  PreferredModels,
+  ProviderListSetting,
   PreferenceList,
   TargetFields,
   ModelPreferences,
@@ -40,7 +40,7 @@ export default {
     ModelMenu,
     ProviderChips,
     JobModelButton,
-    PreferredModels,
+    ProviderListSetting,
     PreferenceList,
     TargetFields,
     ModelPreferences,

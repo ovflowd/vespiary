@@ -19,7 +19,6 @@ import { createSourceRepo, git } from '#test/executor.mjs';
 import { resolveHunks, rewrite } from '../conflict-hunks.mjs';
 import { finalizeWorkspace } from '../finalize.mjs';
 import { git as run, gitTry } from '../git.mjs';
-import { patchKey } from '../landing-diff.mjs';
 import { replay } from '../replay.mjs';
 
 /** @param {import('node:test').TestContext} t - Cleanup
@@ -124,12 +123,40 @@ const marked = (main, incoming, eol = '\n', base = []) =>
     '',
   ].join(eol);
 
-it('keeps nested items, following lines and CRLF endings', async () => {
-  const nested = marked('- A\n  - test\n- B\n  - test', '- C\n  - ship');
-  /** @type {import('../conflict-hunks.mjs').Hunk[]} */
-  const hunks = [];
-  await resolveHunks(nested, 'plan.md', hunks, []);
-  assert.equal(hunks[0].resolution, undefined);
+it('combines entries with wrapped lines, nested items and blank lines', async () => {
+  for (const [main, incoming, combined] of [
+    [
+      '- A\n  - test\n- B\n  - test',
+      '- C\n  - test',
+      '- A\n  - test\n- B\n  - test\n- C\n  - test',
+    ],
+    ['- A\n  wrapped\n\n- B', '- C\n\n- B', '- A\n  wrapped\n\n- B\n- C'],
+    ['\n- A', '- C\n  wrapped', '\n- A\n- C\n  wrapped'],
+    ['- A\n', '- C', '- A\n- C\n'],
+    ['', '- C', '- C'],
+  ]) {
+    const out = await resolveHunks(marked(main, incoming), 'plan.md', [], []);
+    assert.equal(out, `${combined}\nkept=1\n`);
+  }
+});
+
+it('leaves anything but complete list entries to the repair model', async () => {
+  // Git moved the shared end of both entries below the conflict.
+  const shared = marked('- A', '- C').replace('kept=1', '  wrapped');
+  for (const text of [
+    shared,
+    marked('- A\ntext', '- C'),
+    marked('  wrapped', '- C'),
+    marked('# A', '- C'),
+  ]) {
+    /** @type {import('../conflict-hunks.mjs').Hunk[]} */
+    const hunks = [];
+    await resolveHunks(text, 'plan.md', hunks, []);
+    assert.equal(hunks[0].resolution, undefined, text);
+  }
+});
+
+it('keeps following lines and CRLF endings', async () => {
   for (const eol of ['\n', '\r\n']) {
     const out = await resolveHunks(
       marked('# target', '# incoming', eol),
@@ -162,13 +189,6 @@ it('renumbers incoming migrations above the target and updates references', asyn
   assert.equal(command('show', `HEAD:${dir}/071_main.mjs`), '071_main');
   assert.equal(command('show', `HEAD:${dir}/072_work.mjs`), '072_work');
   assert.equal(command('show', 'HEAD:migration.test.mjs'), '072_work');
-});
-
-it('ignores patch offsets while keeping paths and changed whitespace', () => {
-  const first = 'diff --git a/x b/x\n@@ -1 +1 @@ function\n-a\n+b';
-  assert.equal(patchKey(first), patchKey(first.replace('-1 +1', '-4 +4')));
-  assert.notEqual(patchKey(first), patchKey(first.replace('b/x', 'b/y')));
-  assert.notEqual(patchKey(first), patchKey(`${first} `));
 });
 
 for (const [side, mergeMethod] of [
@@ -434,7 +454,7 @@ it('compares every replayed commit with its original', async t => {
   });
   // The second commit removes the line again, so the net change is as approved.
   const comparison = JSON.parse(String(report.comparison));
-  assert.equal(patchKey(comparison.approved), patchKey(comparison.actual));
+  assert.doesNotMatch(comparison.actual, /unapproved/);
   assert.equal(report.equivalent, false);
   assert.equal(comparison.commits.length, 2);
   assert.match(comparison.commits[0].actual, /^\+unapproved$/m);
@@ -470,7 +490,7 @@ it('rejects an answer that restores lines only the base has', async () => {
 });
 
 for (const mergeMethod of ['squash', 'keep']) {
-  it(`never restores a target change reverted after the work merged it (${mergeMethod})`, async t => {
+  it(`keeps what the target reverted after the work merged it (${mergeMethod})`, async t => {
     const { apply, command, root, reviewedBase } = await fixture(t);
     /** @param {string} file - Added path */
     async function add(file) {
@@ -495,10 +515,14 @@ for (const mergeMethod of ['squash', 'keep']) {
     command('reset', '-q', '--hard', kept);
     command('revert', '--no-edit', 'HEAD~1');
     const reverted = command('rev-parse', 'HEAD');
-    const refused = await integrate(root, reverted, range);
-    assert.match(String(refused.error), /restore a change the target removed/);
+    const merged = await integrate(root, reverted, range);
+    assert.equal(merged.error, null);
+    assert.equal(command('diff', '--name-only', reverted, 'HEAD'), 'approved');
     command('reset', '-q', '--hard', reverted);
-    await assert.rejects(apply(range), /restore a change the target removed/);
+    const report = await apply(range);
+    assert.equal(report.equivalent, true);
+    assert.deepEqual(report.files, []);
+    assert.equal(command('diff', '--name-only', reverted, 'HEAD'), 'approved');
 
     // The leader repeats the check for a candidate from an older executor.
     const parents =
@@ -524,7 +548,7 @@ for (const mergeMethod of ['squash', 'keep']) {
           reviewedBase,
         }
       ),
-      /restore a change the target removed/
+      /differs from the reviewed change in other\./
     );
   });
 }

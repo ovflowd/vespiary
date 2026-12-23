@@ -8,12 +8,14 @@ import { z } from 'zod';
 import { shortDirectory, tempDirectory } from '#test/temp.mjs';
 
 import { command, selection } from './affected.mjs';
+import { fileSummary, unfinished } from './gate-progress.mjs';
 
 /** @param {unknown[]} args - Diagnostics for stderr */
 const diagnose = (...args) => process.stderr.write(`${format(...args)}\n`);
 /** @param {string} line - Summary output */
 const printLine = line => process.stdout.write(`${line}\n`);
 
+const timeoutMinutes = 60;
 const steps = [
   'format:check',
   'lint',
@@ -146,10 +148,40 @@ async function run(step, selected, known) {
   }
   const child = spawnSync(process.execPath, args, {
     env,
-    timeout: 1800000,
+    timeout: timeoutMinutes * 60_000,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
+  return stepResult(step, child, path, known);
+}
+
+/**
+ * A timeout can interrupt the reporter before it writes a final result.
+ * @param {string} step - Script name
+ * @param {import('node:child_process').SpawnSyncReturns<string>} child - Step process
+ * @param {string} path - Gate report path
+ * @param {z.infer<typeof exceptions>} known - Approved failures
+ */
+async function stepResult(step, child, path, known) {
+  if (
+    child.error &&
+    'code' in child.error &&
+    child.error.code === 'ETIMEDOUT'
+  ) {
+    diagnose(child.stdout, child.stderr);
+    return {
+      step,
+      status: 'failed',
+      failures: [],
+      skipped: [],
+      timedOut: true,
+      message: `${step} timed out and was stopped after ${timeoutMinutes} minutes`,
+      unfinished:
+        step === 'test' || step === 'test:upgrade'
+          ? unfinished(path)
+          : undefined,
+    };
+  }
   let data = {
     failures: /** @type {string[]} */ ([]),
     skipped: /** @type {{id:string,reason:string}[]} */ ([]),
@@ -195,7 +227,13 @@ if (import.meta.main) {
   if (options.json) {
     printLine(JSON.stringify({ ok, results }));
   } else {
-    for (const { step, status, failures, skipped } of results) {
+    for (const result of results) {
+      const { step, status, failures, skipped } = result;
+      if ('timedOut' in result) {
+        printLine(`${status}  ${result.message}`);
+        fileSummary(result.unfinished).forEach(printLine);
+        continue;
+      }
       printLine(`${step}  ${status}`);
       for (const id of failures) {
         printLine(`  FAIL ${id}`);

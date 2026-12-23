@@ -600,6 +600,59 @@ describe('a provider outage', () => {
     assert.equal(moves().length, 3);
   });
 
+  it('names the first reset of all its providers that can run, not only of its own and the last one', async () => {
+    const grok = await login('grok');
+    const codex = await login('codex');
+    // It resets first, but only pinned runs may use it.
+    const spare = await login('grok', { label: 'spare', weight: 0 });
+    await tick();
+    const start = h.clock.now();
+    /** @param {string} id @param {number} hours */
+    const limitFor = (id, hours) =>
+      h.services.accounts.setCooldown(id, {
+        until: start + hours * HOUR,
+        error: 'usage limit',
+      });
+    await limitFor(spare, 1);
+    await limitFor(claude, 24);
+    await tick();
+    await limitFor(grok, 2);
+    await tick();
+    const last = await provider();
+    assert.equal(last, 'codex');
+    h.tmux.state.pane = CODEX_READY;
+    await limitFor(codex, 24);
+    await tick();
+    await tick();
+    const { usageLimited } = await h.orchestrator.status();
+    assert.equal(usageLimited?.resetsAt, start + 2 * HOUR);
+    h.clock.advance(2 * HOUR);
+    await tick();
+    const now = await running();
+    assert.equal(now.accountId, grok);
+  });
+
+  it('names no reset of a provider whose CLI cannot start', async () => {
+    const grok = await login('grok');
+    const codex = await login('codex');
+    await tick();
+    const start = h.clock.now();
+    await limit(claude);
+    await tick();
+    await h.services.accounts.setCooldown(grok, {
+      until: start + HOUR,
+      error: 'usage limit',
+    });
+    await tick();
+    fakes.grok.buildHeadlessTurn = undefined;
+    h.tmux.state.pane = CODEX_READY;
+    await limit(codex);
+    await tick();
+    await tick();
+    const { usageLimited } = await h.orchestrator.status();
+    assert.equal(usageLimited?.resetsAt, start + 24 * HOUR);
+  });
+
   it('starts nothing on a fallback without access, and says why', async () => {
     const codex = await login('codex');
     await tick();

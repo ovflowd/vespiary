@@ -463,6 +463,41 @@ export const AdvancedPreservesUnfinishedLists = {
 };
 
 /** @type {StoryObj<typeof GitPolicy>} */
+export const EmptyCleanupPreview = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const post = spyOn(api, 'post');
+    try {
+      for (const paused of [false, true]) {
+        const confirm = paused ? 'paused-digest' : 'active-digest';
+        post.mockResolvedValueOnce({ remove: [], keep: [], paused, confirm });
+        await userEvent.click(
+          canvas.getByRole('button', { name: 'Preview cleanup' })
+        );
+        const modal = await canvas.findByRole('dialog');
+        const dialog = within(modal);
+        await expect(dialog.queryByText('Confirm deletion')).toBeNull();
+        const name = 'Resume automatic cleanup';
+        if (paused) {
+          post.mockResolvedValueOnce({ deleted: [], keep: [] });
+          await userEvent.click(dialog.getByRole('button', { name }));
+          await expect(post).toHaveBeenLastCalledWith('/git/cleanup', {
+            project: 'docs',
+            confirm,
+          });
+          await expect(dialog.getByText('Deleted 0 branches')).toBeVisible();
+        } else {
+          await expect(dialog.queryByRole('button', { name })).toBeNull();
+          await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+        }
+      }
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof GitPolicy>} */
 export const CleanupPreview = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

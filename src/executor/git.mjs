@@ -89,11 +89,12 @@ const pushFailure = diagnostic => {
   if (/non-fast-forward|fetch first/i.test(diagnostic)) {
     return 'non-fast-forward';
   }
-  if (
-    /authentication|permission denied|could not read username|\b40[13]\b/i.test(
-      diagnostic
-    )
-  ) {
+  // The host knows the login or the key and still refuses it, so waiting does
+  // not help. A body can mention authentication all the same.
+  if (/permission denied|\b403\b/i.test(diagnostic)) {
+    return 'permission denied';
+  }
+  if (/authentication|could not read username|\b401\b/i.test(diagnostic)) {
     return 'authentication failed';
   }
   if (

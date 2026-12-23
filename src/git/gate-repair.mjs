@@ -27,8 +27,7 @@ import { inherit } from './repair-origin.mjs';
 /** `of` marks an entry that is itself a repair and names the approved work
  * behind it. `chain` starts there and lists every entry that failed since.
  * @typedef {{attempts:number,of?:string,chain?:string[],limit?:number,stage?:'repairing'|'reviewing',job?:string,review?:string,reviews?:number,base?:string,candidate?:string,failure?:string,reason?:string,check?:string}} Gate */
-/** @typedef {{ctx:ModuleContext,p:Project,policy:Policy}} Scope */
-/** @typedef {Scope & {lane:Lane}} Queue */
+/** @typedef {{ctx:ModuleContext,p:Project,lane:Lane,policy:Policy}} Queue */
 
 const MAX_REVIEWS = 2;
 
@@ -42,7 +41,7 @@ export const repairable = (e, policy) =>
   (e.gate?.attempts ?? 0) < policy.gateRepairAttempts;
 
 /** Take the entry out of the lane's way while an agent works on it.
- * @param {Scope} scope - Project, checks and budget
+ * @param {Queue} scope - Project, checks and budget
  * @param {Entry} e - Entry alone on its base
  * @param {string} failure - Failed checks */
 export async function startRepair(scope, e, failure) {
@@ -65,10 +64,10 @@ export async function startRepair(scope, e, failure) {
   await dispatch(scope, e, e.gate);
 }
 
-/** @param {Scope} scope - Project and failed commands
+/** @param {Queue} scope - Project and failed commands
  * @param {Entry} e - Failed entry
  * @param {Gate} gate - Attempt state */
-async function dispatch({ ctx, p, policy }, e, gate) {
+async function dispatch({ ctx, p, lane, policy }, e, gate) {
   const { jobs, settings, audit } = ctx.services;
   const source = await jobs.get(e.id);
   const { fix } = await reviewPolicyFor(settings, p);
@@ -89,7 +88,11 @@ async function dispatch({ ctx, p, policy }, e, gate) {
     title: `Repair checks of ${e.id}`,
     baseRef: gate.candidate,
     prompt,
-    metadata: { mergeHead: e.head, repairFrom: gate.base },
+    metadata: {
+      mergeHead: e.head,
+      repairFrom: gate.base,
+      targetBranch: lane.base,
+    },
     ...target,
   });
   await audit.record({
@@ -286,7 +289,7 @@ async function review({ ctx, p }, gate, job) {
 }
 
 /** Start over from the same failing commit, so rejected code stays out.
- * @param {Scope} scope - Project and budget
+ * @param {Queue} scope - Project and budget
  * @param {Entry} e - Entry under repair
  * @param {Gate} gate - Attempt state
  * @param {string} problem - Why the last attempt does not count */

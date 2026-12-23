@@ -50,6 +50,7 @@ const parseEnd = end => {
   /** @type {ProviderEvent} */
   const event = {
     type: 'result',
+    ...(typeof end.error === 'string' && { message: end.error }),
     isError: endFailed(end),
     sessionId: end.sessionId,
   };
@@ -104,6 +105,32 @@ const parseUsage = event => {
 };
 
 /**
+ * @param {Record<string, any>} event - Grok tool update
+ * @returns {ProviderEvent | null} A permanent failure only for policy denials
+ */
+const parseToolUpdate = event => {
+  if (event.status === 'failed' && Array.isArray(event.content)) {
+    for (const part of event.content) {
+      const message = part?.content?.text;
+      if (
+        typeof message === 'string' &&
+        /^(?:Tool `[^`]+` was not executed: )?Denied by permission policy:/i.test(
+          message
+        )
+      ) {
+        // A failed result survives the successful end_turn that follows.
+        return {
+          type: 'result',
+          isError: true,
+          message: `permission required: ${message}`,
+        };
+      }
+    }
+  }
+  return null;
+};
+
+/**
  * Parses Grok `--output-format streaming-json`: text/thought chunks,
  * tool_call(_update), one `usage` line per model response, and a final `end`
  * with the run's totals and cost, or `error` when the run failed. On Grok's
@@ -127,6 +154,8 @@ const parseGrokCliLine = line => {
         name: String(event.toolName ?? event.title ?? 'tool'),
         input: event.rawInput,
       };
+    case 'tool_call_update':
+      return parseToolUpdate(event);
     case 'usage':
       return parseUsage(event);
     case 'end':
@@ -157,4 +186,25 @@ export const parseGrokLine = line => {
     event.type === 'step_finish';
 
   return fromOpencode ? parseOpencodeLine(line) : parseGrokCliLine(line);
+};
+
+/**
+ * A headless refusal can arrive only on stderr, even after a successful
+ * end_turn. Ignore ordinary assistant text that might quote the diagnostic.
+ *
+ * @param {string} stderr - Grok's diagnostics
+ * @param {string | null} error - Streaming error, if any
+ * @param {string[]} [args] - OpenCode starts jobs with the run subcommand
+ * @returns {string | null} Actionable configuration error
+ */
+export const grokConfigurationError = (stderr, error, args) => {
+  if (args?.[0] === 'run') {
+    return null;
+  }
+  const denial = /^[ \t]*(?:error: )?permission required\b[^\r\n]*/im.exec(
+    `${stderr}\n${error ?? ''}`
+  );
+  return denial
+    ? `Grok provider configuration: ${denial[0].trim()} — add an allow rule in Settings > Agents > Grok > Allowed commands`
+    : null;
 };

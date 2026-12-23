@@ -6,6 +6,7 @@ import { it } from 'node:test';
 
 import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { instanceSchema } from '#config/sections/system.mjs';
+import { invalid } from '#core/errors.mjs';
 import { runGitHooks } from '#executor/git-hooks.mjs';
 import { checkProtection } from '#executor/push.mjs';
 import { createSupervisor } from '#executor/supervisor.mjs';
@@ -441,6 +442,78 @@ it('refuses new branches on hosts with unknown protection semantics', async () =
     { message: `push refused: cannot verify branch protection for ${name}` }
   );
 });
+
+for (const [request, exists, graphql] of /** @type {const} */ ([
+  ['an existing branch', true, false],
+  ['the rules of a new branch', false, false],
+  ['the classic rules of a new branch', false, true],
+])) {
+  it(`tells a host that is away from a refusal when it asks for ${request}`, async () => {
+    for (const [error, code] of /** @type {const} */ ([
+      [new Error('timeout'), 'E_UNAVAILABLE'],
+      [invalid('Git host address is blocked'), 'E_CONFLICT'],
+    ])) {
+      await assert.rejects(
+        checkProtection(
+          {
+            url: source,
+            branch: name,
+            exists,
+            protection: { api: 'https://api.github.com', type: 'github' },
+            account: {
+              kind: 'https',
+              host: 'github.com',
+              password: 'fake',
+              username: 'x',
+              expiresAt: null,
+            },
+          },
+          async url => {
+            if (url.endsWith('/graphql') === graphql) {
+              throw error;
+            }
+            return Response.json([]);
+          }
+        ),
+        { code, message: /cannot verify branch protection for vespiary/ }
+      );
+    }
+  });
+}
+
+for (const [limit, status, headers, body] of /** @type {const} */ ([
+  ['403 without requests left', 403, { 'x-ratelimit-remaining': '0' }, {}],
+  ['403 that says so', 403, {}, { message: 'secondary rate limit' }],
+  ['429', 429, { 'retry-after': '60' }, {}],
+  ['GraphQL error', 200, {}, { errors: [{ type: 'RATE_LIMITED' }] }],
+  ['403 for good', 403, {}, { message: 'Forbidden' }],
+])) {
+  it(`waits out a rate limit during the protection check: ${limit}`, async () => {
+    const code = limit === '403 for good' ? 'E_CONFLICT' : 'E_UNAVAILABLE';
+    await assert.rejects(
+      checkProtection(
+        {
+          url: source,
+          branch: name,
+          exists: false,
+          protection: { api: 'https://api.github.com', type: 'github' },
+          account: {
+            kind: 'https',
+            host: 'github.com',
+            password: 'fake',
+            username: 'x',
+            expiresAt: null,
+          },
+        },
+        async url =>
+          'errors' in body && !url.endsWith('/graphql')
+            ? Response.json([])
+            : Response.json(body, { status, headers })
+      ),
+      { code, message: /cannot verify branch protection for vespiary/ }
+    );
+  });
+}
 
 it('requires a live unprotected destination on GitHub and GitLab', async () => {
   for (const type of /** @type {const} */ (['github', 'gitlab'])) {

@@ -32,7 +32,7 @@ async function fixture(t) {
   await run('branch', 'reviewed', c);
   let attempts = 0;
   /** @param {string} head - Candidate
-   * @param {{expected?:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:boolean|string[],parts?:import('../reviewed-range.mjs').Candidate[]}} target - Method, target tip and reviewed range */
+   * @param {{expected?:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[],parts?:import('../reviewed-range.mjs').Candidate[]}} target - Method, target tip and reviewed range */
   async function land(head, { expected = moved, ...target }) {
     const cwd = join(t.paths.home, `landing-${attempts++}`);
     await mkdir(cwd);
@@ -75,6 +75,7 @@ it('lands only the reviewed range with every history policy', async () => {
   const extra = await commit(target, ['x', 'c'], parents);
   const squash = { method: 'squash' };
   const rebase = { method: 'rebase' };
+  const repaired = { method: 'rebase', repaired: ['b'] };
   const keep = { method: 'keep', expected: target };
   const direct = { method: 'direct', expected: b };
   const stacked = await commit(below, ['c']);
@@ -84,7 +85,7 @@ it('lands only the reviewed range with every history policy', async () => {
     [mixed, squash, /differs from the reviewed change/],
     [clean, rebase],
     [stacked, rebase, /commits outside the reviewed range/],
-    [stacked, { ...rebase, repaired: true }, /outside the reviewed range/],
+    [stacked, repaired, /outside the reviewed range/],
     [merged, keep],
     [extra, keep, /differs from the reviewed change/],
     [unlanded, { method: 'keep' }, /outside the reviewed range/],
@@ -101,14 +102,14 @@ it('lands only the reviewed range with every history policy', async () => {
   }
 });
 
-it('accepts a verified repair that changes the approved patch', async () => {
+it('accepts a changed patch only in files that had another review', async () => {
   await using t = await createTestServices();
   const { land, commit, moved } = await fixture(t);
   const combined = await commit(moved, ['combined', 'c']);
   for (const repaired of [undefined, [], ['c']]) {
     await assert.rejects(
       land(combined, { repaired }),
-      /differs from the reviewed change in combined$/
+      /differs from the reviewed change in combined\./
     );
   }
   const result = await land(combined, { repaired: ['combined'] });
@@ -121,9 +122,10 @@ it('refuses every candidate without a proven range', async () => {
   const target = await commit(b, ['d']);
   const single = await commit(moved, ['c']);
   const merged = await commit(target, ['c'], [target, c]);
+  const repaired = { method: 'squash', repaired: ['c'] };
   for (const [head, options] of /** @type {const} */ ([
     [single, { method: 'squash' }],
-    [single, { method: 'squash', repaired: true }],
+    [single, repaired],
     [single, { method: 'rebase' }],
     [merged, { method: 'keep', expected: target }],
     [c, { method: 'direct', expected: b }],
@@ -182,18 +184,12 @@ it('refuses a rebase that leaves out a reviewed commit', async () => {
 it('accepts a rebase without a commit that the target contains', async () => {
   await using t = await createTestServices();
   const { land, commit, run, moved, b, c } = await fixture(t);
-  const reviewed = await commit(c, ['d']);
+  const reviewed = await commit(b, ['d'], [c]);
   await run('branch', '-f', 'reviewed', reviewed);
   const range = { method: 'rebase', reviewedBase: b, reviewed };
-  // The target took c and changed it later, so applying c again conflicts.
+  // The target took c and dropped it later, like the next reviewed commit.
   const merged = await commit(moved, ['b', 'c'], [moved, c]);
-  await run('read-tree', merged);
-  const file = join(t.paths.home, 'later');
-  await writeFile(file, 'later\n');
-  const blob = await run('hash-object', '-w', file);
-  await run('update-index', '--cacheinfo', '100644', blob, 'c');
-  const tree = await run('write-tree');
-  const expected = await run('commit-tree', tree, '-p', merged, '-m', 'later');
+  const expected = await commit(moved, ['b'], [merged]);
   const head = await commit(expected, ['d']);
   const result = await land(head, { ...range, expected });
   assert.equal(result?.confirmed, true);
@@ -290,9 +286,13 @@ it('refuses a batch with a change the target reverted', async () => {
     ];
     return land(second, { expected, parts });
   }
-  // Only the owner knows whether x should land again.
+  // The review showed x, but the target no longer has it and took it back
+  // after the work was built on it.
   for (const files of [['y'], ['x', 'y']]) {
-    await assert.rejects(batch(files), /cannot tell which is right/);
+    await assert.rejects(
+      batch(files),
+      /differs from the reviewed change in x\./
+    );
   }
 });
 

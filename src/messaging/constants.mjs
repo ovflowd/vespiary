@@ -117,7 +117,6 @@ export const UNANSWERED_GAP_MS = 15 * MINUTE_MS;
 export const UNANSWERED_SHOWN = 6;
 export const ANNOUNCED_KEPT = 500;
 export const APPROVAL_DETAIL_SHOWN = 300;
-export const APPROVAL_DETAILS_LISTED = 6;
 
 /** Bus events the progress reporter listens to. */
 export const PROGRESS_EVENT_PATTERNS = Object.freeze([

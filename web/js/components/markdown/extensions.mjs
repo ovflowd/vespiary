@@ -1,3 +1,5 @@
+import { MARKDOWN_LIMITS } from './limits.mjs';
+
 /** @import { Node, Token } from './types.d.ts' */
 
 const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i;
@@ -298,6 +300,86 @@ export const detailsRule = (state, start, end, silent) => {
     state.line = close + 1;
   }
   return true;
+};
+
+/**
+ * Shows what nests deeper than the preview allows as paragraphs, markers
+ * included. Markdown-it would drop it, and after a list also the rest of the
+ * document. It runs before the containers, of which a list opens two levels.
+ * @param {any} state - Parser block state
+ * @param {number} start - First line
+ * @param {number} end - Container boundary
+ * @returns {boolean} Whether the line became part of a paragraph
+ */
+export const deepestRule = (state, start, end) => {
+  const { block, options } = state.md;
+  if (state.level < options.maxNesting - 2) {
+    return false;
+  }
+  const paragraph = block.ruler.getRules('').at(-1);
+  paragraph(state, start, end);
+  // A tight list unwraps its paragraphs, which would join these lines.
+  state.tokens.at(-3).type = 'deepest_open';
+  return true;
+};
+
+/**
+ * Reads an inline footnote in place of the plugin's rule, which saves it only
+ * after the footnotes in its text: the first one gets the same number and its
+ * text is lost. After the limit they stay text: placing tens of thousands
+ * freezes the page.
+ * @param {any} state - Parser inline state
+ * @param {boolean} silent - Whether the parser is probing for a footnote
+ * @returns {boolean} Whether a complete footnote was recognized
+ */
+export const footnoteInlineRule = (state, silent) => {
+  const { env, md, pos, posMax, src } = state;
+  const count = env.footnotes?.list?.length ?? 0;
+  if (
+    !src.startsWith('^[', pos) ||
+    count >= MARKDOWN_LIMITS.maxInlineFootnotes
+  ) {
+    return false;
+  }
+  const end = md.helpers.parseLinkLabel(state, pos + 1);
+  if (end < 0) {
+    return false;
+  }
+  if (!silent) {
+    const content = src.slice(pos + 2, end);
+    /** @type {Token[]} */
+    const tokens = [];
+    env.footnotes ??= {};
+    env.footnotes.list ??= [];
+    const id = env.footnotes.list.push({ content, tokens }) - 1;
+    md.inline.parse(content, md, env, tokens);
+    state.push('footnote_ref', '', 0).meta = { id };
+  }
+  state.pos = end + 1;
+  state.posMax = posMax;
+  return true;
+};
+
+/**
+ * Moves footnote definitions out of the ones they are written in. The plugin
+ * reads one at a time and loses the text before a nested one.
+ * @param {any} state - Parser core state
+ */
+export const footnoteDefinitionsRule = state => {
+  /** @type {Token[][]} */
+  const open = [[]];
+  /** @type {(Token[] | undefined)[]} */
+  const closed = [];
+  for (const token of state.tokens) {
+    if (token.type === 'footnote_reference_open') {
+      open.push([]);
+    }
+    open.at(-1)?.push(token);
+    if (token.type === 'footnote_reference_close') {
+      closed.push(open.pop());
+    }
+  }
+  state.tokens = [...open, ...closed].flat();
 };
 
 /**

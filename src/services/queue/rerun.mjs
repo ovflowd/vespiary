@@ -5,6 +5,7 @@ import {
   FALLBACK_BRANCH_PREFIX,
   HISTORY_STATES,
 } from '../constants.mjs';
+import { ownBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { rerunSource } from './continuation.mjs';
 import { rerunLinks } from './enqueue.mjs';
@@ -29,6 +30,7 @@ const requestedBranch = job => {
   const generated = [
     `${DEFAULT_BRANCH_PREFIX}${job.id}`,
     `${FALLBACK_BRANCH_PREFIX}${job.id}`,
+    ownBranch(job.id),
   ];
 
   return job.branch && !generated.includes(job.branch) ? job.branch : null;

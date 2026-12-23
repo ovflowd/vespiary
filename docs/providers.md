@@ -151,12 +151,15 @@ An agent can write its copy, so Vespiary checks it before it goes to the account
   can't be told apart there.
 - Only the tokens and what belongs with them are copied, never other settings in the file.
 - A cleared login is never copied, nor is anything from a job that ended because it was signed out.
+- If another CLI clears the account's login after a job renewed it, the account gets that login back
+  from a job that still holds it. This happens once, because a login cleared again was refused itself.
 
 An agent needs a working login, so a hostile one can always use it up and sign the account out.
 
 If a job is refused because its login was renewed elsewhere, it goes back to the queue without using
 up an attempt and starts with the new login. The account counts as signed out only when its own
-newest login is refused.
+newest login is refused. Only the CLI's own message about its login counts. A 403, which can also
+mean a refused model or region, and text that quotes another service do not.
 
 Jobs in the account's own folder, and an orchestrator in headless mode, get the same second try.
 There Vespiary can't tell whether their own CLI or another one renewed the login, so a second refusal
@@ -458,6 +461,32 @@ login without Vespiary's MCP tools.
 With Grok Build, only the orchestrator runs with `--trust`, so only it reads `AGENTS.md`. In a job,
 trust would also load the checkout's own MCP servers, hooks and permission rules, so Grok Build jobs
 ignore a repository's `AGENTS.md`.
+
+Grok Build allows Git inspection, file reads, searches, directory listings and project checks.
+Writable jobs use `acceptEdits`. Reviews and read-only jobs use `dontAsk` with editing tools
+disabled. They run in Grok's read-only sandbox (requires bubblewrap on Linux) unless Vespiary
+already confines them in a disposable review export.
+
+Vespiary allows exact commands from the merge queue and Git landing checks when each argument
+is a simple word. The checkout's `test`, `lint` and `typecheck` scripts enable their npm commands.
+Scripts starting with `node --test` or `tsc` also enable `node --test` or `npx tsc`.
+
+A `permission required` error stops the job on the first attempt, even if Grok exits successfully.
+Review the command before adding a rule in **Settings → Agents → Grok → Allowed commands** or on
+Grok's row in **Integrations → Agents**. For example, to allow a Cargo test prefix, run
+
+```sh
+vespiary config set providers.grok.allowRules '["Bash(cargo test)"]'
+```
+
+These rules apply across projects, including reviews. Plain commands match prefixes, including
+longer words. A glob like `Bash(cargo test *)` requires a space before further arguments.
+Upgrades remove `--always-approve`, its aliases `--yolo` and `--dangerously-skip-permissions`, and
+`bypassPermissions` from Grok's extra arguments. Settings no longer accept them there.
+Grok through OpenCode uses OpenCode's permissions.
+
+To check a local Grok Build binary against a model stub, set `VESPIARY_TEST_GROK` to its absolute
+path and run `node --test src/providers/grok/__tests__/contract.test.mjs`.
 
 ## GitHub Copilot
 

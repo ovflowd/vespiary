@@ -1,13 +1,14 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton, CopyButton } from '../components/buttons.mjs';
-import { confirmAction } from '../components/dialog.mjs';
+import { DialogActions, Modal, confirmAction } from '../components/dialog.mjs';
 import { TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
 import { RowAction } from '../components/row-actions.mjs';
 import { Toggletip } from '../components/tooltip.mjs';
 import { api } from '../lib/api.mjs';
 import { useDraftValue } from '../lib/draft-scope.mjs';
+import { useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { bulkScope } from './followup-filters.mjs';
@@ -37,12 +38,13 @@ export function FindingActions({
 }) {
   const key = group ? groupDraftKey(group) : `finding:${items[0].id}`;
   const [reason, setReason] = useDraftValue(bulk ? 'bulk' : key, '');
+  const [request, setRequest] = useState(/** @type {any[] | null} */ (null));
   const ids = items.map(item => item.id);
   const { queueable, exportable } = bulkScope(items, ids);
   const exportHint = items.some(item => item.privateContext)
     ? 'Private findings cannot be published.'
     : 'Connect a GitHub or GitLab account to each project’s original repository in Git settings.';
-  /** @param {'job'|'export'|'dismiss'} action - Selected operation */
+  /** @param {'export'|'dismiss'} action - Selected operation */
   const run = async action => {
     await perform(action, items, reason, refresh);
     if (action === 'dismiss') {
@@ -57,8 +59,9 @@ export function FindingActions({
       icon="robot"
       opensDialog
       denied=${queueable ? null : 'Select up to 100 findings from one project.'}
-      onClick=${() => run('job')}
+      onClick=${() => setRequest(items)}
     />
+    ${request && html`<${JobRequest} items=${request} close=${() => setRequest(null)} refresh=${refresh} />`}
     <${RowAction}
       labelled=${bulk}
       icon="upload"
@@ -96,69 +99,86 @@ export const MoreActions = ({ item }) =>
       /></div
   ><//>`;
 
-/** @param {{items:any[],onInput:(note:string)=>void}} props - What the job gets, and the person's decision for it */
-function JobRequest({ items, onInput }) {
-  const [note, setNote] = useState('');
-  return html`<div class="stack">
-    <p>
-      One job in ${items[0].project} checks
-      ${items.length === 1 ? 'this follow-up' : `these ${items.length} follow-ups`}
-      against the code, closes what is fixed already and fixes the rest on one
-      branch.
-    </p>
-    <${TextField}
-      label="Your decision (optional)"
-      hint="The agent gets this with the reports."
-      multiline
-      rows=${3}
-      value=${note}
-      onInput=${(/** @type {string} */ text) => {
-        setNote(text);
-        onInput(text);
-      }}
-    />
-  </div>`;
+/** @param {{items:any[],close:()=>void,refresh:()=>void}} props - Selection captured when opening the job form */
+function JobRequest({ items, close, refresh }) {
+  const ids = items.map(item => item.id);
+  const [note, setNote] = useDraftValue(
+    `decision:${ids.toSorted().join(',')}`,
+    ''
+  );
+  const invalid = note.trim().length > 2000;
+  const submit = useSubmit(
+    async () => {
+      await api.post('/followups/job', { ids, ...(note && { note }) });
+    },
+    {
+      /** Clear only the submitted draft, even if the row has unmounted. */
+      onSaved: () => setNote(current => (current === note ? '' : current)),
+      /** Refresh the selection after the job is queued. */
+      onSuccess: () => {
+        close();
+        refresh();
+      },
+    }
+  );
+  return html`<${Modal}
+    open
+    title="Fix with an agent?"
+    busy=${submit.busy}
+    onClose=${close}
+    onSubmit=${(/** @type {SubmitEvent} */ event) => !invalid && submit.onSubmit(event)}
+  >
+    <div class="stack" data-draft-retained>
+      <p>
+        One job in ${items[0].project} checks
+        ${items.length === 1 ? 'this follow-up' : `these ${items.length} follow-ups`}
+        against the code, closes what is fixed already and fixes the rest on one
+        branch.
+      </p>
+      <${TextField}
+        label="Your decision (optional)"
+        hint="The agent gets this with the reports."
+        multiline
+        rows=${3}
+        value=${note}
+        onInput=${setNote}
+        error=${invalid ? 'Use at most 2,000 characters.' : null}
+      />
+      ${submit.error && html`<div class="error" role="alert">${submit.error}</div>`}
+      <${DialogActions}
+        label="Queue job"
+        disabled=${invalid || submit.busy}
+        onCancel=${close}
+      /></div
+  ><//>`;
 }
 
-/** @param {'job'|'export'|'dismiss'} action - Apply only to the selection at confirmation time
+/** @param {'export'|'dismiss'} action - Apply only to the selection at confirmation time
  * @param {any[]} items - Selected rows
  * @param {string} reason - Dismissal note
  * @param {()=>void} refresh - Reload registry */
 async function perform(action, items, reason, refresh) {
   const ids = items.map(item => item.id);
-  let note = '';
-  if (action !== 'dismiss') {
-    const job = action === 'job';
+  if (action === 'export') {
     const confirmed = await confirmAction({
-      title: job ? 'Fix with an agent?' : 'Export as issue?',
-      body: job
-        ? html`<${JobRequest}
-            items=${items}
-            onInput=${(/** @type {string} */ text) => {
-              note = text;
-            }}
-          />`
-        : `Publish ${items.length} finding(s) as separate issues in their connected repositories.`,
-      confirmLabel: job ? 'Queue job' : 'Export',
+      title: 'Export as issue?',
+      body: `Publish ${items.length} finding(s) as separate issues in their connected repositories.`,
+      confirmLabel: 'Export',
     });
     if (!confirmed) {
       return;
     }
   }
   try {
-    if (action === 'job') {
-      await api.post('/followups/job', { ids, ...(note && { note }) });
-    } else {
-      for (const id of ids) {
-        if (action === 'export') {
-          await api.post(`/followups/${encodeURIComponent(id)}/export`, {
-            issue: true,
-          });
-        } else {
-          await api.post(`/followups/${encodeURIComponent(id)}/dismiss`, {
-            reason,
-          });
-        }
+    for (const id of ids) {
+      if (action === 'export') {
+        await api.post(`/followups/${encodeURIComponent(id)}/export`, {
+          issue: true,
+        });
+      } else {
+        await api.post(`/followups/${encodeURIComponent(id)}/dismiss`, {
+          reason,
+        });
       }
     }
   } finally {

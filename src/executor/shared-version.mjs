@@ -52,80 +52,12 @@ export async function changedPaths(run, from, to) {
   return new Set(fields(out));
 }
 
-/** @param {Run} run - Protected Git
- * @param {string[]} args - Command and revisions
- * @returns {Promise<[string,string][]>} Old and new names of the files they rename */
-async function renamed(run, [command, ...args]) {
-  const out = await run([
-    command,
-    '-z',
-    '-M',
-    '-l7000',
-    '--diff-filter=R',
-    '--name-status',
-    ...args,
-  ]);
-  const rows = fields(out);
-  return Array.from({ length: rows.length / 3 }, (_, i) => [
-    rows[i * 3 + 1],
-    rows[i * 3 + 2],
-  ]);
-}
-
-/** Git's merge applies a change to the new name of a renamed file.
- * @param {Run} run - Protected Git
- * @param {string} from - Commit
- * @param {string} to - Commit
- * @returns {Promise<Map<string,string>>} New name by old name */
-export async function renames(run, from, to) {
-  const pairs = await renamed(run, ['diff-tree', '-r', from, to]);
-  return new Map(pairs);
-}
-
-/** @param {Run} run - Protected Git
- * @param {Range & {shared:string}} range - Target, reviewed range and version both sides know
- * @returns {Promise<(paths:Iterable<string>)=>Set<string>>} Adds every other name of the files on either side */
-export async function fileNames(run, { base, head, fork, shared }) {
-  const history = await renamed(run, [
-    'log',
-    '--no-show-signature',
-    '--format=',
-    '--max-parents=1',
-    base,
-    head,
-    `^${fork}`,
-  ]);
-  const pairs = [...history];
-  // A file can also move in two commits, or in a merge.
-  for (const [from, to] of [
-    [fork, shared],
-    [shared, base],
-    [shared, head],
-  ]) {
-    const moved = await renames(run, from, to);
-    pairs.push(...moved);
-  }
-  return paths => {
-    const names = new Set(paths);
-    let size;
-    do {
-      ({ size } = names);
-      for (const pair of pairs) {
-        if (pair.some(name => names.has(name))) {
-          pair.forEach(name => names.add(name));
-        }
-      }
-    } while (names.size > size);
-    return names;
-  };
-}
-
 /** The last version both sides know: the start of the review plus everything
  * the work has in common with the target. Merging from here never undoes what
  * the target did later.
  * @param {Run} run - Protected Git
  * @param {Range} range - Target and reviewed range
- * @returns {Promise<{shared:string,unclear:Set<string>}>} A commit, and the paths on which its own parts disagree */
+ * @returns {Promise<string>} A commit. Where its own parts disagree it holds conflict markers, which no landing can match */
 export async function sharedVersion(run, { base, head, fork }) {
   const found = await run(['merge-base', '--all', base, head]);
   const list = await run([
@@ -137,12 +69,9 @@ export async function sharedVersion(run, { base, head, fork }) {
   const tips = list.trim().split('\n');
   const [first = fork, ...others] = tips.filter(tip => tip !== fork);
   let shared = first;
-  /** @type {Set<string>} */
-  let unclear = new Set();
   /** @param {string[]} args - Options and the two versions */
   const join = async (...args) => {
-    const { tree, conflicts } = await mergeTree(run, base, args);
-    unclear = unclear.union(conflicts);
+    const { tree } = await mergeTree(run, base, args);
     const commit = await run([
       '-c',
       'user.name=Vespiary',
@@ -164,5 +93,34 @@ export async function sharedVersion(run, { base, head, fork }) {
     // landed. Where the two disagree, only the target's side is shared.
     await join('-X', 'theirs', fork, shared);
   }
-  return { shared, unclear };
+  return shared;
+}
+
+/** Files the work changed itself. In all others it only holds what the target
+ * had when the work last merged it.
+ * @param {Run} run - Protected Git
+ * @param {Range} range - Target and reviewed range
+ * @param {string} shared - Last version both sides know
+ * @returns {Promise<Set<string>|undefined>} Unknown if the target contains commits of the work, because they look like its own */
+export async function ownPaths(run, { base, head, fork }, shared) {
+  const line = ['rev-list', '--first-parent', head, `^${fork}`];
+  const all = await run(line);
+  const unlanded = await run([...line, `^${base}`]);
+  if (all !== unlanded) {
+    return;
+  }
+  const out = await run([
+    'log',
+    '-c',
+    '-z',
+    '--no-show-signature',
+    '--format=',
+    '--name-only',
+    '--no-renames',
+    head,
+    `^${fork}`,
+    `^${base}`,
+  ]);
+  const edited = await changedPaths(run, shared, head);
+  return edited.union(new Set(fields(out)));
 }

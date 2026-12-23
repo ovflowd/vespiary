@@ -9,6 +9,8 @@ import {
 import {
   ASK,
   CONTINUATION,
+  CREDENTIAL,
+  CREDENTIAL_FILE,
   DENY,
   EDIT_ASK,
   EDIT_ASK_IN_COMMAND,
@@ -157,7 +159,9 @@ const askReasons = (command, rules) => {
   return [
     changesConfig ? REASONS.configChange : null,
     ghApiReason(command.flat),
-    RAW_GITHUB_API.every(pattern => pattern.test(command.flat))
+    RAW_GITHUB_API.every(pattern => pattern.test(command.flat)) &&
+    (CREDENTIAL.test(command.flat) ||
+      command.segments.some(segment => CREDENTIAL_FILE.test(segment)))
       ? REASONS.rawGithubApi
       : null,
     ...ASK.filter(([pattern]) => pattern.test(active)).map(([, why]) => why),

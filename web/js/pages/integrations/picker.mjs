@@ -55,7 +55,7 @@ const AddedElsewhere = ({ kind, onDone }) =>
             ${kind.label} runs on each node. Set the model it serves with the
             command below or in
             <a href=${href(settingsPath('providers', kind.kind))}
-              >Settings → providers</a
+              >Settings → Agents</a
             >.
           </p>`
     }

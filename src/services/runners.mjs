@@ -219,11 +219,14 @@ const addPool = async (deps, input) => {
   let secretRef = null;
 
   if (data.secret) {
-    const secret = await deps.secretsService.create({
-      kind: 'runner-environment',
-      label: `runner pool ${name}`,
-      value: data.secret,
-    });
+    const secret = await deps.secretsService.create(
+      {
+        kind: 'runner-environment',
+        label: `runner pool ${name}`,
+        value: data.secret,
+      },
+      'owned'
+    );
 
     secretRef = secret.ref;
   }
@@ -374,22 +377,16 @@ const setSecret = async (deps, idOrName, value) => {
   const pool = await getPool(deps, idOrName);
 
   runnerKind(pool.kind).checkSecret?.(value);
-  const row = await poolRow(deps, pool.id);
-  let ref = row.secret_ref;
 
-  if (ref) {
-    await deps.secretsService.update(refToId(String(ref)), value);
-  } else {
-    const secret = await deps.secretsService.create({
+  await deps.tx.run(async () => {
+    const row = await poolRow(deps, pool.id);
+    const ref = await deps.secretsService.replace(row.secret_ref ?? null, {
+      user: { table: 'runner_pools', id: pool.id },
       kind: 'runner-environment',
       label: `runner pool ${pool.name}`,
       value,
     });
 
-    ref = secret.ref;
-  }
-
-  await deps.tx.run(async () => {
     await deps.store.run(
       `UPDATE runner_pools SET secret_ref = ?, secret_version = secret_version + 1, updated_at = ? WHERE id = ?`,
       [ref, deps.clock.now(), pool.id]
@@ -461,7 +458,7 @@ const removePool = async (deps, idOrName, options = {}) => {
   });
 
   if (options.deleteSecret && row.secret_ref) {
-    await deps.secretsService.remove(refToId(String(row.secret_ref)));
+    await deps.secretsService.release(refToId(String(row.secret_ref)));
   }
 
   return { tokenScopes: slots.map(slot => `runner:${pool.id}/${slot.n}`) };

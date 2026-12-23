@@ -319,12 +319,25 @@ const packageNames = packages => {
 };
 
 /**
+ * What to judge a request by that Vespiary cannot check: a summary can cut
+ * the command it is about, and a list leaves a long one out of the detail.
+ *
+ * @param {{ detail?: Record<string, any>, omitted?: string[] }} approval - The
+ * approval
+ * @returns {string} What to do before deciding
+ */
+const whatToRead = ({ detail, omitted }) =>
+  typeof detail?.command === 'string' || omitted?.includes('command')
+    ? 'read the whole command under Details'
+    : 'judge it by the summary';
+
+/**
  * What approving an approval does, as far as Vespiary knows: for its own
  * kinds, what it then does itself; for any other, that the requester is told
  * yes and acts on its own.
  *
- * @param {{ kind: string, requestedBy: string, detail: Record<string, any> }}
- * approval - The approval
+ * @param {{ kind: string, requestedBy: string, detail: Record<string, any>,
+ * omitted?: string[] }} approval - The approval
  * @param {ApprovalContext} [context] - The write back and the node, when found
  * @returns {ApprovalEffect} The effect
  */
@@ -379,7 +392,7 @@ export const approvalEffect = (approval, context = {}) => {
       };
     default:
       return {
-        text: `Says yes to ${actorOf(approval.requestedBy).name}, which goes ahead on its own. Vespiary can’t check what that does, so judge it by the summary.`,
+        text: `Says yes to ${actorOf(approval.requestedBy).name}, which goes ahead on its own. Vespiary can’t check what that does, so ${whatToRead(approval)}.`,
         tone: 'info',
       };
   }

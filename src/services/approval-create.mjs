@@ -1,6 +1,8 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newApprovalRef, newId } from '#core/ids.mjs';
+import { displayCommand } from '#security/call-text.mjs';
+import { MASKED_TOKEN } from '#security/patterns.mjs';
 
 import { expireRow } from './approval-expiry.mjs';
 import { createApprovalSchema, scrubApproval } from './approval-input.mjs';
@@ -75,6 +77,35 @@ const assertJobExists = async ({ store }, jobId) => {
   }
 };
 
+/**
+ * Masks what a caller asks for. A command that masking would hide a part of is
+ * refused instead: whoever asked may run all of it after a yes. So is one
+ * whose token the gate hook of an older satellite has masked itself.
+ *
+ * @param {z.output<typeof createApprovalSchema>} data - Validated input
+ * @returns {void}
+ */
+const scrubRequest = data => {
+  const { command } = data.detail;
+  scrubApproval(data);
+
+  if (command === undefined || command === null) {
+    return;
+  }
+  if (typeof command !== 'string') {
+    throw invalid('detail.command must be one string: the whole command');
+  }
+  if (
+    data.detail.command !== command ||
+    (data.kind === 'gate' && MASKED_TOKEN.test(command))
+  ) {
+    throw invalid(
+      `an approver would not see the whole command, only: ${data.detail.command}. Leave out what looks like a secret`
+    );
+  }
+  data.detail.command = displayCommand(command);
+};
+
 /** @param {ServiceDeps} deps - Transaction and audit
  * @param {z.output<typeof createApprovalSchema>} data - Stored request
  * @param {{id:string,ref:string,expiresAt:number}} receipt - Approval identity and deadline */
@@ -135,7 +166,7 @@ export const create = async (deps, input, origin = {}) => {
   const data = parseInput(createApprovalSchema, input, 'approval');
 
   if (!origin.system) {
-    scrubApproval(data);
+    scrubRequest(data);
   }
   if (SYSTEM_KINDS.has(data.kind) && !origin.system) {
     throw invalid(`approval kind ${data.kind} is reserved for Vespiary itself`);

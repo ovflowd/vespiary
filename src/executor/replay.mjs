@@ -11,9 +11,9 @@ import {
 } from './conflict-hunks.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 import {
-  assertReverts,
+  assertCommit,
+  assertReviewed,
   mergeReviewed,
-  prepareLanding,
 } from './landing-rule.mjs';
 import { protectIgnored } from './merge-work.mjs';
 import { compare } from './replay-compare.mjs';
@@ -174,8 +174,7 @@ export async function replay(context, input, options) {
   if (m.generateFrom) {
     await generatedOutputs(session, start);
   } else {
-    // An entry that needs the owner must not reach a repair model first.
-    const { shared } = await prepareLanding(run, { base, head, fork });
+    const shared = await sharedVersion(run, { base, head, fork });
     await protect(context, input, options, [base, head, `${shared}..${head}`]);
     await run(['reset', '--hard', base]);
     await applyRange(session, {
@@ -206,7 +205,7 @@ export async function applyApproved(context, input, options) {
   const range = { base, head, fork };
   await run(['merge-base', '--is-ancestor', fork, head]);
   if (m.mergeMethod === 'rebase') {
-    const { shared } = await sharedVersion(run, range);
+    const shared = await sharedVersion(run, range);
     await protect(context, input, options, [`${shared}..${head}`]);
     const commits = await replayCommits(run, true, head, shared);
     for (const commit of commits) {
@@ -215,11 +214,11 @@ export async function applyApproved(context, input, options) {
       if (staged) {
         await run(['commit', '-C', commit]);
       }
+      await assertCommit(run, commit, 'HEAD', staged ? 'HEAD^' : 'HEAD');
     }
-    await assertReverts(run, { ...range, result: 'HEAD' });
+    await assertReviewed(run, { ...range, result: 'HEAD' });
   } else {
     const tree = await mergeReviewed(run, range);
-    await assertReverts(run, { ...range, result: tree });
     const current = await run(['rev-parse', `${base}^{tree}`]);
     if (tree !== current.trim()) {
       await protect(context, input, options, [tree]);
@@ -244,7 +243,6 @@ export async function squash(context, input, options, commitLeftovers) {
   const start = await run(['rev-parse', 'HEAD']);
   const range = { base: start.trim(), head, fork };
   const tree = await mergeReviewed(run, range);
-  await assertReverts(run, { ...range, result: tree });
   await protect(context, input, options, [tree]);
   await context.run(['read-tree', '-m', '-u', 'HEAD', tree], options);
   const committed = await commitLeftovers(context, input, options);

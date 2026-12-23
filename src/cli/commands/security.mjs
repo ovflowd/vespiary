@@ -62,7 +62,7 @@ const printVerdict = (out, verdict) => {
 };
 
 /**
- * Asks the gate what it would decide for a command or a file access.
+ * Asks the gate which rules a command or a file access matches.
  *
  * @param {CommandContext} ctx - The command context
  * @param {string[]} words - The shell command's words
@@ -115,7 +115,7 @@ export const registerSecurityCommands = (io, program) => {
     .option('--path <path>', 'the file the tool would touch')
     .passThroughOptions()
     .description(
-      'what the gate would decide for a command or a file access (options go before the command)'
+      'which gate rules a command or a file access matches (options go before the command)'
     );
 
   bind(io, clientOptions(check), checkCommand);

@@ -176,18 +176,17 @@ export const complete = async (deps, id, token, result = {}) => {
 
     const now = clock.now();
     const { issueText, ...rest } = result.metadata ?? {};
-    const { metadata, pushError, pushSkipped } = completionOutcome(row, {
-      ...result,
-      metadata: { ...rest, reviewFiles },
-    });
+    const outcome = { ...result, metadata: { ...rest, reviewFiles } };
+    const { metadata, branch, ...push } = completionOutcome(row, outcome);
     await published(deps, row.project_id, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
-    await onCompletion(deps, row, { ...result, metadata }, now);
+    await onCompletion(deps, { ...row, branch }, { ...result, metadata }, now);
     await store.run(
-      `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
+      `UPDATE jobs SET state = 'succeeded', branch = ?, exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
          updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?
        WHERE id = ? AND lease_token = ?`,
       [
+        branch,
         result.exitCode ?? 0,
         result.resultSummary?.slice(0, RESULT_SUMMARY_MAX) ?? null,
         now,
@@ -218,8 +217,8 @@ export const complete = async (deps, id, token, result = {}) => {
       projectId: row.project_id,
       nodeId: row.lease_node,
       title: row.title,
-      branchNotPushed: Boolean(pushError || pushSkipped),
-      pushSkipped,
+      branchNotPushed: Boolean(push.pushError || push.pushSkipped),
+      pushSkipped: push.pushSkipped,
     });
   });
 

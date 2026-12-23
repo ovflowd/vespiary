@@ -1,6 +1,8 @@
 // oxlint-disable import/no-default-export -- The runner loads the default reporter export.
 import { relative } from 'node:path';
 
+import { recordProgress } from './gate-progress.mjs';
+
 /** @param {string|boolean} skip - Reason supplied to the Node test runner */
 const reasonFor = skip =>
   typeof skip === 'string' ? skip : 'no reason supplied';
@@ -17,6 +19,7 @@ export default async function* report(events) {
   let complete = false;
   let blocked = false;
   for await (const event of events) {
+    recordProgress(event);
     if (event.type === 'test:summary' && !event.data.file) {
       complete = event.data.counts.tests > 0;
       blocked ||= event.data.counts.cancelled > 0;

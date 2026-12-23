@@ -122,6 +122,7 @@ const ChipsInput = ({
       <input
         list=${suggestions ? `${id}-options` : undefined}
         id=${id}
+        ref=${!entry && !draftState ? (/** @type {HTMLInputElement|null} */ input) => input?.setCustomValidity(draft.trim() ? 'Add or clear the unfinished entry before saving.' : '') : undefined}
         value=${draft}
         placeholder=${placeholder}
         aria-describedby=${[noteId, hintId].filter(Boolean).join(' ') || undefined}

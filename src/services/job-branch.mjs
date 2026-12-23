@@ -4,9 +4,18 @@ import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { invalid } from '#core/errors.mjs';
 
+import { DEFAULT_BRANCH_PREFIX } from './constants.mjs';
+
 /** @import {Project} from './types.d.ts' */
 
 export const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
+
+/** Where a fix goes when the branch of its series cannot take it. The name does
+ * not prove who pushed it, since **Queue fix** names branches after the job it
+ * fixes. A remote with a branch named `vespiary` refuses it.
+ * @param {string} id - Fix job
+ * @returns {string} Branch */
+export const ownBranch = id => `${DEFAULT_BRANCH_PREFIX}${id}-r1`;
 
 /**
  * Snapshot the project's branch rules for enqueue and the fresh push grant.

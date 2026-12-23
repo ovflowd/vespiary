@@ -1,13 +1,15 @@
 import { join } from 'node:path';
 
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { writeJsonAtomic } from '#core/fs.mjs';
 import { every } from '#core/schedule.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { codexUsageReader } from '#providers/codex/live-usage.mjs';
 
 import { LIVE_USAGE_FILE, LIVE_USAGE_MS } from './constants.mjs';
 import { createOutputCollector } from './output-collector.mjs';
 
-/** @import { ChildrenEnd, CollectedOutput, OutputCollector, WrapperRun } from './types.d.ts' */
+/** @import { ChildrenEnd, CollectedOutput, JobStatus, OutputCollector, WrapperRun } from './types.d.ts' */
 
 /**
  * Publish usage from the wrapper, which can read the agent's login home even
@@ -77,4 +79,49 @@ export const collectJobOutput = async (run, runChildren) => {
   }
   const output = await snapshot(true);
   return { ended, output };
+};
+
+/**
+ * The status the daemon reads: how the agent ended, why, and what it produced.
+ *
+ * @param {WrapperRun} run - The launch
+ * @param {ChildrenEnd} ended - How the children ended
+ * @param {CollectedOutput} output - What the agent's output held
+ * @returns {Omit<JobStatus, 'resultText' | 'startedAt' | 'finishedAt'>} The
+ * status, without result text and times
+ */
+export const describeExit = (run, { exit, setupError, reason }, output) => {
+  const setupFailed =
+    setupError !== null &&
+    (reason === 'exit' || setupError.startsWith('blocked: gate failing'));
+  /** @type {JobStatus['reason']} */
+  let finalReason = reason;
+  let error = output.lastError;
+  if (setupFailed) {
+    finalReason = 'setup-error';
+    error = setupError;
+  } else if (exit.configurationError) {
+    finalReason = 'provider-config';
+    error = exit.configurationError;
+  } else if (cliMissing(exit, run.spec.command, run.env, run.spec.cwd)) {
+    finalReason = 'spawn-error';
+    error = missingCliMessage(run.adapter?.label ?? run.spec.command);
+  } else if (exit.spawnError) {
+    finalReason = 'spawn-error';
+    error = `could not start ${run.spec.command}: ${exit.spawnError}`;
+  }
+
+  return {
+    attempt: run.spec.attempt,
+    exitCode: exit.code,
+    signal: exit.signal,
+    reason: finalReason,
+    error: error ? scrubText(error, Infinity, run.env.VESPIARY_TOKEN) : null,
+    isError: output.isError || Boolean(exit.configurationError),
+    sessionId: output.sessionId,
+    usage: output.usage.map(entry => ({
+      ...entry,
+      model: entry.model ?? run.spec.model,
+    })),
+  };
 };

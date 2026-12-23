@@ -1,6 +1,7 @@
 import { modelId } from '#config/fields.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+import { ownBranch } from './job-branch.mjs';
 import { seriesMetrics } from './review/metrics.mjs';
 import { findingsVerdict, structuredVerdict } from './review/reports.mjs';
 import { parseVerdict } from './review/verdict.mjs';
@@ -137,6 +138,15 @@ export const toLeasedJob = row => ({
       memoryCeiling: Number(row.memory_ceiling),
     }),
 });
+/** A fix that could not use the branch of its series was pushed to its own.
+ * @param {Row} row - Leased job
+ * @param {Record<string,unknown>} metadata - Result of this run
+ * @returns {string|null} The branch that has the commit */
+const pushedBranch = (row, { pushed, mergeBranch }) =>
+  pushed === true && mergeBranch === ownBranch(row.id)
+    ? mergeBranch
+    : (row.branch ?? null);
+
 /** Never accept evidence supplied as enqueue metadata.
  * @param {Row} row - Leased job
  * @param {import('./types.d.ts').JobResult} result - Executor outcome */
@@ -161,6 +171,7 @@ export function completionOutcome(row, result) {
     'targetConflicts',
     'mergeSource',
     'mergeBranch',
+    'landedTip',
     'mergeReport',
     'replay',
     'subjectBody',
@@ -171,7 +182,7 @@ export function completionOutcome(row, result) {
   if (row.kind === 'review') {
     recordReviewOutcome(row, result, metadata);
   }
-  return branchOutcome(metadata);
+  return { ...branchOutcome(metadata), branch: pushedBranch(row, metadata) };
 }
 
 /** @param {Row} row - Leased review

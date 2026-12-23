@@ -46,21 +46,54 @@ export async function rewrite(root, path, edit) {
   }
 }
 
+/** @param {string} text - One side of a conflict
+ * @returns {string[]|undefined} Its list entries with their wrapped and nested lines, unknown if it holds anything else */
+function listEntries(text) {
+  const parts = text.split(/^(?=[-*+]\s)/m).filter(part => part.trim());
+  const complete = parts.every(part =>
+    part
+      .split('\n')
+      .every((line, i) => (i ? /^(?:\s|$)/ : /^[-*+]\s/).test(line))
+  );
+  return complete ? parts.map(part => part.trimEnd()) : undefined;
+}
+
+/** @param {Hunk} h - Conflict in which both sides only add something
+ * @returns {string|undefined} The entries of the target as they are, then the new ones */
+function combined({ path, main, incoming, after }) {
+  if (path === 'src/store/migrations/index.mjs') {
+    const left = main.trimEnd().split(/\r?\n/);
+    const right = incoming.trimEnd().split(/\r?\n/);
+    const known = /^(?:import .* from ['"].*\d+_.*|\s*\w+,)$/;
+    return [...left, ...right].every(s => known.test(s))
+      ? `${[...left, ...right.filter(s => !left.includes(s))].join('\n')}\n`
+      : undefined;
+  }
+  // Git leaves out what both sides end with, which can be the rest of an entry.
+  if (!/\.md$/i.test(path) || /^[^\S\n]+\S/.test(after)) {
+    return;
+  }
+  const left = listEntries(main);
+  const right = listEntries(incoming);
+  if (left && right) {
+    const added = right.filter(entry => !left.includes(entry));
+    const end = main.trimEnd().length;
+    const all = end ? [main.slice(0, end), ...added] : added;
+    return all.join('\n') + (main.slice(end) || '\n');
+  }
+}
+
 /** @param {Hunk} h - Two conflicting edits
  * @param {string} base - What both sides changed, empty for two additions */
-async function deterministic({ path, main, incoming }, base) {
+async function deterministic(h, base) {
+  const { path, main, incoming } = h;
+  const both = base ? undefined : combined(h);
+  if (both) {
+    return both;
+  }
   const left = main.trimEnd().split(/\r?\n/),
     right = incoming.trimEnd().split(/\r?\n/);
   const lines = [...left, ...right];
-  if (
-    !base &&
-    ((/\.md$/i.test(path) && lines.every(s => /^[-*+]\s/.test(s))) ||
-      (path === 'src/store/migrations/index.mjs' &&
-        lines.every(s => /^(?:import .* from ['"].*\d+_.*|\s*\w+,)$/.test(s))))
-  ) {
-    const added = right.filter(s => !left.includes(s));
-    return `${[...left, ...added].join('\n')}\n`;
-  }
   if (!/\.[cm]?[jt]sx?$/.test(path) || lines.some(s => s.includes('`'))) {
     return;
   }

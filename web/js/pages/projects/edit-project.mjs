@@ -191,7 +191,7 @@ export const EditProject = ({
         checked=${draft.pushBranches}
         onChange=${set('pushBranches')}
       />
-      ${project.ci && html`<${CiSettings} value=${{ ...project.ci.settings, ...draft.preferences.ci }} onChange=${(/** @type {any} */ ci) => set('preferences')({ ...draft.preferences, ci })} />`}
+      ${project.ci && html`<${CiSettings} form=${form} value=${{ ...project.ci.settings, ...draft.preferences.ci }} onChange=${(/** @type {any} */ ci) => set('preferences')({ ...draft.preferences, ci })} />`}
       ${panes}
       <${DraftStatus} form=${form} />
       <${FormError}

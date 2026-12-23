@@ -3,6 +3,7 @@
 /**
  * Prefer the adapter's decision, HTTP status or error code. Older rows and
  * CLI diagnostics may have only a message, including the account home path.
+ * A 403 refuses a model, a region or a permission, not the login.
  * @param {string} text - Diagnostic
  * @param {Partial<AccountTestResult>} [result] - Provider evidence
  * @returns {AccountFailure} Recovery category
@@ -14,7 +15,7 @@ export const classifyFailure = (text, { failure, status, code } = {}) => {
   if (status === 429) {
     return 'limit';
   }
-  if (status === 401 || status === 403) {
+  if (status === 401) {
     return 'auth';
   }
   if (code) {
@@ -30,9 +31,7 @@ export const classifyFailure = (text, { failure, status, code } = {}) => {
       return 'limit';
     }
     if (
-      /^(?:401|403|authentication_error|invalid_api_key|unauthorized)$/i.test(
-        code
-      )
+      /^(?:401|authentication_error|invalid_api_key|unauthorized)$/i.test(code)
     ) {
       return 'auth';
     }
@@ -59,7 +58,8 @@ export const classifyFailure = (text, { failure, status, code } = {}) => {
     return 'network';
   }
   if (
-    /\b(?:HTTP|status)(?:\s*[:=]\s*|\s+)40[13]\b|unauthori[sz]ed|not logged in|not signed in|sign[ -]in (?:expired|required)|authentication (?:failed|required)|invalid credentials|login required|please log in|unauthenticated|invalid (?:api )?key|key rejected|credential rejected|no credential|oauth token|(?:expired|invalid) (?:token|credentials?)|(?:token|credentials?|session) (?:has )?expired/i.test(
+    !/\b403\b/.test([status, code, text].join(' ')) &&
+    /\b(?:HTTP|status)(?:\s*[:=]\s*|\s+)401\b|unauthori[sz]ed|not logged in|not signed in|sign[ -]in (?:expired|required)|authentication (?:failed|required)|invalid credentials|login required|please log in|unauthenticated|invalid (?:api )?key|key rejected|credential rejected|no credential|oauth token|(?:expired|invalid) (?:token|credentials?)|(?:token|credentials?|session) (?:has )?expired/i.test(
       text
     )
   ) {

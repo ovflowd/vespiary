@@ -8,7 +8,7 @@ import { ACCOUNT_ERROR_MAX } from './constants.mjs';
 import { forUpdate, fromFlag, fromJson, num } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Account, AccountsDeps, AccountTester, AccountTestResult } from './types.d.ts' */
+/** @import { Account, AccountFailure, AccountsDeps, AccountTester, AccountTestResult } from './types.d.ts' */
 
 /**
  * Old fetch diagnostics can quote a truncated credential.
@@ -109,18 +109,21 @@ const lockedCredential = async ({ store, secretsService }, id) => {
  * @param {AccountsDeps} deps - Services
  * @param {string} id - Account id
  * @param {string|null} error - Message or null to clear
- * @param {number} [until] - Usage reset
+ * @param {{until?:number,failure?:AccountFailure}} [known] - Usage reset, and what kind of error it is if the message alone does not tell
  * @returns {Promise<void>}
  */
-const recordError = (deps, id, error, until) =>
+const recordError = (
+  deps,
+  id,
+  error,
+  { until, failure = classifyFailure(error ?? '') } = {}
+) =>
   deps.tx.run(async () => {
     const secret = await lockedCredential(deps, id);
     if (secret === undefined) {
       return;
     }
     const detail = error === null ? null : accountDetail(error, secret.value);
-    const failure =
-      until === undefined ? classifyFailure(error ?? '') : 'limit';
     await deps.store.run(
       `UPDATE accounts SET last_error = ?, last_error_at = ?, last_error_class = ?,
        cooldown_until = COALESCE(?, cooldown_until) WHERE id = ?`,
@@ -138,9 +141,11 @@ const recordError = (deps, id, error, until) =>
  * @param {AccountsDeps} deps - Services
  * @param {string} id - Account id
  * @param {string|null} error - Message or null to clear
+ * @param {AccountFailure} [failure] - What kind of error it is, unless the message tells
  * @returns {Promise<void>}
  */
-export const setError = (deps, id, error) => recordError(deps, id, error);
+export const setError = (deps, id, error, failure) =>
+  recordError(deps, id, error, { failure });
 
 /**
  * @param {AccountsDeps} deps - Services
@@ -149,7 +154,7 @@ export const setError = (deps, id, error) => recordError(deps, id, error);
  * @returns {Promise<void>}
  */
 export const setCooldown = (deps, id, { until, error }) =>
-  recordError(deps, id, error, until);
+  recordError(deps, id, error, { until, failure: 'limit' });
 
 /**
  * @param {string|null} value - Credential or CLI login

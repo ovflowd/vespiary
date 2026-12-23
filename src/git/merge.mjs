@@ -14,6 +14,7 @@ import {
 import { rejectDuplicate } from './equivalence.mjs';
 import { leaseKey } from './queue-lease.mjs';
 import { policyFor, commitRoot } from './queue-policy.mjs';
+import { unchanged } from './queue-retry.mjs';
 import { readLane, saveLane, reviewed, sourceBranch } from './queue-state.mjs';
 import { summary } from './queue-summary.mjs';
 import { resolveOutcome } from './reconcile.mjs';
@@ -22,7 +23,7 @@ import { restored } from './repair-origin.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
  * @typedef {{project:string,id:string,head:string,review:string,autopilot?:boolean}} Enrollment
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string,finishedAt?:number,history?:string[],direct?:boolean,stackedOn?:string,repair?:import("./repair.mjs").Repair,range?:{bases:string[],base?:string},unverified?:string,netRange?:boolean,reworked?:boolean,deferred?:string,batch?:import("./batch.mjs").Batch,leader?:string,solo?:boolean,gate?:import("./gate-repair.mjs").Gate}} Entry
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,settled?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string,finishedAt?:number,history?:string[],direct?:boolean,stackedOn?:string,repair?:import("./repair.mjs").Repair,range?:{bases:string[],base?:string},unverified?:string,netRange?:boolean,reworked?:boolean,deferred?:string,repairs?:string[],batch?:import("./batch.mjs").Batch,leader?:string,solo?:boolean,gate?:import("./gate-repair.mjs").Gate}} Entry
  * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,pauseReason?:string,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
 export { readLane, saveLane, reviewed };
@@ -88,7 +89,10 @@ export async function lanes(ctx) {
                 until: lease.until,
               }
             : undefined,
-        entries: summary(lane, ctx.clock.now()),
+        entries: summary(lane, ctx.clock.now()).map(e => ({
+          ...e,
+          unchanged: unchanged(e, policy),
+        })),
         approvalHours: policy.approvalHours,
         approvalMode: policy.approvalMode,
         commitRoot: commitRoot(p.source),
@@ -190,7 +194,8 @@ async function fix(ctx, lane, job, actor) {
       title: `Fix integration of ${job.id}`,
       prompt: `Resolve the integration failure of ${job.id}. See integration job ${e.integration ?? 'unavailable'} and check jobs ${e.checks?.join(', ') ?? 'unavailable'}. Preserve the original change and leave a fix for review.`,
       mode: 'rw',
-      baseRef: e.head,
+      // It has to see what the target changed.
+      baseRef: lane.base,
       branch: `${root}-r${round}`,
     },
     { by: actor }

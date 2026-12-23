@@ -155,7 +155,7 @@ export const ActiveSection = {
       root.querySelector('.vertical-tabs select')
     );
     const active = () => root.querySelector('[aria-current="page"]');
-    await expect(active()).toHaveTextContent('Providers');
+    await expect(active()).toHaveTextContent('Agents');
     if (picker.offsetWidth) {
       await userEvent.selectOptions(picker, 'settings-executor');
     } else {
@@ -178,7 +178,7 @@ export const ActiveSection = {
 export const Matches = {
   args: { query: 'extraArgs' },
   play: async ({ canvasElement }) => {
-    await expect(shown(canvasElement)).toEqual(['Providers, 2 matches']);
+    await expect(shown(canvasElement)).toEqual(['Agents, 2 matches']);
     await expect(
       canvasElement.querySelector('[role="status"]')
     ).toHaveTextContent('2 settings in 1 section.');
@@ -192,7 +192,7 @@ export const Matches = {
 export const NoMatches = {
   args: { query: 'kubernetes' },
   play: async ({ canvasElement }) => {
-    await expect(shown(canvasElement)).toEqual(['Providers']);
+    await expect(shown(canvasElement)).toEqual(['Agents']);
     await expect(canvasElement).toHaveTextContent('vespiary config get');
     await expect(
       canvasElement.querySelector('[role="status"]')
@@ -221,7 +221,7 @@ export const Keyboard = {
     await userEvent.keyboard('retention');
     await waitFor(() =>
       expect(shown(canvasElement)).toEqual([
-        'Providers',
+        'Agents',
         'Git Policy',
         'Janitor, 1 match',
       ])

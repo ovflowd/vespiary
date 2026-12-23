@@ -128,7 +128,7 @@ const testApiKey = async (adapter, doFetch, key) => {
       return { ok: true, detail: 'key accepted' };
     }
 
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401) {
       return {
         ok: false,
         status: response.status,

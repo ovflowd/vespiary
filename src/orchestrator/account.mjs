@@ -239,21 +239,31 @@ export async function startPause(runtime, settings, prefer) {
  * own CLI may have renewed it too, so a second refusal in a row counts.
  * @param {import('./headless-driver.mjs').HeadlessDriver} driver - Its driver
  * @param {import('./types.d.ts').Prepared} prepared - What the turn ran with
- * @param {string} error - Why it failed
+ * @param {{ error: string, signedOut: boolean }} failed - Why, and whether the
+ * provider refused the login
  * @param {import('#providers/types.d.ts').UsageLimit | null} limited - The usage limit it hit
  */
-export async function blameTurn(driver, prepared, error, limited) {
+export async function blameTurn(
+  driver,
+  prepared,
+  { error, signedOut },
+  limited
+) {
   const { adapter, account, logins } = prepared;
   if (!account) {
     return;
   }
   const { runtime } = driver;
   const again = driver.renewed === account.id;
-  const signedOut = !limited && classifyFailure(error) === 'auth';
+  const refused = !limited && signedOut;
+  const kind = classifyFailure(error);
+  // Its words alone can quote another service.
+  const said = kind === 'auth' ? 'other' : kind;
   const renewed = await blameLogin(
     account.home,
-    { adapter, tried: signedOut && !again ? logins : null },
-    () => runtime.blameAccount(account.id, error, limited)
+    { adapter, tried: refused && !again ? logins : null },
+    () =>
+      runtime.blameAccount(account.id, error, limited, refused ? 'auth' : said)
   );
   driver.renewed = renewed ? account.id : null;
 }

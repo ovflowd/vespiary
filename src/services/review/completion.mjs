@@ -294,6 +294,26 @@ async function startWork(deps, row, result) {
   }
 }
 
+/** A branch whose work landed stops to matter once a fix left it, unless
+ * somebody adds commits to it.
+ * @param {import('../types.d.ts').ServiceDeps} deps - Transaction
+ * @param {string} root - Series
+ * @param {string} branch - Ref the series no longer uses
+ * @param {string|null} head - Its commit, or null once it is deleted
+ * @returns {Promise<boolean>} Whether nothing on it is missing from the target */
+async function leftLanded({ store }, root, branch, head) {
+  const rounds = await store.all(
+    "SELECT metadata FROM jobs WHERE review_root=? AND mode='rw'",
+    [root]
+  );
+  return rounds.some(row => {
+    const { fixBranch, landedTip } = fromJson(row.metadata, {});
+    return (
+      landedTip && fixBranch === branch && [null, landedTip].includes(head)
+    );
+  });
+}
+
 /** Invalidate decisions when a published branch moves or disappears.
  * @param {import('../types.d.ts').ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
  * @param {string} project - Repository
@@ -301,19 +321,24 @@ async function startWork(deps, row, result) {
  * @param {string|null} head - Observed commit */
 export async function dismiss(deps, project, branch, head) {
   const rows = await deps.store.all(
-    `SELECT * FROM jobs WHERE project_id=? AND branch=? AND review_status IN ('approved','needs owner','needs owner decision','reviewing','tie-break','triage','paused','pending')${forUpdate(deps.store)}`,
-    [project, branch]
+    `SELECT * FROM jobs WHERE id IN (
+       SELECT id FROM jobs WHERE project_id=? AND branch=?
+       UNION SELECT review_root FROM jobs WHERE project_id=? AND branch=?
+     ) AND review_status IN ('approved','needs owner','needs owner decision','reviewing','tie-break','triage','paused','pending')${forUpdate(deps.store)}`,
+    [project, branch, project, branch]
   );
   for (const row of rows) {
     const data = fromJson(row.review_data, {});
-    const work = await deps.store.get('SELECT metadata FROM jobs WHERE id=?', [
-      data.workId,
-    ]);
+    const work = await deps.store.get(
+      'SELECT branch, metadata FROM jobs WHERE id=?',
+      [data.workId]
+    );
     const metadata = fromJson(work?.metadata, {});
     if (metadata.pushed !== true && !data.approvedSha) {
       continue;
     }
-    if ((data.approvedSha ?? metadata.commit) !== head) {
+    const landed = await leftLanded(deps, row.id, branch, head);
+    if (!landed && (data.approvedSha ?? metadata.commit) !== head) {
       await withdrawOwnerRequest(deps, data);
       delete data.approvedSha;
       delete data.ownerDecision;

@@ -33,6 +33,7 @@ export type StatusReason =
   | 'exit'
   | 'timeout'
   | 'cancelled'
+  | 'provider-config'
   | 'spawn-error'
   | 'setup-error';
 
@@ -61,6 +62,7 @@ export interface JobStatus {
 export type LaunchSpec = z.output<typeof launchSpecSchema>;
 
 export interface ChildExit {
+  configurationError?: string | null;
   code: number | null;
   signal: string | null;
   errorCode?: string;

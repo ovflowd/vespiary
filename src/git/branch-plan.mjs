@@ -18,14 +18,17 @@ export const batchSize = 20;
 const revision = /^[a-f\d]{40,64}$/i;
 /** Also the branch of a later round. */
 const jobBranch = /^vespiary\/(j_[a-z\d]{22})/;
+/** When cleanup first found the work of a branch on its target. */
+export const SIGHTINGS = 'git.landed';
 
 /** @typedef {Awaited<ReturnType<Services['jobs']['branchHistory']>>['jobs'][number]} Job */
 /** @typedef {Awaited<ReturnType<typeof dependencies>>} Snapshot */
 /** @typedef {{project:Project,policy:Policy,rules:string[],pulls:Set<string>,base:string,now:number,skip:string|null}} Settings */
 /** @typedef {{options:GitOptions,url:string}} Remote */
-/** @typedef {{base:string,entry:Entry,heads:string[]}} Landing - A target, the entry that landed there, and that entry's head with those it repaired */
+/** @typedef {{base:string,entry:Entry,repaired:Entry[]}} Landing - A target, the entry that landed there, and those it repaired */
 /** @typedef {{branch:Branch,job:Job,target:string}} Finished - A branch nothing else needs, and the branch its work is for */
-/** @typedef {{reason:string,at:number,root?:string}} Proof - Why the target has the work, when it got there if known, and the review an earlier round belongs to */
+/** @typedef {{reason:string,at?:number}} Proof - Why the target has the work, and when it got there if the queue landed it */
+/** @typedef {Record<string,{sha:string,target:string,at:number}>} Sightings - By branch */
 
 /** @param {string} ref - Branch, however it is written
  * @returns {string} Its name */
@@ -93,8 +96,7 @@ async function queues(services, projectId, hold) {
         const repaired = lane.entries.filter(row =>
           e.gate?.chain?.includes(row.id)
         );
-        const heads = [e, ...repaired].map(row => row.head);
-        landings.push({ base, entry: e, heads });
+        landings.push({ base, entry: e, repaired });
       }
     }
   }
@@ -103,10 +105,21 @@ async function queues(services, projectId, hold) {
 
 /** Include parked jobs and queues pinned under earlier policy settings.
  * @param {Services} services - Primary
- * @param {Project} project - Current project */
-export async function dependencies(services, project) {
+ * @param {Project} project - Current project
+ * @param {string} restoreKey - Its repository */
+export async function dependencies(services, project, restoreKey) {
   const history = await services.jobs.branchHistory(project.id);
   const jobs = new Map(history.jobs.map(job => [job.id, job]));
+  const restored = await services.kv.get('git.restored', restoreKey);
+  for (const job of jobs.values()) {
+    job.updatedAt = Math.max(
+      job.updatedAt,
+      restored?.[job.branch ?? `vespiary/${job.id}`] ?? 0
+    );
+  }
+  const saved = await services.kv.get(SIGHTINGS, restoreKey);
+  /** @type {Sightings} */
+  const seen = saved ?? {};
   /** @type {Map<string,string>} */
   const held = new Map();
   /** @param {unknown} key - Job, branch or commit
@@ -131,8 +144,13 @@ export async function dependencies(services, project) {
     hold([approval.jobId, approval.detail], 'pending approval');
   }
   const landings = await queues(services, project.id, hold);
-  return { jobs, held, landings };
+  return { jobs, held, landings, seen };
 }
+
+/** @param {string} name - Remote ref
+ * @param {Snapshot['jobs']} jobs - Project history
+ * @returns {Job|undefined} The job its name belongs to */
+const namedJob = (name, jobs) => jobs.get(jobBranch.exec(name)?.[1] ?? '');
 
 /** @param {Branch} branch - Remote ref
  * @param {Job|undefined} job - Job matching the name
@@ -196,16 +214,24 @@ function kept(branch, job, state, { project, pulls, skip, protectedRef }) {
   );
 }
 
+/** Jobs can hold the same commit for different targets, so a landing says
+ * nothing about the work of another review or on another branch.
+ * @param {string} target - Landing branch
+ * @param {Job} job - Job or member of its review
+ * @param {string} sha - Reviewed commit */
+const proofKey = (target, job, sha) =>
+  JSON.stringify([target, rootOf(job), sha]);
+
 /** A record counts only while the commit it names is in the history of its
  * target. Earlier rounds of that work end inside the range its review covered.
  * @param {GitOptions} options - Recovery repository
  * @param {Map<string,string|undefined>} tips - Targets
  * @param {Snapshot} state - Queue records
- * @returns {Promise<Map<string,Proof>>} Commits that landed */
+ * @returns {Promise<Map<string,Proof>>} What landed, by `proofKey` */
 async function recorded(options, tips, { landings, jobs }) {
   /** @type {Map<string,Proof>} */
   const proofs = new Map();
-  for (const { base, entry, heads } of landings) {
+  for (const { base, entry, repaired } of landings) {
     const { id, candidate, head, reviewedBase } = entry;
     const tip = tips.get(base);
     if (!tip || !candidate) {
@@ -216,16 +242,20 @@ async function recorded(options, tips, { landings, jobs }) {
       continue;
     }
     const at = entry.finishedAt ?? entry.reviewedAt;
-    for (const sha of heads) {
-      proofs.set(sha, { reason: 'landed', at });
+    for (const row of [entry, ...repaired]) {
+      const owner = jobs.get(row.id);
+      if (owner) {
+        proofs.set(proofKey(base, owner, row.head), { reason: 'landed', at });
+      }
     }
     const job = jobs.get(id);
     if (job && reviewedBase) {
       const range = [head, `^${reviewedBase}`, '--'];
       const commits = await gitTry(['rev-list', ...range], options);
       for (const sha of commits?.trim().split('\n') ?? []) {
-        if (!proofs.has(sha)) {
-          proofs.set(sha, { reason: 'superseded', at, root: rootOf(job) });
+        const key = proofKey(base, job, sha);
+        if (!proofs.has(key)) {
+          proofs.set(key, { reason: 'superseded', at });
         }
       }
     }
@@ -352,8 +382,8 @@ async function prover({ options, url }, finished, state) {
     const { sha } = branch.commit;
     const tip = tips.get(target);
     const reasons = known(target);
-    const proof = proofs.get(sha);
-    if (proof && (!proof.root || proof.root === rootOf(job))) {
+    const proof = proofs.get(proofKey(target, job, sha));
+    if (proof) {
       return proof;
     }
     if (tip && !reasons.has(sha)) {
@@ -361,8 +391,21 @@ async function prover({ options, url }, finished, state) {
       reasons.set(sha, found);
     }
     const reason = reasons.get(sha);
-    return reason ? { reason, at: 0 } : undefined;
+    return reason ? { reason } : undefined;
   };
+}
+
+/** Work somebody landed outside the queue has no landing time, and its job can
+ * be long over by then. The first look that finds it on the target counts.
+ * @param {Finished} row - Branch whose work is on its target
+ * @param {Sightings[string]|undefined} known - Earlier look
+ * @param {number} now - Current time
+ * @returns {Sightings[string]} When it was first seen there */
+function sighting({ branch, target }, known, now) {
+  const { sha } = branch.commit;
+  return known?.sha === sha && known.target === target
+    ? known
+    : { sha, target, at: now };
 }
 
 /** Only work that is on its target loses its branch.
@@ -379,9 +422,13 @@ export async function classify(remote, branches, state, settings) {
   const remove = [];
   /** @type {Finished[]} */
   const finished = [];
+  const names = new Set(branches.map(branch => branch.name));
+  const seen = Object.fromEntries(
+    Object.entries(state.seen).filter(([name]) => names.has(name))
+  );
   for (const branch of branches) {
     const { name } = branch;
-    const job = state.jobs.get(name.slice('vespiary/'.length));
+    const job = namedJob(name, state.jobs);
     const reason = kept(branch, job, state, { ...settings, protectedRef });
     if (reason || !job) {
       keep.push({ name, reason: reason ?? 'no matching job' });
@@ -397,14 +444,20 @@ export async function classify(remote, branches, state, settings) {
       const { branch, job } = row;
       const { name } = branch;
       const proof = await prove(row);
+      if (!proof) {
+        keep.push({ name, reason: 'not on the target' });
+        delete seen[name];
+        continue;
+      }
+      if (proof.at === undefined) {
+        seen[name] = sighting(row, seen[name], now);
+      }
       const since = Math.max(
-        proof?.at ?? 0,
+        proof.at ?? seen[name].at,
         job.finishedAt ?? 0,
         job.updatedAt
       );
-      if (!proof) {
-        keep.push({ name, reason: 'not on the target' });
-      } else if (!age || now - since < age) {
+      if (!age || now - since < age) {
         const wait = age ? `kept for ${policy.retentionDays} days` : 'kept';
         keep.push({ name, reason: `${proof.reason}, ${wait}` });
       } else {
@@ -416,5 +469,5 @@ export async function classify(remote, branches, state, settings) {
   for (const { name, reason } of sorted.splice(batchSize)) {
     keep.push({ name, reason: `${reason}, next batch` });
   }
-  return { remove: sorted, keep };
+  return { remove: sorted, keep, seen };
 }

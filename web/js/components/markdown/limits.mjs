@@ -6,6 +6,7 @@ export const MARKDOWN_LIMITS = Object.freeze({
   initialBlocks: 80,
   maxNodes: 10_000,
   maxNesting: 24,
+  maxInlineFootnotes: 1000,
   diagramChars: 8_000,
   diagramSvgChars: 400_000,
   diagramTimeoutMs: 8_000,

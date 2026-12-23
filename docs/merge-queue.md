@@ -60,9 +60,10 @@ one page have page controls, and the address remembers the tab, page and page si
 selection covers every page of its tab until you change tabs. Each row has the work with its
 position, age and priority, the status with its reason, and the commit with CI, the review verdict
 and the landing approval. Retry, Remove, **Approve Land** and **Check remote history** stay visible
-when they apply. Open the menu at the end of the row to move an entry, change its
-priority, queue a fix or open the review and logs. Hover over or select an underlined
-status for the original message and the tested commits.
+when they apply. If nothing changed since the last try and another one would only fail the
+same way, the row offers **Queue fix** instead of Retry. Open the menu at the end of the row
+to move an entry, change its priority, queue a fix or open the review and logs. Hover over or
+select an underlined status for the original message and the tested commits.
 
 Retired lists the newest departures first. It says whether work landed, was already on
 the target, was replaced or was removed, and an earlier failure moves to the status details.
@@ -163,11 +164,16 @@ queue like any reviewed work. If the target did not move, the reviewed commit it
 Set `autoLandAfterRepair` to false to require a decision for each repair.
 
 The repair keeps the author, requester and age of the original approval, so a standing grant
-or `staleDays` covers it only if it covers the original too. Until the push, the queue also
-checks the original again. If its review is revoked, another fix round starts or its branch
-moves, the repair leaves the queue. If only the repair is revoked, the original returns to
-the queue with the attempts it already used. Issue comments and the approval alert of the
-original follow the commit that lands. Only the queue can add a repair.
+or `staleDays` covers it only if it covers the original too. Work that continues a repair
+keeps these limits, so it also needs the decision that the repair was waiting for. Another round
+of the original does not, unless it contains the repair. **Queue fix** on a repair starts on the
+current target, so its review covers the complete change.
+
+Until the push, the queue also checks the original again. If its review is revoked, another
+fix round starts or its branch moves, the repair leaves the queue. If only the repair is
+revoked, the original returns to the queue with the attempts it already used. Issue comments
+and the approval alert of the original follow the commit that lands. Only the queue can add a
+repair.
 
 A rejected repair counts as an attempt, and the next one starts again from the approved
 change. A reviewer that stops without a verdict is replaced once. When no attempts are left,
@@ -193,32 +199,53 @@ Set `conflicts` to false to park conflicting work instead of repairing it. The e
 still applies only the reviewed range, whatever the merge method. **Queue fix** starts a
 job that resolves the conflict and needs its own review.
 
-### When the queue asks
+### What may land
 
-The queue merges the work from the last version that it has in common with the target, so
-whatever the target changed later always stays. If it cannot tell whether a change should
-land, it does not guess. It parks the entry with **The queue cannot tell which is right** and
-names the files. This happens when:
+Only what a review has seen may land. The queue compares the change from the current target to
+the candidate with the change that was reviewed, file by file and line by line. Both must add
+and remove the same lines in the same order, including punctuation, spaces, repeated lines and
+the final newline. File modes, renames and binary files count too. Only line numbers and
+unchanged lines around a change may differ.
 
-- The target reverted a commit that the work had merged, or took back any part of this work
-  that already landed.
-- The work holds its own copy of a change that the target took back, for example after a
-  cherry-pick or a squash.
-- A conflict repair brings back a line that the target removed after the work last merged it.
+- If both are the same, the work lands under the approval it has. A part of the reviewed change
+  may be missing if the target has exactly those lines in the same place by now.
+- If anything differs, or the queue cannot tell, the exact result gets a lightweight review
+  first and lands only if that approves it.
+- With **Conflicts** off, or if the result is too large for that review, the queue asks you
+  instead. The entry names the files that differ. Choose **Queue fix**, or submit the change
+  on the current target for a new review.
 
-A file that either side renamed since then counts as the same file, as in Git's own merge.
+The queue builds every candidate from the last version that the work and the target have in
+common, so whatever the target changed later always stays.
 
-To continue, review the exact result. Choose **Queue fix**, or submit the change on the
-current target. The new review then shows everything that lands. **Retry** gives the same
-answer until the target or the work changes.
+Work that Git can apply cleanly lands without another review, except in these cases:
 
-Work that merged the target can also change lines that arrived there after its review
-started. The review did not show those lines, so the exact result gets a lightweight review
-before it lands. If **Conflicts** is off, the queue asks instead.
+- The work merged the target, and the target then changed or took back lines of a file that the
+  work also edits. The review showed lines that no longer land.
+- The work merged the target and changed lines that arrived there after the review started. The
+  review did not show those lines.
+- The target moved a line that the work deletes or moves. Git's merge would silently leave the
+  reviewed deletion out. If nothing else would land, there is nothing to review, so the entry stops
+  and asks you.
+- The target renamed a file that the work changes, or Git moved a change to a similar file. A
+  change that was reviewed in one file never lands in another without a review.
 
-Ordinary work lands without a question. This includes work that never merged the target,
-work that merged it any number of times, the next part of work that already landed, and
-targets that changed other files or other lines of the same file.
+A file that the work never edited only holds what the work merged from the target. The target can
+change or take back such a file without another review, because nothing of it lands.
+
+The queue does not judge why work makes a change. If the target deleted a line and restored it,
+and separate work deletes that line on its own, the reviewed deletion lands. The same holds
+for work that carries its own copy of a change the target took back, for example after a
+cherry-pick or a squash, even under a new file name. If the work was built on the target's
+deletion, the restored line stays and the result gets another review.
+
+The comparison shares some limits with Git's own merge:
+
+- Git recognizes renamed files by similar content. Files that both sides renamed and largely
+  rewrote can end up side by side. If the target swaps the names of two similar files, a change
+  lands in the file that now has the reviewed name.
+- An equal line that both sides add at the same place lands once. If both wrap the same lines in
+  a new block, one closing brace can be missing. Configured checks find that.
 
 ### Work without a known range
 
@@ -234,16 +261,24 @@ This covers later rounds of a review loop and separately reviewed fixes, includi
 **Queue fix**. If you merge a separately reviewed fix on the Git host yourself, remove its
 entry. The queue cannot confirm that it landed.
 
-Before each push the leader repeats the executor's check on the candidate, including one
-that only fast-forwards the target. The complete candidate must equal what Git makes of the
-reviewed change and the target. Only files that a verified repair changed may differ. Where
-Git reports a conflict, a result that adds exactly the reviewed lines and removes nothing
-also passes. A rebase may contain only commits with the author, date and subject of a
-reviewed commit, in the same order, and without a repair each one must match its original.
-It may leave out only commits that the target already contains or that change nothing there.
+Before each push the leader repeats the comparison for the candidate, including one that only
+fast-forwards the target. Only files whose exact result had a lightweight review may differ. A
+rebase may contain only commits with the author, date and subject of a reviewed commit, in the
+same order, and without such a review each one must make the same change as its original. It may
+leave out only commits that the target already contains or that change nothing there.
 
-Configure at least one check and choose providers allowed to see the project's code.
-For example, set these fields in the project's `mergeQueue` override.
+### Resolve conflicts
+
+The queue resolves some conflicts by rule. If every conflict is one of those, it needs no
+checks. The exact result gets the lightweight review and lands. This covers both sides adding
+entries to the same Markdown list, such as a changelog. The entries of the target come first.
+Two entries that end with the same wrapped line still count as a conflict.
+
+An agent can write the text for other conflicts, but only if the project has checks to test it.
+Without any, the entry stops and names the files, for example **Conflicts with main in
+src/a.mjs. Queue fix starts a job that resolves them.** Configure at least one check and choose
+providers allowed to see the project's code. For example, set these fields in the project's
+`mergeQueue` override.
 
 ```json
 {
@@ -255,12 +290,12 @@ For example, set these fields in the project's `mergeQueue` override.
 }
 ```
 
-Git tries the changes first. The executor can combine Markdown list additions and
-migration registrations, renumber incoming migrations that collide, and recognize
-reordered imports or equivalent formatting when oxfmt is installed. For conflicts
-in generated files it starts with the target version. A separate executor job runs
-the configured commands. It rebuilds a conflicted `package-lock.json` before the project's
-setup, which may need it. Only declared tracked outputs enter the new commit.
+Git tries the changes first. The executor can combine Markdown list additions, with their
+wrapped lines and nested items, and migration registrations, renumber incoming migrations that
+collide, and recognize reordered imports or equivalent formatting when oxfmt is installed. For
+conflicts in generated files it starts with the target version. A separate executor job runs
+the configured commands. It rebuilds a conflicted `package-lock.json` before the project's setup,
+which may need it. Only declared tracked outputs enter the new commit.
 The default `regenerate` rules cover the npm lockfile, third-party notices and API
 docs. Replace the list with records such as
 `{"paths":["docs/index.md"],"command":["npm","run","docs:index"]}`.
@@ -274,13 +309,17 @@ one attempt, up to four by default. Set an explicit order to control cost and di
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
 lines, commit messages and a diff summary. The executor accepts ordered replacements
 only inside conflict boundaries. It rejects a replacement that restores a line the
-target removed or that belongs to an unlanded parent. Each worker has up to three minutes. Replies over
-16,000 characters or 4,096 reported output tokens fail verification.
+target removed or that belongs to an unlanded parent. Each worker has up to three minutes to
+start and to answer, then the next model takes over. The lightweight review waits for a free slot
+as long as it takes. Replies over 16,000 characters or 4,096 reported output tokens fail
+verification.
 
 For a rebase the queue compares every commit as well as the complete result, because each
-commit lands. Unless lightweight review is disabled, a changed patch needs an exact
-`APPROVED` verdict from a read-only worker that receives the original and resulting patches.
-Repairs still need checks on the target and candidate. The audit links the original review to the tested SHA.
+commit lands. Unless lightweight review is disabled, a result that differs or had a conflict
+needs an exact `APPROVED` verdict from a read-only worker. It receives the reviewed change, the
+later changes of the target and the result for each of these files. Configured checks run on
+the target and the candidate as usual. The audit links the original review to the tested SHA.
+
 `autoLandAfterRepair` allows an existing standing grant to apply by default to
 equivalent patches and to the exact commit the lightweight review approved. With that
 review disabled, other repairs need a decision. Set `autoLandAfterRepair` to false to
@@ -289,8 +328,8 @@ Per-entry authorization always requires a fresh decision for the tested pair.
 
 Open **View repair** on a row for the diff or pending hunks, models, duration and
 usage. Rejected proposals and check regressions can advance to the next model.
-Unsupported conflicts, missing checks or exhausted attempts park the entry for
-owner inspection. Select **Retry** after correcting the problem.
+Unsupported conflicts or exhausted attempts park the entry for owner inspection. **Retry**
+appears once the target, the settings or a new attempt could change the outcome.
 
 ## Authorize landing
 
@@ -299,7 +338,8 @@ and verify with an owner passkey. The requester cannot approve. The decision cov
 only that candidate and base. The CLI, agent tools, chat and bearer tokens cannot grant
 approval. To authorize a time window instead, select standing approval in settings,
 then grant it in **Approvals → Merge queue**. Only work reviewed during the window
-qualifies. Revoke the grant there or with `vespiary merge-queue revoke demo`.
+qualifies, and earlier approved work that lands with it needs a review from that window too.
+Revoke the grant there or with `vespiary merge-queue revoke demo`.
 Revoke grants before changing policy. Changes to the remote, branch or verification
 policy can select a separate queue.
 

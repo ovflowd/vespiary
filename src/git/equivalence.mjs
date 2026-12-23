@@ -1,7 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { git, gitTry } from '#executor/git.mjs';
-import { mergeReviewed } from '#executor/landing-rule.mjs';
+import { isContained } from '#executor/landing-rule.mjs';
 
 import { access, fetchHistory } from './land.mjs';
 import { live, prune, retire, supersede, withdraw } from './queue-hygiene.mjs';
@@ -45,8 +45,8 @@ export function cleanIntegration(job, tip, source) {
 
 export const completeReport = 'INTEGRATED\nEQUIVALENCE: COMPLETE';
 
-/** Patch IDs ignore whitespace and survive reverts. Require a clean merge
- * that leaves the target tree unchanged, even for an agent-reported squash.
+/** Patch IDs ignore whitespace and survive reverts. Require a clean merge of
+ * the exact reviewed change that leaves the target tree unchanged.
  * @param {import('#executor/types.d.ts').GitOptions} options - Private repo
  * @param {{source:string,tip:string}} target - Protected branch
  * @param {Entry} entry - Reviewed revision
@@ -83,21 +83,12 @@ export async function contains(options, { source, tip }, entry) {
   if (before === after) {
     return false;
   }
-  const merged = await gitTry(
-    ['merge-tree', '--write-tree', `--merge-base=${reviewedBase}`, tip, head],
-    options
-  );
-  const target = await git(['rev-parse', `${tip}^{tree}`], options);
-  if (merged?.trim() !== target.trim()) {
-    return false;
-  }
   // Integration reports what is in doubt.
-  const lands = await mergeReviewed(args => git(args, options), {
+  return isContained(args => git(args, options), {
     base: tip,
     head,
     fork: reviewedBase,
-  }).catch(() => null);
-  return lands === target.trim();
+  }).catch(() => false);
 }
 
 /** Derive ranges from jobs and trust a combined range only with the

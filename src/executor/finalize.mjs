@@ -13,8 +13,9 @@ import { scrubText } from '#services/logs.mjs';
 import { stageLeftovers } from './base-freshness.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 import { integrationBase } from './integration-job.mjs';
+import { named } from './landing-rule.mjs';
 import { UnresolvedMerge } from './merge-work.mjs';
-import { publishFinalCommit, UNKNOWN_REPOSITORY } from './publish.mjs';
+import { publishRound, UNKNOWN_REPOSITORY } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
 import { applyApproved, repairCommit, replay, squash } from './replay.mjs';
 import { retain, unanswered } from './unpushed.mjs';
@@ -263,14 +264,13 @@ export const finalizeWorkspace = async (context, input) => {
     await saveIntegration(context, input, options, result);
     await recordFix(context, input, options, result);
     if (input.push && result.commit && result.commits > 0) {
-      const created = await publishWorkspaceCommit(
+      const published = await publishWorkspaceCommit(
         context,
         input,
         result.commit,
         options
       );
-      result.pushed = true;
-      result.createdBranch = created ? workspace.branch : undefined;
+      Object.assign(result, published, { pushed: true });
     }
   } catch (error) {
     if (error instanceof PushSecurityError) {
@@ -297,7 +297,7 @@ function publishWorkspaceCommit(context, input, commit, options) {
   if (workspace.repositoryIdentity === undefined) {
     throw conflict(UNKNOWN_REPOSITORY);
   }
-  return publishFinalCommit(
+  return publishRound(
     {
       observe: input.observe,
       project: input.project,
@@ -307,12 +307,14 @@ function publishWorkspaceCommit(context, input, commit, options) {
       identity: workspace.repositoryIdentity,
       id: input.job.autopilot?.root ?? input.job.id,
       recordedBranch: input.job.branch,
+      start: input.job.metadata?.fixCommit,
       branch: workspace.branch,
       commit,
       options,
       env: context.worktreeEnv(workspace, input.pushEnv),
     },
-    input.retryPush === true
+    input.job.id,
+    { retry: input.retryPush }
   );
 }
 
@@ -342,11 +344,16 @@ async function integrate(context, input, options) {
     const merged = await applyApproved(context, input, options);
     return merged;
   } catch (error) {
-    const unmerged = await context.run(['ls-files', '--unmerged'], options);
-    if (unmerged.trim()) {
-      throw new Error('Reviewed changes conflict with target', {
-        cause: error,
-      });
+    const unmerged = await context.run(
+      ['diff', '--name-only', '--diff-filter=U', '-z'],
+      options
+    );
+    const files = unmerged.split('\0').filter(Boolean);
+    if (files.length) {
+      throw new Error(
+        `Reviewed changes conflict with target in ${named(files)}`,
+        { cause: error }
+      );
     }
     throw error;
   }

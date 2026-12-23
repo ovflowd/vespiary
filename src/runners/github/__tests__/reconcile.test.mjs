@@ -766,13 +766,20 @@ describe('GitHub Actions runner pools', () => {
     await mkdir(join(events, '0-dir', 'inner'), { recursive: true });
     await chmod(join(events, '0-dir'), 0o500);
     await tell(name, { job: { repo: 'acme/api', runId: 8 } });
-    await waitUntil(() => registered(name)?.busy === true, { what: 'busy' });
-
-    await tick();
-    const status = await slot(pool.id);
-    assert.equal(status.state, 'busy');
-    assert.equal(status.job.runId, 8);
-    await chmod(join(events, '0-dir'), 0o700);
+    try {
+      // The runner is busy a moment before it writes down which job it has.
+      await waitUntil(
+        async () => {
+          await tick();
+          const status = await slot(pool.id);
+          return status.state === 'busy' && status.job?.runId === 8;
+        },
+        { what: 'the job in the slot' }
+      );
+    } finally {
+      // A folder that stays locked cannot be removed after the tests.
+      await chmod(join(events, '0-dir'), 0o700);
+    }
   });
 
   it("applies the install's limits, or the pool's, to the unit and the slot user's slice at every start", async () => {

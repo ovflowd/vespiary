@@ -67,6 +67,25 @@ function orderItems(props) {
   ${e.priority > -1000 && item('priority', 'minus', 'Lower priority', { priority: e.priority - 1 })}`;
 }
 
+/** Trying again helps only if something changed since the last failure.
+ * @param {RowProps} props - Failed entry and lane commands */
+function failedStep(props) {
+  const { e } = props;
+  if (!e.unchanged) {
+    return commander(props)('retry', 'rerun', 'Retry');
+  }
+  return !e.fix && commander(props)('fix', 'wrench', 'Queue fix');
+}
+
+/** @param {RowProps} props - Failed entry and lane commands */
+function fixItem(props) {
+  const { e } = props;
+  if (e.fix) {
+    return jobLink(e.fix, 'wrench', 'Fix job');
+  }
+  return !e.unchanged && commander(props, true)('fix', 'wrench', 'Queue fix');
+}
+
 /** The next step stays visible. Everything else sits in the menu.
  * @param {RowProps} props - Entry and lane commands */
 export function rowActions(props) {
@@ -74,7 +93,7 @@ export function rowActions(props) {
   const button = commander(props);
   const failed = e.state === 'failed';
   return html`<${ActionsCell}>
-    ${failed && button('retry', 'rerun', 'Retry')}
+    ${failed && failedStep(props)}
     ${needsReconciliation(e) && button('reconcile', 'refresh', 'Check remote history', { candidate: e.candidate })}
     ${e.state === 'needs decision' && button('approve', 'check', 'Approve Land', { candidate: e.candidate, expected: e.base })}
     ${removable(e) && button('remove', 'trash', 'Remove')}
@@ -85,8 +104,7 @@ export function rowActions(props) {
       closeOnSelect
       alignEnd
     >
-      ${index >= 0 && orderItems(props)}
-      ${failed && (e.fix ? jobLink(e.fix, 'wrench', 'Fix job') : commander(props, true)('fix', 'wrench', 'Queue fix'))}
+      ${index >= 0 && orderItems(props)} ${failed && fixItem(props)}
       ${jobLink(e.review, 'search', 'View review')}
       ${e.integration && jobLink(e.integration, 'logs', 'Integration log')}
       ${e.checks?.map((/** @type {string} */ id, /** @type {number} */ i) => jobLink(id, 'terminal', i ? 'Candidate log' : 'Baseline log'))}

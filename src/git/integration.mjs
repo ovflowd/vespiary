@@ -14,6 +14,7 @@ import {
   reviewedTip,
   signer,
 } from './land.mjs';
+import { heldRepairs } from './queue-hygiene.mjs';
 import { trainKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { requeue } from './queue-retry.mjs';
@@ -48,6 +49,7 @@ export async function integrate(ctx, p, work, source) {
   }
   await git(['init', '--bare', '--quiet'], options);
   await git(['fetch', '--no-tags', '--', p.source, base, e.head], options);
+  e.repairs = await heldRepairs(ctx, options, lane, { entry: e, source });
   // A fast-forward lands every commit above the target, so the reviewed diff
   // must start at or below it.
   let direct = await coversRange(options, e, base);
@@ -208,7 +210,10 @@ export async function check(ctx, p, source, work) {
   if (e.repair?.active) {
     active = await jobs.get(e.repair.active);
     if (['queued', 'leased', 'running'].includes(active.state)) {
-      await expire(ctx, active);
+      // Another model can take over a repair, but nobody else the review.
+      if (e.repair.review !== active.id) {
+        await expire(ctx, active);
+      }
       return;
     }
   }

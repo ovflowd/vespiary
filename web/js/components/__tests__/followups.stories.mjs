@@ -653,3 +653,80 @@ export const ForAgentsReadOnly = {
     await expect(canvas.queryByRole('button', { name: /Clean up/ })).toBeNull();
   },
 };
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const DecisionDrafts = {
+  render: () =>
+    list([
+      { ...item, groupId: 'g' },
+      { ...item, groupId: 'g', id: 'second' },
+      {
+        ...item,
+        id: 'third',
+        finding: { ...item.finding, location: { file: 'editor.mjs', line: 3 } },
+      },
+    ]),
+  play: async ({ canvas, userEvent }) => {
+    const post = spyOn(api, 'post').mockResolvedValue({ jobId: 'j_clean' });
+    try {
+      const single = canvas.getByLabelText('Select editor.mjs:3');
+      const group = canvas.getByLabelText('Select group editor.mjs:12');
+      for (const [target, ids] of /** @type {const} */ ([
+        [single, ['third']],
+        [group, [item.id, 'second']],
+        [null, [item.id, 'second', 'third']],
+      ])) {
+        const open = async (reopen = false) => {
+          if (!target && !reopen) {
+            await userEvent.click(canvas.getByLabelText('Select page'));
+          }
+          const container = target
+            ? target.closest('tr')
+            : canvas.getByRole('group', { name: 'Bulk actions' });
+          const button = within(
+            /** @type {HTMLElement} */ (container)
+          ).getByRole('button', { name: 'Fix with an agent' });
+          await userEvent.click(button);
+        };
+        await open();
+        const modal = await canvas.findByRole('dialog');
+        const dialog = within(modal);
+        const field = dialog.getByLabelText('Your decision (optional)');
+        const queue = dialog.getByRole('button', { name: 'Queue job' });
+        const note = 'x'.repeat(2000);
+        await userEvent.click(field);
+        await userEvent.paste(`${note}!`);
+        await expect(queue).toBeDisabled();
+        await expect(field).toHaveValue(`${note}!`);
+        await userEvent.keyboard('{Backspace}');
+        post.mockRejectedValueOnce(new Error('Queue unavailable'));
+        await userEvent.click(queue);
+        const alert = await dialog.findByRole('alert');
+        await expect(alert).toHaveTextContent('Queue unavailable');
+        await expect(field).toHaveValue(note);
+        await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+        await open(true);
+        const reopened = await canvas.findByRole('dialog');
+        const retry = within(reopened);
+        await expect(
+          retry.getByLabelText('Your decision (optional)')
+        ).toHaveValue(note);
+        await userEvent.click(retry.getByRole('button', { name: 'Queue job' }));
+        await expect(post).toHaveBeenCalledTimes(2);
+        await expect(post).toHaveBeenLastCalledWith('/followups/job', {
+          ids: expect.arrayContaining([...ids]),
+          note,
+        });
+        await expect(canvas.queryByRole('dialog')).toBeNull();
+        post.mockClear();
+        await open();
+        await expect(
+          canvas.getByLabelText('Your decision (optional)')
+        ).toHaveValue('');
+        await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+      }
+    } finally {
+      post.mockRestore();
+    }
+  },
+};

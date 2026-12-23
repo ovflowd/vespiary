@@ -8,6 +8,7 @@ import { html } from '../../lib/html.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
 import { MergeProjects } from '../../pages/settings/merge-project.mjs';
 import { DraftProvider } from '../draft-status.mjs';
+import { saveWithoutEnter } from './pending-chip.mjs';
 
 const project = {
   id: 'p1',
@@ -208,5 +209,21 @@ export const MemoryOnlyPending = {
       .filter(key => key.includes('project-draft-story'))
       .map(key => sessionStorage.getItem(key));
     expect(stored.join('')).not.toContain('draft-command-marker');
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+export const PendingWorkflow = {
+  render: () =>
+    html`<${EditProject}
+      project=${{ ...project, ci: { settings: { workflows: [], observe: true, notify: false } } }}
+      icon="github"
+      git=${git}
+      onDone=${fn()}
+      onCancel=${fn()}
+    />`,
+  play: async ({ canvasElement }) => {
+    await saveWithoutEnter(canvasElement, 'Workflows to watch', 'Build');
+    await expect(patch).not.toHaveBeenCalled();
   },
 };

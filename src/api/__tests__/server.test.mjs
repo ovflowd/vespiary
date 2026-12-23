@@ -661,6 +661,23 @@ describe('API server', () => {
     assert.equal(notFound.error.code, 'E_NOT_FOUND');
   });
 
+  it('lets an account use a secret added by hand, whatever its category', async () => {
+    const added = await d.adminFetch('/api/v1/secrets', {
+      method: 'POST',
+      body: { kind: 'runner-environment', value: 'sk-added' },
+    });
+    const { ref, label } = await expectJson(added, 201);
+    assert.equal(label, '');
+    const used = await d.services.accounts.create({
+      provider: 'codex',
+      label: 'by-hand',
+      authKind: 'api_key',
+      secret: ref,
+    });
+    assert.equal(used.secret.set, true);
+    await d.services.accounts.remove(used.id);
+  });
+
   it('patches settings with If-Match concurrency and keeps secrets out of responses', async () => {
     const initial = await d.adminFetch('/api/v1/settings/messaging');
     const entry = await expectJson(initial, 200);

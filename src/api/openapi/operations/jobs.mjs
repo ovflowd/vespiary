@@ -97,7 +97,7 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'List merge queues and standing approvals',
     description:
-      'One queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status and queuedBehind. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation.',
+      'One queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation.',
     roles: ADMIN,
   },
   {

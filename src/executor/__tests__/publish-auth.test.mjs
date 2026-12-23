@@ -645,22 +645,29 @@ for (const [name, breakage] of /** @type {[string,Breakage][]} */ ([
   });
 }
 
-it('asks the owner when the login may read but not write', async t => {
-  const run = await brokenRun(t, {
-    fault(req, res, serve) {
-      if (!/git-receive-pack/.test(req.url ?? '')) {
-        return serve(req, res);
-      }
-      res
-        .writeHead(403, { 'Content-Type': 'text/plain' })
-        .end('Permission to acme/demo.git denied to demo.');
-    },
+for (const [access, refused] of /** @type {const} */ ([
+  ['read but not write', 'git-receive-pack'],
+  ['not even read', '/acme/demo.git/'],
+])) {
+  it(`asks the owner when the login may ${access}`, async t => {
+    const run = await brokenRun(t, {
+      fault(req, res, serve) {
+        if (!req.url?.includes(refused)) {
+          return serve(req, res);
+        }
+        res
+          .writeHead(403, { 'Content-Type': 'text/plain' })
+          .end('Permission to acme/demo.git denied to demo.');
+      },
+    });
+    assert.match(run.done.pushError ?? '', /denied to demo\./);
+    await run.recover();
+    await run.recover();
+    const stuck = await run.recover();
+    assert.equal(stuck.autopilot?.status, 'stuck');
+    assert.match(
+      stuck.pushError ?? '',
+      /permission denied: Permission to acme\/demo\.git denied to demo\.$/
+    );
   });
-  const denied = /Permission to acme\/demo\.git denied to demo\.$/;
-  assert.match(run.done.pushError ?? '', denied);
-  await run.recover();
-  await run.recover();
-  const stuck = await run.recover();
-  assert.equal(stuck.autopilot?.status, 'stuck');
-  assert.match(stuck.pushError ?? '', denied);
-});
+}

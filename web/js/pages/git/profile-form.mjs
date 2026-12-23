@@ -2,7 +2,10 @@ import { useState } from 'preact/hooks';
 
 import { SubmitButton } from '../../components/buttons.mjs';
 import { useDialogSubmit } from '../../components/dialog.mjs';
-import { DraftStatus } from '../../components/draft-status.mjs';
+import {
+  DraftFieldScope,
+  DraftStatus,
+} from '../../components/draft-status.mjs';
 import {
   CheckField,
   ChipsField,
@@ -275,12 +278,13 @@ export const ProfileForm = ({ profile: source, accounts, onDone }) => {
   }
 
   return html`<${SubmitForm} class="stack" submission=${submit}>
-    <${ProfileFields}
-      draft=${draft}
-      set=${set}
-      errors=${submit.errors}
-      accounts=${accounts}
-    />
+    <${DraftFieldScope.Provider} value=${{ form: edits, path: 'hosts' }}>
+      <${ProfileFields}
+        draft=${draft}
+        set=${set}
+        errors=${submit.errors}
+        accounts=${accounts}
+    /><//>
     ${initial.hasKey && (draft.signing !== initial.signing || draft.replace) ? html`<p>Saving will delete the existing private key.</p>` : null}
     <${DraftStatus} form=${edits} />
     <${FormError} message=${submit.error} />

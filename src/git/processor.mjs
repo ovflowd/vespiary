@@ -16,8 +16,7 @@ import { saveOutcome, deliver } from './queue-audit.mjs';
 import { leaseKey, leased } from './queue-lease.mjs';
 import { announce, notify } from './queue-notify.mjs';
 import { digest, policyFor } from './queue-policy.mjs';
-import { requeue, retryTransient } from './queue-retry.mjs';
-import { allowGrant } from './repair-policy.mjs';
+import { requeue, retryTransient, settledWith } from './queue-retry.mjs';
 import { assertPolicy, retryRepair, verifyRepair } from './repair.mjs';
 import { landingMethod } from './reviewed-range.mjs';
 import { restack, prepareFollowers } from './train.mjs';
@@ -157,7 +156,7 @@ export async function processProject(ctx, p, base) {
   );
 }
 /** @param {Pick<QueueWork,'lane'|'entry'>} work - Failed work
- * @param {{pauseOnRedBase:boolean}} policy - Lane safety
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - Lane safety
  * @param {unknown} error - Cause
  * @param {string} reason - Scrubbed cause */
 function park({ lane, entry }, policy, error, reason) {
@@ -172,6 +171,10 @@ function park({ lane, entry }, policy, error, reason) {
     doubt(lane, entry, reason);
     return;
   }
+  // Only the stored candidate failed right before the push. An older version
+  // may have built it, and a new one can still land.
+  entry.settled =
+    entry.state === 'landing' ? undefined : settledWith(reason, policy);
   entry.state = 'failed';
   if (entry.repair) {
     entry.repair.stage = 'parked';
@@ -358,7 +361,7 @@ async function decide(ctx, p, work, { source, policy }) {
       if (!repairable(e, policy)) {
         throw error;
       }
-      return startRepair({ ctx, p, policy }, e, String(error));
+      return startRepair({ ctx, p, lane, policy }, e, String(error));
     }
     if (e.state === 'checking') {
       return;
@@ -366,7 +369,7 @@ async function decide(ctx, p, work, { source, policy }) {
   }
   await verifyRepair(ctx, e);
   await requestLanding(ctx, p, work, policy);
-  const who = approver(lane, e, ctx.clock.now(), allowGrant(policy, e));
+  const who = approver(lane, e, ctx.clock.now(), policy);
   if (policy.waitForRequiredCI && (checking || who)) {
     const ready = await ciReady(ctx, p, lane, e);
     if (!ready) {

@@ -3368,7 +3368,7 @@
           "Jobs"
         ],
         "summary": "List merge queues and standing approvals",
-        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status and queuedBehind. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation.",
+        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation.",
         "responses": {
           "200": {
             "description": "OK",
@@ -7426,6 +7426,16 @@
                             "default": "grok",
                             "type": "string",
                             "minLength": 1
+                          },
+                          "allowRules": {
+                            "default": [],
+                            "maxItems": 128,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 2048,
+                              "pattern": "^Bash\\([^()\\p{Cc}]+\\)$"
+                            }
                           },
                           "via": {
                             "default": "auto",
@@ -17308,7 +17318,7 @@
                   },
                   "restore": {
                     "type": "string",
-                    "pattern": "^vespiary\\/j_[a-z0-9]{22}$"
+                    "pattern": "^vespiary\\/j_[a-z0-9]{22}(?:-r[1-9]\\d*)?$"
                   }
                 },
                 "required": [
@@ -23726,7 +23736,7 @@
           "Security"
         ],
         "summary": "Dry-run the gate on a command or path",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWhat the gate would decide for a Bash `command`, or another tool on a `path`. Changes nothing, so the read roles may ask.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWhich rules a Bash `command`, or another tool on a `path`, matches. The gate still denies an `ask` if an approver could not read the whole command. Changes nothing, so the read roles may ask.",
         "requestBody": {
           "required": true,
           "content": {

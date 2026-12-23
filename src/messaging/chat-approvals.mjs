@@ -3,9 +3,9 @@ import { forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 
+import { approvableInChat } from './approval-notices.mjs';
 import {
   acknowledge,
-  approvableInChat,
   auditChat,
   notOpen,
   recordInbound,
@@ -81,8 +81,8 @@ const firstKnown = async ({ services }, refs) => {
 
 /**
  * Decides an approval for a person and records it. A write back whose change
- * list chat could not show in full is approved only where it can be read,
- * so a yes or a 👍 here is refused with E_FORBIDDEN.
+ * list, or a command, that chat could not show in full is approved only where
+ * it can be read, so a yes or a 👍 here is refused with E_FORBIDDEN.
  *
  * @param {HubDeps} deps - Services
  * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and person
@@ -99,7 +99,7 @@ export const decide = async (deps, who, approval, approve) => {
   }
   if (approve && !approvableInChat(approval)) {
     throw forbidden(
-      `${approval.ref} lists more files than a chat message shows; read and approve it on the dashboard's Approvals page or with \`vespiary approvals approve ${approval.ref}\``
+      `${approval.ref} holds more than a chat message shows; read it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\``
     );
   }
 

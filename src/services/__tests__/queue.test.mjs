@@ -618,6 +618,20 @@ for (const driver of DRIVERS) {
       assert.equal(fix.branch, 'other');
     });
 
+    it('continues a check repair from the target instead of the failing commit', async () => {
+      const repair = await enqueue('repair', {
+        baseRef: 'c'.repeat(40),
+        metadata: {
+          commit: 'a'.repeat(40),
+          repairFrom: 'b'.repeat(40),
+          targetBranch: 'release',
+        },
+      });
+      const fix = await enqueue('fix', { parentId: repair.id });
+      assert.equal(fix.metadata.fixOf, repair.id);
+      assert.equal(fix.baseRef, 'release');
+    });
+
     it('rejects writable parent reviews and explicit review destinations', async () => {
       const parent = await enqueue('parent');
       const review = { kind: 'review', parentId: parent.id };

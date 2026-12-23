@@ -70,6 +70,7 @@ import * as pendingDeliveries from './069_pending_deliveries.mjs';
 import * as gitHostGrants from './070_git_host_grants.mjs';
 import * as issueEndpoints from './071_issue_endpoints.mjs';
 import * as hotReads from './072_hot_reads.mjs';
+import * as grokPermissions from './073_grok_permissions.mjs';
 import * as memoryVersions from './074_memory_versions.mjs';
 import * as alertLifecycle from './077_alert_lifecycle.mjs';
 import * as followupTriage from './078_followup_triage.mjs';
@@ -150,6 +151,7 @@ export const MIGRATIONS = [
   gitHostGrants,
   issueEndpoints,
   hotReads,
+  grokPermissions,
   memoryVersions,
   alertLifecycle,
   followupTriage,

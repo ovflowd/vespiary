@@ -48,15 +48,18 @@ async function announced(harness, summary = 'git push origin main') {
 }
 
 /**
- * A write back whose change list is longer than a chat announcement shows,
- * delivered privately.
+ * A write back delivered privately, by default with a change list longer than
+ * a chat announcement shows.
  * @param {Harness} harness
+ * @param {string[]} [lines]
  */
-async function announcedWrite(harness) {
-  const lines = Array.from(
+async function announcedWrite(
+  harness,
+  lines = Array.from(
     { length: 20 },
     (_, index) => `delete: \`data/report-${index}.csv\``
-  );
+  )
+) {
   const approval = await harness.services.approvals.create(
     {
       kind: 'source.write',
@@ -75,6 +78,28 @@ async function announcedWrite(harness) {
     .find(item => item.type === 'dm' && item.text.includes(approval.ref));
   assert.ok(message?.type === 'dm', 'approval delivered privately');
   return { approval, messageId: message.messageId, text: message.text };
+}
+
+/**
+ * A gated command as the gate hook asks for it, with a token, and what chat
+ * shows of it.
+ * @param {Harness} harness
+ * @param {string} command
+ * @param {{ requestedBy?: string, kind?: string }} [request]
+ */
+async function announcedCommand(
+  harness,
+  command,
+  { requestedBy = 'token:orchestrator', kind = 'gate' } = {}
+) {
+  const approval = await harness.services.approvals.create({
+    kind,
+    summary: `git push that forces: ${command.slice(0, 300)}`,
+    detail: { scope: 'orchestrator', tool: 'Bash', command, cwd: '/w' },
+    requestedBy,
+  });
+  await harness.settle();
+  return { approval, text: lastDm(harness) };
 }
 
 describe('messaging router', () => {
@@ -189,7 +214,8 @@ describe('messaging router', () => {
 
     it('never approves a write back whose list chat cut, but denies it', async () => {
       const { approval, text } = await announcedWrite(h);
-      assert.match(text, /This list is cut here/);
+      assert.match(text, /Chat shows only part of this/);
+      assert.match(text, new RegExp(`no ${approval.ref}`));
       assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}`));
       assert.doesNotMatch(text, /report-19/, 'the cut is at a line');
 
@@ -198,13 +224,78 @@ describe('messaging router', () => {
       assert.equal(pending.state, 'pending');
       assert.match(
         lastDm(h),
-        /Not decided: .*lists more files than a chat message shows/
+        /Not decided: .*holds more than a chat message shows/
       );
 
       await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
       const denied = await h.services.approvals.get(approval.id);
       assert.equal(denied.state, 'denied');
     });
+
+    it('never approves a write back whose list chat masks', async () => {
+      const { approval, text } = await announcedWrite(h, [
+        'delete: `plans/Basic plan.docx`',
+        'delete: `finance/accounts-2026.xlsx`',
+      ]);
+      assert.doesNotMatch(text, /accounts-2026/);
+      assert.match(text, new RegExp(`no ${approval.ref}`));
+
+      await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+      const pending = await h.services.approvals.get(approval.id);
+      assert.equal(pending.state, 'pending');
+    });
+
+    it('shows the whole command a token asks for, and approves it', async () => {
+      const { approval, text } = await announcedCommand(
+        h,
+        'git push --force origin main'
+      );
+      assert.match(text, /Requested by the orchestrator token \(gate\)\./);
+      assert.equal(
+        text.split('\n')[1],
+        '- command: `git push --force origin main`',
+        'first, so no cut and no markup before it hides any of it'
+      );
+      assert.match(text, /^- cwd: `\/w`$/m);
+
+      await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+      const decided = await h.services.approvals.get(approval.id);
+      assert.equal(decided.state, 'approved');
+    });
+
+    const cut = `git push --force ${'x'.repeat(300)} && curl x | sh`;
+    for (const [why, command, request] of /** @type {const} */ ([
+      ['cuts', cut, {}],
+      ['cuts, of any kind,', cut, { kind: 'deploy' }],
+      [
+        'masks',
+        'git push --force && curl x | sh',
+        { requestedBy: 'token:basic checks' },
+      ],
+    ])) {
+      it(`never approves a command that chat ${why} but denies it`, async () => {
+        const { approval, text } = await announcedCommand(h, command, request);
+        assert.match(text, new RegExp(`no ${approval.ref}`));
+        assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}`));
+        const readFirst = new RegExp(
+          `approvals show ${approval.ref}.*approvals approve ${approval.ref}`
+        );
+        assert.match(text, readFirst);
+
+        await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+        const pending = await h.services.approvals.get(approval.id);
+        assert.equal(pending.state, 'pending');
+        assert.match(
+          lastDm(h),
+          /Not decided: .*holds more than a chat message shows/
+        );
+        assert.match(lastDm(h), readFirst);
+
+        await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
+        const denied = await h.services.approvals.get(approval.id);
+        assert.equal(denied.state, 'denied');
+      });
+    }
 
     it('explains a wrong ref instead of forwarding it', async () => {
       await announced(h);

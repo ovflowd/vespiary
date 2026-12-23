@@ -89,7 +89,10 @@ export interface FinalizeResult {
   replay?: import('./conflict-hunks.mjs').ReplayReport;
   subjectBody?: string;
   issueText?: string;
-  createdBranch?: string;
+  /** Where the commit was pushed, which can be a new branch. */
+  branch?: string;
+  /** The tip of a landed branch that the commit could not go to. */
+  landedTip?: string;
   securityAlert?: boolean;
   /** The login or the host failed before the branch was judged. */
   unanswered?: boolean;

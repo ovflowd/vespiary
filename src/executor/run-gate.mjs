@@ -74,6 +74,7 @@ export async function finishGate(run, supervisor, io, runAgent) {
   for (
     let attempt = 0;
     exit.code === 0 &&
+    !exit.configurationError &&
     !io.collector.result().isError &&
     supervisor.reason === 'exit';
     attempt++

@@ -154,6 +154,13 @@ it('pushes finished work while the login works', async () => {
   assert.equal(inputs[0].account?.kind, 'https');
 });
 
+it('records the branch that a push had to use instead', async () => {
+  const branch = 'vespiary/j_0000000000000000000001-r1';
+  const { done } = await scenario({ outcome: { branch, landedTip: commit } });
+  assert.equal(done.metadata.mergeBranch, branch);
+  assert.equal(done.metadata.landedTip, commit);
+});
+
 for (const [name, options] of /** @type {const} */ ([
   ['the login expires while the agent runs', { expireAt: 'during-run' }],
   ['the login expires after the base check', { expireAt: 'after-refresh' }],

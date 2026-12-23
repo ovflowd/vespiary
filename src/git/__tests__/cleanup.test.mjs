@@ -110,13 +110,14 @@ async function setup(t) {
     })
   );
   /** @param {string} [state] - Completion
-   * @param {string|null} [status] - Review status */
-  async function add(state = 'cancelled', status = null) {
+   * @param {string|null} [status] - Review status
+   * @param {string} [round] - End of the branch name */
+  async function add(state = 'cancelled', status = null, round = '') {
     const { id } = await t.services.queue.enqueue(
       { project: project.id, title: 'job', prompt: 'work' },
       { by: 'cli' }
     );
-    const name = `vespiary/${id}`;
+    const name = `vespiary/${id}${round}`;
     const branch = { name, protected: false, commit: { sha } };
     await t.store.run(
       'UPDATE jobs SET branch=?,state=?,review_status=?,metadata=?,finished_at=? WHERE id=?',
@@ -169,6 +170,11 @@ async function setup(t) {
     ]);
     return job;
   }
+  /** Let the retention pass for work that is on its target now. */
+  async function settle() {
+    await scan();
+    t.clock.advance(3 * DAY_MS);
+  }
   /** Publish in one push.
    * @param {string} [target] - New tip of a target
    * @param {string} [name] - That branch */
@@ -188,6 +194,7 @@ async function setup(t) {
     ctx,
     sha,
     scan,
+    settle,
     add,
     publish,
     commit,
@@ -202,65 +209,69 @@ async function setup(t) {
   };
 }
 
-it('checks squash equivalence, rechecks protection, archives, leases and restores until expiry', async () => {
-  await using t = await createTestServices();
-  const f = await setup(t);
-  const { id, name, branch } = await f.add('succeeded');
-  await f.publish();
-  await t.services.kv.set('merge.queue', 'old', {
-    project: f.project.id,
-    base: 'main',
-    entries: [{ id, head: f.sha, state: 'removed', reviewedBase: f.base }],
+for (const round of ['', '-r1']) {
+  it(`checks squash equivalence, rechecks protection, archives, leases and restores until expiry (vespiary/<id>${round})`, async () => {
+    await using t = await createTestServices();
+    const f = await setup(t);
+    const { id, name, branch } = await f.add('succeeded', null, round);
+    await f.publish();
+    await t.services.kv.set('merge.queue', 'old', {
+      project: f.project.id,
+      base: 'main',
+      entries: [{ id, head: f.sha, state: 'removed', reviewedBase: f.base }],
+    });
+    const young = await f.scan();
+    assert.equal(
+      young.keep?.[0].reason,
+      'already on the target, kept for 2 days'
+    );
+    t.clock.advance(2 * DAY_MS);
+    const plan = await f.scan();
+    assert.equal(plan.remove?.[0].reason, 'already on the target');
+    const input = { confirm: plan.confirm };
+    f.info.delete_branch_on_merge = true;
+    await assert.rejects(f.scan(input), /plan changed/);
+    f.info.delete_branch_on_merge = false;
+    const key = `${root}/branches/${encodeURIComponent(name)}`;
+    f.routes[key] = { body: { ...branch, protected: true } };
+    await assert.rejects(f.scan(input), /plan changed/);
+    f.routes[key] = { body: branch };
+    const result = await f.scan(input);
+    assert.equal(result.deleted?.length, 1);
+    const absent = await gitTry(
+      ['rev-parse', '--verify', `refs/heads/${name}`],
+      f.options
+    );
+    assert.equal(absent, null);
+    const audit = await t.services.audit.list({ action: 'git.branch.deleted' });
+    assert.equal(audit[0].data.reason, 'already on the target');
+    f.branches.length = 0;
+    const archived = await f.scan();
+    assert.equal(archived.backups?.[0].name, name);
+    f.routes[`${root}/rules/branches/${encodeURIComponent(name)}`] = {
+      body: [],
+    };
+    f.routes[graphql] = classic([]);
+    await f.scan({ restore: name });
+    f.branches.push(branch);
+    const grace = await f.scan();
+    assert.equal(grace.remove?.length, 0);
+    const restored = await git(['rev-parse', `refs/heads/${name}`], f.options);
+    assert.equal(restored.trim(), f.sha);
+    const local = await archive(t.paths.home, f.project, {});
+    await assert.rejects(
+      pushTips(local, f.options.cwd, [{ name, commit: { sha: f.base } }])
+    );
+    await git(['branch', '-f', name, f.base], f.options);
+    await assert.rejects(f.scan({ restore: name }));
+    t.clock.advance(30 * DAY_MS);
+    const damaged = join(t.paths.home, 'branch-archive', '0'.repeat(64));
+    await mkdir(damaged);
+    await expireArchives(t.paths.home, t.clock.now());
+    const rows = await recoverable(local, 0);
+    assert.deepEqual(rows, []);
   });
-  const young = await f.scan();
-  assert.equal(
-    young.keep?.[0].reason,
-    'already on the target, kept for 2 days'
-  );
-  t.clock.advance(2 * DAY_MS);
-  const plan = await f.scan();
-  assert.equal(plan.remove?.[0].reason, 'already on the target');
-  const input = { confirm: plan.confirm };
-  f.info.delete_branch_on_merge = true;
-  await assert.rejects(f.scan(input), /plan changed/);
-  f.info.delete_branch_on_merge = false;
-  const key = `${root}/branches/${encodeURIComponent(name)}`;
-  f.routes[key] = { body: { ...branch, protected: true } };
-  await assert.rejects(f.scan(input), /plan changed/);
-  f.routes[key] = { body: branch };
-  const result = await f.scan(input);
-  assert.equal(result.deleted?.length, 1);
-  const absent = await gitTry(
-    ['rev-parse', '--verify', `refs/heads/${name}`],
-    f.options
-  );
-  assert.equal(absent, null);
-  const audit = await t.services.audit.list({ action: 'git.branch.deleted' });
-  assert.equal(audit[0].data.reason, 'already on the target');
-  f.branches.length = 0;
-  const archived = await f.scan();
-  assert.equal(archived.backups?.[0].name, name);
-  f.routes[`${root}/rules/branches/${encodeURIComponent(name)}`] = { body: [] };
-  f.routes[graphql] = classic([]);
-  await f.scan({ restore: name });
-  f.branches.push(branch);
-  const grace = await f.scan();
-  assert.equal(grace.remove?.length, 0);
-  const restored = await git(['rev-parse', `refs/heads/${name}`], f.options);
-  assert.equal(restored.trim(), f.sha);
-  const local = await archive(t.paths.home, f.project, {});
-  await assert.rejects(
-    pushTips(local, f.options.cwd, [{ name, commit: { sha: f.base } }])
-  );
-  await git(['branch', '-f', name, f.base], f.options);
-  await assert.rejects(f.scan({ restore: name }));
-  t.clock.advance(30 * DAY_MS);
-  const damaged = join(t.paths.home, 'branch-archive', '0'.repeat(64));
-  await mkdir(damaged);
-  await expireArchives(t.paths.home, t.clock.now());
-  const rows = await recoverable(local, 0);
-  assert.deepEqual(rows, []);
-});
+}
 
 for (const driver of DRIVERS) {
   it(`blocks active dependencies even when the branch otherwise qualifies (${driver})`, async () => {
@@ -336,6 +347,7 @@ for (const driver of DRIVERS) {
 it('stops after three failed ticks with one alert', async () => {
   await using t = await createTestServices();
   const f = await setup(t);
+  const healthy = f.routes[root];
   f.routes[root] = { status: 500 };
   for (let i = 0; i < 5; i++) {
     await sweepBranches(f.ctx);
@@ -343,6 +355,16 @@ it('stops after three failed ticks with one alert', async () => {
   assert.equal(f.host.calls.length, 3);
   const alerts = await t.services.eventsLog.list({ types: ['alert'] });
   assert.equal(alerts.filter(a => a.data.kind === 'git.cleanup').length, 1);
+  f.routes[root] = healthy;
+  const preview = await f.scan();
+  assert.equal(preview.paused, true);
+  assert.deepEqual(preview.remove, []);
+  const repeated = await f.scan();
+  assert.equal(repeated.paused, true);
+  const result = await f.scan({ confirm: preview.confirm });
+  assert.deepEqual(result.deleted, []);
+  const resumed = await f.scan();
+  assert.equal(resumed.paused, false);
 });
 
 it('honours the shared GitHub cooldown across ticks', async () => {
@@ -394,7 +416,7 @@ it('refuses restore when live creation rules protect the branch or cannot be ver
   const f = await setup(t);
   const { name } = await f.add();
   await f.publish();
-  t.clock.advance(8 * DAY_MS);
+  await f.settle();
   const plan = await f.scan();
   await f.scan({ confirm: plan.confirm });
   f.branches.length = 0;
@@ -491,6 +513,7 @@ it('never removes work that is not on the target', async () => {
   const partial = await f.commit(other, { shared: change.shared });
   await f.publish(partial);
   t.clock.advance(400 * DAY_MS);
+  await f.settle();
   const before = await f.scan();
   // Without the file it takes back, the follow-up only holds the shared change.
   assert.deepEqual(
@@ -502,6 +525,7 @@ it('never removes work that is not on the target', async () => {
   // One commit of a person with the work of several jobs.
   const batch = await f.commit(partial, { extra: change.extra });
   await f.publish(batch);
+  await f.settle();
   const batched = await f.scan();
   const plan = reasons(batched);
   assert.equal(plan.get(complete.name), '+ already on the target');
@@ -509,7 +533,7 @@ it('never removes work that is not on the target', async () => {
     assert.equal(plan.get(job.name), 'not on the target');
   }
   assert.equal(plan.get(unknown), 'no matching job');
-  assert.equal(plan.get(custom), 'foreign name');
+  assert.equal(plan.get(custom), 'no matching job');
 
   const later = await f.commit(batch, { shared: 'one\n22\nthree\n' });
   await f.publish(later);
@@ -550,7 +574,7 @@ it('compares a branch with the target of its job, not with the default branch', 
   }
   await f.publish(fixed);
   await f.publish(base, release);
-  t.clock.advance(3 * DAY_MS);
+  await f.settle();
   const early = await f.scan();
   assert.deepEqual(
     early.remove?.map(row => row.name),
@@ -562,6 +586,7 @@ it('compares a branch with the target of its job, not with the default branch', 
 
   const landed = await f.commit(base, { ...fix, more: 'z\n' });
   await f.publish(landed, release);
+  await f.settle();
   const late = await f.scan();
   for (const job of jobs) {
     assert.equal(reasons(late).get(job.name), '+ already on the target');
@@ -659,6 +684,146 @@ it('trusts the queue only while the commit that landed is on its target', async 
   assert.deepEqual(rewritten.remove, []);
 });
 
+it('scopes identical landing heads to their target and review', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  const head = await f.commit(f.base, { change: 'reviewed' });
+  const candidate = await f.commit(f.base, { change: 'integrated' });
+  const owner = await f.work(head);
+  const release = 'release/1.x';
+  const unrelated = await f.work(head);
+  const backport = await f.work(head, { targetBranch: release });
+  const cases = [
+    { job: owner, expected: '+ landed' },
+    { job: unrelated, expected: 'not on the target' },
+    { job: backport, expected: 'not on the target' },
+  ];
+  await t.store.run(
+    "UPDATE jobs SET review_root=?,review_status='approved' WHERE id IN (?,?)",
+    [owner.id, owner.id, backport.id]
+  );
+  await f.publish(candidate);
+  await f.publish(f.base, release);
+  t.clock.advance(3 * DAY_MS);
+  const before = await f.scan();
+  assert.deepEqual(before.remove, []);
+  await t.services.kv.set('merge.queue', 'main', {
+    project: f.project.id,
+    base: 'main',
+    entries: [
+      {
+        id: owner.id,
+        head,
+        candidate,
+        state: 'landed',
+        reviewedAt: 0,
+        reviewedBase: f.base,
+        depends: [],
+      },
+    ],
+  });
+  const after = await f.scan();
+  const decisions = reasons(after);
+  for (const { job, expected } of cases) {
+    assert.equal(decisions.get(job.name), expected, job.name);
+  }
+});
+
+it('deletes no backport whose commits landed for another job', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  const base = await f.commit(f.base, { shared: 'one\n' });
+  const first = await f.commit(base, { shared: '1\n' });
+  const head = await f.commit(first, { extra: 'x\n' });
+  const squashed = await f.commit(base, { shared: '1\n', extra: 'x\n' });
+  const tip = await f.commit(squashed, { shared: 'later\n' });
+  const release = 'release/1.x';
+  const round = await f.work(first);
+  const landed = await f.work(head);
+  // The same commits again, for a release.
+  const early = await f.work(first);
+  const backport = await f.work(head);
+  await t.store.run(
+    "UPDATE jobs SET review_root=?,review_status='approved' WHERE id IN (?,?)",
+    [round.id, round.id, landed.id]
+  );
+  await t.store.run('UPDATE jobs SET base_ref=? WHERE id IN (?,?)', [
+    `origin/${release}`,
+    early.id,
+    backport.id,
+  ]);
+  const entry = { reviewedAt: 0, reviewedBase: base, depends: [], head };
+  /** @param {string} target - Queue
+   * @param {{id:string}} job - Work it landed
+   * @param {string} candidate - The commit that landed */
+  const land = (target, job, candidate) =>
+    t.services.kv.set('merge.queue', target, {
+      project: f.project.id,
+      base: target,
+      entries: [{ ...entry, id: job.id, state: 'landed', candidate }],
+    });
+  await land('main', landed, squashed);
+  await f.publish(tip);
+  await f.publish(base, release);
+  await f.settle();
+  const plan = await f.scan();
+  const before = reasons(plan);
+  assert.equal(before.get(landed.name), '+ landed');
+  assert.equal(before.get(round.name), '+ superseded');
+  for (const job of [early, backport]) {
+    assert.equal(before.get(job.name), 'not on the target');
+  }
+  const applied = await f.scan({ confirm: plan.confirm });
+  assert.equal(applied.deleted?.length, 2);
+  const kept = await git(['rev-parse', `refs/heads/${backport.name}`], {
+    ...f.options,
+  });
+  assert.equal(kept.trim(), head);
+
+  // Its own landing counts, but not one on another branch.
+  f.branches.splice(0, 2);
+  await land('main', backport, squashed);
+  const elsewhere = await f.scan();
+  assert.equal(reasons(elsewhere).get(backport.name), 'not on the target');
+  await land(release, backport, tip);
+  await f.publish(tip, release);
+  const both = await f.scan();
+  assert.equal(reasons(both).get(backport.name), '+ landed');
+  assert.equal(reasons(both).get(early.name), 'not on the target');
+});
+
+it('keeps a branch for the full retention after somebody lands it by hand', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  const base = await f.commit(f.base, { shared: 'one\n' });
+  const head = await f.commit(base, { shared: '1\n' });
+  const { name } = await f.work(head);
+  await f.publish(base);
+  t.clock.advance(30 * DAY_MS);
+  const waiting = await f.scan();
+  assert.equal(reasons(waiting).get(name), 'not on the target');
+
+  await f.publish(head);
+  const found = await f.scan();
+  assert.equal(reasons(found).get(name), 'landed, kept for 2 days');
+  t.clock.advance(DAY_MS);
+  // It stays known while something else holds the branch.
+  f.pulls.push({ head: { ref: name }, base: { ref: 'main' } });
+  const open = await f.scan();
+  assert.equal(reasons(open).get(name), 'open pull request');
+  f.pulls.length = 0;
+  t.clock.advance(DAY_MS);
+  const over = await f.scan();
+  assert.equal(reasons(over).get(name), '+ landed');
+
+  // Taken back and landed again.
+  await f.publish(base);
+  await f.scan();
+  await f.publish(head);
+  const relanded = await f.scan();
+  assert.equal(reasons(relanded).get(name), 'landed, kept for 2 days');
+});
+
 it('ends an approval whose branch was deleted elsewhere, but not for its own cleanup', async () => {
   await using t = await createTestServices();
   const f = await setup(t);
@@ -673,7 +838,7 @@ it('ends an approval whose branch was deleted elsewhere, but not for its own cle
     const key = JSON.stringify([f.project.id, source, name]);
     await t.services.kv.set('git-created', key, { commit: f.sha });
   }
-  t.clock.advance(3 * DAY_MS);
+  await f.settle();
   f.branches.shift();
   const plan = await f.scan();
   await f.scan({ confirm: plan.confirm });

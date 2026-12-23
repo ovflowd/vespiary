@@ -821,3 +821,117 @@ for (const target of [undefined, null, 'release']) {
     );
   });
 }
+
+it('ends the loop of a job that changed nothing without a review', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t, {}, 'topic', {
+    checkout: { commit: head, baseCommit: head, committed: false },
+  });
+  const { reviews, queue, jobs } = t.services;
+  await reviews.tick();
+  const queued = await queue.list();
+  assert.deepEqual(queued, []);
+  const done = await jobs.get(work.id);
+  assert.equal(done.autopilot?.status, 'stopped');
+  const reason = 'The job changed nothing, so there is nothing to review.';
+  assert.equal(done.autopilot?.reason, reason);
+  const alert = t.eventsOf('alert').at(-1)?.data;
+  assert.equal(alert?.text, reason);
+  assert.equal(alert?.level, 'info');
+  assert.equal(alert?.cta, null);
+});
+
+it('still reviews work that is on the target already', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t, {}, 'topic', {
+    checkout: { commit: head, baseCommit: next, committed: false },
+  });
+  await t.services.reviews.tick();
+  const [review] = await t.services.queue.list();
+  assert.equal(review.parentId, work.id);
+});
+
+it('follows a fix to the branch of its own that it was pushed to', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t, {}, 'topic', {
+    checkout: { commit: head, pushed: true, mergeBranch: 'elsewhere' },
+  });
+  const { reviews, queue, jobs } = t.services;
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  const [fix] = await queue.list();
+  assert.equal(fix.branch, 'topic');
+  const own = `vespiary/${fix.id}-r1`;
+  const fixed = await finish(t, 'B1 fixed: opens job safely', {
+    commit: next,
+    pushed: true,
+    mergeBranch: own,
+    landedTip: head,
+  });
+  assert.equal(fixed.branch, own);
+  await reviews.tick();
+  const [verify] = await queue.list();
+  assert.ok(verify.prompt.includes(`Review ${own} at ${next}`));
+
+  // The branch of the landed work no longer says anything about its fixes.
+  await reviews.observe(work.projectId, 'topic', head);
+  await finish(t, changes.replace(head, next), { baseCommit: next });
+  await reviews.tick();
+  const [second] = await queue.list();
+  assert.equal(second.branch, own);
+  const last = 'c'.repeat(40);
+  await finish(t, 'B1 fixed: opens job safely', {
+    commit: last,
+    pushed: true,
+    mergeBranch: own,
+  });
+  await reviews.tick();
+  await reviews.observe(work.projectId, 'topic', head);
+  await finish(t, `VERDICT: APPROVED ${last}`, { baseCommit: last });
+  await reviews.tick();
+  await reviews.observe(work.projectId, 'topic', null);
+  const done = await jobs.get(work.id);
+  assert.equal(done.branch, 'topic');
+  assert.equal(done.autopilot?.status, 'approved');
+  const latest = await jobs.latestRound(done);
+  assert.equal(latest.id, second.id);
+  const again = await queue.rerunInput(fix.id);
+  assert.equal(again.branch, null);
+
+  await reviews.observe(work.projectId, own, head);
+  const moved = await jobs.get(work.id);
+  assert.equal(moved.autopilot?.status, 'superseded');
+});
+
+for (const [name, landedTip, tip] of /** @type {const} */ ([
+  ['landed and then got a new commit', head, 'c'.repeat(40)],
+  ['never landed and has a new commit', undefined, 'c'.repeat(40)],
+  ['never landed and was deleted', undefined, null],
+])) {
+  it(`dismisses the approval of a fix that left a branch which ${name}`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t, {}, 'topic', {
+      checkout: { commit: head, pushed: true },
+    });
+    const { reviews, queue, jobs } = t.services;
+    await reviews.tick();
+    await finish(t, changes);
+    await reviews.tick();
+    const [fix] = await queue.list();
+    await finish(t, 'B1 fixed: opens job safely', {
+      commit: next,
+      pushed: true,
+      mergeBranch: `vespiary/${fix.id}-r1`,
+      landedTip,
+    });
+    await reviews.tick();
+    await finish(t, `VERDICT: APPROVED ${next}`, { baseCommit: next });
+    await reviews.tick();
+    const approval = await jobs.get(work.id);
+    assert.equal(approval.autopilot?.status, 'approved');
+    await reviews.observe(work.projectId, 'topic', tip);
+    const done = await jobs.get(work.id);
+    assert.equal(done.autopilot?.status, 'superseded');
+  });
+}

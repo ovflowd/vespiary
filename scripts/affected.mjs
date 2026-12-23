@@ -64,7 +64,7 @@ function connect(modules, parents, changed, paths) {
       if (!n) {
         // Computed test imports cannot rule out a dependency. The Markdown
         // loader only computes vendor grammar URLs (vendor edits run in full).
-        if (file === 'web/js/components/markdown/code.mjs') {
+        if (file === 'web/js/components/markdown/highlight.mjs') {
           continue;
         }
         if (!/\.(test|stories)\.mjs$/.test(file)) {

@@ -109,11 +109,14 @@ export const accountRef = async (deps, accountId) => {
 const storeKey = async (secrets, data) => {
   let secretRef = null;
   if (data.secret && (data.signing === 'ssh' || data.signing === 'gpg')) {
-    const secret = await secrets.create({
-      kind: `git-${data.signing}-key`,
-      label: `git profile ${data.name}`,
-      value: data.secret,
-    });
+    const secret = await secrets.create(
+      {
+        kind: `git-${data.signing}-key`,
+        label: `git profile ${data.name}`,
+        value: data.secret,
+      },
+      'owned'
+    );
     secretRef = secret.ref;
   }
 
@@ -261,7 +264,7 @@ export const updateProfile = async (deps, id, patch) => {
     }
 
     if (key && profile.secretRef) {
-      await deps.secretsService.remove(refToId(profile.secretRef));
+      await deps.secretsService.release(refToId(profile.secretRef));
     }
     await changed(deps, 'profile', profile.id);
   });
@@ -323,6 +326,6 @@ export const removeProfile = async (deps, id) => {
     await changed(deps, 'profile', profile.id);
   });
   if (profile.secretRef) {
-    await deps.secretsService.remove(refToId(profile.secretRef));
+    await deps.secretsService.release(refToId(profile.secretRef));
   }
 };

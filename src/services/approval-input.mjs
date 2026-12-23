@@ -22,8 +22,9 @@ export const createApprovalSchema = z.strictObject({
 });
 
 /**
- * Scrub agent input before it reaches the approval row or the event log.
- * @param {z.output<typeof createApprovalSchema>} data - Validated input
+ * Scrub agent input before it reaches the approval row or the event log. The
+ * gate hook runs it too, to ask only for what an approver then sees whole.
+ * @param {Pick<z.output<typeof createApprovalSchema>, 'summary'|'kind'|'detail'>} data - Validated input
  * @returns {void}
  */
 export const scrubApproval = data => {

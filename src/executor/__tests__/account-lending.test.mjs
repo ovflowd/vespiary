@@ -25,6 +25,7 @@ import { accountHome } from '#providers/accounts.mjs';
 import { LOGIN_FILE_MAX_BYTES } from '#providers/constants.mjs';
 import { blameLogin, loginKey, parseLogin } from '#providers/login-files.mjs';
 import { getProvider } from '#providers/registry.mjs';
+import { socketPath } from '#test/socket.mjs';
 
 import {
   keepLoginsCurrent,
@@ -403,6 +404,73 @@ describe('keepLoginsCurrent', () => {
     await holds(lent.own, '{"claudeAiOauth":{}}');
   });
 
+  for (const [provider, { file, login, clear }] of Object.entries(LOGINS)) {
+    // A Codex CLI leaves the file of a refused login as it is.
+    if (provider === 'codex') {
+      continue;
+    }
+
+    it(`gives an account back the ${provider} login a job renewed, once, when another CLI clears it later`, async t => {
+      const lent = await lend(t, { provider, file, text: login('first') });
+      const renewed = login('second', { at: 5 });
+      await writeFile(lent.first.path, renewed);
+      await keepLoginsCurrent(lent.runtime);
+      const cleared = JSON.parse(renewed);
+      clear(cleared);
+      // The job that renewed it is gone by then, the other one still has it.
+      await returnLogin(lent.runtime, lent.first.item, ENDED);
+      lent.runtime.tracked.delete('job-1');
+      await writeFile(lent.own, JSON.stringify(cleared));
+      await keepLoginsCurrent(lent.runtime);
+      const own = await readJson(lent.own, null);
+      assert.deepEqual(own, JSON.parse(renewed));
+      // Cleared again: this time the login itself was refused.
+      await writeFile(lent.own, JSON.stringify(cleared));
+      await keepLoginsCurrent(lent.runtime);
+      await returnLogin(lent.runtime, lent.second.item, ENDED);
+      await holds(lent.own, JSON.stringify(cleared));
+    });
+  }
+
+  it('gives an account back the newest of two renewed logins, also as a job ends', async t => {
+    const lent = await lend(t);
+    await writeFile(lent.first.path, claudeLogin('second', { at: 5 }));
+    await keepLoginsCurrent(lent.runtime);
+    const newest = claudeLogin('third', { at: 10 });
+    await writeFile(lent.second.path, newest);
+    await writeFile(lent.own, '{}');
+    await keepLoginsCurrent(lent.runtime);
+    const own = await readJson(lent.own, null);
+    assert.deepEqual(own, JSON.parse(newest));
+    await writeFile(lent.own, '{}');
+    await returnLogin(lent.runtime, lent.second.item, ENDED);
+    const back = await readJson(lent.own, null);
+    assert.deepEqual(back, JSON.parse(newest));
+  });
+
+  it('gives a login back after a daemon restart, but not one a person replaced', async t => {
+    const lent = await lend(t);
+    const renewed = claudeLogin('second', { at: 5 });
+    await writeFile(lent.first.path, renewed);
+    await keepLoginsCurrent(lent.runtime);
+    const restarted = lent.daemon();
+    for (const { item } of [lent.first, lent.second]) {
+      const state = await loadState(restarted.paths, item.id);
+      assert.ok(state);
+      restarted.tracked.set(item.id, { ...item, state });
+    }
+    await writeFile(lent.own, '{}');
+    await keepLoginsCurrent(restarted);
+    const own = await readJson(lent.own, null);
+    assert.deepEqual(own, JSON.parse(renewed));
+    const person = claudeLogin('person', { at: 10 });
+    await writeFile(lent.own, person);
+    await keepLoginsCurrent(restarted);
+    await writeFile(lent.own, '{}');
+    await keepLoginsCurrent(restarted);
+    await holds(lent.own, '{}');
+  });
+
   it('repairs an account whose CLI wrote the old login over the renewed one', async t => {
     const text = claudeLogin('first');
     const lent = await lend(t, { text });
@@ -437,20 +505,23 @@ describe('keepLoginsCurrent', () => {
     await holds(lent.own, text);
   });
 
-  it('serves the other jobs when an agent put a socket in place of its login', async t => {
-    const lent = await lend(t);
-    // A socket's path can't be as long as the copy's.
-    const socket = join(lent.home, 'socket');
-    const server = createServer().listen(socket);
-    t.after(() => server.close());
-    await once(server, 'listening');
-    await rename(socket, lent.first.path);
-    const renewed = claudeLogin('second', { at: 5 });
-    await writeFile(lent.second.path, renewed);
-    await keepLoginsCurrent(lent.runtime);
-    const own = await readJson(lent.own, null);
-    assert.deepEqual(own, JSON.parse(renewed));
-  });
+  for (const [provider, { file, login }] of Object.entries(LOGINS)) {
+    it(`serves the other jobs when a socket replaces a ${provider} login`, async t => {
+      const text = login('first');
+      const lent = await lend(t, { provider, file, text });
+      // A socket's path can't be as long as the copy's.
+      const socket = socketPath(lent.home, 'socket');
+      const server = createServer().listen(socket);
+      t.after(() => server.close());
+      await once(server, 'listening');
+      await rename(socket, lent.first.path);
+      const renewed = login('second', { at: 5 });
+      await writeFile(lent.second.path, renewed);
+      await keepLoginsCurrent(lent.runtime);
+      const own = await readJson(lent.own, null);
+      assert.deepEqual(own, JSON.parse(renewed));
+    });
+  }
 
   it('leaves a running job its login when somebody else signs the account in', async t => {
     const text = codexLogin('first');

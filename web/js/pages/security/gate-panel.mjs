@@ -30,7 +30,7 @@ const DECISION_TONES = {
 };
 
 /**
- * Asks the gate what it would decide for a shell command.
+ * Asks the gate which rules a shell command matches.
  *
  * @returns {Markup} The card
  */
@@ -59,9 +59,9 @@ const TryCommand = () => {
 
   return html`<${Card} title="Try a command">
     <p class="muted small">
-      Enter a shell command to see what the gate decides if an agent runs it,
-      using the built-in rules and your
-      <a href=${href('/settings/security')}>security.gate</a> patterns.
+      Enter a shell command to see which rules it matches: the built-in ones and
+      your <a href=${href('/settings/security')}>security.gate</a> patterns. The
+      gate still denies an ask if an approver could not read the whole command.
     </p>
     <form onSubmit=${check}>
       <${FieldRow}>

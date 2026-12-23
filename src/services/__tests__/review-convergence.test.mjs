@@ -715,6 +715,45 @@ it('waits for a login without giving up or repeating its alert', async () => {
   assert.equal(review.baseRef, head);
 });
 
+for (const [role, status] of /** @type {const} */ ([
+  ['standalone', 'pending'],
+  ['satellite', 'stuck'],
+])) {
+  it(`waits for the first push of a node that is busy, but not of a satellite (${role})`, async () => {
+    await using t = await createTestServices();
+    const { projects, queue, reviews, jobs, nodes } = t.services;
+    const project = await projects.create({
+      name: 'busy',
+      sourceKind: 'git',
+      source: 'https://example.org/org/repo.git',
+      defaultBranch: 'main',
+      pushBranches: true,
+    });
+    await nodes.register({ id: 'node', name: 'node', role, version: '0' });
+    const job = await queue.enqueue(
+      { project: project.id, title: 'work', prompt: 'edit' },
+      by
+    );
+    const lease = await queue.lease({ nodeId: 'node' });
+    assert.ok(lease);
+    await queue.markRunning(lease.id, lease.leaseToken, { branch: 'topic' });
+    await queue.complete(lease.id, lease.leaseToken, {
+      resultText: 'saved',
+      metadata: { commit: head, commits: 1, pushed: false },
+    });
+    // The push of another job hangs meanwhile.
+    t.clock.advance(200_000);
+    await nodes.heartbeat('node');
+    await reviews.tick();
+    const waiting = await jobs.get(job.id);
+    assert.equal(waiting.autopilot?.status, status);
+    t.clock.advance(200_000);
+    await reviews.tick();
+    const gone = await jobs.get(job.id);
+    assert.equal(gone.autopilot?.status, 'stuck');
+  });
+}
+
 it('stops automatic repairs after three invalid contracts', async () => {
   await using t = await createTestServices();
   const root = await setup(t, { convergence: 'converge' });

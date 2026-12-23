@@ -1,11 +1,13 @@
 import { z } from 'zod';
 
 import { SECRET_REF } from '#config/constants.mjs';
+import { secretPaths } from '#config/settings.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
+import { getAt } from '#core/value-path.mjs';
 
 import { SECRET_MAX_BYTES } from './constants.mjs';
 import { bindOperations, parseInput, toBuffer } from './utils.mjs';
@@ -13,11 +15,20 @@ import { bindOperations, parseInput, toBuffer } from './utils.mjs';
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { SecretMeta, SecretsService, ServiceDeps } from './types.d.ts' */
 
+/** @typedef {{ table: string, id: string }} SecretUser - A record's row */
+
 const REF_PREFIX = 'secret:';
 
-/** Kinds of the secrets records keep for themselves. */
-const OWNED_KIND =
-  /^(?:git-.*|file-remote|runner-environment|account\..*|settings\..*)$/;
+/** Tables whose records never share a secret they made. */
+const OWNERS = ['git_accounts', 'git_profiles', 'file_remotes', 'runner_pools'];
+
+/**
+ * Legacy records have only a kind and label to identify their secrets. A signing key or
+ * runner environment without a label counts as theirs too, since a removed
+ * pool can leave its secret behind.
+ */
+const LEGACY_RECORD =
+  /^(?:git-\S+ git (?:account|profile) .*|file-remote file remote .*|runner-environment runner pool .*|account\.\w+ [^/]+\/.*|settings\.\w+ (?:voice|channels)\..*|(?:git-(?:ssh|gpg)-key|runner-environment) )$/s;
 
 const secretValueSchema = z.string().min(1).max(SECRET_MAX_BYTES);
 
@@ -53,27 +64,16 @@ export const isSecretRef = value =>
 export const refToId = ref => ref.slice(REF_PREFIX.length);
 
 /**
- * Whether a record made a secret of this kind for itself.
+ * New ids carry the origin in the authenticated ref. Both suffixes contain
+ * letters outside the Crockford alphabet used for legacy ids. Only use
+ * legacy metadata to restrict reuse, never as evidence for automatic deletion.
  *
- * @param {string} kind - The secret's kind
- * @returns {boolean} False for one a person added
+ * @param {Pick<SecretMeta, 'id' | 'kind' | 'label'>} meta - The secret
+ * @returns {boolean} Whether the credential is private to a record
  */
-export const isOwned = kind => OWNED_KIND.test(kind);
-
-/**
- * Refuses a reference to a secret a record keeps for itself: it would be sent
- * to another host than it was entered for, and deleted with its new user.
- *
- * @param {SecretMeta} meta - The secret a setting or an account refers to
- * @returns {void}
- */
-export const assertUnowned = ({ ref, kind, label }) => {
-  if (isOwned(kind)) {
-    throw invalid(
-      `${ref} belongs to ${label || kind}: enter the credential itself, or store it again with vespiary secrets add`
-    );
-  }
-};
+const isRecordMade = ({ id, kind, label }) =>
+  id.endsWith('owned') ||
+  (!id.endsWith('manual') && LEGACY_RECORD.test(`${kind} ${label}`));
 
 /**
  * Opens a `secrets` row; the AAD binds the ciphertext to its id.
@@ -134,11 +134,17 @@ const getRow = async ({ store }, id) => {
  * @param {ServiceDeps} deps - The store, master key and clock
  * @param {{ kind?: string, label?: string, value: string }} input - The
  * plaintext, with a kind and label for people
+ * @param {'owned' | 'manual'} [origin] - Who created the secret
  * @returns {Promise<SecretMeta>} The secret's metadata
  */
-const create = async (deps, input) => {
+const create = async (deps, input, origin) => {
   const { kind, label, value } = parseInput(createSchema, input, 'secret');
-  const id = newId(ID_PREFIX.secret);
+  // Unlabelled internal signing keys and runner environments are private.
+  const privateKey =
+    !label &&
+    ['runner-environment', 'git-ssh-key', 'git-gpg-key'].includes(kind);
+  const id =
+    newId(ID_PREFIX.secret) + (origin ?? (privateKey ? 'owned' : 'manual'));
   const now = deps.clock.now();
   const sealed = deps.secrets.seal(value, secretRef(id));
 
@@ -168,6 +174,80 @@ const get = async (deps, id) => {
 };
 
 /**
+ * Every record that refers to a secret.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The secret id
+ * @returns {Promise<SecretUser[]>} The records
+ */
+const usersOf = async ({ store }, id) => {
+  const ref = secretRef(id);
+  const owners = OWNERS.map(
+    table =>
+      `UNION ALL SELECT '${table}' AS source, id, NULL AS payload FROM ${table} WHERE secret_ref = ?`
+  );
+  const rows = await store.all(
+    `SELECT 'accounts' AS source, id, NULL AS payload FROM accounts WHERE secret_id = ?
+     ${owners.join(' ')}
+     UNION ALL SELECT 'settings' AS source, key AS id, CAST(value AS TEXT) AS payload FROM settings WHERE CAST(value AS TEXT) LIKE ?`,
+    [id, ...OWNERS.map(() => ref), `%"${ref}"%`]
+  );
+
+  return rows
+    .filter(row => {
+      if (row.source !== 'settings') {
+        return true;
+      }
+
+      const value = parseJsonOrNull(row.payload);
+      // Keep a possible reference if the stored section is unreadable.
+      if (value === null) {
+        return true;
+      }
+
+      return secretPaths(row.id, value).some(
+        path => getAt(value, path) === ref
+      );
+    })
+    .map(row => ({ table: String(row.source), id: String(row.id) }));
+};
+
+/**
+ * Whether a record other than its user refers to a secret.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The secret id
+ * @param {SecretUser} [user] - The record that is about to stop using it
+ * @returns {Promise<boolean>} True while another one needs it
+ */
+const isShared = async (deps, id, user) => {
+  const users = await usersOf(deps, id);
+
+  return users.some(
+    other => other.table !== user?.table || other.id !== user.id
+  );
+};
+
+/**
+ * Refuses a reference to a secret a record keeps for itself: it would be sent
+ * to another host than it was entered for.
+ *
+ * @param {ServiceDeps} deps - The store and master key
+ * @param {string} ref - The secret a setting or an account is to refer to
+ * @returns {Promise<void>}
+ */
+const assertUnowned = async (deps, ref) => {
+  const meta = await get(deps, refToId(ref));
+  const users = await usersOf(deps, meta.id);
+
+  if (isRecordMade(meta) || users.some(({ table }) => OWNERS.includes(table))) {
+    throw invalid(
+      `${ref} belongs to ${meta.label || meta.kind}: enter the credential itself, or store it again with vespiary secrets add`
+    );
+  }
+};
+
+/**
  * Stores a plaintext value and returns its ref, or passes an existing ref
  * through after checking it exists and no other record owns it.
  *
@@ -179,14 +259,12 @@ const get = async (deps, id) => {
  */
 const toRef = async (deps, value, meta = {}) => {
   if (isSecretRef(value)) {
-    const secret = await get(deps, refToId(value));
-
-    assertUnowned(secret);
+    await assertUnowned(deps, value);
 
     return value;
   }
 
-  const created = await create(deps, { ...meta, value });
+  const created = await create(deps, { ...meta, value }, 'owned');
 
   return created.ref;
 };
@@ -239,6 +317,63 @@ const remove = async ({ store }, id) => {
 
   if (result.changes === 0) {
     throw notFound(`secret ${id} not found`);
+  }
+};
+
+/**
+ * Gives a record another credential. A secret something else refers to keeps
+ * its value, and the new one is stored apart, as it is when the old one was
+ * deleted. Runs inside the transaction that saves the ref on the record.
+ *
+ * @param {ServiceDeps} deps - The store, master key and clock
+ * @param {string | null} ref - The ref the record holds, if any
+ * @param {{ user: SecretUser, kind: string, label: string, value: string }} next
+ * - The record, and its new credential
+ * @returns {Promise<string>} The ref the record must hold now
+ */
+const replace = async (deps, ref, { user, ...next }) => {
+  if (ref) {
+    const id = refToId(ref);
+    const stored = await deps.store.get(
+      'SELECT id, kind, label FROM secrets WHERE id = ?',
+      [id]
+    );
+    const shared = await isShared(deps, id, user);
+
+    if (
+      stored &&
+      !shared &&
+      (user.table !== 'accounts' ||
+        isRecordMade({ id, kind: stored.kind, label: stored.label }))
+    ) {
+      await update(deps, id, next.value);
+
+      return ref;
+    }
+  }
+
+  const created = await create(deps, next, 'owned');
+
+  return created.ref;
+};
+
+/**
+ * Deletes an owned secret once its last user detaches.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The secret id
+ * @param {SecretUser} [user] - The record, while its row still has the ref
+ * @returns {Promise<void>}
+ */
+const release = async (deps, id, user) => {
+  if (!id.endsWith('owned')) {
+    return;
+  }
+
+  const shared = await isShared(deps, id, user);
+
+  if (!shared) {
+    await deps.store.run('DELETE FROM secrets WHERE id = ?', [id]);
   }
 };
 
@@ -319,10 +454,13 @@ export const createSecretsService = deps =>
   bindOperations(deps, {
     create,
     toRef,
+    assertUnowned,
     list,
     get,
     update,
     remove,
+    replace,
+    release,
     reveal,
     resolve,
     scrubWithKnownSecrets,

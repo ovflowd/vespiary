@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
@@ -8,6 +10,7 @@ import { lab } from './queue-lab.mjs';
 /** @import {Lab} from './queue-lab.mjs' */
 
 const checks = [['npm', 'test']];
+const differs = /differs from the reviewed change in .*(?:app|main)/;
 const body = Array.from({ length: 24 }, (_, i) => `const v${i} = ${i};`);
 
 /** @param {Record<number,string[]>} edits - New lines by position
@@ -64,7 +67,7 @@ for (const by of /** @type {const} */ (['target', 'work'])) {
       if (conflicts) {
         assert.ok(entry.repair?.report.files.includes('main'));
       } else {
-        assert.match(String(entry.reason), /review did not show, in .*main/);
+        assert.match(String(entry.reason), differs);
       }
     });
   }
@@ -100,7 +103,23 @@ const reverted = {
     await commit('remove', { main: page({}) });
     return { start, head };
   },
-  async 'its own change that the work had copied'(repo) {
+  async 'a landed file after it renamed that'(repo) {
+    const { work, commit, root } = repo;
+    const start = await commit('start', { other: 'other\n' });
+    await work('switch', '-qc', 'topic');
+    await commit('first', { app: page({}) });
+    await work('switch', '-qc', 'target');
+    await move(repo);
+    await work('switch', '-q', 'topic');
+    await commit('next', { next: 'next\n' });
+    await work('merge', '-q', '--no-edit', 'target');
+    const head = await work('rev-parse', 'HEAD');
+    await work('switch', '-q', 'target');
+    await rm(join(root, 'main'));
+    await commit('delete', {});
+    return { start, head };
+  },
+  async 'its own change to a file it renamed, which the work had copied'(repo) {
     const { work, commit } = repo;
     const start = await commit('start', { app: page({}) });
     await work('switch', '-qc', 'target');
@@ -114,24 +133,15 @@ const reverted = {
     await move(repo);
     return { start, head };
   },
-  async 'its own change that the work had copied to the new name'(repo) {
-    const { work, commit } = repo;
-    const start = await commit('start', { app: page({}) });
-    await work('switch', '-qc', 'target');
-    const change = await commit('change', { app: page({ 5: ['limit'] }) });
-    await work('switch', '-qc', 'topic', start);
-    await move(repo);
-    await work('cherry-pick', change);
-    const head = await work('rev-parse', 'HEAD');
-    await work('switch', '-q', 'target');
-    await work('revert', '--no-edit', change);
-    return { start, head };
-  },
 };
 
 for (const [name, build] of Object.entries(reverted)) {
   for (const mergeMethod of ['squash', 'keep', 'rebase']) {
-    it(`asks when the target took back ${name} (${mergeMethod})`, async () => {
+    const linear = !name.startsWith('a landed file');
+    if (mergeMethod === 'rebase' && !linear) {
+      continue;
+    }
+    it(`reviews the result when the target took back ${name} (${mergeMethod})`, async () => {
       await using t = await createTestServices();
       const repo = await lab(t, { checks, mergeMethod });
       const { start, head } = await build(repo);
@@ -140,15 +150,10 @@ for (const [name, build] of Object.entries(reverted)) {
       await repo.work('switch', '-q', '--detach', head);
       const item = await repo.submit(start);
       await repo.review(item);
-      const { entry, reviews } = await repo.drain(item.id, {
-        verdict: 'APPROVED',
-      });
+      const { entry, reviews } = await repo.drain(item.id);
       assert.equal(entry.state, 'failed', entry.reason);
-      assert.match(
-        String(entry.reason),
-        /restore a change the target removed.* in .*(?:app|main).*cannot tell/
-      );
-      assert.equal(reviews, 0, 'asked a model instead of the owner');
+      assert.match(String(entry.reason), /review rejected.* in .*(?:app|main)/);
+      assert.equal(reviews, 1);
       const after = await repo.run('rev-parse', 'main');
       assert.equal(after, before);
     });
@@ -156,7 +161,7 @@ for (const [name, build] of Object.entries(reverted)) {
 }
 
 for (const conflicts of [true, false]) {
-  it(`lands separate changes to a file the target renamed without asking (conflicts ${conflicts})`, async () => {
+  it(`reviews a change that lands in a file the target renamed (conflicts ${conflicts})`, async () => {
     await using t = await createTestServices();
     const repo = await lab(t, { checks, conflicts });
     const { work, commit, publish, submit, review, drain, run } = repo;
@@ -173,41 +178,85 @@ for (const conflicts of [true, false]) {
     await commit('later', { main: page({ 5: ['other'], 12: ['later'] }) });
     await publish('HEAD');
     await review(item);
-    const { entry, reviews } = await drain(item.id);
+    const { entry, reviews } = await drain(item.id, { verdict: 'APPROVED' });
+    if (!conflicts) {
+      assert.equal(entry.state, 'failed');
+      assert.match(String(entry.reason), differs);
+      return;
+    }
     assert.equal(entry.state, 'landed', entry.reason);
-    assert.equal(reviews, 0);
+    assert.equal(reviews, 1);
     const text = await run('show', 'main:main');
     const all = page({ 5: ['other'], 12: ['later'], 20: ['wanted'] });
     assert.equal(`${text}\n`, all);
   });
 }
 
-it('asks when a conflict repair in a renamed file restores a line the target removed', async () => {
+it('never moves a change from one file to a similar one unseen', async () => {
+  const [old, other] = ['old', 'other'].map(name => page({ 0: [name] }));
+  const fixed = page({ 0: ['old'], 10: ['fix'] });
+  /** @type {[Record<string,string|null>,Record<string,string|null>][]} */
+  const sides = [
+    [{ app: null, main: other }, { app: fixed }],
+    [{ app: fixed }, { app: null, main: other }],
+  ];
+  for (const [approved, target] of sides) {
+    await using t = await createTestServices();
+    const repo = await lab(t, { checks, conflicts: false });
+    const { work, commit, publish, submit, review, drain, root } = repo;
+    /** @param {string} name - Subject
+     * @param {Record<string,string|null>} files - New content, or none */
+    async function change(name, files) {
+      /** @type {Record<string,string>} */
+      const present = {};
+      for (const [path, text] of Object.entries(files)) {
+        if (text === null) {
+          await rm(join(root, path));
+        } else {
+          present[path] = text;
+        }
+      }
+      return commit(name, present);
+    }
+    const start = await commit('start', { app: old });
+    await change('target', target);
+    await publish('HEAD');
+    await work('switch', '-qc', 'topic', start);
+    await change('approved', approved);
+    const item = await submit(start);
+    await review(item);
+    const { entry } = await drain(item.id);
+    assert.equal(entry.state, 'failed');
+    assert.match(String(entry.reason), differs);
+  }
+});
+
+it('shows a renamed file of 27 KB to the reviewer', async () => {
   await using t = await createTestServices();
-  const repo = await lab(t, { checks, conflicts: true });
-  const { work, commit, publish, submit, review, drain, run } = repo;
-  const start = await commit('start', { app: page({}) });
+  const repo = await lab(t, { checks });
+  const { work, commit, publish, submit, review, drain } = repo;
+  const lines = Array.from(
+    { length: 700 },
+    (_, i) => `setting ${i} is ${i ** 3 * 1e12}`
+  );
+  const start = await commit('start', { app: `${lines.join('\n')}\n` });
   await work('switch', '-qc', 'target');
-  await commit('add', { app: page({ 5: ['limit', 'rest'] }) });
-  await work('switch', '-qc', 'topic', start);
-  await work('merge', '-q', '--ff-only', 'target');
-  await commit('approved', { app: page({ 5: ['limit', 'wanted', 'limit'] }) });
-  const item = await submit(start);
-  await work('switch', '-q', 'target');
-  await commit('remove', { app: page({ 5: ['changed'] }) });
   await move(repo);
   await publish('HEAD');
+  await work('switch', '-qc', 'topic', start);
+  await commit('work', { wanted: 'wanted\n' });
+  await work('merge', '-q', '--no-edit', 'target');
+  await commit('edit', { main: `${lines.with(300, 'approved').join('\n')}\n` });
+  const item = await submit(start);
   await review(item);
-  const before = await run('rev-parse', 'main');
-  const { entry, reviews } = await drain(item.id, {
-    answers: [['changed\nwanted\nlimit\n']],
-    verdict: 'APPROVED',
-  });
-  assert.equal(entry.state, 'failed', entry.reason);
-  assert.match(String(entry.reason), /restore a change .* in main\./);
-  assert.equal(reviews, 0);
-  const after = await run('rev-parse', 'main');
-  assert.equal(after, before);
+  const { entry, reviews } = await drain(item.id, { verdict: 'APPROVED' });
+  assert.equal(entry.state, 'landed', entry.reason);
+  assert.equal(reviews, 1);
+  const comparison = String(entry.repair?.report.comparison);
+  assert.ok(comparison.length < 2000);
+  const { approved, actual } = JSON.parse(comparison);
+  assert.match(approved, /^rename from app$/m);
+  assert.match(actual, /^\+approved$/m);
 });
 
 /** Hand the leader a candidate that another node built.
@@ -236,7 +285,7 @@ it('refuses a repaired candidate that does not name every unseen file', async ()
   for (const repaired of [undefined, [], ['wanted']]) {
     await assert.rejects(
       offer(repo, { ...target, repaired }),
-      /review did not show, in other\./
+      /differs from the reviewed change in other\./
     );
   }
   await offer(repo, { ...target, repaired: ['other'] });
@@ -261,6 +310,35 @@ it('refuses a candidate that brings back a file the target deleted, under the ne
       reviewed,
       reviewedBase: start,
     }),
-    /Candidate differs from the reviewed change in main/
+    differs
   );
 });
+
+for (const [name, reviewedApp, targetMain] of /** @type {const} */ ([
+  ['the reviewed deletion of', null, page({})],
+  ['a conflicting change to', page({ 5: ['wanted'] }), page({ 5: ['target'] })],
+])) {
+  it(`refuses a candidate without ${name} a file the target renamed`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, {});
+    const { work, commit, root } = repo;
+    const start = await commit('start', { app: page({}) });
+    await work('switch', '-qc', 'topic');
+    if (reviewedApp === null) {
+      await rm(join(root, 'app'));
+    }
+    const reviewed = await commit('approved', {
+      ...(reviewedApp && { app: reviewedApp }),
+      wanted: 'wanted\n',
+    });
+    await work('switch', '-qc', 'target', start);
+    await work('mv', 'app', 'main');
+    const expected = await commit('move', { main: targetMain });
+    const candidate = await commit('candidate', { wanted: 'wanted\n' });
+    const tree = `${candidate}^{tree}`;
+    await assert.rejects(
+      offer(repo, { expected, tree, reviewed, reviewedBase: start }),
+      differs
+    );
+  });
+}

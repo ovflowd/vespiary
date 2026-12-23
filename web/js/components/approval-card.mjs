@@ -322,9 +322,14 @@ function Actions({ approval: a, open, onDecide, withdraw, denied, effect }) {
   />`;
 }
 
-/** @param {{approval:any}} props - Tool inputs and underlying request data */
+/** @param {{approval:any}} props - Command or tool inputs, and underlying request data */
 function Evidence({ approval: a }) {
   return html`
+    ${
+      typeof a.detail?.command === 'string' &&
+      html`<strong>Command</strong>
+        <${LogBox} label="Command" text=${a.detail.command} />`
+    }
     ${
       a.kind === 'mcp-server' &&
       a.detail?.tool &&

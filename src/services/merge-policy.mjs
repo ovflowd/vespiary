@@ -15,7 +15,8 @@ import { reviewPolicy } from './review/policy.mjs';
 import { fromJson, toJson } from './utils.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Job,ServiceDeps} from './types.d.ts' */
-/** A fix branch may have a different job ID from the root of its series.
+/** A fix branch may have a different job ID from the root of its series, and a
+ * different name from the branch of the first round.
  * @param {ServiceDeps} deps - Job store
  * @param {Job} job - Any round */
 export async function latestRound({ store }, job) {
@@ -31,13 +32,19 @@ export async function latestRound({ store }, job) {
           [root, root.length + 2, `${root}-r`],
         ]
       : ['branch >= ? AND branch < ?', [root, `${root}-s`]];
+  const first = job.autopilot?.root ?? job.id;
   const rows = await store.all(
-    `SELECT * FROM jobs WHERE project_id = ? AND kind = 'agent' AND ${series} ORDER BY id DESC`,
-    [job.projectId, ...params]
+    `SELECT * FROM jobs WHERE kind = 'agent' AND id IN (
+       SELECT id FROM jobs WHERE project_id = ? AND ${series}
+       UNION SELECT id FROM jobs WHERE review_root = ? AND project_id = ?
+     ) ORDER BY id DESC`,
+    [job.projectId, ...params, first, job.projectId]
   );
   const row = rows.find(
     item =>
-      item.branch === root || /^-r\d+$/.test(item.branch.slice(root.length))
+      item.review_root === first ||
+      item.branch === root ||
+      /^-r\d+$/.test(item.branch.slice(root.length))
   );
   return row ? toJob(row) : job;
 }

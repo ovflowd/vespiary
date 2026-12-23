@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { createTestServices } from '#test/services.mjs';
+
+import { control, lanes } from '../merge.mjs';
+import { processProject } from '../processor.mjs';
+import { lab } from './queue-lab.mjs';
+import { workers } from './repair-lab.mjs';
+/** @import {Lab} from './queue-lab.mjs' */
+
+const intro = '# Changelog\n\n## Unreleased\n\n- Old entry\n';
+const older = '\n## 0.1.0\n\n- First release\n';
+const ours = '- Work entry that goes on\n  in a second line\n';
+const theirs = '- Target entry that goes on\n  in a second line, too\n';
+
+/** Approved work and a target that both add to the end of the same files.
+ * @param {Lab} repo - Checkout
+ * @param {Record<string,string>} code - Another file of the work
+ * @param {Record<string,string>} later - The same file on the target */
+async function bothSides(repo, code = {}, later = {}) {
+  const { commit, work, publish, submit, review } = repo;
+  const start = await commit('start', {
+    'CHANGELOG.md': intro + older,
+    'code.mjs': 'one\n',
+  });
+  await publish('HEAD');
+  await commit('approved', { 'CHANGELOG.md': intro + ours + older, ...code });
+  const item = await submit(start);
+  await review(item);
+  await work('switch', '-qC', 'target', start);
+  await commit('target', { 'CHANGELOG.md': intro + theirs + older, ...later });
+  await publish('HEAD');
+  return item.id;
+}
+
+for (const mergeMethod of ['squash', 'rebase', 'keep']) {
+  for (const verdict of ['APPROVED', 'BLOCKER']) {
+    it(`combines list entries without checks once a review allows it (${mergeMethod}, ${verdict})`, async () => {
+      await using t = await createTestServices();
+      const repo = await lab(t, { mergeMethod });
+      const id = await bothSides(repo, { 'new.mjs': 'new\n' });
+      const { entry, reviews } = await repo.drain(id, { verdict });
+      assert.equal(reviews, 1, entry.reason);
+      const log = await repo.run('show', 'main:CHANGELOG.md');
+      if (verdict === 'BLOCKER') {
+        assert.equal(entry.state, 'failed');
+        assert.match(String(entry.reason), /rejected the result in CHANGELOG/);
+        assert.equal(`${log}\n`, intro + theirs + older);
+        return;
+      }
+      assert.equal(entry.state, 'landed', entry.reason);
+      assert.equal(`${log}\n`, intro + theirs + ours + older);
+      const { approved, target, actual } = JSON.parse(
+        String(entry.repair?.report.comparison)
+      );
+      assert.match(approved, /^\+- Work entry/m);
+      assert.match(target, /^\+- Target entry/m);
+      assert.match(actual, /^\+- Work entry/m);
+      assert.doesNotMatch(approved + target + actual, /new\.mjs/);
+    });
+  }
+}
+
+it('waits for a free slot instead of dropping the review', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { checks: [['npm', 'test']] });
+  const { ctx, p } = repo;
+  const id = await bothSides(repo);
+  await processProject(ctx, p);
+  await repo.serve();
+  await processProject(ctx, p);
+  const jobs = await workers(repo);
+  assert.match(String(jobs.at(-1)?.title), /^Lightweight review/);
+  // Other jobs keep every agent busy for a while.
+  t.clock.advance(10 * 60000);
+  await processProject(ctx, p);
+  const { entry } = await repo.drain(id, { verdict: 'APPROVED' });
+  assert.equal(entry.state, 'landed', entry.reason);
+});
+
+it('names the files and the way on if only an agent could resolve a conflict', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, {});
+  const { ctx, p, commit, publish } = repo;
+  const id = await bothSides(
+    repo,
+    { 'code.mjs': 'work\n' },
+    { 'code.mjs': 'target\n' }
+  );
+  /** Whether the queue says that another try changes nothing. */
+  const settled = async () => {
+    await processProject(ctx, p);
+    const [lane] = await lanes(ctx);
+    return lane.entries.find(e => e.id === id)?.unchanged;
+  };
+  const { entry, reviews } = await repo.drain(id);
+  assert.equal(entry.state, 'failed');
+  assert.match(
+    String(entry.reason),
+    /: Conflicts with main in code\.mjs\. Queue fix starts a job that resolves them\.$/
+  );
+  assert.equal(reviews, 0);
+  const jobs = await workers(repo);
+  assert.ok(jobs.every(job => !job.metadata.hunkOnly));
+  let same = await settled();
+  assert.equal(same, true);
+  // The fix must see the target, wherever the work itself started.
+  await t.store.run('UPDATE jobs SET base_ref=? WHERE id=?', ['parent', id]);
+  await control(ctx, { action: 'fix', id }, 'owner', true);
+  const [{ entries }] = await lanes(ctx);
+  const fix = await t.services.jobs.get(String(entries[0].fix));
+  assert.equal(fix.baseRef, 'main');
+
+  // Another target or other settings can change the outcome.
+  await commit('later', { later: 'later\n' });
+  await publish('HEAD');
+  same = await settled();
+  assert.equal(same, false);
+  await control(ctx, { action: 'retry', id }, 'owner', true);
+  await repo.drain(id);
+  same = await settled();
+  assert.equal(same, true);
+  await t.services.projects.update(p.id, {
+    providerOverrides: {
+      ...p.providerOverrides,
+      mergeQueue: { maxRepairAttempts: 1 },
+    },
+  });
+  same = await settled();
+  assert.equal(same, false);
+});
+
+for (const [cause, policy, replies] of /** @type {const} */ ([
+  ['a review without a verdict', {}, { verdict: 'I cannot tell' }],
+  [
+    'agents without a usable answer',
+    { checks: [['npm', 'test']], maxRepairAttempts: 1 },
+    {},
+  ],
+])) {
+  it(`offers another try after ${cause}`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, policy);
+    const agents = 'checks' in policy;
+    const id = await bothSides(
+      repo,
+      agents ? { 'code.mjs': 'work\n' } : {},
+      agents ? { 'code.mjs': 'target\n' } : {}
+    );
+    const { entry } = await repo.drain(id, replies);
+    assert.equal(entry.state, 'failed');
+    assert.match(
+      String(entry.reason),
+      agents ? /attempts exhausted/ : /gave no verdict/
+    );
+    await processProject(repo.ctx, repo.p);
+    const [lane] = await lanes(repo.ctx);
+    assert.equal(lane.entries.find(e => e.id === id)?.unchanged, false);
+  });
+}

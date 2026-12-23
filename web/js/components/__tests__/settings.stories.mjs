@@ -20,15 +20,18 @@ import {
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
+import { ProfileForm } from '../../pages/git/profile-form.mjs';
 import { SettingsPage } from '../../pages/settings.mjs';
 import { activityLimit } from '../../pages/settings/dashboard.mjs';
 import { ConfirmHost } from '../dialog.mjs';
+import { ProviderTable } from '../providers.mjs';
 import {
   expectCardGaps,
   expectFooterPadding,
   expectPagePadding,
   main,
 } from './card-spacing.mjs';
+import { saveWithoutEnter } from './pending-chip.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -266,7 +269,7 @@ export const ProviderEnvironment = {
     await userEvent.type(mode, 'new');
     const entry = canvas.getByLabelText('New entry');
     await userEvent.type(entry, 'NEW=value');
-    const button = canvas.getByRole('button', { name: 'Save Providers' });
+    const button = canvas.getByRole('button', { name: 'Save Agents' });
     await userEvent.click(button);
     await expect(canvas.getByRole('alert')).toHaveTextContent(
       'You have an unfinished entry'
@@ -295,7 +298,7 @@ const sectionSearch = (section, tab) => ({
     const canvas = within(canvasElement);
     const search = await canvas.findByRole('searchbox');
     const panel = await canvas.findByRole('tabpanel', {
-      name: new RegExp(section, 'i'),
+      name: new RegExp(humanize(section), 'i'),
     });
     const selected = await within(panel).findByRole('tab', { selected: true });
     await expect(selected.id).toBe(`tab-${section}-${tab}`);
@@ -313,6 +316,73 @@ const sectionSearch = (section, tab) => ({
 
 export const MessagingSearch = sectionSearch('messaging', 'progress');
 export const ProvidersSearch = sectionSearch('providers', 'grok');
+/** @type {StoryObj<typeof SettingsPage>} */
+export const GrokCommands = {
+  args: { section: 'providers', tab: 'grok' },
+  play: async ({ canvas, canvasElement }) => {
+    await saveWithoutEnter(
+      canvasElement,
+      'Allowed commands',
+      'Bash(cargo test)',
+      { button: 'Save Agents' }
+    );
+    await expect(save).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole('button', { name: 'Save Agents' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          grok: expect.objectContaining({ allowRules: ['Bash(cargo test)'] }),
+        })
+      )
+    );
+  },
+};
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const ManageGrok = {
+  name: 'Manage Grok – Save without Enter',
+  args: { section: 'providers', tab: 'grok' },
+  render: () =>
+    html`<${ProviderTable}
+      list=${[{ id: 'grok', enabled: true, detected: { installed: true, version: '1.0.112' } }]}
+    />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Allowed commands' })
+    );
+    const dialog = await within(document.body).findByRole('dialog');
+    const form = within(dialog);
+    await saveWithoutEnter(dialog, 'Allowed commands', 'Bash(make check)');
+    await expect(save).not.toHaveBeenCalled();
+    await userEvent.click(form.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        grok: { allowRules: ['Bash(make check)'] },
+      })
+    );
+    await waitFor(() =>
+      expect(within(document.body).queryByRole('dialog')).toBeNull()
+    );
+  },
+};
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const PendingProfileHost = {
+  render: () =>
+    html`<${ProfileForm}
+      profile=${{ id: 'work', name: 'Work', userName: 'Robin', userEmail: 'robin@example.org', signing: 'none' }}
+      accounts=${[]}
+      onDone=${fn()}
+    />`,
+  play: async ({ canvasElement }) => {
+    await saveWithoutEnter(
+      canvasElement,
+      'Default profile for these hosts',
+      'example.org'
+    );
+  },
+};
+
 export const RunnersSearch = sectionSearch('runners', 'approval');
 
 /**

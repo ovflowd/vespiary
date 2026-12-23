@@ -132,7 +132,9 @@ for (const mergeMethod of ['squash', 'keep']) {
       'binary',
       'repeated',
     ])) {
-      it(`parks work that would undo a revert on the target (${mergeMethod}, conflicts ${conflicts}, ${removed})`, async () => {
+      // Only a file that the work edited itself needs another review.
+      const again = removed === 'repeated';
+      it(`keeps a revert on the target ${again ? 'after another' : 'without another'} review (${mergeMethod}, conflicts ${conflicts}, ${removed})`, async () => {
         await using t = await createTestServices();
         const repo = await lab(t, { mergeMethod, conflicts, checks });
         const { commit, work, publish, submit, review, drain } = repo;
@@ -159,12 +161,20 @@ for (const mergeMethod of ['squash', 'keep']) {
         await work('switch', '-q', 'upstream');
         await work('revert', '--no-edit', 'HEAD');
         await publish('HEAD');
-        const before = await repo.run('rev-parse', 'main');
-        const { entry } = await drain(item.id, { verdict: 'APPROVED' });
-        assert.equal(entry.state, 'failed');
-        assert.match(String(entry.reason), /restore a change the target/);
-        const after = await repo.run('rev-parse', 'main');
-        assert.equal(after, before);
+        const { entry, reviews } = await drain(item.id, {
+          verdict: again ? 'APPROVED' : 'BLOCKER',
+        });
+        assert.equal(reviews, Number(again && conflicts));
+        if (again && !conflicts) {
+          assert.equal(entry.state, 'failed');
+          assert.match(String(entry.reason), /differs from the/);
+          return;
+        }
+        assert.equal(entry.state, 'landed', entry.reason);
+        const diff = await repo.run('diff', '--name-only', start, 'main');
+        assert.equal(diff, 'file');
+        const file = await repo.run('show', 'main:file');
+        assert.equal(`${file}\n`, `${body}same\n`);
       });
     }
   }
@@ -291,7 +301,7 @@ for (const target of ['unmoved', 'moved']) {
   });
 }
 
-it('refuses a repair that brings back a change the target reverted', async () => {
+it('rejects an answer that brings back a line the target replaced', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, { ...repairs });
   const { commit, work, publish, submit, review, drain, run } = repo;
@@ -317,7 +327,7 @@ it('refuses a repair that brings back a change the target reverted', async () =>
   const text = await run('show', 'main:file');
   assert.equal(text, 'top\nlater\nwanted\nend');
 
-  // The leader refuses the first answer even if an older executor allowed it.
+  // Without a review of this exact result, the leader refuses it as well.
   const expected = await work('rev-parse', 'upstream');
   await work('switch', '-qC', 'candidate', 'upstream');
   const head = await commit('candidate', {
@@ -334,10 +344,9 @@ it('refuses a repair that brings back a change the target reverted', async () =>
         method: 'squash',
         reviewed: item.head,
         reviewedBase: start,
-        repaired: true,
       }
     ),
-    /restore a change the target removed/
+    /differs from the reviewed change in file\./
   );
 });
 

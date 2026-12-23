@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { inputFailureCode } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { refusedSignIn } from '#providers/sign-in-refusal.mjs';
 import {
   newestWindows,
   observed,
@@ -40,10 +41,29 @@ import { endAlerts } from './start-backoff.mjs';
  * @property {string | null} error - Why the turn failed, once known
  * @property {boolean} completed - Saw the provider's final success event
  * @property {string | null} providerError - An error from the output stream
+ * @property {import('#providers/sign-in-refusal.mjs').Said} said - The same,
+ * by what kind of event said it
  * @property {NodeJS.Signals | null} signal - Signal that ended the child
  * @property {string} stderr - The end of the provider's stderr
  * @property {ObservedWindow[]} windows - The usage windows reported so far
  */
+
+/**
+ * Keeps what a failed event says, and whether the CLI itself or a result that
+ * can quote others says it.
+ *
+ * @param {TurnState} turn - The turn, updated in place
+ * @param {ProviderEvent} event - The event
+ */
+const noteFailure = (turn, { type, message, text }) => {
+  const own = type === 'error';
+  const said = own ? message : text;
+  turn.providerError = said?.trim() || 'the turn ended in an error';
+  Object.assign(
+    turn.said,
+    own ? { error: said } : { isError: true, resultText: said }
+  );
+};
 
 /**
  * Applies one event of the provider's stream to the turn.
@@ -77,8 +97,7 @@ const applyEvent = (turn, event) => {
   }
 
   if (event.type === 'error' || event.isError) {
-    const message = event.type === 'error' ? event.message : event.text;
-    turn.providerError = message?.trim() || 'the turn ended in an error';
+    noteFailure(turn, event);
   } else if (event.type === 'result' || event.turnCompleted) {
     turn.completed = true;
   }
@@ -225,6 +244,17 @@ function turnError(turn, exitCode, inputCode) {
 }
 
 /**
+ * How Vespiary itself ended a turn says nothing about the login.
+ *
+ * @param {TurnState} turn - Collected output and lifecycle errors
+ * @param {string} provider - Agent CLI
+ * @param {string | undefined} inputCode - Failure writing the prompt
+ * @returns {boolean} Whether the provider refused it
+ */
+const signedOut = ({ error, said, stderr }, provider, inputCode) =>
+  !error && !inputCode && refusedSignIn(provider, { ...said, stderr });
+
+/**
  * Record dispatch only once the invocation has a child process.
  * @param {Spawner} spawner - Starts the provider
  * @param {{command: string, args: string[], env: Record<string, string>}} invocation - Provider command
@@ -252,7 +282,8 @@ const spawnTurn = (spawner, invocation, cwd, onSubmit) => {
  * @param
  * {{ command: string, args: string[], env: Record<string, string>, stdin: 'prompt' | 'ignore' }}
  * options.invocation - What to run
- * @param {Pick<ProviderAdapter, 'parseOutputLine' | 'readUsageWindows'>}
+ * @param
+ * {Pick<ProviderAdapter, 'parseOutputLine' | 'readUsageWindows'> & { id?: string }}
  * [options.adapter] - The provider: its stream parser, and where its CLI
  * writes usage windows
  * @param {LineParser} [options.parseLine] - A stream parser in place of the
@@ -287,6 +318,7 @@ export const runHeadlessTurn = async ({
     error: null,
     completed: false,
     providerError: null,
+    said: {},
     signal: null,
     stderr: '',
     windows: [],
@@ -320,6 +352,7 @@ export const runHeadlessTurn = async ({
     error: error
       ? scrubText(error, Infinity, invocation.env?.VESPIARY_TOKEN)
       : null,
+    signedOut: signedOut(turn, adapter?.id ?? '', inputCode),
     windows: newestWindows(turn.windows, written),
   };
 };

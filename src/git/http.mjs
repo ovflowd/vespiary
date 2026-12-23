@@ -1,4 +1,9 @@
-import { VespiaryError } from '#core/errors.mjs';
+import {
+  hasErrorCode,
+  isVespiaryError,
+  unavailable,
+  VespiaryError,
+} from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 
@@ -95,6 +100,12 @@ const diagnosticsFor = (request, credential) => {
   return diagnostic;
 };
 
+/** A blocked address or a redirect. Unlike an error of the host, these quote
+ * nothing that could hold a credential.
+ * @param {unknown} error - Failed request
+ * @returns {VespiaryError|undefined} The refusal of `guardedFetch` */
+const ownRefusal = error => (isVespiaryError(error) ? error : undefined);
+
 /**
  * Calls a host's API and parses its JSON answer. A network failure or a
  * timeout is E_UNAVAILABLE; HTTP errors are returned for the caller to read,
@@ -152,14 +163,14 @@ export const hostRequest = async (fetchFn, url, request = {}) => {
     text = await response.text();
   } catch (error) {
     if (credential) {
-      throw new VespiaryError(
-        'E_UNAVAILABLE',
-        `${new URL(url).host} did not answer`
+      throw unavailable(
+        `${new URL(url).host} did not answer`,
+        ownRefusal(error)
       );
     }
-    throw new VespiaryError(
-      'E_UNAVAILABLE',
-      `${new URL(url).host} did not answer: ${diagnostic(error instanceof Error ? error.message : String(error))}`
+    throw unavailable(
+      `${new URL(url).host} did not answer: ${diagnostic(error instanceof Error ? error.message : String(error))}`,
+      ownRefusal(error)
     );
   }
 
@@ -211,6 +222,32 @@ export class HostHttpError extends VespiaryError {
     };
   }
 }
+
+/**
+ * Tells a host that is away or wants a pause from a refusal that lasts until
+ * somebody changes the account, its permissions or the settings.
+ *
+ * @param {unknown} error - Why the host gave no usable answer
+ * @returns {boolean} Whether the same request can work later
+ */
+export const canAskAgain = error => {
+  if (!isVespiaryError(error)) {
+    return true;
+  }
+  if (error instanceof HostHttpError) {
+    const { status, headers, rateLimitMessage } = error.response;
+    const paused =
+      rateLimitMessage ||
+      headers.has('retry-after') ||
+      headers.get('x-ratelimit-remaining') === '0';
+    if ([408, 429].includes(status) || (status === 403 && paused)) {
+      return true;
+    }
+  }
+  return (
+    error.code === 'E_UNAVAILABLE' && !hasErrorCode(error.cause, 'E_INVALID')
+  );
+};
 
 /**
  * Throws E_UNAVAILABLE (5xx) or E_INVALID unless the response is a success.
