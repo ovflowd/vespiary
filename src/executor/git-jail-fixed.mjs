@@ -3,7 +3,7 @@
  * lie in one: a link could take its place.
  */
 import { readlink, realpath, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
@@ -78,19 +78,23 @@ export const assertStays = async path => {
 
 /**
  * Takes write access to a file in the home of the daemon's user, and to the
- * folders it is in, from everybody else. The user's own shell can leave it.
+ * folders it is in, from everybody else. The user's own shell can leave it. The
+ * home itself and what is above it stay as they are.
  *
  * @param {string} home - The user's home
  * @param {string} file - A file, there or elsewhere
  * @returns {Promise<void>}
  */
 export const takeWrites = async (home, file) => {
-  const realHome = await realpath(home).catch(() => home);
-  const real = await realpath(file).catch(() => file);
-  for (const named of new Set([file, real])) {
-    const top = [home, realHome].find(dir => within(dir, named)) ?? named;
+  // Written in one way only, so that the walk up arrives at the home.
+  const plainHome = resolve(home);
+  const plain = resolve(file);
+  const realHome = await realpath(plainHome).catch(() => plainHome);
+  const real = await realpath(file).catch(() => plain);
+  for (const named of new Set([plain, real])) {
+    const top = [plainHome, realHome].find(dir => within(dir, named)) ?? named;
     let path = named;
-    while (path !== top) {
+    while (path !== top && path !== dirname(path)) {
       const info = await lstatOrNull(path);
       if (changeable(info)) {
         await chmodIfAllowed(path, mode => mode & ~0o022);

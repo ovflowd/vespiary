@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rename, rmdir } from 'node:fs/promises';
+import { mkdir, readdir, rename, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { pathExists } from '#core/fs.mjs';
 
 import { GIT_TIMEOUTS } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
+import { openFolder } from './tracking-refs.mjs';
 
 /** @import { WorkspaceContext } from './types.d.ts' */
 
@@ -78,6 +79,44 @@ export const dropDeletedCheckouts = async (context, repoDir) => {
     const locked = lines.some(line => /^locked\b/.test(line));
     if (path !== lines[0] && !found && !locked) {
       await context.probe(['worktree', 'remove', '--force', '--', path], at);
+    }
+  }
+};
+
+/**
+ * Drops links from a clone's list of checkouts. Git never makes any there, and
+ * when it tidies the list it deletes what is in the folder behind one.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} repoDir - The shared clone
+ * @returns {Promise<void>}
+ */
+export const dropLinkedCheckouts = async (context, repoDir) => {
+  await using stack = new AsyncDisposableStack();
+  const gitDir = await openFolder(stack, join(repoDir, '.git', '.'));
+  if (!gitDir) {
+    return;
+  }
+
+  const list = await openFolder(stack, join(gitDir, 'worktrees'));
+  if (!list) {
+    return;
+  }
+
+  const entries = await readdir(list, { withFileTypes: true });
+  for (const entry of entries.filter(found => found.isSymbolicLink())) {
+    try {
+      await unlink(join(list, entry.name));
+      context.log.warn(
+        { repoDir, name: entry.name },
+        'removed a link from the checkouts of a clone'
+      );
+    } catch (error) {
+      // A job can have put something else there. That stops no other job.
+      context.log.warn(
+        { repoDir, name: entry.name, err: error },
+        'could not remove a link from the checkouts of a clone'
+      );
     }
   }
 };

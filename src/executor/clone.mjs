@@ -15,6 +15,7 @@ import { invalid } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
 import { safeSource } from '#git/remote.mjs';
 
+import { dropLinkedCheckouts } from './checkouts.mjs';
 import { GIT_TIMEOUTS, PERMISSION_BITS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
@@ -61,10 +62,11 @@ const maintainInJail = async (context, run, at) => {
  * The maintenance git starts by itself when a fetch in the clone is done.
  *
  * @param {WorkspaceContext} context - The workspace context
- * @param {GitOptions} at - The shared clone
+ * @param {string} repoDir - The shared clone
+ * @param {GitOptions} at - How git runs there
  * @returns {Promise<void>}
  */
-const maintain = async (context, at) => {
+const maintain = async (context, repoDir, at) => {
   const auto = await context.probe(
     ['config', '--type=bool', 'maintenance.auto'],
     at
@@ -75,6 +77,7 @@ const maintain = async (context, at) => {
 
   const run = ['maintenance', 'run', '--auto', '--quiet'];
   if (context.isolated) {
+    await dropLinkedCheckouts(context, repoDir);
     // Nothing waits for it, as without the jail.
     void maintainInJail(context, run, at);
     return;
@@ -243,7 +246,7 @@ export const syncClone = async (context, project, auth = {}) => {
     }
 
     await fetchBranches(context, repoDir, auth);
-    await maintain(context, at);
+    await maintain(context, repoDir, at);
   } else {
     await makeClone(context, { source: project.source, repoDir }, auth);
   }

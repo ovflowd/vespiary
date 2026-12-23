@@ -189,11 +189,9 @@ it('keeps every checkout that is still there', async t => {
   await rm(deleted.root, { recursive: true });
   await symlink(h.home, join(registry, 'j_link'));
   await h.prepare('j_next');
+  // Git would tidy up behind the link, so it is gone before that.
   const names = await readdir(registry);
-  assert.deepEqual(names.filter(name => name !== 'j_link').toSorted(), [
-    'j_kept',
-    'j_next',
-  ]);
+  assert.deepEqual(names.toSorted(), ['j_kept', 'j_next']);
   const key = await readFile(join(h.home, 'master.key'), 'utf8');
   assert.match(key, /made-up/);
 });

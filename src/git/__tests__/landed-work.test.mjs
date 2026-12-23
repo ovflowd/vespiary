@@ -184,10 +184,19 @@ it('sees only the objects of the clone there', async test => {
   const same = message =>
     run('commit-tree', `${tip}^{tree}`, '-p', base, '-m', message);
   const inClone = await same('here');
-  const elsewhere = await same('elsewhere');
+  // The first two characters name the folder, which nothing else may be in.
+  const objects = join(cwd, '.git/objects');
+  const taken = await readdir(objects);
+  let elsewhere = '';
+  for (let i = 0; !elsewhere; i++) {
+    const id = await same(`elsewhere ${i}`);
+    if (!taken.includes(id.slice(0, 2))) {
+      elsewhere = id;
+    }
+  }
   const own = join(t.paths.home, 'own');
   await mkdir(own, { mode: 0o700 });
-  const folder = join(cwd, '.git/objects', elsewhere.slice(0, 2));
+  const folder = join(objects, elsewhere.slice(0, 2));
   await rename(folder, join(own, 'objects'));
   await symlink(join(own, 'objects'), folder);
   await useTestJail(t.paths);

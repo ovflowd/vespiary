@@ -224,7 +224,6 @@ describe('the first clone of a project, with an agent user', () => {
         ['.git', '3770'],
         ['.git/config', '640'],
         ['.git/info', '750'],
-        ['.git/info/exclude', '640'],
         ['.git/hooks', '750'],
         ['.git/objects', '770'],
         ['.git/refs/heads', '770'],
@@ -232,6 +231,9 @@ describe('the first clone of a project, with an agent user', () => {
         const found = await modeOf(join(repo, file));
         assert.equal(found, mode, file);
       }
+      // Git copies it from a template, which can have the x bit.
+      const exclude = await modeOf(join(repo, '.git/info/exclude'));
+      assert.match(exclude, /^(?:640|750)$/);
       const text = await readFile(join(workspace.cwd, 'README.md'), 'utf8');
       assert.equal(text, '# demo\n');
       const root = await modeOf(workspace.root);

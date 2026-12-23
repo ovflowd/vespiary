@@ -17,6 +17,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { runCommand } from '#core/process.mjs';
 import { git } from '#test/executor.mjs';
 
 import { assertFixed, fixedFile } from '../git-jail-fixed.mjs';
@@ -135,6 +136,59 @@ describe('the ignore and attributes files of the user', () => {
       assert.equal(mode & 0o022, 0, path);
     }
   });
+
+  /**
+   * The home, and how the name of a file in it starts.
+   *
+   * @type {Record<string, (dir: string) => [home: string, start: string]>}
+   */
+  const WRITTEN = {
+    'with a slash at its end': dir => [`${dir}/home/`, `${dir}/home`],
+    'with two slashes': dir => [`${dir}//home`, `${dir}/home`],
+    'with a dot': dir => [`${dir}/./home`, `${dir}/home`],
+    'by a way back': dir => [`${dir}/home/../home`, `${dir}/home`],
+    'plainly, and the file by a way back': dir => [
+      `${dir}/home`,
+      `/etc/..${dir}/home/none/..`,
+    ],
+  };
+  for (const [how, write] of Object.entries(WRITTEN)) {
+    it(`lose it in a home that is written ${how}, and nothing above does`, async t => {
+      const dir = await mkdtemp(join(tmpdir(), 'vsp-home-'));
+      t.after(() => rm(dir, { recursive: true, force: true }));
+      const folder = join(dir, 'home/.config/git');
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, 'ignore'), '');
+      const places = [dir, join(dir, 'home'), dirname(folder), folder];
+      for (const place of places) {
+        await chmod(place, 0o775);
+      }
+      const [home, start] = write(dir);
+      const { href } = new URL('../git-jail-fixed.mjs', import.meta.url);
+      const script = `import { takeWrites } from '${href}';
+await takeWrites(...process.argv.slice(1, 3));
+await takeWrites(process.argv[1], process.argv[2] + '-is-not-there');`;
+      // In a process of its own, which ends even if the walk does not.
+      const { code } = await runCommand(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          script,
+          home,
+          `${start}/.config/git/ignore`,
+        ],
+        { timeoutMs: 10_000 }
+      );
+      assert.equal(code, 0, 'it did not end in time');
+      const modes = [];
+      for (const place of places) {
+        const { mode } = await stat(place);
+        modes.push((mode & 0o777).toString(8));
+      }
+      assert.deepEqual(modes, ['775', '775', '755', '755']);
+    });
+  }
 
   it('show no other file of the user', async t => {
     const h = await jailHome(t);

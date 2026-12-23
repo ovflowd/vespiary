@@ -278,6 +278,9 @@ const replace = (t, methods) => {
  * @param {number} uid
  */
 const giveTo = async (t, file, uid) => {
+  // One at a time. The number can belong to another file after this test.
+  t.mock.restoreAll();
+  syncBuiltinESMExports();
   const { ino } = await stat(file);
   await using handle = await open(file);
   const proto = Object.getPrototypeOf(handle);
