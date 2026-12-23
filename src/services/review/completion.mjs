@@ -331,7 +331,7 @@ export async function dismiss(deps, project, branch, head) {
     const data = fromJson(row.review_data, {});
     const work = await deps.store.get(
       'SELECT branch, metadata FROM jobs WHERE id=?',
-      [data.workId]
+      [data.workId ?? null]
     );
     const metadata = fromJson(work?.metadata, {});
     if (metadata.pushed !== true && !data.approvedSha) {
