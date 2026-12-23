@@ -20,8 +20,9 @@ import {
   readTextFile,
   writeFileAtomic,
 } from '#core/fs.mjs';
+import { SNAPSHOT_INDEX_PREFIX } from '#sources/constants.mjs';
 
-import { moveRedirect } from './checkouts.mjs';
+import { isOwnList, moveForeign } from './checkouts.mjs';
 import { PERMISSION_BITS, PROTECTED_CONFIG } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodIfAllowed, chmodNoFollow, shareClosed } from './files.mjs';
@@ -397,7 +398,9 @@ export const lockDown = async (context, commonDir) => {
     for (const name of names.filter(entry => !CLOSED.includes(entry))) {
       if (name.startsWith('config-')) {
         await dropCopy(join(commonDir, name));
-      } else {
+        // A file project's pull keeps its own index in a folder that stays
+        // the daemon's alone.
+      } else if (!name.startsWith(SNAPSHOT_INDEX_PREFIX)) {
         await shareClosed(join(commonDir, name));
       }
     }
@@ -477,11 +480,12 @@ const isLockedDown = async repoDir => {
   const folder = await lstat(repoDir);
   const info = await lstat(commonDir).catch(() => null);
   const open = await openParts(commonDir);
+  const own = await isOwnList(commonDir);
 
   return (
-    info !== null &&
-    info.uid === process.getuid?.() &&
-    Boolean(info.mode & 0o1000) &&
+    own &&
+    info?.uid === process.getuid?.() &&
+    Boolean((info?.mode ?? 0) & 0o1000) &&
     !(folder.mode & 0o022) &&
     open.length === 0
   );
@@ -552,7 +556,7 @@ export const closeClone = async (context, path) => {
   }
 
   // Before any git, in the closed folder.
-  await moveRedirect(repoDir);
+  await moveForeign(repoDir);
   await lockDown(context, commonDir);
   await chmodNoFollow(repoDir, 0o750);
 };

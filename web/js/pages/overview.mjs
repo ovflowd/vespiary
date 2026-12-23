@@ -136,7 +136,7 @@ const Stats = ({ current }) => {
     />
     <${Stat}
       label="Requests"
-      value=${current.requests.open}
+      value=${current.requests.waiting ?? current.requests.open}
       href=${href('/requests')}
     />
     <${Stat}

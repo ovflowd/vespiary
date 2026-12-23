@@ -206,9 +206,9 @@ const addBranchWorktree = async (context, request, baseCommit) => {
  * @param {WorkspaceContext} context - Git runner
  * @param {WorktreeRequest} request - Job workspace
  */
-const prepareDirectory = async (context, { worktree, repoDir }) => {
-  await mkdirShared(context, dirname(worktree));
-  await dropDeletedCheckouts(context, repoDir);
+const prepareDirectory = async (context, request) => {
+  await mkdirShared(context, dirname(request.worktree));
+  await dropDeletedCheckouts(context, request);
 };
 
 /**

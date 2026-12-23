@@ -4,7 +4,11 @@ import { control, controls, lanes } from '#git/merge.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
 import { authOf, batchAudit, validate } from '../helpers.mjs';
 import { landingView } from './landing-view.mjs';
-/** @import {RouteSpec} from '../types.d.ts' */
+/** @import {Auth,RouteSpec} from '../types.d.ts' */
+/** Whether a caller acts as an owner of the queue, over HTTP and MCP alike: a
+ * passkey session or the server's own socket does, a token never.
+ * @param {Pick<Auth,'via'>} auth - Request identity */
+export const ownsQueue = auth => auth.via !== 'token';
 /** @type {RouteSpec[]} */
 export const MERGE_ROUTES = [
   {
@@ -70,7 +74,7 @@ export const MERGE_ROUTES = [
         ctx,
         { ...input, batch: batchAudit(request) },
         actor,
-        auth.via !== 'token'
+        ownsQueue(auth)
       );
       return inspection ?? { ok: true };
     },

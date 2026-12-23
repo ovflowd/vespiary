@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, rename, rmdir, unlink } from 'node:fs/promises';
+import { mkdir, readdir, rename, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { pathExists } from '#core/fs.mjs';
-
+import { dropGone, keepList, moveForeignList } from './checkout-list.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
-import { openFolder } from './tracking-refs.mjs';
+
+export { isOwnList } from './checkout-list.mjs';
 
 /** @import { WorkspaceContext } from './types.d.ts' */
 
@@ -51,85 +51,51 @@ export const addCheckout = async (context, { repoDir, worktree }, args) => {
 
 /**
  * Drops the registration of checkouts whose folder was deleted, which would
- * block a new one of the same name or branch. In the jail git sees one checkout
- * at most and would take all others for deleted, so `git worktree prune` is only
- * for a daemon without it.
+ * block a new one of the same name or branch. Isolated, git is not asked: it
+ * deletes the folder that an entry names or leads to, and agents write those. The
+ * daemon deletes the entry itself and follows no link.
  *
  * @param {WorkspaceContext} context - The workspace context
- * @param {string} repoDir - The repository
+ * @param {{ repoDir: string, commonDir: string }} place - The repository
  * @returns {Promise<void>}
  */
-export const dropDeletedCheckouts = async (context, repoDir) => {
-  const at = context.at(repoDir);
+export const dropDeletedCheckouts = async (context, { repoDir, commonDir }) => {
   if (!context.isolated) {
-    await context.probe(['worktree', 'prune'], at);
+    await context.probe(['worktree', 'prune'], context.at(repoDir));
     return;
   }
 
-  const list = await context.probe(
-    ['worktree', 'list', '--porcelain', '-z'],
-    at
-  );
-  // The first one is the repository itself.
-  const entries = (list ?? '').split('\0\0').slice(1);
-  for (const entry of entries) {
-    const lines = entry.split('\0');
-    const path = lines[0].replace(/^worktree /, '');
-    const found = await pathExists(join(path, '.git'));
-    const locked = lines.some(line => /^locked\b/.test(line));
-    if (path !== lines[0] && !found && !locked) {
-      await context.probe(['worktree', 'remove', '--force', '--', path], at);
-    }
-  }
-};
-
-/**
- * Drops links from a clone's list of checkouts. Git never makes any there, and
- * when it tidies the list it deletes what is in the folder behind one.
- *
- * @param {WorkspaceContext} context - The workspace context
- * @param {string} repoDir - The shared clone
- * @returns {Promise<void>}
- */
-export const dropLinkedCheckouts = async (context, repoDir) => {
-  await using stack = new AsyncDisposableStack();
-  const gitDir = await openFolder(stack, join(repoDir, '.git', '.'));
-  if (!gitDir) {
-    return;
-  }
-
-  const list = await openFolder(stack, join(gitDir, 'worktrees'));
-  if (!list) {
-    return;
-  }
-
-  const entries = await readdir(list, { withFileTypes: true });
-  for (const entry of entries.filter(found => found.isSymbolicLink())) {
+  await keepList(commonDir);
+  const list = join(commonDir, 'worktrees');
+  const names = await readdir(list);
+  for (const name of names) {
+    const path = join(list, name);
     try {
-      await unlink(join(list, entry.name));
-      context.log.warn(
-        { repoDir, name: entry.name },
-        'removed a link from the checkouts of a clone'
-      );
+      await dropGone(path);
     } catch (error) {
-      // A job can have put something else there. That stops no other job.
+      // What a job left there stops no other job.
       context.log.warn(
-        { repoDir, name: entry.name, err: error },
-        'could not remove a link from the checkouts of a clone'
+        { path, err: error },
+        'could not drop an old checkout from a repository'
       );
     }
   }
 };
 
 /**
- * Moves a `commondir` out of a clone, which has none of its own. Git's worktree
- * helper can follow a stray redirect even when its parent is pinned.
+ * Moves away what a job made in a clone where only the daemon does: a list of
+ * checkouts, and a `commondir`, of which a clone has none. Git's worktree helper
+ * can follow a stray redirect even when its parent is pinned.
  *
  * @param {string} repoDir - The clone's folder
  * @returns {Promise<void>}
  */
-export const moveRedirect = async repoDir => {
-  const redirect = join(repoDir, '.git', 'commondir');
+export const moveForeign = async repoDir => {
+  const commonDir = join(repoDir, '.git');
+  await moveForeignList(commonDir);
+  await keepList(commonDir);
+
+  const redirect = join(commonDir, 'commondir');
   try {
     await rename(redirect, join(repoDir, `commondir-${randomUUID()}`));
   } catch (error) {

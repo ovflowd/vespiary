@@ -138,7 +138,8 @@ For each job, the executor:
    [agent user](security.md#agent-user). A job leased again on the same node first waits for its
    previous attempt to stop. The wrapper runs the project's setup command in a new worktree, with
    its output in `jobs/<id>/setup.log`, then the agent CLI, with its stderr in `stderr.log`. It
-   streams the output to `jobs/<id>/output.jsonl`, counts tokens and writes
+   streams the output to `jobs/<id>/output.jsonl`
+   without the [job's keys](security.md#keys-in-the-output-of-an-agent), counts tokens and writes
    `status.json` when the agent exits. Every ten seconds it saves changed counts to
    `usage.json`, using the matching session log for Codex. The executor replaces the current
    attempt’s usage with each snapshot and reconciles it with the final report.

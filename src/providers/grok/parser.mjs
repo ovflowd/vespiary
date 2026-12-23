@@ -148,6 +148,10 @@ const parseGrokCliLine = line => {
       return typeof event.data === 'string'
         ? { type: 'text', text: event.data }
         : null;
+    case 'thought':
+      return typeof event.data === 'string'
+        ? { type: 'thought', text: event.data }
+        : null;
     case 'tool_call':
       return {
         type: 'tool',

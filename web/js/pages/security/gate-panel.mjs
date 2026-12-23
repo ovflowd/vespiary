@@ -110,7 +110,7 @@ const DecisionRow = ({ entry, names }) =>
       <${Badge} tone=${DECISION_TONES[entry.decision] ?? 'neutral'}
         >${entry.decision}<//
       >
-      ${entry.approval ? html`<div class="muted small">${entry.approval}${entry.by ? html` by <${Reference} id=${actorId(entry.by)} value=${entry.by} names=${names} />` : null}</div>` : null}
+      ${entry.approval ? html`<div class="muted small">${entry.approval}${entry.by ? html` by <${Reference} actor id=${actorId(entry.by)} value=${entry.by} names=${names} />` : null}</div>` : null}
     </td>
     <td data-label="Call" class="small">
       <pre

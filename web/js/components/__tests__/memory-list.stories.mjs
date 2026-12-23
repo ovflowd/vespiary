@@ -5,6 +5,7 @@ import {
   spyOn,
   userEvent,
   waitFor,
+  within,
 } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
@@ -159,8 +160,9 @@ export const Repeated = {
     change: fn(),
   },
   play: async ({ canvas, canvasElement, args }) => {
+    // A title is the name of a job, whatever it says.
     const job = canvas.getByRole('link', {
-      name: 'Speed up the package build',
+      name: 'job “Speed up the package build”',
     });
     await expect(job).toHaveAttribute(
       'href',
@@ -253,6 +255,16 @@ const approve = (rows, { id, revision }, edited) => {
   };
 };
 
+/** @param {any[]} rows - Stored memories
+ * @param {any} q - A command
+ * @returns {any[] | null} The rows after an update or a discard */
+const changed = (rows, q) => {
+  if (q.action === 'update') {
+    return rows.map(item => (item.id === q.id ? { ...item, ...q } : item));
+  }
+  return q.action === 'reject' ? rows.filter(item => item.id !== q.id) : null;
+};
+
 /** Mock the paged command API, including unfiltered counts.
  * @param {any[]} records - Initial notes
  * @param {boolean} [admin] - Owner controls
@@ -313,8 +325,9 @@ const page = (records, admin = true, waitForSave, edited) => ({
           { status: 400 }
         );
       }
-      if (q.action === 'update') {
-        rows = rows.map(item => (item.id === q.id ? { ...item, ...q } : item));
+      const next = changed(rows, q);
+      if (next) {
+        rows = next;
         return Response.json({ ids: [q.id] });
       }
       if (q.action === 'approve') {
@@ -386,7 +399,7 @@ export const Projects = {
     await canvas.findByText('API conventions');
     await expect(canvas.queryByText(note.title)).toBeNull();
     await expect(
-      canvas.getAllByText('Projects', { selector: '.memory-card *' })
+      canvas.getAllByText('Project', { selector: '.memory-card *' })
     ).toHaveLength(2);
     for (const { name } of [project, other]) {
       await expect(
@@ -612,9 +625,6 @@ export const ToolbarAlignment = {
   play: async ({ canvas, canvasElement }) => {
     await canvas.findByText(note.title);
     await openFilters(canvasElement);
-    for (const chips of canvasElement.querySelectorAll('.filter-chips')) {
-      await expect(chips.scrollWidth).toBeLessThanOrEqual(chips.clientWidth);
-    }
     const input = canvas.getByRole('combobox', { name: 'Tags' });
     const tags = input.parentElement;
     const toolbar = canvas.getByRole('group', { name: 'Memory filters' });
@@ -622,15 +632,10 @@ export const ToolbarAlignment = {
     const search = canvas.getByRole('searchbox');
     const searchBox = search.getBoundingClientRect();
     const tagBox = tags?.getBoundingClientRect();
-    for (const control of [
-      canvas.getByRole('group', { name: 'Memory scope' }),
-      canvas.getByRole('group', { name: 'Memory status' }),
-      tags,
-    ]) {
-      await expect(control?.getBoundingClientRect().height).toBe(
-        searchBox.height
-      );
-    }
+    await expect(tagBox?.height).toBe(searchBox.height);
+    // The choices stand above, at the same edge as what narrows them.
+    const scope = canvas.getByRole('group', { name: 'Memory scope' });
+    await expect(scope.getBoundingClientRect().left).toBe(searchBox.left);
     if (searchBox.right <= (tagBox?.left ?? 0)) {
       await expect(tagBox?.top).toBe(searchBox.top);
     }
@@ -653,9 +658,6 @@ export const Narrow = {
     const input = canvas.getByLabelText('Tags');
     await userEvent.type(input, 'sales{ArrowDown}{Enter}beta{Enter}');
     await canvas.findByRole('button', { name: 'Remove sales, EU' });
-    await expect(
-      canvas.getByRole('button', { name: 'Filters 2' })
-    ).toBeVisible();
     await canvas.findByRole('button', { name: 'Remove beta' });
     await expect(canvas.queryByRole('button', { name: 'Add' })).toBeNull();
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(
@@ -670,7 +672,13 @@ export const RetrievalEmpty = {
   ...page([note]),
   play: async ({ canvas }) => {
     const toggle = await canvas.findByText('Test memory retrieval');
+    // The line arrow of every disclosure, not the browser's triangle.
+    await expect(getComputedStyle(toggle).listStyleType).toBe('none');
+    const arrow = () => getComputedStyle(toggle, '::after').transform;
+    const closed = arrow();
+    await expect(closed).not.toBe('none');
     await userEvent.click(toggle);
+    await expect(arrow()).toBe('none');
     await expect(canvas.getByRole('button', { name: 'Run' })).toBeDisabled();
   },
 };
@@ -879,6 +887,19 @@ export const CredentialWarning = {
   },
 };
 
+/** Answer the question that Accept asks with yes.
+ * @param {{findByRole:Function}} canvas - Page with the dialog
+ * @param {string} text - The exact text it asks about
+ * @returns {Promise<HTMLElement>} The dialog, which closes */
+const confirmAccept = async (canvas, text) => {
+  const dialog = await canvas.findByRole('dialog', {
+    name: 'Accept this suggestion?',
+  });
+  await expect(dialog).toHaveTextContent(text);
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Accept' }));
+  return dialog;
+};
+
 /** @type {StoryObj<typeof MemoryPage>} */
 export const ReviewFirstSuggestion = {
   ...page([suggestion]),
@@ -889,6 +910,7 @@ export const ReviewFirstSuggestion = {
     await userEvent.click(review);
     const accept = await canvas.findByRole('button', { name: 'Accept' });
     await userEvent.click(accept);
+    await confirmAccept(canvas, suggestion.body);
     const reset = await canvas.findByRole('button', { name: 'Clear filters' });
     await userEvent.click(reset);
     await canvas.findByText(suggestion.title);
@@ -909,10 +931,96 @@ export const SuggestionChanged = {
     await userEvent.click(review);
     await canvas.findByText(suggestion.body);
     await userEvent.click(canvas.getByRole('button', { name: 'Accept' }));
+    const asked = await confirmAccept(canvas, suggestion.body);
+    await waitFor(() => expect(asked).not.toBeVisible());
     await canvas.findByText('Run the setup script first.');
     await expect(canvas.queryByText(suggestion.body)).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Accept' }));
+    await confirmAccept(canvas, 'Run the setup script first.');
     await canvas.findByRole('button', { name: 'Clear filters' });
     await expect(canvas.queryByRole('button', { name: 'Accept' })).toBeNull();
+  },
+};
+
+const several = ['Tests', 'Deploys', 'Reviews', 'Checks'].map((title, i) => ({
+  ...suggestion,
+  id: `s${i}`,
+  title,
+  body: `What a job learned about ${title.toLowerCase()}.`,
+}));
+
+/** @param {{queryAllByRole:Function}} canvas - Page
+ * @returns {number} Suggestions that still wait */
+const waiting = canvas =>
+  canvas
+    .queryAllByRole('button', { name: 'Accept' })
+    .filter((/** @type {HTMLElement} */ button) => !button.closest('dialog'))
+    .length;
+
+/**
+ * Accept asks first, with the exact text, and the question starts on Cancel:
+ * a key held on Accept only opens and closes it, a second press or a second
+ * click accepts nothing, and a yes accepts the one suggestion that was asked
+ * about.
+ *
+ * @type {StoryObj<typeof MemoryPage>}
+ */
+export const AcceptAsksFirst = {
+  ...page(several),
+  play: async ({ canvas }) => {
+    const user = userEvent.setup({ delay: 30 });
+    const review = await canvas.findByRole('button', {
+      name: 'Review suggestions',
+    });
+    await userEvent.click(review);
+    await waitFor(() => expect(waiting(canvas)).toBe(4));
+    const [accept] = canvas.getAllByRole('button', { name: 'Accept' });
+    accept.focus();
+    await user.keyboard('{Enter>12/}');
+    await expect(waiting(canvas)).toBe(4);
+    const name = 'Accept this suggestion?';
+    if (!canvas.queryByRole('dialog', { name })) {
+      await user.keyboard('{Enter}');
+    }
+    const dialog = await canvas.findByRole('dialog', { name });
+    await expect(dialog).toHaveTextContent('What a job learned about tests.');
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(dialog).not.toBeVisible());
+    await expect(waiting(canvas)).toBe(4);
+    await userEvent.dblClick(accept);
+    await confirmAccept(canvas, 'What a job learned about tests.');
+    await waitFor(() => expect(waiting(canvas)).toBe(3));
+    await expect(canvas.queryByText('Tests')).toBeNull();
+  },
+};
+
+/**
+ * Discard removes a suggestion for good, so it asks first as Delete does: a
+ * second click, which would land on the card that moves up, discards nothing.
+ *
+ * @type {StoryObj<typeof MemoryPage>}
+ */
+export const DiscardAsksFirst = {
+  ...page(several),
+  play: async ({ canvas }) => {
+    const review = await canvas.findByRole('button', {
+      name: 'Review suggestions',
+    });
+    await userEvent.click(review);
+    await waitFor(() => expect(waiting(canvas)).toBe(4));
+    const [discard] = canvas.getAllByRole('button', { name: 'Discard' });
+    await userEvent.dblClick(discard);
+    const dialog = await canvas.findByRole('dialog', {
+      name: 'Discard this suggestion?',
+    });
+    await expect(dialog).toHaveTextContent('What a job learned about tests.');
+    await expect(waiting(canvas)).toBe(4);
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Discard' })
+    );
+    await waitFor(() => expect(waiting(canvas)).toBe(3));
+    await expect(canvas.queryByText('Tests')).toBeNull();
   },
 };

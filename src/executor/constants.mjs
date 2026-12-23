@@ -161,6 +161,8 @@ export const SETUP_MARKER = 'setup.done';
 export const WRAPPER_LOG_FILE = 'wrapper.log';
 export const STATUS_ERROR_MAX = 2000;
 export const STOP_POLL_MS = 1000;
+/** How often what an agent wrote to stderr goes to its log. */
+export const STDERR_POLL_MS = 100;
 export const DEFAULT_CANCEL_GRACE_MS = 10_000;
 
 export const DEFAULT_AGENT_SOCKET = '/run/vespiary-agent/launch.sock';

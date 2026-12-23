@@ -78,10 +78,10 @@ describe('what the agent user starts outside its unit', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('has the metadata addresses closed on its slice before systemd reads the units', async () => {
+  it("has the metadata addresses and the daemon's port closed on its slice before systemd reads the units", async () => {
     await install();
     const text = await read('systemd/system/user-990.slice.d/vespiary.conf');
-    assert.equal(text, `[Slice]\n${UNIT_METADATA_DENY}\n`);
+    assert.equal(text, `[Slice]\n${UNIT_METADATA_DENY}\nSocketBindDeny=7700\n`);
     const reloaded = await readFile(join(root, 'reloaded'), 'utf8');
     assert.match(reloaded, /^user-990\.slice\.d$/m);
   });
@@ -95,6 +95,11 @@ describe('what the agent user starts outside its unit', () => {
     await writeFile(join(root, 'active'), '');
     const running = await install();
     assert.match(running.join('\n'), again);
+    // The port needs no restart, unless something already has it.
+    assert.match(
+      running.join('\n'),
+      /Elsewhere only a container that already publishes port 7700 needs that/
+    );
     const unchanged = await install();
     assert.doesNotMatch(unchanged.join('\n'), again);
 

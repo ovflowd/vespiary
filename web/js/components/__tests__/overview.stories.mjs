@@ -86,7 +86,7 @@ export default {
         usageWindows: parameters.idle ? [] : usageWindows,
       },
       jobs: { running: running.length, queued: 3 },
-      requests: { open: 2 },
+      requests: { open: 2, waiting: 5 },
       approvals: { pending: 1 },
       usage: { today: { inputTokens: 175000, costUsd: 1.75 } },
     };
@@ -347,6 +347,10 @@ export const Idle = {
   parameters: { idle: true, count: 0 },
   play: async ({ canvas }) => {
     await canvas.findByText('Nothing is running.');
+    // The tile leads to those that wait, so it counts them.
+    await expect(
+      canvas.getByRole('link', { name: 'Requests 5' })
+    ).toHaveAttribute('href', '#/requests');
     await canvas.findByText('No active reviews.');
     const quiet = await canvas.findByText('No activity yet.');
     const alerts = await canvas.findByText('Nothing needs action.');
@@ -386,7 +390,7 @@ export const Few = {
     // Both are on screen, so no link offers to show them all.
     await expect(canvas.queryByText(/^View all \d/)).toBeNull();
     await expect(
-      canvas.getByRole('link', { name: 'Open alerts' })
+      canvas.getByRole('link', { name: 'View all alerts' })
     ).toBeVisible();
     const panels = /** @type {HTMLElement} */ (
       root.querySelector('.overview-panels')

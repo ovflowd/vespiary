@@ -18,7 +18,11 @@ import { toast, toastError } from '../../lib/toast.mjs';
 /** @import {Preferences,Stored} from '../../lib/delivery.mjs' */
 /** @import {Markup} from '../../types.d.ts' */
 
-const channels = { web: 'Web chat', telegram: 'Telegram', discord: 'Discord' };
+const channels = {
+  web: 'Dashboard chat',
+  telegram: 'Telegram',
+  discord: 'Discord',
+};
 
 /** Serialize writes and restore the last confirmed draft on failure.
  * @param {Stored|null} [delivery] - Existing personal settings */
@@ -85,7 +89,7 @@ const Connect = ({ platform, name, refresh }) =>
     ${
       platform === 'web'
         ? html`<p>
-            Ask an owner to enable web chat and grant you access to ask
+            Ask an owner to turn the dashboard chat on and to let you ask
             questions or post requests.
             ${isAdmin() && html`<a href=${href('/settings/messaging')}>Messaging settings</a>`}
           </p>`

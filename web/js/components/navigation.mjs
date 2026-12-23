@@ -2,7 +2,7 @@ import { useContext } from 'preact/hooks';
 
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { queueCounts } from '../lib/merge-queue.mjs';
+import { activeJobs, queueCounts } from '../lib/merge-queue.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { pageAllowed, wizardOpen } from '../lib/rights.mjs';
 import { href, location } from '../lib/router.mjs';
@@ -14,17 +14,6 @@ import { markOverflow } from './tabs.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 /** @import { Markup, NavItem, Rights, Status } from '../types.d.ts' */
-
-/**
- * Jobs that are queued or held by a node.
- *
- * @param {Status} current - GET /status
- * @returns {number} Queued, leased and running jobs
- */
-const activeJobs = current =>
-  (current.jobs.queued ?? 0) +
-  (current.jobs.running ?? 0) +
-  (current.jobs.leased ?? 0);
 
 /**
  * Requests waiting for the signed-in owner.
@@ -58,6 +47,14 @@ const suggestedMemories = current => current.memories?.pending ?? 0;
  */
 const followupsToDecide = current => current.followups?.person ?? 0;
 
+/**
+ * Jobs that have not ended.
+ *
+ * @param {Status} current - GET /status
+ * @returns {number} As many as the Queue's active view lists
+ */
+const jobsToDo = current => activeJobs(current.jobs);
+
 /** @type {NavItem[]} */
 const NAV = [
   { path: '/', label: 'Overview', icon: 'overview', group: 'Operate' },
@@ -82,7 +79,7 @@ const NAV = [
     label: 'Queue',
     icon: 'queue',
     group: 'Operate',
-    count: activeJobs,
+    count: jobsToDo,
     counted: ['job', 'jobs'],
   },
   {
@@ -185,8 +182,8 @@ const isCurrent = path => {
 };
 
 /**
- * What an entry shows besides its name: its count, on a tunnel hub also zero,
- * and whether a node's tunnel is down, both in words too.
+ * What an entry shows besides its name: its count, unless that is zero, and
+ * whether a node's tunnel is down, both in words too.
  *
  * @param {NavItem} item - The entry
  * @returns {{ count: number | null, alarm: boolean, said: string }} The count
@@ -200,7 +197,7 @@ const useNavState = item => {
   let alarm = false;
   if (item.path === '/tunnel' && tunnel) {
     const { data, error } = tunnel;
-    count = data?.transport === 'hub' ? data.connected : null;
+    count = (data?.transport === 'hub' && data.connected) || null;
     alarm = tunnelState(data, error) === 'degraded';
   }
 

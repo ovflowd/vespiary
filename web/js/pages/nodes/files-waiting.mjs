@@ -1,4 +1,5 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import {
@@ -90,7 +91,7 @@ export const QueuedDrops = ({ node }) => {
     >
       ${drops.map(
         drop =>
-          html`<tr>
+          html`<tr key=${drop.id}>
             <td>${drop.name}</td>
             <td>${drop.root}</td>
             <td class="nowrap">${bytes(drop.size)}</td>
@@ -118,6 +119,31 @@ const holdLabel = hold =>
     : `Fetch ${hold.root}/${hold.path}${hold.allowedUntil ? ' (allowed)' : ''}`;
 
 /**
+ * Asks before a hold is accepted, with the file it is about: the row below
+ * takes its place once it is decided, and accepting cannot be taken back.
+ *
+ * @param {any} node - This node
+ * @param {any} hold - The hold
+ * @returns {Promise<boolean>} True when confirmed
+ */
+const confirmAccept = (node, hold) => {
+  const drop = hold.kind === 'drop';
+  const file = html`<code class="break-anywhere"
+    >${drop ? hold.path : `${hold.root}/${hold.path}`}</code
+  >`;
+
+  return confirmAction({
+    title: drop ? 'Accept this drop?' : 'Accept this fetch?',
+    body: drop
+      ? html`<p>
+          ${file} (${bytes(hold.size)}) lands in ${hold.root} on ${node.name}.
+        </p>`
+      : html`<p>${node.name} may send ${file} to its primary.</p>`,
+    confirmLabel: 'Accept',
+  });
+};
+
+/**
  * One held drop or fetch, with its buttons; one already allowed can only be
  * rejected.
  *
@@ -136,6 +162,7 @@ const HoldRow = ({ hold, decide }) =>
           ? null
           : html`<${ActionButton}
               class="small primary"
+              opensDialog
               onClick=${() => decide(hold, 'accept')}
               ><${Icon} name="check" />Accept<//
             >`
@@ -172,7 +199,7 @@ export const HeldFiles = ({ node }) => {
   }
 
   /**
-   * Accepts or rejects one hold and reloads.
+   * Accepts, once the person confirmed, or rejects one hold and reloads.
    *
    * @param {any} hold - The hold
    * @param {'accept' | 'reject'} decision - The decision
@@ -180,6 +207,12 @@ export const HeldFiles = ({ node }) => {
    */
   const decide = async (hold, decision) => {
     const id = encodeURIComponent(hold.id);
+    if (decision === 'accept') {
+      const sure = await confirmAccept(node, hold);
+      if (!sure) {
+        return;
+      }
+    }
 
     try {
       await (decision === 'accept'
@@ -204,7 +237,7 @@ export const HeldFiles = ({ node }) => {
       caption="Held drops and fetches"
       columns=${['What', 'Size', 'Asked', ACTIONS_COLUMN]}
     >
-      ${holds.map(hold => html`<${HoldRow} hold=${hold} decide=${decide} />`)}
+      ${holds.map(hold => html`<${HoldRow} key=${hold.id} hold=${hold} decide=${decide} />`)}
     <//>
   </section>`;
 };

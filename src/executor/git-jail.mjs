@@ -15,25 +15,23 @@ import { runCommand } from '#core/process.mjs';
 import { keepGroupOut } from '#core/umask.mjs';
 import { GIT_DIR as OWN_FILES } from '#git/constants.mjs';
 
+import { guardList } from './checkout-list.mjs';
 import { GIT_TIMEOUTS, SANDBOX_PROBE_STDERR_MAX } from './constants.mjs';
 import { BWRAP, jailArguments, systemFolders } from './git-jail-command.mjs';
 import { writeFilter } from './git-jail-filter.mjs';
 import { assertFixed, jobsRunAs, within } from './git-jail-fixed.mjs';
 import { guardShared, placeOf, touchesJobs } from './git-jail-places.mjs';
 import { openRemote } from './git-jail-remote.mjs';
-import {
-  fileSettings,
-  settingsEnv,
-  splitEnv,
-  userSettings,
-} from './git-jail-settings.mjs';
+import { fileSettings, splitEnv } from './git-jail-settings.mjs';
 import { signedCommit, signingNeeds } from './git-jail-signing.mjs';
+import { settingsEnv, userSettings } from './git-jail-user.mjs';
 import { userId } from './user-id.mjs';
 
 /** @import { CommandResult, Paths } from '#core/types.d.ts' */
 /**
  * @import {
  *   GitConfigPair,
+ *   GitFolders,
  *   GitOptions,
  *   JailPlace,
  *   JailRemote,
@@ -102,6 +100,9 @@ const SLACK_MS = 20 * SECOND_MS;
 const SHORT_MS = 60 * SECOND_MS;
 
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+
+/** What Git says when a filter fails that it cannot do without. */
+const FILTER_FAILED = /(?:clean|smudge) filter '?.+?'? failed$/m;
 
 /** Exit statuses of timeout(1). */
 const TIMED_OUT = new Set([124, 137]);
@@ -188,17 +189,19 @@ const commandIndex = args => {
  *
  * @param {string} command - The git command
  * @param {Record<string, string>} env - The daemon's environment for git
- * @param {{ copies: string, common?: string }} places - A closed folder for
- * copies, and the Git folder of a repository of the owner
+ * @param {{ copies: string, at?: GitFolders, common?: string }} places - A
+ * closed folder for copies, the Git folders it works on, and the shared one of a
+ * repository of the owner
  * @returns {Promise<{ pairs: GitConfigPair[], read: string[] }>} Keys and values,
  * and the files they name
  */
-const localSettings = async (command, env, { copies, common }) => {
+const localSettings = async (command, env, { copies, at, common }) => {
   if (ADDRESS.has(command)) {
+    // Without conditions, as for clone, fetch and push: a remote has one address.
     const pairs = await userSettings(env, 'address');
     return { pairs, read: [] };
   }
-  return fileSettings(env, copies, common);
+  return fileSettings(env, copies, { at, common });
 };
 
 /**
@@ -245,7 +248,11 @@ const reader = (timeoutMs, said) => result => {
       errorCode: 'ETIMEDOUT',
     };
   }
-  return { ...result, stderr: [said(), result.stderr].join('') };
+  const hint =
+    result.code !== 0 && FILTER_FAILED.test(result.stderr)
+      ? 'Filters run in the sandbox of Git, which shows only programs in /usr.\n'
+      : '';
+  return { ...result, stderr: [said(), result.stderr, hint].join('') };
 };
 
 /**
@@ -269,24 +276,21 @@ const sortedJails = place => {
  * @param {Paths[]} homes - The homes, the command's own first
  * @param {{ command: string, args: string[], rest: string[] }} git - The git
  * command, all its arguments, and those after it
- * @param {{ env: Record<string, string>, given: GitConfigPair[], common?: string }} options
- * - Its environment, the settings in it, and its shared Git folder
+ * @param {{ env: Record<string, string>, given: GitConfigPair[], at?: GitFolders }} options
+ * - Its environment, the settings in it, and its Git folders
  * @returns {Promise<JailRemote>} What to add
  */
-const needsOf = async (
-  homes,
-  { command, args, rest },
-  { env, given, common }
-) => {
+const needsOf = async (homes, { command, args, rest }, { env, given, at }) => {
   if (REMOTE.has(command) && !rest.includes('--get-url')) {
     return openRemote(homes, command, args, { env, given });
   }
   const own = given.filter(([key]) => !/^(credential|http)\./.test(key));
   const theirs =
-    common && !homes.some(({ reposDir }) => within(reposDir, common));
+    at && !homes.some(({ reposDir }) => within(reposDir, at.common));
   const user = await localSettings(command, env, {
     copies: join(homes[0].home, OWN_FILES),
-    common: theirs ? common : undefined,
+    at,
+    common: theirs ? at.common : undefined,
   });
   if (command !== 'commit') {
     return {
@@ -299,7 +303,7 @@ const needsOf = async (
   // Vespiary's own signing takes nothing from the user's.
   let usual = /** @type {GitConfigPair[]} */ ([]);
   if (!signing.place.read) {
-    usual = await userSettings(env, 'commit');
+    usual = await userSettings(env, 'commit', at);
   }
   const read = [...user.read, ...(signing.place.read ?? [])];
   return {
@@ -307,6 +311,23 @@ const needsOf = async (
     pairs: [...user.pairs, ...usual, ...own],
     place: { ...signing.place, read },
   };
+};
+
+/**
+ * The Git folders that the user's conditions are about.
+ *
+ * @param {JailPlace} place - What the command works on
+ * @param {Record<string, string>} env - Its environment
+ * @returns {GitFolders | undefined} The shared one and the checkout's own
+ */
+const gitFolders = ({ common, gitDir, settings }, { GIT_DIR }) => {
+  // One that only edits a settings file needs none of the user's.
+  if (!common || settings) {
+    return undefined;
+  }
+  // A private repository that borrows the objects is no place of the project.
+  const pinned = GIT_DIR && within(common, GIT_DIR) ? GIT_DIR : undefined;
+  return { common, gitDir: gitDir ?? pinned ?? common };
 };
 
 /**
@@ -337,6 +358,7 @@ export const jailed = async (args, options) => {
   const [jail, ...others] = sortedJails(found);
   const all = [jail, ...others].map(({ paths }) => paths);
   await guardShared(all, found);
+  await guardList(found);
   const { variables, ...split } = splitEnv(options.env);
   const more = await needsOf(
     all,
@@ -344,7 +366,7 @@ export const jailed = async (args, options) => {
     {
       env: options.env,
       given: split.given,
-      common: found.common,
+      at: gitFolders(found, options.env),
     }
   );
   try {

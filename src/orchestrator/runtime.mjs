@@ -493,7 +493,7 @@ export class OrchestratorRuntime {
    *
    * @param {UsageEntry[]} entries - The usage
    * @param
-   * {{ provider: string, accountId: string | null, model: string | null }}
+   * {{ provider: string, accountId: string | null, model: string | null, effort?: Session['effort'] }}
    * source - Where it ran; `model` applies when an entry has none
    * @returns {Promise<void>}
    */
@@ -503,7 +503,7 @@ export class OrchestratorRuntime {
         provider: source.provider,
         accountId: source.accountId,
         model: entry.model ?? source.model,
-        effort: this.session?.effort,
+        effort: source.effort ?? this.session?.effort,
         role: 'orchestrator',
         inputTokens: entry.inputTokens,
         outputTokens: entry.outputTokens,
@@ -600,16 +600,13 @@ export class OrchestratorRuntime {
    * @param {UsageEntry[]} entries - The usage
    * @param {ObservedWindow[]} windows - The usage windows
    * @param
-   * {{ adapter: ProviderAdapter, accountId: string | null, model: string | null }}
+   * {{ adapter: ProviderAdapter, accountId: string | null, model: string | null, effort?: Session['effort'] }}
    * source - Where it ran; `model` applies when an entry has none
    * @returns {Promise<void>}
    */
-  async recordTurn(entries, windows, { adapter, accountId, model }) {
-    await this.recordUsage(entries, {
-      provider: adapter.id,
-      accountId,
-      model,
-    });
+  async recordTurn(entries, windows, { adapter, ...ran }) {
+    await this.recordUsage(entries, { provider: adapter.id, ...ran });
+    const { accountId } = ran;
     await this.recordWindows(windows, { adapter, accountId });
   }
 

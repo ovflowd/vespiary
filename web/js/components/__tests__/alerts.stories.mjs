@@ -93,9 +93,9 @@ export const Resolved = {
     await expect(canvas.getByText('Branch saved')).toBeVisible();
     await expect(canvas.queryByRole('checkbox')).toBeNull();
     const chips = canvas.getByRole('group', { name: 'Filter alerts' });
-    const search = canvas.getByRole('searchbox');
-    await expect(chips.getBoundingClientRect().right).toBeLessThanOrEqual(
-      search.getBoundingClientRect().right + 1
+    const search = canvas.getByRole('searchbox', { name: 'Search' });
+    await expect(chips.getBoundingClientRect().left).toBe(
+      search.getBoundingClientRect().left
     );
   },
 };
@@ -134,7 +134,7 @@ export const NeedsAction = {
       canvas.getByRole('link', { name: 'Push failed' })
     ).toBeVisible();
     await expect(
-      canvas.getByRole('link', { name: 'View all 4' })
+      canvas.getByRole('link', { name: 'View all alerts' })
     ).toBeVisible();
   },
 };
@@ -149,7 +149,9 @@ export const Stale = {
     await userEvent.click(canvas.getByRole('button', { name: 'Info' }));
     await expect(canvas.queryByText('Cleanup failed')).toBeNull();
     await expect(canvas.getByText('Merge landed')).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Needs action' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Needs action 1' })
+    );
     await expect(canvas.getAllByRole('listitem')).toHaveLength(1);
   },
 };

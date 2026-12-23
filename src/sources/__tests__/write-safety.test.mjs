@@ -490,5 +490,40 @@ describe(
       );
       assert.equal(linked, 'KEY=2\n', 'sftp wrote into the file itself');
     });
+
+    it('writes files whose names have letters outside ASCII', async () => {
+      await using server = await mkdtempDisposable(join(tmpdir(), 'real-'));
+      await using base = await mkdtempDisposable(join(tmpdir(), 'safe-'));
+      const folder = join(server.path, 'site', 'Bücher');
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, 'räksmörgås ☃.txt'), 'old\n');
+      await symlink('/elsewhere', join(folder, 'neu ü.txt'));
+      const setup = {
+        base: base.path,
+        tools: realSftpTools(server.path),
+        remote: fakeRemote({ root: 'site' }),
+        credentials: { privateKey: FAKE_PRIVATE_KEY },
+      };
+      const job = await jobOnSnapshot(setup, async worktree => {
+        const files = join(worktree, 'Bücher');
+        await writeFile(join(files, 'räksmörgås ☃.txt'), 'new\n');
+        await writeFile(join(files, 'neu ü.txt'), 'new\n');
+      });
+
+      // The link is not in the snapshot, only on the server.
+      const refused = await writeBack(job, [
+        { path: 'Bücher/neu ü.txt', action: 'add' },
+      ]);
+      assert.deepEqual(refused, {
+        state: 'conflict',
+        conflicts: ['Bücher/neu ü.txt'],
+      });
+      const applied = await writeBack(job, [
+        { path: 'Bücher/räksmörgås ☃.txt', action: 'modify' },
+      ]);
+      assert.equal(applied.state, 'applied');
+      const text = await readFile(join(folder, 'räksmörgås ☃.txt'), 'utf8');
+      assert.equal(text, 'new\n');
+    });
   }
 );

@@ -316,9 +316,12 @@ export const forwardToOrchestrator = async (deps, sent) => {
     context = await dmContext(deps, sent);
   }
 
-  const label = platformLabel(runtime.config.platform);
+  const { platform } = runtime.config;
+  const label = platformLabel(platform);
+  // The dashboard chat has private messages only.
+  const direct = isDm && runtime.id !== WEB_CHANNEL_ID;
   const request = await services.requests.post({
-    title: `${label} ${isDm ? 'DM' : 'message'} ${forwarded ? 'forwarded by' : 'from'} ${person.name}`,
+    title: `${label} ${direct ? 'DM' : 'message'} ${forwarded ? 'forwarded by' : 'from'} ${person.name}`,
     text: `${text}${quoteOf(sent)}${context}`.slice(0, REQUEST_TEXT_LIMIT),
     source: 'chat',
     quotedMessageId: message.quoted?.messageId,
@@ -326,7 +329,7 @@ export const forwardToOrchestrator = async (deps, sent) => {
     chatKind: message.chatKind,
     chatId: message.chatId,
     personId: person.id,
-    fromLabel: `${person.name} via ${label}${isDm ? ' DM' : ''}`,
+    fromLabel: `${person.name} via ${label}${direct ? ' DM' : ''}`,
     forwarded,
     priority: isOwner(person) && !forwarded ? OWNER_PRIORITY : 0,
   });

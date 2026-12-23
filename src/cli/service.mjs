@@ -149,9 +149,9 @@ const runSystemctl = async (steps, env) => {
  * admin: the hint has the command.
  *
  * @param
- * {{ home: string, user: string, userHome: string, env: NodeJS.ProcessEnv, nodePath: string, settingsSeed?: ServiceOptions['settingsSeed'], print?: boolean }}
+ * {{ home: string, user: string, userHome: string, env: NodeJS.ProcessEnv, nodePath: string, port: number, settingsSeed?: ServiceOptions['settingsSeed'], print?: boolean }}
  * options - The daemon's home, its account and that account's home, the
- * Node.js binary the units start; `print` skips the install
+ * Node.js binary the units start, the daemon's port; `print` skips the install
  * @returns {Promise<string[]>} Hints for the admin
  */
 const installAgentLauncher = async ({
@@ -160,6 +160,7 @@ const installAgentLauncher = async ({
   userHome,
   env,
   nodePath,
+  port,
   settingsSeed,
   print,
 }) => {
@@ -190,6 +191,7 @@ const installAgentLauncher = async ({
     group,
     userHome,
     nodePath,
+    port,
   });
 
   for (const [name, text] of Object.entries(units)) {
@@ -313,6 +315,7 @@ const prepareSystemUnit = async (options, account, socket) => {
     userHome,
     env,
     nodePath,
+    port: options.listen.port,
     settingsSeed: options.settingsSeed,
     print: options.print,
   });

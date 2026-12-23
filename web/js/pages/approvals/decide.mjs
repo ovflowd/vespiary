@@ -1,13 +1,19 @@
 import { ApprovalKind } from '../../components/approval-card.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
-import { Markdown } from '../../components/markdown.mjs';
+import { ClampedMarkdown } from '../../components/markdown.mjs';
 import { api } from '../../lib/api.mjs';
-import { approvalEffect } from '../../lib/approvals.mjs';
+import {
+  approvalEffect,
+  summaryVoice,
+  vespiaryWorded,
+} from '../../lib/approvals.mjs';
 import { html } from '../../lib/html.mjs';
 import { authState, signIn } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { ApprovalFacts, Decision } from '../../components/approval-card.mjs' */
+
+/** @import { Markup } from '../../types.d.ts' */
 
 /** What the toast says after each decision. */
 const DECIDED = {
@@ -18,6 +24,14 @@ const DECIDED = {
   deny: 'denied',
   cancel: 'withdrawn',
 };
+
+/** @param {{summary:string}} props - What the requester wrote
+ * @returns {Markup} The text, a long one behind a button, so that the dialog
+ * opens at its start */
+const Summary = ({ summary }) =>
+  html`<div>
+    <${ClampedMarkdown} body=${summary} openRouteLinksInNewTab />
+  </div>`;
 
 /**
  * Asks before approving, with what approving does: an approval cannot be
@@ -35,6 +49,13 @@ const confirmApprove = (approval, facts) => {
     body: html`<p>
         <strong><${ApprovalKind} kind=${approval.kind} /></strong>
       </p>
+      ${
+        !vespiaryWorded(approval.kind) &&
+        html`<div>
+          <p class="eyebrow">${summaryVoice(approval.kind)}</p>
+          <${Summary} summary=${approval.summary} />
+        </div>`
+      }
       <p>${effect.text}</p>
       <p class="muted small">An approval can’t be taken back.</p>`,
     confirmLabel: 'Approve',
@@ -94,11 +115,7 @@ const confirmed = (approval, decision, facts) => {
     ? confirmWithdraw(approval)
     : confirmAction({
         title: `Deny ${approval.ref}?`,
-        body: html`<${Markdown}
-          source=${approval.summary}
-          variant="compact"
-          openRouteLinksInNewTab
-        />`,
+        body: html`<${Summary} summary=${approval.summary} />`,
         confirmLabel: 'Deny',
       });
 };

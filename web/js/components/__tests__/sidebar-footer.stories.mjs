@@ -16,18 +16,23 @@ import styles from './sidebar-footer.module.css';
  * Sets what the footer reads for a story, and puts it back after.
  *
  * @param {{ state?: ConnectionState, node?: object | null, count?: number,
- * person?: { id: string, name: string } | null }} values - The stream's
- * state, this node, and who is signed in
+ * unread?: boolean, person?: { id: string, name: string } | null }} values -
+ * The stream's state, this node, what is new, and who is signed in
  * @returns {() => void} Puts everything back
  */
-const given = ({ state = 'open', node = null, count = 0, person }) => {
+const given = values => {
+  const { state = 'open', node = null, count = 0, unread, person } = values;
   const before = {
     totals: notificationTotals.value,
     state: connection.value,
     status: status.value,
     auth: authState.value,
   };
-  notificationTotals.value = { count, critical: 0, activityUnread: false };
+  notificationTotals.value = {
+    count,
+    critical: 0,
+    activityUnread: Boolean(unread),
+  };
   connection.value = state;
   status.value = /** @type {any} */ (
     node ? { node, chat: { enabled: true } } : null
@@ -248,5 +253,28 @@ export const Initials = {
     await expect(initials('Ana Clara Castro')).toBe('AC');
     await expect(initials('story')).toBe('ST');
     await expect(initials('  ')).toBe('?');
+  },
+};
+
+/** The bell has one mark: how much waits, or that there is news.
+ * @type {StoryObj<typeof SidebarFooter>} */
+export const BellWithCount = {
+  beforeEach: () => given({ node: LEADER, count: 12, unread: true }),
+  play: async ({ canvas }) => {
+    const bell = canvas.getByRole('button', {
+      name: 'Notifications, 12 need attention, unread activity',
+    });
+    await expect(bell.querySelector('.count')).toHaveTextContent('12');
+    await expect(bell.querySelector('.inbox-dot')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof SidebarFooter>} */
+export const BellWithNews = {
+  beforeEach: () => given({ node: LEADER, unread: true }),
+  play: async ({ canvas }) => {
+    const bell = canvas.getByRole('button', { name: /unread activity$/ });
+    await expect(bell.querySelector('.count')).toBeNull();
+    await expect(bell.querySelector('.inbox-dot')).toBeVisible();
   },
 };

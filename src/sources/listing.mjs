@@ -59,6 +59,30 @@ const typeOf = letter => {
   return letter === '-' ? 'file' : 'other';
 };
 
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/**
+ * A name as sftp prints it, with letters outside ASCII as octal bytes. What
+ * else it writes that way stays, such as a line break or bytes that are not
+ * UTF-8: no such name is copied.
+ *
+ * @param {string} name - The printed name
+ * @returns {string} The name on the server
+ */
+export const sftpName = name => {
+  try {
+    return name.replaceAll(/(?:\\[23][0-7]{2})+/gu, bytes =>
+      UTF8.decode(
+        Uint8Array.from(bytes.split('\\').slice(1), byte =>
+          Number.parseInt(byte, 8)
+        )
+      )
+    );
+  } catch {
+    return name;
+  }
+};
+
 /**
  * Sorts folders first, then by name, and caps the list.
  *
@@ -141,13 +165,14 @@ export const parseLongLines = text => {
  * entries by their own names.
  *
  * @param {string} text - The output
+ * @param {(name: string) => string} [nameOf] - Reads a printed name
  * @returns {RemoteEntry[]} The entries, folders first
  */
-export const parseLongListing = text =>
+export const parseLongListing = (text, nameOf = name => name) =>
   finish(
     parseLongLines(text)
       .map(({ name, type, size }) => ({
-        name: name.split('/').pop() ?? name,
+        name: nameOf(name.split('/').pop() ?? name),
         type,
         size,
       }))

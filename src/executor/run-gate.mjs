@@ -52,7 +52,9 @@ async function checkGate(run, supervisor, io) {
       );
       if (result.code !== 0 || supervisor.reason !== 'exit') {
         return scrubText(
-          `${label} (${result.spawnError ?? result.code ?? result.signal ?? supervisor.reason})\n${tail}`,
+          run.mask.mask(
+            `${label} (${result.spawnError ?? result.code ?? result.signal ?? supervisor.reason})\n${tail}`
+          ),
           1800,
           run.env.VESPIARY_TOKEN
         );

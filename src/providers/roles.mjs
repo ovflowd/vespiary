@@ -1,3 +1,4 @@
+import { providerDefault } from '#config/provider-default.mjs';
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 
 import { getProvider } from './registry.mjs';
@@ -131,7 +132,7 @@ const orchestratorProblems = all => {
   for (const spec of specs.filter(item => item.enabled)) {
     const problem = roleProblem(spec.provider, {
       role: 'orchestrator',
-      model: spec.model,
+      model: spec.model ?? providerDefault(all.providers, spec.provider).model,
       mode: spec.mode,
       providers: all.providers,
     });

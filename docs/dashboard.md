@@ -78,7 +78,7 @@ opens full screen. On a touch
 screen, Enter starts a new line and the send button sends. Closing the panel keeps what you typed
 and attached.
 
-It is one more chat channel, **Vespiary (web)** under Integrations → Chat
+It is one more chat channel, **Dashboard chat** under Integrations → Chat
 ([messaging.md](messaging.md#the-dashboards-own-chat)). It shows for people who may `ask` or
 `request`, while the chat is on, and only on the cluster leader's dashboard.
 
@@ -158,7 +158,7 @@ opens the orchestrator nudge dialog.
 
 Overview and **Needs action** show only what waits for you: open alerts that are not old and that
 you are allowed to act on. A usage limit is not among them, since it resets by itself, and neither
-is a step the review loop retries on its own. The number next to the title counts them. **All** adds
+is a step the review loop retries on its own. The number beside each counts them. **All** adds
 the rest of the open alerts and recent news, and **Info** only the news and what ends by itself.
 
 An alert is marked **Stale** when nothing new came in for a day, or for 30 minutes when it warns of
@@ -172,7 +172,7 @@ of the past. Logs retains the individual events.
 
 ## Queue and jobs
 
-The Active tab counts queued and running jobs, and owners see how many merges wait on the Merge
+The Active tab counts every job it lists, and owners see how many merges wait on the Merge
 queue tab. The sidebar's Queue link shows both, and turns the merge badge amber when a merge needs
 a decision or its queue is paused, and red when one failed. On a phone the menu button carries a
 dot in the same colors.
@@ -259,7 +259,10 @@ Pending approvals come soonest to expire first, each with what is asked, who ask
 deadline. **Details** adds who wrote the request, what approving does, the project, job and node,
 and the exact times to copy. A write back shows how many files it
 adds, changes, deletes and leaves out, and **View changes** opens its files and their diffs (see
-[Projects](#projects)). Approve (it asks first), Deny and Withdraw act on one.
+[Projects](#projects)). Approve (it asks first), Deny and Withdraw act on one. Opening one request
+closes the one before, and only the open one shows its main answer in colour. A request that its
+requester gave a kind but no title quotes the first line of its summary, marked as the requester's
+words.
 
 History loads 50 decisions at a time as you scroll. The decision filter and text search stay
 in the address and cover the whole history, including the displayed name of the approval kind.
@@ -292,9 +295,10 @@ need an explicit choice.
 Logs lists what happened across the cluster, newest first: jobs, requests, approvals, the
 orchestrators, nodes and their tunnels, runners, sources, chat channels, alerts, janitor passes,
 the daemon's own errors and, for an owner, the audit log. Each row has what happened, its category,
-a description of up to two lines, a severity meter of one to three bars with its level in words,
-the node that wrote it and when. Click a row to open what it is about, such as the job. **Details**,
-the button at its end, shows the event's code, the ids and every field.
+a description of up to two lines, who did it on a line of its own below, a severity meter of one to
+three bars with its level in words, the node that wrote it and when. Click a row to open what it is
+about, such as the job. **Details**, the button at its end, shows the event's code, the ids and
+every field.
 
 Filter by category with the chips, by the lowest severity (`info` by default, so job progress and
 other `debug` entries stay out), by text, project, node and time. The filters stay in the address,
@@ -307,9 +311,10 @@ their own requests, and nobody but an owner sees the daemon's errors and the aud
 the description stands below the rest of its row, and category and node are only in the details.
 What the log keeps and for how long is in [security.md](security.md#the-log).
 
-In **Security → Audit log**, search actor, action or target across all entries. Filter by exact
-action or actor and by inclusive UTC dates. The filters stay in the address. The table shows an
-action in words and its details show the code. The filter takes either. Select **Live** to pause
+In **Security → Audit log**, search who did it, the action or its target across all entries, and
+filter by action and by inclusive UTC dates. Each filter applies as you change it and stays in the
+address. Logs and the audit log name an action in the same words, and its details show the code. The
+search takes either. Select **Live** to pause
 and resume. Here, in Logs and
 in approval history, Tab reaches **Load older** for keyboard paging.
 
@@ -328,7 +333,9 @@ and which one leads. Each node has:
   disconnects with why each happened, traffic, and the calls both ways by op or path
   ([cluster.md](cluster.md#tunnel-status)). Its card shows the state and the last round trip as a
   badge. For full details on the satellite itself, run `vespiary nodes tunnel`.
-- **Drain** and, for a satellite, **Remove**. A satellite's pages go through its tunnel.
+- **Drain** and, for a satellite, **Remove**. A drained node takes no new jobs: its card says
+  **Draining** while it still runs some, then **Drained**, until you choose **Resume**. A
+  satellite's pages go through its tunnel.
 
 **Response delay** is how long requests waited for the daemon in the last ten seconds, for the
 slowest 1%. When it stays high for five minutes, or the daemon stops for half a second or more every
@@ -343,10 +350,10 @@ show the delay too.
 ## Tunnel
 
 Owners can open **Tunnel** below **Nodes** in the sidebar. The badge counts connected
-satellites, and a warning sign beside it says that a tunnel needs attention.
+satellites, if any, and a warning sign beside it says that a tunnel needs attention.
 When satellites have joined or errors occur, the Nodes header also links here.
 
-On the primary, copy the endpoint, choose **Add a node** or open **Tunnel settings**.
+On the primary, copy the endpoint, choose **Add node** or open **Tunnel settings**.
 The tiles summarize the listener and the last hour. Compare incoming and outgoing bytes
 over the last hour and day, or scroll through recent connections.
 
@@ -362,7 +369,7 @@ See [Tunnel status](cluster.md#tunnel-status) for how the counters work.
 
 ## Projects
 
-**Import a project** runs one search over the repositories of every Git account and the file
+**Import project** runs one search over the repositories of every Git account and the file
 remotes, narrowed to one account with its chip; pick a result, then its branch or folder and the
 settings. You can also type a git URL or a local folder. Each project shows its source's icon, and
 can be edited, pulled and removed; a file project's edit form has its sync options and last
@@ -595,9 +602,9 @@ and at phone and desktop widths, see **Pages → Tunnel** in Storybook.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/projects-import-dark.png">
-        <img src="assets/screenshots/projects-import-light.png" alt="The Import a project dialog: one search over the repositories of every Git account and the file remotes">
+        <img src="assets/screenshots/projects-import-light.png" alt="The Import project dialog: one search over the repositories of every Git account and the file remotes">
       </picture>
-      <p align="center">Import a project</p>
+      <p align="center">Import project</p>
     </td>
     <td width="50%">
       <picture>
@@ -702,7 +709,8 @@ Passkeys work only on HTTPS origins and on `localhost`, and the browser binds ea
 domain (`dashboard.rpId`). An IP address does not work. Pick one way and stay with it, because a
 passkey made on one domain does not work on another.
 
-**On the same machine:** `http://localhost:7700`.
+**On the same machine:** `http://localhost:7700`. If jobs on that machine read untrusted text, read
+[the API port](security.md#the-api-port) first.
 
 **From another machine, without exposing anything:** an SSH tunnel, then `http://localhost:7700`.
 
@@ -723,7 +731,9 @@ vespiary config add dashboard.origins https://vespiary.example.com
 ```
 
 Then set `listen.trustProxy` in `config.yaml` (or `VESPIARY_TRUST_PROXY`) to the proxy's address,
-`127.0.0.1` here, and restart the daemon.
+`127.0.0.1` here, and restart the daemon. The proxy has to send `X-Forwarded-Proto: https`, or the
+session cookie is not `Secure`. Caddy and `tailscale serve` do so by themselves; nginx needs
+`proxy_set_header X-Forwarded-Proto $scheme;`.
 
 With [Caddy](https://caddyserver.com):
 
@@ -747,4 +757,5 @@ name as above.
 `dashboard.rpId` defaults to the host of the request. Set it to a parent domain
 (`example.com`) only if you want passkeys to work across its subdomains.
 
-`vespiary doctor` checks these settings and says what is wrong.
+`vespiary doctor` checks the public URL, the origins and the RP ID and says what is wrong. It does
+not check `listen.trustProxy` or the proxy's headers.

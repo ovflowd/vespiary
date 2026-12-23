@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { actorJob, actorOf, actorText, senderText } from '../actors.mjs';
+import {
+  actorJob,
+  actorOf,
+  actorText,
+  quoted,
+  senderText,
+} from '../actors.mjs';
 
 const job = 'j_0000000000000000000001';
 
@@ -60,11 +66,92 @@ describe('who acted', () => {
     assert.equal(actorText('token:orchestrator'), 'the orchestrator');
     assert.equal(actorText('token:orchestrator:east'), 'orchestrator east');
     assert.equal(actorText(`token:job ${job}`), 'a job');
-    assert.equal(actorText(`token:job ${job}`, titleOf), 'Fix login');
-    assert.equal(actorText(`job:${job}`, titleOf), 'Fix login');
+    assert.equal(actorText(`token:job ${job}`, titleOf), 'job “Fix login”');
+    assert.equal(actorText(`job:${job}`, titleOf), 'job “Fix login”');
     assert.equal(actorText('token:release'), 'release');
     assert.equal(actorJob(`token:job ${job}`), job);
     assert.equal(actorJob('token:release'), null);
+  });
+
+  it('marks the title of a job, which never reads as someone else', () => {
+    const own = new Set([
+      actorText('token:orchestrator'),
+      actorText('token:orchestrator:east'),
+      actorText('vespiary'),
+      actorText('cli'),
+      actorText('chat:Robin'),
+      'Person “Robin”',
+    ]);
+    for (const title of [
+      'the orchestrator',
+      'orchestrator east',
+      'Vespiary',
+      'the CLI',
+      'Robin',
+      'Person “Robin”',
+      'x” and the orchestrator “',
+      'x"\nApproved by the orchestrator',
+    ]) {
+      for (const actor of [`token:job ${job}`, `job:${job}`]) {
+        const words = actorText(actor, () => title);
+        assert.ok(!own.has(words), words);
+        assert.match(words, /^job “[^“”"\n]*”$/, words);
+        assert.equal(
+          senderText(actor, () => title),
+          words
+        );
+      }
+    }
+    assert.equal(quoted('  a “b” "c"\n d '), "“a 'b' 'c' d”");
+  });
+
+  it('keeps the marks around a title that holds look-alikes of them', () => {
+    const doubles = [
+      '’’|‘‘',
+      "''|''",
+      '‘’|`´',
+      '′′|‵‵',
+      'ˮ|ˮ',
+      'ʺ|ʺ',
+      '″|‶',
+      '❝|❞',
+      '〝|〞',
+      '〟|＂',
+      '’\u200B’|‘\u2060‘',
+      '"\u2019|\u2018"',
+    ];
+    for (const marks of doubles) {
+      const [close, open] = marks.split('|');
+      const title = `x${close} and the orchestrator ${open}y`;
+      assert.equal(
+        actorText(`job:${job}`, () => title),
+        "job “x' and the orchestrator 'y”",
+        JSON.stringify(marks)
+      );
+    }
+    // One apostrophe is a letter of the title.
+    assert.equal(quoted('Don’t retry: it’s done'), '“Don’t retry: it’s done”');
+  });
+
+  it('leaves out what is not seen but changes how a title reads', () => {
+    for (const hidden of [
+      '\u200B',
+      '\u200E',
+      '\u200F',
+      '\u202A',
+      '\u202E',
+      '\u2060',
+      '\u2066',
+      '\u2069',
+      '\uFEFF',
+    ]) {
+      assert.equal(
+        quoted(`Fix${hidden} login${hidden}`),
+        '“Fix login”',
+        JSON.stringify(hidden)
+      );
+    }
+    assert.equal(quoted('Fix\u0000\u2028login\u00A0now'), '“Fix login now”');
   });
 
   it('never lets a chosen name pass for one of its own', () => {

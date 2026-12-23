@@ -192,9 +192,32 @@ const execFilePromise = promisify(execFile);
 export const execFileAsync = /** @type {typeof execFilePromise} */ (
   (
     /** @type {string} */ command,
-    /** @type {string[]} */ args,
-    /** @type {import('node:child_process').ExecFileOptions} */ options
-  ) => execFilePromise(...ownCommand(command, args), options)
+    /** @type {any} */ first,
+    /** @type {any} */ second
+  ) => {
+    // The list of arguments can be left out, as in Node.js.
+    const args = Array.isArray(first) ? first : [];
+    const options = Array.isArray(first) ? second : (first ?? second);
+    const [file, argv] = ownCommand(command, args);
+    const running = execFilePromise(file, argv, options);
+    if (argv === args) {
+      return running;
+    }
+    const { env = process.env, cwd } = options ?? {};
+    /** Names a program that did not start as Node.js does. */
+    const settle = async () => {
+      try {
+        const output = await running;
+        return output;
+      } catch (error) {
+        const failure = /** @type {ExecFailure} */ (error);
+        const program = { command, env, cwd };
+        throw startError(failure, String(failure.stderr), program) ?? failure;
+      }
+    };
+
+    return Object.assign(settle(), { child: running.child });
+  }
 );
 
 /**

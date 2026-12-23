@@ -73,6 +73,7 @@ it('counts only human requests in the sidebar and bell and protects standing ans
   const statusResponse = await d.adminFetch('/api/v1/status');
   const status = await expectJson(statusResponse, 200);
   assert.equal(status.requests.open, 2);
+  assert.equal(status.requests.waiting, 2);
   assert.equal(status.requests.waitingForHuman, 1);
 
   const inboxResponse = await d.adminFetch('/api/v1/notifications');
@@ -88,6 +89,7 @@ it('counts only human requests in the sidebar and bell and protects standing ans
   const result = await d.adminFetch('/api/v1/requests?group=agent&limit=1');
   const list = await expectJson(result, 200);
   assert.equal(list.requests[0].id, agent.id);
+  assert.equal(list.groups.waiting, status.requests.waiting);
   assert.deepEqual(list.groups, {
     waiting: 2,
     human: 1,

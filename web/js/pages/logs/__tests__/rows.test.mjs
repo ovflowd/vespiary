@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { glob, readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
 import { EVENT_TYPES } from '#core/constants.mjs';
@@ -15,6 +14,22 @@ globalThis.window = /** @type {any} */ ({
 });
 const { CATEGORY_LABELS, LEVELS, fromLive, logsQuery, passes, toRow } =
   await import('../rows.mjs');
+
+/**
+ * A row as one reads it: what it was about, then who did it from its own line.
+ *
+ * @param {import('../../../components/log-table.mjs').LogRow} row - The row
+ * @returns {string} e.g. `Janitor, by the CLI`
+ */
+const read = row => {
+  const by = (row.author ?? [])
+    .map(part => (typeof part === 'string' ? part : part.text))
+    .join('');
+  if (!by) {
+    return row.description;
+  }
+  return row.description ? `${row.description}, by ${by}` : `By ${by}`;
+};
 
 /**
  * A log entry.
@@ -145,8 +160,8 @@ describe('log rows', () => {
       names
     );
 
-    assert.equal(row.event, 'Settings set');
-    assert.equal(row.description, 'the CLI changed janitor settings');
+    assert.equal(row.event, 'Changed settings');
+    assert.equal(read(row), 'Janitor, by the CLI');
     assert.equal(row.node, '');
     assert.equal(row.href, undefined);
   });
@@ -199,8 +214,9 @@ describe('log rows', () => {
   });
 });
 
+const { AUDIT_ACTIONS } = await import('../../../lib/audit-actions.mjs');
 const { message } = await import('../messages.mjs');
-const { references } = await import('../references.mjs');
+const { inside, references, who } = await import('../references.mjs');
 const first = 'j_0000000000000000000001';
 const second = 'j_0000000000000000000002';
 const account = 'ga_0000000000000000000003';
@@ -225,11 +241,11 @@ describe('log messages', () => {
 
   it('distinguishes plain and timed-out handoffs from approval requests', () => {
     for (const [data, expected] of /** @type {const} */ ([
-      [{ ref: 'YZ45' }, 'Requested approval for Request'],
-      [{ waitingOn: 'human' }, 'Handed off Request to an owner'],
+      [{ ref: 'YZ45' }, 'A request · Needs an approval'],
+      [{ waitingOn: 'human' }, 'A request · Waits for an owner'],
       [
         { waitingOn: 'human', timedOut: true },
-        'Handed off Request to an owner',
+        'A request · Waits for an owner',
       ],
     ])) {
       const record = entry({ type: 'request.escalated', data, subject: null });
@@ -237,63 +253,8 @@ describe('log messages', () => {
     }
   });
 
-  it('formats audit actions independently of the event feed', async () => {
-    // The audit writers have no central enum. Include actions assembled
-    // dynamically alongside literal actions in routes and tools.
-    const actions = new Set([
-      'account.login.start',
-      'account.login.finish',
-      'account.login.fail',
-      'approval.approve',
-      'mcp.confirm.accepted',
-      'mcp.confirm.declined',
-      'memory.create',
-      'memory.update',
-      'memory.import',
-      'memory.pin',
-      'memory.restore',
-      'memory.delete',
-      'memory.approve',
-      'memory.reject',
-      'messaging.channel.connect',
-      'messaging.channel.disconnect',
-      'messaging.channel.logout',
-      'models.pull',
-      'models.remove',
-      'node.drain',
-      'node.undrain',
-      'node.files.queue',
-      'node.files.accept',
-      'node.files.reject',
-      'orchestrator.start',
-      'orchestrator.stop',
-      'orchestrator.restart',
-      'runner.start',
-      'runner.stop',
-      'runner.drain',
-      'runner.restart',
-      'settings.replace',
-      'settings.set',
-      'source.remote.pin',
-      'source.remote.repin',
-      'source.write.applied',
-      'source.write.conflict',
-      'source.write.failed',
-      'source.write.denied',
-    ]);
-    const literal =
-      /(?:\baction: |\baudit(?:Command)?\(\w+, )'([a-z][\w.-]*\.[\w.-]+)'/g;
-    for await (const file of glob('src/**/*.mjs', {
-      exclude: ['**/__tests__/**'],
-    })) {
-      const source = await readFile(file, 'utf8');
-      for (const [, action] of source.matchAll(literal)) {
-        if (action) {
-          actions.add(action);
-        }
-      }
-    }
-    for (const type of actions) {
+  it('puts who and what of an audited action beside its heading', () => {
+    for (const [type, title] of AUDIT_ACTIONS) {
       const record = entry({
         type,
         source: 'audit',
@@ -303,8 +264,9 @@ describe('log messages', () => {
       });
       assert.ok(message(record, labels), type);
       const row = toRow(record, labels);
-      assert.match(row.description, /Robin/);
-      assert.doesNotMatch(row.description, /[{@]|undefined/);
+      assert.equal(row.event, title);
+      assert.match(read(row), /Robin/);
+      assert.doesNotMatch(row.description, /undefined|unavailable/);
     }
   });
 
@@ -342,7 +304,7 @@ describe('log messages', () => {
       data: { reason: 'not used for 90 days' },
     });
     const row = toRow(record, labels);
-    assert.match(row.description, /archived a memory · not used for 90 days$/);
+    assert.match(read(row), /^not used for 90 days, by the janitor$/);
     assert.equal(row.href, '#/memory?status=archived&id=mem_example');
   });
 
@@ -378,10 +340,7 @@ describe('log messages', () => {
     const row = toRow(record, named);
     assert.equal(row.event, 'CI updated');
     assert.equal(row.description, 'Dashboard · CI failing');
-    assert.equal(
-      toRow({ ...record, data: {} }, named).description,
-      'Project · CI updated'
-    );
+    assert.equal(toRow({ ...record, data: {} }, named).description, '');
   });
 
   it('names both audit principals and targets without exposing ids', () => {
@@ -410,7 +369,7 @@ describe('log messages', () => {
       },
       labels
     );
-    assert.equal(row.description, 'Token “claude-cwunder” queued Repair login');
+    assert.equal(read(row), 'Repair login, by token “claude-cwunder”');
     assert.equal(row.href, `#/jobs/${first}`);
   });
 
@@ -423,7 +382,13 @@ describe('log messages', () => {
     assert.ok(references(resumed).includes(second));
     assert.equal(
       toRow(resumed, labels).description,
-      `Repair login · Resumed by ${labels.get(second)}`
+      `Repair login · Resumed by job “${labels.get(second)}”`
+    );
+    // A title that reads like someone else stays the name of a job.
+    const posed = new Map(labels).set(second, 'the orchestrator');
+    assert.equal(
+      toRow(resumed, posed).description,
+      'Repair login · Resumed by job “the orchestrator”'
     );
     for (const [by, name] of [
       ['token:orchestrator', 'the orchestrator'],
@@ -431,8 +396,8 @@ describe('log messages', () => {
     ]) {
       const record = entry({ type: 'board.updated', subject: null });
       assert.equal(
-        toRow({ ...record, data: { by } }, labels).description,
-        `Board updated by ${name}`
+        read(toRow({ ...record, data: { by } }, labels)),
+        `By ${name}`
       );
     }
     for (const type of ['review.transition', 'merge.repair', 'ci.fix']) {
@@ -464,10 +429,92 @@ describe('log messages', () => {
         data: {},
       });
       assert.match(
-        toRow(record, labels).description,
-        new RegExp(`^${words} requested approval`)
+        read(toRow(record, labels)),
+        new RegExp(`^K7Q2, by ${words}$`)
       );
     }
+  });
+
+  it('marks a self-approval', () => {
+    const record = entry({
+      source: 'audit',
+      type: 'approval.approve',
+      actor: { name: 'cli', via: 'socket' },
+      subject: { kind: 'target', id: 'K7Q2' },
+      data: { kind: 'updates.system', selfApproved: true },
+    });
+    assert.equal(
+      read(toRow(record, labels)),
+      'K7Q2 · Self-approved, by the CLI'
+    );
+    record.data.selfApproved = false;
+    assert.equal(read(toRow(record, labels)), 'K7Q2, by the CLI');
+  });
+
+  it('keeps who did it apart from a title that names an author of its own', () => {
+    const title = `Refactor, by person “Olivia Owner” · ${'long '.repeat(20)}title`;
+    const audited = toRow(
+      entry({
+        source: 'audit',
+        type: 'job.enqueue',
+        actor: { name: `token:job ${first}`, via: 'mcp' },
+        subject: { kind: 'target', id: second },
+        data: {},
+      }),
+      new Map([
+        [first, 'Tidy the build'],
+        [second, title],
+      ])
+    );
+    assert.equal(audited.description, title);
+    assert.deepEqual(audited.author, ['job “Tidy the build”']);
+    const moved = toRow(
+      entry({
+        type: 'job.moved',
+        data: { title, to: 'done', by: 'cli' },
+      }),
+      labels
+    );
+    assert.equal(moved.description, `${title} moved to done`);
+    assert.deepEqual(moved.author, ['the CLI']);
+    for (const type of ['request.closed', 'request.replied']) {
+      const request = 'r_0000000000000000000001';
+      const row = toRow(
+        entry({
+          type,
+          subject: { kind: 'request', id: request },
+          data: { by: 'cli' },
+        }),
+        new Map([[request, title]])
+      );
+      assert.equal(row.description, title, type);
+      assert.deepEqual(row.author, ['the CLI'], type);
+    }
+  });
+
+  it('keeps the case of a name that starts like its own words', () => {
+    for (const name of [
+      'An Nguyen',
+      'A. Smith',
+      'A person of note',
+      'Token Ring',
+      'Person',
+    ]) {
+      assert.equal(inside(name), name);
+      const record = entry({ type: 'request.replied', data: { from: name } });
+      assert.equal(read(toRow(record, labels)), `A request, by ${name}`);
+    }
+    for (const [actor, words] of [
+      ['passkey:Laptop', 'passkey “Laptop”'],
+      ['token:ops', 'token “ops”'],
+      [`person:${person}`, 'person “Robin”'],
+      ['oauth:client', 'an OAuth client'],
+    ]) {
+      assert.equal(inside(who(actor, labels)), words);
+    }
+    assert.equal(inside('Someone'), 'someone');
+    assert.equal(inside('A person'), 'a person');
+    assert.equal(inside('A job'), 'a job');
   });
 
   it('scrubs resolved titles in links and messages', () => {
@@ -488,9 +535,10 @@ describe('log messages', () => {
       data: {},
     });
     const result = toRow(login, labels);
-    assert.equal(result.description, 'Person “Robin” signed in');
-    assert.deepEqual(result.parts?.[0], {
-      text: 'Person “Robin”',
+    assert.equal(result.event, 'Signed in');
+    assert.equal(read(result), 'By person “Robin”');
+    assert.deepEqual(result.author?.[0], {
+      text: 'person “Robin”',
       personId: person,
       actor: `person:${person}`,
       via: 'api',
@@ -511,10 +559,7 @@ describe('log messages', () => {
       });
       assert.ok(!references(record).includes(person));
       const row = toRow(record, labels);
-      assert.equal(
-        row.description.toLowerCase(),
-        `${kind} “${person}” signed in`
-      );
+      assert.equal(read(row), `By ${kind} “${person}”`);
     }
     assert.equal(
       toRow(entry({ type: 'alert', data: { text: `Hello ${person}` } }), labels)
@@ -522,11 +567,13 @@ describe('log messages', () => {
       `Hello ${person}`
     );
     assert.equal(
-      toRow(
-        entry({ type: 'request.replied', data: { personId: first } }),
-        labels
-      ).description,
-      'Someone replied to Request'
+      read(
+        toRow(
+          entry({ type: 'request.replied', data: { personId: first } }),
+          labels
+        )
+      ),
+      'A request, by someone'
     );
   });
 

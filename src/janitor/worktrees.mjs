@@ -2,6 +2,7 @@ import { basename, join } from 'node:path';
 
 import { HOUR_MS } from '#core/constants.mjs';
 import { lstatOrNull, pathExists } from '#core/fs.mjs';
+import { dropGone, isOwnList } from '#executor/checkout-list.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
 import { hasJail } from '#executor/git-jail.mjs';
 import { assertLockedDown } from '#executor/repo-guard.mjs';
@@ -296,6 +297,24 @@ const cleanWorktree = async (pass, { dir, commonDir }, git) => {
 };
 
 /**
+ * Drops the entries of deleted worktrees from their repository. Git would look
+ * for them in files that an agent can write, and delete the folder that those
+ * name. In the jail it does not see the other worktrees either.
+ *
+ * @param {string} commonDir - The repository's git dir
+ * @param {string[]} dirs - The worktrees
+ * @returns {Promise<void>}
+ */
+const dropEntries = async (commonDir, dirs) => {
+  const own = await isOwnList(commonDir);
+  for (const dir of own ? dirs : []) {
+    // The project's next job tries again what stays here.
+    const entry = join(commonDir, 'worktrees', basename(dir));
+    await dropGone(entry).catch(() => {});
+  }
+};
+
+/**
  * Idle worktrees of finished jobs. An agent may have written their files and
  * their git dirs, so git runs on them without hooks or an fsmonitor and with
  * the git dirs pinned, and the janitor deletes a clean worktree itself instead
@@ -321,16 +340,19 @@ export const cleanWorktrees = async (pass, git) => {
     }
   }
 
-  // In the jail git does not see the other worktrees, and would prune them too.
   const jailed = hasJail(pass.paths);
   for (const [commonDir, dirs] of removals) {
     const refused = await refusal(pass, commonDir, git);
-    const env = { GIT_DIR: commonDir, GIT_COMMON_DIR: commonDir };
-    const commands = jailed
-      ? dirs.map(dir => ['remove', '--force', '--', dir])
-      : [['prune']];
-    for (const command of refused ? [] : commands) {
-      await git([...HARDENED_GIT, 'worktree', ...command], { env });
+    if (refused) {
+      continue;
     }
+
+    if (jailed) {
+      await dropEntries(commonDir, dirs);
+      continue;
+    }
+
+    const env = { GIT_DIR: commonDir, GIT_COMMON_DIR: commonDir };
+    await git([...HARDENED_GIT, 'worktree', 'prune'], { env });
   }
 };

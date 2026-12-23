@@ -100,17 +100,23 @@ it('names the default only when something says which level it is', () => {
   assert.equal(display(list, '', 'low').chosen, true);
   const known = display({ ...list, defaultEffort: 'high' }, '', '');
   assert.equal(known.defaultLevel, 'high');
-  assert.equal(known.chosen, true);
+  assert.equal(known.index, 2);
+  assert.equal(known.chosen, false, 'a default is not a chosen level');
 });
-it('resolves model, provider and supported fallback defaults', () => {
+it('puts the level of the settings before the one the CLI picks', () => {
   const list = {
     efforts: ['low', 'medium', 'high'],
     models: [{ name: 'special', defaultEffort: 'high' }],
   };
   assert.equal(display(list, '', '').index, 1);
+  assert.equal(display(list, 'special', '').defaultLevel, 'high');
+  assert.equal(display(list, '', '', 'special').defaultLevel, 'high');
+  assert.equal(display(list, '', '', 'special-20260101').defaultLevel, 'high');
+  assert.equal(display(list, '', '', 'other').defaultLevel, '');
+  assert.equal(display(list, '', '', 'special[1m]').defaultLevel, 'high');
   assert.equal(
     display({ ...list, defaultEffort: 'low' }, 'special', '').index,
-    2
+    0
   );
   assert.equal(display({ ...list, defaultEffort: 'low' }, '', '').index, 0);
   assert.equal(display({ ...list, efforts: ['high'] }, '', 'stale').index, 0);

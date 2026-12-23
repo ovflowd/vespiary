@@ -196,8 +196,8 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | Key                                        | Default              | Meaning                                                                                                                                                                                    |
 | ------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `orchestrator.provider`                    | `claude`             | A provider id: `claude`, `codex`, `opencode`, `grok`, `copilot`, `perplexity`, `ollama`, `mlx`                                                                                             |
-| `orchestrator.model`                       | `null`               | Model id; `null` uses the CLI's default                                                                                                                                                    |
-| `orchestrator.effort`                      | unset                | Reasoning effort for the main orchestrator                                                                                                                                                 |
+| `orchestrator.model`                       | `null`               | Model id; `null` uses the provider's default, else the CLI's                                                                                                                               |
+| `orchestrator.effort`                      | unset                | Reasoning effort for the main orchestrator; unset uses the provider's                                                                                                                      |
 | `orchestrator.account`                     | `null`               | Account id; `null` picks one the way a job does                                                                                                                                            |
 | `orchestrator.fallbacks`                   | unset                | Provider ids to [move to during an outage](providers.md#failover-to-another-provider), in order. Unset, it stays where it is                                                               |
 | `orchestrator.mode`                        | `tmux`               | `tmux` (long-lived, interactive) or `headless` (one turn per wake)                                                                                                                         |
@@ -269,7 +269,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.review.softLimit`           | `4`                     | Review round that triggers independent triage if blockers remain                                                  |
 | `swarm.review.autoShipWhenTriaged` | `false`                 | Approve the reviewed commit when independent triage recommends shipping with follow-ups                           |
 | `swarm.review.autoCleanUp`         | `false`                 | Once a day per project, queue one job that [cleans up follow-ups](review-convergence.md#who-acts-on-them)         |
-| `swarm.effort`                     | unset                   | Default reasoning effort for this provider                                                                        |
+| `swarm.effort`                     | unset                   | Effort for swarm jobs, before the provider's `defaultEffort`                                                      |
 | `swarm.nodeModels`                 | unset                   | Node preferences, an array of `{ nodeId, provider, model, effort }` entries managed under Nodes → Model settings  |
 | `swarm.fallbackEfforts`            | unset                   | Effort by exact fallback target, for example `{"claude:opus":"max"}`                                              |
 
@@ -279,15 +279,17 @@ Each provider has a block. The `<id>` rows apply to every provider:
 
 | Key                                  | Default                  | Meaning                                                                                                             |
 | ------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `providers.<id>.preferredModels`     | `[]`                     | Ordered model names. The first is the default for new jobs.                                                         |
+| `providers.<id>.preferredModels`     | `[]`                     | Ordered model names. The first is the provider's [default model](providers.md#a-providers-own-default)              |
 | `providers.<id>.enabled`             | `true` except Perplexity | `false` refuses jobs and the orchestrator role for this provider                                                    |
 | `providers.<id>.extraArgs`           | `[]`                     | Arguments added to every run                                                                                        |
 | `providers.<id>.env`                 | `{}`                     | Non-secret environment variables for every run (keys go in accounts)                                                |
 | `providers.claude.command`           | `claude`                 | Claude Code binary                                                                                                  |
 | `providers.claude.permissionMode`    | `auto`                   | `--permission-mode` for read-write jobs: `auto`, `default`, `acceptEdits`, `plan`, `dontAsk` or `bypassPermissions` |
+| `providers.claude.defaultEffort`     | `null`                   | `low`, `medium`, `high`, `xhigh` or `max` for [runs that name none](providers.md#a-providers-own-default)           |
 | `providers.codex.command`            | `codex`                  | Codex binary                                                                                                        |
 | `providers.codex.sandbox`            | `workspace-write`        | `--sandbox` for read-write jobs: `read-only`, `workspace-write` or `danger-full-access`                             |
 | `providers.codex.networkAccess`      | `true`                   | Network inside the `workspace-write` sandbox (installs, tests that fetch)                                           |
+| `providers.codex.defaultEffort`      | `null`                   | `low`, `medium` or `high` for [runs that name none](providers.md#a-providers-own-default)                           |
 | `providers.opencode.command`         | `opencode`               | OpenCode binary                                                                                                     |
 | `providers.grok.command`             | `grok`                   | xAI's Grok CLI binary                                                                                               |
 | `providers.grok.via`                 | `auto`                   | `cli` (the Grok CLI), `opencode` (OpenCode with `xai/<model>`) or `auto` (the CLI when installed)                   |

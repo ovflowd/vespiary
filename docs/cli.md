@@ -78,8 +78,9 @@ jobs run as (through the agent launcher when there is an agent user), and fails 
 role and bubblewrap cannot create a user namespace. With an agent user the executor leases no jobs
 where bubblewrap does not work [for the daemon's Git](security.md#git-on-the-work-of-jobs). It warns
 when the installed system units still reach a [cloud metadata service](security.md#cloud-metadata),
-and fails when they reach no nameserver ([cloud VMs](deployment/bare-metal.md#cloud-vms)). It warns
-when commits are signed but authored as
+and fails when they reach no nameserver ([cloud VMs](deployment/bare-metal.md#cloud-vms)). With an
+agent user it warns when jobs can [listen on the daemon's port](deployment/bare-metal.md#the-service).
+It warns when commits are signed but authored as
 the default `vespiary@localhost`, whose signatures no forge verifies, and adds the [git
 checks](#git): accounts whose test failed or whose token expires within 14 days, and profiles whose
 key the host does not list (a profile whose key nothing can check is `info`, not a warning). It
@@ -333,8 +334,10 @@ vespiary swarm show
 Use `queue add --provider provider:model` for a new job or **Model** on a queued row.
 Model and effort resolve independently. An explicit job value wins, followed by project
 `providerOverrides` (for example `{"codex":{"model":"gpt-5.5","effort":"high"}}`),
-then the selected node's preference and the swarm defaults. Within those defaults the
-first preferred model precedes `swarm.model`. For an unpinned job the node preference
+then the selected node's preference and the swarm and
+[provider defaults](providers.md#a-providers-own-default). Within those the first preferred model
+precedes `swarm.model`, and `swarm.effort` precedes the provider's `defaultEffort`. For an unpinned
+job the node preference
 is selected at lease time from the queued snapshot. Check `jobs show <id>` for the
 result. Edit preferences in Settings → Agents or on an agent's
 Integrations card. A star marks preferred suggestions.

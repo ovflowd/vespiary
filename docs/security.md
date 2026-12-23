@@ -245,16 +245,24 @@ store are shared, so a session of someone who is not an owner is an admin on tha
 every shared-store member before starting an upgraded one. See
 [Several nodes](deployment/bare-metal.md#several-nodes).
 
-Wrong setup codes are limited to 20 per client address, so one stranger can't lock you out, and to
-200 in total, which stops guesses spread over many addresses. Both count the last 15 minutes.
-Behind a reverse proxy, set `VESPIARY_TRUST_PROXY` so Vespiary sees the client's address.
+Wrong setup codes are limited to 20 per client address, and to 200 in total, which stops guesses
+spread over many addresses. Both count the last 15 minutes. Someone with many addresses, or a
+program on the same machine, can use up the total: `vespiary setup-code` makes a new code and starts
+both counts again. Behind a reverse proxy, set `VESPIARY_TRUST_PROXY` so Vespiary sees the client's
+address.
 
 `/metrics` answers this host without a token only while nothing says that a proxy may pass others
 on: no `VESPIARY_TRUST_PROXY`, no public address in `instance.publicUrl` or `dashboard.origins`, no
 forwarding header and a loopback `Host`. A scraper on the host of a published instance sends an
 `observer` token.
 
-Sessions are `HttpOnly`, `SameSite=Strict` cookies, `Secure` over HTTPS. One lasts
+Sessions are `HttpOnly`, `SameSite=Strict` cookies, `Secure` over HTTPS. A browser sends a cookie to
+every port of its host name. So on plain `http://localhost`, a page on another port of `localhost`,
+such as one that a job serves or that you forward from another machine, can get the session cookie
+whenever that browser shows it, even if a link led there. Keep the dashboard in a browser profile of
+its own, and open such pages in another one. Behind an HTTPS proxy that `listen.trustProxy` names
+and that sends `X-Forwarded-Proto: https`, the cookie travels over HTTPS only, but still to every
+port of that name, so don't serve a job's pages under it. One lasts
 `dashboard.sessionTtlHours` from its last use, and at most 30 days from sign-in. Requests that
 change something must come from an origin in `dashboard.origins`, or from loopback when that list
 is empty. `vespiary auth logout-all` ends every session, and `vespiary auth revoke <id>` removes a
@@ -420,6 +428,11 @@ Samba share. What holds:
 - **Agents never touch the remote.** The executor pulls the project's folder into a local git
   repository (`repos/<project>`, branch `vespiary/source`) and the job works on a worktree of that
   snapshot. The agent gets no file-remote credential and no route to the server.
+- **Snapshots stay with the daemon.** With an [agent user](#agent-user), jobs cannot open that
+  repository, so Git commands fail in their checkout and Vespiary commits what they changed. A review
+  gets a repository of its own in its job folder, which it can only read. It holds the reviewed
+  commit, the one it is compared with, what is between them and the agent instructions of the last
+  pull, no other snapshot, and is removed when the review ends.
 - **Every write back needs an approval**, whoever queued the job and whatever the gate allows. When
   a job finishes with changes, Vespiary files a `source.write` approval in its own words, listing
   the files added, changed and deleted; nobody else can file that kind. Nothing can turn this off.
@@ -506,7 +519,7 @@ message. **This loosens a default:** before 0.3.0, a direct message could not an
 `messaging.approvals.inDm` was on. Approvals now arrive there, so the upgrade turns it on, and
 identity, role and project are checked as in a group. If it was off and a chat platform is
 connected, owners get one notice about it in the dashboard. Turn it off to accept answers only in
-the group. Web chat cards link to the Approvals page, which requires the same `approve` permission
+the group. Dashboard chat cards link to the Approvals page, which requires the same `approve` permission
 for the project. CLI admins may decide through the same service.
 No MCP tool approves. An `operator` or `admin` MCP client may deny an approval
 (`approval_deny`) or withdraw one (`approval_cancel`), which only ever refuses what waits on it. A
@@ -544,7 +557,12 @@ action it describes, once.
 
 Only an owner with a fresh passkey session can authorize the [merge queue](merge-queue.md).
 The dashboard requests a passkey for each grant or decision. The server requires a session
-created within five minutes and accepts it for one landing decision, or one bulk selection. The admin socket, bearer tokens, chat and agents cannot approve.
+created within five minutes and accepts it for one landing decision, or one bulk selection. The
+admin socket, bearer tokens, chat and agents cannot approve a landing themselves. That is not yet
+the same as "only a person can": the admin socket, an `admin` token from `vespiary tokens create`
+and an owner's session can each create another sign-in for an owner, and that one can approve. For
+now, keep such a token as you would keep an owner's passkey, and set up the
+[agent user](#agent-user), so that jobs cannot open the socket.
 The reserved `land` decision records the tested base and candidate or a time-limited grant.
 Every landing approval links to the change on the Git host, or says that Vespiary has no link. The
 queue builds the address from the project's source and its own commit ids, never from what an agent
@@ -553,8 +571,9 @@ the dashboard to see the change, and do not rely on an address in a chat message
 orchestrator says about a landing is quoted or labelled as its words and shown as plain text without
 links. Chat apps do not get it.
 A review, message or check report alone cannot authorize an update. A standing grant trusts
-the integration executor and review workflow for its duration. Revoke it before changing
-project settings. Restrict who can change checks, signing and repository configuration.
+the integration executor and review workflow for its duration, and whoever can queue a review: the
+orchestrator and `operator` MCP clients can. Revoke it before changing project settings. Restrict
+who can change checks, signing and repository configuration.
 
 The leader verifies ancestry before a leased push and uses a non-forcing GitHub ref update
 for single-parent squashes with HTTPS credentials. Protect GitHub bases against force pushes
@@ -631,10 +650,38 @@ an admin points the setting that refers to it.
 A job gets its own provider credential and `agent` token in its environment, plus its account's CLI
 login. The orchestrator gets its account and its token. Neither is handed the master key, chat
 tokens or other accounts, but the orchestrator can always read them from disk, and jobs can too
-unless you set up an [agent user](#agent-user). If an agent prints its own key or token, that stays readable in the job's log and result.
+unless you set up an [agent user](#agent-user).
 
 Keep the master key out of the store's backups, or encrypt those backups. Together they are every
 secret Vespiary holds.
+
+### Keys in the output of an agent
+
+If an agent prints a key of its own, Vespiary puts `[redacted]` in its place before it stores the
+output. This covers the key of its provider account or the tokens of its CLI login, and its Vespiary
+token. It applies to a job's log, result and error, and to the text and error of a headless
+orchestrator's turn. The rest of the output stays as the agent printed it.
+
+Vespiary finds a key as it is, in base64 and in hexadecimal. In each form the key can also be split
+over the pieces of an answer, wrapped over lines, have terminal colors in it, or have characters
+escaped for JSON, a URL or HTML. It reads the tokens of a CLI login again every second, because the
+CLI can renew them.
+
+This is for accidents and covers nothing else:
+
+- Other forms are not searched for, such as a part of a key, a key encoded twice, one with spaces, a
+  margin or characters without a width between its parts, or one whose line breaks or colors are
+  themselves escaped for a URL or HTML.
+- A key counts from 16 characters on, or from 8 if it has a digit. Shorter ones look like ordinary
+  words, such as the placeholder that a local model takes for a key.
+- Other output is stored as it is: the project's setup command, which gets no key, files and commits
+  of the agent, what it sends to its tools, and the sessions that its CLI saves.
+- While the agent runs, what it writes to stderr is also on the disk as it is, in a file without a
+  name that is gone when the job ends. The file in which Codex leaves its last message holds the text
+  as it is until Codex has ended. Vespiary then keeps at most its first 64 MiB.
+- The login that OpenCode keeps for its user is not read, so its tokens are not known.
+
+If a key shows up anywhere it should not be, create a new one at the provider and remove the old one.
 
 ### Credentials that stay stored
 
@@ -913,7 +960,9 @@ starts an orchestrator's. The programs it starts itself, such as the agent CLIs,
 What you start as that user, in your own shell for example, can leave it until the daemon takes it
 the next time. The daemon gives no access here, moves and deletes nothing, and leaves job folders,
 clones, worktrees and the folders of `path` projects as they are. If an orchestrator commits in a
-`path` project that jobs work in too, set `git config core.sharedRepository group` there.
+`path` project that jobs work in too, set `git config core.sharedRepository group` there. Git then
+opens the folder of every linked worktree it adds to the group, so run `chmod g-w` on one that is a
+project of its own.
 
 An alert names what belongs to another user in these places, and programs that are links into a job
 folder. What was in the home before stays there, and Vespiary can't tell who wrote it. If people you
@@ -998,7 +1047,9 @@ Four things are up to you:
   janitor keeps the project's worktrees and says why.
 - The same goes for the folder itself and the folders above it: jobs must not be able to rename or
   replace them. Take the write access away from others and from the groups of the daemon's user, or
-  set the sticky bit. `.git/hooks` and `.git/info` have to be folders, not links.
+  set the sticky bit. `.git/hooks`, `.git/info` and `.git/worktrees` have to be folders, not links. Where `.git` is a
+  file, as in a linked worktree or a submodule, it has to be its owner's, and jobs must not be able
+  to write to it either.
 - Before you run Git yourself in a `path` project's folder after jobs you don't trust, check that it
   has no `.git/commondir`. Git never makes one there. Delete it if there is one, and wait until no
   job runs in the project.
@@ -1046,12 +1097,22 @@ A few commands need more:
 - **A commit that Vespiary signs** reaches the signer, or the daemon for a key that Vespiary holds.
   It sees neither the files of the checkout nor the settings of the clone.
 
-Of the daemon user's own Git settings, commands on a checkout keep `safe.directory`, line endings
-and Git LFS filters, and commands with a remote keep `url.*`, `protocol.*`, `http.*` and the login.
-Git LFS has to be in `/usr`. Its files are loaded from the address that belongs to the project's
-URL. If `.lfsconfig` sets an address, jobs get the pointer files. Remove the address there if it is
-the project's own server. A commit cannot use a signing key in the daemon user's home, so set up
-[commit signing](#commit-signing) instead.
+Of the daemon user's own Git settings, commands on a checkout keep `safe.directory`, line endings,
+the ignore and attributes files and filters, and commands with a remote keep `url.*`, `protocol.*`,
+`http.*` and the login. What a checkout gets through an `includeIf` counts too, by the project's
+folder, remote and branch, but not for the settings of commands with a remote. Git stops with a
+message if it cannot read this config.
+
+Programs of filters, Git LFS included, have to be in `/usr` and get no files of the user. If a filter
+fails, the command stops with a message, so that no file is committed unfiltered, unless you set
+`required = false` for that filter. Keep passwords out of the commands of filters, because programs
+in the sandbox can read them. The files of Git LFS are loaded from the address that belongs to the
+project's URL. If `.lfsconfig` sets an address, jobs get the pointer files. Remove the address there
+if it is the project's own server.
+
+A commit cannot use a signing key in the daemon user's home. Where this config turns signing on, also
+through an `includeIf`, jobs stop instead of committing unsigned. Set up
+[commit signing](#commit-signing) in Vespiary for them.
 
 A node where bubblewrap does not work starts no jobs. Its owners get an alert, and `vespiary doctor`
 says what to do. Git never runs without the sandbox instead.
@@ -1106,10 +1167,33 @@ run it again after changing `listen`. The daemon takes the socket only when `LIS
 own process, and removes `LISTEN_FDS` and `LISTEN_PID` from its environment before it starts
 anything, so no job sees them, and the socket itself is closed on exec.
 
+The socket holds the address in `listen`, and only that one. `localhost` is a name for two
+addresses, `127.0.0.1` and `::1`, and browsers and many other clients try `::1` first. With the
+default `listen.host`, `127.0.0.1`, nothing of Vespiary holds the other one yet, so another program
+on the machine can answer `http://localhost:7700` in the daemon's place. Outside a container,
+a job can be that program unless the rule below keeps it off.
+
+With an agent user, a rule in the agent unit and on the agent user's slice keeps jobs, and whatever
+else that user starts, from listening on this port at any address
+([The service](deployment/bare-metal.md#the-service)). systemd applies the rule only where it is
+built with BPF, which Ubuntu 24.04's is not, and runs on cgroup v2. Where it has no effect, an alert
+and `vespiary doctor` say that jobs can have the port; neither checks Docker for jobs. A job that
+already listens there keeps the port until it ends, and programs of any other user are not covered.
+
+Jobs and the orchestrator use the address and the CLI uses the admin socket, so they are not
+affected. Whatever you give the name `localhost` is: `VESPIARY_URL`, an MCP client or a reverse
+proxy on that machine. Give it `127.0.0.1` instead, and `listen.host` too: with `localhost` there, a
+daemon without the socket unit holds only one of the two addresses.
+
+A browser on that machine needs the name, for passkeys. For now, if the machine's jobs read
+untrusted text, open its dashboard over HTTPS, through a proxy that forwards to `127.0.0.1:7700`, or
+from another machine that runs no jobs, through the [SSH tunnel](dashboard.md#reaching-it), which
+names `127.0.0.1` on the far side.
+
 The image, the Helm chart, the Coder Docker template and `vespiary daemon` in a shell bind the port
-themselves, as before: in a container, nothing else shares its network namespace, and in a shell
-you start and stop the daemon yourself. A `listen.host` that isn't an IP address, or
-`listen.port: 0`, gets no socket unit and has the same gap.
+themselves, as before: in a container, only what runs there shares its network namespace, though
+that includes the jobs, and in a shell you start and stop the daemon yourself. A `listen.host` that
+isn't an IP address, or `listen.port: 0`, gets no socket unit and has the same gap.
 
 ## GPU access
 
@@ -1358,8 +1442,9 @@ safely apart from each other, on one host or in one slot, so
 [share a runner host only among people who trust each other](runners.md#isolation):
 
 - Each slot is its own Unix user with its own rootless Docker, reset by root between sessions. The
-  units cannot reach the daemon's home, the agent launcher, the signer, link-local addresses or
-  another runner's health port.
+  units cannot reach the daemon's home, the agent launcher, the signer or link-local addresses.
+  [Where systemd applies the rule](runners.md#requirements), they cannot listen on the daemon's port
+  or another runner's health port.
 - Only the vendor orchestrator, as `vespiary-runner-orch`, reads the environment secret. A session
   gets a single-use work order.
 - A session's MCP token has the `runner` role: its own requests, the board summary and messages to

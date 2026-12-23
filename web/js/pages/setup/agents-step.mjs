@@ -16,6 +16,7 @@ import { numberInput } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { navigate } from '../../lib/router.mjs';
+import { MODE_OPTIONS, settingName } from '../../lib/setting-names.mjs';
 import { loadSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
@@ -42,11 +43,6 @@ import { markSkipped, StepFooter } from './steps.mjs';
  */
 
 /** @typedef {(key: keyof AgentsDraft) => (value: string) => void} DraftSetter */
-
-const MODE_OPTIONS = [
-  { value: 'tmux', label: 'tmux session' },
-  { value: 'headless', label: 'Headless' },
-];
 
 /**
  * The editable fields of the orchestrator and swarm sections.
@@ -151,11 +147,11 @@ const OrchestratorFields = ({ draft, set }) =>
       <${AgentAccount} role="orchestrator" draft=${draft} set=${set} />
     <//>
     <${SelectField}
-      label="Runs as"
+      label=${settingName('orchestrator.mode')}
       value=${draft.mode}
       onChange=${set('mode')}
       options=${MODE_OPTIONS}
-      hint="tmux (recommended) keeps one long-lived session you can attach to. Headless runs one turn per event."
+      hint="A terminal (recommended) keeps one session that you can open and type into. In the background it runs one turn per event."
     />
   <//>`;
 

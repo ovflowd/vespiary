@@ -16,6 +16,7 @@ import { effortsOf } from './entry-work.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
 import { changeFailed, coversFailed } from './failed-entries.mjs';
 import { assertApprover, ownApproval } from './landing-approval.mjs';
+import { saveControl } from './queue-adoption.mjs';
 import { leaseKey } from './queue-lease.mjs';
 import {
   policyFor,
@@ -293,7 +294,7 @@ export async function control(ctx, input, actor, owner) {
   settleBatches(lane);
   sortEntries(entries);
   await recordLand(ctx, lane, input, { actor, alone });
-  await saveLane(ctx, old, lane);
+  await saveControl(ctx, p, { old, lane, action });
   await audit.record({
     actor,
     via: 'merge-queue',

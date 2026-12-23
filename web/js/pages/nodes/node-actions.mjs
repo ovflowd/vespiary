@@ -34,12 +34,13 @@ const toggleDrain = async node => {
 
   const ok = await confirmAction({
     title: `Drain ${node.name}?`,
-    body: 'It finishes the jobs it is running and takes no new ones until you undrain it.',
+    body: 'It finishes the jobs it is running and takes no new ones until you choose Resume.',
     confirmLabel: 'Drain',
   });
   if (ok) {
     await api.post(`/nodes/${id}/drain`, {});
-    toast(`${node.name} is draining.`, 'ok');
+    const state = node.jobs?.length ? 'draining' : 'drained';
+    toast(`${node.name} is ${state}.`, 'ok');
   }
 
   return ok;

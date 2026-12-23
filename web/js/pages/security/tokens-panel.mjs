@@ -132,6 +132,22 @@ export const TokenRow = ({ token, names, onRevoke }) => {
 };
 
 /**
+ * The CLI takes plain HTTP from 127.0.0.1 and not from the name `localhost`,
+ * which can resolve elsewhere.
+ *
+ * @param {string} origin - Where the dashboard is open
+ * @returns {string} The address a command on this machine uses
+ */
+export const cliAddress = origin => {
+  const url = new URL(origin);
+  if (url.hostname !== 'localhost') {
+    return origin;
+  }
+  url.hostname = '127.0.0.1';
+  return url.origin;
+};
+
+/**
  * A just created token, with how to use it.
  *
  * @param {{ token: string }} props - The token value
@@ -142,8 +158,8 @@ const CreatedToken = ({ token }) =>
     <p class="small">
       Use it as <code>Authorization: Bearer …</code>, or with the CLI:
       <code
-        >VESPIARY_URL=${window.location.origin} VESPIARY_TOKEN=… vespiary
-        status</code
+        >VESPIARY_URL=${cliAddress(window.location.origin)} VESPIARY_TOKEN=…
+        vespiary status</code
       >.
     </p>
     <${FormActions}>

@@ -715,6 +715,183 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
     assert.equal(other, `${usual} --config ${custom}`);
   });
 
+  it("tells the owner once that jobs can listen on the daemon's port, and once when they no longer can", async t => {
+    if (process.getuid?.() === 0) {
+      t.skip('root may take every port');
+      return;
+    }
+    const { h, start } = await isolated(t);
+    const { eventsLog, nodes } = h.services;
+    const daemon = createServer().listen(0, '127.0.0.1');
+    await once(daemon, 'listening');
+    t.after(() => daemon.close());
+    const { port } = /** @type {import('node:net').AddressInfo} */ (
+      daemon.address()
+    );
+    const kinds = () => h.eventsOf('alert').map(({ data }) => data.kind);
+    /** @param {string} url - Where the daemon listens */
+    const startsAt = async url => {
+      const { hostname: host, port: number } = new URL(url);
+      h.ctx.config = {
+        ...h.ctx.config,
+        listen: { ...h.ctx.config.listen, host, port: Number(number) },
+      };
+      h.ctx.url = () => url;
+      await nodes.register({
+        id: h.nodeId,
+        name: 'box',
+        role: 'member',
+        version: '1',
+      });
+      const executor = await start();
+      await executor.stop();
+      await eventsLog.sweepAlerts();
+      const open = await eventsLog.recent({ alerts: 'open' });
+
+      return open.map(({ data }) => data.alertTitle);
+    };
+
+    for (const count of [1, 2, 3]) {
+      const open = await startsAt(`http://127.0.0.1:${port}`);
+      assert.deepEqual(open, ["Jobs can listen on the dashboard's port"]);
+      assert.deepEqual(kinds(), ['agent_port'], `start ${count}`);
+    }
+    const [{ data }] = h.eventsOf('alert');
+    assert.match(String(data.text), /as root: vespiary install service /);
+    assert.ok(
+      String(data.text).includes(`ssh -L ${port}:127.0.0.1:${port} `),
+      String(data.text)
+    );
+    assert.ok(
+      String(data.text).includes(`ss -ltnp 'sport = :${port}'`),
+      String(data.text)
+    );
+
+    // The system refuses this one to every user but root, as the unit's rule
+    // refuses the daemon's.
+    for (const count of [1, 2]) {
+      const open = await startsAt('http://127.0.0.1:1');
+      assert.deepEqual(open, []);
+      assert.deepEqual(
+        kinds(),
+        ['agent_port', 'agent_port_closed'],
+        `start ${count}`
+      );
+    }
+    // Only a new unit was asked, and a job keeps a port that it has.
+    const closed = h.eventsOf('alert').at(-1);
+    assert.match(String(closed?.data.text), /^New jobs on /);
+    assert.match(String(closed?.data.text), /already listens there keeps the/);
+    assert.match(String(closed?.data.text), /Docker for jobs was not checked/);
+  });
+
+  it("names the port in the alert's commands, also HTTP's own", async t => {
+    const h = await createExecutorHarness();
+    const uid = process.getuid?.() ?? 0;
+    const reply = { pid: process.pid, startTime: null, uid, refused: false };
+    const launcher = createServer(connection => {
+      connection.on('error', () => {});
+      connection.once('data', () =>
+        connection.end(`${JSON.stringify(reply)}\n`)
+      );
+    });
+    const socket = socketPath(h.paths.home, 'launch.sock');
+    launcher.listen(socket);
+    await once(launcher, 'listening');
+    t.after(async () => {
+      launcher.close();
+      await h.cleanup();
+    });
+    h.ctx.url = () => 'http://127.0.0.1:80';
+    h.ctx.config = {
+      ...h.ctx.config,
+      listen: { ...h.ctx.config.listen, port: 80 },
+    };
+    const executor = h.executor({ isolation: { socket, uid } });
+    await executor.start();
+    await executor.stop();
+    const [{ data }] = h.eventsOf('alert');
+    const text = String(data.text);
+    assert.match(text, /'sport = :80', where 127\.0\.0\.1:80 is the daemon's/);
+    assert.match(text, /ssh -L 80:127\.0\.0\.1:80 /);
+  });
+
+  it('starts without waiting for what the agent unit says about the port', async t => {
+    const h = await createExecutorHarness();
+    /** @type {PromiseWithResolvers<import('node:net').Socket>} */
+    const { promise, resolve } = Promise.withResolvers();
+    const uid = process.getuid?.() ?? 0;
+    const launcher = createServer(connection => {
+      connection.on('error', () => {});
+      connection.once('data', line => {
+        const { op } = JSON.parse(String(line));
+        if (op === 'port') {
+          resolve(connection);
+        } else {
+          const reply = { pid: process.pid, startTime: null, uid };
+          connection.end(`${JSON.stringify(reply)}\n`);
+        }
+      });
+    });
+    const socket = socketPath(h.paths.home, 'launch.sock');
+    launcher.listen(socket);
+    await once(launcher, 'listening');
+    h.ctx.url = () => 'http://127.0.0.1:7700';
+    h.ctx.config = {
+      ...h.ctx.config,
+      listen: { ...h.ctx.config.listen, port: 7700 },
+    };
+    const executor = h.executor({ isolation: { socket, uid } });
+    t.after(async () => {
+      launcher.close();
+      await h.cleanup();
+    });
+    await executor.start();
+    const question = await promise;
+    assert.equal(question.destroyed, false);
+    question.destroy();
+    await executor.stop();
+    assert.deepEqual(h.eventsOf('alert'), []);
+  });
+
+  it('asks nobody about the port without an agent user, where the daemon has all addresses, or for a random one', async t => {
+    const h = await createExecutorHarness();
+    let asked = 0;
+    const launcher = createServer(connection => {
+      asked += 1;
+      connection.destroy();
+    });
+    const socket = socketPath(h.paths.home, 'launch.sock');
+    launcher.listen(socket);
+    await once(launcher, 'listening');
+    t.after(async () => {
+      launcher.close();
+      await h.cleanup();
+    });
+    h.ctx.url = () => 'http://127.0.0.1:7700';
+    const plain = h.executor();
+    await plain.start();
+    await plain.stop();
+    assert.equal(asked, 0);
+
+    const isolation = { socket, uid: process.getuid?.() ?? 0 };
+    for (const [index, listen] of [
+      { host: '::', port: 7700 },
+      { host: '127.0.0.1', port: 0 },
+    ].entries()) {
+      h.ctx.config = {
+        ...h.ctx.config,
+        listen: { ...h.ctx.config.listen, ...listen },
+      };
+      const executor = h.executor({ isolation });
+      await executor.start();
+      await executor.stop();
+      // Only who the launcher runs as.
+      assert.equal(asked, index + 1, listen.host);
+    }
+    assert.deepEqual(h.eventsOf('alert'), []);
+  });
+
   it('does not call a job unkillable while the kernel still counts a killed process', async t => {
     const { h, pidfile, left, launches, start, enqueue, leftPid } =
       await isolated(t);

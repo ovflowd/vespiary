@@ -171,10 +171,18 @@ export const Active = tab('', all, async ({ canvas }) => {
   const reason = /automatic rebuilding is off/;
   const line = { selector: '.merge-reason' };
   await expect(canvas.queryByText(reason, line)).toBeNull();
+  // Failed work shows on its own tab only.
   await expect(
-    canvas.getByText(`${failed.length + 1} failed entries`)
-  ).toBeVisible();
-  await userEvent.click(canvas.getByText('Show failed work'));
+    canvas.queryByRole('button', { name: 'Remove all failed' })
+  ).toBeNull();
+  // With or without a handle, titles start at one edge.
+  const edges = Array.from(
+    document.querySelectorAll('.merge-work > .merge-line:first-child a'),
+    title => Math.round(title.getBoundingClientRect().left)
+  );
+  await expect(document.querySelector('.merge-grip')).not.toBeNull();
+  await expect(new Set(edges).size).toBe(1);
+  await open(canvas, 'Failed');
   const shown = await canvas.findByText(reason, line);
   await expect(shown).toBeVisible();
 });
@@ -236,7 +244,7 @@ export const OwnWork = tab(
  * @param {string} action - Queue command
  * @returns {StoryObj} Bulk change of the failed work */
 const bulk = (name, title, confirm, action) => ({
-  parameters: { entries: [...waiting, ...failed] },
+  parameters: { entries: [...waiting, ...failed], query: '&state=failed' },
   render: (_, { parameters }) => page([lane(parameters.entries)]),
   play: async ({ canvas, canvasElement }) => {
     const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
@@ -510,6 +518,24 @@ export const LinkedEntry = {
   },
 };
 
+/** A link to failed work opens the tab that has it.
+ * @type {StoryObj} */
+export const LinkedFailedEntry = {
+  parameters: {
+    entries: [...waiting, ...failed],
+    query: '&entry=j_failed_1&base=main',
+  },
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', {
+      name: 'Refresh the navigation 1',
+    });
+    await expect(link).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: /^Failed/ })
+    ).toHaveAttribute('aria-pressed', 'true');
+  },
+};
+
 /** @type {StoryObj} */
 export const SeparateQueues = {
   parameters: { entries: manyRetired(60) },
@@ -535,7 +561,7 @@ export const SeparateQueues = {
 };
 
 export const LongText = tab('', wide, async ({ canvas, canvasElement }) => {
-  await userEvent.click(canvas.getByText('Show failed work'));
+  await open(canvas, 'Failed');
   await userEvent.click(canvas.getByRole('button', { name: /^Conflict in/ }));
   await expect(canvas.getByText(/610 tokens/)).toBeVisible();
   await expectNoOverflow(canvasElement);

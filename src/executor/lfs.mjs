@@ -1,5 +1,7 @@
+import { join } from 'node:path';
+
 import { GIT_TIMEOUTS } from './constants.mjs';
-import { userSettings } from './git-jail-settings.mjs';
+import { userSettings } from './git-jail-user.mjs';
 import { fetchLfs } from './origin-fetch.mjs';
 
 /** @import { WorkspaceContext } from './types.d.ts' */
@@ -21,7 +23,11 @@ export const loadLfs = async (context, repoDir, commits, auth) => {
   if (!context.isolated) {
     return;
   }
-  const settings = await userSettings(context.env, 'files');
+  const common = context.gitDirs.get(repoDir) ?? join(repoDir, '.git');
+  const settings = await userSettings(context.env, 'files', {
+    common,
+    gitDir: common,
+  });
   if (!settings.some(([key]) => key.startsWith('filter.lfs.'))) {
     return;
   }

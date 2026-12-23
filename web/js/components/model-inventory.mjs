@@ -17,6 +17,7 @@ import { RowCards } from './row-cards.mjs';
 import { SplitButton } from './split-button.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 import { ACTIONS_COLUMN, Badge, Card, Empty } from './ui.mjs';
+import { UnreachableNodes } from './unreachable-nodes.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {{runtime:string,name:string,copies:{entry:any,model:any}[]}} InventoryRow */
@@ -148,7 +149,7 @@ export const InstalledModels = ({
       onChange=${select}
       chips=${[{ value: '', label: 'All nodes' }, ...nodes.map(({ node }) => ({ value: node.id, label: label(node) }))]}
     />
-    ${visible.map(entry => entry.error && html`<p class="muted">${label(entry.node)} · ${entry.error}</p>`)}
+    <${UnreachableNodes} entries=${visible} />
     ${nodes.flatMap(entry => entry.pulls.map((/** @type {any} */ pull) => html`<div><strong>${label(entry.node)}</strong><${PullProgress} pull=${pull} /></div>`))}
     ${
       rows.length

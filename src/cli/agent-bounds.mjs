@@ -6,6 +6,7 @@ import { pathExists, readTextFile, writeFileAtomic } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import { AGENT_USER, ETC_DIR, SYSTEM_UNIT_DIR } from './constants.mjs';
+import { portRule } from './systemd.mjs';
 
 /** @import { ServiceOptions } from './types.d.ts' */
 
@@ -93,17 +94,24 @@ const denyScheduledJobs = async env => {
 };
 
 /**
- * Puts the metadata line on the agent user's slice, where its own service
- * manager and rootless Docker run. systemd applies it to what starts there
- * from then on.
+ * Puts the metadata line and the daemon's port on the agent user's slice, where
+ * its own service manager and rootless Docker run. The first holds for what
+ * starts there from then on. The port is closed to all of them at the reload,
+ * except to one that already listens on it.
  *
  * @param {string} uid - The agent user's uid
- * @param {NodeJS.ProcessEnv} env - The environment systemctl runs in
+ * @param {Pick<ServiceOptions, 'env' | 'listen'>} options - The environment
+ * systemctl runs in, and where the daemon listens
  * @returns {Promise<string[]>} A hint about what already runs there
  */
-const closeSlice = async (uid, env) => {
+const closeSlice = async (uid, { env, listen }) => {
   const file = join(SYSTEM_UNIT_DIR, `user-${uid}.slice.d`, 'vespiary.conf');
-  const text = `[Slice]\n${UNIT_METADATA_DENY}\n`;
+  const text = [
+    '[Slice]',
+    UNIT_METADATA_DENY,
+    ...portRule(listen.port),
+    '',
+  ].join('\n');
   const previous = await readTextFile(file);
   if (previous === text) {
     return [];
@@ -117,9 +125,13 @@ const closeSlice = async (uid, env) => {
     env,
   });
 
+  const publishing = listen.port
+    ? `. Elsewhere only a container that already publishes port ${listen.port} needs that`
+    : '';
+
   return running.code === 0
     ? [
-        `on a cloud machine, what ${AGENT_USER} already runs, such as its rootless Docker and containers, reaches the metadata service until systemctl restart ${manager}, which restarts them`,
+        `on a cloud machine, what ${AGENT_USER} already runs, such as its rootless Docker and containers, reaches the metadata service until systemctl restart ${manager}, which restarts them${publishing}`,
       ]
     : [];
 };
@@ -129,10 +141,11 @@ const closeSlice = async (uid, env) => {
  * manager and rootless Docker through its slice, and cron and `at`. Needs
  * root, and does nothing until the user exists.
  *
- * @param {Pick<ServiceOptions, 'scope' | 'env'>} options - The install
+ * @param {Pick<ServiceOptions, 'scope' | 'env' | 'listen'>} options - The
+ * install
  * @returns {Promise<string[]>} Hints for the admin
  */
-export const boundAgentUser = async ({ scope, env }) => {
+export const boundAgentUser = async ({ scope, env, listen }) => {
   if (scope !== 'system') {
     return [];
   }
@@ -143,7 +156,7 @@ export const boundAgentUser = async ({ scope, env }) => {
     return [];
   }
 
-  const hints = await closeSlice(uid, env);
+  const hints = await closeSlice(uid, { env, listen });
 
   try {
     const scheduled = await denyScheduledJobs(env);

@@ -4,6 +4,7 @@ import { html } from '../../lib/html.mjs';
 import { MergeContext } from '../../lib/queue-resource.mjs';
 import { location } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
+import { TunnelContext } from '../../lib/tunnel.mjs';
 import { Shell } from '../layout.mjs';
 import { MergeCount } from '../merge-badge.mjs';
 import { Navigation, navGroups } from '../navigation.mjs';
@@ -355,7 +356,13 @@ export const MobileQueueDot = {
       name: 'Open navigation',
     });
     if (opener) {
-      await expect(opener.querySelector('.merge-dot')).toBeVisible();
+      const dot = opener.querySelector('.merge-dot');
+      await expect(dot).toBeVisible();
+      // It touches the icon and does not float at the button's corner.
+      const icon = opener.querySelector('svg')?.getBoundingClientRect();
+      const mark = dot?.getBoundingClientRect();
+      await expect(mark?.left).toBeLessThanOrEqual((icon?.right ?? 0) + 1);
+      await expect(mark?.bottom).toBeGreaterThanOrEqual((icon?.top ?? 0) - 1);
       await userEvent.click(opener);
       await expect(opener.querySelector('.merge-dot')).toBeNull();
     }
@@ -401,5 +408,22 @@ export const Drawer = {
       await waitFor(() => expect(opener).toHaveFocus());
       await expect(behind.closest('[inert]')).toBeNull();
     }
+  },
+};
+
+/** Nobody has to act on a tunnel without satellites, so it shows no zero.
+ * @type {StoryObj<typeof Navigation>} */
+export const NoSatellites = {
+  beforeEach: () => open('/tunnel', BUSY),
+  render: () =>
+    html`<${TunnelContext.Provider}
+      value=${/** @type {any} */ ({ data: { transport: 'hub', connected: 0, satellites: [] } })}
+    >
+      <div style="width: 15rem"><${Navigation} /></div>
+    <//>`,
+  play: async ({ canvasElement }) => {
+    const link = currentLink(canvasElement);
+    await expect(link).toHaveTextContent(/^Tunnel$/);
+    await expect(link.querySelector('.count')).toBeNull();
   },
 };

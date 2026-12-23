@@ -861,7 +861,7 @@ describe('dashboard chat', () => {
     assert.equal(request.source, 'chat');
     assert.equal(request.channelId, WEB_CHANNEL_ID);
     assert.equal(request.chatKind, 'dm');
-    assert.match(request.title, /Vespiary \(web\) DM from Max/);
+    assert.match(request.title, /Dashboard chat message from Max/);
     assert.equal(learn.mock.callCount(), 0, 'no chat identity to name');
     learn.mock.restore();
     assert.doesNotMatch(request.text, /quoted/);

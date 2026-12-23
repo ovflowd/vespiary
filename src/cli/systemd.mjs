@@ -249,6 +249,15 @@ const agentSocketLines = options => [
 ];
 
 /**
+ * Keeps what runs in a unit from the port of the daemon's API: at every
+ * address, for TCP and UDP. systemd has no rule for a random port.
+ *
+ * @param {number} port - The port in the `listen` setting
+ * @returns {string[]} The line, none for port 0
+ */
+export const portRule = port => (port ? [`SocketBindDeny=${port}`] : []);
+
+/**
  * The per-connection job service, run as the agent user with the daemon's
  * secrets and the daemon user's dotfiles hidden.
  *
@@ -289,6 +298,7 @@ const agentServiceLines = options => [
   'TimeoutStopSec=30',
   '',
   ...AGENT_SANDBOX.toSpliced(1, 0, 'PrivateTmp=yes'),
+  ...portRule(options.port),
   ...AGENT_HIDDEN.map(names =>
     pathsLine('InaccessiblePaths', options.home, names)
   ),

@@ -121,7 +121,7 @@ export const QueueReferences = {
     // An id without a name stays in the details.
     await expect(root.innerText).not.toContain(job);
     await expect(root.innerText).not.toContain(project);
-    await expect(root).toHaveTextContent('Job enqueue');
+    await expect(root).toHaveTextContent('Queued a job');
   },
 };
 
@@ -166,7 +166,65 @@ export const UnresolvedOnPhone = {
     ).not.toHaveTextContent(actor);
     await expect(
       context.canvasElement.querySelector('.user-link')
-    ).toHaveTextContent('Job');
+    ).toHaveTextContent('A job');
+  },
+};
+
+const posing = ['the orchestrator', 'Olivia Owner', 'Vespiary'].map(
+  (title, i) => ({ id: `j_01ma4x5v3pxxekvtdmf9${i}a`, title })
+);
+
+/**
+ * A job's title is free text. Who did something names it as a job, in the row
+ * and in the details, so it never reads as the orchestrator or a person.
+ *
+ * @type {StoryObj<typeof AuditTable>}
+ */
+export const JobsNamedLikeOthers = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ jobs: posing });
+    return () => get.mockRestore();
+  },
+  args: {
+    entries: [
+      { ...entry, id: 'au_0', via: 'token', actor: 'token:orchestrator' },
+      ...posing.map((posed, i) => ({
+        ...entry,
+        id: `au_${i + 1}`,
+        via: 'token',
+        actor: `job:${posed.id}`,
+        action: 'git.sign',
+      })),
+    ],
+  },
+  play: async ({ canvasElement: root }) => {
+    const who = () =>
+      [...root.querySelectorAll('[data-label="Who"] .truncate')].map(
+        cell => cell.textContent
+      );
+    await waitFor(() =>
+      expect(who()).toEqual([
+        'the orchestrator',
+        'Job “the orchestrator”',
+        'Job “Olivia Owner”',
+        'Job “Vespiary”',
+      ])
+    );
+    await expect(root.querySelector('[data-label="Who"] a')).toHaveAttribute(
+      'href',
+      `#/jobs/${posing[0].id}`
+    );
+    const [, details] = within(root).getAllByRole('button', {
+      name: /Details of/,
+    });
+    await userEvent.click(details);
+    const dialog = await within(root).findByRole('dialog');
+    await waitFor(() =>
+      expect(within(dialog).getByRole('link')).toHaveTextContent(
+        /^Job “the orchestrator”$/
+      )
+    );
+    await expect(dialog).toHaveTextContent(`(job:${posing[0].id}) via token`);
   },
 };
 
@@ -233,6 +291,43 @@ export const RawEvidence = {
     } finally {
       copy.mockRestore();
     }
+  },
+};
+
+/**
+ * A decision names a job that made it as a job, whatever its title.
+ *
+ * @type {StoryObj<typeof AuditTable>}
+ */
+export const GateDecidedByAJob = {
+  render: () => html`<${RecentDecisions} />`,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      jobs: posing,
+      entries: [
+        {
+          scope: `job:${job}`,
+          by: `job:${posing[0].id}`,
+          t: new Date().toISOString(),
+          decision: 'allow',
+          approval: 'approved',
+          cmd: 'echo',
+          why: 'test',
+        },
+      ],
+    });
+    return () => get.mockRestore();
+  },
+  play: async ({ canvasElement: root }) => {
+    const decision = await waitFor(() => {
+      const cell = root.querySelector('tbody [data-label="Decision"]');
+      expect(cell).toHaveTextContent('approved by Job “the orchestrator”');
+      return cell;
+    });
+    await expect(decision?.querySelector('a')).toHaveAttribute(
+      'href',
+      `#/jobs/${posing[0].id}`
+    );
   },
 };
 
@@ -533,7 +628,7 @@ export const ForbiddenLookup = {
   play: async ({ canvasElement: root }) => {
     await waitFor(() => expect(root).toHaveTextContent('Release bot'));
     const link = root.querySelector(`a[href="#/jobs/${job}"]`);
-    await expect(link).toHaveTextContent('Job');
+    await expect(link).toHaveTextContent('A job');
     await expect(link).toHaveAccessibleDescription(new RegExp(entry.actor));
   },
 };

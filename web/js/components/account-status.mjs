@@ -127,7 +127,7 @@ export const accountState = account => {
 
   return guided
     ? { text: 'needs sign-in', tone: 'warn', action: 'login' }
-    : { text: 'enabled', tone: 'ok' };
+    : { text: 'not tested', tone: 'neutral' };
 };
 
 /**

@@ -3,7 +3,11 @@ import { useState } from 'preact/hooks';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { DataCell } from '../../components/data-details.mjs';
 import { CopyTime } from '../../components/exact-time.mjs';
-import { TextField } from '../../components/fields.mjs';
+import {
+  SearchField,
+  SelectField,
+  TextField,
+} from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
@@ -21,16 +25,22 @@ import {
 import { UserLink } from '../../components/user-link.mjs';
 import { actorJob } from '../../lib/actors.mjs';
 import { api } from '../../lib/api.mjs';
-import { dateTime, plural } from '../../lib/format.mjs';
+import { kindLabel, vespiaryWorded } from '../../lib/approvals.mjs';
+import { AUDIT_ACTIONS, SELF_APPROVED } from '../../lib/audit-actions.mjs';
+import { DASH, dateTime, platformLabel, plural } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { kindInfo } from '../../lib/integration-kinds.mjs';
 import { morePages } from '../../lib/paging.mjs';
 import { href, jobPath, location, setQuery } from '../../lib/router.mjs';
+import { settingName } from '../../lib/setting-names.mjs';
+import { humanize } from '../../lib/settings-labels.mjs';
 import { words } from '../logs/references.mjs';
 import { AUDIT_LIMIT, useAuditLive } from './audit-live.mjs';
 import {
   actorId,
   isRequestSender,
+  plainText,
   targetId,
   dataId,
   RAW_ID,
@@ -63,6 +73,7 @@ const EntryFacts = ({ entry, names }) =>
     <${Entry} term="Actor">
       <${Reference}
         evidence
+        actor
         id=${auditActorId(entry)}
         value=${entry.actor}
         via=${entry.via}
@@ -93,13 +104,118 @@ const EntryFacts = ({ entry, names }) =>
 const recordedJob = ({ actor }) => actorJob(actor) ?? undefined;
 
 /**
- * A passkey's own id says nothing in a row. The details keep it.
+ * What an action is called: its words, or its code for one without.
+ *
+ * @param {string} action - The code
+ * @returns {string} e.g. `Added a person`
+ */
+const actionTitle = action =>
+  AUDIT_ACTIONS.get(action) ?? (action.includes('.') ? words(action) : action);
+
+/**
+ * What an entry shows as its target. An id says nothing in a row, so a name
+ * that was recorded beside it stands in, and the details keep the id.
  *
  * @param {any} entry - An entry of GET /audit
- * @returns {string | null} What to show as its target
+ * @returns {string | null} The text
  */
-const shownTarget = ({ action, target, data }) =>
-  (action.startsWith('auth.passkey.') && data?.label) || target;
+const shownTarget = ({ action, target, data }) => {
+  const name = data?.label ?? data?.name ?? data?.title;
+  if (typeof name === 'string' && (!target || isId(action, target))) {
+    return name;
+  }
+  if (action === 'integration.terms') {
+    return kindInfo(target).label;
+  }
+  if (action.startsWith('messaging.channel.')) {
+    return platformLabel(target);
+  }
+  return target && action.startsWith('settings.')
+    ? settingName(target)
+    : target;
+};
+
+/** Actions whose target is a key of the passkey itself.
+ * @param {string} action - The code
+ * @param {string} target - The recorded target
+ * @returns {boolean} Whether the target only identifies a record */
+const isId = (action, target) =>
+  action.startsWith('auth.passkey.') || RAW_ID.test(target);
+
+/** @param {any} entry - An entry of GET /audit
+ * @returns {boolean} Whether its row names a target, which a phone else leaves
+ * out */
+const hasTarget = entry => {
+  const target = shownTarget(entry);
+  return Boolean(target) && plainText(target ?? '') !== DASH;
+};
+
+/**
+ * The target as its column writes it out. A target with an id shows the name
+ * loaded for it, or else only its kind, so a name recorded with it is not
+ * said yet.
+ *
+ * @param {any} entry - An entry of GET /audit
+ * @returns {string | null} The text, or null when a reference stands there
+ */
+const writtenTarget = entry => (targetId(entry) ? null : shownTarget(entry));
+
+/** Fields that only repeat `selfApproved`. */
+const SELF = new Set(['selfDecision', 'onlyApprover']);
+
+/**
+ * What a row leaves to the details: what its other columns say already, and
+ * what is not set.
+ *
+ * @param {any} entry - An entry of GET /audit
+ * @param {string} key - A field of its data
+ * @param {string} value - The field's value
+ * @returns {boolean} Whether the row does not show it
+ */
+const saidAlready = (entry, key, value) =>
+  [entry.target, entry.actor, writtenTarget(entry)].includes(value) ||
+  (value === 'false' && key !== 'ok') ||
+  SELF.has(key);
+
+/** Fields whose value only a program reads, or that the Who column has. */
+const CODED = /(?:Id|Hash)$|^via$/;
+
+/**
+ * What a badge of a row's data says.
+ *
+ * @param {any} entry - An entry of GET /audit
+ * @param {import('./names.mjs').Names} names - Loaded names
+ * @returns {(key: string, value: string) => Markup | null | undefined} The
+ * badge's text, null to leave it to the details, nothing for the field as it is
+ */
+const dataLabel = (entry, names) => (key, value) => {
+  const id = dataId(key, value, entry.action);
+  const known = [targetId(entry), auditActorId(entry)].filter(Boolean);
+  if (
+    saidAlready(entry, key, value) ||
+    known.some(item => item === id || referenceName(item, names) === value)
+  ) {
+    return null;
+  }
+  if (key === 'kind' && vespiaryWorded(value)) {
+    return kindLabel(value);
+  }
+  if (key === 'selfApproved') {
+    return SELF_APPROVED;
+  }
+  if (value === 'true' && key !== 'ok') {
+    return humanize(key);
+  }
+  const project = id && names.projects?.get(id);
+  if (project) {
+    return html`<${ProjectLink} project=${project} />`;
+  }
+  // An id or a digest says nothing in a row. The details keep it.
+  return (
+    referenceName(id, names) ??
+    (RAW_ID.test(value) || CODED.test(key) ? null : undefined)
+  );
+};
 
 /**
  * One audit entry, its data summed up in one line.
@@ -109,9 +225,12 @@ const shownTarget = ({ action, target, data }) =>
  */
 const AuditRow = ({ entry, names }) => {
   const principal = auditActorId(entry);
+  // The link words a job itself: a bare title could read as anyone's name.
   const job = principal?.startsWith('j_');
-  const action = words(entry.action);
-  return html`<tr>
+  const action = actionTitle(entry.action);
+  return html`<tr
+    data-self-approved=${entry.data?.selfApproved === true ? '' : undefined}
+  >
     <td data-label="When" class="small nowrap">
       <${Time} at=${entry.at} />
     </td>
@@ -121,7 +240,7 @@ const AuditRow = ({ entry, names }) => {
         displayOnly=${isRequestSender(entry.action, entry.via)}
         via=${entry.via}
         personId=${principal?.startsWith('pe_') ? principal : null}
-        name=${job ? referenceName(principal, names) : recordedJob(entry)}
+        name=${job ? undefined : recordedJob(entry)}
         jobHref=${job && principal ? href(jobPath(principal)) : undefined}
       />
     </td>
@@ -130,7 +249,7 @@ const AuditRow = ({ entry, names }) => {
     </td>
     <td
       data-label="Target"
-      data-empty=${entry.target ? undefined : ''}
+      data-empty=${hasTarget(entry) ? undefined : ''}
       class="small"
     >
       <${Reference}
@@ -141,20 +260,7 @@ const AuditRow = ({ entry, names }) => {
     </td>
     <td data-label="Data" class="small">
       <${DataCell}
-        summaryLabel=${(
-          /** @type {string} */ key,
-          /** @type {string} */ value
-        ) => {
-          const id = dataId(key, value, entry.action);
-          const project = id && names.projects?.get(id);
-          if (project) {
-            return html`<${ProjectLink} project=${project} />`;
-          }
-          // An id says nothing in a row. The details keep it.
-          return (
-            referenceName(id, names) ?? (RAW_ID.test(value) ? null : undefined)
-          );
-        }}
+        summaryLabel=${dataLabel(entry, names)}
         record=${{ actor: entry.actor, target: entry.target, action: entry.action, via: entry.via, at: entry.at }}
         data=${entry.data}
         title=${action}
@@ -165,48 +271,80 @@ const AuditRow = ({ entry, names }) => {
   </tr>`;
 };
 
-const FIELDS = [
-  {
-    name: 'search',
-    label: 'Search',
-    type: 'search',
-    placeholder: 'Actor, action or target',
-  },
-  { name: 'action', label: 'Action', type: 'text', placeholder: 'Job cancel' },
-  {
-    name: 'actor',
-    label: 'Actor',
-    type: 'text',
-    placeholder: 'passkey:laptop',
-  },
-  { name: 'since', label: 'From (UTC)', type: 'date' },
-  { name: 'until', label: 'Through (UTC)', type: 'date' },
+const FIELDS = ['search', 'action', 'since', 'until'];
+
+/** Every action once, in words, as the table names it. */
+const ACTIONS = [
+  { value: '', label: 'Any' },
+  ...[...new Set(AUDIT_ACTIONS.values())]
+    .toSorted()
+    .map(value => ({ value, label: value })),
 ];
 
 /**
- * Edits a draft until the whole date range and filters are submitted.
+ * The choices of the Action filter. A link can hold other words than the
+ * table's, which then stand among them, so the field shows what applies.
+ *
+ * @param {string} applied - The applied action, as the field shows it
+ * @returns {{ value: string, label: string }[]} The options
+ */
+const actionsWith = applied =>
+  ACTIONS.some(({ value }) => value === applied)
+    ? ACTIONS
+    : [...ACTIONS, { value: applied, label: applied }];
+
+/** @param {string} name - The filter
+ * @returns {(value:string)=>void} Its change handler */
+const set = name => value => setQuery({ [name]: value || null });
+
+/**
+ * The filters of the page's query, each applied as it changes.
+ *
  * @param {{filters:Record<string,string>}} props - URL filters
- * @returns {Markup} The filter form
+ * @returns {Markup} The filter row
  */
 const AuditFilters = ({ filters }) => {
-  const [draft, setDraft] = useState(filters);
-  /** Apply trimmed values together so one submission starts one new list. */
-  const apply = () =>
-    setQuery(
-      Object.fromEntries(
-        Object.entries(draft).map(([field, value]) => [field, value.trim()])
-      )
-    );
+  const { search, action, since, until } = filters;
+  const applied = actionTitle(action);
+
   return html`<${FilterBar}
     label="Audit log filters"
-    active=${Object.entries(filters).filter(([name, value]) => name !== 'search' && value).length}
-    onSubmit=${apply}
+    active=${[action, since, until].filter(Boolean).length}
   >
-    ${FIELDS.map(({ name, label, type, placeholder }) => html`<${TextField} label=${label} type=${type} placeholder=${placeholder} value=${draft[name]} onInput=${(/** @type {string} */ text) => setDraft({ ...draft, [name]: text })} />`)}
-    <button type="submit" class="primary">
-      <${Icon} name="filter" />Filter
-    </button>
-    ${Object.values(filters).some(Boolean) ? html`<button type="button" onClick=${() => setQuery(Object.fromEntries(FIELDS.map(({ name }) => [name, null])))}><${Icon} name="close" />Clear</button>` : null}
+    <${SearchField}
+      label="Search"
+      value=${search}
+      onChange=${set('search')}
+      placeholder="Who, action or target"
+      maxLength=${200}
+    />
+    <${SelectField}
+      label="Action"
+      value=${applied}
+      onChange=${set('action')}
+      options=${actionsWith(applied)}
+    />
+    <${TextField}
+      label="From (UTC)"
+      type="date"
+      value=${since}
+      onInput=${set('since')}
+    />
+    <${TextField}
+      label="Through (UTC)"
+      type="date"
+      value=${until}
+      onInput=${set('until')}
+    />
+    ${
+      Object.values(filters).some(Boolean) &&
+      html`<button
+        type="button"
+        onClick=${() => setQuery(Object.fromEntries(FIELDS.map(name => [name, null])))}
+      >
+        <${Icon} name="close" />Clear
+      </button>`
+    }
   <//>`;
 };
 
@@ -218,13 +356,13 @@ export const AuditPanel = () => {
   const [revision, reset] = useState(0);
   const { query } = location.value;
   const filters = Object.fromEntries(
-    FIELDS.map(({ name }) => [name, query.get(name) ?? ''])
+    FIELDS.map(name => [name, query.get(name) ?? ''])
   );
   const key = new URLSearchParams(
     Object.entries(filters).filter(([, value]) => value)
   ).toString();
   return html`<div class="stack">
-    <${AuditFilters} key=${key} filters=${filters} />
+    <${AuditFilters} filters=${filters} />
     <${AuditHistory}
       key=${[key, revision].join(':')}
       query=${key}

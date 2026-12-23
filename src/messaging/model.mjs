@@ -12,7 +12,7 @@ const PLATFORM_LABELS = Object.freeze({
   discord: 'Discord',
   slack: 'Slack',
   memory: 'Memory',
-  web: 'Vespiary (web)',
+  web: 'Dashboard chat',
 });
 
 const sender = z.strictObject({

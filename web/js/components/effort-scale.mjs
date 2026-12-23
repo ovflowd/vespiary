@@ -11,7 +11,7 @@ export const levelName = level =>
   level ? level[0].toUpperCase() + level.slice(1) : 'Default';
 
 /**
- * @typedef {{levels:string[],disabled:Record<string,string>,index:number,defaultLevel:string,defaultSource?:string,chosen:boolean,explicit:boolean,busy:boolean,preview:(level:string)=>void,commit:(level:string)=>void}} ScaleProps
+ * @typedef {{levels:string[],disabled:Record<string,string>,index:number,defaultLevel:string,note:{chip:string,hint:string},chosen:boolean,explicit:boolean,busy:boolean,preview:(level:string)=>void,commit:(level:string)=>void}} ScaleProps
  */
 
 /**
@@ -66,6 +66,19 @@ const controls = ({ levels, index, disabled, busy, commit }) => {
 
 /**
  * @param {ScaleProps} props - Discrete positions
+ * @returns {string} What the slider reads out
+ */
+const valueText = ({ levels, index, chosen, defaultLevel }) => {
+  if (chosen) {
+    return levelName(levels[index]);
+  }
+  return defaultLevel ? `Default, ${defaultLevel}` : 'Default';
+};
+
+/**
+ * The default has a ring of its own, apart from the dot of a chosen level.
+ *
+ * @param {ScaleProps} props - Discrete positions
  * @returns {Markup} Native range with visible level labels
  */
 export const EffortScale = props => {
@@ -74,7 +87,7 @@ export const EffortScale = props => {
     levels,
     index,
     defaultLevel,
-    defaultSource,
+    note,
     chosen,
     explicit,
     busy,
@@ -84,16 +97,14 @@ export const EffortScale = props => {
   } = props;
   return html`<div class="model-effort">
     <div class="model-default">
-      <span class="effort-chip"
-        >${defaultSource ? `${defaultSource} default` : 'Default'}${defaultLevel && ` (${defaultLevel})`}</span
-      >
+      <span class="effort-chip">${note.chip}</span>
       ${explicit && html`<button type="button" class="small" disabled=${busy} onClick=${() => commit('')}>Use default</button>`}
     </div>
     <div class="model-captions">
       <small>Faster</small><small>Smarter</small>
     </div>
     <div class="model-scale">
-      ${levels.map((item, i) => html`<span aria-hidden="true" class=${chosen && i === index ? 'current' : ''} data-filled=${chosen && i < index}></span>`)}
+      ${levels.map((item, i) => html`<span aria-hidden="true" class=${chosen && i === index ? 'current' : ''} data-filled=${chosen && i < index} data-default=${item === defaultLevel}></span>`)}
       <input
         type="range"
         aria-disabled=${busy || !end}
@@ -101,14 +112,15 @@ export const EffortScale = props => {
         max=${end}
         value=${index}
         aria-label="Effort"
-        aria-valuetext=${levelName(chosen ? levels[index] : '')}
+        aria-valuetext=${valueText(props)}
         onKeyDown=${move}
         onInput=${(/** @type {Event} */ e) => !busy && preview(drag(e))}
         onChange=${(/** @type {Event} */ e) => !busy && commit(drag(e))}
       />
     </div>
     <div class="model-labels">
-      ${levels.map((item, i) => html`<${Tooltip} content=${disabled[item]}><button type="button" class="small" aria-pressed=${chosen && i === index} disabled=${busy} aria-disabled=${Boolean(disabled[item])} onClick=${() => !disabled[item] && commit(item)}>${item}</button><//>`)}
+      ${levels.map((item, i) => html`<${Tooltip} content=${disabled[item]}><button type="button" class="small" aria-pressed=${chosen && i === index} aria-description=${item === defaultLevel ? 'Default' : undefined} disabled=${busy} aria-disabled=${Boolean(disabled[item])} onClick=${() => !disabled[item] && commit(item)}>${item}</button><//>`)}
     </div>
+    ${note.hint && html`<small class="model-hint">${note.hint}</small>`}
   </div>`;
 };

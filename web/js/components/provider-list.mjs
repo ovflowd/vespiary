@@ -2,6 +2,7 @@ import { useEffect } from 'preact/hooks';
 
 import { useResource, useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { forgetProviderModels } from '../lib/provider-models.mjs';
 import { HINTS } from '../lib/settings-labels.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
@@ -20,8 +21,8 @@ export const PreferenceList = ({ provider, values = [], onChange }) =>
   html`<fieldset class="form">
     <legend>Preferred models</legend>
     <small
-      >The first is the default for new jobs. Remove and add again to move a
-      model to the end.</small
+      >The first is the default where no model is chosen. Remove and add again
+      to move a model to the end.</small
     >
     ${values.map(
       (value, index) =>
@@ -89,6 +90,9 @@ export const ProviderListSetting = ({ provider, setting, close }) => {
         const result = await patchSection('providers', patch, Number(revision));
         return { value: result.value, revision: result.version };
       });
+      if (saved) {
+        forgetProviderModels();
+      }
       if (saved && !draft.isDirty()) {
         close();
         toast(`${label} saved.`, 'ok');

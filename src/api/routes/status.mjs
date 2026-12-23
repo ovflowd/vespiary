@@ -164,7 +164,8 @@ const requestStatus = async (services, personId, admin, viewerId) => {
   });
   const waitingForHuman = admin ? human : 0;
   const behind = await services.requests.countBehind(personId);
-  return { open: openRequests, waitingForHuman, stale, behind };
+  const waiting = await services.requests.count({ group: 'waiting', personId });
+  return { open: openRequests, waiting, waitingForHuman, stale, behind };
 };
 
 /**

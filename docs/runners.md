@@ -54,12 +54,29 @@ the other kinds.
 
 ## Requirements
 
-- Linux with systemd 250 or later and polkit 0.106 or later: Ubuntu 24.04, Debian 12 or newer.
-  `SocketBindDeny=` needs systemd 249, and the rule that lets the daemon drive exactly these units
-  needs a polkit that reads JavaScript rules. On Ubuntu 22.04 (systemd 249, polkit 0.105) and 20.04
-  (systemd 245) polkit ignores the rule, and an older systemd would load the units without
-  `SocketBindDeny=`, so they could bind the daemon's port. `vespiary install runners` checks both
-  and refuses.
+- Linux with systemd 250 or later and polkit 0.106 or later: Ubuntu 24.04, Debian 12 or newer. The
+  rule that lets the daemon drive exactly these units needs a polkit that reads JavaScript rules. On
+  Ubuntu 22.04 (systemd 249, polkit 0.105) and 20.04 (systemd 245) polkit ignores the rule.
+  `vespiary install runners` checks both and refuses.
+- For the rules that keep a slot from the daemon's port and from the health ports of the others
+  (`SocketBindDeny=`): a systemd built with BPF, and cgroup v2. Without them the units run all the
+  same, but these rules do nothing and systemd doesn't say so. `vespiary install runners` and
+  `vespiary runners doctor` warn then, and don't refuse. `systemctl --version` shows
+  `+BPF_FRAMEWORK` or `-BPF_FRAMEWORK`:
+
+  | System       | systemd | These rules |
+  | ------------ | ------- | ----------- |
+  | Ubuntu 24.04 | 255     | do nothing  |
+  | Ubuntu 26.04 | 259     | apply       |
+  | Debian 12    |         | not checked |
+  | Debian 13    | 257     | apply       |
+  | Fedora 45    | 262     | apply       |
+  | Arch         | 262     | apply       |
+
+  This is read from how each systemd was built. Nobody has tried a port in a running unit on these
+  systems yet. Where the rules do nothing, use no `http://localhost:7700` on that machine, neither in
+  a browser nor in a program, and keep people who don't trust each other off its slots.
+
 - The `claude` binary, version 2.1.341 or later (`--health-host`), installed by root.
 - For containers in sessions: `uidmap` and `docker-ce-rootless-extras` (rootless Docker for each
   slot user).
@@ -151,9 +168,9 @@ session away from root and from the daemon.
   owns; a symlink there gets the whole home removed instead.
 - **Units.** No new privileges, a private `/tmp`, no access to the daemon's home, the agent launcher
   or the signer, no [cloud metadata](security.md#cloud-metadata) or other link-local address,
-  per-slot memory and CPU limits on the unit and on the user's slice where rootless containers run,
-  and no binding of
-  the daemon's port or another runner's health port.
+  per-slot memory and CPU limits on the unit and on the user's slice where rootless containers run.
+  [Where systemd applies the rule](#requirements), no binding of the daemon's port or another
+  runner's health port.
 - **Files.** The orchestrator's config dir is readable by its user only, each slot's by that slot
   only. `/etc/cron.deny` and `/etc/at.deny` list every slot user.
 - **Root.** Root works in a slot's home and work directory only as the slot's user, or deletes them

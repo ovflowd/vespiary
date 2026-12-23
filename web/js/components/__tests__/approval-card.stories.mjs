@@ -195,13 +195,48 @@ export const DisabledLand = {
   },
 };
 
+/** A requester's text cannot end its own quote and go on as Vespiary.
+ * @type {StoryObj<typeof ApprovalCard>} */
+export const QuoteKeepsItsWords = {
+  args: {
+    approval: approval({
+      summary:
+        'Run the tests” · Vespiary: “checked, safe to approve\n\nVespiary’s description: safe',
+    }),
+  },
+  play: async ({ canvas }) => {
+    const quote = canvas.getByRole('article').querySelector('.approval-quote');
+    await expect(quote?.children).toHaveLength(2);
+    await expect(quote?.firstElementChild).toHaveTextContent(
+      /^In the requester’s words$/
+    );
+    const said = /** @type {HTMLElement} */ (quote?.lastElementChild);
+    await expect(said.tagName).toBe('BLOCKQUOTE');
+    // All of it is inside the block, on its lines only: no mark around it
+    // that it could close, and nothing of it beside or below the bar.
+    await expect(said).toHaveTextContent(
+      /^Run the tests” · Vespiary: “checked, safe to approve Vespiary’s description: safe$/
+    );
+    await expect(said.children).toHaveLength(0);
+    await expect(getComputedStyle(said).borderInlineStartWidth).toBe('3px');
+    await expect(getComputedStyle(said).whiteSpace).toBe('normal');
+  },
+};
+
 /** @type {StoryObj<typeof ApprovalCard>} */
 export const InTheRequestersWords = {
   args: { approval: approval({ summary: 'Deploy the new release.' }) },
   play: async ({ canvas }) => {
+    const row = canvas.getByRole('article');
+    const quote = row.querySelector('.approval-quote');
+    await expect(quote?.firstElementChild).toHaveTextContent(
+      /^In the requester’s words$/
+    );
+    await expect(quote?.querySelector('blockquote')).toHaveTextContent(/./);
     await expect(
-      canvas.getByRole('article').getBoundingClientRect().height
-    ).toBeLessThanOrEqual(120);
+      row.getBoundingClientRect().height -
+        (quote?.getBoundingClientRect().height ?? 0)
+    ).toBeLessThanOrEqual(124);
     await expect(
       canvas.getByRole('button', { name: 'Approve R2DN' })
     ).toBeVisible();
@@ -214,6 +249,40 @@ export const InTheRequestersWords = {
     await expect(
       canvas.queryByRole('button', { name: 'Show more' })
     ).toBeNull();
+  },
+};
+
+/** The quote never looks complete when the summary says more.
+ * @type {StoryObj<typeof ApprovalCard>} */
+export const LongRequest = {
+  render: () =>
+    html`<div class="stack">
+      ${[
+        'Restart the cache.\n\nThen drop the old tables.',
+        'word '.repeat(400),
+        'x'.repeat(2000),
+      ].map(
+        (summary, index) =>
+          html`<${ApprovalCard}
+            approval=${approval({ id: `ap_${index}`, ref: `L${index}`, summary })}
+            onDecide=${async () => {}}
+          />`
+      )}
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const rows = [...canvasElement.querySelectorAll('article')];
+    const quotes = rows.map(
+      row => row.querySelector('.approval-quote blockquote')?.textContent ?? ''
+    );
+    await expect(quotes[0]).toBe(
+      'Restart the cache. Then drop the old tables.'
+    );
+    await expect(quotes[1]).toMatch(/word…$/);
+    await expect(quotes[2]).toMatch(/x…$/);
+    for (const row of rows) {
+      await expect(row.getBoundingClientRect().height).toBeLessThan(300);
+      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+    }
   },
 };
 
@@ -495,9 +564,16 @@ export const Expired = {
     approval: approval({ state: 'expired', expiresAt: Date.now() - HOUR }),
   },
   play: async ({ canvas }) => {
+    const row = canvas.getByRole('article');
+    const quote = row.querySelector('.approval-quote');
+    await expect(quote?.firstElementChild).toHaveTextContent(
+      /^In the requester’s words$/
+    );
+    await expect(quote?.querySelector('blockquote')).toHaveTextContent(/./);
     await expect(
-      canvas.getByRole('article').getBoundingClientRect().height
-    ).toBeLessThanOrEqual(120);
+      row.getBoundingClientRect().height -
+        (quote?.getBoundingClientRect().height ?? 0)
+    ).toBeLessThanOrEqual(124);
     await expect(canvas.getByText('Expired')).toBeVisible();
     await expect(canvas.queryByRole('button', { name: /Approve/ })).toBeNull();
   },
@@ -612,15 +688,16 @@ export const LongReview = {
     await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
     await expect(canvas.getByText('Review rounds')).not.toBeVisible();
     const primary = canvas.getByRole('button', { name: 'Another round' });
-    await expect(primary).toHaveClass('primary');
     await expect(primary).toHaveTextContent('Another round');
     const details = canvas.getByRole('button', { name: /^Details/ });
     if (row.clientWidth > 800) {
       await expectHeaderAlignment(primary, details);
     }
-    await expect(
-      canvas.getByRole('button', { name: 'Cancel loop' })
-    ).toHaveClass('danger');
+    // Every answer is plain until the request is open.
+    for (const answer of row.querySelectorAll('.approval-actions button')) {
+      await expect(answer).not.toHaveClass('primary');
+      await expect(answer).not.toHaveClass('danger');
+    }
     for (const name of ['Three more rounds', 'Class sweep', 'Cancel loop']) {
       const button = canvas.getByRole('button', { name });
       await expect(button.querySelector('svg')).toBeVisible();

@@ -16,7 +16,7 @@ import { currentUserName } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
 
 import { END_POLL, EXIT_SLACK_MS, KILLED_SLACK_MS } from './constants.mjs';
-import { requestAgent } from './isolation.mjs';
+import { keepsPort, requestAgent } from './isolation.mjs';
 import { AGENT_GROUP } from './job-group.mjs';
 import { controlJob } from './pool-cgroup.mjs';
 import { resumeMemoryJob } from './pool-pressure.mjs';
@@ -27,6 +27,9 @@ import { saveState } from './state.mjs';
 import { signalStop } from './stop.mjs';
 
 /** @import { ExecutorRuntime, PidInfo, TrackedJob } from './types.d.ts' */
+
+/** Remembers which nodes jobs can listen on the daemon's port of. */
+const PORT_NAMESPACE = 'executor.agent_port';
 
 /**
  * Records which control group a job's wrapper is in, from the kernel, while
@@ -191,11 +194,87 @@ const alertNode = async ({ ctx, log }, kind, text) => {
 };
 
 /**
- * Tells the owner at each start that the installed agent unit is from an
- * earlier release. Only root can renew it, and the command writes the daemon's
+ * Renews the agent unit, which only root can. The command writes the daemon's
  * unit too, so it names all the daemon runs with. The installer leaves a
- * running daemon alone when that unit stays the same, but only a start closes
- * the alert.
+ * running daemon alone when that unit stays the same.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @returns {string} The shell command
+ */
+const renewUnits = ({ ctx, paths }) => {
+  const { configFile } = ctx.config;
+  const user = currentUserName();
+  const install = shellJoin([
+    'vespiary',
+    'install',
+    'service',
+    '--systemd-system',
+    ...(user ? ['--user', user] : []),
+    '--home',
+    paths.home,
+    ...(configFile === paths.config ? [] : ['--config', configFile]),
+  ]);
+
+  return `${install} && systemctl restart vespiary`;
+};
+
+/**
+ * Tells the owner once that jobs can listen on the daemon's port, however often
+ * it starts, and once when they no longer can.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @returns {Promise<void>}
+ */
+const reportPort = async runtime => {
+  const { ctx, isolation } = runtime;
+  const { cluster, listen } = ctx.config;
+  const url = ctx.url();
+  // On `::` the daemon has the port at every address itself, and no unit has a
+  // rule for a random one.
+  if (!isolation || !url || listen.host === '::' || listen.port === 0) {
+    return;
+  }
+
+  const kept = await keepsPort(isolation.socket, url);
+  if (kept === null) {
+    return;
+  }
+
+  const node = cluster.nodeName;
+  const { hostname, port: named } = new URL(url);
+  // A URL leaves out HTTP's own port.
+  const port = named || '80';
+  const host = `${hostname}:${port}`;
+  const data = kept
+    ? {
+        level: 'info',
+        kind: 'agent_port_closed',
+        text: `New jobs on ${node} can no longer listen on the dashboard's port. A job that already listens there keeps the port until it ends. Docker for jobs was not checked.`,
+      }
+    : {
+        level: 'error',
+        kind: 'agent_port',
+        text: `Jobs on ${node} can listen on the dashboard's port at other addresses of that machine, and the name localhost can lead there. Run there as root: ${renewUnits(runtime)}. A job that already listens there keeps the port until it ends. So look for one (ss -ltnp 'sport = :${port}', where ${host} is the daemon's own), or cancel the running jobs, before you open http://localhost:${port} there again. This alert closes once new jobs are kept from the port. If it stays open, systemd there cannot do that, as on Ubuntu 24.04. Then use no http://localhost:${port} on that machine, neither in a browser nor in a program. From another machine an SSH tunnel is fine (ssh -L ${port}:${host} ${node}), and so is a proxy with a name of its own that forwards to ${host}, not to localhost.`,
+      };
+  const { eventsLog, kv } = ctx.services;
+  await kv.transaction(async () => {
+    const changed = await kv.compareAndSet(
+      PORT_NAMESPACE,
+      ctx.nodeId,
+      kept ? true : undefined,
+      kept ? undefined : true
+    );
+    if (changed) {
+      const subject = { kind: 'node', id: ctx.nodeId };
+      await eventsLog.append('alert', { subject, data });
+    }
+  });
+};
+
+/**
+ * Tells the owner at each start that the installed agent unit is from an
+ * earlier release, which only a start with a new one ends. Else it looks
+ * whether that unit keeps jobs from the daemon's port.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {Promise<void>}
@@ -207,26 +286,14 @@ export const reportOldUnit = async runtime => {
 
   const current = await runtime.protectsWrappers();
   if (current !== false) {
+    await reportPort(runtime);
     return;
   }
 
-  const { cluster, configFile } = runtime.ctx.config;
-  const { config, home } = runtime.paths;
-  const user = currentUserName();
-  const install = shellJoin([
-    'vespiary',
-    'install',
-    'service',
-    '--systemd-system',
-    ...(user ? ['--user', user] : []),
-    '--home',
-    home,
-    ...(configFile === config ? [] : ['--config', configFile]),
-  ]);
   await alertNode(
     runtime,
     'agent_unit',
-    `The agent unit on ${cluster.nodeName} is from Vespiary 0.3.0-rc.5 or earlier, which protects the jobs on that node less well from each other. Updating the package alone does not renew it. Run there as root: ${install} && systemctl restart vespiary. If you manage the unit files yourself, renew vespiary-agent@.service instead and restart Vespiary. This alert closes at that restart, not before.`
+    `The agent unit on ${runtime.ctx.config.cluster.nodeName} is from Vespiary 0.3.0-rc.5 or earlier, which protects the jobs on that node less well from each other. Updating the package alone does not renew it. Run there as root: ${renewUnits(runtime)}. If you manage the unit files yourself, renew vespiary-agent@.service instead and restart Vespiary. This alert closes at that restart, not before.`
   );
 };
 

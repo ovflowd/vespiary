@@ -144,6 +144,7 @@ describe('job limits', () => {
       user: 'daemon',
       userHome: '/home/daemon',
       group: 'daemon',
+      port: 7700,
       poolMax: '35G',
       limits,
     });

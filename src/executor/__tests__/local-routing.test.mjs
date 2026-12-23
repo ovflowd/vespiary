@@ -173,9 +173,18 @@ for (const [when, gone] of /** @type {const} */ ([
       sourceKind: 'path',
       source,
     });
+    const lease = t.mock.method(h.services.queue, 'lease');
     await executor.start();
-    // The node has seen the server by now, so only a look at launch can tell.
-    await waitUntil(() => server.requests.length > 0, { what: 'detection' });
+    // The node has found the server by now, so only a look at launch can tell.
+    // Without it, the node would leave the job in the queue.
+    await waitUntil(
+      () =>
+        server.requests.length > 0 &&
+        lease.mock.calls.some(
+          ({ arguments: [node] }) => !node.unavailable?.ollama
+        ),
+      { what: 'a node that can run the job' }
+    );
     // The prompt is written after the clone, one of the last steps.
     const context = t.mock.method(h.services.memories, 'context', async () => {
       if (gone === 'prepare') {

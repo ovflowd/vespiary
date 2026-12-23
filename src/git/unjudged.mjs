@@ -16,7 +16,7 @@ import {
 /** @typedef {FailureKind|'cancelled'|'held'} End */
 /** `what` happened to the work, and what a person can do if it keeps happening.
  * @typedef {{what:string,next?:string}} Lost */
-/** Nodes from before 0.3.0-rc.7 send only the text, and so does a job that made
+/** Nodes from before 0.3.0-rc.6 send only the text, and so does a job that made
  * its commit but could not publish it.
  * @type {[RegExp, FailureKind][]} */
 const texts = [
@@ -111,7 +111,7 @@ const fill = (words, { node, text, part }) =>
  * @returns {Lost|undefined} What happened, if the work was lost */
 function lossOf(end, { node, text }) {
   if (end === 'connection') {
-    // Up to 0.3.0-rc.6 the text named the node by its id.
+    // Up to 0.3.0-rc.5 the text named the node by its id.
     const name = /^(.{1,200}?) lost its connection$/.exec(text ?? '')?.[1];
     return { what: `${name ?? node ?? 'A node'} lost its connection` };
   }

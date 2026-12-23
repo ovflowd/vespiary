@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { pathExists } from '#core/fs.mjs';
@@ -12,6 +13,7 @@ import {
 } from './base-freshness.mjs';
 import { mergeBases, resolveCommit } from './branches.mjs';
 import { PermanentJobError } from './errors.mjs';
+import { chmodNoFollow } from './files.mjs';
 import { finalizeWorkspace } from './finalize.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { loadMerge } from './merge-work.mjs';
@@ -22,6 +24,7 @@ import {
   repairRepo,
   snapshotRepo,
 } from './repo-guard.mjs';
+import { readsHistory, shareHistory } from './review-history.mjs';
 import { TRACKING } from './tracking-refs.mjs';
 import { createWorkspaceContext } from './workspace-context.mjs';
 import {
@@ -131,7 +134,7 @@ const gitWorkspace = async (context, job, project, auth) => {
  * A file project's workspace: a worktree of its snapshot repository, which
  * the executor pulled just before. The repository has no remote: the job's
  * branch starts at the snapshot, and its changes go back only through an
- * approved write.
+ * approved write. Isolated, jobs cannot open that repository.
  *
  * @param {WorkspaceContext} context - The workspace context
  * @param {Job} job - The job
@@ -150,6 +153,9 @@ const snapshotWorkspace = async (context, job, project) => {
 
   context.gitDirs.set(repoDir, commonDir);
   if (context.isolated) {
+    // Also where a clone of an earlier project with this name was.
+    const folder = await realpath(repoDir);
+    await chmodNoFollow(folder, 0o700);
     await lockDown(context, commonDir);
   }
 
@@ -162,7 +168,7 @@ const snapshotWorkspace = async (context, job, project) => {
     commonDir,
   });
 
-  return {
+  const workspace = {
     cwd: worktree,
     root: worktree,
     isGit: true,
@@ -171,6 +177,11 @@ const snapshotWorkspace = async (context, job, project) => {
     commonDir,
     ...added,
   };
+  if (context.isolated && readsHistory(job)) {
+    await shareHistory(context, job, workspace);
+  }
+
+  return workspace;
 };
 
 /**
@@ -204,7 +215,11 @@ const folderWorkspace = async (context, job, project) => {
   }
 
   const { toplevel, subdir } = location;
-  const commonDir = await commonDirOf(context, toplevel);
+  // Isolated, a job can have written settings that name another top.
+  const commonDir = await commonDirOf(
+    context,
+    context.isolated ? project.source : toplevel
+  );
   if (context.isolated) {
     await assertLockedDown(context, commonDir);
   }

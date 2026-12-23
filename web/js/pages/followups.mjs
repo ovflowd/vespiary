@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
+import { Icon } from '../components/icons.mjs';
 import { Pagination } from '../components/pagination.mjs';
 import { RowAction } from '../components/row-actions.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
@@ -33,7 +34,7 @@ const columns = [
 ];
 /** A decision needs its question first. The rest is in Details. */
 const decisionColumns = [columns[0], 'Decision', 'Location', ACTIONS_COLUMN];
-/** Link to the daemon review policy. */
+/** Link to the daemon review policy, in a sentence. */
 const settings = () =>
   html`<a href=${href('/settings/swarm/review')}>Settings → Review</a>`;
 
@@ -100,7 +101,7 @@ function Header({ id, reload }) {
     title="Follow-ups"
     description="Defects that code reviews found and that no change fixed yet. Agents work through them. You decide only what they cannot."
   >
-    ${id ? html`<a href=${href('/followups')}>All follow-ups</a>` : isAdmin() && settings()}
+    ${id ? html`<a href=${href('/followups')}>All follow-ups</a>` : isAdmin() && html`<a class="button" href=${href('/settings/swarm/review')}><${Icon} name="settings" />Review settings</a>`}
     <${RowAction}
       labelled
       icon="refresh"

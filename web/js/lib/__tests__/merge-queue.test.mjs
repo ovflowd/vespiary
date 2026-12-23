@@ -102,8 +102,12 @@ it('counts active jobs and unfinished merges, raising the tone for failures', ()
   assert.equal(queueCounts({}, lanes).tone, 'warn');
 
   entries.push({ state: 'failed', category: 'Failed' });
-  const counts = queueCounts({ queued: 12, running: 3, leased: 1 }, lanes);
-  assert.equal(counts.active, 16);
+  const counts = queueCounts(
+    { queued: 12, running: 3, leased: 1, parked: 2, failed: 9 },
+    lanes
+  );
+  // As many as the active view lists, parked ones too.
+  assert.equal(counts.active, 18);
   assert.equal(counts.mergeText, '2 waiting to merge, 1 failed');
   assert.equal(counts.tone, 'danger');
 });

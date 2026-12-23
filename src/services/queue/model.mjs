@@ -3,11 +3,10 @@ import { z } from 'zod';
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { effort, validEffort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
+import { providerEffort } from '#config/provider-default.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
-import { MLX_PLATFORMS } from '#providers/local/constants.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 
-import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { fromJson, parseInput, toJson } from '../utils.mjs';
 import { accountFields, changeAccount } from './account.mjs';
 import {
@@ -15,6 +14,7 @@ import {
   accountEdit,
   schedulingMetadata,
 } from './metadata.mjs';
+import { validatePin } from './pin.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Actor, Job, QueueDeps } from '../types.d.ts' */
@@ -111,9 +111,19 @@ export const targetChoices = (
   const choose = (node = {}, previous) => {
     const defaultModel = project.model ?? node.model ?? fallback;
     const model = editedModel(input.model, previous, defaultModel);
+    // A set level that a job's own model lacks is passed over, not refused.
+    const own = Boolean(input.job && input.model);
     const defaultEffort = previous
       ? (previous.effort ?? null)
-      : (project.effort ?? node.effort ?? defaults?.effort ?? null);
+      : ([
+          project.effort,
+          node.effort,
+          defaults?.effort,
+          providerEffort(providers, provider, model),
+        ].find(
+          item =>
+            item && (!own || validEffort({ provider, model, effort: item }))
+        ) ?? null);
     const { effort: level = defaultEffort } = input;
     return { model, effort: level };
   };
@@ -309,44 +319,6 @@ export const validateProjectTargets = async (settings, current, overrides) => {
   if (overrides) {
     const config = await routing(settings);
     validateTargets(config, overrides, config, current);
-  }
-};
-
-/**
- * A pinned job must be leaseable on its node even after a provider change.
- * @param {QueueDeps} deps - Queue services
- * @param {string} nodeId - Pinned node
- * @param {string} provider - Requested provider
- * @param {string[]} labels - Required job labels
- */
-const validatePin = async ({ store }, nodeId, provider, labels) => {
-  const node = await store.get(
-    'SELECT platform, capabilities, labels FROM nodes WHERE id = ?',
-    [nodeId]
-  );
-  if (!node) {
-    return;
-  }
-  if (!runsAgents(node)) {
-    throw invalid(`Node ${nodeId} cannot run agent jobs`);
-  }
-  const available = fromJson(node.labels, []);
-  const missing = labels.filter(label => !available.includes(label));
-  if (missing.length) {
-    throw invalid(
-      `Node ${nodeId} lacks required labels: ${missing.join(', ')}`
-    );
-  }
-  const { platform } = node;
-  if (!platform) {
-    return;
-  }
-  if (
-    !runsProviderJobs(platform, provider) ||
-    (provider === 'mlx' &&
-      !MLX_PLATFORMS.some(host => host.startsWith(`${platform}-`)))
-  ) {
-    throw invalid(`Node ${nodeId} (${platform}) cannot run ${provider} jobs`);
   }
 };
 

@@ -111,7 +111,7 @@ export const AccountCard = ({
       ><${Avatar} name=${login ?? account.label} />${account.label}</span
     >`}
     subtitle=${login ? `@${login}` : undefined}
-    aside=${html`<${CheckBadge} check=${account.lastCheck} />`}
+    aside=${html`<${CheckBadge} connection check=${account.lastCheck} />`}
   >
     <div class="row">
       <span class="with-icon small"

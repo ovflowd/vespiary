@@ -207,11 +207,7 @@ export class HeadlessDriver {
    * resumed - The session it resumed
    * @returns {Promise<void>}
    */
-  async #recordTurn(
-    { adapter, account, settings },
-    result,
-    { sessionId, saved }
-  ) {
+  async #recordTurn({ adapter, account, build }, result, { sessionId, saved }) {
     const { runtime } = this;
     const accountId = account?.id ?? null;
     const usage = adapter.sessionUsage
@@ -228,7 +224,10 @@ export class HeadlessDriver {
     await runtime.recordTurn(usage.spent, result.windows, {
       adapter,
       accountId,
-      model: settings.model,
+      model: build.model ?? null,
+      effort: /** @type {import('./types.d.ts').Session['effort']} */ (
+        build.effort
+      ),
     });
   }
 

@@ -56,6 +56,7 @@ show` and the job's page say "Perplexity is disabled on" that node.
 
 ## Where the key goes
 
-A key that an agent prints stays readable in the job's log and result. Keep keys out of prompts, repository files and setup commands. A
+Vespiary [hides the key](security.md#keys-in-the-output-of-an-agent) in what an agent prints. Keep
+keys out of prompts, repository files and setup commands. A
 [review](providers.md) hands the key to the reviewer's OpenCode only: the project's setup command does
 not get it, and OpenCode settings in the reviewed commit do not apply.

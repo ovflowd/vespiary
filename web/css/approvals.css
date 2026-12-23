@@ -80,9 +80,20 @@
   }
   .approval
     .approval-header
-    :is(.approval-meta, .approval-actions, .approval-reason) {
+    :is(.approval-meta, .approval-quote, .approval-actions, .approval-reason) {
     grid-column: 2 / -1;
   }
+}
+.approval-quote {
+  display: grid;
+  gap: 0.15rem;
+  overflow-wrap: anywhere;
+}
+/* The bar runs as far as the requester's words do. */
+.approval-quote > blockquote {
+  margin: 0;
+  padding-inline-start: 0.6rem;
+  border-inline-start: 3px solid var(--border);
 }
 table.approval-rounds {
   width: auto;

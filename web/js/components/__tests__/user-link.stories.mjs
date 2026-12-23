@@ -145,8 +145,9 @@ export const Jobs = {
       ${[`token:job ${jobId}`, `job:${jobId}`, 'job:j_01ma4x5v3pxxekvtdmf97q', 'token:t_01ma4x5v3pxxekvtdmf97r', 'token=[redacted]', 'token:orchestrator'].map(actor => html`<div><${UserLink} actor=${actor} /></div>`)}
     </div>`,
   play: async ({ canvas, canvasElement }) => {
+    // A title is marked as a job's: it could be anyone's name.
     const links = await canvas.findAllByRole('link', {
-      name: 'Speed up the package build',
+      name: 'Job “Speed up the package build”',
     });
     await expect(links).toHaveLength(2);
     await expect(links[0]).toHaveAttribute('href', `#/jobs/${jobId}`);
@@ -158,6 +159,41 @@ export const Jobs = {
       url.startsWith('/jobs?')
     );
     await expect(lookups).toHaveLength(1);
+  },
+};
+
+const posing = ['the orchestrator', 'Vespiary', 'Claudio Wunder'].map(
+  (title, i) => ({ id: `j_01ma4x5v3pxxekvtdmf9${i}a`, title })
+);
+
+/**
+ * A job's title is chosen by whoever queued it. It is shown as the name of a
+ * job, so it never reads as the orchestrator, Vespiary or a person.
+ *
+ * @type {StoryObj<typeof UserLink>}
+ */
+export const JobsNamedLikeOthers = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ jobs: posing });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<div class="stack">
+      ${['token:orchestrator', 'vespiary', ...posing.map(job => `token:job ${job.id}`)].map(actor => html`<div>Asked by <${UserLink} actor=${actor} /></div>`)}
+    </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByRole('link', { name: 'Job “the orchestrator”' });
+    await expect(
+      [...canvasElement.querySelectorAll('.user-link .truncate')].map(
+        chip => chip.textContent
+      )
+    ).toEqual([
+      'the orchestrator',
+      'Vespiary',
+      'Job “the orchestrator”',
+      'Job “Vespiary”',
+      'Job “Claudio Wunder”',
+    ]);
   },
 };
 
@@ -274,7 +310,7 @@ export const EveryView = {
     const relation = canvas.getAllByRole('link', { name: 'Sub-job' })[0];
     await userEvent.hover(relation);
     await expect(relation).toHaveAccessibleDescription(
-      /^Created as a sub-job of .* by Speed up the package build on/
+      /^Created as a sub-job of .* by job “Speed up the package build” on/
     );
     await userEvent.unhover(relation);
   },
@@ -319,7 +355,7 @@ export const NarrowActors = {
         label.scrollWidth > label.clientWidth
       );
       await expect(chip.querySelectorAll('svg')).toHaveLength(
-        ['A job', 'review-autopilot'].includes(label.innerText) ? 1 : 0
+        ['A job', 'review autopilot'].includes(label.innerText) ? 1 : 0
       );
     }
     await expect(chips[0]).toHaveAccessibleDescription(/192.0.2.1 · Berlin/);

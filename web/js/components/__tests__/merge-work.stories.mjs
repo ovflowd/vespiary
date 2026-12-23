@@ -6,7 +6,14 @@ import { html } from '../../lib/html.mjs';
 import { MergeList } from '../../pages/merge-queue.mjs';
 import { MergeHead } from '../../pages/queue/merge-head.mjs';
 import { ConfirmHost } from '../dialog.mjs';
-import { entry, expectNoOverflow, lane, openQueue } from './merge-fixtures.mjs';
+import { main } from './card-spacing.mjs';
+import {
+  entry,
+  expectNoOverflow,
+  lane,
+  manyRetired,
+  openQueue,
+} from './merge-fixtures.mjs';
 
 /** @import { StoryObj } from '@storybook/preact-vite' */
 
@@ -172,6 +179,17 @@ function Queue({ entries, extra }) {
 export default {
   title: 'Pages/MergeQueueWork',
   component: MergeHead,
+  parameters: {
+    viewport: {
+      options: {
+        phone: {
+          name: '390 px',
+          styles: { width: '390px', height: '844px' },
+          type: 'mobile',
+        },
+      },
+    },
+  },
   beforeEach: ({ parameters, canvasElement }) =>
     openQueue(canvasElement, parameters.entries ?? all, parameters.query),
   render: (_, { parameters }) =>
@@ -264,6 +282,57 @@ export const Moving = {
 
 export const Everything = {};
 
+const quiet = [...stuck, fixes[0], ...manyRetired(296)];
+
+/** Nothing moves: the queue holds only failed work and history. The Failed
+ * chip counts the failed work, so the Active tab says only that it is empty.
+ * @type {StoryObj} */
+export const OnlyFailed = {
+  parameters: { entries: quiet },
+  decorators: [main],
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  play: async ({ canvas, canvasElement }) => {
+    const title = canvas.getByText('Nothing in the queue');
+    await expect(title).toBeVisible();
+    const { left, right } = title.getBoundingClientRect();
+    await expect((left + right) / 2).toBeCloseTo(window.innerWidth / 2, 0);
+    const card = /** @type {Element} */ (
+      canvasElement.querySelector('.merge-lane')
+    );
+    await expect(card.getBoundingClientRect().right).toBeLessThanOrEqual(
+      window.innerWidth
+    );
+    await expect(canvas.queryByText(/failed entr|failed work/i)).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /all/i })).toBeNull();
+    await expect(canvas.queryByRole('table')).toBeNull();
+    await expectNoOverflow(canvasElement);
+  },
+};
+
+/** The same queue on its Failed tab: both actions sit inside the card, under
+ * the chips and in line with them.
+ * @type {StoryObj} */
+export const FailedActions = {
+  parameters: { entries: quiet, query: '&state=failed' },
+  decorators: [main],
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  play: async ({ canvas, canvasElement }) => {
+    const chips = canvas
+      .getByRole('group', { name: 'Queue status' })
+      .getBoundingClientRect();
+    const retry = canvas
+      .getByRole('button', { name: 'Retry all' })
+      .getBoundingClientRect();
+    await expect(retry.left).toBeCloseTo(chips.left, 0);
+    await expect(retry.top).toBeGreaterThanOrEqual(chips.bottom);
+    await expect(
+      canvas.getByRole('button', { name: 'Remove all failed' })
+    ).toBeVisible();
+    await expect(canvas.queryByText(/failed entr/)).toBeNull();
+    await expectNoOverflow(canvasElement);
+  },
+};
+
 /** @type {StoryObj} */
 export const Switch = {
   parameters: { entries: moving },
@@ -349,7 +418,7 @@ export const RetryAllCounts = {
   parameters: { entries: fixes, query: '&state=failed' },
   decorators: [story => html`${story()}<${ConfirmHost} />`],
   play: async ({ canvas, canvasElement }) => {
-    await expect(canvas.getByText('6 failed entries')).toBeVisible();
+    await expect(canvas.queryByText(/failed entr/)).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Retry all' }));
     const screen = within(canvasElement.ownerDocument.body);
     const dialog = await screen.findByRole('dialog', {

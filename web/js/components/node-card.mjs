@@ -113,6 +113,18 @@ const HealthBadge = ({ health }) => {
 const tunnelDown = node => node.health !== 'stale' && tunnelDropped(node);
 
 /**
+ * A drained node takes no new jobs. It is still draining while some run on
+ * it; with none left, that word would read as if it hung.
+ *
+ * @param {{ node: any }} props - A drained node and the jobs it holds
+ * @returns {Markup} The badge
+ */
+const DrainBadge = ({ node }) =>
+  html`<${Badge} tone="warn" detail="Takes no new jobs until you choose Resume"
+    >${node.jobs?.length ? 'Draining' : 'Drained'}<//
+  >`;
+
+/**
  * Leader, draining and reachability badges of a node, after any its page
  * adds. A node whose tunnel is down says so instead of being online.
  *
@@ -124,7 +136,7 @@ const NodeBadges = ({ node, status }) =>
   html`<div class="row node-badges">
     ${status}
     ${node.leader ? html`<${Badge} tone="info" plain=${true}>Leader<//>` : null}
-    ${node.draining ? html`<${Badge} tone="warn">Draining<//>` : null}
+    ${node.draining ? html`<${DrainBadge} node=${node} />` : null}
     ${runsNoJobs(node) ? html`<${Badge} plain=${true} detail="Agents are off on this node">No jobs<//>` : null}
     ${tunnelDown(node) ? html`<${Badge} tone="warn" detail="Out of reach from here until its tunnel reconnects">Tunnel down<//>` : html`<${HealthBadge} health=${node.health} />`}
   </div>`;

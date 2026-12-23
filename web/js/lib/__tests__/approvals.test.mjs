@@ -10,6 +10,7 @@ import {
   byDeadline,
   decidedWhere,
   decisionText,
+  excerpt,
   headline,
   kindLabel,
   kindsLabelled,
@@ -173,6 +174,23 @@ describe('approval summaries', () => {
       headline('\nDeploy **acme-web** `v4.18.0` [notes](https://x.test)\nmore'),
       'Deploy acme-web v4.18.0 notes'
     );
+  });
+
+  it('quotes later paragraphs too', () => {
+    assert.equal(
+      excerpt('Restart the **cache**.\n\nThen drop `old_orders`.\n- today'),
+      'Restart the cache. Then drop old_orders. today'
+    );
+  });
+
+  it('ends in an ellipsis when it leaves text out, and only then', () => {
+    assert.equal(excerpt('a'.repeat(160)), 'a'.repeat(160));
+    assert.equal(excerpt('a'.repeat(161)), `${'a'.repeat(160)}…`);
+    assert.equal(
+      excerpt(`${'word '.repeat(40)}\n\nlast`),
+      `${'word '.repeat(32).trim()}…`
+    );
+    assert.equal(excerpt(`${'a'.repeat(159)}\u{1f41d}`), `${'a'.repeat(159)}…`);
   });
 
   it("reads a write back's heading as Vespiary words it", () => {

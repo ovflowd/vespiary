@@ -9,7 +9,7 @@ import { openFilters } from './open-filters.mjs';
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
 const filters =
-  'search=test&action=job.cancel&actor=cli&since=2026-01-01&until=2026-12-31';
+  'search=test&action=Cancelled+a+job&since=2026-01-01&until=2026-12-31';
 const entry = {
   at: Date.UTC(2026, 1, 1),
   actor: 'cli',
@@ -72,15 +72,16 @@ export const Live = {
     await expect(live.getBoundingClientRect().height).toBeLessThan(28);
     await expect(url).toBe(`/audit/stream?${filters}&after=au_2`);
     await openFilters(root);
-    const bar = canvas.getByRole('search');
-    // The search shows at all times, so only the other four count.
+    const bar = canvas.getByRole('group', { name: 'Audit log filters' });
+    // The search shows at all times, so only the other three count.
     await expect(bar.querySelector('.filters-toggle')).toHaveTextContent(
-      /^Filters 4$/
+      /^Filters 3$/
     );
-    const controls = [
-      ...bar.querySelectorAll('input,button:not(.filters-toggle)'),
-    ];
-    await expect(controls).toHaveLength(7);
+    // Each applies as it changes, so no button does.
+    await expect(bar.querySelector('.primary')).toBeNull();
+    const clear = canvas.getByRole('button', { name: 'Clear' });
+    const controls = [...bar.querySelectorAll('input,select'), clear];
+    await expect(controls).toHaveLength(5);
     const height =
       Number.parseFloat(getComputedStyle(document.documentElement).fontSize) *
       2.4;
@@ -91,13 +92,8 @@ export const Live = {
         bar.getBoundingClientRect().right + 1
       );
     }
-    const filter = canvas.getByText('Filter');
-    await expect(filter).toHaveClass('primary');
     const search = getComputedStyle(canvas.getByLabelText('Search'));
-    for (const control of [
-      ...bar.querySelectorAll('input'),
-      canvas.getByText('Clear'),
-    ]) {
+    for (const control of [...bar.querySelectorAll('input'), clear]) {
       const style = getComputedStyle(control);
       await expect(style.border).toBe(search.border);
       await expect(style.borderRadius).toBe(search.borderRadius);
@@ -161,5 +157,157 @@ export const Scrolled = {
     await expect(root).not.toHaveTextContent('test-au_60');
     await userEvent.click(pill);
     await canvas.findByText('test-au_60');
+  },
+};
+
+/** Every column says something the others do not, in words.
+ * @type {StoryObj<typeof AuditPanel>} */
+export const Words = {
+  beforeEach: () => {
+    const get = /** @type {ReturnType<typeof spyOn>} */ (
+      /** @type {unknown} */ (api.get)
+    );
+    get.mockImplementation(async (/** @type {string} */ path) => ({
+      entries: path.startsWith('/audit')
+        ? [
+            {
+              ...entry,
+              id: 'au_9',
+              action: 'decision.answer',
+              target: 'P4MX',
+              data: {
+                option: 'Land tested commit',
+                note: 'Checked',
+                selfApproved: true,
+                onlyApprover: true,
+              },
+            },
+            {
+              ...entry,
+              id: 'au_8',
+              action: 'approval.approve',
+              target: 'R2DN',
+              data: {
+                kind: 'updates.system',
+                selfDecision: true,
+                selfApproved: true,
+              },
+            },
+            {
+              ...entry,
+              id: 'au_7',
+              action: 'source.remote.create',
+              target: 'fr_01m9cxvt68hxnstd9wpa2s',
+              data: { kind: 'sftp', name: 'web-prod' },
+            },
+            {
+              ...entry,
+              id: 'au_6',
+              action: 'integration.terms',
+              target: 'scp',
+              data: { kind: 'scp', person: 'cli' },
+            },
+            {
+              ...entry,
+              id: 'au_4',
+              action: 'token.create',
+              target: 't_01m9cxvt68hxnstd9wpa2s',
+              data: { label: 'ops-deploy', role: 'admin' },
+            },
+            {
+              ...entry,
+              id: 'au_3',
+              action: 'job.enqueue',
+              target: 'j_01m9cxvt68hxnstd9wpa2s',
+              data: { title: 'Tidy the build' },
+            },
+            {
+              ...entry,
+              id: 'au_5',
+              action: 'approval.request',
+              target: 'K7QF',
+              data: { kind: 'orchestrator.decision', urgent: false },
+            },
+          ]
+        : [],
+      next: null,
+    }));
+  },
+  play: async ({ canvasElement: root }) => {
+    const canvas = within(root);
+    const cells = async (/** @type {string} */ title) => {
+      const action = await canvas.findByRole('cell', { name: title });
+      const row = action.closest('tr');
+      return [
+        row?.querySelector('[data-label="Target"]')?.textContent?.trim(),
+        ...Array.from(row?.querySelectorAll('.badge') ?? [], badge =>
+          badge.textContent?.trim()
+        ),
+      ];
+    };
+    const added = await cells('Added a file remote');
+    await expect(added).toEqual(['web-prod', 'Kind: sftp']);
+    // A record that is gone has no name to load: the row keeps the recorded one.
+    const token = await cells('Created a token');
+    await expect(token).toEqual(['Token', 'Label: ops-deploy', 'Role: admin']);
+    const queued = await cells('Queued a job');
+    await expect(queued).toEqual(['Job', 'Title: Tidy the build']);
+    const terms = await cells('Accepted terms');
+    await expect(terms).toEqual(['SCP server']);
+    const asked = await cells('Requested approval');
+    await expect(asked).toEqual(['K7QF', 'Decision']);
+    const landed = await cells('Answered a decision');
+    await expect(landed).toEqual([
+      'P4MX',
+      'Self-approved',
+      'Option: Land tested commit',
+    ]);
+    const marks = canvas.getAllByText('Self-approved', { selector: '.badge' });
+    await expect(marks).toHaveLength(2);
+    for (const mark of marks) {
+      await expect(mark).toBeVisible();
+      await expect(mark.scrollWidth).toBeLessThanOrEqual(mark.clientWidth);
+    }
+    // A mark does not push the time of its row away from the others'.
+    const ends = Array.from(
+      root.querySelectorAll('tbody [data-label="When"]'),
+      time => Math.round(time.getBoundingClientRect().right)
+    );
+    await expect(new Set(ends).size).toBe(1);
+    const own = await cells('Approved a request');
+    await expect(own).toEqual([
+      'R2DN',
+      'Self-approved',
+      'Upgrade system packages',
+    ]);
+    await expect(root).not.toHaveTextContent('orchestrator.decision');
+    await openFilters(root);
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'Action' }),
+      'Added a person'
+    );
+    await expect(location.value.query.get('action')).toBe('Added a person');
+  },
+};
+
+/** A link can filter by words the table does not have.
+ * @type {StoryObj<typeof AuditPanel>} */
+export const OtherWords = {
+  beforeEach: () => {
+    location.value = {
+      ...location.value,
+      query: new URLSearchParams('action=Passkey+add'),
+    };
+  },
+  play: async ({ canvasElement: root }) => {
+    const canvas = within(root);
+    await openFilters(root);
+    const action = canvas.getByRole('combobox', { name: 'Action' });
+    await expect(action).toHaveValue('Passkey add');
+    await userEvent.selectOptions(action, 'Added a person');
+    await expect(action).toHaveValue('Added a person');
+    await expect(
+      within(action).queryByRole('option', { name: 'Passkey add' })
+    ).toBeNull();
   },
 };

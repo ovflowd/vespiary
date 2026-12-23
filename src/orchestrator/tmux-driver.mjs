@@ -120,7 +120,15 @@ export class TmuxDriver {
       credential: account?.fingerprint,
     };
     const gated = build.gateCommand !== null;
-    const target = launchTarget({ ...settings, mode: 'tmux' });
+    const target = {
+      ...launchTarget({ ...settings, mode: 'tmux' }),
+      // Told apart from a chosen model, yet not what the CLI picks by itself.
+      ...(!settings.model && build.model && { defaultModel: build.model }),
+      ...(!settings.effort &&
+        build.effort && {
+          defaultEffort: /** @type {Session['effort']} */ (build.effort),
+        }),
+    };
     await saveStart(runtime, adapter.id, {
       target,
       ...login,

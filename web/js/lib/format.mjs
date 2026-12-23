@@ -336,7 +336,9 @@ export const providerLabel = id =>
  * @returns {string} e.g. `Slack`, or the id when unknown
  */
 export const platformLabel = id =>
-  PLATFORMS.find(platform => platform.id === id)?.label ?? id;
+  id === 'web'
+    ? 'Dashboard chat'
+    : (PLATFORMS.find(platform => platform.id === id)?.label ?? id);
 
 /** Express elapsed time in at most two units.
  * @param {number} ms - Session duration

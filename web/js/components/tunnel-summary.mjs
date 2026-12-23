@@ -102,7 +102,7 @@ const Satellite = ({ node }) =>
 const Satellites = ({ view }) => {
   const { items, paging } = useWindowedList(view.satellites, '', 12);
   return html`<${Card} title="Satellites">
-    ${!view.connected ? html`<p>No satellites connected</p>` : null}
+    ${!items.length && html`<p class="muted">No satellite has joined yet.</p>`}
     ${
       items.length
         ? html`<${DataTable}
@@ -390,7 +390,7 @@ const Hub = ({ view }) => {
  */
 export const TunnelSummary = ({ view, onAdd, error }) => {
   const add = html`<button type="button" class="primary" onClick=${onAdd}>
-    <${Icon} name="plus" />Add a node
+    <${Icon} name="plus" />Add node
   </button>`;
   const hub = view?.transport === 'hub';
   const loading = !view && !error;

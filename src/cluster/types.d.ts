@@ -285,6 +285,8 @@ export interface TunnelStart {
    * Asked before every connection.
    */
   announce?: () => boolean | Promise<boolean>;
+  /** Give up a connection that is not open after this long, for tests. */
+  openMs?: number;
   retryMinMs?: number;
   retryMaxMs?: number;
   /** Reconnect after this long without a ping from the primary. */

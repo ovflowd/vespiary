@@ -102,6 +102,10 @@ export interface Session extends Omit<OrchestratorSpec, 'id' | 'enabled'> {
   credential?: string | null;
   startedAt: number;
   reason: string;
+  /** The model its provider's settings gave, when none was chosen. */
+  defaultModel?: string;
+  /** The level its provider's settings gave, when none was chosen. */
+  defaultEffort?: OrchestratorSpec['effort'];
   /** Started with the PreToolUse gate, which only a new session can add or drop. */
   gated: boolean;
   staleHooks?: boolean;

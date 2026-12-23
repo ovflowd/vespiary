@@ -15,6 +15,7 @@ import { describe, it } from 'node:test';
 
 import { MINUTE_MS } from '#core/constants.mjs';
 import { readJson } from '#core/fs.mjs';
+import { KeyMask } from '#core/key-mask.mjs';
 import { withTimeout } from '#core/schedule.mjs';
 import {
   createExecutorHarness,
@@ -337,6 +338,7 @@ describe('checking the jobs of a node', () => {
       /** @type {any} */ ({
         spec: { attempt: 'first', model: null, command: 'agent', cwd: '/' },
         env: {},
+        mask: new KeyMask(),
       }),
       {
         exit: { code: 0, signal: null, spawnError: null },

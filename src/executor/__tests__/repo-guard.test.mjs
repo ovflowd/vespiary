@@ -253,20 +253,34 @@ describe('lockDown', () => {
   });
 });
 
+const { lstat: realLstat } = fs;
+
+/** @type {(() => void)[]} */
+const replaced = [];
+
 /**
- * Replaces file operations until the test ends.
+ * Replaces file operations until the test ends. Not with `t.mock`: where a test
+ * replaces one twice, it puts the first stand-in back at the end. Later tests
+ * would then see another owner of every file with the same inode.
  *
  * @param {TestContext} t
  * @param {[any, string, (this: any, ...args: any[]) => Promise<any>][]} methods
  */
 const replace = (t, methods) => {
   for (const [object, name, method] of methods) {
-    t.mock.method(object, name, method);
+    const before = object[name];
+    object[name] = method;
+    replaced.push(() => {
+      object[name] = before;
+    });
   }
   syncBuiltinESMExports();
   t.after(() => {
-    t.mock.restoreAll();
+    for (const restore of replaced.splice(0).toReversed()) {
+      restore();
+    }
     syncBuiltinESMExports();
+    assert.equal(fs.lstat, realLstat);
   });
 };
 

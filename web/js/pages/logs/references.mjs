@@ -1,4 +1,4 @@
-import { actorJob, actorOf, actorText } from '../../lib/actors.mjs';
+import { actorJob, actorOf, actorText, quoted } from '../../lib/actors.mjs';
 import { scrubText } from '../../lib/log-text.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import {
@@ -13,7 +13,13 @@ import {
 
 /** @typedef {import('../security/names.mjs').Names} Names */
 /** @import {Part} from '../../components/log-table.mjs' */
-/** @typedef {{parts: Part[], href?:string, label?:string}} Message */
+/**
+ * @typedef {object} Message
+ * @property {Part[]} parts - What it was about
+ * @property {Part[]} [by] - Who did it, kept apart from names others chose
+ * @property {string} [href] - Its page
+ * @property {string} [label] - Its heading
+ */
 
 /**
  * @param {LogEntry['subject']} subject - Event subject
@@ -144,12 +150,24 @@ export const who = (actor, names) => {
   if (id) {
     const name = label(names, id);
     if (id.startsWith('j_')) {
-      return name ?? 'A job';
+      return name ? `Job ${quoted(name)}` : 'A job';
     }
     return name ? `Person “${name}”` : 'A person';
   }
   return actorText(actor, job => label(names, dataId('jobId', job)));
 };
+
+/** What {@link who} writes itself. A name can start with the same words. */
+const OWN_START =
+  /^(?:(?:Passkey|Person|Token)(?= “)|An(?= OAuth client$)|A(?= (?:job|person)$)|Someone$)/;
+
+/**
+ * Who, as it reads after a comma.
+ * @param {string} name - From {@link who}
+ * @returns {string} e.g. `passkey “Laptop”`
+ */
+export const inside = name =>
+  name.replace(OWN_START, start => start.toLowerCase());
 
 /**
  * A job reference anywhere in a message.

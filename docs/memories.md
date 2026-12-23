@@ -122,7 +122,9 @@ project with the `memory_add` [tool](mcp.md#memory-tools). No job receives a
 suggestion before a person accepts it. The number beside **Memory** in the
 sidebar counts those waiting for you. Choose **Suggested** to follow the source
 job, edit a suggestion, accept it or discard it. You accept the exact text on
-the card. If the job edited it meanwhile, the card shows the new text first.
+the card, and the dashboard asks first with that text. It also asks before it
+discards one, which removes it for good. If the job edited it meanwhile, the
+card shows the new text first.
 
 At most 10 suggestions of one job wait at a time, and at most 100 in one place.
 Vespiary refuses a suggestion that repeats a note there. With
@@ -130,7 +132,8 @@ Vespiary refuses a suggestion that repeats a note there. With
 
 Jobs often learn the same thing. A card says so when its note shares most of
 its words with an earlier one in the same place. Choose **Merge** to put the
-note's title and text below the earlier note's text and add its tags. Nothing
+note's title and text below the earlier note's text and add its tags. For a
+suggestion the dashboard asks first. Nothing
 is left out, so shorten the merged note with **Edit** if it says something
 twice. It keeps the later expiry date, or none if either note had none.
 

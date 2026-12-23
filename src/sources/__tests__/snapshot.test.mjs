@@ -134,7 +134,10 @@ for (const [label, kind] of Object.entries(KINDS)) {
         remote.kind === 'scp'
       );
       assert.ok(first.skipped.some(entry => entry.path === '.git'));
-      const tracked = await git.run(['ls-files'], { cwd: repoDir });
+      const tracked = await git.run(
+        ['ls-tree', '-r', '--name-only', first.commit],
+        { cwd: repoDir }
+      );
       assert.deepEqual(tracked.trim().split('\n').toSorted(), [
         '.gitignore',
         'css/site.css',

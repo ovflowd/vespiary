@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
-import { DialogActions, Modal } from '../components/dialog.mjs';
+import { confirmAction, DialogActions, Modal } from '../components/dialog.mjs';
 import { DraftStatus } from '../components/draft-status.mjs';
 import { SelectField, TextField } from '../components/fields.mjs';
 import { MarkdownField } from '../components/markdown-field.mjs';
+import { Snippet } from '../components/snippet.mjs';
 import { TagInput, mergeTags } from '../components/tag-input.mjs';
 import { api } from '../lib/api.mjs';
 import { useSubmit } from '../lib/hooks.mjs';
@@ -12,6 +13,63 @@ import { scopes } from '../lib/memory-filters.mjs';
 import { draftFields, useDraftForm } from '../lib/use-draft-form.mjs';
 
 /** @import {Project} from '../components/project-link.mjs' */
+/** @import {Markup} from '../types.d.ts' */
+
+/**
+ * What a suggestion says, for the dialog that asks before it is put to use.
+ *
+ * @param {{item:any,children:Markup}} props - Suggestion and what the change does
+ */
+const Suggested = ({ item, children }) =>
+  html`<p><strong class="break-anywhere">${item.title}</strong></p>
+    <${Snippet} text=${item.body} caption="Exact text" compact=${true} />
+    <p class="muted small">${children}</p>`;
+
+/**
+ * Asks before a change that a second press or click must not make: a delete,
+ * a suggestion that jobs receive from then on, and one that is discarded for
+ * good. The card below moves up once one is decided.
+ *
+ * @param {string} action - Row operation
+ * @param {any} item - Target memory
+ * @returns {Promise<boolean>} True when confirmed, or nothing to ask
+ */
+export const confirmChange = async (action, item) => {
+  if (action === 'delete') {
+    return confirmAction({
+      title: 'Delete memory?',
+      body: 'This permanently removes the memory.',
+      confirmLabel: 'Delete',
+    });
+  }
+  if (item.status !== 'pending') {
+    return true;
+  }
+  if (action === 'approve') {
+    return confirmAction({
+      title: 'Accept this suggestion?',
+      body: html`<${Suggested} item=${item}>Jobs receive it from now on.<//>`,
+      confirmLabel: 'Accept',
+    });
+  }
+  if (action === 'reject') {
+    return confirmAction({
+      title: 'Discard this suggestion?',
+      body: html`<${Suggested} item=${item}>This permanently removes it.<//>`,
+      confirmLabel: 'Discard',
+    });
+  }
+  if (action === 'merge') {
+    return confirmAction({
+      title: 'Merge this suggestion?',
+      body: html`<${Suggested} item=${item}
+        >It goes below the text of ${item.repeats?.title}.<//
+      >`,
+      confirmLabel: 'Merge',
+    });
+  }
+  return true;
+};
 
 /** @param {{projects:Project[],value:string,onChange:(v:string)=>void,filter?:boolean,label?:string}} props - Visible destinations */
 export const ProjectPicker = ({

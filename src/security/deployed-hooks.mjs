@@ -15,6 +15,8 @@ import { hookEntry, hookPaths } from './hook-entry.mjs';
 export const RECOVERY =
   'Restore trusted ownership and permissions on the daemon bin links and their targets, run sudo systemctl restart vespiary (systemctl --user restart vespiary for a user service), then vespiary orchestrator restart and vespiary doctor.';
 
+const JOB_SETTINGS = 'claude-settings.json';
+
 /** @typedef {{gate:string|null,statusLine:string|null}} Commands */
 
 /**
@@ -248,6 +250,65 @@ const preflight = async (home, user) => {
 };
 
 /**
+ * Whether a job has no settings because its agent has ended. They go first, and
+ * its state when the work is saved.
+ *
+ * @param {string} dir - The job's folder
+ * @param {string} file - Its state
+ * @param {any} state - What that said before
+ * @returns {Promise<boolean>} False while the agent needs them
+ */
+const hasEnded = async (dir, file, state) => {
+  const settings = await pathExists(join(dir, JOB_SETTINGS));
+  if (settings) {
+    return false;
+  }
+  const now = await readJsonFile(file);
+  const status = await pathExists(join(dir, 'status.json'));
+
+  return status || now?.phase !== 'launched' || now.attempt !== state.attempt;
+};
+
+/**
+ * @param {string} home - Daemon home
+ * @param {string|null} user - Daemon account
+ * @param {string|null} agent - Isolated job account
+ * @returns {Promise<string[]>} Problems in the settings of running jobs
+ */
+const jobProblems = async (home, user, agent) => {
+  const problems = [];
+  const states = join(home, 'executor');
+  const names = await readdir(states).catch(missingDirectory);
+  for (const name of names) {
+    if (!name.endsWith('.json')) {
+      continue;
+    }
+    const file = join(states, name);
+    const state = await readJsonFile(file);
+    if (state?.phase !== 'launched' || state.job?.provider !== 'claude') {
+      continue;
+    }
+    const dir = join(home, 'jobs', name.slice(0, -5));
+    const problem = await hookProblem(join(dir, JOB_SETTINGS), {
+      home,
+      scope: 'job',
+      expected: state.hookCommands,
+      user: agent ?? user,
+      daemon: user,
+    });
+    if (!problem) {
+      continue;
+    }
+    const ended = await hasEnded(dir, file, state);
+    if (!ended) {
+      problems.push(problem);
+    }
+  }
+
+  return problems;
+};
+
+/**
  * @param {string} home - Daemon home
  * @param {string|null} user - Daemon account
  * @param {string|null} agent - Isolated job account
@@ -273,33 +334,8 @@ export const deployedProblems = async (home, user, agent) => {
         }
       }
     }
-    const states = join(home, 'executor');
-    const names = await readdir(states).catch(missingDirectory);
-    for (const name of names) {
-      if (!name.endsWith('.json')) {
-        continue;
-      }
-      const state = await readJsonFile(join(states, name));
-      if (state?.phase !== 'launched' || state.job?.provider !== 'claude') {
-        continue;
-      }
-      const path = join(
-        home,
-        'jobs',
-        name.slice(0, -5),
-        'claude-settings.json'
-      );
-      const problem = await hookProblem(path, {
-        home,
-        scope: 'job',
-        expected: state.hookCommands,
-        user: agent ?? user,
-        daemon: user,
-      });
-      if (problem) {
-        problems.push(problem);
-      }
-    }
+    const jobs = await jobProblems(home, user, agent);
+    problems.push(...jobs);
   } catch (error) {
     problems.push(/** @type {Error} */ (error).message);
   }

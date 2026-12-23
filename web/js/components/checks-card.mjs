@@ -66,7 +66,7 @@ const Report = props => {
           toggle=${() => setOpen(!open)}
         />
         ${checkedAt === 0 && html`<span class="muted small">Not checked yet</span>`}
-        ${checkedAt ? html`<span class="muted small">checked <${Time} at=${checkedAt} /></span>` : null}
+        ${checkedAt ? html`<span class="muted small">Checked <${Time} at=${checkedAt} /></span>` : null}
       </div>
       <div class="row">
         <${ActionButton} class="small" disabled=${loading} onClick=${reload}

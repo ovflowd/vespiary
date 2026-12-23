@@ -185,7 +185,7 @@ const updateRefs = async (context, repoDir, refs) => {
  * @returns {Promise<string | null>} Where to reach it until then, or null if
  * there is no folder
  */
-export const openFolder = async (stack, path) => {
+const openFolder = async (stack, path) => {
   const info = await lstatOrNull(path);
   if (!info?.isDirectory()) {
     return null;

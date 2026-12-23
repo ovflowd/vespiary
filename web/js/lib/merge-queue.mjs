@@ -156,6 +156,18 @@ export const triesText = ({ tries, retryAt }, now) => {
   return `Try ${tries.used}${limit}${next}`;
 };
 
+/** The states of a job that the queue's active view lists. */
+const ACTIVE = ['queued', 'leased', 'running', 'parked'];
+
+/**
+ * Jobs that have not ended, as many as the active view lists.
+ *
+ * @param {Record<string,number>} jobs - Job totals by state
+ * @returns {number} Their number
+ */
+export const activeJobs = jobs =>
+  ACTIVE.reduce((sum, state) => sum + (jobs[state] ?? 0), 0);
+
 /**
  * Totals for the queue badges, counting unfinished merges apart from failures.
  *
@@ -163,7 +175,7 @@ export const triesText = ({ tries, retryAt }, now) => {
  * @param {any[]} [lanes] - Visible merge lanes
  */
 export function queueCounts(jobs = {}, lanes = []) {
-  const active = (jobs.queued ?? 0) + (jobs.running ?? 0) + (jobs.leased ?? 0);
+  const active = activeJobs(jobs);
   const unfinished = lanes.flatMap(lane =>
     /** @type {any[]} */ (lane.entries)
       .filter(entry => pending(entry) && entry.category !== 'Failed')

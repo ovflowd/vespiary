@@ -49,25 +49,41 @@ const placesOf = control => {
 };
 
 /**
- * The control that takes over from one that is gone: the one at its place in
- * its own row, else in the next row, else in the one before.
+ * Gives focus to a row itself, not to a button in it: a key that is still
+ * held presses nothing there, so one press never acts on the next row too.
+ *
+ * @param {HTMLElement} row - The row or card
+ */
+const focusRow = row => {
+  if (!row.hasAttribute('tabindex')) {
+    row.setAttribute('tabindex', '-1');
+  }
+  row.focus({ preventScroll: true });
+};
+
+/**
+ * What takes over from a control that is gone: the control at its place in
+ * its own row, else that row. When the row is gone too, the next row, else
+ * the one before, else the row around them. Never a control of another row.
  *
  * @param {ReturnType<typeof placesOf>} places - Where it was
- * @returns {Element | undefined} The control
+ * @returns {Element | undefined} The control or the row
  */
 const successor = places => {
-  for (const { row, place, beside } of places) {
-    const rows = row.isConnected ? [row] : beside.filter(at => at.isConnected);
-    for (const next of rows) {
-      const controls = controlsIn(next);
-      const found = [
-        controls[place],
-        ...controls.slice(0, place).toReversed(),
-        ...controls.slice(place + 1),
-      ].find(canFocus);
-      if (found) {
-        return found;
-      }
+  const [own] = places;
+  if (own?.row.isConnected) {
+    const controls = controlsIn(own.row);
+    const found = [
+      controls[own.place],
+      ...controls.slice(0, Math.max(own.place, 0)).toReversed(),
+      ...controls.slice(own.place + 1),
+    ].find(canFocus);
+    return found ?? own.row;
+  }
+  for (const { row, beside } of places) {
+    const next = row.isConnected ? row : beside.find(canFocus);
+    if (next) {
+      return next;
     }
   }
   return undefined;
@@ -75,8 +91,8 @@ const successor = places => {
 
 /**
  * Keeps the keyboard's place when a refresh moves, replaces or removes the
- * control that has focus: the browser would send it to the top of the page. A
- * press elsewhere and another window taking over do give focus up.
+ * control or row that has focus: the browser would send it to the top of the
+ * page. A press elsewhere and another window taking over do give focus up.
  *
  * @returns {void}
  */
@@ -88,7 +104,7 @@ export const useKeepFocus = () => {
       if (
         event.relatedTarget ||
         pointerPressed() ||
-        !control.matches(CONTROLS)
+        !control.matches(`${CONTROLS}, ${ROWS}`)
       ) {
         return;
       }
@@ -99,8 +115,10 @@ export const useKeepFocus = () => {
           return;
         }
         const next = control.isConnected ? control : successor(places);
-        if (canFocus(next)) {
+        if (canFocus(next) && next.matches(CONTROLS)) {
           next.focus({ preventScroll: true });
+        } else if (canFocus(next)) {
+          focusRow(next);
         }
       });
     };
@@ -128,7 +146,8 @@ export const focusMoved = row => {
 
 /**
  * Remember display order before a refresh removes the active row. Prefer
- * the next available action, then work backwards at the end of the list.
+ * the next row with an available action, then work backwards at the end of
+ * the list. The row gets focus, not its action.
  * @param {string} rows - Selector for keyed rows
  * @param {string} id - Row being changed
  * @param {string} action - Controls within each row
@@ -147,11 +166,12 @@ export const afterRow = (rows, id, action, heading) => {
       return;
     }
     for (const row of neighbors) {
-      for (const target of row.querySelectorAll(action)) {
-        if (canFocus(target)) {
-          target.focus({ preventScroll: true });
-          return;
-        }
+      if (
+        canFocus(row) &&
+        Array.from(row.querySelectorAll(action)).some(canFocus)
+      ) {
+        focusRow(row);
+        return;
       }
     }
     (heading ?? document.getElementById('page-title'))?.focus({

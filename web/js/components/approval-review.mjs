@@ -1,7 +1,12 @@
+import { useState } from 'preact/hooks';
+
 import { DASH, plural, reviewVerdictLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { CopyButton } from './buttons.mjs';
+import { Modal } from './dialog.mjs';
+import { LogBox } from './log-box.mjs';
 import { Markdown } from './markdown.mjs';
 import { Badge } from './ui.mjs';
 
@@ -110,4 +115,41 @@ export function ReviewDetails({ detail }) {
       html`<strong>Minor findings</strong>
         <pre>${detail.minors.join('\n\n')}</pre>`
     }`;
+}
+
+/** @param {{approval:any}} props - Raw evidence */
+const RawDetail = ({ approval }) => {
+  const [open, setOpen] = useState(false);
+  const text = open ? JSON.stringify(approval.detail, null, 2) : '';
+  return html`<button
+      type="button"
+      class="small ghost"
+      onClick=${() => setOpen(true)}
+    >
+      Raw details
+    </button>
+    ${open && html`<${Modal} open title=${`Raw details · ${approval.ref}`} onClose=${() => setOpen(false)} actions=${html`<${CopyButton} text=${text} label="Copy JSON" />`}><${LogBox} label="Approval JSON" text=${text} /><//>`}`;
+};
+
+/** @param {{approval:any}} props - Command or tool inputs, and underlying request data */
+export function Evidence({ approval: a }) {
+  return html`
+    ${
+      typeof a.detail?.command === 'string' &&
+      html`<strong>Command</strong>
+        <${LogBox} label="Command" text=${a.detail.command} />`
+    }
+    ${
+      a.kind === 'mcp-server' &&
+      a.detail?.tool &&
+      html`${
+          a.detail.description !== a.summary &&
+          html`<strong>Untrusted tool description</strong>
+            <p>${a.detail.description}</p>`
+        }
+        <strong>Arguments</strong>
+        <pre>${JSON.stringify(a.detail.arguments, null, 2)}</pre>`
+    }
+    ${isAdmin() && a.detail && Object.keys(a.detail).length > 0 && html`<${RawDetail} approval=${a} />`}
+  `;
 }

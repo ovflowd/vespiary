@@ -46,7 +46,8 @@ const toggle = event => {
 };
 
 /**
- * Display only the number of outstanding actions.
+ * Display the number of outstanding actions, or without one a dot for unread
+ * activity.
  * @returns {Markup} Bell
  */
 export const Bell = () => {
@@ -63,7 +64,7 @@ export const Bell = () => {
   >
     <${Icon} name="bell" />
     ${count ? html`<span class="count" aria-hidden="true">${count}</span>` : null}
-    ${activityUnread && html`<span class="inbox-dot" aria-hidden="true"></span>`}
+    ${!count && activityUnread && html`<span class="inbox-dot" aria-hidden="true"></span>`}
   <//>`;
 };
 

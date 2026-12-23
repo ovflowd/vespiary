@@ -179,7 +179,7 @@ export const Identities = {
     }
     // A requester's kind stays as typed, so it cannot pass for Vespiary's.
     await expect(canvas.getAllByText('git.push')[0]).toBeVisible();
-    await expect(canvas.getByText('review-autopilot')).toBeVisible();
+    await expect(canvas.getByText('review autopilot')).toBeVisible();
   },
 };
 
@@ -271,7 +271,7 @@ export const ExportMatching = {
         approvalId: ALL[0].id,
         request: ALL[0].summary,
         choice: 'Another round',
-        requester: ALL[0].requestedBy,
+        requester: 'review autopilot',
         decider: 'Linux PC',
         decidedAt: new Date(ALL[0].decidedAt).toISOString(),
         sha: 'a'.repeat(40),

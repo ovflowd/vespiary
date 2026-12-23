@@ -158,7 +158,7 @@ export const Kinds = {
     await expect(canvasElement.querySelector('.request-row button')).toBeNull();
     const [sender] = canvas.getAllByText('Worker');
     await expect(sender.scrollWidth).toBeLessThanOrEqual(sender.clientWidth);
-    await userEvent.click(canvas.getByRole('tab', { name: 'Needs you (1)' }));
+    await userEvent.click(canvas.getByRole('tab', { name: 'Needs you 1' }));
     await waitFor(() =>
       expect(canvas.queryByText('Missing dependency')).toBeNull()
     );
@@ -337,7 +337,7 @@ export const ManyWaiting = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const queued = await canvas.findByRole('tab', { name: 'Waiting (75)' });
+    const queued = await canvas.findByRole('tab', { name: 'Waiting 75' });
     await expect(queued).toHaveAttribute('aria-selected', 'true');
     const request = await canvas.findByText('Review request 1');
     await expect(request).toBeVisible();
@@ -737,7 +737,7 @@ export const CloseInPlace = {
     const canvas = within(canvasElement);
     const close = await canvas.findByRole('button', { name: 'Close' });
     const title = await canvas.findByText('Request 18');
-    const next = title.closest('a');
+    const next = title.closest('.request-row');
     const list = title.closest('.request-list');
     const phone = window.innerWidth < 600;
     next?.scrollIntoView({ block: 'center' });

@@ -4,6 +4,7 @@ import { TargetFields } from '../../components/model-picker.mjs';
 import { ProviderFallback } from '../../components/provider-fallback.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { MODE_OPTIONS } from '../../lib/setting-names.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 
@@ -19,10 +20,6 @@ const INITIAL = {
   effort: '',
   mode: 'tmux',
 };
-const MODE_OPTIONS = [
-  { value: 'tmux', label: 'tmux (long-lived session)' },
-  { value: 'headless', label: 'headless (one turn per wake-up)' },
-];
 
 /** @param {any} draft - The form's values, empty where nothing was chosen */
 const orchestratorOf = ({ account, effort, model, ...draft }) => ({

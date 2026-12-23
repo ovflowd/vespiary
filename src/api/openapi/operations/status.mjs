@@ -148,7 +148,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Read the audit log',
     description:
-      'Admin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.',
+      'Admin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. Search actor, action or target. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.',
     roles: ADMIN,
     query: auditQuery,
   },

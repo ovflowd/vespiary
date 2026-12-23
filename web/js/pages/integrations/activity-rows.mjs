@@ -120,22 +120,24 @@ export const toLogRow = (row, names) => {
   const { text, failed } = eventOf(row.event);
   const name = nameOf(row, names);
   const description = name + changeOf(row, name);
-  /** @type {Part[]} */
-  const parts = [description];
-  if (row.action) {
-    parts.push(', by ', {
-      text: '',
-      personId: row.actorPersonId ?? '',
-      actor: row.actor,
-      via: row.via,
-    });
-  }
+  /** @type {Part[] | undefined} */
+  const author = row.action
+    ? [
+        {
+          text: '',
+          personId: row.actorPersonId ?? '',
+          actor: row.actor,
+          via: row.via,
+        },
+      ]
+    : undefined;
   return {
     id: row.id ?? `${row.at} ${row.name} ${row.event}`,
     category: CATEGORIES[row.category] ?? sentenceCase(row.category),
     event: text,
     description,
-    parts,
+    parts: [description],
+    author,
     level: failed ? 'error' : 'info',
     node:
       row.node === 'Installation'

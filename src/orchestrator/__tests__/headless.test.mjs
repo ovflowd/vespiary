@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { parseClaudeLine } from '#providers/claude/parser.mjs';
 import { parseCodexLine } from '#providers/codex/parser.mjs';
 import { parseOpencodeLine } from '#providers/opencode/parser.mjs';
@@ -36,6 +40,27 @@ function turn(script, options = {}) {
     signal: options.signal,
   });
 }
+
+/**
+ * @param {string} script - What the CLI does
+ * @param {Record<string, string>} env - Its keys
+ */
+const runWith = (script, env) =>
+  runHeadlessTurn({
+    invocation: {
+      command: process.execPath,
+      args: ['-e', script],
+      env,
+      stdin: 'ignore',
+    },
+    parseLine,
+    cwd: process.cwd(),
+    prompt: '',
+    timeoutMs: 20_000,
+  });
+
+/** @param {string} name - Which login */
+const login = name => `{"accessToken":"${name}-access-token-0123456789"}`;
 
 describe('headless turns', () => {
   it('collects the session id, text, tools, usage and ignores lines that are not events', async () => {
@@ -198,5 +223,71 @@ describe('headless turns', () => {
     assert.match(String(timedOut.error), /timed out/);
     const aborted = await turn(slow, { signal: AbortSignal.timeout(100) });
     assert.equal(aborted.error, 'turn aborted');
+  });
+
+  it('hides its keys in the text, the error and the session, and no other word', async () => {
+    const key = 'sk-ant-api03-Zq7vK2mWx9LpRt4YbN8cHd5FgJ1sAeUo3TiQw6E';
+    const answer = await runWith(
+      `
+      const { ANTHROPIC_API_KEY: key, VESPIARY_TOKEN: token } = process.env;
+      const print = event => console.log(JSON.stringify(event));
+      print({ type: 'session', sessionId: 'for-' + token });
+      print({ type: 'text', text: 'It is ' + key.slice(0, 20) });
+      print({ type: 'text', text: key.slice(20) + ' here' });
+      print({ type: 'tool', name: 'ls' });
+      print({ type: 'text', text: 'the end' });
+      print({ type: 'result' });
+    `,
+      { ANTHROPIC_API_KEY: key, VESPIARY_TOKEN: 'a-token-of-this-turn-1' }
+    );
+    assert.equal(answer.text, 'It is [redacted]\n here\n[tool ls]\nthe end');
+    assert.equal(answer.sessionId, 'for-[redacted]');
+    assert.equal(answer.completed, true);
+
+    const failed = await runWith(
+      `process.stderr.write('x'.repeat(9000) + '\\nbad key ' + process.env.OPENAI_API_KEY + '\\n'); process.exitCode = 1`,
+      { OPENAI_API_KEY: key }
+    );
+    assert.equal(failed.error, 'bad key [redacted]');
+
+    const cut = await runWith(
+      `process.stderr.write(process.env.OPENAI_API_KEY + 'x'.repeat(3970)); process.exitCode = 1`,
+      { OPENAI_API_KEY: key }
+    );
+    // The cut falls into the key: nothing of it is left.
+    assert.match(String(cut.error), /^(?:\[redacted\])?x+$/);
+  });
+
+  it('hides the tokens of its login, from before the turn and renewed ones', async () => {
+    await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-turn-'));
+    const file = join(home.path, '.credentials.json');
+    await writeFile(file, login('first'));
+    const { text } = await runHeadlessTurn({
+      invocation: {
+        command: process.execPath,
+        args: [
+          '-e',
+          `
+          const { readFileSync, writeFileSync } = require('node:fs');
+          const file = process.env.CLAUDE_CONFIG_DIR + '/.credentials.json';
+          const print = () => console.log(JSON.stringify({ type: 'text', text: readFileSync(file, 'utf8') }));
+          setTimeout(() => {
+            print();
+            writeFileSync(file, ${JSON.stringify(login('second'))});
+            print();
+          }, 300);
+        `,
+        ],
+        env: { CLAUDE_CONFIG_DIR: home.path },
+        stdin: 'ignore',
+      },
+      adapter: createClaudeAdapter(),
+      parseLine,
+      cwd: process.cwd(),
+      prompt: '',
+      timeoutMs: 20_000,
+    });
+    const hidden = '{"accessToken":"[redacted]"}';
+    assert.equal(text, `${hidden}\n${hidden}`);
   });
 });

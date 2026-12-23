@@ -6,16 +6,15 @@ import { jobBody } from '../enqueue-form.mjs';
 describe('jobBody', () => {
   const draft = { project: 'demo', prompt: 'Train it\nwith care' };
 
-  it('clears inherited effort for a selected model but leaves an untouched job alone', () => {
+  it('sends a model or a level only when one was chosen', () => {
     const job = jobBody(
       { ...draft, model: 'claude-haiku-4-5', effort: '' },
       []
     );
-    assert.equal(job.effort, null);
-    assert.equal(
-      'effort' in jobBody({ ...draft, model: '', effort: '' }, []),
-      false
-    );
+    assert.equal(job.model, 'claude-haiku-4-5');
+    assert.equal('effort' in job, false);
+    const bare = jobBody({ ...draft, model: '', effort: '' }, []);
+    assert.equal('model' in bare || 'effort' in bare, false);
   });
 
   it('asks for the GPU as queue add --gpu does', () => {

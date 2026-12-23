@@ -2,7 +2,7 @@ import { recipientsFor } from '#access/index.mjs';
 import { truncate } from '#core/text.mjs';
 import { publicEventData } from '#services/logs.mjs';
 import { alertProject, classify } from '#services/notification-posts.mjs';
-import { senderText } from '#web/lib/actors.mjs';
+import { senderById } from '#web/lib/actors.mjs';
 
 import { announceApproval, announceOutcome } from './approval-notices.mjs';
 import {
@@ -211,7 +211,7 @@ const waitingRequests = async ({ services, clock }, announced) => {
     .map(request => ({
       id: request.id,
       personId: request.personId,
-      line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${senderText(request.fromLabel, id => `job ${short(id)}`)})_`,
+      line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${senderById(request.fromLabel, short)})_`,
     }));
 };
 

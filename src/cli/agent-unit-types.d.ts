@@ -9,6 +9,8 @@ export interface AgentUnitOptions {
   group: string;
   userHome: string;
   nodePath?: string;
+  /** Of the daemon's API, where jobs may not listen, or 0 for a random one. */
+  port: number;
   entry?: string;
   path?: string;
 }

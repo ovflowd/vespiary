@@ -2,9 +2,11 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
+import { KeyMask } from '#core/key-mask.mjs';
 import { inputFailureCode, npmEnv } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { withoutGroupWrite } from '#core/umask.mjs';
+import { environmentKeys, loginKeys } from '#providers/job-keys.mjs';
 import { refusedSignIn } from '#providers/sign-in-refusal.mjs';
 import {
   newestWindows,
@@ -45,7 +47,8 @@ import { endAlerts } from './start-backoff.mjs';
  * @property {import('#providers/sign-in-refusal.mjs').Said} said - The same,
  * by what kind of event said it
  * @property {NodeJS.Signals | null} signal - Signal that ended the child
- * @property {string} stderr - The end of the provider's stderr
+ * @property {string} stderr - The end of the provider's stderr, longer than
+ * what is used of it until its keys are masked
  * @property {ObservedWindow[]} windows - The usage windows reported so far
  */
 
@@ -115,7 +118,7 @@ const applyEvent = (turn, event) => {
 const collectOutput = (child, turn, parseLine) => {
   child.stderr?.setEncoding('utf8');
   child.stderr?.on('data', chunk => {
-    turn.stderr = (turn.stderr + chunk).slice(-STDERR_TAIL_CHARS);
+    turn.stderr = (turn.stderr + chunk).slice(-2 * STDERR_TAIL_CHARS);
   });
 
   if (!child.stdout) {
@@ -245,6 +248,29 @@ function turnError(turn, exitCode, inputCode) {
 }
 
 /**
+ * Takes the turn's keys out of what it printed, before anything stores it.
+ *
+ * @param {TurnState} turn - Collected output and errors, updated in place
+ * @param {Record<string, string>} env - The provider's environment
+ * @param {Partial<ProviderAdapter> | undefined} adapter - The provider
+ * @param {Promise<string[]>} login - The tokens of its login from the start,
+ * which it can have renewed
+ */
+const hideKeys = async (turn, env, adapter, login) => {
+  const before = await login;
+  const after = await loginKeys(env, adapter);
+  const mask = new KeyMask([...environmentKeys(env), ...before, ...after]);
+  turn.text = mask.maskAcross(turn.text);
+  // The start of it can be the rest of a key, so only its second half counts.
+  const at = Math.max(0, turn.stderr.length - STDERR_TAIL_CHARS);
+  const halves = [turn.stderr.slice(0, at), turn.stderr.slice(at)];
+  [, turn.stderr] = mask.maskAcross(halves);
+  turn.error = turn.error && mask.mask(turn.error);
+  turn.providerError = turn.providerError && mask.mask(turn.providerError);
+  turn.sessionId = turn.sessionId && mask.mask(turn.sessionId);
+};
+
+/**
  * How Vespiary itself ended a turn says nothing about the login.
  *
  * @param {TurnState} turn - Collected output and lifecycle errors
@@ -287,9 +313,9 @@ const spawnTurn = (spawner, invocation, cwd, onSubmit) => {
  * {{ command: string, args: string[], env: Record<string, string>, stdin: 'prompt' | 'ignore' }}
  * options.invocation - What to run
  * @param
- * {Pick<ProviderAdapter, 'parseOutputLine' | 'readUsageWindows'> & { id?: string }}
+ * {Pick<ProviderAdapter, 'parseOutputLine' | 'readUsageWindows'> & Partial<ProviderAdapter>}
  * [options.adapter] - The provider: its stream parser, and where its CLI
- * writes usage windows
+ * writes usage windows and its login
  * @param {boolean} [options.isolated] - Whether jobs are in the daemon's group:
  * they may read what the turn makes, and not change it
  * @param {LineParser} [options.parseLine] - A stream parser in place of the
@@ -330,6 +356,7 @@ export const runHeadlessTurn = async ({
     stderr: '',
     windows: [],
   };
+  const login = loginKeys(invocation.env, adapter);
   const exit = exited(child, turn, invocation, { cwd, onUncertain });
   const limits = { timeoutMs, signal, onUncertain };
   const release = enforceLimits(child, turn, limits);
@@ -349,6 +376,7 @@ export const runHeadlessTurn = async ({
   if (cliMissing({ code: exitCode }, invocation.command, invocation.env, cwd)) {
     turn.error = missingCliMessage(invocation.command);
   }
+  await hideKeys(turn, invocation.env, adapter, login);
   const error = turnError(turn, exitCode, inputCode);
   return {
     exitCode,

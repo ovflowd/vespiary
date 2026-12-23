@@ -59,7 +59,8 @@ const LinkedIdentity = ({ platform, id, names, unlink }) =>
 
 /**
  * Saved identities stay removable even after their channel is disconnected.
- * Web chat uses the dashboard account and has no separate link to remove.
+ * The dashboard chat uses the person's own account and has no separate link to
+ * remove.
  *
  * @param
  * {{ person: any, platforms?: string[] | null, editable?: boolean, onEdit?: () => void, reload?: () => Promise<void> }}
@@ -109,14 +110,16 @@ export const ProfileIdentities = ({
   const channels = platforms?.length !== 0;
 
   return html`<div class="person-chat">
-    <h4 class="access-title">Chat accounts</h4>
+    <div class="row between">
+      <h4 class="access-title">Chat accounts</h4>
+      ${channels && editable && reload && html`<${LookUpNamesButton} person=${person} reload=${reload} />`}
+    </div>
     ${!channels && html`<p class="muted small">No chat channel is connected.${editable && html` <a href=${href('/integrations/chat')}>Connect a channel</a>`}</p>`}
     ${channels && !chips.length && html`<p class="muted small">No chat account linked yet.</p>`}
     ${
       chips.length > 0 &&
       html`<ul class="chips" aria-label=${`Chat accounts of ${person.name}`}>
         ${chips}
-        ${editable && reload && html`<${LookUpNamesButton} person=${person} reload=${reload} />`}
       </ul>`
     }
   </div>`;
@@ -124,7 +127,7 @@ export const ProfileIdentities = ({
 
 /** @param {any} person - A person
  * @param {string[]|null} [platforms] - Channels, when known
- * @returns {string[]} Those the person has no account on. Web chat uses the dashboard's */
+ * @returns {string[]} Those the person has no account on. The dashboard chat needs none */
 const unlinked = (person, platforms) =>
   (platforms ?? []).filter(
     platform => platform !== 'web' && !person.identities[platform]?.length

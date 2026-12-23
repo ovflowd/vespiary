@@ -1,3 +1,4 @@
+import { Agent, globalAgent } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { WebSocket } from 'ws';
@@ -31,6 +32,7 @@ import {
 } from './tunnel-protocol.mjs';
 import { closeReason, messageSize } from './tunnel-stats.mjs';
 
+/** @import { Socket } from 'node:net' */
 /** @import { ClientState } from './tunnel-client-state.mjs' */
 /**
  * @import {
@@ -49,6 +51,12 @@ export const TUNNEL_FALLBACK = Symbol('tunnel fallback');
 
 /** How long the WebSocket handshake may take. */
 const HANDSHAKE_MS = 15_000;
+
+/**
+ * How long a connection may take until it is open. The limit of ws does not
+ * cover TLS behind a proxy.
+ */
+const OPEN_MS = 2 * HANDSHAKE_MS;
 
 /**
  * The tunnel's WebSocket URL for a primary URL: wss for https, under the
@@ -261,6 +269,39 @@ const closed = (state, node, { welcomed, code }) => {
 };
 
 /**
+ * An agent for one connection. Without one ws connects by itself, past the proxy
+ * that the calls over HTTPS take. While TLS starts behind a proxy, ending the
+ * request leaves the connection to the proxy open, so `end` closes it.
+ */
+class TunnelAgent extends Agent {
+  /** @type {Socket | undefined} */
+  #socket;
+
+  /**
+   * Connects as Node's own agent does.
+   *
+   * @param {unknown[]} args - What the request passes
+   * @returns {Socket | undefined} The connection to the primary or the proxy
+   */
+  createConnection(...args) {
+    const { createConnection } = /** @type {any} */ (globalAgent);
+
+    this.#socket = createConnection.apply(globalAgent, args);
+
+    return this.#socket;
+  }
+
+  /**
+   * Closes the connection.
+   *
+   * @returns {void}
+   */
+  end() {
+    this.#socket?.destroy();
+  }
+}
+
+/**
  * Opens one connection and resolves when it closes. The primary pings every
  * `pingMs`; a connection silent for longer than `silenceOf` is dropped, so a
  * half-open one behind NAT does not linger.
@@ -273,6 +314,7 @@ const closed = (state, node, { welcomed, code }) => {
  */
 const connectOnce = (state, node, announce) =>
   new Promise(resolve => {
+    const agent = state.url.startsWith('wss:') ? new TunnelAgent() : undefined;
     const ws = new WebSocket(state.url, {
       headers: {
         authorization: `Bearer ${state.token}`,
@@ -282,6 +324,7 @@ const connectOnce = (state, node, announce) =>
       handshakeTimeout: HANDSHAKE_MS,
       followRedirects: false,
       perMessageDeflate: false,
+      agent,
     });
     const outcome = { welcomed: false, error: /** @type {unknown} */ (null) };
 
@@ -303,6 +346,10 @@ const connectOnce = (state, node, announce) =>
 
     state.socket = ws;
     state.closing = null;
+    silence = setTimeout(() => {
+      outcome.error = unavailable('the connection took too long to open');
+      ws.terminate();
+    }, node.openMs ?? OPEN_MS);
     ws.on('open', () => {
       armSilence();
       sendText(state, ws, helloFrame(state, node, announce));
@@ -327,10 +374,11 @@ const connectOnce = (state, node, announce) =>
       onFrame(state, ws, node, frame);
     });
     ws.on('error', error => {
-      outcome.error = error;
+      outcome.error ??= error;
     });
     ws.on('close', (code, reason) => {
       clearTimeout(silence);
+      agent?.end();
       closed(state, node, { welcomed: outcome.welcomed, code, reason });
       resolve(outcome);
     });

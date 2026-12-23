@@ -233,7 +233,7 @@ export const AddNodeFlow = ({ onClose }) => {
 export const AddNodeDialog = ({ open, onClose }) =>
   html`<${Modal}
     open=${open}
-    title="Add a node"
+    title="Add node"
     onClose=${onClose}
     wide=${true}
     actions=${html`<${CliCommands}

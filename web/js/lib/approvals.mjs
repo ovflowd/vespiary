@@ -223,6 +223,33 @@ export const headline = summary => {
   return textOfMarkdown(line);
 };
 
+/** The most of a summary a closed row quotes, in characters. */
+const EXCERPT_MAX = 160;
+
+/**
+ * The start of a whole summary as plain text, later paragraphs included. It
+ * ends in an ellipsis whenever it leaves out any of the text.
+ *
+ * @param {string} summary - The approval's Markdown summary
+ * @returns {string} At most {@link EXCERPT_MAX} characters and an ellipsis
+ */
+export const excerpt = summary => {
+  const text = textOfMarkdown(summary);
+  if (text.length <= EXCERPT_MAX) {
+    return text;
+  }
+  const start = text.slice(0, EXCERPT_MAX + 1);
+  const space = start.lastIndexOf(' ');
+  // A long word, such as a URL, is cut where the space runs out.
+  const end = space > EXCERPT_MAX / 2 ? space : EXCERPT_MAX;
+
+  // Never half an emoji.
+  return `${start
+    .slice(0, end)
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trimEnd()}…`;
+};
+
 /**
  * What approving a write back does: the files it writes and deletes, counted
  * from the write when it was found.

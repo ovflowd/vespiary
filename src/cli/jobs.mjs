@@ -247,7 +247,7 @@ export const printJob = (out, job, names) => {
         : job.accountHold,
     ],
     ['reported model', job.metadata?.model],
-    ['effort', job.effort ?? 'Provider default'],
+    ['effort', job.effort ?? 'CLI default'],
     ...(typeof job.metadata?.fallback?.reason === 'string'
       ? [
           /** @type {[string, unknown]} */ ([

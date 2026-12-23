@@ -4,6 +4,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
+import { socketFetch } from '#core/socket-fetch.mjs';
+
 /** @import { ElicitResult } from '@modelcontextprotocol/sdk/types.js' */
 
 /**
@@ -12,7 +14,26 @@ import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
  * [elicit] - Answers the server's confirmations; the client declares the
  * elicitation capability only with it
  * @property {string} [name] - The client's name in `clientInfo`
+ * @property {string} [socket] - Connect over the daemon's unix socket, as a
+ * client on the server does
  */
+
+/**
+ * `fetch` over the daemon's unix socket.
+ *
+ * @param {string} socket - The daemon's socket
+ * @returns {(url: string | URL, init?: RequestInit) => Promise<Response>} The
+ * fetch
+ */
+const overSocket =
+  socket =>
+  (url, init = {}) =>
+    socketFetch(socket, new URL(url).pathname, {
+      method: init.method ?? 'GET',
+      headers: Object.fromEntries(new Headers(init.headers)),
+      body: typeof init.body === 'string' ? init.body : undefined,
+      signal: init.signal ?? undefined,
+    });
 
 /**
  * An MCP client of the daemon at `url`, with a bearer token when given.
@@ -35,8 +56,10 @@ export const connect = async (url, token, options = {}) => {
     );
   }
 
+  const { socket } = options;
   const transport = new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
     requestInit: token ? { headers: { authorization: `Bearer ${token}` } } : {},
+    ...(socket && { fetch: overSocket(socket) }),
   });
 
   await client.connect(transport);

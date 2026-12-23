@@ -7,7 +7,7 @@
  * `exec-wrapper --socket` reads the launch request from that connection.
  */
 import { on, once } from 'node:events';
-import { createConnection, Socket } from 'node:net';
+import { createConnection, isIP, Socket } from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
 
 import { unavailable } from '#core/errors.mjs';
@@ -20,13 +20,14 @@ import {
 } from './constants.mjs';
 import { probeGpu } from './gpu.mjs';
 import { killGroup } from './job-group.mjs';
+import { isPortRefused } from './port-probe.mjs';
 import { processStartTime } from './proc.mjs';
 import { clearReviews } from './review-scratch.mjs';
 import { probeSandbox } from './sandbox-probe.mjs';
 import { agentReplySchema, agentRequestSchema } from './schemas.mjs';
 import { runExecWrapper } from './wrapper.mjs';
 
-/** @import { AgentReply, AgentRequest, GpuProbe, SandboxProbe } from './types.d.ts' */
+/** @import { AgentReply, AgentRequest } from './types.d.ts' */
 
 /**
  * Reads one newline-terminated line from a socket, decoding characters split
@@ -95,6 +96,38 @@ export const requestAgent = async (socketPath, request, options = {}) => {
     );
   } finally {
     socket.destroy();
+  }
+};
+
+/**
+ * Whether jobs are kept from the port of the daemon's API. systemd leaves out
+ * the rule in the agent unit without a word where it was built without BPF, so
+ * a process in that unit tries it.
+ *
+ * @param {string} socketPath - The agent launcher's socket
+ * @param {string} url - Where the daemon listens
+ * @param {{ timeoutMs?: number }} [options] - How long to wait for the answer
+ * @returns {Promise<boolean | null>} Null when nobody could tell
+ */
+export const keepsPort = async (socketPath, url, options) => {
+  const { hostname, port } = new URL(url);
+  // vespiary.socket holds this one of the two for the name.
+  const host =
+    hostname === 'localhost' ? '127.0.0.1' : hostname.replaceAll(/[[\]]/g, '');
+  if (!isIP(host)) {
+    return null;
+  }
+
+  try {
+    const { refused } = await requestAgent(
+      socketPath,
+      { op: 'port', host, port: Number(port || 80) },
+      options
+    );
+
+    return refused ?? null;
+  } catch {
+    return null;
   }
 };
 
@@ -178,10 +211,38 @@ const grantLaunch = async (socket, request, reply) => {
 };
 
 /**
+ * What a request wants to know about the agent unit and its user.
+ *
+ * @param {AgentRequest} request - Requested operation
+ * @param {{ env: NodeJS.ProcessEnv, gpuProbe: typeof probeGpu }} options - The
+ * launcher's own environment and the GPU probe
+ * @returns {Promise<Pick<AgentReply, 'sandbox' | 'gpu' | 'refused'>>} How the
+ * probe went, nothing for any other operation
+ */
+const runProbe = async (request, { env, gpuProbe }) => {
+  switch (request.op) {
+    case 'sandbox': {
+      const sandbox = await probeSandbox(env);
+      return { sandbox };
+    }
+    case 'gpu': {
+      const gpu = await gpuProbe(env);
+      return { gpu };
+    }
+    case 'port': {
+      const refused = await isPortRefused(request);
+      return { refused };
+    }
+    default:
+      return {};
+  }
+};
+
+/**
  * Agent side: the instance systemd started for one connection (passed as `fd`).
  * Replies with this process's pid, then runs the job's wrapper, or exits after
- * a probe. A sandbox probe also runs bubblewrap first and a GPU probe a GPU
- * container, and adds how it went.
+ * a probe. A sandbox probe also runs bubblewrap first, a GPU probe a GPU
+ * container, and a port probe tries the port. Each adds how it went.
  *
  * @param {ServeOptions} options - Vespiary's home and the connection
  * @returns {Promise<number>} The exit code
@@ -199,8 +260,6 @@ export const serveAgentRequest = async options => {
   const line = await readLine(socket);
   const request = agentRequestSchema.parse(JSON.parse(line));
   const startTime = await processStartTime(process.pid);
-  /** @type {SandboxProbe | undefined} */
-  let sandbox;
   if (request.op === 'clearReviews') {
     await clearReviews(
       createPaths(home).job(request.jobId).dir,
@@ -210,22 +269,13 @@ export const serveAgentRequest = async options => {
   if (request.op === 'endJob') {
     await killGroup(request.group);
   }
-  if (request.op === 'sandbox') {
-    sandbox = await probeSandbox(env);
-  }
-
-  /** @type {GpuProbe | undefined} */
-  let gpu;
-  if (request.op === 'gpu') {
-    gpu = await gpuProbe(env);
-  }
+  const found = await runProbe(request, { env, gpuProbe });
 
   const reply = {
     pid: process.pid,
     startTime,
     uid: typeof process.getuid === 'function' ? process.getuid() : null,
-    ...(sandbox ? { sandbox } : {}),
-    ...(gpu ? { gpu } : {}),
+    ...found,
   };
   const statusKey = await grantLaunch(socket, request, reply);
   if (request.op !== 'launch') {

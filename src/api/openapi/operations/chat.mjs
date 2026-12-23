@@ -98,7 +98,7 @@ export const CHAT_OPERATIONS = [
     tag: 'Chat',
     summary: 'List chat channels',
     description:
-      'Includes the built-in web chat when enabled. Each channel has its status, secret references (never their values) and options. The built-in channel is managed through messaging.web settings.',
+      'Includes the built-in dashboard chat when it is on. Each channel has its status, secret references (never their values) and options. The built-in channel is managed through messaging.web settings.',
     roles: READ,
   },
   {

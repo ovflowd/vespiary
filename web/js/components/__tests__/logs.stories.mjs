@@ -9,6 +9,8 @@ const MINUTE = 60_000;
 const first = 'j_0000000000000000000001';
 const second = 'j_0000000000000000000002';
 const account = 'ga_0000000000000000000003';
+const third = 'j_0000000000000000000004';
+const LONG_TITLE = `Refactor, by person “Olivia Owner” · ${'and a very long title '.repeat(11)}here`;
 /** @type {import('../../pages/logs/rows.mjs').LogEntry[]} */
 const entries = [
   {
@@ -102,6 +104,18 @@ const entries = [
     at: Date.now() - 7 * MINUTE,
     data: { by: 'token=[redacted]', length: 20 },
   },
+  {
+    id: 'a-1',
+    source: 'audit',
+    type: 'job.enqueue',
+    category: 'admin',
+    level: 'notice',
+    subject: { kind: 'target', id: third },
+    nodeId: null,
+    at: Date.now() - 8 * MINUTE,
+    actor: { name: `token:job ${second}`, via: 'mcp' },
+    data: {},
+  },
 ];
 
 const responses = new Map([
@@ -117,6 +131,7 @@ const responses = new Map([
       jobs: [
         { id: first, title: 'Repair login' },
         { id: second, title: 'Update docs' },
+        { id: third, title: LONG_TITLE },
       ],
     },
   ],
@@ -169,17 +184,28 @@ export const Mixed = {
     await expect(canvasElement).toHaveTextContent(
       'Repair login leased on office (attempt 1/3)'
     );
-    await expect(canvasElement).toHaveTextContent(
-      'Token “release” queued Repair login'
-    );
+    // Who did it stands on a line of its own, below what it was done to.
+    const by = canvas.getByText('By token “release”', { selector: '.log-by' });
+    await expect(by.previousElementSibling).toHaveTextContent(/^Repair login$/);
     await expect(canvas.getByText('Plugin check')).not.toHaveAttribute('href');
     for (const text of [
-      'Repair login · Resumed by Update docs',
-      'review-autopilot updated the review loop for Update docs',
-      'Board updated by a token',
+      'Repair login · Resumed by job “Update docs”',
+      'By review autopilot',
+      'By a token',
     ]) {
       await expect(canvasElement).toHaveTextContent(text);
     }
+    // A long title with an author of its own is cut. The real one stays.
+    const cut = /** @type {HTMLElement} */ (
+      canvas.getByRole('link', { name: LONG_TITLE }).parentElement
+    );
+    await expect(cut.scrollHeight).toBeGreaterThan(cut.clientHeight);
+    const real = /** @type {HTMLElement} */ (cut.nextElementSibling);
+    await expect(real).toHaveTextContent(/^By job “Update docs”$/);
+    await expect(real).toBeVisible();
+    await expect(real.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      cut.getBoundingClientRect().bottom
+    );
     await expect(canvasElement.innerText).not.toMatch(
       /redacted|unavailable|Untitled/
     );

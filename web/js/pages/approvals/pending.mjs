@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+
 import { ApprovalCard } from '../../components/approval-card.mjs';
 import { ActionButton } from '../../components/buttons.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
@@ -18,6 +20,7 @@ import { useApprovalFacts } from './facts.mjs';
 import { PAGE, usePending } from './use-pending.mjs';
 
 /** @import { Decision } from '../../components/approval-card.mjs' */
+/** @import { OpenOne } from '../../components/approval-detail.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
@@ -50,19 +53,22 @@ const NothingPending = () =>
  * One pending approval with its bulk checkbox.
  *
  * @param
- * {{ approval: any, check: Markup, facts: any, decide: (decision: Decision) => Promise<void>, finished: (id: string) => Promise<void> }}
- * props - The approval, its checkbox, facts and decision handlers
+ * {{ approval: any, check: Markup, facts: any, list: OpenOne, decide: (decision: Decision) => Promise<void>, finished: (id: string) => Promise<void> }}
+ * props - The approval, its checkbox, facts, which one is open and decision
+ * handlers
  * @returns {Markup} The card
  */
-const PendingCard = ({ approval, check, facts, decide, finished }) =>
+const PendingCard = ({ approval, check, facts, list, decide, finished }) =>
   approval.kind === DECISION_KIND
     ? html`<${ChooseDecision}
         check=${check}
+        list=${list}
         approval=${approval}
         onDone=${() => finished(approval.id)}
       />`
     : html`<${ApprovalCard}
         check=${check}
+        list=${list}
         approval=${approval}
         facts=${facts}
         onDecide=${decide}
@@ -71,6 +77,10 @@ const PendingCard = ({ approval, check, facts, decide, finished }) =>
         })}
         withdraw=${isAdmin()}
       />`;
+
+/** @param {any} approval - A pending approval
+ * @returns {string} What its checkbox is called */
+const nameOf = ({ kind, ref }) => `${kindLabel(kind)} ${ref}`;
 
 /** @param {{count:number,selectAll?:()=>Promise<void>}} props - Show Select all until the bulk bar takes over. */
 const PendingToolbar = ({ count, selectAll }) =>
@@ -90,12 +100,8 @@ const PendingToolbar = ({ count, selectAll }) =>
 export const PendingView = () => {
   const pending = usePending();
   const list = pending.items;
-  const bulk = useBulk(
-    'approvals',
-    pending.pages,
-    i => i.id,
-    i => `${kindLabel(i.kind)} ${i.ref}`
-  );
+  const bulk = useBulk('approvals', pending.pages, i => i.id, nameOf);
+  const [open, setOpen] = useState(/** @type {string | null} */ (null));
   const batch = useApprovalBatch(bulk, pending.reload, focusPageTitle);
   const factsOf = useApprovalFacts(
     list,
@@ -107,7 +113,7 @@ export const PendingView = () => {
     const focus = afterRow(
       '.approvals .approval',
       id,
-      '.approval-actions button.primary, .approval-actions:not(:has(.primary)) button, .decision-options button'
+      '.approval-actions button'
     );
     await pending.reload();
     focus();
@@ -148,6 +154,7 @@ export const PendingView = () => {
               approval=${approval}
               check=${bulk.check(approval)}
               facts=${factsOf(approval)}
+              list=${{ open, setOpen }}
               decide=${decide(approval)}
               finished=${finished}
             />`

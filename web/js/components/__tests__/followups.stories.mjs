@@ -690,9 +690,7 @@ export const ForAgents = {
     });
     await expect(canvas.getByLabelText('Search')).toBeVisible();
     const strip = canvas.getByRole('group', { name: 'Status' });
-    await expect(strip).toHaveTextContent(
-      /^Open \(1\)Job queuedExportedClosed$/
-    );
+    await expect(strip).toHaveTextContent(/^Open1Job queuedExportedClosed$/);
     await expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
   },
 };

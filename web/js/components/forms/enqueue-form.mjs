@@ -193,15 +193,12 @@ const JobBasics = ({ projects, draft, set, errors }) =>
     />`;
 
 /**
- * An explicit model can rule out inherited effort, even at the default setting.
+ * What was not chosen is left out, for the settings to give.
  * @param {Record<string, string>} draft - Job fields
  */
 const jobModel = ({ model, effort }) => {
   const id = model?.trim();
-  if (id) {
-    return { model: id, effort: effort || null };
-  }
-  return effort ? { effort } : {};
+  return { ...(id && { model: id }), ...(effort && { effort }) };
 };
 
 /**

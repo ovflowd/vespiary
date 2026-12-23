@@ -24,7 +24,8 @@ import {
 
 import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
 import { outsideHomes } from './git-jail-fixed.mjs';
-import { networkNeeds, outside, userSettings } from './git-jail-settings.mjs';
+import { networkNeeds } from './git-jail-settings.mjs';
+import { outside, userSettings } from './git-jail-user.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { GitConfigPair, JailRemote } from './types.d.ts' */

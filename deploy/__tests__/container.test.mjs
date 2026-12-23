@@ -1146,6 +1146,7 @@ describe('systemd units', () => {
     user: 'vespiary',
     group: 'vespiary',
     userHome: '/var/lib/vespiary',
+    port: 7700,
     nodePath: '/usr/local/bin/node',
     entry: '/usr/local/lib/node_modules/vespiary/bin/vespiary.mjs',
   });

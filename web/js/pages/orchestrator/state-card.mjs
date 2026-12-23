@@ -22,6 +22,7 @@ import {
 } from '../../lib/format.mjs';
 import { useTick } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { choiceName } from '../../lib/setting-names.mjs';
 import { status } from '../../lib/status.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -33,13 +34,6 @@ const SCREEN_HINTS = Object.freeze({
   setup:
     'Its CLI waits on first-run setup (theme, security notes, folder trust or API key confirmation): finish it through vespiary orchestrator attach, or restart it.',
 });
-
-/** How it runs, by the mode's name in the settings.
- * @type {Record<string, string>} */
-const MODES = {
-  tmux: 'In a terminal session (tmux)',
-  headless: 'Without a terminal (headless)',
-};
 
 /**
  * How long a state has lasted.
@@ -66,7 +60,7 @@ const StateBadges = ({ data }) =>
     ${data.busy && data.state !== 'working' ? html`<${Badge} tone="info" plain=${true}>Working<//>` : null}
     ${data.usageLimited ? html`<${Badge} tone="warn" plain=${true}>Paused on a usage limit<//>` : null}
     ${data.dialog ? html`<${Badge} tone="warn" plain=${true}>Waiting on a dialog<//>` : null}
-    ${data.enabled === false ? html`<${Badge} tone="warn" plain=${true}>Disabled in settings<//>` : null}
+    ${data.enabled === false ? html`<${Badge} tone="warn" plain=${true}>Off in settings<//>` : null}
   </div>`;
 
 /**
@@ -160,7 +154,7 @@ const StateFacts = ({ data }) => {
     >
     <${StandsIn} data=${data} />
     <${Entry} term="Mode"
-      >${MODES[data.mode] ?? data.mode ?? DASH}${data.modeChange ? ` · ${data.modeChange}` : ''}<//
+      >${data.mode ? choiceName('orchestrator.mode', data.mode) : DASH}${data.modeChange ? ` · ${data.modeChange}` : ''}<//
     >
     ${data.usageWindows?.length ? html`<${Entry} term="Usage limits"><${UsageWindows} windows=${data.usageWindows} /><//>` : null}
     ${data.claims ? html`<${Entry} term="Working on">${plural(data.claims, 'request or finished job', 'requests and finished jobs')}<//>` : null}

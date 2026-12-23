@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { Modal } from '../../components/dialog.mjs';
 import { SelectField } from '../../components/fields.mjs';
+import { SectionHeader } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { confirmRemovals, Mirror, download, sourceLink } from './hubs.mjs';
@@ -104,10 +105,12 @@ export const Sources = ({ data, reload, visible = true }) => {
   };
   return html` ${
       visible
-        ? html`<div class="row control-row">
+        ? html`<${SectionHeader}
+            description="Tools, skills and models to connect or install."
+          >
             <button onClick=${() => set('manage')}>Manage hubs</button>
             <button onClick=${() => set('add')}>Add hub</button>
-          </div>`
+          <//>`
         : null
     }
     <${Modal}

@@ -158,6 +158,22 @@ export const LOGIN_MAX_ACTIVE = 4;
 /** Most output kept of a sign-in's CLI; the links and codes come early. */
 export const LOGIN_OUTPUT_MAX_CHARS = 64 * 1024;
 
+/**
+ * Where each agent CLI keeps settings and logins below HOME. Named in full,
+ * because a CLI prefers its variable and one from outside would lead it away.
+ * The XDG ones are left alone: a check that needs what setup installed gets
+ * there with another HOME, which they would override.
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+export const CONFIG_FOLDERS = Object.freeze({
+  CLAUDE_CONFIG_DIR: '.claude',
+  CODEX_HOME: '.codex',
+  COPILOT_HOME: '.copilot',
+  GROK_HOME: '.grok',
+  OPENCODE_CONFIG_DIR: '.opencode',
+});
+
 /** Largest login file read or written. */
 export const LOGIN_FILE_MAX_BYTES = 1024 * 1024;
 

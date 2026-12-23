@@ -6,7 +6,7 @@ import { html } from '../lib/html.mjs';
 import { FROM_ORCHESTRATOR, isQuoted } from '../lib/landing-change.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
 import { ApprovalRow } from './approval-card.mjs';
-import { useApprovalDetail } from './approval-detail.mjs';
+import { useApprovalDetail, useOpened } from './approval-detail.mjs';
 import { ActionButton } from './buttons.mjs';
 import { QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
@@ -110,9 +110,10 @@ const Note = ({ note, onInput }) => {
   </div>`;
 };
 
-/** @param {{detail:DecisionDetail, quoted:boolean, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, disabled:boolean, denied?:string|null, landingDenied?:string}} props - Choices, their consequences and whether this person may land it */
+/** @param {{detail:DecisionDetail, main:boolean, quoted:boolean, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, disabled:boolean, denied?:string|null, landingDenied?:string}} props - Choices, their consequences, whether the request is open and whether this person may land it */
 const Options = ({
   detail,
+  main,
   quoted,
   hasNote,
   choose,
@@ -128,7 +129,7 @@ const Options = ({
   }
   return html`<div class="row approval-actions control-row" data-size="small">
     ${hasNote && html`<span class="small">Note attached</span>`}
-    ${options.map(option => html`<${ActionButton} key=${option.label} onClick=${() => choose?.(option)} disabled=${disabled} denied=${denied} class=${detail.recommendation === option.label ? 'small primary' : 'small'} opensDialog title=${option.consequence}>${optionLabel(option, quoted)}<//>`)}
+    ${options.map(option => html`<${ActionButton} key=${option.label} onClick=${() => choose?.(option)} disabled=${disabled} denied=${denied} class=${main && detail.recommendation === option.label ? 'small primary' : 'small'} opensDialog title=${option.consequence}>${optionLabel(option, quoted)}<//>`)}
   </div>`;
 };
 
@@ -149,12 +150,18 @@ const Consequences = ({ detail, quoted }) =>
     </ul>
   </div>`;
 
-/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null}} props - Decision and answer controls
+/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:import('./approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision and answer controls
  * @returns {Markup} Approval card with consequences and an optional note
  */
-export const DecisionCard = ({ approval: listed, check, onChoose, denied }) => {
+export const DecisionCard = ({
+  approval: listed,
+  check,
+  onChoose,
+  denied,
+  ...place
+}) => {
   useTick(DEADLINE_TICK_MS);
-  const [opened, setOpened] = useState(false);
+  const [opened, toggle] = useOpened(listed.id, place);
   const { approval, waiting } = useApprovalDetail(listed, opened);
   const { text: note, setText: edit, discard } = decisionDraft(approval.ref);
   const [busy, setBusy] = useState(false);
@@ -181,6 +188,7 @@ export const DecisionCard = ({ approval: listed, check, onChoose, denied }) => {
   const actions = answerable
     ? html`<${Options}
         detail=${detail}
+        main=${opened}
         quoted=${quoted}
         hasNote=${!denied && !!note.trim()}
         choose=${choose}
@@ -197,7 +205,8 @@ export const DecisionCard = ({ approval: listed, check, onChoose, denied }) => {
     title=${approval.summary}
     actions=${actions}
     reason=${landingDenied}
-    onOpen=${() => setOpened(true)}
+    expanded=${opened}
+    onToggle=${toggle}
   >
     ${waiting ?? (quoted ? html`<${QuotedText} text=${detail.context} />` : html`<${ClampedMarkdown} body=${detail.context} />`)}
     ${detail.detected ? html`<p class="muted small">Created from the orchestrator’s message.</p>` : null}

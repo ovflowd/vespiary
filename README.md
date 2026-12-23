@@ -144,7 +144,7 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/projects-import-dark.png">
-        <img src="docs/assets/screenshots/projects-import-light.png" alt="The Import a project dialog: one search over the repositories of every Git account and the file remotes">
+        <img src="docs/assets/screenshots/projects-import-light.png" alt="The Import project dialog: one search over the repositories of every Git account and the file remotes">
       </picture>
     </td>
   </tr>

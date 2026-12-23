@@ -69,13 +69,56 @@ its installed models. Without a node the picker lists installations across the c
 
 Claude Code accepts `--effort` with `low`, `medium`, `high`, `xhigh` or `max` on
 supported models. Codex accepts `low`, `medium` or `high` through
-`-c model_reasoning_effort="high"`. **Provider default** leaves the flag unset when
-no preference applies. Other providers have no effort control.
+`-c model_reasoning_effort="high"`. Other providers have no effort control.
 
 An empty choice names what it stands for. **Swarm default**, **Project default** or **Node default**
 shows the model or effort those settings give. **Provider default** shows the model in the
-provider's settings, else the one its CLI reported in its last run without a chosen model, on the
-chosen account if it ran there.
+provider's settings, with **Set in Settings** under it, else the one its CLI reported in its last
+run without a chosen model, on the chosen account if it ran there.
+
+The effort line rings the level an empty choice comes to:
+
+- A level from Vespiary's settings is the one the run gets.
+- Otherwise it is the CLI's own level for that model, where that is known: the level
+  [Claude Code documents](https://code.claude.com/docs/en/model-config#adjust-effort-level) for the
+  model, or the one in the model list of a signed-in Codex account. The login, an organization or
+  the node can set another one.
+- Where neither says, the line has no ring and the CLI chooses.
+- Where the provider's `env` or `extraArgs` set the level, the line has no ring and says so.
+- A queued job shows what it was queued with, so a level it names none of is its CLI's, whatever was
+  saved since.
+
+### A provider's own default
+
+An admin can save the model, and for Claude Code and Codex the effort, that a run gets when nothing
+else chooses them. Pick them in the model picker and select **Make provider default**, or set them
+in **Settings** or with the CLI:
+
+```sh
+vespiary config set providers.claude.preferredModels '["claude-opus-5-5"]'
+vespiary config set providers.claude.defaultEffort high
+```
+
+**Let Claude Code choose** (or **Clear provider default**) removes them, including the rest of the
+preferred models. From the CLI, set `preferredModels` to `[]` and `defaultEffort` to `null`.
+
+The first that applies wins:
+
+1. The job's own choice.
+2. The project's `providerOverrides`.
+3. The node's preference.
+4. For the model, the first preferred model, then the swarm's `model`, then the provider's `model`
+   setting where it has one.
+5. For the effort, the swarm's `effort`, then the provider's `defaultEffort` where the model has
+   that level. The swarm's settings apply to the swarm's provider only.
+6. The CLI.
+
+A job with a model of its own passes over a level from these settings that the model lacks. A queued
+job keeps what it was queued with until you change it. `--effort` or `CLAUDE_CODE_EFFORT_LEVEL` in a
+provider's `extraArgs` or `env`, and `model_reasoning_effort` in Codex's `extraArgs`, beat every
+level above.
+An orchestrator takes its own `model` and `effort`, else its provider's default, and a session that
+runs keeps what it started with until it restarts.
 
 ## Accounts
 

@@ -48,7 +48,7 @@ export async function dismissWorkers(ctx, old, next) {
 
 /** @param {Lane} lane - Queue
  * @returns {Set<string>} Landing requests about its current candidates */
-const requestsOf = ({ entries }) =>
+export const requestsOf = ({ entries }) =>
   new Set(
     entries.flatMap(e =>
       group(e) === 'Retired' || !e.decisionRef ? [] : [e.decisionRef]
@@ -58,11 +58,9 @@ const requestsOf = ({ entries }) =>
 /** A request about an earlier candidate can only be refused, so it must not
  * stay open with a link to that candidate.
  * @param {ModuleContext} ctx - Daemon
- * @param {Lane} old - Stored queue
- * @param {Lane} next - Queue that replaces it */
-async function withdrawRequests(ctx, old, next) {
-  const { approvals } = ctx.services;
-  for (const ref of requestsOf(old).difference(requestsOf(next))) {
+ * @param {Set<string>} refs - Requests that no entry needs */
+export async function withdrawRequests({ services: { approvals } }, refs) {
+  for (const ref of refs) {
     try {
       const { state } = await approvals.get(ref);
       if (state === 'pending') {
@@ -197,7 +195,10 @@ export async function saveLane(ctx, old, next) {
       throw conflict('Queue changed');
     }
     await dismissWorkers(ctx, [stored ?? old], next);
-    await withdrawRequests(ctx, stored ?? old, next);
+    await withdrawRequests(
+      ctx,
+      requestsOf(stored ?? old).difference(requestsOf(next))
+    );
     await ctx.services.eventsLog.append('merge.updated');
   });
 }

@@ -62,10 +62,14 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Send people a heartbeat message after this many minutes of silence.',
   'swarm.fallbacks':
     'Try in order when no account is available. Enter a provider or provider:model, such as ollama:qwen3:8b.',
+  'providers.claude.defaultEffort':
+    'For runs that name no effort. None leaves it to Claude Code.',
+  'providers.codex.defaultEffort':
+    'For runs that name no effort. None leaves it to Codex.',
   ...Object.fromEntries(
     PROVIDERS.map(({ id }) => [
       `providers.${id}.preferredModels`,
-      'The first model is the default for new jobs. Remove and add again to move a model to the end.',
+      'The first model is the default where none is chosen. Remove and add again to move a model to the end.',
     ])
   ),
   'swarm.memoryTokens':

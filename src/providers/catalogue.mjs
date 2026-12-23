@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { effortLevels } from '#config/effort.mjs';
+import { claudeDefaultEffort, effortLevels } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 
 import { accountHome } from './accounts.mjs';
@@ -103,6 +103,7 @@ const report = z.object({
   max_input_tokens: z.number().positive().optional(),
   available: z.boolean().optional(),
   disabled: z.boolean().optional(),
+  default_effort: z.unknown().optional(),
 });
 /** @typedef {z.infer<typeof report>} Report */
 
@@ -118,6 +119,46 @@ const contextSize = name => {
     return 200000;
   }
   return /^gpt-5\.[45]$/.test(name) ? 1050000 : null;
+};
+
+/**
+ * The effort a model runs at when nothing sets one: Claude Code's documented
+ * level, or the one Codex's model list reports, if its accounts agree.
+ * @param {string} provider - Provider id
+ * @param {string} name - Model id
+ * @param {Report[]} matches - What accounts report of the model
+ * @returns {string|null} Null when it cannot be told
+ */
+const cliEffort = (provider, name, matches) => {
+  if (provider === 'claude') {
+    return claudeDefaultEffort(name);
+  }
+  const told = new Set(
+    matches.flatMap(item =>
+      typeof item.default_effort === 'string' ? [item.default_effort] : []
+    )
+  );
+  return provider === 'codex' && told.size === 1 ? [...told][0] : null;
+};
+
+/** What in a provider's settings sets the effort of every run by itself. */
+const EFFORT_OVERRIDES = {
+  claude: /^(?:--effort$|--effort=)/u,
+  codex: /model_reasoning_effort/u,
+};
+
+/**
+ * @param {string} provider - Provider id
+ * @param {{extraArgs:string[],env:Record<string,string>}} settings - Its settings
+ * @returns {boolean} Whether they replace the CLI's own default level
+ */
+const setsOwnEffort = (provider, { extraArgs, env }) => {
+  const flag =
+    EFFORT_OVERRIDES[/** @type {keyof typeof EFFORT_OVERRIDES} */ (provider)];
+  return (
+    (provider === 'claude' && Boolean(env.CLAUDE_CODE_EFFORT_LEVEL)) ||
+    Boolean(flag && extraArgs.some(arg => flag.test(arg)))
+  );
 };
 
 /**
@@ -149,16 +190,42 @@ export const catalogue = (provider, configured, reports, complete = false) => {
       .replace('Gpt', 'GPT');
     const context =
       info?.context_window ?? info?.max_input_tokens ?? contextSize(name);
+    const efforts = effortLevels(provider, name);
+    const own = efforts.length ? cliEffort(provider, name, matches) : null;
     return {
       name,
       label: info?.display_name || label,
       context,
-      efforts: effortLevels(provider, name),
+      efforts,
+      ...(own ? { defaultEffort: own } : {}),
       ...(unavailable
         ? { disabledReason: 'Unavailable to the configured account(s)' }
         : {}),
     };
   });
+};
+
+/**
+ * The catalogue as its provider's settings let it run: a level they set on
+ * every run is not the CLI's default any more.
+ *
+ * @param {string} provider - Provider id
+ * @param {{extraArgs:string[],env:Record<string,string>}} settings - Its settings
+ * @param {string[]} configured - Preferred and saved ids
+ * @param {{models:Report[],complete:boolean}} listing - Provider responses
+ * @returns {ReturnType<typeof catalogue>} Without levels the CLI never picks
+ */
+export const configuredCatalogue = (
+  provider,
+  settings,
+  configured,
+  listing
+) => {
+  const { models, complete } = listing;
+  const rows = catalogue(provider, configured, models, complete);
+  return setsOwnEffort(provider, settings)
+    ? rows.map(({ defaultEffort: _defaultEffort, ...row }) => row)
+    : rows;
 };
 
 const TTL = 300_000;
@@ -185,6 +252,7 @@ const discover = async (ctx, account) => {
             display_name: z.string().optional(),
             context_window: z.number().optional(),
             visibility: z.string().optional(),
+            default_reasoning_level: z.unknown().optional(),
           })
         ),
       })
@@ -196,6 +264,7 @@ const discover = async (ctx, account) => {
           ...item,
           id: item.slug,
           disabled: item.visibility === 'hide',
+          default_effort: item.default_reasoning_level,
         })
       ),
     };
@@ -284,6 +353,8 @@ export const modelDefaults = async ({ services }, { providers, swarm }, id) => {
 
   return {
     model: 'model' in settings ? settings.model : null,
+    effort: ('defaultEffort' in settings && settings.defaultEffort) || null,
+    effortOverride: setsOwnEffort(id, settings),
     swarm:
       swarm.provider === id
         ? { model: swarm.model, effort: swarm.effort ?? null }

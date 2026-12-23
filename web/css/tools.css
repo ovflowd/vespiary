@@ -330,6 +330,10 @@
   display: block;
   overflow: visible;
 }
+/* Who did it has a line that the description cannot take. */
+.log-message > .log-by {
+  margin: 0;
+}
 .log-list .sk-row td:nth-child(2) {
   width: 100%;
   min-width: 12rem;

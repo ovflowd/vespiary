@@ -132,6 +132,33 @@ for (const driver of DRIVERS) {
       assert.deepEqual(none, []);
     });
 
+    it('finds an action by the title the dashboard has for it', async () => {
+      const { audit } = t.services;
+      for (const action of ['person.create', 'job.cancel', 'queue.cancel']) {
+        await audit.record({ actor: 'cli', via: 'socket', action });
+      }
+      for (const [query, codes] of /** @type {const} */ ([
+        [{ action: 'Added a person' }, ['person.create']],
+        [{ action: 'cancelled a job' }, ['queue.cancel', 'job.cancel']],
+        [{ action: 'cancelled' }, []],
+        [{ search: 'cancelled' }, ['queue.cancel', 'job.cancel']],
+      ])) {
+        const found = await audit.list(query);
+        assert.deepEqual(
+          found.map(entry => entry.action),
+          codes
+        );
+      }
+      const { entries } = await t.services.logs.list({
+        q: 'added a person',
+        includeAudit: true,
+      });
+      assert.deepEqual(
+        entries.map(entry => entry.type),
+        ['person.create']
+      );
+    });
+
     it('bounds a poll at its last commit and resumes after retention', async () => {
       const { audit } = t.services;
       const entry = { actor: 'cli', via: 'socket', action: 'token.create' };

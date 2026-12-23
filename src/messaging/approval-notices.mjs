@@ -5,7 +5,7 @@ import { truncate } from '#core/text.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
 import { isDecision, mayChoose } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
-import { senderText } from '#web/lib/actors.mjs';
+import { senderById } from '#web/lib/actors.mjs';
 import { changeOf } from '#web/lib/landing-change.mjs';
 
 import {
@@ -86,7 +86,7 @@ const detailLines = ({ detail }, keys) =>
  * @returns {string} The description as Markdown
  */
 const description = approval => {
-  const requester = senderText(approval.requestedBy, id => `job ${short(id)}`);
+  const requester = senderById(approval.requestedBy, short);
   const job =
     approval.jobId && !requester.includes(short(approval.jobId))
       ? ` for job ${short(approval.jobId)}`

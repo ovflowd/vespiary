@@ -976,6 +976,7 @@ const ALLOWED = {
   'merge-tree': 'reads commits, without fetches in submodules',
   mktree: 'writes an object',
   mv: 'moves files only, see renumber',
+  'pack-objects': 'reads commits',
   push: 'runs in a repository of our own',
   'read-tree': 'never updates submodules',
   remote: 'reads and sets the address of the shared clone',

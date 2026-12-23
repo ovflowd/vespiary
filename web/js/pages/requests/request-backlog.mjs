@@ -18,7 +18,7 @@ export const RequestBacklog = ({ count = 0 }) =>
       <strong
         >${`Orchestrator is behind: ${count} ${count === 1 ? 'request' : 'requests'} waiting`}</strong
       >
-      ${isAdmin() && html`<${ActionButton} onClick=${nudge}>Nudge<//>`}
+      ${isAdmin() && html`<${ActionButton} class="small" onClick=${nudge}>Nudge<//>`}
     </div>
   <//>`;
 

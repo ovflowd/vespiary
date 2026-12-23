@@ -6,10 +6,11 @@ import { readSnapshotState } from '#sources/snapshot.mjs';
 import { proposeWrite } from '#sources/write-back.mjs';
 
 import { PermanentJobError } from './errors.mjs';
+import { trustedInstructions } from './review-instructions.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { SourcesDeps } from '#sources/types.d.ts' */
-/** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
+/** @import { ExecutorRuntime, TrackedJob, Workspace } from './types.d.ts' */
 
 /**
  * The sources manager's dependencies, from the executor's runtime.
@@ -85,7 +86,7 @@ export const prepareSource = async (runtime, project, jobId) => {
  * @param {Project} project - A job's project
  * @returns {Promise<string | null>} Null for any other project
  */
-export const pulledCommit = async (runtime, project) => {
+const pulledCommit = async (runtime, project) => {
   if (!isFileProject(project)) {
     return null;
   }
@@ -93,6 +94,28 @@ export const pulledCommit = async (runtime, project) => {
   const state = await readSnapshotState(runtime.paths.home, project.id);
 
   return state?.commit ?? null;
+};
+
+/**
+ * The instructions a reviewer gets. The ones for files from a server can be
+ * in its repository already, taken from the pull before it was made.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {Workspace} workspace - The review's checkout
+ * @param {Project} project - Its project
+ * @returns {ReturnType<typeof trustedInstructions>} The instructions
+ */
+export const instructionsFor = async (runtime, workspace, project) => {
+  if (workspace.instructions) {
+    return workspace.instructions;
+  }
+  const snapshot = await pulledCommit(runtime, project);
+
+  return trustedInstructions(
+    workspace,
+    { defaultBranch: project.defaultBranch, snapshot },
+    runtime.gitEnvironment
+  );
 };
 
 /**

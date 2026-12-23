@@ -5,7 +5,7 @@ import {
   MAX_JOB_ATTEMPTS,
   MAX_REVIEW_ROUNDS,
 } from '../constants.mjs';
-import { effort, validEffort } from '../effort.mjs';
+import { commonEfforts, effort, efforts, validEffort } from '../effort.mjs';
 import {
   accountProviderId,
   envMap,
@@ -274,6 +274,7 @@ export const providersSchema = z
             'bypassPermissions',
           ])
           .default('auto'),
+        defaultEffort: z.enum(efforts).nullable().default(null),
       })
       .prefault({}),
     codex: z
@@ -284,6 +285,7 @@ export const providersSchema = z
           .enum(['read-only', 'workspace-write', 'danger-full-access'])
           .default('workspace-write'),
         networkAccess: z.boolean().default(true),
+        defaultEffort: z.enum(commonEfforts).nullable().default(null),
       })
       .prefault({}),
     opencode: z

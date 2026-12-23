@@ -17,8 +17,13 @@ import {
   isAlive,
   waitForState,
 } from '#test/executor.mjs';
-import { useTestJail } from '#test/git-jail.mjs';
+import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
 import { skipUnless, useFixtureUmask } from '#test/host.mjs';
+import {
+  createFakeRemote,
+  FAKE_HOST_KEY,
+  FAKE_PRIVATE_KEY,
+} from '#test/remote.mjs';
 import { socketPath } from '#test/socket.mjs';
 import { runSqlitePeer } from '#test/sqlite-peer.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
@@ -188,6 +193,77 @@ describe('isolated executor (executor.agentUser)', () => {
       0o710,
       "the agent's group may pass through the home, not list it"
     );
+  });
+
+  it('gives the review of a file project its own repository until it ends', async t => {
+    const h = await createExecutorHarness();
+    const missing = await sandboxProblem(h.paths);
+    const remote = await createFakeRemote();
+    const socket = socketPath(h.paths.home, 'launch.sock');
+    const server = await startAgentLauncher(socket, h.paths.home);
+    const umask = process.umask(0o007);
+    const executor = h.executor({
+      isolation: { socket, uid },
+      sourceTools: remote.tools,
+    });
+    t.after(async () => {
+      await executor.stop();
+      server.close();
+      process.umask(umask);
+      await remote[Symbol.asyncDispose]();
+      await h.cleanup();
+    });
+    if (missing) {
+      t.skip(missing);
+      return;
+    }
+    await mkdir(join(remote.dir, 'www'));
+    await writeFile(join(remote.dir, 'www', 'index.html'), 'v1\n');
+    await h.services.fileRemotes.create({
+      name: 'web',
+      kind: 'sftp',
+      host: 'files.example',
+      user: 'deploy',
+      privateKey: FAKE_PRIVATE_KEY,
+    });
+    const [type = '', key = ''] = FAKE_HOST_KEY.split(' ');
+    await h.services.fileRemotes.pin('web', {
+      key: { type, key, fingerprint: 'SHA256:test' },
+      by: 'test',
+    });
+    await h.services.projects.create({
+      name: 'site',
+      sourceKind: 'sftp',
+      remote: 'web',
+      source: 'www',
+      setupCommand: 'echo v2 > index.html',
+    });
+    const input = {
+      project: 'site',
+      title: 'Edit',
+      prompt: 'p',
+      provider: /** @type {const} */ ('claude'),
+      maxAttempts: 1,
+    };
+    const work = await h.services.queue.enqueue(input, { by: 'test' });
+    await executor.start();
+    await waitForJob(h, work.id);
+    const prompt = await readFile(h.paths.job(work.id).prompt, 'utf8');
+    assert.match(prompt, /Git commands fail in this folder/);
+
+    const review = await h.services.queue.enqueue(
+      { ...input, kind: 'review', mode: 'ro', parentId: work.id },
+      { by: 'test' }
+    );
+    await waitForJob(h, review.id);
+    const history = join(h.paths.job(review.id).dir, 'history.git');
+    const pointer = join(h.paths.worktree('site', review.id), '.git');
+    const named = await readFile(pointer, 'utf8');
+    assert.equal(named, `gitdir: ${history}\n`);
+    await waitUntil(async () => {
+      const left = await pathExists(history);
+      return !left;
+    });
   });
 
   it('lends a job its own account home and keeps only the login it refreshed', async t => {

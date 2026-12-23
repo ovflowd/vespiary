@@ -40,6 +40,8 @@ ProtectControlGroups=yes
 ProtectClock=yes
 RestrictRealtime=yes
 LockPersonality=yes
+# No job listens on the port of the daemon's API (docs/security.md#the-api-port). A systemd without BPF leaves this out.
+SocketBindDeny=7700
 # The daemon also keeps these closed to its group; this holds even where a file was created group-readable.
 InaccessiblePaths=-/var/lib/vespiary/master.key -/var/lib/vespiary/vespiary.db -/var/lib/vespiary/vespiary.db-wal -/var/lib/vespiary/vespiary.db-shm
 InaccessiblePaths=-/var/lib/vespiary/config.yaml -/var/lib/vespiary/run -/var/lib/vespiary/executor -/var/lib/vespiary/files -/var/lib/vespiary/logs -/var/lib/vespiary/orchestrator -/var/lib/vespiary/accounts

@@ -48,6 +48,41 @@ it('rejects a stale picker snapshot after another client saves a protected branc
   });
 });
 
+it('lets only an admin save a provider’s default', async () => {
+  await using d = await startTestDaemon();
+  const { token } = await d.services.tokens.create({
+    label: 'operator',
+    role: 'operator',
+  });
+  const body = {
+    claude: { preferredModels: ['claude-opus-5-5'], defaultEffort: 'high' },
+  };
+  const refused = await d.httpFetch('/api/v1/settings/providers', {
+    method: 'PATCH',
+    token,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  await expectJson(refused, 403);
+  const before = await d.services.settings.get('providers');
+  assert.equal(before.claude.defaultEffort, null);
+  const saved = await d.adminFetch('/api/v1/settings/providers', {
+    method: 'PATCH',
+    body,
+  });
+  await expectJson(saved, 200);
+  const after = await d.services.settings.get('providers');
+  assert.equal(after.claude.defaultEffort, 'high');
+  const cleared = await d.adminFetch('/api/v1/settings/providers', {
+    method: 'PATCH',
+    body: { claude: { preferredModels: [], defaultEffort: null } },
+  });
+  await expectJson(cleared, 200);
+  const none = await d.services.settings.get('providers');
+  assert.equal(none.claude.defaultEffort, null);
+  assert.deepEqual(none.claude.preferredModels, []);
+});
+
 it('refuses a project default that would break every provider’s fallback', async () => {
   await using d = await startTestDaemon();
   const { projects, queue, settings } = d.services;

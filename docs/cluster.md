@@ -336,12 +336,19 @@ the satellite reconnects after 45 seconds without a ping, backing off from 2 to 
 ([tunnel settings](#tunnel-settings)). `vespiary nodes ls` and the Nodes page show each
 satellite's tunnel as `connected` with its last round trip, `reconnecting` or `down`.
 
+A satellite that reaches an `https://` primary only through a proxy needs
+[`HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`](git-hosts.md#private-hosts-and-tls) in the environment of
+its daemon. The tunnel and the calls over HTTPS then use the proxy, with its login if the address has
+one, unless `NO_PROXY` names the primary. The proxy must allow `CONNECT` to the primary and leave
+the connection open. For a primary or proxy with a private CA, set `NODE_EXTRA_CA_CERTS`. The tunnel
+to an `http://` primary always connects directly.
+
 #### Tunnel status
 
 On the primary, open **Tunnel** in the dashboard sidebar or run `vespiary nodes tunnel` (also with
 `--json`). Owners can also read `GET /api/v1/cluster/tunnel`. Each member reports its own
 listener, connected count, joined satellites and last 20 connection changes. The WebSocket
-URL uses the same default as **Add a node**. Set `instance.publicUrl` if it points to localhost
+URL uses the same default as **Add node**. Set `instance.publicUrl` if it points to localhost
 or omits a proxy prefix. Each satellite authenticates with its bound node token.
 
 Traffic covers the current minute and the previous 59, 1,439 or 10,079 minutes for the

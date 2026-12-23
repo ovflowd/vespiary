@@ -326,6 +326,37 @@ it('brings back the queues that earlier releases left behind', async () => {
   assert.equal(again.size, 5);
 });
 
+it('keeps what somebody decided before the queue of an earlier release was back', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { checks: old });
+  const { ctx, p } = repo;
+  const ids = await submitAll(repo, ['open']);
+  const decide = (/** @type {any} */ action) =>
+    control(ctx, { action, id: p.id }, 'operator', true);
+  await decide('grant');
+  await decide('pause');
+  await downgrade(repo);
+
+  await decide('resume');
+  await decide('revoke');
+  await tick(ctx);
+  const lane = await readLane(ctx, p);
+  assert.equal(lane.paused, false);
+  assert.equal(lane.grant, undefined);
+  assert.ok(lane.entries.some(e => e.id === ids.open));
+
+  // Without a new decision, the earlier ones count.
+  await decide('pause');
+  await decide('grant');
+  await downgrade(repo);
+  await decide('automatic');
+  await tick(ctx);
+  const back = await readLane(ctx, p);
+  assert.equal(back.paused, true);
+  assert.ok(back.grant);
+  assert.equal(back.automatic, true);
+});
+
 for (const batch of [false, true]) {
   it(`trusts a later landing over an uncertain push in a queue left behind (${batch ? 'batch' : 'single'})`, async () => {
     await using t = await createTestServices();
@@ -428,4 +459,56 @@ it('keeps an open decision when only the update moved the queue', async () => {
     'person:owner'
   );
   assert.deepEqual(valid, { lands: true, alone: false });
+});
+
+it('withdraws a landing request that no queue knows', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, perEntry);
+  const { ctx, p } = repo;
+  const { approvals, kv } = t.services;
+  const ids = await submitAll(repo, ['one', 'two']);
+  await reach(repo, ids.one, 'needs decision');
+  const kept = await entryOf(repo, ids.one);
+  // The same queue as an older release goes on with it: it asks again.
+  const { key } = await readLane(ctx, p);
+  const lane = await kv.get('merge.queue', key);
+  const terms = await downgrade(repo);
+  const stored = await kv.get('merge.queue', terms);
+  const older = structuredClone(stored);
+  const [entry] = older.entries;
+  const asked = await approvals.createDecision(
+    {
+      title: 'Land reviewed work',
+      context: 'Asked by an older release.',
+      options: [
+        {
+          label: 'Land tested commit',
+          consequence: 'Land it.',
+          action: { type: 'land', workItem: entry.id, sha: entry.candidate },
+        },
+        { label: 'Keep parked', consequence: 'Leave it.' },
+      ],
+      work_ref: entry.id,
+      default: 'Keep parked',
+    },
+    {
+      by: 'merge-queue',
+      key: 'land:older',
+      landing: { key: 'older', base: 'main', quoted: false },
+    }
+  );
+  entry.decisionRef = asked.ref;
+  await kv.set('merge.queue', terms, older);
+  await kv.set('merge.queue', key, lane);
+  const before = await approvals.pending();
+  assert.equal(before.length, 2);
+
+  await tick(ctx);
+  const open = await approvals.pending();
+  assert.deepEqual(
+    open.map(({ ref }) => ref),
+    [kept.decisionRef]
+  );
+  const { state } = await approvals.get(asked.ref);
+  assert.equal(state, 'cancelled');
 });

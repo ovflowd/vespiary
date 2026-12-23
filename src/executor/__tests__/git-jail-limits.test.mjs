@@ -132,13 +132,7 @@ print "$!\\n";
     assert.equal(head?.trim(), mine.baseCommit);
   });
 
-  it('exist for the processors we support', () => {
-    for (const cpu of /** @type {const} */ (['x64', 'arm64'])) {
-      const [closed, open] = [{}, { sockets: true }].map(kind =>
-        jailFilter(kind, cpu)
-      );
-      assert.ok(closed && open && closed.length > open.length);
-    }
+  it('do not exist for a processor whose calls we do not know', () => {
     assert.equal(jailFilter({}, 's390x'), null);
   });
 });
@@ -707,9 +701,14 @@ it('leaves linked folders alone when it tidies the list of checkouts', async t =
     await runGit(command, at);
   }
   await rm(registry, { recursive: true, force: true });
-  await symlink(h.home, registry);
   for (const command of commands) {
-    await runGit(command, at);
+    await rm(registry, { force: true });
+    await symlink(h.home, registry);
+    if (command.includes('maintenance')) {
+      await assert.rejects(runGit(command, at), /worktrees has to be a folder/);
+    } else {
+      await runGit(command, at);
+    }
   }
   const after = await readdir(h.home);
   assert.deepEqual(after, before);

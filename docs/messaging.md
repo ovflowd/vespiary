@@ -208,7 +208,7 @@ channel that is down or switched off.
 ## The dashboard's own chat
 
 Besides the chat apps, the dashboard has a chat of its own, listed first under Integrations → Chat
-as **Vespiary (web)**. It is built in: there is nothing to connect, no group and no secret, and it
+as **Dashboard chat**. It is built in: there is nothing to connect, no group and no secret, and it
 can't be removed. `messaging.web.enabled` turns it off and `messaging.web.retentionDays` (90 by
 default) sets how long it keeps messages and files. Its channel id is `web`: a chat app channel
 saved with that id before keeps running, and the dashboard chat stays off until that channel is
@@ -218,7 +218,7 @@ Each person signed in to the dashboard has one thread with the orchestrator, ope
 button or Ctrl+Shift+. (⌘⇧. on a Mac). It works like a direct message: the same checks, commands
 and requests as above. You need a dashboard session and `ask` or `request`. If your permissions
 restrict chats or channels, they must allow direct messages on `web`. A message becomes a
-request, and the answer comes back to the thread, with a link to the request. Web chat refuses typed
+request, and the answer comes back to the thread, with a link to the request. Dashboard chat refuses typed
 approval decisions. The thread has no separate conversations: the orchestrator gets
 the last answer it sent as context, as in any direct message.
 

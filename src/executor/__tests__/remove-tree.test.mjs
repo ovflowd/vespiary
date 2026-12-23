@@ -69,6 +69,13 @@ const untouched = async kept => {
  */
 const gone = path => assert.rejects(lstat(path), { code: 'ENOENT' });
 
+/** @param {string} folder - An open folder */
+const hasNoKey = async folder => {
+  const names = await readdir(folder);
+
+  return !names.includes('key');
+};
+
 /**
  * Runs `before` ahead of every call of some file operations.
  *
@@ -102,6 +109,15 @@ const beforeEachCall = (t, names, before) => {
 };
 
 describe('removeTree', () => {
+  it('leaves a folder that may not go', { skip: !LINUX }, async () => {
+    await using home = await tempDirectory('vsp-remove-');
+    const { kept } = await setUp(home.path);
+    await removeTree(kept, { mayGo: hasNoKey });
+    await untouched(kept);
+    await removeTree(join(kept, 'accounts'), { mayGo: hasNoKey });
+    await gone(join(kept, 'accounts'));
+  });
+
   it(
     "keeps to a job's own files while another process turns its folders into links",
     { skip: !LINUX },

@@ -374,7 +374,7 @@ const NodeCheck = ({ node, reload }) => {
   };
 
   return html`<span class="muted small"
-      >${node.report ? html`checked <${Time} at=${node.report.checkedAt} />` : 'not checked yet'}</span
+      >${node.report ? html`Checked <${Time} at=${node.report.checkedAt} />` : 'Not checked yet'}</span
     >
     <${UncheckedBadge} node=${node} />
     <${ActionButton}

@@ -7,8 +7,13 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
+import { shellJoin, shellQuote } from '#core/shell.mjs';
+import { hasUnseen, quoteData } from '#core/text.mjs';
 
 import { chmodIfAllowed } from './files.mjs';
+
+/** What Git obeys in a Git folder. Only the daemon and the owner change it. */
+export const SETTINGS = ['config', 'hooks', 'info'];
 
 /** @import { Stats } from 'node:fs' */
 /** @import { Paths } from '#core/types.d.ts' */
@@ -56,19 +61,75 @@ export const changeable = folder =>
         (process.getgroups?.() ?? []).includes(folder.gid))));
 
 /**
+ * The refusal of an owner's path, with what to run about it: only what can do no
+ * harm if a job made what is there. A job can have chosen any name in the path.
+ * Quotes keep that in the command, unless it ends the command where the message
+ * is shown or acts on a terminal. Then there is none.
+ *
+ * @param {string} path - The path
+ * @param {string} problem - What is wrong with it
+ * @param {string[][]} commands - What to run about it
+ * @param {(...commands: string[]) => string} advice - The words around them
+ * @returns {Error} What to throw
+ */
+export const refusal = (path, problem, commands, advice) => {
+  const names = [path, ...commands.flat()];
+  // In fish, a backslash also counts between single quotes.
+  if (names.some(name => /[`\\]/.test(name) || hasUnseen(name))) {
+    const shown = quoteData(path).replaceAll('`', String.raw`\u0060`);
+    return conflict(
+      `${shown} ${problem}. A name in it has a backtick, a backslash, a line break or a character that is not seen, so there is no command to copy: put this right by hand, look what a job can have changed there, then retry the job`
+    );
+  }
+  const quoted = commands.map(argv => `\`${shellJoin(argv)}\``);
+  return conflict(
+    `${shellQuote(path)} ${problem}: ${advice(...quoted)}, then retry the job`
+  );
+};
+
+/**
+ * The refusal of what jobs could change. Closing it does not undo what a job did
+ * before, so the owner has to look at a file that names the repository.
+ *
+ * @param {string} path - The folder or file
+ * @param {string[]} modes - The modes that close it, the better one first
+ * @param {string} [link] - The `.git` file that it is or that lies behind it
+ * @returns {Error} What to throw
+ */
+const openRefusal = (path, modes, link) =>
+  refusal(
+    path,
+    'can be changed by its group or by others',
+    [
+      ...modes.map(mode => ['chmod', mode, path]),
+      ...(link ? [['cat', '-v', link]] : []),
+    ],
+    (...commands) => {
+      const look = link ? commands.pop() : undefined;
+      const [close, stick] = commands;
+      return [
+        `run ${close}`,
+        stick ? `, or ${stick} if they have to write there` : '',
+        look
+          ? `, and once no job is running look with ${look} whether that still names your repository, as a job can have changed it`
+          : '',
+      ].join('');
+    }
+  );
+
+/**
  * Refuses a folder of the owner whose place is not fixed.
  *
  * @param {string} path - Without links
+ * @param {string} [link] - The `.git` file that lies behind it
  * @returns {Promise<void>}
  */
-export const assertStays = async path => {
+export const assertStays = async (path, link) => {
   for (let dir = dirname(path); ; dir = dirname(dir)) {
     const info = await lstatOrNull(dir);
     // The mode of a link says nothing.
     if (!info?.isSymbolicLink() && changeable(info)) {
-      throw conflict(
-        `${dir} can be changed by its group or by others: take that access away, or set its sticky bit (chmod +t)`
-      );
+      throw openRefusal(dir, ['go-w', '+t'], link);
     }
     if (dir === dirname(dir)) {
       return;
@@ -149,16 +210,15 @@ const stepsOf = path =>
 /**
  * @param {string} place - Where a path ends
  * @param {Stats} info - What is there
+ * @param {string} [link] - The same if it is a `.git` file
  * @returns {{ file: string, info: Stats }} The file
  */
-const endOf = (place, info) => {
+const endOf = (place, info, link) => {
   if (!info.isFile()) {
     throw conflict(`${place} is not a file`);
   }
   if (changeable(info)) {
-    throw conflict(
-      `${place} can be changed by its group or by others: take that access away`
-    );
+    throw openRefusal(place, ['go-w'], link);
   }
   return { file: place, info };
 };
@@ -168,12 +228,13 @@ const endOf = (place, info) => {
  * or link on the way, or be able to change one.
  *
  * @param {string} path - An absolute path
- * @param {{ owner?: number, home?: string }} [options] - Who else than root and
- * this user counts, and the user's home without links
+ * @param {{ owner?: number, home?: string, link?: string }} [options] - Who else
+ * than root and this user counts, the user's home without links, and the path
+ * again if it is that of a `.git` file
  * @returns {Promise<{ file: string | null, info?: Stats, foreign?: string }>}
  * The file without links, null for none, and what jobs made on the way
  */
-export const fixedFile = async (path, { owner, home } = {}) => {
+export const fixedFile = async (path, { owner, home, link } = {}) => {
   let folder = '/';
   let names = stepsOf(path);
   for (let links = 0; links < LINKS_MAX;) {
@@ -189,7 +250,7 @@ export const fixedFile = async (path, { owner, home } = {}) => {
     if (!info || (info.isCharacterDevice() && info.uid === 0)) {
       return { file: null };
     }
-    await assertStays(place);
+    await assertStays(place, link);
     const inHome = home !== undefined && within(home, folder);
     if (isForeign(info.uid, { owner, inHome })) {
       return { file: null, foreign: place };
@@ -206,7 +267,7 @@ export const fixedFile = async (path, { owner, home } = {}) => {
       folder = place;
       names = rest;
     } else {
-      return endOf(place, info);
+      return endOf(place, info, link);
     }
   }
   throw conflict(`${path} has too many links on the way`);

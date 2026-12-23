@@ -22,6 +22,7 @@ import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import { decideApproval } from '../approvals/decide.mjs';
 import { PolicyControls } from './files-policy.mjs';
 import { dropMessage, HeldFiles, QueuedDrops } from './files-waiting.mjs';
 import { unreachable } from './reach.mjs';
@@ -289,20 +290,17 @@ const PendingFiles = ({ node }) => {
   }
 
   /**
-   * Approves or denies one approval and reloads.
+   * Asks as the Approvals page does, then decides one approval and reloads.
    *
    * @param {any} approval - The approval
    * @param {'approve' | 'deny'} decision - The decision
    * @returns {Promise<void>}
    */
   const decide = async (approval, decision) => {
-    const ref = encodeURIComponent(approval.ref);
-
-    await (decision === 'approve'
-      ? api.post(`/approvals/${ref}/approve`, {})
-      : api.post(`/approvals/${ref}/deny`, {}));
-    toast(decision === 'approve' ? 'Approved.' : 'Denied.', 'ok');
-    await pending.reload();
+    const decided = await decideApproval(approval, decision);
+    if (decided) {
+      await pending.reload();
+    }
   };
 
   return html`<section class="stack">
@@ -313,7 +311,7 @@ const PendingFiles = ({ node }) => {
     >
       ${waiting.map(
         approval =>
-          html`<tr>
+          html`<tr key=${approval.ref}>
             <td class="small">
               <${Markdown}
                 source=${approval.summary}
@@ -325,11 +323,13 @@ const PendingFiles = ({ node }) => {
             <${ActionsCell}>
               <${ActionButton}
                 class="small primary"
+                opensDialog
                 onClick=${() => decide(approval, 'approve')}
                 ><${Icon} name="check" />Approve<//
               >
               <${ActionButton}
                 class="small danger"
+                opensDialog
                 onClick=${() => decide(approval, 'deny')}
                 ><${Icon} name="close" />Deny<//
               >

@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 import { jobFor } from '#api/auth/guard.mjs';
-import { consumePasskey } from '#api/routes/merge-queue.mjs';
+import { consumePasskey, ownsQueue } from '#api/routes/merge-queue.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
-import { invalid } from '#core/errors.mjs';
+import { forbidden, invalid } from '#core/errors.mjs';
 import { controls, control, lanes } from '#git/merge.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';
@@ -39,7 +39,7 @@ export const mergeTools = [
     name: 'merge_queue_manage',
     title: 'Manage a merge queue',
     description:
-      'Pause or resume a project queue, retry a failed job or revoke a standing grant. With a project ID, retry-failed and remove-failed change every failed entry at once. Reconcile an unknown landing with its candidate SHA and outcome using a fresh owner passkey session. Cannot approve.',
+      'Pause or resume a project queue, retry a failed job or revoke a standing grant. With a project ID, retry-failed and remove-failed change every failed entry at once. Reconcile an unknown landing with its candidate SHA and outcome using a fresh owner passkey session. Needs an owner, as over HTTP: a client on the server itself or a passkey session, never a token. Cannot approve.',
     access: 'admin',
     confirm: 'ask',
     annotations: { destructiveHint: true, openWorldHint: false },
@@ -62,6 +62,10 @@ export const mergeTools = [
     /** @param args - Requested operation
      * @param call - Authenticated caller */
     async run(args, call) {
+      // Before anyone is asked to confirm what would be refused.
+      if (!ownsQueue(call.auth)) {
+        throw forbidden('Owner approval required');
+      }
       const { wait_sec, approval_ref, ...command } = args;
       return confirmThen(call, {
         tool: 'merge_queue_manage',
@@ -84,7 +88,7 @@ export const mergeTools = [
             command.action === 'reconcile'
               ? `person:${call.auth.personId}`
               : call.actor.by,
-            true
+            ownsQueue(call.auth)
           );
           return result('Merge queue updated');
         },

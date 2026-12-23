@@ -173,6 +173,47 @@ export const Landing = {
   },
 };
 
+/**
+ * A sub-job that is only titled like the merge queue's keeps its title and
+ * its model, and does not count as a try of the checks.
+ *
+ * @type {StoryObj}
+ */
+export const TitledLikeTheQueue = {
+  render: () =>
+    html`<${HeaderRelations}
+      job=${{
+        ...JOB,
+        merge: { state: 'landed', target: 'main', base: MAIN },
+        relatedJobs: [
+          linked('parent', `Check ${CHANGES[0]}`, 70, {
+            createdBy: `job:${JOB.id}`,
+            model: 'claude-opus-5-5',
+          }),
+          linked('parent', `Integrate ${JOB.id}`, 69, {
+            createdBy: 'token:orchestrator',
+            baseRef: CHANGES[1],
+          }),
+          ...LANDING.slice(0, 3),
+        ],
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    const dialog = await open(canvas);
+    const rows = within(dialog).getAllByRole('listitem');
+    await expect(
+      rows.map(row => row.querySelector('.job-relation-name')?.textContent)
+    ).toEqual([
+      `Check ${CHANGES[0]}`,
+      `Integrate ${JOB.id}`,
+      'Integration',
+      'Checks of main9f12ab7',
+      'Checks of the changec40d81f',
+    ]);
+    await expect(rows[0]).toHaveTextContent('claude-opus-5-5');
+  },
+};
+
 /** @type {StoryObj} */
 export const MixedStates = {
   render: () =>

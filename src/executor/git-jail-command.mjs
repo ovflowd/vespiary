@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { lstatOrNull } from '#core/fs.mjs';
 
-import { SETTINGS } from './git-jail-places.mjs';
+import { SETTINGS } from './git-jail-fixed.mjs';
 
 /** @import { JailPlace } from './types.d.ts' */
 
@@ -108,10 +108,15 @@ const bindings = place => {
     ...tree,
     ...(place.own ?? []).flatMap(bind('--bind')),
     ...(common ? bind('--bind')(common) : []),
+    // Git deletes what is behind a link there, and a job can make one any time.
+    ...(common && place.noCheckouts
+      ? ['--tmpfs', join(common, 'worktrees')]
+      : []),
     ...(common && !place.settings
       ? SETTINGS.map(name => join(common, name)).flatMap(bind('--ro-bind'))
       : []),
     ...(place.read ?? []).flatMap(bind('--ro-bind-try')),
+    ...(place.link ? ['--ro-bind', place.link.copy, place.link.file] : []),
   ];
 };
 

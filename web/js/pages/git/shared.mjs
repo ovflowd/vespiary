@@ -11,16 +11,20 @@ import { html } from '../../lib/html.mjs';
  * The last test or check of an account or profile, its detail in the badge's
  * tooltip so a table cell stays one line.
  *
- * @param {{ check: any }} props - The stored check, or null
+ * @param {{ check: any, connection?: boolean }} props - The stored check, or
+ * null, and whether it signs in somewhere: a good one reads "Connected" then,
+ * as on every other card
  * @returns {Markup} The status, with its detail on request
  */
-export const CheckBadge = ({ check }) => {
+export const CheckBadge = ({ check, connection }) => {
   if (!check) {
     return html`<${Badge} tone="neutral">Not tested<//>`;
   }
 
   const { tone, word } = STATUS_LOOKS[checkStatus(check.status)];
-  return html`<${Badge} tone=${tone} detail=${check.detail}>${word}<//>`;
+  return html`<${Badge} tone=${tone} detail=${check.detail}
+    >${connection && tone === 'ok' ? 'Connected' : word}<//
+  >`;
 };
 
 /**

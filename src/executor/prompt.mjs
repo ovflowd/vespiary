@@ -5,6 +5,7 @@ import { findingsFormat } from '#src/review/contract.mjs';
 import { decisionFormat } from '#src/review/review-prompt.mjs';
 
 import { parentReview, reviewCwd } from './review-export.mjs';
+import { readsHistory } from './review-history.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { LeasedJob, Project } from '#services/types.d.ts' */
@@ -21,6 +22,7 @@ import { parentReview, reviewCwd } from './review-export.mjs';
  * @property {Workspace} workspace - Its workspace
  * @property {boolean} push - Whether Vespiary pushes the branch
  * @property {boolean} [commits] - Whether the agent can commit
+ * @property {boolean} [isolated] - Whether agents run as a user of their own
  * @property {GpuGrant | null} [gpu] - The GPU found for a job that asked
  * for one, null when the node shows none; left out when it asked for none
  */
@@ -53,6 +55,27 @@ const FILE_PROJECT_RULE =
   'never copied back. When you finish, Vespiary asks a human to approve writing your changes back to the server; ' +
   'files changed there meanwhile are not overwritten.';
 
+const CLOSED_RULE =
+  '- Git commands fail in this folder: only Vespiary can open its repository. Work with the files alone, and do not ' +
+  'set up a repository here.';
+
+/**
+ * @param {Pick<PromptInput, 'isolated' | 'project' | 'job'>} input - The job
+ * @returns {boolean} Whether only Vespiary can open its checkout's repository
+ */
+const isClosed = ({ isolated = false, project, job }) =>
+  isolated && isFileProject(project) && !readsHistory(job);
+
+/**
+ * @param {Project} project - The job's project
+ * @param {boolean} closed - Whether Git does not work for the job
+ * @returns {string[]} The rules for files from a server
+ */
+const fileRules = (project, closed) =>
+  isFileProject(project)
+    ? [FILE_PROJECT_RULE, ...(closed ? [CLOSED_RULE] : [])]
+    : [];
+
 /** @param {PromptInput['suggestionScope']} suggestionScope - Where the job may suggest memories */
 const closingRules = suggestionScope => [
   "- Vespiary's MCP tools (when available): report_progress for short progress lines, post_request to ask the " +
@@ -72,11 +95,12 @@ const closingRules = suggestionScope => [
  *
  * @param {LeasedJob} job - The job
  * @param {Workspace} workspace - Its workspace
- * @param {{ push: boolean, commits: boolean }} saving - Whether Vespiary
- * pushes the branch and whether the agent can commit
+ * @param {{ push: boolean, commits: boolean, closed: boolean }} saving - Whether
+ * Vespiary pushes the branch, whether the agent can commit, and whether only
+ * Vespiary can open the repository
  * @returns {string | null} The rule, or null for a job without a branch
  */
-const branchRule = (job, workspace, { push, commits }) => {
+const branchRule = (job, workspace, { push, commits, closed }) => {
   if (job.mode === 'ro') {
     return READ_ONLY_RULE;
   }
@@ -89,7 +113,7 @@ const branchRule = (job, workspace, { push, commits }) => {
   if (job.autopilot && job.createdBy === 'review-autopilot') {
     return `- This private checkout continues ${workspace.branch}. Leave changes uncommitted. Vespiary commits them when you finish${pushes}. Do not push yourself.`;
   }
-  if (!commits) {
+  if (!commits || closed) {
     return (
       `- You are on branch ${workspace.branch}. Leave your changes uncommitted: your sandbox keeps git metadata ` +
       `read-only, so git commit fails, and Vespiary commits them when you finish${pushes}. Do not push yourself.`
@@ -140,6 +164,7 @@ export const promptText = (
     workspace,
     push,
     commits = true,
+    isolated,
     gpu,
     issueData,
     suggestionScope,
@@ -147,6 +172,7 @@ export const promptText = (
   }
 ) => {
   const review = parentReview(job) && workspace.isGit;
+  const closed = isClosed({ isolated, project, job });
   const lines = [
     `You are running Vespiary job ${job.id} ("${job.title}") in project ${project.name}.`,
     review
@@ -157,7 +183,7 @@ export const promptText = (
   lines.push(...projectRules(project, workspace, review));
   lines.push(...baseNotes(job, workspace));
 
-  const branch = branchRule(job, workspace, { push, commits });
+  const branch = branchRule(job, workspace, { push, commits, closed });
   if (review) {
     lines.push(
       `- Run checks and npm ci if needed in the writable export at ${reviewCwd(workspace, scratch)} (your working directory). The npm cache is in private scratch. All scratch files are deleted after review. Your final message is the result.`,
@@ -181,11 +207,8 @@ export const promptText = (
     lines.push(gpuRule(gpu));
   }
 
-  if (isFileProject(project)) {
-    lines.push(FILE_PROJECT_RULE);
-  }
-
   lines.push(
+    ...fileRules(project, closed),
     ...closingRules(suggestionScope),
     '',
     '---',

@@ -8,6 +8,7 @@ import { errorKind } from './failure-kind.mjs';
 import { requestAgent } from './isolation.mjs';
 import { removeTree } from './remove-tree.mjs';
 import { parentReview } from './review-export.mjs';
+import { readsHistory, removeHistory } from './review-history.mjs';
 import { clearReviews } from './review-scratch.mjs';
 import { bestEffort } from './runtime.mjs';
 import { stateDir, stateFile } from './state.mjs';
@@ -107,6 +108,13 @@ export const cleanup = async (runtime, item) => {
     { what: 'remove the scratch directory', jobId },
     () => removeTree(files.scratch)
   );
+  if (runtime.isolated && readsHistory(item.state.job)) {
+    await bestEffort(
+      runtime,
+      { what: "remove the review's repository", jobId },
+      () => removeHistory(files.dir)
+    );
+  }
   await bestEffort(
     runtime,
     { what: 'remove the job state', jobId },

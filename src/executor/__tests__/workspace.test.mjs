@@ -690,6 +690,19 @@ it('binds a job to one repository even when the project and clone both change', 
   );
 });
 
+it('works in one repository, whatever top the settings of a folder name', async t => {
+  const { source, manager } = await setup(t);
+  const other = await createSourceRepo();
+  t.after(() => rm(other, { recursive: true, force: true }));
+  git(source, ['config', 'core.worktree', other]);
+  const { repoDir, commonDir, gitDir } = await manager.prepare(
+    job('j_top'),
+    project(source)
+  );
+  assert.equal(commonDir, join(String(repoDir), '.git'));
+  assert.equal(gitDir, join(commonDir, 'worktrees/j_top'));
+});
+
 it('leases a queued review after main advances without changing the reviewed diff', async t => {
   const { source, manager } = await setup(t);
   await using test = await createTestServices();

@@ -101,3 +101,38 @@ export const ControlRows = {
     await expect(sizes.size).toBe(3);
   },
 };
+
+/** A small button is as high as the main one beside it, at the top of a page
+ * and of a tab.
+ * @type {StoryObj<typeof PageHeader>} */
+export const OneHeight = {
+  render: () =>
+    html`<${PageHeader}
+        title="Follow-ups"
+        description="Defects that code reviews found and that no change fixed yet. Agents work through them. You decide only what they cannot."
+      >
+        <button type="button" class="small">Refresh</button>
+      <//>
+      <${SectionHeader}>
+        <button type="button" class="small primary">Add account</button>
+      <//>
+      <${SectionHeader}>
+        <button type="button" class="primary">Import project</button>
+      <//>`,
+  play: async ({ canvas }) => {
+    const [refresh, ...rest] = canvas
+      .getAllByRole('button')
+      .map(button => button.getBoundingClientRect());
+    for (const box of rest) {
+      await expect(box.height).toBe(refresh.height);
+    }
+    // A long description wraps beside the actions, not above them.
+    if (window.innerWidth > 900) {
+      const title = canvas.getByRole('heading').getBoundingClientRect();
+      const text = canvas.getByText(/^Defects/).getBoundingClientRect();
+      await expect(refresh.top).toBeLessThan(text.bottom);
+      await expect(refresh.bottom).toBeGreaterThan(title.top);
+      await expect(refresh.left).toBeGreaterThan(text.left);
+    }
+  },
+};

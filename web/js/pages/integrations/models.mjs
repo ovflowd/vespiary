@@ -3,6 +3,7 @@ import { useRef, useState } from 'preact/hooks';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { SelectField } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
 import {
   Marketplace,
   browseQuery,
@@ -18,10 +19,10 @@ import {
 import { InstalledModels } from '../../components/model-inventory.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import {
-  PageHeader,
   Empty,
   ErrorNotice,
   Loaded,
+  SectionHeader,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
@@ -382,14 +383,13 @@ export const ModelsPanel = ({ name }) => {
   return html`<div class="stack">
     ${
       !name &&
-      html`<${PageHeader}
-        title="Models"
-        description="Manage local models across nodes and find models that fit your hardware."
+      html`<${SectionHeader}
+        description="Models that run on your own nodes, and which of them fit."
       >
         <${CliCommands}
           commands=${['vespiary models ls', 'vespiary models search coder', 'vespiary models pull <model> --node <id>']}
         />
-        ${admin && html`<button type="button" class="primary" onClick=${() => show({ action: 'Pull model' })}>Pull model</button>`}
+        ${admin && html`<button type="button" class="primary" onClick=${() => show({ action: 'Pull model' })}><${Icon} name="plus" />Pull model</button>`}
         <button
           type="button"
           onClick=${() => {

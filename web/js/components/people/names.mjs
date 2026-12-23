@@ -75,11 +75,9 @@ export const useNameLookup = reload => {
  */
 export const LookUpNamesButton = ({ person, reload }) =>
   Object.values(person.identities ?? {}).some(ids => ids?.length > 0)
-    ? html`<li>
-        <${IconActionButton}
-          icon="refresh"
-          label=${`Look up the chat names of ${person.name}`}
-          onClick=${() => lookUpNames(person, reload)}
-        />
-      </li>`
+    ? html`<${IconActionButton}
+        icon="refresh"
+        label=${`Look up the chat names of ${person.name}`}
+        onClick=${() => lookUpNames(person, reload)}
+      />`
     : null;

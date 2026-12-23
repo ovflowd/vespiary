@@ -14,7 +14,7 @@ import { UnknownSwap, approver, remote, ciReady } from './land.mjs';
 import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
 import { requestLanding } from './landing-decision.mjs';
 import { nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
-import { adoptQueues } from './queue-adoption.mjs';
+import { adoptQueues, closeForgotten } from './queue-adoption.mjs';
 import { saveOutcome, deliver } from './queue-audit.mjs';
 import { flushDigest } from './queue-digest.mjs';
 import { retire } from './queue-hygiene.mjs';
@@ -361,6 +361,11 @@ async function drain(ctx, signal) {
   await deliver(ctx);
   // Reviewed work must find the entries it replaces.
   await eachQueue(ctx, adoptQueues, signal);
+  try {
+    await closeForgotten(ctx);
+  } catch (error) {
+    ctx.log.warn({ err: error }, 'Could not withdraw old landing requests');
+  }
   await discover(ctx);
   await eachQueue(ctx, processProject, signal);
 }

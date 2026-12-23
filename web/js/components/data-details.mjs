@@ -23,6 +23,7 @@ const SUMMARY_KEY_MAX = 16;
  * Keys that say the most about a record at a glance, put first in a summary.
  */
 const SUMMARY_KEYS = [
+  'selfApproved',
   'target',
   'project',
   'kind',
@@ -222,7 +223,9 @@ export const DataCell = ({
       const label = summaryLabel?.(key, value);
       return label === null
         ? []
-        : html`<${Badge} plain title=${value}
+        : html`<${Badge}
+            plain
+            title=${typeof label === 'string' ? label : value}
             >${label ?? `${humanize(key)}: ${value}`}<//
           >`;
     })

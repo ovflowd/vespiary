@@ -72,6 +72,7 @@ export type ProviderEventType =
   | 'usage'
   | 'limits'
   | 'text'
+  | 'thought'
   | 'tool'
   | 'result'
   | 'error'
@@ -80,7 +81,7 @@ export type ProviderEventType =
 
 /**
  * One parsed line of a provider's JSON stream. Any event may also carry the
- * line's usage. `error` means the run failed; `notice` is a warning the CLI
+ * line's usage. `thought` is a piece of reasoning. `error` means the run failed; `notice` is a warning the CLI
  * printed while the run went on.
  */
 export interface ProviderEvent {

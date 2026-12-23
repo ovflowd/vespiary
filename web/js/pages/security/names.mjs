@@ -241,7 +241,7 @@ const UNNAMED = new Map([
  * @param {boolean} [evidence] - Whether to keep it as recorded
  * @returns {string} The text, the kind behind an id, or a dash
  */
-const plainText = (value, evidence) =>
+export const plainText = (value, evidence) =>
   !evidence && RAW_ID.test(value)
     ? (UNNAMED.get(value.slice(0, value.indexOf('_'))) ?? DASH)
     : value;
@@ -273,17 +273,31 @@ const referencePath = id => {
   return undefined;
 };
 
-/** @param {string} id - Record identifier
- * @param {Names} names - Visible names */
-const isNamedJob = (id, names) => id.startsWith('j_') && names.has(id);
+/**
+ * A job that acted is worded as a job, whatever its title says. One that was
+ * acted on shows its title.
+ *
+ * @param {{value: string, id: string, names: Names, via?: string, actor?: boolean}} props - A job reference
+ * @param {Markup} label - Its title, or its kind
+ * @returns {Markup} The link
+ */
+const jobLabel = ({ value, id, names, via, actor }, label) => {
+  const to = href(jobPath(id));
+  if (actor) {
+    return html`<${UserLink} actor=${value} via=${via} jobHref=${to} />`;
+  }
+  return names.has(id)
+    ? html`<${JobTitle} job=${{ id, title: label }} href=${to} />`
+    : html`<a href=${to}>${label}</a>`;
+};
 
 /**
  * Link a known record while retaining the original reference.
  *
- * @param {{value: string | null, id: string | null, names: Names, evidence?: boolean, via?:string}} props - A reference and its lookup table
+ * @param {{value: string | null, id: string | null, names: Names, evidence?: boolean, via?:string, actor?: boolean}} props - A reference, its lookup table, and whether it is who acted
  * @returns {Markup} The name or original text
  */
-export const Reference = ({ value, id, names, evidence, via }) => {
+export const Reference = ({ value, id, names, evidence, via, actor }) => {
   if (!value) {
     return DASH;
   }
@@ -303,11 +317,8 @@ export const Reference = ({ value, id, names, evidence, via }) => {
       actor=${via ? value : null}
       via=${via}
     />`;
-  } else if (isNamedJob(id, names)) {
-    label = html`<${JobTitle}
-      job=${{ id, title: label }}
-      href=${href(jobPath(id))}
-    />`;
+  } else if (id.startsWith('j_')) {
+    label = jobLabel({ value, id, names, via, actor }, label);
   } else if (path) {
     label = html`<a href=${href(path)}>${label}</a>`;
   } else if (id.startsWith('p_')) {

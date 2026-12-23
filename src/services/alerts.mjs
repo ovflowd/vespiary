@@ -16,6 +16,11 @@ const titles = new Map([
 
 /** Titles for alerts whose text can be too long to be one. */
 const summaries = new Map([
+  ['agent_port', "Jobs can listen on the dashboard's port"],
+  [
+    'agent_port_closed',
+    "New jobs can no longer listen on the dashboard's port",
+  ],
   ['agent_unit', 'The agent unit is from an earlier release'],
   ['branch.conflict', 'Branch conflicts with its target'],
   ['branch.unsaved', 'Branch not pushed'],
@@ -51,6 +56,7 @@ export const screenStates = new Map([
 ]);
 
 const recoveries = new Map([
+  ['agent_port_closed', 'agent_port'],
   ['node.recovered', 'node.stale'],
   ['executor.provider_available', 'executor.provider_exhausted'],
   ['orchestrator.usage_restored', 'orchestrator.usage_limited'],

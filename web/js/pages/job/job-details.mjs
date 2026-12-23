@@ -97,6 +97,27 @@ export const NodeName = ({ id, name, pid }) => {
 };
 
 /**
+ * A reading, with its limit when there is one. Without either the row is left
+ * out.
+ *
+ * @param {{ term: string, of: (number | null | undefined)[], text: (value: any) => string }}
+ * props - The row's name, the reading and its limit, and how a value reads
+ * @returns {Markup} The row, or nothing
+ */
+const Used = ({ term, of, text }) => {
+  const known = of.findLastIndex(value => typeof value === 'number') + 1;
+  return (
+    known > 0 &&
+    html`<${Entry} term=${term}
+      >${of
+        .slice(0, known)
+        .map(value => (typeof value === 'number' ? text(value) : DASH))
+        .join(' / ')}<//
+    >`
+  );
+};
+
+/**
  * Latest resource readings and admission status.
  *
  * @param {{job:any}} props - The job
@@ -109,19 +130,27 @@ const JobResources = ({ job }) => html`
   ${job.resources?.waitingForMemory ? html`<${Entry} term="Queue">waiting for memory<//>` : null}
   ${
     job.resources
-      ? html`<${Entry} term="Memory"
-            >${bytes(job.resources.memoryBytes)} /
-            ${bytes(job.resources.memoryMax)}<//
-          >
-          <${Entry} term="Peak memory">${bytes(job.resources.memoryPeak)}<//>
-          <${Entry} term="Memory estimate"
-            >${bytes(job.resources.memoryEstimate)}<//
-          >
-          <${Entry} term="Tasks"
-            >${job.resources.tasks ?? DASH} /
-            ${job.resources.tasksMax ?? DASH}<//
-          >
-          <${Entry} term="Limits">${job.resources.limitState ?? 'unknown'}<//>
+      ? html`<${Used}
+            term="Memory"
+            of=${[job.resources.memoryBytes, job.resources.memoryMax]}
+            text=${bytes}
+          />
+          <${Used}
+            term="Peak memory"
+            of=${[job.resources.memoryPeak]}
+            text=${bytes}
+          />
+          <${Used}
+            term="Memory estimate"
+            of=${[job.resources.memoryEstimate]}
+            text=${bytes}
+          />
+          <${Used}
+            term="Tasks"
+            of=${[job.resources.tasks, job.resources.tasksMax]}
+            text=${String}
+          />
+          ${job.resources.limitState && job.resources.limitState !== 'unknown' && html`<${Entry} term="Limits">${job.resources.limitState}<//>`}
           ${job.resources.cpuQuota ? html`<${Entry} term="CPU quota">${job.resources.cpuQuota}<//>` : null}
           ${job.resources.detached ? html`<${Entry} term="Limits">Process tree sample, limits unverified<//>` : null}`
       : null

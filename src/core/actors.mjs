@@ -1,4 +1,4 @@
-import { actorText } from '#web/lib/actors.mjs';
+import { actorById } from '#web/lib/actors.mjs';
 
 /**
  * Who an actor is, in a sentence Vespiary stores or sends. Never put the
@@ -8,7 +8,7 @@ import { actorText } from '#web/lib/actors.mjs';
  * @param {string | null | undefined} actor - e.g. `token:job j_1`
  * @returns {string} e.g. `the orchestrator`, `job 4f7k2m`
  */
-export const actorName = actor => actorText(actor, id => `job ${id.slice(-6)}`);
+export const actorName = actor => actorById(actor, id => id.slice(-6));
 
 /**
  * Words what masking left of an actor in a sentence, such as one stored before

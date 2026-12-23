@@ -19,6 +19,12 @@ export const SMB_PROTECTIONS = Object.freeze(['encrypt', 'sign']);
 /** The branch of a file project's local repository that holds snapshots. */
 export const SOURCE_BRANCH = 'vespiary/source';
 
+/**
+ * How the daemon's own folder for the index of a pull starts, in the Git
+ * folder of a snapshot repository. It is never opened to the group.
+ */
+export const SNAPSHOT_INDEX_PREFIX = 'vespiary-index-';
+
 /** States of a write back: waiting for approval, then one outcome. */
 export const WRITE_STATES = Object.freeze([
   'pending',

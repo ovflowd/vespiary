@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { parseSmbStat } from '../listing.mjs';
+import { parseLongListing, parseSmbStat, sftpName } from '../listing.mjs';
 
 // What smbclient 4.25 printed against Samba 4.23 for `readlink`, then
 // `allinfo`, of one path each.
@@ -82,5 +82,31 @@ describe('parseSmbStat', () => {
     assert.deepEqual(stat('locked'), { type: 'other' });
     assert.deepEqual(stat('oldSmbclient'), { type: 'other' });
     assert.deepEqual(parseSmbStat(''), { type: 'other' });
+  });
+});
+
+describe('sftpName', () => {
+  it('reads letters outside ASCII, and nothing that could split a line', () => {
+    assert.equal(
+      sftpName(String.raw`r\303\244ksm \342\230\203.txt`),
+      'räksm ☃.txt'
+    );
+    assert.equal(sftpName('ü 100%'), 'ü 100%');
+    assert.equal(sftpName(String.raw`two\012lines`), String.raw`two\012lines`);
+  });
+
+  it('leaves names that are not UTF-8 as they were printed', () => {
+    const name = String.raw`\303\274 b\344r.txt`;
+    assert.equal(sftpName(name), name);
+    const line = `-rw-r--r--    ? files    files           5 Dec 23 19:21 /srv/${name}`;
+    assert.deepEqual(parseLongListing(line, sftpName), []);
+    assert.equal(sftpName(String.raw`\357\273\277a`), '\uFEFFa');
+  });
+
+  it('shows such names in a listing', () => {
+    const line = String.raw`-rw-r--r--    ? files    files           5 Dec 23 19:21 /srv/\303\274.txt`;
+    assert.deepEqual(parseLongListing(line, sftpName), [
+      { name: 'ü.txt', type: 'file', size: 5 },
+    ]);
   });
 });

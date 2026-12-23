@@ -14,6 +14,16 @@ describe('dataSummary', () => {
     );
   });
 
+  it('puts a self-approval before everything else', () => {
+    assert.deepEqual(
+      dataSummary({ option: 'Land', note: 'ok', selfApproved: true }),
+      [
+        ['selfApproved', 'true'],
+        ['option', 'Land'],
+      ]
+    );
+  });
+
   it('keeps full tooltip values and skips nested, empty and redacted values', () => {
     assert.deepEqual(
       dataSummary({

@@ -62,7 +62,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'instance.publicUrl': 'Public address',
   'instance.timezone': 'Time zone',
   'instance.issueBase': 'Issue links lead to',
-  'orchestrator.mode': 'Session',
+  'orchestrator.enabled': 'Run the orchestrator',
   'orchestrator.promptAppend': 'Your instructions',
   'orchestrator.statusLine': 'Vespiary’s status line',
   'orchestrator.routing': 'With several orchestrators, use',
@@ -248,3 +248,9 @@ export const choiceName = (path, value) =>
   CHOICES[path]?.[value] ??
   ANY_CHOICES[value] ??
   humanize(value.replaceAll('-', ' '));
+
+/** How an orchestrator can run, as every form offers it. */
+export const MODE_OPTIONS = ['tmux', 'headless'].map(value => ({
+  value,
+  label: choiceName('orchestrator.mode', value),
+}));

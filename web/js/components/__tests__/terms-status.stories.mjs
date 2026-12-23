@@ -49,7 +49,7 @@ export const LocalOperator = {
   },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.queryByRole('link')).toBeNull();
-    await expect(canvas.getByText('cli')).toBeVisible();
+    await expect(canvas.getByText('the CLI')).toBeVisible();
     await expect(canvasElement.querySelector('time')).toHaveTextContent(
       ago(at)
     );

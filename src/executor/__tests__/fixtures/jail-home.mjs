@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,6 +33,17 @@ const PRIVATE = [
   'repos/other/.git/config',
   'worktrees/other/j_other/file',
 ];
+
+/**
+ * Whether this Git knows `:(optional)` in front of a file, as 2.52 and later do.
+ * It has no value then for one that is not there.
+ *
+ * @returns {boolean} False for a Git that takes it for a part of the name
+ */
+export const knowsOptional = () => {
+  const args = ['-c', 'a.b=:(optional)/none', 'config', '--type=path'];
+  return spawnSync('git', [...args, '--get', 'a.b'], { cwd: '/' }).status === 1;
+};
 
 /**
  * @param {string} id - Job
@@ -139,10 +151,16 @@ export const runInside = (deps, workspace, script, timeoutMs = 60_000) =>
  *
  * @param {TestContext} t - Cleanup
  * @param {NonNullable<Awaited<ReturnType<typeof jailHome>>>} h - Workspaces
+ * @param {Project[]} [folders] - Projects that are a folder of the owner
  */
-export const clean = async (t, h) => {
+export const clean = async (t, h, folders = []) => {
   const services = await createTestServices();
   t.after(() => services.cleanup());
+  for (const { name, sourceKind, source } of folders) {
+    await services.services.projects.create(
+      /** @type {any} */ ({ name, sourceKind, source })
+    );
+  }
   const settings = await services.services.settings.get('janitor');
   return runJanitor(
     /** @type {any} */ ({

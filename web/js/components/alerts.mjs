@@ -9,8 +9,10 @@ import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { NudgeDialog } from '../pages/orchestrator/controls.mjs';
 import { CopyButton } from './buttons.mjs';
+import { SearchField } from './fields.mjs';
 import { FilterChips } from './filter-chips.mjs';
 import { Icon } from './icons.mjs';
+import { FilterBar } from './list-controls.mjs';
 import { TruncatedText, workTitle } from './truncated-text.mjs';
 import { Badge, Card, Time } from './ui.mjs';
 
@@ -34,18 +36,20 @@ const Reference = ({ event: { subject, data }, names }) => {
     return null;
   }
   const { kind, id } = subject;
-  const label = plain(
-    names.get(id) || data.subjectTitle || data.provider || kind
-  );
+  const label = plain(names.get(id) || data.subjectTitle || data.provider);
   if (kind === 'job') {
     return previewLink(
       id,
       html`<a class="alert-ref" href=${href(jobPath(id))}
-        ><${Badge}>${data.status ? 'Work' : 'Job'}<//><span>${label}</span></a
+        ><${Badge}>${data.status ? 'Work' : 'Job'}<//
+        >${label && html`<span>${label}</span>`}</a
       >`
     );
   }
-  return html`<span class="alert-ref"><span>${label}</span></span>`;
+  return (
+    label &&
+    html`<span class="alert-ref small muted"><span>${label}</span></span>`
+  );
 };
 
 /** @param {{event:LiveEvent,names:Names}} props - Round counts without report prose */
@@ -167,12 +171,10 @@ const Row = ({ group, names, wake, check }) => {
             >${severity}</span
           >
           <span class="alert-title truncate">${label}</span>
-          ${many && !bulk ? html`<${Badge}>×${events.length}<//>` : null}${stale && html`<${Badge}>Stale<//>`}<span
-            aria-hidden="true"
-            >${open ? '▴' : '▾'}</span
-          >
-        </button><//
-      >
+          ${many && !bulk ? html`<${Badge}>×${events.length}<//>` : null}${stale && html`<${Badge}>Stale<//>`}<${Icon}
+            name=${open ? 'up' : 'down'}
+          /></button
+      ><//>
       ${bulk ? null : html`<${Reference} event=${event} names=${names} /><${Revision} sha=${event.data.sha} />`}
       <span class="small muted alert-time"><${Time} at=${event.at} /></span>
       <${Action} group=${group} bulk=${bulk} wake=${wake} />
@@ -324,14 +326,30 @@ const Title = ({ groups }) => {
     >${waiting > 0 && html`<${Badge}>${waiting}<//>`}`;
 };
 
-/** The way from the Overview to the page of alerts.
- * @param {{groups:AlertGroup[],visible:AlertGroup[]}} props - Every alert and those the filter shows */
-const MoreAlerts = ({ groups, visible }) => {
-  const open = groups.filter(g => !g.resolved).length;
-  const all = open > Math.min(visible.length, PREVIEWS);
-  return html`<footer class="card-more">
-    <a href=${href('/alerts')}>${all ? `View all ${open}` : 'Open alerts'}</a>
-  </footer>`;
+/** @param {{groups:AlertGroup[],filter:string,setFilter:(value:string)=>void,query:string,search:(value:string)=>void}} props - Every alert and what narrows the list */
+const Filters = ({ groups, filter, setFilter, query, search }) => {
+  const waiting = groups.filter(needsAction).length;
+  return html`<${FilterChips}
+      label="Filter alerts"
+      chips=${['All', 'Needs action', 'Info', 'History'].map(value => ({
+        value,
+        label: value,
+        detail:
+          value === 'Needs action' &&
+          waiting > 0 &&
+          html`<span class="chip-count">${waiting}</span>`,
+      }))}
+      value=${filter}
+      onChange=${setFilter}
+    />
+    <${FilterBar} label="Alert search">
+      <${SearchField}
+        label="Search"
+        value=${query}
+        onChange=${search}
+        placeholder="Alert, node or job"
+      />
+    <//>`;
 };
 
 /** @param {{events:LiveEvent[],names:Names,full?:boolean,dismiss?:(ids:number[])=>Promise<void>}} props - Scoped events, display names and what an owner may do */
@@ -351,12 +369,11 @@ export const Alerts = ({ events, names, full = false, dismiss }) => {
     visible,
     full && !history ? dismiss : undefined
   );
-  return html`<${Card}
-    class=${full ? 'alerts filter-header' : 'alerts alert-preview'}
-    title=${html`<${Title} groups=${groups} />`}
-    actions=${full && html`<${FilterChips} label="Filter alerts" chips=${['All', 'Needs action', 'Info', 'History'].map(value => ({ value, label: value }))} value=${filter} onChange=${setFilter} />`}
+  const list = html`<${Card}
+    class=${full ? 'alerts' : 'alerts alert-preview'}
+    label="Alerts"
+    title=${full ? undefined : html`<${Title} groups=${groups} />`}
   >
-    ${full ? html`<label>Search alerts<input type="search" value=${query} onInput=${(/** @type {any} */ e) => search(e.currentTarget.value)} /></label>` : null}
     ${bar}${
       visible.length
         ? html`<ul class=${history ? 'alert-list history' : 'alert-list'}>
@@ -366,7 +383,19 @@ export const Alerts = ({ events, names, full = false, dismiss }) => {
             ${(!query && empty.get(filter)) || 'No alerts match this filter.'}
           </p>`
     }
-    ${full ? null : html`<${MoreAlerts} groups=${groups} visible=${visible} />`}
+    ${!full && html`<footer class="card-more"><a href=${href('/alerts')}>View all alerts</a></footer>`}
     ${dialog}
   <//>`;
+  return full
+    ? html`<div class="stack">
+        <${Filters}
+          groups=${groups}
+          filter=${filter}
+          setFilter=${setFilter}
+          query=${query}
+          search=${search}
+        />
+        ${list}
+      </div>`
+    : list;
 };

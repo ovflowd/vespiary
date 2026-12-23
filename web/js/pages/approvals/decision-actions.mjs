@@ -107,8 +107,14 @@ const confirmChoice = async ({ approval, option, note }, open) => {
   return true;
 };
 
-/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>}} props - Decision and refresh callback */
-export const ChooseDecision = ({ approval, check, onDone }) => {
+/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:import('../../components/approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands */
+export const ChooseDecision = ({
+  approval,
+  check,
+  onDone,
+  list,
+  startOpen,
+}) => {
   const [dialog, setDialog] = useState(
     /** @type {CredentialRequest|null} */ (null)
   );
@@ -136,6 +142,8 @@ export const ChooseDecision = ({ approval, check, onDone }) => {
   return html`<${DecisionCard}
       approval=${approval}
       check=${check}
+      list=${list}
+      startOpen=${startOpen}
       onChoose=${choose}
       denied=${isAdmin() ? null : 'Only owners and admins can answer decisions.'}
     />

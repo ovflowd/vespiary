@@ -8,7 +8,11 @@ import { tempDirectory } from '#test/temp.mjs';
 import { execFileAsync, runCommand } from '../process.mjs';
 import { keepGroupOut, ownCommand, withoutGroupWrite } from '../umask.mjs';
 
-const skip = process.platform === 'win32' && 'Windows has no umask';
+/** A call that never returns has to fail here, not hang the run. */
+const limits = {
+  skip: process.platform === 'win32' && 'Windows has no umask',
+  timeout: 60_000,
+};
 
 /** @param {string} path */
 const modeOf = async path => {
@@ -38,7 +42,7 @@ const PROGRAMS = Object.freeze({
   slow: ['#!/bin/sh\nexec sleep 60\n', 0o755],
 });
 
-describe('programs that a daemon with an agent user starts', { skip }, () => {
+describe('programs that a daemon with an agent user starts', limits, () => {
   /** @type {Awaited<ReturnType<typeof tempDirectory>>} */
   let temp;
   /** @type {Record<string, string>} */
@@ -78,6 +82,21 @@ describe('programs that a daemon with an agent user starts', { skip }, () => {
         timeoutMs: name === 'slow' ? 300 : undefined,
       });
     }
+    const options = { env, cwd: temp.path };
+    for (const [form, start] of Object.entries({
+      'a list': () => execFileAsync('works', ['a b', ''], options),
+      'no list': () => execFileAsync('works', options),
+      'a failure': () => execFileAsync('ends-127', ['a'], options),
+      'no program': () => execFileAsync('nowhere', options),
+      'no right to run it': () => execFileAsync('not-executable', options),
+    })) {
+      const running = start();
+      assert.ok(running.child, form);
+      seen[`execFileAsync with ${form}`] = await running.catch(
+        // Only the text of a start that failed has no command line in it.
+        ({ code, message }) => (code === 127 ? { code } : { code, message })
+      );
+    }
     seen['by path'] = await runCommand(join(temp.path, 'bin/nowhere'), []);
     seen['no folder'] = await runCommand('works', [], {
       env,
@@ -100,6 +119,10 @@ describe('programs that a daemon with an agent user starts', { skip }, () => {
 
   it('reports every outcome as before, and the group can write to nothing they make', async () => {
     const direct = await outcomes();
+    assert.deepEqual(direct['execFileAsync with no list'], {
+      stdout: '|',
+      stderr: 'err',
+    });
     keepGroupOut();
     const now = await outcomes();
     assert.deepEqual(now, direct);

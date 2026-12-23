@@ -4,6 +4,7 @@ import { homeSelection, resolveHome } from '#core/paths.mjs';
 import { jobTotal } from '#executor/capacity.mjs';
 
 import { advisoriesCheck } from './advisories.mjs';
+import { agentPortCheck } from './agent-port.mjs';
 import { agentChecks, reportedAgentChecks } from './agents.mjs';
 import { cloudMetadataCheck } from './cloud-metadata.mjs';
 import { resolveEnvironment } from './daemon-environment.mjs';
@@ -104,8 +105,9 @@ const jobChecks = async (daemon, environment) => {
   });
   const gpu = await gpuCheck({ config, env });
   const metadata = await cloudMetadataCheck({ env });
+  const port = await agentPortCheck(config);
 
-  const checks = [...agents, sandbox, gpu, metadata];
+  const checks = [...agents, sandbox, gpu, metadata, port];
   if (daemon.settings?.executor?.limits) {
     const check = await limitsCheck(
       daemon.settings.executor,

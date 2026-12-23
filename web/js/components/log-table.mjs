@@ -27,6 +27,7 @@ const DETAILS_COLUMN = { label: 'Details', hidden: true };
  * @property {string} event - What happened, e.g. `Job failed`
  * @property {string} description - What it was about, on one line
  * @property {Part[]} [parts] - Linked message fragments
+ * @property {Part[]} [author] - Who did it, on a line of its own
  * @property {Record<string, unknown>} [record] - The entry as it was written,
  * with its codes and ids, for its details
  * @property {string} level - Its severity, e.g. `warning`
@@ -79,6 +80,18 @@ const renderPart = part => {
 };
 
 /**
+ * Who did it, apart from the description: a title that an agent chose can
+ * neither cut it off nor read as it.
+ *
+ * @param {{ parts?: Part[] }} props - The author
+ * @returns {Markup} The line
+ */
+const Author = ({ parts }) =>
+  parts?.length
+    ? html`<p class="log-by muted small">By ${parts.map(renderPart)}</p>`
+    : null;
+
+/**
  * An entry with all its fields, behind a small button: the only place that
  * shows codes and ids.
  *
@@ -103,7 +116,8 @@ const LogDetails = ({ row }) => {
         onClose=${() => setOpen(false)}
         wide
       >
-        <p>${row.description}</p>
+        ${row.description && html`<p>${row.description}</p>`}
+        <${Author} parts=${row.author} />
         <p class="muted small">
           ${[row.category, row.node, dateTime(row.at)].filter(Boolean).join(' · ')}
         </p>
@@ -140,6 +154,7 @@ const LogLine = ({ row }) => {
     </td>
     <td class="log-message">
       <div>${row.parts?.map(renderPart) ?? row.description}</div>
+      <${Author} parts=${row.author} />
     </td>
     <td class="nowrap"><${SeverityMeter} level=${row.level} /></td>
     <td class="nowrap small muted log-node">${row.node}</td>

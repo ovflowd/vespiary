@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { Icon } from '../../components/icons.mjs';
-import { actorText } from '../../lib/actors.mjs';
+import { actorById } from '../../lib/actors.mjs';
 import { headline, REVIEW_CHOICES } from '../../lib/approvals.mjs';
 import { collectRows } from '../../lib/bulk.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
@@ -72,7 +72,7 @@ const FIELDS = [
  * @param {string} actor - Recorded actor
  */
 const recordedName = actor =>
-  actor.startsWith('person:') ? actor : actorText(actor, id => id);
+  actor.startsWith('person:') ? actor : actorById(actor, id => id);
 
 /** @param {any} approval - Decided approval
  * @returns {Record<string, string|null>} Allowlisted audit fields */

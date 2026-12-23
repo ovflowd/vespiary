@@ -70,7 +70,9 @@ export default {
 const decide = async (root, action, elsewhere) => {
   const canvas = within(root);
   const button = await canvas.findByRole('button', { name: `${action} R18` });
-  const next = canvas.getByRole('button', { name: 'Approve R19' });
+  const next = canvas
+    .getByRole('button', { name: 'Approve R19' })
+    .closest('article');
   button.scrollIntoView({ block: 'center' });
   const top = window.scrollY;
   const card = button.closest('article');

@@ -744,7 +744,10 @@ export const CancelInPlace = {
       const button = canvas.getByRole('button', {
         name: 'Cancel job Build 17',
       });
-      const next = canvas.getByRole('button', { name: 'Cancel job Build 18' });
+      // The next row takes focus, not its button: a held key stops there.
+      const next = canvas
+        .getByRole('button', { name: 'Cancel job Build 18' })
+        .closest('tr');
       button.scrollIntoView({ block: 'center' });
       const top = window.scrollY;
       await expect(top).toBeGreaterThan(0);

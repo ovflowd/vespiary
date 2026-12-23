@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { KeyMask } from '#core/key-mask.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { codexUsageReader } from '#providers/codex/live-usage.mjs';
 import { getProvider } from '#providers/registry.mjs';
@@ -40,6 +41,7 @@ for (const staged of [true, false]) {
       adapter,
       parseOutputLine: adapter.parseOutputLine,
       mode: 0o600,
+      mask: new KeyMask(),
       env: { CODEX_HOME: join(files.dir, ACCOUNT_DIR) },
       pidInfo: { pid: 1, startTime: null },
     };

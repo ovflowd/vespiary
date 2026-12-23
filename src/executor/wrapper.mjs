@@ -10,8 +10,11 @@ import {
   writeFileAtomic,
   writeJsonAtomic,
 } from '#core/fs.mjs';
+import { KeyMask } from '#core/key-mask.mjs';
+import { MaskedLog } from '#core/masked-log.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { runCommand } from '#core/process.mjs';
+import { environmentKeys } from '#providers/job-keys.mjs';
 import { getProvider, listProviders } from '#providers/registry.mjs';
 import {
   newestWindows,
@@ -20,6 +23,7 @@ import {
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
+import { agentStreams } from './agent-streams.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { withoutDebugSignal } from './debug-signal.mjs';
 import { configurationFailure } from './failure.mjs';
@@ -29,6 +33,7 @@ import { jobEnvironment } from './job-environment.mjs';
 import { clearScratch, shareAccount, signStatus } from './job-files.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
+import { maskResultFile } from './result-file.mjs';
 import { tendLogin } from './review-account.mjs';
 import { exportReview, settleExport } from './review-export.mjs';
 import { freshHome } from './review-home.mjs';
@@ -236,30 +241,26 @@ const runAgent = async (run, supervisor, io) => {
     }
   );
   const boxed = await box(agent);
+  const streams = await agentStreams(run, io);
   const exit = await supervisor.run(
     boxed.command,
     boxed.args,
     {
       cwd: run.spec.cwd,
       env: run.env,
-      stdio: [io.stdin ? io.stdin.fd : 'ignore', 'pipe', io.stderr.fd],
+      stdio: [io.stdin ? io.stdin.fd : 'ignore', 'pipe', streams.stderr],
     },
     child => {
       pidWrite = writeAgentPid(run, child);
       // Awaited once the agent has ended. An agent without its record is stopped
       // at once, because the daemon could not do it.
       void pidWrite.catch(() => supervisor.kill());
-      child.stdout?.on('data', (/** @type {Buffer} */ chunk) => {
-        if (!io.output.errored) {
-          io.output.write(chunk);
-        }
-
-        io.collector.push(chunk);
-      });
+      streams.attach(child);
     }
   );
   clearTimeout(timeout);
-  io.collector.flush();
+  await streams.finish();
+  await maskResultFile(run);
   await pidWrite;
   if (supervisor.reason === 'exit' && !exit.spawnError) {
     exit.configurationError = await configurationFailure(run, io.collector);
@@ -298,6 +299,34 @@ const canRunHooks = (exit, supervisor) =>
   exit.code === 0 && !exit.configurationError && supervisor.reason === 'exit';
 
 /**
+ * Opens the job's log.
+ *
+ * @param {WrapperRun} run - The launch
+ * @param {OutputCollector} collector - Notes that the log cannot be written
+ * @param {AsyncDisposableStack} stack - Closes the log
+ * @returns {MaskedLog} The log, which hides the job's keys
+ */
+const openLog = ({ files, mask, mode }, collector, stack) => {
+  const file = createWriteStream(files.output, { flags: 'a', mode });
+  const log = new MaskedLog(mask, bytes => {
+    if (!file.errored) {
+      file.write(bytes);
+    }
+  });
+  stack.defer(async () => {
+    log.flush();
+    file.end();
+    await finished(file).catch(() => {});
+  });
+  // A full disk must not kill the wrapper: it would leave the agent running
+  // with nobody to write its status.
+  file.on('error', error => {
+    collector.noteError(`could not write ${files.output}: ${error.message}`);
+  });
+  return log;
+};
+
+/**
  * Runs setup (when the launch asks for it) and then the agent, with the job's
  * output files open.
  *
@@ -317,16 +346,7 @@ const runChildren = async (run, collector) => {
 
   const stderr = await open(files.stderr, 'a', mode);
   stack.use(stderr);
-  const output = createWriteStream(files.output, { flags: 'a', mode });
-  stack.defer(async () => {
-    output.end();
-    await finished(output).catch(() => {});
-  });
-  // A full disk must not kill the wrapper: it would leave the agent running
-  // with nobody to write its status.
-  output.on('error', error => {
-    collector.noteError(`could not write ${files.output}: ${error.message}`);
-  });
+  const output = openLog(run, collector, stack);
   const supervisor = stack.use(
     createSupervisor({
       cancelGraceMs: spec.cancelGraceMs,
@@ -358,7 +378,7 @@ const runChildren = async (run, collector) => {
     if (spec.checks) {
       exit = await runChecks(run, supervisor, { output, collector });
     } else {
-      const io = { stdin, stderr, output, collector };
+      const io = { stdin, stderr, output, collector, leftovers: stack };
       ({ exit, setupError } = await runGated(run, supervisor, io));
     }
   }
@@ -404,7 +424,17 @@ const startRun = async options => {
   const env = jobEnvironment(options.env ?? process.env);
   const hidden = await socketFolders(paths.run, env);
 
-  return { spec, files, mode, env, pidInfo, parseOutputLine, adapter, hidden };
+  return {
+    spec,
+    files,
+    mode,
+    env,
+    mask: new KeyMask(environmentKeys(env)),
+    pidInfo,
+    parseOutputLine,
+    adapter,
+    hidden,
+  };
 };
 
 /**
@@ -469,7 +499,8 @@ export const runExecWrapper = async options => {
       await clearReviews(files.dir, run.spec.attempt);
     }
   } finally {
-    const signed = signStatus(status, options.statusKey);
+    const safe = run.mask.maskRecord(status);
+    const signed = signStatus(safe, options.statusKey);
     await writeJsonAtomic(files.status, signed, { mode });
   }
   return ended.exit.code ?? 1;

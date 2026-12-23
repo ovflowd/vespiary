@@ -1,6 +1,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { orchestratorLaunch } from '#config/provider-default.mjs';
 import { missingCliMessage } from '#core/cli-missing.mjs';
 import { invalid, unavailable } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
@@ -97,7 +98,7 @@ const detectProvider = async ({ adapter, all, mode, detector, redetect }) => {
     adapter,
     {
       role: 'orchestrator',
-      model: all.orchestrator.model,
+      model: orchestratorLaunch(all.orchestrator, all.providers).model,
       mode,
       providers: all.providers,
     },
@@ -361,7 +362,7 @@ export class SessionSetup {
    * @returns {BuildOptions} Invocation options
    */
   #build(all, mode, { account, detected }, bearer) {
-    const settings = all.orchestrator;
+    const settings = orchestratorLaunch(all.orchestrator, all.providers);
     return {
       cwd: this.identity.dir,
       settings: all.providers[settings.provider],

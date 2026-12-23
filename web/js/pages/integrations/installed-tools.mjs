@@ -4,6 +4,7 @@ import {
   RUNTIME_LABELS,
 } from '../../components/model-catalogue.mjs';
 import { Empty } from '../../components/ui.mjs';
+import { UnreachableNodes } from '../../components/unreachable-nodes.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { nodeNames } from '../../lib/node-names.mjs';
@@ -265,7 +266,7 @@ export function Installed({
   );
   const empty = !connections.length && !extra.length && !transfers.length;
   return html`<div class="stack installed">
-    <${Unreachable} entries=${unreachable} />
+    <${UnreachableNodes} entries=${unreachable} />
     ${empty && ready && filtered && !unreachable.length ? installedEmpty(query) : null}
     ${
       transfers.length
@@ -323,23 +324,6 @@ const unreachableNodes = (nodes, query) =>
       [null, '', entry.node.id].includes(query.get('node')) &&
       [null, '', 'models'].includes(query.get('category'))
   );
-
-/** Offline nodes share one line. Any other reason says its node's name.
- * @param {{entries:any[]}} props - Nodes that gave no answer */
-function Unreachable({ entries }) {
-  const { offline = [], other = [] } = Object.groupBy(
-    entries,
-    ({ node, error }) =>
-      error.startsWith(`${node.name} is offline`) ? 'offline' : 'other'
-  );
-  return html`${
-    offline.length > 0 &&
-    html`<p class="muted">
-      ${`${nodeNames(offline.map(({ node }) => node.name))} ${offline.length === 1 ? 'is' : 'are'} offline.`}
-    </p>`
-  }
-  ${other.map(({ node, error }) => html`<p key=${node.id} class="muted">${node.name} · ${error}</p>`)}`;
-}
 
 /** The empty agent card says there are no local models, which takes an answer
  * from every node.

@@ -81,7 +81,7 @@ export default {
         id: `ap_${i}`,
         ref: `A${100 + i}`,
         ...approvalShape(parameters, i),
-        summary: `Deploy release ${i}`,
+        summary: parameters.summary ?? `Deploy release ${i}`,
         state: 'pending',
         requestedBy: 'token:orch',
         createdAt: Date.now() - 60000,
@@ -408,3 +408,99 @@ export const LandOwnWorkOnly = landings(2, async canvas => {
   ).toBeNull();
   await expect(canvas.getAllByText(ownWork)).toHaveLength(2);
 });
+
+/** @param {Element} row - A request
+ * @returns {string[]} Its answers in the main button's colour */
+const mainAnswers = row =>
+  Array.from(
+    row.querySelectorAll('.approval-actions .primary'),
+    answer => answer.textContent?.trim() ?? ''
+  );
+
+/** Every answer is plain in the list. The one request that is open shows its
+ * main answer, and opening another closes it.
+ * @type {StoryObj<typeof PendingView>} */
+export const OneOpen = {
+  parameters: { pendingCount: 3 },
+  play: async ({ canvas }) => {
+    const [first, second] = await canvas.findAllByRole('article');
+    const answers = document.querySelectorAll('.approval-actions button');
+    await expect(answers).toHaveLength(9);
+    for (const answer of answers) {
+      await expect(answer).not.toHaveClass('primary');
+      await expect(answer).not.toHaveClass('danger');
+    }
+    // A request without a title says what one approves, as its requester put it.
+    await expect(first.querySelector('.approval-quote')).toHaveTextContent(
+      /^In the requester’s words\s*Deploy release 0$/
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Details of A100' })
+    );
+    await expect(mainAnswers(first)).toEqual(['Approve']);
+    await expect(mainAnswers(second)).toEqual([]);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Details of A101' })
+    );
+    await expect(mainAnswers(first)).toEqual([]);
+    await expect(mainAnswers(second)).toEqual(['Approve']);
+    await expect(
+      canvas.getByRole('button', { name: 'Details of A100' })
+    ).toHaveAttribute('aria-expanded', 'false');
+  },
+};
+
+/** One can judge a request by its summary without opening it.
+ * @type {StoryObj<typeof PendingView>} */
+export const ApproveShowsSummary = {
+  parameters: { pendingCount: 1 },
+  play: async ({ canvas }) => {
+    const approve = await canvas.findByRole('button', { name: 'Approve A100' });
+    await userEvent.click(approve);
+    const box = await canvas.findByRole('dialog');
+    const dialog = within(box);
+    const summary = await dialog.findByText('Deploy release 0');
+    await expect(summary).toBeVisible();
+    await expect(dialog.getByText('In the requester’s words')).toBeVisible();
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+  },
+};
+
+/** A long summary leaves the title and the buttons in view.
+ * @type {StoryObj<typeof PendingView>} */
+export const LongSummaryInDialog = {
+  parameters: {
+    pendingCount: 1,
+    summary: 'A line of the plan.\n\n'.repeat(90),
+  },
+  play: async ({ canvas }) => {
+    for (const name of ['Approve', 'Deny']) {
+      const answer = await canvas.findByRole('button', {
+        name: `${name} A100`,
+      });
+      await userEvent.click(answer);
+      const box = await canvas.findByRole('dialog');
+      const dialog = within(box);
+      const more = await dialog.findByRole('button', { name: 'Show more' });
+      await expect(more).toBeVisible();
+      await expect(box.scrollHeight).toBeLessThanOrEqual(box.clientHeight + 1);
+      await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+    }
+  },
+};
+
+/** A wider coloured edge does not move the words.
+ * @type {StoryObj<typeof PendingView>} */
+export const TitlesLineUp = {
+  parameters: { pendingCount: 1, questions: false },
+  render: () => html`<${PendingView} /><${ConfirmHost} />`,
+  play: async ({ canvas }) => {
+    const row = await canvas.findByRole('article');
+    const title = row.querySelector('h3');
+    const left = title?.getBoundingClientRect().left;
+    row.classList.add('risk-danger');
+    await expect(title?.getBoundingClientRect().left).toBeCloseTo(left ?? 0, 0);
+    row.classList.remove('risk-danger');
+  },
+};

@@ -1,7 +1,7 @@
 import { constants, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { isAccessible, readTextFile } from '#core/fs.mjs';
+import { isAccessible, pathExists, readTextFile } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import { claudeKind } from './claude/kind.mjs';
@@ -75,6 +75,61 @@ const runningPolkitRules = async () => {
   }
 
   return Number(match[1]) > 0 || Number(match[2] ?? 0) >= MIN_POLKIT_MINOR;
+};
+
+/**
+ * Whether the running systemd is built to apply the units' `SocketBind*` rules.
+ * Without BPF, or without cgroup v2, it starts them all the same and only its
+ * debug log says that the rules are missing. The manager is asked, since
+ * `systemctl --version` is about the command.
+ *
+ * @returns {Promise<boolean | null>} Whether it is, or null when it does not
+ * say
+ */
+const runningBindRules = async () => {
+  const features = ['show', '--property=Features', '--value'];
+  const result = await runCommand('systemctl', features, {
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+    timeoutMs: 5000,
+  });
+  const flag = /([+-])BPF_FRAMEWORK\b/.exec(result.stdout)?.[1];
+  if (!flag) {
+    return null;
+  }
+  const unified = await pathExists('/sys/fs/cgroup/cgroup.controllers');
+
+  return flag === '+' && unified;
+};
+
+/**
+ * Whether the rules that keep a slot from the daemon's port and from the health
+ * port of another slot do anything on this host. Runners work without them, so
+ * this only warns.
+ *
+ * @param {Pick<DoctorOptions, 'bindRules'>} [options] - A double for the look
+ * at systemd
+ * @returns {Promise<DoctorCheck>} The check, which never fails
+ */
+export const bindRulesCheck = async (options = {}) => {
+  const applied = await (options.bindRules ?? runningBindRules)();
+  const check = { name: 'port rules', ok: true };
+  if (applied) {
+    return {
+      ...check,
+      detail: 'systemd is built to apply SocketBindDeny= (not tried)',
+    };
+  }
+
+  const known =
+    applied === null
+      ? 'does not say whether it applies SocketBindDeny=, so it may be that'
+      : 'does not apply SocketBindDeny=, so';
+
+  return {
+    ...check,
+    status: 'warn',
+    detail: `systemd here ${known} nothing keeps what runs on a slot from listening on the daemon's port, or on the health port of a slot that is not running. It takes a systemd built with BPF, and cgroup v2: see docs/runners.md#requirements`,
+  };
 };
 
 /**
@@ -331,6 +386,27 @@ const unknownKindChecks = pools =>
     );
 
 /**
+ * The checks of the host itself, graded by the pools on it. The port rules stay
+ * a warning when a pool runs, and are a note where there is none.
+ *
+ * @param {DoctorOptions} options - Doubles for the version checks
+ * @param {RunnerPool[]} pools - This node's pools
+ * @returns {Promise<DoctorCheck[]>} The checks
+ */
+const gradedHost = async (options, pools) => {
+  const found = await runnerHostChecks(options);
+  const rules = await bindRulesCheck(options);
+  const note = rules.status === 'warn' && pools.length === 0;
+
+  return [
+    ...gradeInstall(found, pools),
+    note
+      ? { ...rules, status: 'info', detail: `${rules.detail}; ${NOT_NEEDED}` }
+      : rules,
+  ];
+};
+
+/**
  * Checks what this node needs for its runner pools: the install, the
  * binary, the units, the polkit rule, the secret files and health. A
  * missing part is a note when no pool here needs it, a warning while the
@@ -356,8 +432,7 @@ export const runnerDoctor = async (services, nodeId, options) => {
   const knownPools = [...codexPools, ...installPools];
   const codexUsed = codexPools.length > 0 || settings.codex.enabled;
   const read = await manifestCheck(settings.manifest);
-  const hostChecks = await runnerHostChecks(options);
-  const host = gradeInstall(hostChecks, knownPools);
+  const host = await gradedHost(options, knownPools);
   const [install] = gradeInstall([read.check], installPools);
   // A node with only Codex instances needs no Claude or GitHub install.
   const claudeUsed = read.manifest !== null || installPools.length > 0;

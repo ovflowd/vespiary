@@ -58,7 +58,7 @@ export const collectJobOutput = async (run, runChildren) => {
     if (usage.length && current !== previous) {
       await writeJsonAtomic(
         join(files.dir, LIVE_USAGE_FILE),
-        { attempt: run.spec.attempt, usage },
+        run.mask.maskRecord({ attempt: run.spec.attempt, usage }),
         { mode }
       );
       previous = current;
@@ -82,7 +82,7 @@ export const collectJobOutput = async (run, runChildren) => {
     await pending.catch(() => {});
   }
   const output = await snapshot(true);
-  return { ended, output };
+  return { ended, output: run.mask.maskRecord(output) };
 };
 
 /**
@@ -122,7 +122,11 @@ export const describeExit = (run, { exit, setupError, reason }, output) => {
     reason: finalReason,
     // The daemon keeps no more of it, and reads no status of any length.
     error: error
-      ? scrubText(error, STATUS_ERROR_MAX, run.env.VESPIARY_TOKEN)
+      ? scrubText(
+          run.mask.mask(error),
+          STATUS_ERROR_MAX,
+          run.env.VESPIARY_TOKEN
+        )
       : null,
     isError: output.isError || Boolean(exit.configurationError),
     sessionId: output.sessionId,

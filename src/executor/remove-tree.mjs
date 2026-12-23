@@ -56,6 +56,8 @@ const MOUNTED = 'something is mounted there: unmount it first';
  * @property {number} outside - The descriptor of the folder the tree is in
  * @property {Error | null} problem - Why the first entry that stays does
  * @property {AbortSignal} signal - Ends it after the timeout
+ * @property {(folder: string) => Promise<boolean>} mayGo - Whether the open top
+ * folder may be emptied
  */
 
 /**
@@ -250,6 +252,13 @@ const emptyFolder = async (removal, { path, label, denied }, depth) => {
   }
 
   const base = `/proc/self/fd/${handle.fd}`;
+  if (depth === 0) {
+    const may = await removal.mayGo(base);
+    if (!may) {
+      return false;
+    }
+  }
+
   const { uid, mode } = await handle.stat();
   if (uid === process.getuid?.() && (mode & OWNER_ALL) !== OWNER_ALL) {
     await chmod(base, OWNER_ALL);
@@ -318,6 +327,9 @@ const removeFolder = async (removal, folder, depth) => {
   throw new Error('a process keeps writing to it');
 };
 
+/** @returns {Promise<boolean>} True for any folder */
+const always = async () => true;
+
 /**
  * Deletes a file or a tree which processes of another user may be changing,
  * and nothing outside it: links are deleted, never followed, and a folder
@@ -331,13 +343,21 @@ const removeFolder = async (removal, folder, depth) => {
  * Node: there it is a plain recursive `rm`.
  *
  * @param {string} path - The tree
- * @param {{ timeoutMs?: number }} [options] - How long it may take
+ * @param {{ timeoutMs?: number, mayGo?: Removal['mayGo'] }} [options] - How
+ * long it may take, and what says whether a folder goes. It is asked about the
+ * one that is open, as another one can have the name by then
  * @returns {Promise<void>}
  * @throws {VespiaryError} E_CONFLICT when something is left
  */
-export const removeTree = async (path, { timeoutMs = TIMEOUT_MS } = {}) => {
+export const removeTree = async (
+  path,
+  { timeoutMs = TIMEOUT_MS, mayGo = always } = {}
+) => {
   if (process.platform !== 'linux') {
-    await rm(path, { recursive: true, force: true });
+    const may = await mayGo(path);
+    if (may) {
+      await rm(path, { recursive: true, force: true });
+    }
 
     return;
   }
@@ -364,6 +384,7 @@ export const removeTree = async (path, { timeoutMs = TIMEOUT_MS } = {}) => {
     outside: parent.fd,
     problem: null,
     signal: AbortSignal.timeout(timeoutMs),
+    mayGo,
   };
   const tree = {
     path: inside(`/proc/self/fd/${parent.fd}`, Buffer.from(basename(path))),

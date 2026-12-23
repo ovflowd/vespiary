@@ -24,7 +24,13 @@ import { assertFixed, fixedFile } from '../git-jail-fixed.mjs';
 import { copyChecked, expanded, fileSettings } from '../git-jail-settings.mjs';
 import { runGit } from '../git.mjs';
 import { pinnedEnv } from '../workspace-context.mjs';
-import { jailHome, jailJob, runInside, SECRET } from './fixtures/jail-home.mjs';
+import {
+  jailHome,
+  jailJob,
+  knowsOptional,
+  runInside,
+  SECRET,
+} from './fixtures/jail-home.mjs';
 
 /** @import { FinalizeInput, Workspace } from '../types.d.ts' */
 
@@ -347,6 +353,94 @@ await takeWrites(process.argv[1], process.argv[2] + '-is-not-there');`;
     );
     const { read } = await fileSettings(h.deps.env, join(h.home, 'git'));
     assert.deepEqual(read, []);
+  });
+
+  it('count when the setting calls them optional', async t => {
+    const h = await jailHome(t);
+    if (!h) {
+      return;
+    }
+    if (!knowsOptional()) {
+      t.skip('this Git does not know optional files');
+      return;
+    }
+    const settings = join(h.home, '.config/git');
+    await mkdir(settings, { recursive: true, mode: 0o700 });
+    await writeFile(join(settings, 'ignore'), '*.usual\n');
+    await writeFile(join(h.home, 'ignore'), '*.private\n', { mode: 0o600 });
+    await writeFile(join(h.home, 'attributes'), '*.txt -text\n');
+    /** @param {string} id - Job
+     * @param {string[]} lines - The user's settings for `[core]`
+     * @param {string} [inside] - An ignore file in the checkout */
+    const left = async (id, lines, inside) => {
+      await writeFile(
+        join(h.home, '.gitconfig'),
+        `[core]\n\tautocrlf = input\n${lines.join('\n')}\n`
+      );
+      const work = await h.prepare(id);
+      for (const name of ['a.private', 'b.usual', 'c.txt']) {
+        await writeFile(join(work.root, name), 'work\r\n');
+      }
+      if (inside) {
+        await writeFile(join(work.root, 'inside'), inside);
+      }
+      const done = await finish(h, work, id);
+      assert.equal(done.error, null);
+      const names = committed(work.root).filter(name => /^[a-c]\./.test(name));
+      const size = git(work.root, ['cat-file', '-s', 'HEAD:c.txt']);
+      return `${names.join(' ')}, ${size} bytes`;
+    };
+    const there = await left('j_there', [
+      'excludesFile = :(optional)~/ignore',
+      'attributesFile = :(optional)~/attributes',
+    ]);
+    assert.equal(there, 'b.usual c.txt, 6 bytes');
+    // Without the file it is as if nothing was set, an earlier one included.
+    const without = await left('j_without', [
+      'excludesFile = ~/ignore',
+      'excludesFile = :(optional)~/none',
+      'attributesFile = ~/attributes',
+      'attributesFile = :(optional)~/none',
+    ]);
+    assert.equal(without, 'a.private c.txt, 5 bytes');
+    // Git looks for a name without a full path where it runs.
+    const inside = await left(
+      'j_inside',
+      ['excludesFile = :(optional)inside'],
+      '*.private\n'
+    );
+    assert.equal(inside, 'b.usual c.txt, 5 bytes');
+  });
+
+  it('are named by the value of the setting alone', async t => {
+    const h = await jailHome(t);
+    if (!h) {
+      return;
+    }
+    const mine = await h.prepare('j_mine');
+    const other = '[vespiary]\n\tpath = /elsewhere\n';
+    await writeFile(join(h.home, '.gitconfig'), other);
+    await writeFile(join(mine.root, 'settings'), other);
+    git(mine.root, ['config', 'vespiary.path', '/elsewhere']);
+    const env = {
+      ...pinnedEnv(mine, h.deps.env),
+      GIT_DIR: String(mine.commonDir),
+      GIT_CONFIG_GLOBAL: join(mine.root, 'settings'),
+      GIT_CONFIG_PARAMETERS: "'vespiary.path'='/elsewhere'",
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'vespiary.path',
+      GIT_CONFIG_VALUE_0: '/elsewhere',
+      GIT_EXEC_PATH: mine.root,
+      GIT_TRACE: join(mine.root, 'trace'),
+    };
+    const path = await expanded('~/ignore', env);
+    assert.equal(path, join(h.home, 'ignore'));
+    const trace = await lstat(env.GIT_TRACE).catch(() => null);
+    assert.equal(trace, null);
+    // Nor does it matter that Git could not read the user's settings.
+    await writeFile(join(h.home, '.gitconfig'), '[unfinished\n');
+    const prefix = await expanded('%(prefix)/ignore', env);
+    assert.match(String(prefix), /^\/(?:.+\/)?ignore$/);
   });
 
   it('are refused where jobs could put another file', async t => {

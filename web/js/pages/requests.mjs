@@ -209,7 +209,9 @@ const RequestToolbar = ({ group, counts }) => {
     const name = key === 'human' && !isAdmin() ? 'Needs an owner' : label;
     return {
       id: key,
-      label: WAITING.has(key) ? `${name} (${counts?.[key] ?? '–'})` : name,
+      label: WAITING.has(key)
+        ? html`${name} <span class="chip-count">${counts?.[key] ?? '–'}</span>`
+        : name,
     };
   });
   return html`<div class="request-toolbar control-row">

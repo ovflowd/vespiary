@@ -1,13 +1,26 @@
 import { api } from './api.mjs';
 import { useResource } from './hooks.mjs';
+import { providerModelsVersion } from './provider-models.mjs';
 import { loadSection } from './settings.mjs';
 
 /** @typedef {{name:string,disabledEfforts?:Record<string,string>,defaultEffort?:string,label?:string,description?:string,disabledReason?:string,efforts?:string[],context?:number|null}} Choice */
-/** @typedef {{model?:string|null,swarm?:{model?:string|null,effort?:string|null}|null,lastRuns?:{accountId:string|null,model:string}[]}} KnownDefaults */
+/** @typedef {{model?:string|null,effort?:string|null,effortOverride?:boolean,swarm?:{model?:string|null,effort?:string|null}|null,lastRuns?:{accountId:string|null,model:string}[]}} KnownDefaults */
 /** @typedef {{provider?:string,defaultEffort?:string,models:Choice[],efforts:string[],preferredModels?:string[],defaults?:KnownDefaults}} Catalogue */
 /** @import { DefaultsOf } from './default-model.mjs' */
 
 const LATEST_COUNT = 5;
+
+/** What a reported id adds to the model's name: its date and its context size. */
+export const ID_EXTRAS = /(?:-\d{4}-?\d{2}-?\d{2})?(?:\[1m\])?$/u;
+
+/**
+ * @param {Catalogue|null|undefined} list - The provider's models
+ * @param {string} id - Id as chosen, or as a run reported it
+ * @returns {Choice|undefined} Its row, if listed
+ */
+export const modelRow = (list, id) =>
+  list?.models.find(model => model.name === id) ??
+  list?.models.find(model => model.name === id.replace(ID_EXTRAS, ''));
 
 /**
  * Split before searching so a match never changes groups. Saved custom IDs
@@ -155,33 +168,45 @@ const fallbackLevels = (list, value) => {
 };
 
 /**
- * @param {Catalogue|undefined} list - Discovered capabilities
+ * The level a choice without one runs at: what the settings give comes before
+ * what the CLI does by itself.
+ *
+ * @param {Catalogue|undefined} list - Discovered capabilities, with the level
+ * of the settings as `defaultEffort`
  * @param {string} value - Selected id
  * @param {string} level - Current effort
- * @returns {{levels:string[],disabled:Record<string,string>,defaultLevel:string,chosen:boolean,index:number}} Visible choices, the default empty when nothing says which it is
+ * @param {string} [stands] - The model an empty id stands for, if known
+ * @returns {{levels:string[],disabled:Record<string,string>,defaultLevel:string,chosen:boolean,index:number}} Visible choices, the default empty when
+ * nothing on the line is it
  */
-export const display = (list, value, level) => {
+export const display = (list, value, level, stands = '') => {
   const selected = list?.models.find(m => m.name === value);
   const levels = selected?.efforts ?? fallbackLevels(list, value);
-  const disabled = selected?.disabledEfforts ?? {};
+  const disabled = { ...selected?.disabledEfforts };
   const available = levels.filter(item => !disabled[item]);
   /** @param {(string|undefined)[]} options - Levels by preference */
   const first = (...options) =>
     options.find(item => item && available.includes(item)) ?? '';
-  const defaultLevel = first(selected?.defaultEffort, list?.defaultEffort);
-  const known = first(level, defaultLevel);
+  const set = first(list?.defaultEffort);
+  const defaultLevel =
+    set || first(modelRow(list, value || stands)?.defaultEffort);
+  const chosen = first(level);
   return {
     levels: available.length ? levels : [],
     disabled,
     defaultLevel,
-    chosen: Boolean(known),
-    index: Math.max(0, levels.indexOf(known || first('medium', available[0]))),
+    chosen: Boolean(chosen),
+    index: Math.max(
+      0,
+      levels.indexOf(chosen || defaultLevel || first('medium', available[0]))
+    ),
   };
 };
 
 /**
- * @param {{open:boolean,catalogue?:Catalogue,provider:string,node:string,refresh:number,value:string,level:string,defaults?:DefaultsOf,known:Catalogue|null}} state - Picker state and what other labels know of the provider
- * @returns {ReturnType<typeof display> & {list?:Catalogue,loading:boolean,given:ReturnType<DefaultsOf>}} Available controls and what the settings give
+ * @param {{open:boolean,catalogue?:Catalogue,provider:string,node:string,refresh:number,value:string,level:string,defaults?:DefaultsOf,known:Catalogue|null,stands?:(known:Catalogue|null|undefined,given:ReturnType<DefaultsOf>)=>string}} state - Picker state, what other labels know of the provider and
+ * which model an empty choice comes to
+ * @returns {ReturnType<typeof shownFor> & {list?:Catalogue,loading:boolean,given:ReturnType<DefaultsOf>,stands:string}} Available controls and what the settings give
  */
 export const useListing = ({
   open,
@@ -193,26 +218,69 @@ export const useListing = ({
   level,
   defaults,
   known,
+  stands,
 }) => {
+  const saved = providerModelsVersion.value;
   const { data, loading } = useResource(async () => {
     if (!open || catalogue) {
       return undefined;
     }
     const result = await choices(provider, node, refresh > 0);
     return { provider, node, result };
-  }, [open, provider, node, refresh, Boolean(catalogue)]);
+  }, [open, provider, node, refresh, Boolean(catalogue), saved]);
   const current = data && data.provider === provider && data.node === node;
   const discovered = current ? data.result : undefined;
   const listed = catalogue ? { provider, ...catalogue } : discovered;
-  const given = defaults?.(listed ?? known) ?? {};
-  const defaultEffort = given.effort?.value;
-  const list = listed && defaultEffort ? { ...listed, defaultEffort } : listed;
+  const info = listed ?? known;
+  const given = settled(info, defaults?.(info, value) ?? {});
+  const list = withSetLevel(listed, given);
+  const empty = value ? '' : (stands?.(info, given) ?? '');
   return {
     list,
     given,
+    stands: empty,
     loading: !catalogue && loading,
-    ...display(list, value, level),
+    ...shownFor(list, { value, level, stands: empty, given }),
   };
+};
+
+/**
+ * A level the provider's environment or arguments set beats the saved one, so
+ * none is shown.
+ *
+ * @param {Catalogue|null|undefined} info - The provider's defaults
+ * @param {ReturnType<DefaultsOf>} given - What the settings give
+ * @returns {ReturnType<DefaultsOf>} What a run gets of it
+ */
+const settled = (info, given) =>
+  info?.defaults?.effortOverride ? { ...given, effort: null } : given;
+
+/**
+ * @param {Catalogue|undefined} listed - Discovered capabilities
+ * @param {ReturnType<DefaultsOf>} given - What the settings give
+ * @returns {Catalogue|undefined} With the settings' level as its default
+ */
+const withSetLevel = (listed, given) => {
+  const defaultEffort = given.effort?.value;
+  return listed && defaultEffort ? { ...listed, defaultEffort } : listed;
+};
+
+/**
+ * @param {Catalogue|undefined} list - Capabilities and the settings' level
+ * @param {{value:string,level:string,stands:string,given:ReturnType<DefaultsOf>}} choice - What is chosen, and what else would run
+ * @returns {ReturnType<typeof display> & {named:string}} The effort line, and
+ * the default's name, known even where the line lacks it
+ */
+const shownFor = (list, { value, level, stands, given }) => {
+  // A model the settings give also says which levels there are.
+  const model = value || (given.model?.value ?? '');
+  const shown = display(list, model, level, value || stands);
+  // Nodes that differ have no level that is the default.
+  if (given.effort && !given.effort.value) {
+    return { ...shown, defaultLevel: '', named: '' };
+  }
+  const own = modelRow(list, value || stands)?.defaultEffort ?? '';
+  return { ...shown, named: shown.defaultLevel || own };
 };
 
 const families = new Map([

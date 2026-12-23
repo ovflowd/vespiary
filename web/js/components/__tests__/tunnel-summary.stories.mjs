@@ -61,9 +61,11 @@ export default {
 export const NoSatellites = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('No satellites connected')).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: 'Add a node' })
+      canvas.getByText('No satellite has joined yet.')
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Add node' })
     ).toBeVisible();
     await expect(
       canvas.getByRole('link', { name: 'Tunnel settings' })

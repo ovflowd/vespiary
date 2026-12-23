@@ -145,7 +145,7 @@ describe('the cloud metadata service', async () => {
         renderUnit({ scope: 'system', ...account, agentUser }),
       ]),
       ...Object.entries(
-        renderAgentUnits({ ...account, group: 'vespiary' })
+        renderAgentUnits({ ...account, group: 'vespiary', port: 7700 })
       ).filter(([name]) => name.endsWith('.service')),
     ];
     assert.ok(units.some(([name]) => name === 'vespiary-agent@.service'));

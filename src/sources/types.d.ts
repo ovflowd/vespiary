@@ -216,6 +216,7 @@ export interface PullInput {
   sync?: Partial<SyncOptions> | null;
   force?: boolean;
   clock: { now(): number };
+  log?: Logger;
 }
 
 /** What the last pull of a file project found. */

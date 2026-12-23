@@ -258,7 +258,7 @@ for (const cause of ['the policy', 'the grant']) {
   });
 }
 
-it('checks right before the push whether a continued repair needs a decision', async () => {
+it('pushes no continued repair once autoland after a repair is turned off', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, policy);
   const { ctx, p } = repo;
@@ -277,8 +277,14 @@ it('checks right before the push whether a continued repair needs a decision', a
   });
   await processProject(ctx, p);
   await assertUntouched(repo);
+  // The pass that found the change pushed nothing. The next one starts over.
+  const fresh = await t.services.projects.get(p.id);
+  await processProject(ctx, fresh);
+  await assertUntouched(repo);
+  const after = await readLane(ctx, fresh);
+  assert.equal(after.grant, undefined);
   const entries = await entriesOf(repo);
-  assert.match(String(entries.get(id)?.reason), /authorization changed/);
+  assert.match(String(entries.get(id)?.history), /settings changed/);
 });
 
 it('lands the approved change that a repair and its Queue fix continue', async () => {

@@ -123,6 +123,7 @@ export const refreshSnapshot = async (deps, project, options = {}) => {
       sync: project.sync,
       force: options.force,
       clock: deps.clock,
+      log: deps.log,
     });
 
     return state;

@@ -177,22 +177,34 @@ export interface GitOptions {
   timeoutMs?: number;
 }
 
+/** The Git folder that checkouts share, and the one of a single checkout. */
+export interface GitFolders {
+  common: string;
+  gitDir: string;
+}
+
 /** What a Git command sees in the jail (see `git-jail.mjs`). */
 export interface JailPlace {
   /** Where it starts. */
   cwd: string;
   /** The Git folder jobs share. Its config, hooks and info are read-only. */
   common?: string;
+  /** The Git folder of an owner's checkout. */
+  gitDir?: string;
   /** The command changes the config there. */
   settings?: boolean;
   /** The checkout. */
   tree?: string;
   /** An empty folder stands in for the checkout. */
   closedTree?: boolean;
+  /** One stands in for the list of checkouts in the shared folder. */
+  noCheckouts?: boolean;
   /** Other folders it writes to. */
   own?: string[];
   /** Files and folders it only reads. */
   read?: string[];
+  /** The `.git` file of an owner's folder: a copy of it, and where it belongs. */
+  link?: { copy: string; file: string };
   /** It reaches hosts. */
   network?: boolean;
   /** It talks to a program outside through a socket. */

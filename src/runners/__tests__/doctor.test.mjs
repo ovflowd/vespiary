@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,7 +8,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { TEST_NODE_ID } from '#test/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { runnerDoctor, runnerHostChecks } from '../doctor.mjs';
+import { bindRulesCheck, runnerDoctor, runnerHostChecks } from '../doctor.mjs';
 import { installManifest, installOptions } from '../install.mjs';
 import { runnerLayout } from '../manifest.mjs';
 import { renderOrchestratorUnit, renderResetScript } from '../units.mjs';
@@ -68,6 +69,60 @@ describe('runner host checks', () => {
       systemd: false,
       polkit: false,
     });
+  });
+});
+
+describe('the port rules of the runner units', () => {
+  it('warns where systemd leaves them out, and never fails for it', async () => {
+    for (const [applied, status, detail] of /** @type {const} */ ([
+      [
+        true,
+        undefined,
+        /^systemd is built to apply SocketBindDeny= \(not tried\)$/,
+      ],
+      [
+        false,
+        'warn',
+        /^systemd here does not apply SocketBindDeny=, so nothing /,
+      ],
+      [
+        null,
+        'warn',
+        /^systemd here does not say .*, so it may be that nothing /,
+      ],
+    ])) {
+      const check = await bindRulesCheck({ bindRules: async () => applied });
+      assert.equal(check.ok, true, String(applied));
+      assert.equal(check.status, status, String(applied));
+      assert.match(check.detail, detail);
+    }
+  });
+
+  it('goes by how the running systemd was built, not by its version', async t => {
+    const bin = await mkdtemp(join(tmpdir(), 'vespiary-systemctl-'));
+    const { PATH } = process.env;
+    t.after(async () => {
+      process.env.PATH = PATH;
+      await rm(bin, { recursive: true, force: true });
+    });
+    process.env.PATH = `${bin}:${PATH}`;
+    const unified = existsSync('/sys/fs/cgroup/cgroup.controllers');
+    // What the command was built with is another question.
+    const command = '+PAM +BPF_FRAMEWORK';
+    const without = /^systemd here does not apply /;
+    for (const [flags, expected] of /** @type {const} */ ([
+      ['+PAM -BPF_FRAMEWORK +UTMP', without],
+      ['+PAM +BPF_FRAMEWORK +UTMP', unified ? /^systemd is built / : without],
+      ['+PAM +UTMP', /^systemd here does not say /],
+    ])) {
+      await writeFile(
+        join(bin, 'systemctl'),
+        `#!/bin/sh\nif [ "$1" = show ]; then echo '${flags}'; else echo '${command}'; fi\n`,
+        { mode: 0o755 }
+      );
+      const { detail } = await bindRulesCheck();
+      assert.match(detail, expected, flags);
+    }
   });
 });
 
@@ -232,6 +287,7 @@ describe('runner doctor on a node by its pools', () => {
       probe: async () => ({ ok: false, body: null, error: 'none' }),
       systemdVersion: async () => 249,
       polkitRules: async () => true,
+      bindRules: async () => false,
       systemdDir: dir,
     });
 
@@ -278,6 +334,7 @@ describe('runner doctor on a node by its pools', () => {
       'not installed: only needed to run pools on this node'
     );
     assert.equal(checks.systemd?.status, 'info');
+    assert.equal(checks['port rules']?.status, 'info');
     assert.equal(checks.polkit?.status, 'ok');
   });
 
@@ -300,5 +357,8 @@ describe('runner doctor on a node by its pools', () => {
     assert.equal(checks.install?.status, 'fail');
     assert.equal(checks.install?.ok, false);
     assert.equal(checks.systemd?.status, 'fail');
+    // Runners work without them, so they never fail a doctor.
+    assert.equal(checks['port rules']?.status, 'warn');
+    assert.equal(checks['port rules']?.ok, true);
   });
 });

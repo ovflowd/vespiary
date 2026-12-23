@@ -19,6 +19,20 @@ describe('CheckBadge', () => {
     assert.equal(badge.props.children, 'Warning');
   });
 
+  it('calls an account that works connected, as every other card does', () => {
+    const check = { status: 'ok', detail: '' };
+    const account = /** @type {any} */ (
+      CheckBadge({ check, connection: true })
+    );
+    assert.equal(account.props.children, 'Connected');
+    const profile = /** @type {any} */ (CheckBadge({ check }));
+    assert.equal(profile.props.children, 'Passed');
+    const warned = /** @type {any} */ (
+      CheckBadge({ check: CHECK, connection: true })
+    );
+    assert.equal(warned.props.children, 'Warning');
+  });
+
   it('says when there was no check yet', () => {
     const badge = /** @type {any} */ (CheckBadge({ check: null }));
     assert.equal(badge.type, Badge);

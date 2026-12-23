@@ -6,7 +6,7 @@ import { invalid, unavailable } from '#core/errors.mjs';
 import { formatHost } from '#core/net.mjs';
 
 import { INSPECT_BATCH, PROBE_TIMEOUT_MS } from './constants.mjs';
-import { parseLongLines, parseLongListing } from './listing.mjs';
+import { parseLongLines, parseLongListing, sftpName } from './listing.mjs';
 import { joinRemote, quoteCommandArg, quoteShellArg } from './names.mjs';
 import { runTool } from './run.mjs';
 import { smb } from './smb.mjs';
@@ -81,7 +81,7 @@ const sftp = /** @type {Transport} */ ({
       { what: 'listing', timeoutMs: PROBE_TIMEOUT_MS }
     );
 
-    return parseLongListing(out);
+    return parseLongListing(out, sftpName);
   },
 
   /**
@@ -150,12 +150,16 @@ const sftp = /** @type {Transport} */ ({
       }
 
       for (const entry of entries) {
-        const name = entry.name.split('/').pop() ?? '';
+        const name = sftpName(entry.name.split('/').pop() ?? '');
+        const path = folder ? `${folder}/${name}` : name;
 
-        seen.set(folder ? `${folder}/${name}` : name, {
-          type: entry.type,
-          mode: entry.mode,
-        });
+        // Two that sftp prints alike: nobody can tell which one this is.
+        seen.set(
+          path,
+          seen.has(path)
+            ? { type: 'other' }
+            : { type: entry.type, mode: entry.mode }
+        );
       }
     }
 

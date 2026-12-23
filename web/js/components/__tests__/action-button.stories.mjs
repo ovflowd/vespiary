@@ -75,8 +75,8 @@ export const Denied = {
 };
 
 /**
- * Enter runs the action and leaves focus on the button, so it can be pressed
- * again: a disabled button would drop it to the top of the page.
+ * Enter runs the action and leaves focus on the button, so a new press runs
+ * it again: a disabled button would drop it to the top of the page.
  *
  * @type {StoryObj<typeof ActionButton>}
  */
@@ -129,9 +129,16 @@ const Rows = () => {
   </ul>`;
 };
 
+/** @param {{ getAllByRole: (role: string) => HTMLElement[] }} canvas - The story
+ * @returns {(string | undefined)[]} The rows that are left */
+const rowsOf = canvas =>
+  canvas
+    .getAllByRole('listitem')
+    .map(item => item.firstChild?.textContent?.trim());
+
 /**
  * Focus stays with a row that moves, so Enter can move it on, and goes to the
- * same button of the next row when its own is gone.
+ * next row, not to a button in it, when its own is gone.
  *
  * @type {StoryObj<typeof ActionButton>}
  */
@@ -145,22 +152,62 @@ export const InRowsThatMove = {
       ['Review', 'Deploy', 'Build'],
     ]) {
       await userEvent.keyboard('{Enter}');
-      await waitFor(() =>
-        expect(
-          canvas
-            .getAllByRole('listitem')
-            .map(item => item.firstChild?.textContent?.trim())
-        ).toEqual(order)
-      );
+      await waitFor(() => expect(rowsOf(canvas)).toEqual(order));
       await waitFor(() => expect(down).toHaveFocus());
     }
-    canvas.getByRole('button', { name: 'Remove Review' }).focus();
-    for (const next of ['Remove Deploy', 'Remove Build']) {
+    for (const [gone, next] of [
+      ['Review', 'Deploy'],
+      ['Build', 'Deploy'],
+    ]) {
+      canvas.getByRole('button', { name: `Remove ${gone}` }).focus();
       await userEvent.keyboard('{Enter}');
       await waitFor(() =>
-        expect(canvas.getByRole('button', { name: next })).toHaveFocus()
+        expect(canvas.getByText(next, { selector: 'li' })).toHaveFocus()
       );
     }
+  },
+};
+
+/**
+ * A key held until it repeats acts on one row. The next row itself gets
+ * focus, where the key presses nothing, and Tab leads to its buttons.
+ *
+ * @type {StoryObj<typeof ActionButton>}
+ */
+export const HeldKeyActsOnOneRow = {
+  render: () => html`<${Rows} />`,
+  play: async ({ canvas }) => {
+    const user = userEvent.setup({ delay: 30 });
+    canvas.getByRole('button', { name: 'Remove Build' }).focus();
+    await user.keyboard('{Enter>12/}');
+    await expect(rowsOf(canvas)).toEqual(['Review', 'Deploy']);
+    await expect(canvas.getAllByRole('listitem')[0]).toHaveFocus();
+    await user.keyboard('{Enter}{ >6/}');
+    await expect(rowsOf(canvas)).toEqual(['Review', 'Deploy']);
+    await user.tab();
+    await user.tab();
+    await expect(
+      canvas.getByRole('button', { name: 'Remove Review' })
+    ).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(rowsOf(canvas)).toEqual(['Deploy']));
+  },
+};
+
+/**
+ * Two presses that arrive before the button is drawn as busy run the action
+ * once.
+ *
+ * @type {StoryObj<typeof ActionButton>}
+ */
+export const PressedTwiceAtOnce = {
+  args: { onClick: fn(() => new Promise(resolve => setTimeout(resolve, 50))) },
+  play: async ({ args, canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Retry' });
+    button.click();
+    button.click();
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-busy'));
+    await expect(args.onClick).toHaveBeenCalledTimes(1);
   },
 };
 

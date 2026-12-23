@@ -1,25 +1,32 @@
 /**
- * The Git settings of the daemon's user that its Git needs in the jail, which
- * does not see that user's files.
+ * What a Git command in the jail needs of the files of the daemon's user and of
+ * the owner's repository, which the jail does not show.
  */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, stat } from 'node:fs/promises';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
 import {
   lstatOrNull,
   openNoFollow,
   pathExists,
+  readTextFile,
   writeFileAtomic,
 } from '#core/fs.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 
 import { COMMAND_PROBE_TIMEOUT_MS, GIT_AUTH_ENV } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
-import { fixedFile, takeWrites, within } from './git-jail-fixed.mjs';
+import { fixedFile, refusal, takeWrites, within } from './git-jail-fixed.mjs';
+import {
+  NEEDED,
+  outside,
+  parseSettings,
+  userSettings,
+} from './git-jail-user.mjs';
 
-/** @import { GitConfigPair } from './types.d.ts' */
+/** @import { GitConfigPair, GitFolders } from './types.d.ts' */
 
 /** Variables with a proxy or the certificates to trust. */
 const NETWORK_ENV = [
@@ -34,116 +41,6 @@ const NETWORK_ENV = [
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
 ];
-
-/** How long settings read once are used again. */
-const FRESH_MS = 5000;
-
-/**
- * What each kind of command needs. Settings that can hold a login go only to
- * commands with a remote.
- */
-const NEEDED = {
-  // What is committed: which files, line endings, and Git LFS instead of whole
-  // files.
-  files:
-    /^(safe\.directory$|core\.(autocrlf|eol|safecrlf|excludesfile|attributesfile)$|filter\.lfs\.)/,
-  // Without them a commit that was to be signed would be made unsigned.
-  commit: /^(commit\.gpgsign$|gpg\.|user\.signingkey$)/,
-  // Where a remote is.
-  address: /^(safe\.directory$|url\.)/,
-  network:
-    /^(safe\.directory$|url\.|protocol\.|http\.(?!.*(cookiefile|sslkey|sslcert)$))/,
-};
-
-/** @type {Map<string, { at: number, pairs: Promise<GitConfigPair[]> }>} */
-const known = new Map();
-
-/**
- * Splits `git config --null --list`.
- *
- * @param {string} list - git's output
- * @returns {GitConfigPair[]} Keys and values, in order
- */
-export const parseSettings = list =>
-  list
-    .split('\0')
-    .filter(Boolean)
-    .map(entry => {
-      const end = entry.indexOf('\n');
-      return end < 0
-        ? [entry, 'true']
-        : [entry.slice(0, end), entry.slice(end + 1)];
-    });
-
-/**
- * The environment for a command that no repository belongs to.
- *
- * @param {Record<string, string>} env - The daemon's environment for git
- * @returns {Record<string, string>} The same without a repository
- */
-export const outside = env => ({
-  ...Object.fromEntries(
-    Object.entries(env).filter(
-      ([name]) =>
-        !/^GIT_(DIR|COMMON_DIR|WORK_TREE|OBJECT_DIRECTORY)$/.test(name)
-    )
-  ),
-  GIT_DIR: '/dev/null',
-});
-
-/**
- * Reads the settings of the system and the user, outside any repository.
- *
- * @param {Record<string, string>} env - The daemon's environment for git
- * @returns {Promise<GitConfigPair[]>} Keys and values, in order
- */
-const readSettings = async env => {
-  const { code, stdout } = await runCommand(
-    'git',
-    ['config', '--null', '--includes', '--list'],
-    { cwd: '/', env: outside(env), timeoutMs: COMMAND_PROBE_TIMEOUT_MS }
-  );
-  return code === 0 ? parseSettings(stdout) : [];
-};
-
-/**
- * The settings a command in the jail gets from the daemon's user.
- *
- * @param {Record<string, string>} env - The daemon's environment for git
- * @param {keyof typeof NEEDED} kind - What the command does
- * @returns {Promise<GitConfigPair[]>} Keys and values, in order
- */
-export const userSettings = async (env, kind) => {
-  // The command's own settings come with it and are not the user's.
-  const plain = Object.fromEntries(
-    Object.entries(env).filter(
-      ([name]) => !/^GIT_CONFIG_(COUNT|KEY_|VALUE_)/.test(name)
-    )
-  );
-  const home = plain.HOME ?? '/';
-  const files = [
-    join(home, '.gitconfig'),
-    join(plain.XDG_CONFIG_HOME ?? join(home, '.config'), 'git', 'config'),
-    '/etc/gitconfig',
-  ];
-  const stamps = [];
-  for (const file of files) {
-    const info = await lstatOrNull(file);
-    stamps.push(file, info?.mtimeMs, info?.size);
-  }
-  const key = [
-    ...stamps,
-    plain.GIT_CONFIG_GLOBAL,
-    plain.GIT_CONFIG_NOSYSTEM,
-  ].join('\0');
-  let entry = known.get(key);
-  if (!entry || Date.now() - entry.at > FRESH_MS) {
-    entry = { at: Date.now(), pairs: readSettings(plain) };
-    known.set(key, entry);
-  }
-  const pairs = await entry.pairs;
-  return pairs.filter(([name]) => NEEDED[kind].test(name));
-};
 
 /**
  * What a program in the jail needs to reach a host like the daemon does.
@@ -228,6 +125,39 @@ const repositorySettings = async (common, env) => {
   return { uid, pairs };
 };
 
+/**
+ * Makes a command stop with a message if a filter of the user does not work. The
+ * jail does not show programs outside `/usr`, and Git goes on without a filter
+ * that fails, so files would be committed unfiltered.
+ *
+ * @param {GitConfigPair[]} settings - Keys and values, in order
+ * @returns {GitConfigPair[]} What to add
+ */
+const strictFilters = settings => {
+  /** @type {Map<string, Record<string, string>>} */
+  const filters = new Map();
+  for (const [key, value] of settings) {
+    const [, name, what] = /^filter\.(.+)\.([^.]+)$/s.exec(key) ?? [];
+    if (name !== undefined) {
+      filters.set(name, { ...filters.get(name), [what]: value });
+    }
+  }
+  /** @type {GitConfigPair[]} */
+  const more = [];
+  for (const [name, { required, process, clean, smudge }] of filters) {
+    if (required === undefined && (process || clean || smudge)) {
+      more.push([`filter.${name}.required`, 'true']);
+      // Git takes a missing half of a required filter for a failure.
+      for (const [half, value] of Object.entries({ clean, smudge })) {
+        if (!process && !value) {
+          more.push([`filter.${name}.${half}`, 'cat']);
+        }
+      }
+    }
+  }
+  return more;
+};
+
 /** Longer ones are no lists of patterns. */
 const PATTERNS_MAX = 1024 * 1024;
 
@@ -288,6 +218,51 @@ export const copyChecked = async (file, info, folder) => {
 };
 
 /**
+ * Copies the `.git` file of an owner's folder, which names a Git folder
+ * elsewhere. Whoever can change it chooses the repository, so jobs must not.
+ *
+ * @param {string} file - The file, on a way without links
+ * @param {string} copies - A closed folder of the daemon
+ * @returns {Promise<{ copy: string, named: string }>} The copy, and the folder
+ */
+export const copyGitFile = async (file, copies) => {
+  const folder = dirname(file);
+  const { uid: owner } = await stat(folder);
+  const { info, foreign } = await fixedFile(file, { owner, link: file });
+  if (foreign) {
+    throw refusal(
+      foreign,
+      'belongs to another user, who could choose the repository there',
+      [['ls', '-ld', foreign]],
+      look => `see whose it is with ${look} and delete it if a job made it`
+    );
+  }
+  if (!info) {
+    throw conflict(`${file} changed while it was read: try again`);
+  }
+  const copy = await copyChecked(file, info, copies);
+  const text = await readTextFile(copy);
+  const path = /^gitdir: (.+?)\n*$/.exec(text ?? '')?.[1];
+  if (!path) {
+    throw conflict(`${file} does not name a Git folder`);
+  }
+  const named = resolve(folder, path);
+  // Git asks this as well, but takes the copy for a file of this user.
+  const there = await lstatOrNull(named);
+  const owners = [0, process.getuid?.(), there?.uid ?? info.uid];
+  if (!owners.includes(info.uid)) {
+    // A job can have made that folder, so nothing is given to its owner.
+    throw refusal(
+      file,
+      'names a Git folder of another user',
+      [['ls', '-ld', named]],
+      look => `see whose it is with ${look}, as both have to be the owner's`
+    );
+  }
+  return { copy, named };
+};
+
+/**
  * The file that a setting of the user or of the owner's repository names. Git
  * never goes on without a file that is there: it says what to leave out.
  *
@@ -323,22 +298,40 @@ const patternsFile = async (key, path, { home, copies, uid }) => {
   return copyChecked(file, info, copies);
 };
 
+/** What Git reads in another way than it is written, wherever Git runs. */
+const SHORT_NAME = /^(?:~|%\(prefix\)\/|:\(optional\)(?:~|%\(prefix\)\/|\/))/;
+
 /**
+ * Lets Git read the name of a file, as it stands in a setting. No settings and
+ * no repository take part, only the value. A name without a full path stays as it
+ * is, with `:(optional)` too: Git looks for it where it runs, in the checkout.
+ *
  * @param {string} value - A path as Git's settings have it
  * @param {Record<string, string>} env - The daemon's environment for git
- * @returns {Promise<string>} The same without a `~` or `~user` in front
+ * @returns {Promise<string | null>} The same without `~`, `~user`, `%(prefix)`
+ * or `:(optional)` in front. Null for an optional file that is not there, with
+ * which Git takes the setting as not set
  */
 export const expanded = async (value, env) => {
-  if (!value.startsWith('~')) {
+  if (!SHORT_NAME.test(value)) {
     return value;
   }
-  const key = 'core.excludesFile';
+  const key = 'vespiary.path';
   const args = ['-c', `${key}=${value}`, 'config', '--type=path', '--get', key];
   const result = await runCommand('git', args, {
     cwd: '/',
-    env: { ...outside(env), GIT_DIR: '/dev/null' },
+    env: {
+      PATH: env.PATH,
+      HOME: env.HOME,
+      GIT_DIR: '/dev/null',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+    },
     timeoutMs: COMMAND_PROBE_TIMEOUT_MS,
   });
+  if (result.code === 1) {
+    return null;
+  }
   if (result.code !== 0) {
     throw conflict(`could not read ${value}: ${commandFailure(result)}`);
   }
@@ -351,13 +344,14 @@ export const expanded = async (value, env) => {
  *
  * @param {Record<string, string>} env - The daemon's environment for git
  * @param {string} copies - A closed folder for the copies of these files
- * @param {string} [common] - The Git folder of a repository that is not
+ * @param {{ at?: GitFolders, common?: string }} [repository] - The Git folders
+ * the command works on, and the shared one of a repository that is not
  * Vespiary's own
  * @returns {Promise<{ pairs: GitConfigPair[], read: string[] }>} Keys and values
  * in order, and the files
  */
-export const fileSettings = async (env, copies, common) => {
-  const pairs = await userSettings(env, 'files');
+export const fileSettings = async (env, copies, { at, common } = {}) => {
+  const pairs = await userSettings(env, 'files', at);
   const theirs = {
     uid: /** @type {number | undefined} */ (undefined),
     own: /** @type {GitConfigPair[]} */ ([]),
@@ -375,7 +369,8 @@ export const fileSettings = async (env, copies, common) => {
     const set = settings.findLast(([other]) => other === key)?.[1];
     let path = join(folder, name);
     if (set !== undefined) {
-      path = await expanded(set, env);
+      const there = await expanded(set, env);
+      path = there ?? path;
     }
     // One without a full path is in the checkout.
     if (isAbsolute(path)) {
@@ -388,7 +383,7 @@ export const fileSettings = async (env, copies, common) => {
       }
     }
   }
-  return { pairs: settings, read };
+  return { pairs: [...settings, ...strictFilters(settings)], read };
 };
 
 /**
@@ -418,19 +413,3 @@ export const splitEnv = env => {
   );
   return { given, variables };
 };
-
-/**
- * Settings as variables. The command line stays free of them.
- *
- * @param {GitConfigPair[]} pairs - Keys and values, in order
- * @returns {Record<string, string>} The variables
- */
-export const settingsEnv = pairs => ({
-  GIT_CONFIG_COUNT: String(pairs.length),
-  ...Object.fromEntries(
-    pairs.flatMap(([key, value], i) => [
-      [`GIT_CONFIG_KEY_${i}`, key],
-      [`GIT_CONFIG_VALUE_${i}`, value],
-    ])
-  ),
-});

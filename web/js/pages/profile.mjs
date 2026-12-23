@@ -149,7 +149,7 @@ export const ProfilePage = ({ notifications, sessions }) => {
         notifications
           ? html`<${NotificationsTab} key=${personId} />`
           : html`<div class="stack">
-              <h2 class=${id === 'sessions' ? undefined : 'sr-only'}>
+              <h2 class="sr-only">
                 ${id === 'sessions' ? 'Sessions' : 'Person profile'}
               </h2>
               <${ProfileRecords}

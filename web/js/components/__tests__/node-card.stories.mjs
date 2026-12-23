@@ -1,4 +1,4 @@
-import { expect, spyOn, userEvent, within } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -360,6 +360,79 @@ export const Details = {
     );
     for (const box of boxes) {
       await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+    }
+  },
+};
+
+const drained = [
+  node({
+    id: 'n_idle',
+    name: 'node-4',
+    role: 'satellite',
+    leader: false,
+    draining: true,
+    jobCapacity: { limit: 0, source: 'settings', settings: 0, runnerSlots: 0 },
+  }),
+  node({
+    id: 'n_busy',
+    name: 'node-5',
+    role: 'satellite',
+    leader: false,
+    draining: true,
+    jobs: [
+      {
+        id: 'j_2',
+        state: 'running',
+        title: 'Update the setup guide',
+        provider: 'codex',
+        startedAt: Date.now() - 60_000,
+      },
+    ],
+  }),
+];
+
+/**
+ * A drained node is draining only while jobs still run on it.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const Drained = {
+  render: () =>
+    html`<div class="grid node-grid">
+      ${drained.map(
+        item =>
+          html`<${NodeCard} node=${item} reload=${() => {}}>
+            <${NodeActions}
+              node=${item}
+              selfId="n_primary"
+              updates=${0}
+              open=${() => {}}
+              reload=${async () => {}}
+            />
+          <//>`
+      )}
+    </div>`,
+  play: async ({ canvas }) => {
+    for (const [name, text, other] of [
+      ['node-4', 'Drained', 'Draining'],
+      ['node-5', 'Draining', 'Drained'],
+    ]) {
+      const card = within(canvas.getByRole('article', { name }));
+      await expect(card.queryByText(other)).toBeNull();
+      const badge = /** @type {HTMLElement} */ (
+        card.getByText(text).closest('.badge')
+      );
+      await userEvent.hover(badge);
+      await waitFor(() =>
+        expect(canvas.getByRole('tooltip')).toHaveTextContent(
+          'Takes no new jobs until you choose Resume'
+        )
+      );
+      await userEvent.unhover(badge);
+      // The tooltip names the action as the card does.
+      await expect(
+        card.getByRole('button', { name: `Resume ${name}` })
+      ).toBeInTheDocument();
     }
   },
 };

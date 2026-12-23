@@ -236,7 +236,7 @@ export const TermsStatus = ({ item, reload }) => {
       Terms accepted by
       <${UserLink}
         personId=${personId}
-        name=${person}
+        name=${person === 'cli' ? 'the CLI' : person}
         via=${!personId && person === 'cli' ? 'socket' : 'web'}
       />${' '}
       <${Time} at=${at} title=${`${utc} UTC, terms version ${version}`} />

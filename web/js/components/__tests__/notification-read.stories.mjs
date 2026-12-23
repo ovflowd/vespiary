@@ -250,7 +250,7 @@ export const DismissRollback = {
     row.scrollIntoView({ block: 'center' });
     const top = list?.scrollTop;
     await expect(top).toBeGreaterThan(0);
-    const next = row.nextElementSibling?.querySelector('.inbox-row-actions a');
+    const next = row.nextElementSibling;
     await userEvent.click(within(row).getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(next).toHaveFocus());
     await expect(canvas.queryByText(group.title)).toBeNull();
@@ -293,5 +293,33 @@ export const DismissLast = {
     await expect(canvasElement.querySelector('.inbox-scroll')?.scrollTop).toBe(
       0
     );
+  },
+};
+
+/**
+ * Dismiss acts at once. Enter held on it dismisses that notice only: the next
+ * row takes focus, not a button in it.
+ *
+ * @type {StoryObj<typeof Notifications>}
+ */
+export const DismissWithAHeldKey = {
+  play: async ({ canvasElement }) => {
+    const more = Array.from({ length: 3 }, (_, i) => ({
+      ...single,
+      key: `more${i}`,
+      title: `Notice ${i}`,
+    }));
+    remaining = [group, single, ...more];
+    const { canvas } = await start(canvasElement);
+    api.post = fn(async () => ({}));
+    const row = /** @type {HTMLElement} */ (
+      canvas.getByText(group.title).closest('li')
+    );
+    const next = canvas.getByText(single.title).closest('li');
+    within(row).getByRole('button', { name: 'Dismiss' }).focus();
+    await userEvent.setup({ delay: 30 }).keyboard('{Enter>12/}');
+    await expect(api.post).toHaveBeenCalledTimes(1);
+    await expect(next).toHaveFocus();
+    await expect(canvas.getByText('Notice 2')).toBeVisible();
   },
 };

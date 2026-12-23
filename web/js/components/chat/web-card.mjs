@@ -17,7 +17,7 @@ export const WebChatCard = () => {
   const on = status.value?.chat?.enabled ?? true;
 
   return html`<${Card}
-    title="Vespiary (web)"
+    title="Dashboard chat"
     actions=${html`<${Badge} tone="neutral">${on ? 'Built in' : 'Off'}<//>`}
   >
     <p class="muted">

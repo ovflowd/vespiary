@@ -1,21 +1,9 @@
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
-/** @import { WrapperRun } from './types.d.ts' */
+import { CONFIG_FOLDERS } from '#providers/constants.mjs';
 
-/**
- * Where each agent CLI keeps settings and logins below HOME. Named in full,
- * because a CLI prefers its variable and one from outside would lead it away.
- * The XDG ones are left alone: a check that needs what setup installed gets
- * there with another HOME, which they would override.
- */
-const CONFIG_FOLDERS = Object.freeze({
-  CLAUDE_CONFIG_DIR: '.claude',
-  CODEX_HOME: '.codex',
-  COPILOT_HOME: '.copilot',
-  GROK_HOME: '.grok',
-  OPENCODE_CONFIG_DIR: '.opencode',
-});
+/** @import { WrapperRun } from './types.d.ts' */
 
 /** The home the project's setup ran with, for checks that need what it put there. */
 export const SETUP_HOME_ENV = 'VESPIARY_SETUP_HOME';

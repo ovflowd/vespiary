@@ -1,11 +1,13 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
+import { actionsNamed, actionsReading } from '#web/lib/audit-actions.mjs';
 
 import { publicEventData, scrubActor, scrubText } from './logs.mjs';
 import {
   bindOperations,
   clampLimit,
   fromJson,
+  sqlList,
   textSearch,
   toJson,
   whereClause,
@@ -19,7 +21,7 @@ export const personPrincipal = principal =>
   principal?.startsWith(`${ID_PREFIX.person}_`) ? principal : null;
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { AuditEntry, ServiceDeps } from './types.d.ts' */
+/** @import { AuditEntry, ServiceDeps, SqlCondition } from './types.d.ts' */
 
 /**
  * Maps an `audit` row.
@@ -81,9 +83,53 @@ export const record = async ({ store, clock }, entry) => {
 const auditTable = query =>
   query.area === 'integrations' ? 'installation_history' : 'audit';
 
-/** An action as the dashboard shows it: `job.run-again` is "Job run again". */
+/**
+ * A condition on the action, for a list of codes.
+ *
+ * @param {string[]} codes - Audited actions
+ * @returns {[string, ...string[]]} The condition, false for an empty list
+ */
+const actionIn = codes =>
+  codes.length ? [`action IN ${sqlList(codes)}`, ...codes] : ['1 = 0'];
+
+/**
+ * Entries whose actor, action or target holds a text. An action counts by its
+ * code and by the words the dashboard has for it.
+ *
+ * @param {string | undefined} text - The search text
+ * @returns {SqlCondition} The condition, or nothing to check for no text
+ */
+const auditSearch = text => {
+  const search = textSearch(['actor', 'action', 'target', ACTION_WORDS], text);
+  if (!search) {
+    return null;
+  }
+  const [sql, ...params] = search;
+  const [byWords, ...codes] = actionIn(actionsReading(text ?? ''));
+
+  return [`(${sql} OR ${byWords})`, ...params, ...codes];
+};
+
+/** An action's code with spaces: `job.run-again` is "job run again". */
 const ACTION_WORDS =
   "REPLACE(REPLACE(REPLACE(action, '.', ' '), '-', ' '), '_', ' ')";
+
+/**
+ * Entries of one action, named by its code or in words.
+ *
+ * @param {string} name - e.g. `person.create` or `Added a person`
+ * @returns {SqlCondition} The condition
+ */
+const actionNamed = name => {
+  const [byWords, ...codes] = actionIn(actionsNamed(name));
+
+  return [
+    `(action = ? OR LOWER(${ACTION_WORDS}) = LOWER(?) OR ${byWords})`,
+    name,
+    name,
+    ...codes,
+  ];
+};
 
 /**
  * Use the same filters and publication order for snapshots and live reads.
@@ -96,7 +142,7 @@ const ACTION_WORDS =
 const readRows = async ({ store }, query, limit, range) => {
   const table = auditTable(query);
   const { where, params } = whereClause([
-    textSearch(['actor', 'action', 'target', ACTION_WORDS], query.search),
+    auditSearch(query.search),
     query.since && ['at >= ?', Date.parse(query.since)],
     query.until && ['at <= ?', Date.parse(`${query.until}T23:59:59.999Z`)],
     range && [
@@ -108,11 +154,7 @@ const readRows = async ({ store }, query, limit, range) => {
       `publication < (SELECT publication FROM ${table} WHERE id = ?)`,
       query.before,
     ],
-    query.action && [
-      `(action = ? OR LOWER(${ACTION_WORDS}) = LOWER(?))`,
-      query.action,
-      query.action,
-    ],
+    query.action && actionNamed(query.action),
     query.actor && ['actor = ?', query.actor],
   ]);
   return store.all(

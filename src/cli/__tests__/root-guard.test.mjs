@@ -211,6 +211,7 @@ describe('the guard of commands run as root', { skip: !linux }, () => {
       user: 'vespiary',
       group: 'vespiary',
       userHome: home,
+      port: 7700,
     });
     assert.deepEqual(
       ['vespiary.service', 'vespiary.socket', ...Object.keys(units)].toSorted(),

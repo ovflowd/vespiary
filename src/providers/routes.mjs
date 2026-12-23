@@ -10,7 +10,11 @@ import { shellJoin, shellQuote } from '#core/shell.mjs';
 import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
 
 import { accountHome } from './accounts.mjs';
-import { catalogue, discoverModels, modelDefaults } from './catalogue.mjs';
+import {
+  configuredCatalogue,
+  discoverModels,
+  modelDefaults,
+} from './catalogue.mjs';
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
 import { localModelName } from './local/models.mjs';
 import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
@@ -240,7 +244,7 @@ const modelsRoute = async (ctx, detector, request) => {
       preferredModels,
       defaults,
       efforts: effortLevels(id),
-      models: catalogue(id, [...known], listing.models, listing.complete),
+      models: configuredCatalogue(id, settings, [...known], listing),
     };
   }
   const detected = await detector.detect(adapter.id, all.providers, {

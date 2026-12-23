@@ -389,6 +389,12 @@ for (const [cause, end, reason] of /** @type {const} */ ([
     { error: 'killed by SIGKILL' },
     /^killed by SIGKILL$/,
   ],
+  // As of `trap 'kill 0' EXIT` in a test script.
+  [
+    'ends its own checks with SIGTERM',
+    { error: 'killed by SIGTERM: failing test' },
+    /^killed by SIGTERM: failing test$/,
+  ],
 ])) {
   it(`still blames a change that ${cause}`, async () => {
     await using t = await createTestServices();

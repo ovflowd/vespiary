@@ -152,6 +152,12 @@ export const agentRequestSchema = z.discriminatedUnion('op', [
   // `vespiary doctor`: runs a GPU container as the agent user, with the Docker
   // that user's jobs reach.
   z.strictObject({ op: z.literal('gpu') }),
+  // Tries the daemon's address, on whose port the unit lets no job listen.
+  z.strictObject({
+    op: z.literal('port'),
+    host: z.union([z.ipv4(), z.ipv6()]),
+    port: z.number().int().min(1).max(65_535),
+  }),
   z.strictObject({
     op: z.literal('launch'),
     holdForMemory: z.literal(true).optional(),
@@ -180,4 +186,5 @@ export const agentReplySchema = z.strictObject({
       output: z.string().max(GPU_PROBE_OUTPUT_MAX),
     })
     .optional(),
+  refused: z.boolean().nullable().optional(),
 });

@@ -39,6 +39,12 @@ export const quoteData = value =>
   );
 
 /**
+ * @param {string} text - A name somebody else can have chosen
+ * @returns {boolean} Whether it holds a character that `quoteData` writes out
+ */
+export const hasUnseen = text => text.search(UNSEEN) >= 0;
+
+/**
  * Names by id, for showing references to projects, people or accounts.
  *
  * @param {Array<{ id: string, name: string }>} items - Entities with a name

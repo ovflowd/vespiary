@@ -1,5 +1,6 @@
 import { useRef } from 'preact/hooks';
 
+import { quoted } from '../lib/actors.mjs';
 import { useBulk } from '../lib/bulk.mjs';
 import { html } from '../lib/html.mjs';
 import { previewLink } from '../lib/job-references.mjs';
@@ -16,6 +17,13 @@ import { Badge, Card, Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+/** @param {string} scope - Where a memory counts
+ * @returns {string|undefined} That for one memory, e.g. `Project` */
+const scopeLabel = scope =>
+  scope === 'project'
+    ? 'Project'
+    : scopes.find(({ value }) => value === scope)?.label;
+
 /** @typedef {{projects?:import('./project-link.mjs').Project[],items:any[],pages?:import('../lib/bulk.mjs').Pages<any>,remove?:(items:any[])=>Promise<void>,admin?:boolean,personal?:boolean,edit?:(item:any)=>void,history?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
 
 /** @param {{item:any,edit:(item:any)=>void,history?:(item:any)=>void,change:(action:string,item:any)=>unknown}} props - Allowed row operations */
@@ -38,6 +46,7 @@ const Actions = ({ item, edit, history, change }) => {
         ? html`
             <${ActionButton}
               class="small primary"
+              opensDialog
               onClick=${() => change('approve', item)}
               >Accept<//
             >
@@ -46,6 +55,7 @@ const Actions = ({ item, edit, history, change }) => {
             </button>
             <${ActionButton}
               class="small ghost destructive"
+              opensDialog
               onClick=${() => change('reject', item)}
               >Discard<//
             >
@@ -79,7 +89,7 @@ export const MemoryAuthor = ({
 }) => {
   if (sourceJobId) {
     const link = html`<a class="truncate" href=${href(jobPath(sourceJobId))}
-      >${sourceJobTitle ? workTitle(sourceJobTitle) : 'a job'}</a
+      >${sourceJobTitle ? `job ${quoted(workTitle(sourceJobTitle))}` : 'a job'}</a
     >`;
     return html`<span class="memory-source"
       >Suggested by ${previewLink(sourceJobId, link)}</span
@@ -124,7 +134,12 @@ const Repeats = ({ item, merge }) =>
         </p>
         ${
           merge &&
-          html`<${ActionButton} class="small" onClick=${merge}>Merge<//>`
+          html`<${ActionButton}
+            class="small"
+            opensDialog=${item.status === 'pending'}
+            onClick=${merge}
+            >Merge<//
+          >`
         }
       </div>`
     : null;
@@ -217,7 +232,6 @@ export const MemoryList = ({
     <div class="memory-list">
       ${items.map(item => {
         const writable = item.scope === 'person' ? personal : admin;
-        const scope = scopes.find(s => s.value === item.scope)?.label;
         return html`<${Card}
           class="memory-card break-anywhere"
           key=${item.id}
@@ -238,7 +252,7 @@ export const MemoryList = ({
             <${Badge}
               plain=${true}
               tone=${item.scope === 'project' ? 'info' : 'neutral'}
-              >${scope}<//
+              >${scopeLabel(item.scope)}<//
             >
             ${item.pinned ? html`<${Badge} icon="pin" tone="warn">Pinned<//>` : null}
             ${item.projectName ? html`<${ProjectLink} project=${projects.find(p => p.id === item.projectId)} fallback=${item.projectName} />` : null}

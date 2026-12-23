@@ -55,11 +55,12 @@ export function commonState(rows) {
   return { state: value ?? 'succeeded', count };
 }
 
-/** Git and the project's commands use no model, whatever the job stores.
+/** Git and the project's commands use no model, whatever the job stores. That
+ * holds for the merge queue's own jobs only, not for one titled like them.
  * @param {any} row - Linked job
  * @returns {string|undefined} Model that did the work */
 const modelOf = row =>
-  queueJob(row.originalTitle ?? row.title ?? '')?.agent === false
+  queueJob({ ...row, title: row.originalTitle ?? row.title })?.agent === false
     ? undefined
     : row.model;
 
@@ -85,7 +86,7 @@ function namesOf(rows, { subject, entry }) {
   /** @type {Map<string, number>} */
   const seen = new Map();
   return rows.map((row, i) => {
-    const queued = queueJob(stored[i].title);
+    const queued = queueJob(stored[i]);
     const title = row.title ? workTitle(row.title) : 'Untitled job';
     if (!queued && !(row.round && title === subject)) {
       return { name: title, original: row.title && stored[i].title };

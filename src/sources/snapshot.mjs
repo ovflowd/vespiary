@@ -21,6 +21,7 @@ import {
   SYNC_DEFAULTS,
 } from './constants.mjs';
 import { sourcesDir, writeRunFiles } from './credentials.mjs';
+import { newIndex } from './snapshot-index.mjs';
 import { transportOf } from './transports.mjs';
 import { checkTree } from './tree.mjs';
 
@@ -149,19 +150,21 @@ const replaceWorkingTree = async (repoDir, tree) => {
 
 /**
  * Commits the working tree on the snapshot branch when it changed (or when
- * the branch has no commit yet), with the pull's totals as trailers.
+ * the branch has no commit yet), with the pull's totals as trailers. It is
+ * staged in an index of the pull's own, never in the one of the Git folder,
+ * which jobs can write.
  *
  * @param {SourceGit} git - git, bound to an environment
  * @param {string} repoDir - The repository
  * @param {{ label: string, files: number, bytes: number, skipped: number }}
  * pull - What was pulled, for the message
- * @returns {Promise<{ commit: string, changed: boolean }>} The branch head
- * and whether this pull made it
+ * @returns {Promise<{ commit: string, changed: boolean, left: string[] }>}
+ * The branch head, whether this pull made it, and folders of an earlier pull
+ * that could not be removed
  */
 const commitSnapshot = async (git, repoDir, pull) => {
-  const at = { cwd: repoDir };
-  // A new index, so that the snapshot holds exactly what was pulled.
-  await rm(join(repoDir, '.git', 'index'), { force: true });
+  const index = await newIndex(repoDir);
+  const at = { cwd: repoDir, env: { GIT_INDEX_FILE: index.file } };
   await git.run(['symbolic-ref', 'HEAD', `refs/heads/${SOURCE_BRANCH}`], at);
   // The snapshot holds what the remote holds: neither a `.gitignore` from the
   // remote nor the daemon user's global excludes may leave a file out.
@@ -190,14 +193,14 @@ const commitSnapshot = async (git, repoDir, pull) => {
           `Vespiary-Bytes: ${pull.bytes}\n` +
           `Vespiary-Skipped: ${pull.skipped}`,
       ],
-      { ...at, env: {} },
+      at,
       git.run
     );
   }
 
   const commit = await git.run(['rev-parse', 'HEAD'], at);
 
-  return { commit: commit.trim(), changed };
+  return { commit: commit.trim(), changed, left: index.left };
 };
 
 /**
@@ -290,7 +293,7 @@ export const pullSnapshot = input =>
       const { tree, report } = await pullTree(input, dir);
       await ensureSnapshotRepo(input.git, input.repoDir);
       await replaceWorkingTree(input.repoDir, tree);
-      const { commit, changed } = await commitSnapshot(
+      const { commit, changed, left } = await commitSnapshot(
         input.git,
         input.repoDir,
         {
@@ -300,6 +303,13 @@ export const pullSnapshot = input =>
           skipped: report.skipped.length,
         }
       );
+      if (left.length > 0) {
+        input.log?.warn(
+          { left },
+          'could not remove folders of an earlier pull from the snapshot repository'
+        );
+      }
+
       /** @type {SnapshotState} */
       const state = {
         pulledAt: now,

@@ -1,6 +1,6 @@
 import { forbidden, invalid, unavailable } from '#core/errors.mjs';
 import { planCodexInstall } from '#runners/codex/install.mjs';
-import { runnerHostChecks } from '#runners/doctor.mjs';
+import { bindRulesCheck, runnerHostChecks } from '#runners/doctor.mjs';
 import { planGithubInstall } from '#runners/github/install.mjs';
 import { planRunnerInstall, runRunnerInstall } from '#runners/install.mjs';
 import { readManifest } from '#runners/manifest.mjs';
@@ -131,6 +131,20 @@ const printNext = (ctx, manifest) => {
 };
 
 /**
+ * Says when this host leaves out the port rules of the units.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @returns {Promise<void>}
+ */
+const warnOfBindRules = async ctx => {
+  const rules = await bindRulesCheck();
+
+  if (rules.status === 'warn') {
+    ctx.out.warn(rules.detail);
+  }
+};
+
+/**
  * Creates the slot users, units, polkit rule, scripts and manifest for remote
  * runners, as root; `--print` only shows the plan.
  *
@@ -147,6 +161,11 @@ const installRunners = async ctx => {
         ctx.out.line(runnerStepLine(step));
       }
     });
+
+    // The plan may be for another machine, but only Linux runs it.
+    if (process.platform === 'linux') {
+      await warnOfBindRules(ctx);
+    }
 
     return;
   }
@@ -170,6 +189,8 @@ const installRunners = async ctx => {
       `this host cannot run the runner units: ${missing.map(item => item.detail).join('; ')}`
     );
   }
+
+  await warnOfBindRules(ctx);
 
   /**
    * Says what each command of the install is for.

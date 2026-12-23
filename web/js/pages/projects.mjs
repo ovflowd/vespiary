@@ -228,7 +228,7 @@ const ProjectDialogs = ({
 
   return html`<${Modal}
       open=${adding}
-      title="Import a project"
+      title="Import project"
       onClose=${cancel}
       wide=${true}
     >

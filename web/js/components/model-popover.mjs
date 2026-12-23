@@ -1,6 +1,6 @@
 import { useState, useLayoutEffect, useRef } from 'preact/hooks';
 
-import { defaultModel } from '../lib/default-model.mjs';
+import { defaultModel, emptyModel } from '../lib/default-model.mjs';
 import { providerLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { prettyModelName, useListing } from '../lib/model-choices.mjs';
@@ -8,9 +8,10 @@ import { useProviderModels } from '../lib/provider-models.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { AgentIcon, shortModel } from './agent-label.mjs';
 import { IconButton } from './buttons.mjs';
-import { EffortScale, levelName } from './effort-scale.mjs';
+import { levelName } from './effort-scale.mjs';
 import { Field } from './fields.mjs';
 import { Icon } from './icons.mjs';
+import { defaultControl, effortControl } from './model-defaults.mjs';
 import { ModelControl, useModelDropdown } from './model-menu.mjs';
 import { ProviderChips } from './provider-chips.mjs';
 import { LoadingStatus } from './skeleton.mjs';
@@ -226,6 +227,13 @@ const usePicker = props => {
     node: props.node ?? '',
     refresh,
     level: save.preview ?? props.effort ?? '',
+    stands:
+      /**
+       * Which model an empty choice comes to, as its label names it.
+       * @param {Catalogue|null|undefined} catalogue - Models and last runs
+       * @param {ReturnType<DefaultsOf>} defaults - What the settings give
+       */
+      (catalogue, defaults) => emptyModel(catalogue, { defaults, accountId }),
   });
   const unset = defaultModel(runs, listing.list ?? known, {
     defaults: listing.given,
@@ -313,21 +321,14 @@ const trigger = (props, picker) => {
     : html`${button()}${error && html`<span class="error">${error}</span>`}`;
 };
 
-/** @param {PickerProps} props - Field configuration
- * @returns {boolean} Whether effort changes have somewhere to go
- */
-const isEditable = props => Boolean(props.onEffort || props.apply);
-
 /**
  * @param {PickerProps} props - Field configuration
  * @param {Picker} picker - Active chooser
  */
 const modelControls = (props, picker) => {
-  const { pending, onProvider, value } = props;
+  const { pending, onProvider } = props;
   const { busy, change } = picker;
-  const { loading, levels, index, defaultLevel, chosen, given } =
-    picker.listing;
-  const showEffort = levels.length > 0 && isEditable(props);
+  const { loading } = picker.listing;
   return html`
     ${
       onProvider &&
@@ -360,7 +361,8 @@ const modelControls = (props, picker) => {
         </div>
         <${ModelControl} props=${props} picker=${picker} />
         ${picker.notice && html`<small role="status">${picker.notice}</small>`}
-        ${!pending && showEffort && html`<${EffortScale} levels=${levels} index=${index} disabled=${picker.listing.disabled} defaultLevel=${defaultLevel} defaultSource=${given.effort?.level} chosen=${chosen} explicit=${Boolean(props.effort)} busy=${busy} preview=${picker.previewLevel} commit=${(/** @type {string} */ next) => change(value, next)} />`} `
+        ${!pending && effortControl(props, picker)}
+        ${!pending && defaultControl(props, picker)} `
     }
     ${props.children && html`<div class="model-target" inert=${busy}>${props.children}</div>`}
     ${

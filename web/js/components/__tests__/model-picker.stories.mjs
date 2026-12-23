@@ -2,8 +2,10 @@ import { useState } from 'preact/hooks';
 import { expect, spyOn, waitFor, within, userEvent } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
+import { queueDefaults } from '../../lib/default-model.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { forgetProviderModels } from '../../lib/provider-models.mjs';
 import { loadSection } from '../../lib/settings.mjs';
 import { SwitchForm } from '../../pages/orchestrator/switch-form.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
@@ -26,6 +28,7 @@ import {
   NodeModels,
 } from '../model-picker.mjs';
 import { ProviderChips } from '../provider-chips.mjs';
+import { ProviderDefault } from '../provider-default.mjs';
 import { SchemaForm } from '../schema-form.mjs';
 import { policySettings } from './policy-settings.mjs';
 
@@ -40,6 +43,7 @@ export default {
     ModelControl,
     ModelMenu,
     ProviderChips,
+    ProviderDefault,
     JobModelButton,
     ProviderListSetting,
     PreferenceList,
@@ -128,7 +132,10 @@ export const Listing = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button'));
     const range = canvas.getByRole('slider');
-    await expect(canvas.getByText('Default', { exact: true })).toBeVisible();
+    await expect(
+      canvas.getByText('OpenAI Codex chooses the level')
+    ).toBeVisible();
+    await expect(canvas.getByText('OpenAI Codex default')).toBeVisible();
     await expect(range).toHaveAttribute('aria-valuetext', 'Default');
     const medium = canvas.getByRole('button', { name: 'medium' });
     await expect(medium).toHaveAttribute('aria-pressed', 'false');
@@ -383,7 +390,7 @@ export const Scopes = {
       await userEvent.click(canvas.getByRole('button', { name: 'Apply' }));
       await expect(writes[3]).toEqual([
         '/api/v1/jobs/one/model',
-        { provider: 'claude', model: null, effort: null },
+        { provider: 'claude', model: null },
       ]);
     } finally {
       globalThis.fetch = real;
@@ -1286,10 +1293,7 @@ export const ReorderedQueue = {
       await expect(writes).toEqual([]);
       await userEvent.click(canvas.getByRole('button', { name: 'Apply' }));
       await expect(writes).toEqual([
-        [
-          '/api/v1/jobs/a/model',
-          { provider: 'codex', model: 'gpt-5.4', effort: null },
-        ],
+        ['/api/v1/jobs/a/model', { provider: 'codex', model: 'gpt-5.4' }],
       ]);
     } finally {
       globalThis.fetch = real;
@@ -1637,10 +1641,10 @@ export const EnqueueInheritsEffort = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Swarm default (GPT 5.5)' })
     );
-    // A job with a model of its own does not take the swarm's effort.
+    // A model of the job's own keeps the swarm's level.
     const model = await canvas.findByRole('option', { name: /^GPT 5.5/ });
     await userEvent.click(model);
-    await expect(canvas.getByText('Default', { exact: true })).toBeVisible();
+    await expect(canvas.getByText('Swarm default (high)')).toBeVisible();
   },
 };
 
@@ -1878,5 +1882,314 @@ export const EnqueueRequiresModel = {
     });
     await userEvent.click(model);
     await expect(submit).toBeEnabled();
+  },
+};
+
+const claudeLevels = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * A daemon that keeps one provider's defaults, for pickers that save them.
+ *
+ * @param {Record<string, any>} [saved] - What is saved at first
+ * @param {string} [own] - The level the CLI runs the model at by itself
+ * @param {Record<string, unknown>} [more] - Other defaults it reports
+ */
+const providerDaemon = (saved = {}, own = 'medium', more = {}) => {
+  const section = { preferredModels: [], defaultEffort: null, ...saved };
+  const get = spyOn(api, 'get').mockImplementation(async path =>
+    path === '/settings/providers'
+      ? { value: { claude: { ...section } }, version: 1 }
+      : {
+          provider: 'claude',
+          efforts: claudeLevels,
+          preferredModels: [...section.preferredModels],
+          models: [
+            {
+              name: 'claude-opus-5-5',
+              label: 'Claude Opus 5.5',
+              efforts: claudeLevels,
+              ...(own && { defaultEffort: own }),
+            },
+            {
+              name: 'claude-sonnet-5-6',
+              label: 'Claude Sonnet 5.6',
+              efforts: claudeLevels,
+              ...(own && { defaultEffort: own }),
+            },
+          ],
+          defaults: {
+            effort: section.defaultEffort,
+            lastRuns: [{ accountId: null, model: 'claude-opus-5-5' }],
+            ...more,
+          },
+        }
+  );
+  const patch = spyOn(api, 'patch').mockImplementation(async (_path, body) => {
+    Object.assign(section, /** @type {any} */ (body).claude);
+    return { value: { claude: section }, version: 2 };
+  });
+  return () => {
+    get.mockRestore();
+    patch.mockRestore();
+    forgetProviderModels();
+  };
+};
+
+/** A job's picker, as a form holds it. */
+const DraftedDefaults = ({ effort: first = '' }) => {
+  const [model, setModel] = useState('');
+  const [effort, setEffort] = useState(first);
+  return html`<${ModelPicker}
+    provider="claude"
+    defaults=${queueDefaults}
+    value=${model}
+    onInput=${setModel}
+    effort=${effort}
+    onEffort=${setEffort}
+  />`;
+};
+
+/**
+ * @param {Parameters<NonNullable<StoryObj['play']>>[0]} context - Story
+ * @returns The open popover
+ */
+const openPicker = async ({ canvas }) => {
+  const trigger = await canvas.findByRole('button', {
+    name: /Provider default/,
+  });
+  await userEvent.click(trigger);
+  const panel = within(canvas.getByRole('dialog'));
+  await panel.findByRole('slider');
+  return panel;
+};
+
+/**
+ * The CLI's own level is marked on the line without being chosen.
+ *
+ * @type {StoryObj<typeof ModelPicker>}
+ */
+export const EffortDefaultKnown = {
+  beforeEach: () => providerDaemon(),
+  render: () => html`<${DraftedDefaults} />`,
+  play: async context => {
+    const panel = await openPicker(context);
+    await expect(panel.getByText('Claude Code default (medium)')).toBeVisible();
+    await expect(panel.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      'Default, medium'
+    );
+    const medium = panel.getByRole('button', { name: 'medium' });
+    await expect(medium).toHaveAttribute('aria-pressed', 'false');
+    await expect(medium).toHaveAccessibleDescription('Default');
+    await expect(panel.getByText(/The standard for Opus 5\.5/)).toBeVisible();
+    await expect(
+      panel.queryByRole('button', {
+        name: /^(Make provider default|Let .* choose)$/,
+      })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const EffortDefaultUnknown = {
+  beforeEach: () => providerDaemon({}, ''),
+  render: () => html`<${DraftedDefaults} />`,
+  play: async context => {
+    const panel = await openPicker(context);
+    await expect(
+      panel.getByText('Claude Code chooses the level')
+    ).toBeVisible();
+    await expect(panel.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      'Default'
+    );
+    for (const level of claudeLevels) {
+      await expect(
+        panel.getByRole('button', { name: level })
+      ).not.toHaveAttribute('aria-description');
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const EffortLevelChosen = {
+  beforeEach: () => providerDaemon(),
+  render: () => html`<${DraftedDefaults} effort="xhigh" />`,
+  play: async context => {
+    const panel = await openPicker(context);
+    await expect(panel.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      'Xhigh'
+    );
+    await expect(panel.getByRole('button', { name: 'xhigh' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await expect(
+      panel.getByRole('button', { name: 'medium' })
+    ).toHaveAccessibleDescription('Default');
+    await expect(
+      panel.getByRole('button', { name: 'Make provider default' })
+    ).toBeVisible();
+  },
+};
+
+const ownDefault = {
+  preferredModels: ['claude-opus-5-5', 'claude-sonnet-5-6'],
+  defaultEffort: 'high',
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const OwnProviderDefault = {
+  beforeEach: () => providerDaemon(ownDefault),
+  render: () => html`<${DraftedDefaults} />`,
+  play: async context => {
+    const panel = await openPicker(context);
+    await expect(panel.getByText('Provider default (high)')).toBeVisible();
+    await expect(panel.getAllByText('Set in Settings')).toHaveLength(1);
+    await expect(
+      panel.getByRole('button', { name: 'Let Claude Code choose' })
+    ).toHaveAccessibleDescription('This also empties the preferred models.');
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const SaveAndClearProviderDefault = {
+  beforeEach: () => providerDaemon(),
+  render: () => html`<${DraftedDefaults} />`,
+  play: async context => {
+    const panel = await openPicker(context);
+    await userEvent.click(panel.getByRole('button', { name: 'high' }));
+    await userEvent.click(
+      panel.getByRole('button', { name: 'Make provider default' })
+    );
+    await panel.findByText('Saved as the Claude Code default.');
+    const chip = await panel.findByText('Provider default (high)');
+    await expect(chip).toBeVisible();
+    await expect(
+      panel.queryByRole('button', { name: 'Make provider default' })
+    ).toBeNull();
+    await expect(api.patch).toHaveBeenLastCalledWith(
+      '/settings/providers',
+      { claude: { defaultEffort: 'high' } },
+      { headers: { 'if-match': '"1"' } }
+    );
+    await userEvent.click(panel.getByRole('button', { name: 'Use default' }));
+    const back = await panel.findByRole('button', {
+      name: 'Let Claude Code choose',
+    });
+    await userEvent.click(back);
+    await panel.findByText('Claude Code default (medium)');
+    await expect(
+      panel.queryByRole('button', { name: 'Let Claude Code choose' })
+    ).toBeNull();
+  },
+};
+
+/**
+ * Only an admin can save or take back a provider's default.
+ *
+ * @type {StoryObj<typeof ModelPicker>}
+ */
+export const ProviderDefaultForOthers = {
+  parameters: {
+    rights: { admin: false, actions: ['queue'], projects: null },
+  },
+  beforeEach: () => providerDaemon(ownDefault),
+  render: () => html`<${DraftedDefaults} effort="low" />`,
+  play: async context => {
+    const panel = await openPicker(context);
+    await expect(panel.getByText('Provider default (high)')).toBeVisible();
+    await expect(
+      panel.queryByRole('button', {
+        name: /^(Make provider default|Let .* choose)$/,
+      })
+    ).toBeNull();
+  },
+};
+
+const queuedJob = {
+  id: 'j1',
+  state: 'queued',
+  title: 'Fix checkout',
+  provider: 'claude',
+  model: 'claude-opus-5-5',
+  effort: null,
+};
+
+/**
+ * A queued job keeps what it was queued with, whatever was saved since. A level
+ * it goes back to is left for the daemon to resolve.
+ *
+ * @type {StoryObj<typeof ModelPicker>}
+ */
+export const QueuedJobKeepsItsDefaults = {
+  beforeEach: () => {
+    const restore = providerDaemon({ defaultEffort: 'max' });
+    const post = spyOn(api, 'post').mockResolvedValue(queuedJob);
+    return () => {
+      post.mockRestore();
+      restore();
+    };
+  },
+  render: () => html`<${JobModelButton} job=${queuedJob} />`,
+  play: async ({ canvas }) => {
+    const open = () =>
+      userEvent.click(canvas.getByRole('button', { name: /Fix checkout/ }));
+    await open();
+    const panel = within(canvas.getByRole('dialog'));
+    const chip = await panel.findByText('Claude Code default (medium)');
+    await expect(chip).toBeVisible();
+    await expect(panel.queryByText('Set in Settings')).toBeNull();
+    await userEvent.click(panel.getByRole('button', { name: 'Apply' }));
+    await expect(api.post).not.toHaveBeenCalled();
+    await open();
+    const again = within(canvas.getByRole('dialog'));
+    const high = await again.findByRole('button', { name: 'high' });
+    await userEvent.click(high);
+    await userEvent.click(again.getByRole('button', { name: 'Use default' }));
+    await expect(again.getByText('Provider default (max)')).toBeVisible();
+    await userEvent.click(again.getByRole('button', { name: 'Apply' }));
+    await expect(api.post).toHaveBeenCalledWith('/jobs/j1/model', {
+      provider: 'claude',
+      model: 'claude-opus-5-5',
+    });
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const SwarmLevelComesFirst = {
+  beforeEach: () =>
+    providerDaemon({ defaultEffort: 'high' }, 'medium', {
+      swarm: { model: null, effort: 'low' },
+    }),
+  render: () => html`<${DraftedDefaults} effort="max" />`,
+  play: async context => {
+    const panel = await openPicker(context);
+    await expect(
+      panel.getByText('Swarm settings set low, which comes first.')
+    ).toBeVisible();
+    await userEvent.click(panel.getByRole('button', { name: 'Use default' }));
+    await expect(panel.getByText('Swarm default (low)')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const EffortSetByProviderEnvironment = {
+  beforeEach: () =>
+    providerDaemon({ defaultEffort: 'high' }, '', { effortOverride: true }),
+  render: () => html`<${DraftedDefaults} />`,
+  play: async context => {
+    const panel = await openPicker(context);
+    await expect(
+      panel.getByText('The provider’s environment or arguments set the level')
+    ).toBeVisible();
+    await expect(panel.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      'Default'
+    );
+    await expect(
+      panel.getByRole('button', { name: 'high' })
+    ).not.toHaveAttribute('aria-description');
   },
 };

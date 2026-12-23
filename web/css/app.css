@@ -174,6 +174,11 @@ hr {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
+/* A row that takes focus after its neighbour is gone: tables and lists clip
+   a ring drawn outside it. */
+:is(tr, li)[tabindex='-1']:focus-visible {
+  outline-offset: -3px;
+}
 
 .sr-only,
 .card-action-row > button .card-action-label,
@@ -461,10 +466,11 @@ hr {
 .topbar button[aria-controls='sidebar'] {
   position: relative;
 }
+/* On the corner of the icon, as the counts beside it are. */
 .topbar .merge-dot {
   position: absolute;
-  top: 0;
-  right: 0;
+  top: 0.4rem;
+  right: 0.4rem;
 }
 
 .sidebar-footer {
@@ -682,6 +688,17 @@ hr {
   justify-content: space-between;
   gap: 0.75rem 1rem;
   margin-bottom: 1.25rem;
+}
+/* A long description wraps, so that the actions stay beside it. */
+@media (min-width: 601px) {
+  .page-header > div:first-child {
+    flex: 1 1 20rem;
+    min-width: 0;
+  }
+  .page-header > .row {
+    flex: none;
+    margin-inline-start: auto;
+  }
 }
 .page-header h1 {
   margin: 0;
@@ -1085,10 +1102,6 @@ form.row:not(.control-row) {
 :is(.row.filters, .actions.control-row, form.control-row):has(> .field, > label)
   > * {
   align-self: end;
-}
-/* The group's padding would lift its buttons above the fields beside it. */
-.row.filters > .policy-segments {
-  margin-block-end: -0.2rem;
 }
 .row.filters > .field {
   flex: 1 1 10rem;
@@ -2697,6 +2710,8 @@ dialog button:not(.icon, .badge, .control-row > *) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The mark of a self-approval is never cut off. */
+[data-self-approved] .data-cell > .badge:first-child,
 .data-cell > button {
   flex: none;
 }
@@ -2810,6 +2825,40 @@ button.review-line[data-tone='danger'] {
 }
 .review-line circle {
   fill: currentColor;
+}
+
+/* A plain disclosure has the line arrow of every other one, not the browser's
+   own triangle. */
+details:not(.disclosure) > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: fit-content;
+  max-width: 100%;
+  list-style: none;
+  cursor: pointer;
+}
+details:not(.disclosure) > summary::-webkit-details-marker {
+  display: none;
+}
+details:not(.disclosure) > summary::after {
+  content: '';
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  transform: rotate(-90deg);
+}
+details:not(.disclosure)[open] > summary::after {
+  transform: none;
+}
+@media (forced-colors: active) {
+  details:not(.disclosure) > summary::after {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
 }
 
 /* Native disclosures */
@@ -3275,11 +3324,23 @@ form.device-dialog > .form-lock > .row {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.1rem 0.25rem 0.1rem 0.55rem;
+  padding: 0.1rem 0.55rem;
   border-radius: 999px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   font-size: 0.82rem;
+}
+/* A button in a chip follows its round end. */
+.chip:has(> button) {
+  padding-inline-end: 0.15rem;
+}
+.chip > button.small {
+  height: 1.6rem;
+  min-height: 1.6rem;
+  border-radius: 999px;
+}
+.chip > button.small.icon {
+  --icon-height: 1.6rem;
 }
 /* A git account's mark: the first letter of its login, in a circle. */
 .avatar {
@@ -4952,6 +5013,10 @@ td .error {
 .approval.risk-warn {
   border-inline-start: 4px solid var(--warn);
 }
+/* The wider edge takes its room from the padding, so titles line up. */
+.card.approval:is(.risk-danger, .risk-warn) {
+  padding-inline-start: calc(0.75rem - 3px);
+}
 .markdown-preview {
   scroll-margin-block-start: 4.5rem;
 }
@@ -5561,14 +5626,17 @@ dialog.wide.full {
   }
 }
 
-/* Chips that narrow a list to one choice (FilterChips): round toggle buttons,
-   the pressed one in the accent's tint. An icon in a chip drops its tile. */
-.filter-chips {
+/* Chips that narrow a list to one choice (FilterChips, and tabs that do the
+   same): round toggle buttons, the pressed one in the accent's tint. An icon
+   in a chip drops its tile. */
+.filter-chips,
+.request-toolbar .tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-button.filter-chip {
+button.filter-chip,
+.request-toolbar .tabs [role='tab'] {
   height: var(--control-sm);
   min-height: var(--control-sm);
   padding: 0.15rem 0.7rem;
@@ -5576,7 +5644,8 @@ button.filter-chip {
   font-size: 0.85rem;
   gap: 0.35rem;
 }
-button.filter-chip[aria-pressed='true'] {
+button.filter-chip[aria-pressed='true'],
+.request-toolbar .tabs [aria-selected='true'] {
   border-color: var(--accent);
   background: var(--accent-soft);
   font-weight: 600;
@@ -5608,13 +5677,15 @@ button.filter-chip.danger {
 /* On a phone the chips scroll sideways on one line, leaving the height to
    the results. */
 @media (max-width: 600px) {
-  .filter-chips {
+  .filter-chips,
+  .request-toolbar .tabs {
     flex-wrap: nowrap;
     overflow-x: auto;
     position: relative;
     scrollbar-width: none;
   }
-  button.filter-chip {
+  button.filter-chip,
+  .request-toolbar .tabs [role='tab'] {
     flex: none;
   }
 }
@@ -7006,8 +7077,7 @@ tbody.sk-outgoing {
   fill: var(--chart-2);
 }
 
-.merge-toolbar,
-.merge-lane > details > summary {
+.merge-toolbar {
   padding: 0.6rem 0.8rem;
 }
 .merge-toolbar h2 {
@@ -7678,8 +7748,11 @@ button.preference-switch[aria-checked='true'] {
   word-break: normal;
 }
 .inbox-dot {
-  width: 0.35rem;
-  height: 0.35rem;
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  width: 0.4rem;
+  height: 0.4rem;
   border-radius: 50%;
   background: var(--muted);
 }
@@ -7917,18 +7990,14 @@ button.preference-switch[aria-checked='true'] {
   justify-content: space-between;
   margin-bottom: 1rem;
 }
-.request-toolbar .tabs,
+/* A setting with a few choices. Filters are chips, and what is on has one
+   colour in both. */
 .policy-segments {
   display: flex;
   align-items: center;
   min-width: 0;
   gap: 0.25rem;
   white-space: nowrap;
-}
-/* One look for every row of views of which one is on. Filters are chips, and
-   what is on has one colour in both. */
-.request-toolbar .tabs,
-.policy-segments {
   position: relative;
   width: fit-content;
   max-width: 100%;
@@ -7939,7 +8008,21 @@ button.preference-switch[aria-checked='true'] {
   margin: 0;
   overflow-x: auto;
 }
-.request-toolbar .tabs [role='tab'],
+.request-toolbar .tabs {
+  margin: 0;
+  border: 0;
+}
+.request-toolbar .tabs [role='tab'] {
+  margin: 0;
+  border: 1px solid var(--control-border);
+  color: var(--text);
+}
+.request-toolbar .tabs [role='tab'][aria-selected='false'] {
+  background: var(--surface);
+}
+.request-toolbar .tabs [role='tab'][aria-selected='true'] {
+  border-color: var(--accent);
+}
 .policy-segments button.small {
   background: transparent;
   border: 0;
@@ -7949,14 +8032,12 @@ button.preference-switch[aria-checked='true'] {
   min-height: 2rem;
   color: var(--muted);
 }
-.request-toolbar .tabs [aria-selected='true'],
 .policy-segments button.small[aria-pressed='true'] {
   background: var(--accent-soft);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--accent);
   font-weight: 600;
 }
-.request-toolbar button:hover,
 .policy-segments button.small:hover {
   color: var(--accent);
 }
@@ -8319,6 +8400,9 @@ button.model-trigger.agent-label {
 .model-effort {
   --inset: 1.65rem;
 }
+.model-effort > .model-hint {
+  display: block;
+}
 .model-default,
 .model-captions,
 .model-labels {
@@ -8326,11 +8410,23 @@ button.model-trigger.agent-label {
   align-items: center;
   justify-content: space-between;
 }
+.model-own {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  min-height: var(--control-sm);
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+  color: var(--muted);
+}
 .model-default {
   min-height: var(--control-sm);
   margin-bottom: 0.1rem;
 }
 .model-default button.small,
+.model-own button.small,
 .model-labels button.small {
   background: transparent;
   border-color: transparent;
@@ -8338,7 +8434,8 @@ button.model-trigger.agent-label {
   font-size: 0.78rem;
   color: var(--muted);
 }
-.model-default button.small {
+.model-default button.small,
+.model-own button.small {
   text-decoration: underline;
 }
 .model-captions {
@@ -8386,6 +8483,22 @@ button.model-trigger.agent-label {
   height: 16px;
   z-index: 1;
   box-shadow: 0 0 0 2px var(--surface);
+}
+.model-scale [data-default='true']::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px dashed var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.model-scale .current[data-default='true']::after {
+  width: 24px;
+  height: 24px;
 }
 .model-scale span:only-of-type,
 .model-labels button.small:only-child {

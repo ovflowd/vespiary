@@ -1,8 +1,14 @@
 import { conflict, hasErrorCode } from '#core/errors.mjs';
+import { decisionDetail } from '#services/decisions.mjs';
 
 import { sortEntries } from './edit-entry.mjs';
 import { digest, laneFor } from './queue-policy.mjs';
-import { dismissWorkers } from './queue-state.mjs';
+import {
+  dismissWorkers,
+  requestsOf,
+  saveLane,
+  withdrawRequests,
+} from './queue-state.mjs';
 import { group } from './queue-summary.mjs';
 import { pushed, restart, underTerms } from './queue-terms.mjs';
 
@@ -122,6 +128,41 @@ async function leftBehind(ctx, p, { base, terms }) {
   );
 }
 
+/** What a decision about the queue takes back in an earlier one. A pause, a new
+ * grant and the choice of automatic enrollment win there by themselves.
+ * @type {Record<string,Partial<Lane>|undefined>} */
+const OVERRULED = {
+  resume: { paused: false, pauseReason: undefined },
+  revoke: { grant: undefined },
+};
+
+/** Somebody can decide about a queue in the first seconds after an update,
+ * before the ones of an earlier release are back. Those must not undo it.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Git project
+ * @param {{old:Lane,lane:Lane,action:string}} change - Queue as read, as it is
+ * now, and what was asked for */
+export async function saveControl(ctx, p, { old, lane, action }) {
+  const overruled = OVERRULED[action];
+  if (!overruled) {
+    await saveLane(ctx, old, lane);
+    return;
+  }
+  const { kv } = ctx.services;
+  const { terms } = await laneFor(ctx, p, lane.base);
+  const rows = await leftBehind(ctx, p, { base: lane.base, terms });
+  await kv.transaction(async () => {
+    for (const row of rows) {
+      const next = { ...row, ...overruled };
+      const saved = await kv.compareAndSet(ns, row.key, row, next);
+      if (!saved) {
+        throw conflict('Queue changed');
+      }
+    }
+    await saveLane(ctx, old, lane);
+  });
+}
+
 /** The queue closes a failure alert when its entry moves on, which nobody saw
  * in a queue that was left behind.
  * @param {ModuleContext} ctx - Leader
@@ -193,4 +234,30 @@ export async function adoptQueues(ctx, p, base) {
     await dismissWorkers(ctx, stored ? [stored, ...rows] : rows, next);
     await eventsLog.append('merge.updated');
   });
+}
+
+/** Withdraw the landing requests that no queue knows. An older release may have
+ * asked while the newer one was away, and nobody could answer that any more.
+ * Only the holder of the worker lease may do this, before it asks anything
+ * itself.
+ * @param {ModuleContext} ctx - Leader */
+export async function closeForgotten(ctx) {
+  const { approvals, kv } = ctx.services;
+  // The requests first: one is saved together with its entry.
+  const open = await approvals.pending();
+  const refs = new Set(
+    open.filter(item => decisionDetail(item).landing).map(({ ref }) => ref)
+  );
+  if (!refs.size) {
+    return;
+  }
+  const keys = await kv.keys(ns);
+  for (const key of keys) {
+    /** @type {Lane|undefined} */
+    const lane = await kv.get(ns, key);
+    for (const ref of lane ? requestsOf(lane) : []) {
+      refs.delete(ref);
+    }
+  }
+  await withdrawRequests(ctx, refs);
 }

@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -43,4 +45,25 @@ export const useApprovalDetail = (approval, opened) => {
       ? html`<${ErrorNotice} error=${full.error} retry=${full.reload} />`
       : wanted && html`<${SkeletonText} label="Loading details" />`,
   };
+};
+
+/**
+ * Which request of a list is open. Only that one shows its main answer in the
+ * main button's colour.
+ *
+ * @typedef {{ open: string | null, setOpen: (id: string | null) => void }} OpenOne
+ */
+
+/**
+ * Whether a request is open, in a list that opens one at a time or on its own.
+ *
+ * @param {string} id - The approval's id
+ * @param {{ list?: OpenOne, startOpen?: boolean }} place - Where it stands
+ * @returns {[boolean, () => void]} Whether it is open, and what turns that
+ */
+export const useOpened = (id, { list, startOpen = false }) => {
+  const [own, setOwn] = useState(startOpen);
+  const open = list ? list.open === id : own;
+
+  return [open, () => (list ? list.setOpen(open ? null : id) : setOwn(!open))];
 };

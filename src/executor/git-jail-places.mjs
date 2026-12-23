@@ -12,15 +12,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
-import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-  sep,
-} from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { conflict, VespiaryError } from '#core/errors.mjs';
 import {
@@ -29,14 +21,17 @@ import {
   pathExists,
   readTextFile,
 } from '#core/fs.mjs';
+import { GIT_DIR as OWN_FILES } from '#git/constants.mjs';
 
 import { chmodNoFollow } from './files.mjs';
 import {
   assertStays,
   changeable,
   outsideHomes,
+  SETTINGS,
   within,
 } from './git-jail-fixed.mjs';
+import { copyGitFile } from './git-jail-settings.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { GitOptions, JailPlace } from './types.d.ts' */
@@ -60,9 +55,6 @@ const below = (dir, path, depth = 1) => {
   return names.length < depth ? null : join(dir, ...names.slice(0, depth));
 };
 
-/** What Git obeys in a Git folder. Only the daemon and the owner change it. */
-export const SETTINGS = ['config', 'hooks', 'info'];
-
 /**
  * Makes a folder that the group can read but not change, if it is missing.
  *
@@ -71,7 +63,8 @@ export const SETTINGS = ['config', 'hooks', 'info'];
  */
 const makeClosed = async path => {
   try {
-    await mkdir(path);
+    await mkdir(path, { mode: 0o750 });
+    // The umask can take bits off that mode.
     await chmodNoFollow(path, 0o750);
   } catch (error) {
     if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') {
@@ -258,8 +251,9 @@ const checkCommon = async (homes, common) => {
  *
  * @param {Paths[]} homes - The homes
  * @param {string} folder - A folder without links
- * @returns {Promise<{ common: string, link?: string } | null>} The shared Git
- * folder and the `.git` file, or null outside a repository
+ * @returns {Promise<{ common: string, gitDir: string, link?: JailPlace['link'] } | null>}
+ * The shared Git folder, the folder's own and the `.git` file, or null outside a
+ * repository
  */
 export const ownersRepository = async (homes, folder) => {
   for (let top = folder; ; top = dirname(top)) {
@@ -267,18 +261,15 @@ export const ownersRepository = async (homes, folder) => {
     const info = await lstatOrNull(git);
     if (info && !info.isFile()) {
       const common = await checkCommon(homes, git);
-      return { common };
+      return { common, gitDir: git };
     }
     if (info) {
-      const text = await readTextFile(git, { maxBytes: 65_536 });
-      const named = /^gitdir: (.+?)\n*$/.exec(text ?? '')?.[1];
-      if (!named) {
-        throw conflict(`${git} does not name a Git folder`);
-      }
-      const gitDir = outsideHomes(homes, resolve(top, named));
+      const copies = join(homes[0].home, OWN_FILES);
+      const { copy, named } = await copyGitFile(git, copies);
+      const gitDir = outsideHomes(homes, named);
       const common = /^(.+)\/worktrees\/[^/]+$/.exec(gitDir)?.[1] ?? gitDir;
       await checkCommon(homes, common);
-      return { common, link: git };
+      return { common, gitDir, link: { copy, file: git } };
     }
     if (top === dirname(top)) {
       return null;
@@ -444,8 +435,7 @@ const findPlace = async (homes, command, args, options) => {
   const repository = await ownersRepository(homes, folder);
   return repository
     ? {
-        common: repository.common,
-        read: repository.link ? [repository.link] : [],
+        ...repository,
         cwd: folder,
         env: { GIT_COMMON_DIR: repository.common },
       }
@@ -473,6 +463,7 @@ export const placeOf = async (homes, command, args, options) => {
     ...place,
     own: [...(place.own ?? []), ...own],
     read: [...(place.read ?? []), ...read],
+    noCheckouts: command === 'maintenance',
     // A commit takes everything from the index, so it gets no files.
     closedTree: command === 'commit',
     settings: place.settings || (command === 'remote' && args[0] === 'set-url'),

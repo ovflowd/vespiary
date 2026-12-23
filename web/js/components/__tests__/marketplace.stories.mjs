@@ -191,13 +191,13 @@ export const ProviderHistory = {
     const [changed, added, program] = await waitFor(() => {
       const rows = canvas.getAllByRole('row').slice(1);
       expect(rows).toHaveLength(3);
-      expect(rows[0]).toHaveTextContent(/Updated.*Work, by/);
+      expect(rows[0]).toHaveTextContent(/Updated.*Work\s*By /);
       return rows;
     });
     await expect(changed).toBeVisible();
-    await expect(added).toHaveTextContent(/Added.*OpenAI Codex account, by/);
+    await expect(added).toHaveTextContent(/Added.*OpenAI Codex account\s*By /);
     await expect(program).toHaveTextContent(
-      /Updated.*OpenAI Codex · 0\.39\.0 → 0\.40\.0, by.*mac/
+      /Updated.*OpenAI Codex · 0\.39\.0 → 0\.40\.0\s*By .*mac/
     );
     await expect(canvasElement).not.toHaveTextContent(
       /(?:ac|n)_[0-9a-z]{22}|—/

@@ -1776,6 +1776,23 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(tmux.sessions.length, 1);
   });
 
+  it('launches with its provider’s default and says no model was chosen', async () => {
+    await h.services.settings.update('providers', {
+      claude: { preferredModels: ['fake-3'], defaultEffort: 'high' },
+    });
+    await h.orchestrator.tick();
+    assert.equal(h.provider.builds[0]?.model, 'fake-3');
+    const status = await h.orchestrator.status();
+    assert.equal(status.model, null);
+    assert.equal(status.modelChange, undefined);
+    const started = await h.services.kv.get(
+      'orchestrator',
+      `started:${h.nodeId}:claude`
+    );
+    assert.equal(started.target.defaultModel, 'fake-3');
+    assert.equal(started.target.defaultEffort, 'high');
+  });
+
   it('applies model and effort on restart and resumes the same provider', async () => {
     await h.orchestrator.tick();
     await h.orchestrator.restart({ by: 'user:admin' });
@@ -1934,6 +1951,21 @@ describe('orchestrator controller (headless mode)', () => {
     // Nobody chose a model, so what ran is the provider's default.
     const [run] = await h.services.usage.defaultRuns('claude');
     assert.equal(run?.model, 'fake-1');
+  });
+
+  it('runs on its provider’s own model and level when it has none', async () => {
+    await h.services.settings.update('providers', {
+      claude: { preferredModels: ['fake-3'], defaultEffort: 'high' },
+    });
+    await h.orchestrator.tick();
+    await idle(h);
+    assert.equal(h.provider.turns.at(-1)?.model, 'fake-3');
+    assert.equal(h.provider.turns.at(-1)?.effort, 'high');
+    // What it was given is not what the CLI picks by itself.
+    const runs = await h.services.usage.defaultRuns('claude');
+    assert.deepEqual(runs, []);
+    const counted = await h.services.usage.summary({ by: 'effort' });
+    assert.equal(counted[0]?.key, 'high');
   });
 
   it('names the provider and model in its state changes, for the status card', async () => {

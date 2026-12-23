@@ -342,6 +342,20 @@ describe('GitHub workflows', () => {
     }
   });
 
+  it('runs what starts Git on the oldest supported one too, with a working sandbox', async () => {
+    const ci = await readYaml('.github/workflows/ci.yml');
+    const job = ci.jobs['oldest-git'];
+    assert.match(job.env.IMAGE, /^ubuntu:24\.04@sha256:[a-f0-9]{64}$/);
+    const script = job.steps
+      .map((/** @type {any} */ step) => step.run ?? '')
+      .join('\n');
+    assert.match(script, /MIN_GIT_VERSION/);
+    assert.match(script, /--user tester ubuntu bwrap /);
+    for (const area of ['git', 'executor', 'janitor', 'sources']) {
+      assert.ok(script.includes(`"src/${area}/**/*.test.mjs"`), area);
+    }
+  });
+
   it('releases only after the whole of CI passed on the tag: the image, then the GitHub release', async () => {
     const ci = await readYaml('.github/workflows/ci.yml');
     assert.ok(

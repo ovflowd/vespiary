@@ -670,3 +670,58 @@ export const QueuedDetails = {
     await expect(canvas.queryByRole('group', { name: 'Provider' })).toBeNull();
   },
 };
+
+/** Output in a format that the agent's parser does not know shows as it is, and
+ * a finished job has nothing to follow.
+ * @type {StoryObj<typeof JobHeader>} */
+export const OutputOfAnotherFormat = {
+  render: () =>
+    html`<${LogPanel}
+      kind="output"
+      text="plain words from the agent"
+      rows=${[]}
+      status="Finished"
+      live=${false}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('plain words from the agent')).toBeVisible();
+    await expect(canvas.queryByRole('checkbox')).toBeNull();
+  },
+};
+
+/** An empty box would not say that the agent has only started.
+ * @type {StoryObj<typeof JobHeader>} */
+export const NoOutputYet = {
+  render: () =>
+    html`<${LogPanel}
+      kind="output"
+      text=""
+      rows=${[]}
+      status="Following live…"
+      live
+    />`,
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByRole('status')).toHaveTextContent(
+      'Following live… No output yet.'
+    );
+    await expect(canvasElement.querySelector('.transcript, .log')).toBeNull();
+  },
+};
+
+/** Readings nobody took are left out.
+ * @type {StoryObj<typeof JobHeader>} */
+export const PartlyMeasured = {
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{ ...JOB, resources: { memoryPeak: 1024 ** 3, tasks: 12, limitState: 'unknown' } }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Peak memory')).toBeVisible();
+    await expect(
+      canvas.getByText('Tasks').nextElementSibling
+    ).toHaveTextContent(/^12$/);
+    for (const term of ['Memory', 'Memory estimate', 'Limits']) {
+      await expect(canvas.queryByText(term)).toBeNull();
+    }
+  },
+};

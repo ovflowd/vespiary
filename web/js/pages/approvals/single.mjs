@@ -37,6 +37,7 @@ const OneCard = ({ approval, reload }) => {
   };
 
   return html`<${ApprovalCard}
+    startOpen
     approval=${approval}
     facts=${facts}
     onDecide=${decide}
@@ -96,6 +97,7 @@ export const SingleView = ({ reference: ref }) => {
       approval.data
         ? html`<${Card}
             key=${approval.data.ref}
+            startOpen
             approval=${approval.data}
             onDone=${finished}
             reload=${finished}

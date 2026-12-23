@@ -294,13 +294,22 @@ const statusOf = (streaming, active) => {
   return active ? 'Connecting…' : 'Finished';
 };
 
-/** What each job file holds, for its name and its empty state. */
+/** Each job file's name, and what it says while or when it is empty. */
 const FILES =
-  /** @type {Record<JobFile, { label: string, empty: string }>} */ ({
-    output: { label: 'Agent output', empty: 'The agent printed nothing.' },
-    log: { label: 'Agent stderr', empty: 'The agent wrote nothing to stderr.' },
+  /** @type {Record<JobFile, { label: string, none: string, empty: string }>} */ ({
+    output: {
+      label: 'Agent output',
+      none: 'No output yet.',
+      empty: 'No output.',
+    },
+    log: {
+      label: 'Agent stderr',
+      none: 'Nothing on stderr yet.',
+      empty: 'The agent wrote nothing to stderr.',
+    },
     setup: {
       label: 'Setup log',
+      none: 'No setup output yet.',
       empty:
         'No setup log for this run. Older jobs keep their setup output in Stderr.',
     },
@@ -313,6 +322,7 @@ const FILES =
  * @property {string} text - Its text so far
  * @property {string} status - What the view is doing, such as `Last 1000
  * lines`
+ * @property {boolean} [live] - More text can come
  * @property {Error | null} [error] - Why it could not be read
  * @property {boolean} [empty] - The file is known to be empty: say so instead
  * of showing an empty box
@@ -357,8 +367,44 @@ const useAutoScroll = (
 };
 
 /**
- * A job file as text: its status and the autoscroll switch, then the text, or
- * a line saying the file is empty.
+ * What a panel says instead of its text.
+ *
+ * @param {Pick<LogPanelProps, 'kind' | 'text' | 'rows' | 'status' | 'live' | 'empty' | 'error'>} props
+ * - The panel's state
+ * @returns {string | null} The sentence, or null when there is something to show
+ */
+const missingText = ({ kind, text, rows, status, live, empty, error }) => {
+  if (error) {
+    return null;
+  }
+  if (empty) {
+    return FILES[kind].empty;
+  }
+
+  // A running agent's first records are no activity yet.
+  const silent = rows ? !rows.length : !text.trim();
+
+  return live && silent ? `${status} ${FILES[kind].none}` : null;
+};
+
+/**
+ * How the text shows: as it is or parsed, and whether it follows the end. Only
+ * what applies is offered.
+ *
+ * @param {{ parsed: boolean, raw: boolean, setRaw: (on: boolean) => void, live: boolean, autoscroll: boolean, setAutoscroll: (on: boolean) => void }}
+ * props - What applies and what is on
+ * @returns {Markup} The switches
+ */
+const Switches = ({ parsed, raw, setRaw, live, autoscroll, setAutoscroll }) =>
+  html`<div class="row log-switches">
+    ${parsed && html`<${CheckField} label="Raw" checked=${raw} onChange=${setRaw} />`}
+    ${live && html`<${CheckField} label="Keep scrolled to the end" checked=${autoscroll} onChange=${setAutoscroll} />`}
+  </div>`;
+
+/**
+ * A job file as text: its status and switches, then the text, or a line saying
+ * that there is none (yet). Output in a format the agent's parser does not know
+ * shows as it is.
  *
  * @param {LogPanelProps} props - The file, its text and state
  * @returns {Markup} The panel's content
@@ -368,6 +414,7 @@ export const LogPanel = ({
   text,
   rows,
   status,
+  live = true,
   error = null,
   empty = false,
   autoscroll = true,
@@ -375,33 +422,31 @@ export const LogPanel = ({
   header,
   boxRef: externalRef,
 }) => {
-  const [raw, setRaw] = useState(false);
+  const [wanted, setRaw] = useState(false);
+  const parsed = Boolean(rows?.length);
+  const raw = wanted || !parsed;
   const localRef = useRef(/** @type {HTMLPreElement | null} */ (null));
-
   const boxRef = externalRef ?? localRef;
   useAutoScroll(boxRef, raw, { text, autoscroll, setAutoscroll, header });
-  const file = FILES[kind];
-  if (empty && !error) {
-    return html`<p class="muted log-empty">${file.empty}</p>`;
+  const missing = missingText({ kind, text, rows, status, live, empty, error });
+  if (missing) {
+    return html`<p class="muted log-empty" role="status">${missing}</p>`;
   }
 
   return html`<div class="stack">
     <div class="row between">
       <span class="muted small" role="status">${status}</span>
-      ${rows && html`<${CheckField} label="Raw" checked=${raw} onChange=${setRaw} />`}
-      <${CheckField}
-        label="Keep scrolled to the end"
-        checked=${autoscroll}
-        onChange=${setAutoscroll}
+      <${Switches}
+        ...${{ parsed, raw: wanted, setRaw, live, autoscroll, setAutoscroll }}
       />
     </div>
     <${ErrorNotice} error=${error} />
     ${
-      rows && !raw
+      !raw
         ? html`<${Transcript} rows=${rows} header=${header} boxRef=${boxRef} />`
         : html`<${LogBox}
             references=${kind === 'output'}
-            label=${file.label}
+            label=${FILES[kind].label}
             text=${text}
             empty=${error ? '' : '(empty)'}
             header=${header}
@@ -451,6 +496,7 @@ export const LogView = ({ jobId, kind, provider, active }) => {
     rows=${rows}
     kind=${kind}
     text=${text}
+    live=${active}
     status=${unavailable ? 'Older pages unavailable on this satellite.' : statusOf(streaming, active)}
     error=${error}
     empty=${!unavailable && !active && loaded && !text.trim()}

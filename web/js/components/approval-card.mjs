@@ -1,7 +1,6 @@
-import { useState } from 'preact/hooks';
-
 import {
   approvalEffect,
+  excerpt,
   kindLabel,
   REVIEW_CHOICES,
   stateLabel,
@@ -15,17 +14,15 @@ import { classes, html } from '../lib/html.mjs';
 import { changeOf, commitsOf, isQuoted } from '../lib/landing-change.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
-import { useApprovalDetail } from './approval-detail.mjs';
-import { ReviewDetails } from './approval-review.mjs';
-import { ActionButton, CopyButton } from './buttons.mjs';
+import { useApprovalDetail, useOpened } from './approval-detail.mjs';
+import { Evidence, ReviewDetails } from './approval-review.mjs';
+import { ActionButton } from './buttons.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
 import { DetailsButton } from './details-button.mjs';
-import { Modal } from './dialog.mjs';
 import { Ago, CopyTime } from './exact-time.mjs';
 import { Icon } from './icons.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { LandingChange, QuotedText } from './landing-change.mjs';
-import { LogBox } from './log-box.mjs';
 import { ClampedMarkdown } from './markdown.mjs';
 import { Notice } from './notice.mjs';
 import { ProjectLink } from './project-link.mjs';
@@ -63,6 +60,9 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
  * approve or deny it, which those buttons then say
  * @property {boolean} [withdraw] - Whether they may withdraw it, an owner's
  * step; true when left out
+ * @property {import('./approval-detail.mjs').OpenOne} [list] - The list it stands in, which opens one at a time
+ * @property {boolean} [startOpen] - Whether it is open at first, as on its own
+ * page
  */
 
 /**
@@ -205,9 +205,19 @@ const Outcome = ({ approval: a }) =>
     <${Result} approval=${a} />
   </div>`;
 
-/** @param {ApprovalCardProps & {effect:string}} props - Available decisions */
+/** The colours of the answers of the request that is open. In a list every
+ * answer is a plain button.
+ * @type {Partial<Record<Decision, string>>} */
+const ANSWER_LOOKS = {
+  approve: 'primary',
+  deny: 'danger',
+  land: 'danger',
+};
+
+/** @param {ApprovalCardProps & {effect:string,main:boolean}} props - Available decisions, and whether the request is open */
 const Decisions = ({
   approval: a,
+  main,
   denied,
   withdraw = true,
   onDecide,
@@ -223,7 +233,7 @@ const Decisions = ({
   const action = (decision, label, help, icon) => {
     const reason = decision === 'cancel' ? undefined : denied;
     return html`<${ActionButton}
-      class=${classes('small', icon && 'icon', { three: '', sweep: '', approve: 'primary', deny: 'danger', land: 'danger', cancel: 'ghost' }[decision])}
+      class=${classes('small', icon && 'icon', decision === 'cancel' && 'ghost', main && ANSWER_LOOKS[decision])}
       denied=${icon && reason ? `${label} · ${reason}` : reason}
       label=${review ? label : `${label} ${a.ref}`}
       opensDialog
@@ -255,20 +265,6 @@ const Decisions = ({
   </div>`;
 };
 
-/** @param {{approval:any}} props - Raw evidence */
-const RawDetail = ({ approval }) => {
-  const [open, setOpen] = useState(false);
-  const text = open ? JSON.stringify(approval.detail, null, 2) : '';
-  return html`<button
-      type="button"
-      class="small ghost"
-      onClick=${() => setOpen(true)}
-    >
-      Raw details
-    </button>
-    ${open && html`<${Modal} open title=${`Raw details · ${approval.ref}`} onClose=${() => setOpen(false)} actions=${html`<${CopyButton} text=${text} label="Copy JSON" />`}><${LogBox} label="Approval JSON" text=${text} /><//>`}`;
-};
-
 /** @param {{approval:any}} props - Any request. Only one that lands work has a change to look at */
 const Landing = ({ approval: a }) =>
   html`<${LandingChange}
@@ -296,7 +292,19 @@ const Meta = ({ id, approval: a, titled }) =>
     </span>
   </div>`;
 
-/** @param {{approval:any,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,tone?:string,onOpen?:()=>void}} props - Request, evidence, why an action is missing and what to do once it is opened */
+/** The start of a request whose kind is all its requester called it, so
+ * the row says what one approves. The words stand in a block of their own
+ * under their label, which no text of theirs can close or leave.
+ * @param {{approval:any}} props - Request without a title */
+const Quote = ({ approval: a }) =>
+  !vespiaryWorded(a.kind) &&
+  a.summary &&
+  html`<div class="approval-quote small">
+    <span class="muted">${summaryVoice(a.kind)}</span>
+    <blockquote>${excerpt(a.summary)}</blockquote>
+  </div>`;
+
+/** @param {{approval:any,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,tone?:string,expanded:boolean,onToggle:()=>void}} props - Request, evidence, why an action is missing, whether it is open and what turns that */
 export function ApprovalRow({
   approval: a,
   check,
@@ -305,10 +313,10 @@ export function ApprovalRow({
   reason,
   children,
   tone,
-  onOpen,
+  expanded,
+  onToggle,
 }) {
   const id = usePrefixedId('approval');
-  const [expanded, setExpanded] = useState(false);
   return html`<article
     class=${classes('card', 'approval', tone && `risk-${tone}`)}
     data-row=${a.id}
@@ -326,6 +334,7 @@ export function ApprovalRow({
             >
             <code class="ref">${a.ref}</code>
           </h3>
+          ${!title && !expanded && html`<${Quote} approval=${a} />`}
           <${Meta} id=${`${id}-by`} approval=${a} titled=${Boolean(title)} />
         </div>
       </div>
@@ -335,10 +344,7 @@ export function ApprovalRow({
         of=${a.ref}
         expanded=${expanded}
         controls=${`${id}-details`}
-        onClick=${() => {
-          setExpanded(!expanded);
-          onOpen?.();
-        }}
+        onClick=${onToggle}
       />
       ${reason && html`<p class="approval-reason small muted">${reason}</p>`}
     </div>
@@ -352,8 +358,9 @@ export function ApprovalRow({
   </article>`;
 }
 
-/** @param {ApprovalCardProps & {open:boolean,effect:string}} props - Current decision or available actions */
-function Actions({ approval: a, open, onDecide, withdraw, denied, effect }) {
+/** @param {ApprovalCardProps & {open:boolean,main:boolean,effect:string}} props - Current decision or available actions */
+function Actions(props) {
+  const { approval: a, open, main, onDecide, withdraw, denied, effect } = props;
   if (!open || !onDecide) {
     return (
       !['pending', 'expired'].includes(a.state) &&
@@ -366,34 +373,12 @@ function Actions({ approval: a, open, onDecide, withdraw, denied, effect }) {
     ) && !isAdmin();
   return html`<${Decisions}
     approval=${a}
+    main=${main}
     effect=${effect}
     onDecide=${onDecide}
     denied=${ownerOnly ? 'Only an owner can decide' : denied}
     withdraw=${withdraw}
   />`;
-}
-
-/** @param {{approval:any}} props - Command or tool inputs, and underlying request data */
-function Evidence({ approval: a }) {
-  return html`
-    ${
-      typeof a.detail?.command === 'string' &&
-      html`<strong>Command</strong>
-        <${LogBox} label="Command" text=${a.detail.command} />`
-    }
-    ${
-      a.kind === 'mcp-server' &&
-      a.detail?.tool &&
-      html`${
-          a.detail.description !== a.summary &&
-          html`<strong>Untrusted tool description</strong>
-            <p>${a.detail.description}</p>`
-        }
-        <strong>Arguments</strong>
-        <pre>${JSON.stringify(a.detail.arguments, null, 2)}</pre>`
-    }
-    ${isAdmin() && a.detail && Object.keys(a.detail).length > 0 && html`<${RawDetail} approval=${a} />`}
-  `;
 }
 
 /**
@@ -416,9 +401,11 @@ export const ApprovalCard = ({
   onDecide,
   denied,
   withdraw,
+  list,
+  startOpen,
 }) => {
   useTick(DEADLINE_TICK_MS);
-  const [opened, setOpened] = useState(false);
+  const [opened, toggle] = useOpened(listed.id, { list, startOpen });
   const { approval: a, waiting } = useApprovalDetail(listed, opened);
   const pending = a.state === 'pending';
   const open = pending && a.expiresAt > Date.now();
@@ -430,8 +417,9 @@ export const ApprovalCard = ({
     check=${check}
     title=${title}
     tone=${open ? effect.tone : undefined}
-    onOpen=${() => setOpened(true)}
-    actions=${html`<${Actions} approval=${a} effect=${effect.text} open=${open} onDecide=${onDecide} denied=${denied} withdraw=${withdraw} />`}
+    expanded=${opened}
+    onToggle=${toggle}
+    actions=${html`<${Actions} approval=${a} main=${opened} effect=${effect.text} open=${open} onDecide=${onDecide} denied=${denied} withdraw=${withdraw} />`}
   >
     <${Asked} approval=${a} write=${facts.write} />
     ${open && hasApprovalAction(a) && effect.text !== a.summary && html`<${Notice} tone=${effect.tone} title="If you approve"><p>${effect.text}</p><//>`}

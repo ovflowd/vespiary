@@ -79,7 +79,10 @@ export const modelListing = (model, nodes, node) => {
     mark: 'listed',
     category: model.runtime,
     icon: model.runtime,
-    description: model.description ?? '',
+    // The generated ones only repeat the name and the runtime's tag.
+    description: /^(.+) for (?:Ollama|MLX)\.$/.test(model.description ?? '')
+      ? ''
+      : (model.description ?? ''),
     tags: [RUNTIME_LABELS[model.runtime], ...model.tags],
     count,
     recent,

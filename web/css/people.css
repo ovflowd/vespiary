@@ -160,6 +160,7 @@
   }
   .audit-list tr > [data-label='When'] {
     grid-area: 1 / 2;
+    justify-self: end;
     color: var(--muted);
   }
   .audit-list tr > [data-label='Who'] {
@@ -175,7 +176,9 @@
     grid-area: 2 / 2 / 4 / 3;
     justify-self: end;
   }
-  .audit-list .data-cell > .badge {
+  /* A phone has room for one badge: the mark of a self-approval. */
+  .audit-list tr:not([data-self-approved]) .data-cell > .badge,
+  .audit-list .data-cell > .badge ~ .badge {
     display: none;
   }
 }

@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 
 import { api } from './api.mjs';
@@ -12,7 +13,16 @@ const KEEP_MS = 10 * 60_000;
 /** @typedef {{ at: number, answer: Promise<Catalogue | null> }} Lookup */
 
 /** @type {WeakMap<AuthState, Map<string, Lookup>>} */
-const lookups = new WeakMap();
+let lookups = new WeakMap();
+
+/** Counts the changes to a provider's defaults made here. */
+export const providerModelsVersion = signal(0);
+
+/** Every label asks again, after a change to what a provider gives. */
+export const forgetProviderModels = () => {
+  lookups = new WeakMap();
+  providerModelsVersion.value += 1;
+};
 
 /**
  * Share a provider lookup across rows, including while it is in flight.
@@ -55,6 +65,7 @@ const modelsFor = (session, provider) => {
  */
 export const useProviderModels = provider => {
   const session = authState.value;
+  const saved = providerModelsVersion.value;
   const [loaded, setLoaded] = useState(
     /** @type {{ provider: string, models: Catalogue | null } | null} */ (null)
   );
@@ -74,6 +85,6 @@ export const useProviderModels = provider => {
     return () => {
       active = false;
     };
-  }, [session, provider]);
+  }, [session, provider, saved]);
   return loaded?.provider === provider ? loaded.models : null;
 };

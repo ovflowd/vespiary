@@ -29,6 +29,7 @@ project's [profile](cli.md#git), whichever node makes them. The leader looks at 
 the checks run. If it is missing or from another key, for example because a node runs an older
 version, the entry fails and the reason names the node. With `requireSignature` off, each node signs
 with its own signer as in other jobs.
+
 Keep speculative group size at 1, the only supported value in 0.3.0. Configured bases
 remain protected from ordinary job pushes even if the queue is off.
 
@@ -47,8 +48,9 @@ the lane to manual. For work outside autopilot, legacy manual reviews remain sup
 Choose **Add to merge queue** on the job page, or turn on **Queue reviewed work** at the head of
 the queue to add newly approved work by itself. The first configured base gets it. Agents can use `merge_queue_add` to
 add, reorder or remove work in their project. Removal requires confirmation.
-Use `merge_queue_list` to see queues. Administrators can use `merge_queue_manage` for
-pause, resume, retry and revocation.
+Use `merge_queue_list` to see queues. Owners can use `merge_queue_manage` for pause, resume, retry
+and revocation from a client on the server, such as `vespiary mcp`. Like the API, it refuses a
+token.
 
 ```sh
 vespiary merge-queue add j_first --base main
@@ -65,11 +67,10 @@ members of a batch, how often the queue tried, and the job that works on each en
 `[Fix running, 4 min · j_fix]`. Use `--json` for complete records including history.
 
 In the dashboard, choose Active, Waiting, Landing, Failed or History. Active shows only what
-moves or needs someone. Failed work sits below it in one collapsed group with a count.
-**Retry all** and **Remove all failed** change the whole group in one request after one
-confirmation. Entries that need reconciliation stay in the table and are not part of the group,
-and **Retry all** leaves out work whose fix is still open. The CLI has the same two commands for
-a project.
+moves or needs someone. Failed work is in the Failed tab only, where **Retry all** and **Remove all
+failed** change all of it in one request after one confirmation. Entries that need reconciliation
+also show in Active and are not part of it, and **Retry all** leaves out work whose fix is still
+open. The CLI has the same two commands for a project.
 
 ```sh
 vespiary merge-queue retry-failed demo --base main
@@ -378,7 +379,9 @@ appears once the target, the settings or a new attempt could change the outcome.
 Inspect the two SHAs, review, integration log and check results. Select **Approve Land**
 and verify with an owner passkey. The decision covers
 only that candidate and base. The CLI, agent tools, chat and bearer tokens cannot grant
-approval. If nobody answers the request within 24 hours, the queue asks again.
+approval themselves;
+[Job pushes and experimental Land](security.md#job-pushes-and-experimental-land) says what that does
+not cover yet. If nobody answers the request within 24 hours, the queue asks again.
 
 Whoever queued or wrote the work cannot approve it, and the request says so instead of offering it.
 This covers everyone the records name: whoever wrote, queued or ran again the work itself, an
@@ -428,6 +431,10 @@ Each remote and target branch has one queue. It keeps its entries, its history a
 paused when you change a setting. New checks, a new merge method or other rules about what may land
 start open work over: its candidate, check results and approvals no longer count, running workers
 stop, and a standing approval ends. Grant it again if you still want it.
+
+With `approvalMode` set to `standing`, the repair settings are such rules too, because they decide
+what a grant may land: changing `autoLandAfterRepair`, `requireLightweightReview`,
+`gateRepairAttempts`, `repairModels` or `regenerate` ends the grant.
 
 A push that is already under way finishes. If the settings change before the push, nothing lands
 and the entry waits for the new checks. Another remote or target branch has a queue of its own.
@@ -500,8 +507,9 @@ without a fix job, and the row says what to look at.
 A job that runs out of memory first gets one more try with more memory. In a batch the queue finds the
 change at fault, and the others land.
 
-A satellite from before 0.3.0-rc.7 reports only the text of a failure, which the primary still
-understands.
+A satellite from before 0.3.0-rc.6 reports only the text of a failure, which the primary still
+understands. If its update or restart stopped a check, the row says **killed by SIGTERM**: choose
+**Retry**.
 
 ### Work that is already on the target
 

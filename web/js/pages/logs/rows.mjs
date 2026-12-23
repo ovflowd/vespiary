@@ -109,6 +109,7 @@ const formatRow = (entry, names) => {
     event: formatted?.label ?? words(entry.type),
     description,
     parts,
+    author: formatted?.by,
     record: recordOf(entry),
     href: formatted?.href,
   };

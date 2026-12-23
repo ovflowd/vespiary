@@ -78,6 +78,33 @@ describe('doctor checks', () => {
     );
   });
 
+  it('leaves out a job whose agent has ended meanwhile', async () => {
+    await using home = await mkdtempDisposable(join(tmpdir(), 'doctor-'));
+    const dir = join(home.path, 'jobs', 'j_1');
+    const states = join(home.path, 'executor');
+    await mkdir(dir, { recursive: true });
+    await mkdir(states);
+    await writeFile(
+      join(states, 'j_1.json'),
+      JSON.stringify({
+        phase: 'launched',
+        attempt: 'a',
+        job: { provider: 'claude' },
+      })
+    );
+    const running = await gateCheck(home.path);
+    assert.equal(running.status, 'fail');
+    assert.match(running.detail, /Missing or invalid settings/);
+
+    await writeFile(join(dir, 'status.json'), '{}');
+    const ended = await gateCheck(home.path);
+    assert.equal(ended.status, 'ok', ended.detail);
+
+    await writeFile(join(dir, 'claude-settings.json'), 'broken');
+    const broken = await gateCheck(home.path);
+    assert.equal(broken.status, 'fail');
+  });
+
   it('never runs commands in deployed settings and rejects non-executable targets', async () => {
     await using home = await mkdtempDisposable(join(tmpdir(), 'doctor-'));
     const dir = join(home.path, 'orchestrator', '.vespiary');

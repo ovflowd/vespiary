@@ -29,13 +29,10 @@ import { promptText } from './prompt.mjs';
 import { removeTree } from './remove-tree.mjs';
 import { repairWorkspace } from './repair-workspace.mjs';
 import { parentReview, reviewCwd } from './review-export.mjs';
-import {
-  handedInstructions,
-  trustedInstructions,
-} from './review-instructions.mjs';
+import { handedInstructions } from './review-instructions.mjs';
 import { attemptScratch } from './review-scratch.mjs';
 import { bestEffort } from './runtime.mjs';
-import { prepareSource, pulledCommit } from './sources.mjs';
+import { instructionsFor, prepareSource } from './sources.mjs';
 import { saveState } from './state.mjs';
 import { identityOf } from './workspace-identity.mjs';
 
@@ -162,12 +159,7 @@ const prepareScratch = async (
     ? attemptScratch(files.scratch, item.state.attempt)
     : files.scratch;
   if (reviewExport) {
-    const snapshot = await pulledCommit(runtime, project);
-    workspace.instructions = await trustedInstructions(
-      workspace,
-      { defaultBranch: project.defaultBranch, snapshot },
-      runtime.gitEnvironment
-    );
+    workspace.instructions = await instructionsFor(runtime, workspace, project);
   } else {
     await mkdir(files.scratch, { recursive: true, mode: 0o700 });
 
@@ -480,6 +472,7 @@ async function writePrompt(
     workspace,
     push: item.state.push,
     commits,
+    isolated: runtime.isolated,
     gpu,
     issueData,
     suggestionScope,

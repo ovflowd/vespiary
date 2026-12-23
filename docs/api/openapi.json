@@ -1183,7 +1183,7 @@
           "Status"
         ],
         "summary": "Read the audit log",
-        "description": "Roles: `admin`.\n\nAdmin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.",
+        "description": "Roles: `admin`.\n\nAdmin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. Search actor, action or target. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.",
         "parameters": [
           {
             "name": "area",
@@ -7369,6 +7369,24 @@
                               "dontAsk",
                               "bypassPermissions"
                             ]
+                          },
+                          "defaultEffort": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "low",
+                                  "medium",
+                                  "high",
+                                  "xhigh",
+                                  "max"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "additionalProperties": false
@@ -7426,6 +7444,22 @@
                           "networkAccess": {
                             "default": true,
                             "type": "boolean"
+                          },
+                          "defaultEffort": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "low",
+                                  "medium",
+                                  "high"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "additionalProperties": false
@@ -15731,7 +15765,7 @@
           "Chat"
         ],
         "summary": "List chat channels",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nIncludes the built-in web chat when enabled. Each channel has its status, secret references (never their values) and options. The built-in channel is managed through messaging.web settings.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nIncludes the built-in dashboard chat when it is on. Each channel has its status, secret references (never their values) and options. The built-in channel is managed through messaging.web settings.",
         "responses": {
           "200": {
             "description": "OK",

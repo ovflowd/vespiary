@@ -345,4 +345,5 @@ export interface DoctorOptions {
   probe: ProbeFn;
   systemdVersion?: () => Promise<number | null>;
   polkitRules?: () => Promise<boolean | null>;
+  bindRules?: () => Promise<boolean | null>;
 }

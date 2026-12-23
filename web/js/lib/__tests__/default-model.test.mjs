@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 
 import {
   defaultModel,
+  effortNote,
+  emptyModel,
   jobDefaults,
   orchestratorDefaults,
   queueDefaults,
@@ -93,7 +95,7 @@ describe('the settings behind an empty choice', () => {
   };
 
   it('are the ones each kind of agent takes', () => {
-    assert.equal(orchestratorDefaults(settings).model?.value, 'own');
+    assert.equal(orchestratorDefaults(settings).model?.value, 'first');
     assert.equal(swarmDefaults(settings).model?.value, 'first');
     assert.equal(queueDefaults(settings).model?.value, 'first');
     const plain = { ...settings, preferredModels: [] };
@@ -134,7 +136,8 @@ describe('the settings behind an empty choice', () => {
       value: 'max',
     });
     assert.equal(effort({ provider: 'claude' }, project), null);
-    assert.equal(effort({ model: 'gpt-5.5' }, project), null);
+    const mid = { codex: { effort: 'medium' } };
+    assert.equal(effort({ model: 'gpt-5.5' }, mid)?.value, 'medium');
     assert.deepEqual(jobDefaults({}, undefined, project)(known), {});
 
     const { model } = jobDefaults({ provider: 'claude' }, swarm, project)(null);
@@ -147,6 +150,104 @@ describe('the settings behind an empty choice', () => {
       defaultModel('codex', null, { defaults: { model: { level: 'Node' } } })
         .hint,
       'Depends on the node that runs it'
+    );
+  });
+});
+
+describe('the level nobody chose', () => {
+  const listed = {
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+    models: [
+      { name: 'claude-opus-5-5', efforts: ['low', 'medium', 'high', 'xhigh'] },
+      { name: 'claude-opus-4-6', efforts: ['low', 'medium', 'high'] },
+    ],
+  };
+
+  it('takes the swarm’s level before the provider’s saved one', () => {
+    const settings = {
+      ...listed,
+      preferredModels: ['claude-opus-5-5'],
+      defaults: { effort: 'xhigh', swarm: { effort: 'low' } },
+    };
+    assert.deepEqual(queueDefaults(settings).effort, {
+      level: 'Swarm',
+      value: 'low',
+    });
+    assert.equal(orchestratorDefaults(settings).effort?.value, 'xhigh');
+  });
+
+  it('checks a set level against the model the picker has', () => {
+    const settings = {
+      ...listed,
+      preferredModels: ['claude-opus-4-6'],
+      defaults: { effort: 'xhigh' },
+    };
+    const newer = 'claude-opus-5-5';
+    assert.equal(queueDefaults(settings).effort, null);
+    assert.equal(queueDefaults(settings, newer).effort?.value, 'xhigh');
+    assert.equal(orchestratorDefaults(settings, newer).effort?.value, 'xhigh');
+    const chosen = jobDefaults(
+      { model: newer },
+      { provider: 'claude' },
+      {}
+    )(settings);
+    assert.equal(chosen.effort?.value, 'xhigh');
+    const swarm = { provider: 'claude', effort: 'xhigh' };
+    const older = jobDefaults(
+      { model: 'claude-opus-4-6' },
+      swarm,
+      {}
+    )({ ...settings, defaults: { effort: 'high' } });
+    assert.deepEqual(older.effort, { level: 'Provider', value: 'high' });
+  });
+
+  it('says where a saved model was set, and which model it is', () => {
+    const settings = { ...listed, preferredModels: ['claude-opus-5-5'] };
+    const given = queueDefaults(settings);
+    assert.equal(
+      defaultModel('claude', settings, { defaults: given }).hint,
+      'Set in Settings'
+    );
+    assert.equal(emptyModel(settings, { defaults: given }), 'claude-opus-5-5');
+    assert.equal(emptyModel(known), 'claude-opus-5-6[1m]');
+    assert.equal(emptyModel(null), '');
+  });
+
+  it('names the level and who decides it', () => {
+    const base = { provider: 'claude', known: listed, model: '' };
+    assert.deepEqual(effortNote({ ...base, set: null, level: '' }), {
+      chip: 'Claude Code default',
+      hint: 'Claude Code chooses the level',
+    });
+    assert.deepEqual(
+      effortNote({
+        ...base,
+        set: null,
+        level: 'medium',
+        model: 'claude-opus-5-5',
+      }),
+      {
+        chip: 'Claude Code default (medium)',
+        hint: 'The standard for Opus 5.5, unless the login sets another',
+      }
+    );
+    const saved = { level: 'Provider', value: 'high' };
+    assert.deepEqual(effortNote({ ...base, set: saved, level: 'high' }), {
+      chip: 'Provider default (high)',
+      hint: 'Set in Settings',
+    });
+    const swarm = { level: 'Swarm', value: 'low' };
+    assert.deepEqual(effortNote({ ...base, set: swarm, level: 'low' }), {
+      chip: 'Swarm default (low)',
+      hint: '',
+    });
+    assert.equal(
+      effortNote({ ...base, set: { level: 'Node' }, level: '' }).hint,
+      'Depends on the node that runs it'
+    );
+    assert.equal(
+      effortNote({ ...base, set: saved, level: 'high', overridden: true }).hint,
+      'The provider’s environment or arguments set the level'
     );
   });
 });

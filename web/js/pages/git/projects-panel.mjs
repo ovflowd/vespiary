@@ -190,7 +190,7 @@ const ProjectRow = ({ row, data, onEdit }) =>
 const ImportLink = () =>
   isAdmin()
     ? html`<a class="button small primary" href=${href('/projects?import=1')}
-        ><${Icon} name="plus" />Import a project</a
+        ><${Icon} name="plus" />Import project</a
       >`
     : null;
 

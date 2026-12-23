@@ -1,10 +1,13 @@
-import { bytes, plural } from '../../lib/format.mjs';
+import { bytes, platformLabel, plural } from '../../lib/format.mjs';
+import { kindInfo } from '../../lib/integration-kinds.mjs';
 import { href } from '../../lib/router.mjs';
+import { settingName } from '../../lib/setting-names.mjs';
 import { orchestratorPath } from '../orchestrator/fleet.mjs';
 import { describeEvent, JOB_EVENTS } from '../overview/event-lines.mjs';
 import { dataId } from '../security/names.mjs';
 import { auditMessage } from './actions.mjs';
 import {
+  inside,
   job,
   label,
   projectPart,
@@ -27,7 +30,7 @@ import {
 const context = (entry, names) => {
   const { type, data: d, subject } = entry;
   const id = subjectId(subject) ?? '';
-  const by = d.by ? who(d.by, names) : '';
+  const by = d.by ? inside(who(d.by, names)) : '';
   const personId = dataId('personId', d.personId);
   const via = type === 'messaging.inbound' ? 'chat' : d.source;
   const text = label(names, personId) || d.from || 'Someone';
@@ -48,7 +51,8 @@ const context = (entry, names) => {
       d.title
     ),
     person: personId ? { text, personId, via } : text,
-    request: label(names, dataId('requestId', d.requestId ?? id)) || 'Request',
+    request:
+      label(names, dataId('requestId', d.requestId ?? id)) || 'A request',
     account: label(names, dataId('accountId', d.accountId)),
     project: projectPart(names, dataId('projectId', d.projectId)),
   };
@@ -86,8 +90,33 @@ const batch = ({ d, type, names, author }) => {
   return parts;
 };
 
-/** @type {Map<string,(context:Context)=>Part[]>} */
-const templates = new Map([
+/** @typedef {Pick<Message, 'parts' | 'by'>} Said */
+
+/**
+ * Who changed something, where the heading says what.
+ *
+ * @param {Part} by - Who, empty when not recorded
+ * @param {Part|undefined} [name] - What it was about
+ * @param {string} [state] - What became of it
+ * @returns {Said} e.g. `Messaging`, by `the CLI`
+ */
+const changed = (by, name, state = '') => ({
+  parts: name ? [name, state].filter(Boolean) : [],
+  by: by ? [by] : undefined,
+});
+
+/**
+ * What an event was about and how that is now, as far as it says.
+ *
+ * @param {Part|undefined} name - What it was about
+ * @param {string|undefined} state - Its state
+ * @returns {Part[]} e.g. `acme-web · CI failing`
+ */
+const about = (name, state) =>
+  name && state ? [name, ` · ${state}`] : [name || state || ''];
+
+/** @type {[string,(context:Context)=>Part[]|Said][]} */
+const TEMPLATES = [
   ['job.updated', batch],
   [
     'job.review',
@@ -107,14 +136,16 @@ const templates = new Map([
   ['job.progress', ({ title, d }) => [title, ` · ${d.text}`]],
   [
     'job.moved',
-    ({ title, author, d }) => [
-      title,
-      d.to === 'priority'
-        ? ` · Priority set to ${d.priority}${author}`
-        : ` moved to ${d.to}${author}`,
-    ],
+    ({ title, by, d }) =>
+      changed(
+        by,
+        title,
+        d.to === 'priority'
+          ? ` · Priority set to ${d.priority}`
+          : ` moved to ${d.to}`
+      ),
   ],
-  ['merge.updated', () => ['Merge queue updated']],
+  ['merge.updated', ({ project }) => changed('', project)],
   [
     'queue.cleared',
     ({ author, d, project }) => [
@@ -133,24 +164,24 @@ const templates = new Map([
   ],
   [
     'request.replied',
-    ({ by, request, person }) => [by || person, ` replied to ${request}`],
+    ({ by, request, person }) =>
+      changed(
+        by || (typeof person === 'string' ? inside(person) : person),
+        request
+      ),
   ],
   [
     'request.escalated',
     ({ request, d }) => {
-      if (d.ref) {
-        return [`Requested approval for ${request}`];
-      }
-
-      return [
+      const waiting =
         d.waitingOn === 'agent'
-          ? `The orchestrator has not answered ${request} yet`
-          : `Handed off ${request} to an owner`,
-      ];
+          ? 'The orchestrator has not answered yet'
+          : 'Waits for an owner';
+      return [`${request} · ${d.ref ? 'Needs an approval' : waiting}`];
     },
   ],
-  ['request.closed', ({ author, request }) => [request + author]],
-  ['request.reopened', ({ author, request }) => [request + author]],
+  ['request.closed', ({ by, request }) => changed(by, request)],
+  ['request.reopened', ({ by, request }) => changed(by, request)],
   [
     'approval.requested',
     ({ d }) => [String(d.summary || d.kind || 'Approval needed')],
@@ -163,7 +194,7 @@ const templates = new Map([
     'approval.decided',
     ({ line, d }) => [String(line.note || d.kind || line.label)],
   ],
-  ['board.updated', ({ author }) => [`Board updated${author}`]],
+  ['board.updated', ({ by }) => changed(by)],
   [
     'orchestrator.state',
     ({ d, account }) => [
@@ -171,30 +202,25 @@ const templates = new Map([
       account ? ` · ${account}` : '',
     ],
   ],
-  [
-    'orchestrator.restarted',
-    ({ author, d }) => [
-      `Restarted${author}${d.reason ? ` · ${d.reason}` : ''}`,
-    ],
-  ],
+  ['orchestrator.restarted', ({ by, d }) => changed(by, d.reason || undefined)],
   [
     'orchestrator.handoff',
     ({ d, names, id }) => [
       `${label(names, id) ?? words(d.kind || 'work')}: ${d.from} → ${d.to}`,
     ],
   ],
-  ['node.joined', ({ node }) => [`${node} joined the cluster`]],
-  ['node.left', ({ node }) => [`${node} left the cluster`]],
+  ['node.joined', ({ node }) => [node]],
+  ['node.left', ({ node }) => [node]],
   [
     'node.draining',
-    ({ node, author, d }) => [
-      node + (d.draining ? ' is draining' : ' is accepting jobs') + author,
-    ],
+    ({ node, by, d }) =>
+      changed(
+        by,
+        node,
+        d.draining ? ' started draining' : ' is accepting jobs'
+      ),
   ],
-  [
-    'node.capabilities',
-    ({ node, author }) => [`${node} updated its capabilities${author}`],
-  ],
+  ['node.capabilities', ({ node, by }) => changed(by, node)],
   ['node.tunnel', ({ node, d }) => [node + (d.resumed ? ', resumed' : '')]],
   [
     'leader.changed',
@@ -202,59 +228,46 @@ const templates = new Map([
   ],
   [
     'runner.updated',
-    ({ author, d, names }) => [
-      `${label(names, dataId('poolId', d.poolId)) || d.name || 'Runner pool'} updated${author}`,
-    ],
+    ({ by, d, names }) =>
+      changed(by, label(names, dataId('poolId', d.poolId)) || d.name),
   ],
   [
     'runner.message',
     ({ d }) => [`Message from ${d.from} to ${d.to ?? 'everyone'}`],
   ],
-  [
-    'integration.terms',
-    ({ d }) => [`${words(d.kind || 'Integration')} terms acknowledged`],
-  ],
+  ['integration.terms', ({ d }) => (d.kind ? [kindInfo(d.kind).label] : [])],
   [
     'ci.updated',
-    ({ d, project }) => [project || 'Project', ` · CI ${d.state ?? 'updated'}`],
+    ({ d, project }) => about(project, d.state && `CI ${d.state}`),
   ],
   [
     'git.updated',
-    ({ d, names, id }) => [
-      `${label(names, id) || words(d.kind || 'Git configuration')} updated`,
-    ],
+    ({ d, names, id }) => [label(names, id) || words(d.kind || 'A setting')],
   ],
-  [
-    'source.updated',
-    ({ d, project }) => [
-      project || 'Source',
-      ` · ${d.state || 'Remote updated'}`,
-    ],
-  ],
+  ['source.updated', ({ d, project }) => about(project, d.state)],
   [
     'settings.changed',
-    ({ author, d }) => [
-      `${words(d.section || 'system')} settings changed${author}`,
-    ],
+    ({ by, d }) => changed(by, settingName(d.section || 'system')),
   ],
   [
     'messaging.status',
     ({ d }) => [
-      [d.platform, d.status, d.detail || d.reason].filter(Boolean).join(' · '),
+      [platformLabel(d.platform), d.status, d.detail || d.reason]
+        .filter(Boolean)
+        .join(' · '),
     ],
   ],
   [
     'messaging.inbound',
-    ({ person, d }) => [person, ` sent a message via ${d.platform}`],
+    ({ person, d }) => [person, ` via ${platformLabel(d.platform)}`],
   ],
   [
     'messaging.notify',
-    ({ author, d }) => [
-      (typeof d.text === 'string' && d.text) || `Notification sent${author}`,
-    ],
+    ({ by, d }) =>
+      typeof d.text === 'string' && d.text ? [d.text] : changed(by),
   ],
-  ['webchat.message', ({ person }) => ['Chat message for ', person]],
-  ['notification.read', () => ['Notification read status changed']],
+  ['webchat.message', ({ person }) => ['For ', person]],
+  ['notification.read', () => []],
   [
     'janitor.pass',
     ({ d }) => {
@@ -284,6 +297,24 @@ const templates = new Map([
     'alert',
     ({ line, d }) => [(typeof d.text === 'string' && d.text) || line.label],
   ],
+];
+const templates = new Map(TEMPLATES);
+
+/** Headings of events whose code does not read as one. */
+const HEADINGS = new Map([
+  ['alert.changed', 'Alerts changed'],
+  ['git.updated', 'Git settings changed'],
+  ['integration.terms', 'Terms accepted'],
+  ['job.leased', 'Job taken'],
+  ['job.review', 'Review updated'],
+  ['merge.updated', 'Merge queue updated'],
+  ['messaging.inbound', 'Chat message received'],
+  ['messaging.notify', 'Notification sent'],
+  ['messaging.status', 'Chat channel'],
+  ['notification.read', 'Notifications read'],
+  ['request.escalated', 'Request waits'],
+  ['source.updated', 'File remote updated'],
+  ['webchat.message', 'Dashboard chat message'],
 ]);
 
 /**
@@ -298,7 +329,7 @@ const heading = ({ type, d, line }) => {
   if (type === 'node.tunnel') {
     return d.state === 'down' ? 'Tunnel down' : 'Tunnel up';
   }
-  return line.label === type ? words(type) : line.label;
+  return HEADINGS.get(type) ?? (line.label === type ? words(type) : line.label);
 };
 
 /**
@@ -317,7 +348,7 @@ export const message = (entry, names) => {
   const ctx = context(entry, names);
   const { line, type, title } = ctx;
   const template = templates.get(type);
-  const parts = template
+  const made = template
     ? template(ctx)
     : [title, line.note ? ` · ${line.note}` : ''];
   let link = line.href;
@@ -328,7 +359,7 @@ export const message = (entry, names) => {
     link = href(orchestratorPath(ctx.d.orchestratorId));
   }
   return {
-    parts,
+    ...(Array.isArray(made) ? { parts: made } : made),
     label: heading(ctx),
     href: link,
   };

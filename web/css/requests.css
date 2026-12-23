@@ -5,9 +5,14 @@
 .requests-page .request-toolbar {
   min-width: 0;
 }
-/* The names and counts take the room on a phone. */
-.requests-page .request-toolbar .tabs [role='tab'] {
-  padding-inline: min(0.55rem, 1.6cqi);
+/* On a phone all four choices fit beside each other. */
+@media (max-width: 600px) {
+  .requests-page .request-toolbar .tabs {
+    gap: 0.3rem;
+  }
+  .requests-page .request-toolbar .tabs [role='tab'] {
+    padding-inline: 0.5rem;
+  }
 }
 .request-line a.request-link:focus-visible {
   outline: none;

@@ -189,6 +189,27 @@ describe('promptText', () => {
     assert.doesNotMatch(text, /Commit there/);
   });
 
+  it('says where only Vespiary can open the repository', () => {
+    const files = /** @type {Project} */ ({ name: 'site', sourceKind: 'sftp' });
+    const closed = /Git commands fail in this folder/;
+    /** @param {Partial<import('../prompt.mjs').PromptInput>} input */
+    const text = input =>
+      promptText(paths, {
+        job: job({}),
+        project: files,
+        workspace: workspace({}),
+        push: false,
+        isolated: true,
+        ...input,
+      });
+    assert.match(text({}), closed);
+    assert.match(text({}), /Leave your changes uncommitted/);
+    assert.doesNotMatch(text({ isolated: false }), closed);
+    assert.match(text({ isolated: false }), /Commit there or leave/);
+    assert.doesNotMatch(text({ project }), closed);
+    assert.doesNotMatch(text({ job: review({}) }), closed);
+  });
+
   describe('review jobs', () => {
     const FIRST_LINE_RULE = /Start your final answer with APPROVED|BLOCKER\./;
     const reviewWorkspace = workspace({ baseCommit: 'abc123' });

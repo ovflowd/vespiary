@@ -15,7 +15,7 @@ import { invalid } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
 import { safeSource } from '#git/remote.mjs';
 
-import { dropLinkedCheckouts } from './checkouts.mjs';
+import { keepList } from './checkout-list.mjs';
 import { GIT_TIMEOUTS, PERMISSION_BITS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
@@ -35,7 +35,8 @@ const CLEAN_UP = { recursive: true, force: true, maxRetries: 5 };
 
 /**
  * Maintenance in the jail, which ends with git: the work is not left to the
- * background there. Other checkouts look deleted to git in the jail.
+ * background there. Git sees no checkouts, so it must not delete the objects
+ * that only they use.
  *
  * @param {WorkspaceContext} context - The workspace context
  * @param {string[]} run - The command
@@ -46,7 +47,7 @@ const maintainInJail = async (context, run, at) => {
   const settings = [
     'gc.autoDetach=false',
     'maintenance.autoDetach=false',
-    'gc.worktreePruneExpire=never',
+    'gc.pruneExpire=never',
   ].flatMap(pair => ['-c', pair]);
   try {
     await context.probe([...settings, ...run], {
@@ -62,11 +63,10 @@ const maintainInJail = async (context, run, at) => {
  * The maintenance git starts by itself when a fetch in the clone is done.
  *
  * @param {WorkspaceContext} context - The workspace context
- * @param {string} repoDir - The shared clone
- * @param {GitOptions} at - How git runs there
+ * @param {GitOptions} at - The shared clone
  * @returns {Promise<void>}
  */
-const maintain = async (context, repoDir, at) => {
+const maintain = async (context, at) => {
   const auto = await context.probe(
     ['config', '--type=bool', 'maintenance.auto'],
     at
@@ -77,7 +77,6 @@ const maintain = async (context, repoDir, at) => {
 
   const run = ['maintenance', 'run', '--auto', '--quiet'];
   if (context.isolated) {
-    await dropLinkedCheckouts(context, repoDir);
     // Nothing waits for it, as without the jail.
     void maintainInJail(context, run, at);
     return;
@@ -190,6 +189,7 @@ const makeClone = async (context, { source, repoDir }, auth) => {
 
     if (isolated) {
       await lockDown(context, gitDir);
+      await keepList(gitDir);
     }
     await rename(gitDir, join(repoDir, '.git'));
     // While the folder is still closed to the group.
@@ -246,7 +246,7 @@ export const syncClone = async (context, project, auth = {}) => {
     }
 
     await fetchBranches(context, repoDir, auth);
-    await maintain(context, repoDir, at);
+    await maintain(context, at);
   } else {
     await makeClone(context, { source: project.source, repoDir }, auth);
   }

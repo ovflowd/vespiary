@@ -7,7 +7,12 @@ import { it } from 'node:test';
 import { defaultSettings } from '#config/settings.mjs';
 import { runCommand } from '#core/process.mjs';
 
-import { catalogue, discoverModels } from '../catalogue.mjs';
+import {
+  catalogue,
+  configuredCatalogue,
+  modelDefaults,
+  discoverModels,
+} from '../catalogue.mjs';
 import { getProvider } from '../registry.mjs';
 import { buildOptions } from './fixtures/build-options.mjs';
 
@@ -57,6 +62,48 @@ for (const provider of /** @type {const} */ (['claude', 'codex'])) {
   });
 }
 
+it('tells the level a model runs at when nothing sets one, where known', () => {
+  const claude = catalogue('claude', [], []);
+  /** @param {string} name */
+  const level = name => claude.find(row => row.name === name)?.defaultEffort;
+  assert.equal(level('claude-opus-5-5'), 'medium');
+  assert.equal(level('opus'), undefined);
+  assert.equal(level('claude-haiku-4-5'), undefined);
+
+  const codex = catalogue(
+    'codex',
+    [],
+    [
+      { id: 'agreed', default_effort: 'high' },
+      { id: 'agreed', default_effort: 'high' },
+      { id: 'split', default_effort: 'low' },
+      { id: 'split', default_effort: 'high' },
+      { id: 'silent' },
+    ]
+  );
+  /** @param {string} name */
+  const reported = name => codex.find(row => row.name === name)?.defaultEffort;
+  assert.equal(reported('agreed'), 'high');
+  assert.equal(reported('split'), undefined);
+  assert.equal(reported('silent'), undefined);
+});
+
+it('drops the CLI’s level where the settings give one to every run', () => {
+  const listing = { models: [], complete: false };
+  /**
+   * @param {string[]} extraArgs
+   * @param {Record<string, string>} [env]
+   */
+  const level = (extraArgs, env = {}) =>
+    configuredCatalogue('claude', { extraArgs, env }, [], listing).find(
+      row => row.name === 'claude-opus-5-5'
+    )?.defaultEffort;
+  assert.equal(level([]), 'medium');
+  assert.equal(level(['--effort', 'high']), undefined);
+  assert.equal(level(['--effort=high']), undefined);
+  assert.equal(level([], { CLAUDE_CODE_EFFORT_LEVEL: 'low' }), undefined);
+});
+
 it('limits effort to levels supported by the model', () => {
   const models = catalogue('claude', [], []);
   assert.deepEqual(
@@ -87,9 +134,37 @@ it('caches the CLI report until refresh', async () => {
   await writeFile(file, JSON.stringify({ models: [{ slug: 'new-model' }] }));
   const first = await discoverModels(ctx, 'codex', false);
   assert.equal(first.models[0].id, 'new-model');
-  await writeFile(file, JSON.stringify({ models: [{ slug: 'another' }] }));
+  assert.equal(first.models[0].default_effort, undefined);
+  await writeFile(
+    file,
+    JSON.stringify({
+      models: [{ slug: 'another', default_reasoning_level: 'high' }],
+    })
+  );
   const cached = await discoverModels(ctx, 'codex', false);
   assert.deepEqual(cached, first);
   const updated = await discoverModels(ctx, 'codex', true);
   assert.equal(updated.models[0].id, 'another');
+  assert.equal(updated.models[0].default_effort, 'high');
+});
+
+it('tells a picker when a provider’s settings set the level by themselves', async () => {
+  const ctx = { services: { usage: { defaultRuns: async () => [] } } };
+  /** @param {Record<string,string>} env - Provider environment */
+  const told = async env => {
+    const all = {
+      providers: { claude: { extraArgs: [], env } },
+      swarm: { provider: 'codex' },
+    };
+    const found = await modelDefaults(
+      /** @type {any} */ (ctx),
+      /** @type {any} */ (all),
+      'claude'
+    );
+    return found.effortOverride;
+  };
+  const unset = await told({});
+  assert.equal(unset, false);
+  const set = await told({ CLAUDE_CODE_EFFORT_LEVEL: 'low' });
+  assert.equal(set, true);
 });

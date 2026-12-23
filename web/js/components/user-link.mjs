@@ -1,4 +1,10 @@
-import { actorJob, actorOf, actorText, senderText } from '../lib/actors.mjs';
+import {
+  actorJob,
+  actorOf,
+  actorText,
+  quoted,
+  senderText,
+} from '../lib/actors.mjs';
 import { viaLabel } from '../lib/approvals.mjs';
 import { actorLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
@@ -192,7 +198,9 @@ export const IdentityChip = ({
 };
 
 /**
- * The job an actor worked for, by its title and linked once that is known.
+ * The job an actor worked for, linked once its title is known. The title is
+ * marked as the name of a job: its parent's agent chose it, and it could read
+ * like a person or the orchestrator.
  * @param {string|null} id - Job behind the actor
  * @returns {{label:string,href:string|undefined}|undefined} Nothing for anyone else
  */
@@ -202,7 +210,7 @@ const useActorJob = id => {
     return undefined;
   }
   return title
-    ? { label: workTitle(title), href: routeHref(jobPath(id)) }
+    ? { label: `Job ${quoted(workTitle(title))}`, href: routeHref(jobPath(id)) }
     : { label: 'A job', href: undefined };
 };
 

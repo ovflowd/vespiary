@@ -67,8 +67,7 @@ export const IntegrationsPage = ({ section }) => {
         reports=${reports}
         marketplace=${tab === 'marketplace'}
       />`;
-  // Models brings its own page header with its pull and browse actions.
-  return html`${tab === 'models' ? null : html`<${IntegrationHeader} browse=${tab === 'installed'} />`}
+  return html`<${IntegrationHeader} browse=${tab === 'installed'} />
     <${Tabs}
       primary
       label="Integrations"

@@ -1,10 +1,11 @@
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
-import type { WriteStream } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 
 import type { z } from 'zod';
 
 import type { Settings } from '#config/types.d.ts';
+import type { KeyMask } from '#core/key-mask.mjs';
+import type { MaskedLog } from '#core/masked-log.mjs';
 import type { Paths } from '#core/types.d.ts';
 import type {
   ObservedWindow,
@@ -155,9 +156,9 @@ export interface CollectedOutput {
 
 export interface OutputCollector {
   /** Takes the next chunk of stdout and handles every line it completes. */
-  push(chunk: Buffer): void;
+  push(chunk: Buffer, log?: MaskedLog): void;
   /** Handles a last line the agent did not end with a newline. */
-  flush(): void;
+  flush(log?: MaskedLog): void;
   /** Notes an error the wrapper ran into, unless the agent reported one. */
   noteError(message: string): void;
   resetTurn(): void;
@@ -190,6 +191,8 @@ export interface WrapperRun {
   /** What the wrapper's files get: group-readable when it runs as the agent user. */
   mode: number;
   env: Record<string, string>;
+  /** Hides the job's keys in what it prints. */
+  mask: KeyMask;
   pidInfo: PidInfo;
   parseOutputLine: (line: string) => ProviderEvent | null;
   /** The provider, when the launch names a known one. */
@@ -202,7 +205,9 @@ export interface WrapperRun {
 export interface AgentIo {
   stdin: FileHandle | null;
   stderr: FileHandle;
-  output: WriteStream;
+  output: MaskedLog;
+  /** Closes what a run of the agent leaves open, once the job's last one ended. */
+  leftovers: AsyncDisposableStack;
   collector: OutputCollector;
 }
 

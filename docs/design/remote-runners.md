@@ -76,7 +76,8 @@ claude.ai ──poll──> vespiary-runner-orchestrator@claude  (user vespiary-
   the daemon may drive. `deploy/systemd/` ships the rendered defaults; a test keeps them equal.
 - **Requirements.** systemd 250 or later (`SocketBind*` needs 249) and polkit 0.106 or later
   (JavaScript rules): Ubuntu 24.04 or Debian 12. Ubuntu 20.04, the existing runner VM, and 22.04
-  cannot run these units; the install refuses them.
+  cannot run these units; the install refuses them. `SocketBind*` also needs a systemd built with
+  BPF, which [Ubuntu 24.04's is not](../runners.md#requirements).
 
 ## Store and settings
 
@@ -176,7 +177,8 @@ Vespiary's own Codex jobs. The first version left it out for these reasons. It i
   GitHub connection.
 - **Holding runner requests until released**: replaced by approving the work they lead to.
 - **Socket-inode to cgroup checks before trusting `/healthz`**: needs root; `SocketBindDeny=` on
-  slots and their user slices covers the same attack.
+  slots and their user slices covers the same attack, where systemd
+  [applies it](../runners.md#requirements).
 - **Memory-floor gate in the job scheduler**, nftables default-deny for private networks,
   `ProtectProc=invisible`, `uniform-path` workspaces, a data disk on vm-azure: deferred until
   tested on a real host.

@@ -17,15 +17,11 @@ import { api, ApiError } from '../../lib/api.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { MODE_OPTIONS, settingName } from '../../lib/setting-names.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
-
-const MODE_OPTIONS = [
-  { value: 'tmux', label: 'tmux (long-lived session)' },
-  { value: 'headless', label: 'headless (one turn per wake-up)' },
-];
 
 /**
  * Offers to restart an orchestrator after its settings were saved.
@@ -74,7 +70,7 @@ const SwitchFields = ({ draft, set, setDraft }) => {
     </div>
     <${ProviderFallback} target=${draft} onChange=${setDraft} />
     <${CheckField}
-      label="Run the orchestrator"
+      label=${settingName('orchestrator.enabled')}
       hint="Off keeps it stopped; queued jobs still run."
       checked=${draft.enabled}
       onChange=${(/** @type {boolean} */ value) => set('enabled', value)}

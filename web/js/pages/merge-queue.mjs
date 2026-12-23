@@ -1,13 +1,9 @@
-import { useState } from 'preact/hooks';
-
-import { Disclosure } from '../components/disclosure.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
 import { RowAction } from '../components/row-actions.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { Empty, Card, ErrorNotice, Loaded } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { batchOptions } from '../lib/bulk.mjs';
-import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { afterRow } from '../lib/list-focus.mjs';
@@ -69,71 +65,60 @@ const EMPTY = {
 /** @param {any} lane - Queue
  * @param {string} tab - Chosen tab
  * @param {boolean} approvals - Only work that waits for a decision
- * @returns {{entries:any[],live:any[],failed:any[]}} Rows of the tab, and the open and failed work */
+ * @returns {{entries:any[],live:any[]}} Rows of the tab, and the open work */
 function laneRows(lane, tab, approvals) {
   const live = mergeEntries([lane]).filter(e => e.category !== 'Retired');
-  const retired = /** @type {any[]} */ (lane.entries)
-    .filter(e => e.category === 'Retired')
-    .map(e => ({ ...e, commitRoot: lane.commitRoot, target: lane.base }));
   if (approvals) {
-    const entries = live.filter(e => e.state === 'needs decision');
-    return { entries, live, failed: [] };
+    return { entries: live.filter(e => e.state === 'needs decision'), live };
   }
-  const failed = live.filter(e => e.state === 'failed');
-  const open = live.filter(e =>
+  if (tab === 'History') {
+    const retired = /** @type {any[]} */ (lane.entries)
+      .filter(e => e.category === 'Retired')
+      .map(e => ({ ...e, commitRoot: lane.commitRoot, target: lane.base }));
+    return { entries: retired, live };
+  }
+  const entries = live.filter(e =>
     tab === 'Active' ? e.state !== 'failed' : e.category === tab
   );
-  return { entries: tab === 'History' ? retired : open, live, failed };
+  return { entries, live };
 }
 
-/** Failures stay out of the way until someone opens them. Both actions send
- * one request for the whole group.
- * @param {{failed:any[],run:ReturnType<typeof commands>,children?:any}} props - Failed work and, unless its tab already shows it, its table */
-function FailedGroup({ failed, run, children }) {
-  const [open, setOpen] = useState(false);
+/** The actions for all failed work of the Failed tab, whose chip counts it.
+ * Each sends one request for the whole group. Work that waits for someone to
+ * reconcile it is in that tab too, but is not part of the group.
+ * @param {{entries:any[],run:ReturnType<typeof commands>}} props - Rows of the tab */
+function FailedActions({ entries, run }) {
+  const failed = entries.filter(e => e.state === 'failed');
   if (!failed.length) {
     return null;
   }
   const retry = failed.filter(e => !beingFixed(e));
-  return html`<div class="row control-row merge-toolbar" data-size="small">
-      <strong
-        >${plural(failed.length, 'failed entry', 'failed entries')}</strong
-      >
-      <span class="spacer"></span>
-      ${
-        retry.length > 0 &&
-        html`<${RowAction}
-          labelled
-          icon="rerun"
-          label="Retry all"
-          title="Retry all"
-          onClick=${() => run('retry-failed', retry)}
-        />`
-      }
-      <${RowAction}
-        labelled
-        danger
-        icon="trash"
-        label="Remove all failed"
-        title="Remove all failed"
-        onClick=${() => run('remove-failed', failed)}
-      />
-    </div>
+  return html`<div class="row merge-failed-actions">
     ${
-      children &&
-      html`<${Disclosure}
-        label=${open ? 'Hide failed work' : 'Show failed work'}
-        open=${open}
-        onToggle=${(/** @type {any} */ event) => setOpen(event.currentTarget.open)}
-        >${open && children}<//
-      >`
-    }`;
+      retry.length > 0 &&
+      html`<${RowAction}
+        labelled
+        icon="rerun"
+        label="Retry all"
+        title="Retry all"
+        onClick=${() => run('retry-failed', retry)}
+      />`
+    }
+    <${RowAction}
+      labelled
+      danger
+      icon="trash"
+      label="Remove all failed"
+      title="Remove all failed"
+      onClick=${() => run('remove-failed', failed)}
+    />
+  </div>`;
 }
 
 /** @param {{lane:any, project:any, prefix:string, approvals:boolean,reload:()=>Promise<void>}} props - One target branch */
 function MergeLane({ lane, project, prefix, approvals, reload }) {
   const { tab, target } = laneView(location.value.query, lane, prefix);
-  const { entries, live, failed } = laneRows(lane, tab, approvals);
+  const { entries, live } = laneRows(lane, tab, approvals);
   const blocked = live.some(needsReconciliation);
   const paused = blocked || lane.paused;
   const landing = live.some(e => e.state === 'landing');
@@ -161,19 +146,10 @@ function MergeLane({ lane, project, prefix, approvals, reload }) {
           value=${tab}
           onChange=${(/** @type {string} */ next) => setQuery(tabChange(next, prefix, target))}
         />
+        ${tab === 'Failed' && html`<${FailedActions} ...${{ entries, run }} />`}
       </div>`
     }
-    ${tab === 'Failed' && html`<${FailedGroup} ...${{ failed, run }} />`}
     ${entries.length ? html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />` : !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && !lane.automatic && html`<p>Turn on “Queue reviewed work” to add work as soon as its review approves it.</p>`}<//>`}
-    ${
-      tab === 'Active' &&
-      html`<${FailedGroup} ...${{ failed, run }}
-        ><${MergeTable}
-          ...${{ project, run, lane, entries: failed }}
-          prefix=${`${prefix}failed-`}
-          target=${null}
-      /><//>`
-    }
   <//>`;
 }
 /** @param {{resource:any,projects:any[]}} props - Shared queue data */

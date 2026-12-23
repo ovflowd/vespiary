@@ -1,6 +1,5 @@
 import { useState } from 'preact/hooks';
 
-import { confirmAction } from '../components/dialog.mjs';
 import { SearchField } from '../components/fields.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
 import { Icon } from '../components/icons.mjs';
@@ -30,7 +29,7 @@ import {
 } from '../lib/memory-filters.mjs';
 import { location, href } from '../lib/router.mjs';
 import { refreshStatus } from '../lib/status.mjs';
-import { Editor, ProjectPicker } from './memory-dialogs.mjs';
+import { confirmChange, Editor, ProjectPicker } from './memory-dialogs.mjs';
 import { Retrieval } from './memory-retrieval.mjs';
 
 /** @import {Filters} from '../lib/memory-filters.mjs' */
@@ -98,15 +97,9 @@ const useMemoryPage = () => {
    * @param {any} item - Target memory
    */
   const change = async (action, item) => {
-    if (action === 'delete') {
-      const confirmed = await confirmAction({
-        title: 'Delete memory?',
-        body: 'This permanently removes the memory.',
-        confirmLabel: 'Delete',
-      });
-      if (!confirmed) {
-        return;
-      }
+    const confirmed = await confirmChange(action, item);
+    if (!confirmed) {
+      return;
     }
     try {
       await api.post('/memories', memoryCommand(action, item));
@@ -162,26 +155,22 @@ const Toolbar = ({ page }) => {
         : null,
   }));
   return html`<div class="memory-toolbar">
+    <div class="memory-choices">
+      <${FilterChips}
+        label="Memory scope"
+        chips=${scopeOptions}
+        value=${filters.scope}
+        onChange=${(/** @type {string} */ scope) => update({ scope })}
+      />
+      <${FilterChips}
+        label="Memory status"
+        chips=${statusOptions}
+        value=${filters.status}
+        onChange=${(/** @type {string} */ status) => update({ status })}
+      />
+    </div>
     <${FilterBar} label="Memory filters" active=${activeFilters(filters)}>
-      <div class="field">
-        <span class="label">Scope</span>
-        <${FilterChips}
-          label="Memory scope"
-          chips=${scopeOptions}
-          value=${filters.scope}
-          onChange=${(/** @type {string} */ scope) => update({ scope })}
-        />
-      </div>
       ${filters.scope === 'project' ? html`<${ProjectPicker} filter=${true} projects=${page.projects} value=${filters.project} onChange=${(/** @type {string} */ project) => update({ project })} />` : null}
-      <div class="field">
-        <span class="label">Status</span>
-        <${FilterChips}
-          label="Memory status"
-          chips=${statusOptions}
-          value=${filters.status}
-          onChange=${(/** @type {string} */ status) => update({ status })}
-        />
-      </div>
       <${SearchField}
         label="Search"
         showIcon=${true}

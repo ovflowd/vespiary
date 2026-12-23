@@ -1,8 +1,7 @@
-import { StringDecoder } from 'node:string_decoder';
-
 import { newestWindows, observed } from '#providers/usage-windows.mjs';
 import { createUsageAccumulator } from '#providers/usage.mjs';
 
+/** @import { MaskedLog } from '#core/masked-log.mjs' */
 /** @import { ObservedWindow, ProviderEvent } from '#providers/types.d.ts' */
 /**
  * @import {
@@ -11,6 +10,8 @@ import { createUsageAccumulator } from '#providers/usage.mjs';
  *   OutputCollector,
  * } from './types.d.ts'
  */
+
+const LINE_BREAK = 0x0a;
 
 /**
  * Applies one parsed event to the text collected so far: a tool call starts a
@@ -53,6 +54,45 @@ const newTurn = () => ({
   errored: false,
   isError: false,
 });
+
+/**
+ * Cuts output into lines. It stays bytes, so the log can store what came.
+ *
+ * @param {(line: Buffer) => void} take - Gets each line with its line break
+ */
+const createLineSplitter = take => {
+  /** @type {Buffer[]} */
+  let pending = [];
+  /** @param {Buffer} end - The end of a line */
+  const finish = end => {
+    const line = pending.length ? Buffer.concat([...pending, end]) : end;
+    pending = [];
+    take(line);
+  };
+
+  return {
+    /** @param {Buffer} chunk - Output, cut anywhere */
+    push(chunk) {
+      let from = 0;
+      let end = chunk.indexOf(LINE_BREAK);
+      while (end !== -1) {
+        finish(chunk.subarray(from, end + 1));
+        from = end + 1;
+        end = chunk.indexOf(LINE_BREAK, from);
+      }
+      if (from < chunk.length) {
+        pending.push(chunk.subarray(from));
+      }
+    },
+    /** Passes on a last line without a line break. */
+    flush() {
+      if (pending.length) {
+        finish(Buffer.alloc(0));
+      }
+    },
+  };
+};
+
 /**
  * Reads an agent's output stream with its provider's parser: usage, session,
  * final text, errors and the usage windows it reported.
@@ -66,20 +106,28 @@ export const createOutputCollector = parseOutputLine => {
   const collected = newTurn();
   /** @type {ObservedWindow[]} */
   let windows = [];
-  const decoder = new StringDecoder('utf8');
-  let pending = '';
+  /** @type {MaskedLog | undefined} */
+  let output;
 
   /**
-   * Parses one line; lines the parser rejects are skipped.
-   *
    * @param {string} line - One line of output
+   * @returns {ProviderEvent | null} Null also for a line the parser rejects
    */
-  const handleLine = line => {
-    let event;
+  const parse = line => {
     try {
-      event = parseOutputLine(line);
+      return parseOutputLine(line);
     } catch {
-      return;
+      return null;
+    }
+  };
+
+  const lines = createLineSplitter(line => {
+    const length = line.at(-1) === LINE_BREAK ? line.length - 1 : line.length;
+    const event = parse(line.toString('utf8', 0, length));
+    if (event?.type === 'text' || event?.type === 'thought') {
+      output?.addPiece(line, event.text ?? '', event.type);
+    } else {
+      output?.add(line);
     }
 
     if (event) {
@@ -89,29 +137,30 @@ export const createOutputCollector = parseOutputLine => {
         windows = newestWindows(windows, observed(event.windows, Date.now()));
       }
     }
-  };
+  });
 
   return {
     /**
      * Takes the next chunk of stdout and handles every line it completes.
      *
      * @param {Buffer} chunk - The chunk
+     * @param {MaskedLog} [log] - Where the lines go
      */
-    push(chunk) {
-      pending += decoder.write(chunk);
-      const lines = pending.split('\n');
-      pending = lines.pop() ?? '';
-      lines.forEach(handleLine);
+    push(chunk, log) {
+      output = log;
+      lines.push(chunk);
+      log?.send();
     },
 
-    /** Handles a last line the agent did not end with a newline. */
-    flush() {
-      pending += decoder.end();
-
-      if (pending) {
-        handleLine(pending);
-        pending = '';
-      }
+    /**
+     * Handles a last line the agent did not end with a newline.
+     *
+     * @param {MaskedLog} [log] - Where it goes
+     */
+    flush(log) {
+      output = log;
+      lines.flush();
+      log?.flush();
     },
 
     /**

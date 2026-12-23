@@ -252,7 +252,7 @@ export const QueuedReview = {
       filters.getBoundingClientRect().bottom
     );
     await expect(table.clientWidth).toBeLessThanOrEqual(filters.clientWidth);
-    const row = canvas.getByRole('row', { name: /review-autopilot/ });
+    const row = canvas.getByRole('row', { name: /review autopilot/ });
     await expect(row).toHaveTextContent('codex');
     await expect(row.querySelector('time')).toHaveTextContent(/ago/);
     await expect(

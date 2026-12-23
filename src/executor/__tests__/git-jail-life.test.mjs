@@ -212,6 +212,7 @@ it('starts git nowhere else in the source', async () => {
   assert.deepEqual(found.toSorted(), [
     'executor/git-jail-remote.mjs',
     'executor/git-jail-settings.mjs',
+    'executor/git-jail-user.mjs',
     'executor/git.mjs',
   ]);
 });

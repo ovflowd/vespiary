@@ -28,7 +28,7 @@ export default {
 export const Defaults = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const web = canvas.getByRole('switch', { name: 'Web chat' });
+    const web = canvas.getByRole('switch', { name: 'Dashboard chat' });
     await expect(web).not.toBeChecked();
     await expect(
       canvas.getByRole('link', { name: 'Connect Telegram' })
@@ -47,7 +47,7 @@ export const Defaults = {
       })
     );
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Send test to Web chat' })
+      canvas.getByRole('button', { name: 'Send test to Dashboard chat' })
     );
     await expect(api.post).toHaveBeenLastCalledWith('/notifications', {
       action: 'test',
@@ -93,7 +93,7 @@ export const SaveFailed = {
     api.post = fn(async () => {
       throw new Error('Offline');
     });
-    const web = canvas.getByRole('switch', { name: 'Web chat' });
+    const web = canvas.getByRole('switch', { name: 'Dashboard chat' });
     await userEvent.click(web);
     await canvas.findByText(/Previous settings restored/);
     await expect(web).not.toBeChecked();

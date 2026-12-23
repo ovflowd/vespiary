@@ -178,6 +178,81 @@ for (const driver of DRIVERS) {
       });
     }
 
+    it('puts the swarm’s level before a provider’s own, after the job, project and node', async () => {
+      const { settings, projects } = t.services;
+      await settings.update('providers', {
+        codex: { preferredModels: ['gpt-5.5'], defaultEffort: 'high' },
+      });
+      const unset = await enqueue('unset', { provider: 'codex' });
+      assert.deepEqual([unset.model, unset.effort], ['gpt-5.5', 'high']);
+      await settings.update('swarm', {
+        provider: 'codex',
+        effort: 'low',
+        nodeModels: [{ nodeId: 'n1', provider: 'codex', effort: 'medium' }],
+      });
+      const inSwarm = await enqueue('swarm');
+      assert.equal(inSwarm.effort, 'low');
+      const onNode = await enqueue('node', { nodeAffinity: 'n1' });
+      assert.equal(onNode.effort, 'medium');
+      const own = await enqueue('own', { effort: 'high' });
+      assert.equal(own.effort, 'high');
+      const bare = await enqueue('bare', { model: 'gpt-5.4', effort: null });
+      assert.equal(bare.effort, null);
+      await projects.update(project.id, {
+        providerOverrides: { codex: { effort: 'medium' } },
+      });
+      const inProject = await enqueue('project');
+      assert.equal(inProject.effort, 'medium');
+    });
+
+    it('leaves out a provider’s default level where the model lacks it', async () => {
+      const { settings } = t.services;
+      await settings.update('providers', {
+        claude: { defaultEffort: 'xhigh' },
+      });
+      const haiku = await enqueue('haiku', {
+        provider: 'claude',
+        model: 'claude-haiku-4-5',
+      });
+      assert.equal(haiku.effort, null);
+      const opus = await enqueue('opus', { provider: 'claude' });
+      assert.equal(opus.effort, 'xhigh');
+    });
+
+    it('passes over a set level that a job’s own model lacks', async () => {
+      const { settings } = t.services;
+      await settings.update('providers', {
+        claude: { defaultEffort: 'high' },
+      });
+      await settings.update('swarm', { provider: 'claude', effort: 'xhigh' });
+      const older = await enqueue('older', { model: 'claude-opus-4-6' });
+      assert.equal(older.effort, 'high');
+      const none = await enqueue('none', { model: 'claude-haiku-4-5' });
+      assert.equal(none.effort, null);
+      await assert.rejects(
+        enqueue('asked', { model: 'claude-opus-4-6', effort: 'xhigh' }),
+        /effort xhigh not supported/
+      );
+    });
+
+    it('resolves the level a queued job edit leaves out', async () => {
+      const { settings, queue } = t.services;
+      const job = await enqueue('queued', {
+        provider: 'claude',
+        model: 'claude-opus-5-5',
+        effort: 'low',
+      });
+      await settings.update('providers', {
+        claude: { defaultEffort: 'max' },
+      });
+      const next = await queue.setModel(
+        job.id,
+        { provider: 'claude', model: 'claude-opus-5-5' },
+        by
+      );
+      assert.equal(next.effort, 'max');
+    });
+
     const haiku = { providerOverrides: { claude: 'claude-haiku-4-5' } };
     const high = { fallbacks: ['claude'], fallbackEfforts: { claude: 'high' } };
     const incompatible = /effort high not supported by claude-haiku-4-5/;

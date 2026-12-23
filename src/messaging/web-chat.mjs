@@ -31,7 +31,7 @@ const WEB_CHANNEL = Object.freeze({
   id: WEB_CHANNEL_ID,
   platform: /** @type {any} */ ('web'),
   enabled: true,
-  label: 'Vespiary (web)',
+  label: 'Dashboard chat',
   group: null,
   progress: true,
   commands: true,

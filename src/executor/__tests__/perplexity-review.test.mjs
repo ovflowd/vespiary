@@ -105,10 +105,11 @@ it('gives the key of a Perplexity review to its CLI only, and the reviewed commi
   const files = h.paths.job(review.id);
   const stderr = await readFile(files.stderr, 'utf8');
   assert.equal(done.state, 'succeeded', `${done.error} ${stderr}`);
-  assert.equal(stderr, `using ${KEY}\n`);
+  assert.equal(stderr, 'using [redacted]\n');
   const text = await h.services.jobs.readResult(review.id);
   assert.deepEqual(JSON.parse(String(text)), {
-    key: KEY,
+    // It got the key, as the length says, and the log does not.
+    key: '[redacted]',
     length: KEY.length,
     model: 'perplexity-agent/anthropic/claude-sonnet-5',
     own: true,

@@ -1,5 +1,6 @@
 import { ActionButton } from '../components/buttons.mjs';
 import { SelectField, TextField } from '../components/fields.mjs';
+import { FilterChips } from '../components/filter-chips.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
 import { sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
@@ -52,21 +53,30 @@ export function FindingFilters({ facets, filters, counts, apply }) {
           .map(value => ({ value, label: name(value) })),
       ]}
     />`;
-  return html`<${FilterBar}
-    label="Filter follow-ups"
-    active=${[filters.project, filters.category, filters.severity].filter(Boolean).length}
-  >
-    <${TextField}
-      label="Search"
-      type="search"
-      placeholder="Finding or file"
-      value=${filters.search}
-      onInput=${(/** @type {string} */ search) => apply({ search })}
+  return html`<${FilterChips}
+      label="Status"
+      value=${filters.status}
+      onChange=${(/** @type {string} */ status) => apply({ status })}
+      chips=${statuses.map(status => ({
+        value: status,
+        label: statusLabel(status),
+        detail:
+          status === 'Open' &&
+          html`<span class="chip-count">${counts[status] ?? 0}</span>`,
+      }))}
     />
-    ${facet('project', 'Project')} ${facet('category', 'Class', classLabel)}
-    ${facet('severity', 'Severity', sentenceCase)}
-    <div class="policy-segments" role="group" aria-label="Status">
-      ${statuses.map(status => html`<button class="small" type="button" aria-pressed=${filters.status === status} onClick=${() => apply({ status })}>${statusLabel(status)}${status === 'Open' && ` (${counts[status] ?? 0})`}</button>`)}
-    </div>
-  <//>`;
+    <${FilterBar}
+      label="Filter follow-ups"
+      active=${[filters.project, filters.category, filters.severity].filter(Boolean).length}
+    >
+      <${TextField}
+        label="Search"
+        type="search"
+        placeholder="Finding or file"
+        value=${filters.search}
+        onInput=${(/** @type {string} */ search) => apply({ search })}
+      />
+      ${facet('project', 'Project')} ${facet('category', 'Class', classLabel)}
+      ${facet('severity', 'Severity', sentenceCase)}
+    <//>`;
 }

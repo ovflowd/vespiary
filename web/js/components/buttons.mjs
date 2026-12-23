@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import { COPIED_MS } from '../lib/constants.mjs';
 import { classes, html, wordsOf } from '../lib/html.mjs';
@@ -50,11 +50,25 @@ const hintBeyond = ({ title, label, children, class: names = '' }) => {
 };
 
 /**
+ * A held Enter repeats, and each repeat would press the button again: by then
+ * it may stand for the row that took this one's place. Nothing is remembered
+ * between keys, so no other press is ever dropped.
+ *
+ * @param {KeyboardEvent} event - A key going down on the button
+ */
+const oncePerPress = event => {
+  if (event.repeat && event.key === 'Enter') {
+    event.preventDefault();
+  }
+};
+
+/**
  * Button running an async action: aria-busy and without effect while it runs,
  * errors become a toast. It is never `disabled` then: the browser would drop
- * the focus on it, and Enter could not repeat the action. With `denied`, the
- * signed-in person may not run it: the button says why in a tooltip and does
- * nothing.
+ * the focus on it, and the keyboard would lose its place. A press that
+ * arrives while it runs starts nothing, and a held Enter presses it once.
+ * With `denied`, the signed-in person may not run it: the button says why in
+ * a tooltip and does nothing.
  *
  * @param
  * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string, opensDialog?: boolean, denied?: string | null }}
@@ -73,8 +87,14 @@ export const ActionButton = ({
   denied,
 }) => {
   const [busy, setBusy] = useState(false);
+  // The state is drawn a moment later than a repeated key arrives.
+  const running = useRef(false);
   /** Runs the action once, reporting a failure as a toast. */
   const run = async () => {
+    if (running.current) {
+      return;
+    }
+    running.current = true;
     setBusy(true);
 
     try {
@@ -82,6 +102,7 @@ export const ActionButton = ({
     } catch (error) {
       toastError(error);
     } finally {
+      running.current = false;
       setBusy(false);
     }
   };
@@ -105,7 +126,8 @@ export const ActionButton = ({
       aria-haspopup=${opensDialog ? 'dialog' : undefined}
       aria-disabled=${busy ? 'true' : undefined}
       aria-busy=${busy ? 'true' : undefined}
-      onClick=${busy ? undefined : run}
+      onClick=${run}
+      onKeyDown=${oncePerPress}
     >
       ${busy ? html`<${Spinner} />` : null}${children}
     </button>

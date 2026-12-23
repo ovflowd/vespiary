@@ -38,17 +38,24 @@ const selection = entry => ({
   effort: entry?.effort ?? null,
 });
 
+/** A queued job keeps what it was queued with, so no setting fills its gaps.
+ * @type {import('../lib/default-model.mjs').DefaultsOf} */
+const asQueued = () => ({});
+
 /**
- * A reset can resolve to an inherited model with different effort levels.
+ * A reset can resolve to an inherited model with different effort levels. A
+ * level left out is resolved by the daemon.
  * @param {string} id - Job id
  * @param {string} provider - Provider id
  * @param {Selection} next - Requested preference
  * @returns {Promise<Selection>} Resolved job selection
  */
 const saveJobModel = async (id, provider, next) => {
+  const { model, effort } = next;
   const updated = await api.post(`/jobs/${encodeURIComponent(id)}/model`, {
     provider,
-    ...next,
+    model,
+    ...(effort && { effort }),
   });
   return selection(updated);
 };
@@ -73,6 +80,17 @@ export const saveProjectModel = (project, provider, next) => {
       },
     },
   });
+};
+
+/**
+ * Applying no change must not give a queued job the newer defaults.
+ * @param {Selection|null} draft - The change, if any
+ * @param {(next:Selection)=>Promise<void>} save - Writes it
+ */
+const applyDraft = (draft, save) => async () => {
+  if (draft) {
+    await save(draft);
+  }
 };
 
 /**
@@ -135,8 +153,9 @@ const useJobTarget = (job, reload) => {
     project,
     defaults,
     target,
+    defaultsOf: project || draft ? queueDefaults : asQueued,
     apply: project ? save : update,
-    confirm: project ? undefined : () => save(target),
+    confirm: project ? undefined : applyDraft(draft, save),
     switchProvider: project ? selectProject : switchJobProvider,
     scope,
     reset,
@@ -216,7 +235,7 @@ export const JobModelButton = ({ job: source, reload }) => {
     labels=${project ? defaults.data?.labels : job.labels}
     value=${target.model ?? ''}
     effort=${target.effort}
-    defaults=${queueDefaults}
+    defaults=${editor.defaultsOf}
     accountId=${job.accountId}
     apply=${editor.apply}
     pending=${project && !defaults.data}

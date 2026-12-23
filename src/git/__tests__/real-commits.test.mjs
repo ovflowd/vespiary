@@ -30,6 +30,7 @@ const SAFE =
 const GIVEN = [
   'executor/git-jail-remote.mjs',
   'executor/git-jail-settings.mjs',
+  'executor/git-jail-user.mjs',
   'executor/review-home.mjs',
   'sources/diff.mjs',
 ];

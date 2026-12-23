@@ -7,6 +7,7 @@ import {
   scrubText as scrubDiagnostic,
 } from '#core/scrub.mjs';
 import { senderText } from '#web/lib/actors.mjs';
+import { actionsReading, AUDIT_ACTIONS } from '#web/lib/audit-actions.mjs';
 import { redactText } from '#web/lib/redact.mjs';
 
 import {
@@ -479,6 +480,27 @@ const auditActionsFrom = minLevel =>
       );
 
 /**
+ * Audit entries that hold a text, or whose action the dashboard words with it.
+ *
+ * @param {ServiceDeps['store']} store - The store
+ * @param {string} q - The search text
+ * @returns {SqlCondition} The condition
+ */
+const auditText = (store, q) => {
+  const text = containing(q);
+  const columns = ['action', 'actor', 'target', jsonText(store, 'data')];
+  const named = actionsReading(q);
+  const clauses = columns.map(
+    column => `${column} ${like(store)} ? ESCAPE '\\'`
+  );
+  if (named.length) {
+    clauses.push(`action IN ${sqlList(named)}`);
+  }
+
+  return [`(${clauses.join(' OR ')})`, ...columns.map(() => text), ...named];
+};
+
+/**
  * One page of audit entries, newest first, or none when the query leaves
  * them out: they are no events, so a node, subject or project filter does.
  *
@@ -502,20 +524,12 @@ const readAudit = async ({ store }, query, cursor, limit) => {
     return [];
   }
 
-  const text = query.q ? containing(query.q) : null;
-  const op = like(store);
   const { where, params } = whereClause([
     afterCursor(cursor, 'audit'),
     query.since !== undefined && ['at >= ?', query.since],
     query.until !== undefined && ['at <= ?', query.until],
     actions && [`action IN (${actions.map(() => '?').join(', ')})`, ...actions],
-    text && [
-      `(action ${op} ? ESCAPE '\\' OR actor ${op} ? ESCAPE '\\' OR target ${op} ? ESCAPE '\\' OR ${jsonText(store, 'data')} ${op} ? ESCAPE '\\')`,
-      text,
-      text,
-      text,
-      text,
-    ],
+    query.q ? auditText(store, query.q) : null,
   ]);
   const rows = await store.all(
     `SELECT * FROM audit ${where} ORDER BY at DESC, id DESC LIMIT ?`,
@@ -577,7 +591,9 @@ const list = async (deps, query = {}) => {
           entry.type,
           JSON.stringify(entry.data),
           entry.actor?.name,
-          entry.source === 'audit' ? entry.subject?.id : null,
+          ...(entry.source === 'audit'
+            ? [entry.subject?.id, AUDIT_ACTIONS.get(entry.type)]
+            : []),
         ].some(field => field?.toLowerCase().includes(text))
       ) {
         continue;

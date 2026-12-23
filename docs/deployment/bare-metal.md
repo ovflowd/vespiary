@@ -229,12 +229,27 @@ daemon as `vespiary` with systemd's sandboxing and a raised open-file limit, and
 
 - `vespiary.socket` binds the API address (`listen.host` and `listen.port`, `127.0.0.1:7700` by
   default) and hands it to the daemon at each start. It stays bound while the daemon restarts or
-  is upgraded, so no other local process can take the port in between, and requests wait in its
+  is upgraded, so no other local process can take this address in between, and requests wait in its
   queue instead of failing ([security.md](../security.md#the-api-port)). The socket unit follows
   the `listen` setting: after changing it, run `install service` again, which rewrites the unit and
   moves the socket. The daemon logs a warning when the socket it was given is not where `listen`
   says. A `listen.host` systemd can't bind (a host name, not an IP address) or `listen.port: 0` gets
   no socket unit, and the daemon binds the address itself. `localhost` becomes `127.0.0.1`.
+- `SocketBindDeny=` in `vespiary-agent@.service` keeps jobs from listening on `listen.port` at any
+  address. `install service` puts the same line on the slice of the agent user, for its rootless
+  [Docker](#docker-for-jobs). If you keep the units yourself, add it to that slice's drop-in
+  ([where](#cloud-vms)). A job that wants exactly this port for a server of its own gets `EPERM`
+  (operation not permitted): give it another one. The line follows `listen` too.
+
+  A job that already listens there keeps the port until it ends, and a container that already
+  publishes it until it stops. So look for one, or cancel the running jobs, before you open
+  `http://localhost:7700` on that machine again. As root: `ss -ltnp 'sport = :7700'`. The line with
+  the address from `listen` is the daemon's own.
+
+  systemd applies the line with BPF and cgroup v2. Without them it leaves the line out, and says so
+  only in its debug log. Ubuntu 24.04's is built without BPF, by its build flag. So the daemon has
+  the agent unit try the port at each start. One alert says when jobs can have it, and
+  `vespiary doctor` says so each time. Neither checks Docker for jobs.
 
 - `VESPIARY_AGENT_USER=vespiary-agent` and `UMask=0007` run jobs as `vespiary-agent`. Without them,
   jobs run as `vespiary`, with nothing between them and `master.key`. `install service` writes them
