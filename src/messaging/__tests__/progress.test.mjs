@@ -344,7 +344,7 @@ describe('progress reporter', () => {
     await h.hub.drainOutbox();
     assert.match(
       privateNotices(h)[1]?.text ?? '',
-      /Native CI assertion diffs _\(token=\.\.\.\)_ _\(via orchestrator\)_/
+      /Native CI assertion diffs _\(token=\.\.\.\)_ _\(the orchestrator\)_/
     );
     assert.doesNotMatch(privateNotices(h)[1]?.text ?? '', /help me/);
   });

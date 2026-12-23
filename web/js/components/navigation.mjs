@@ -1,12 +1,16 @@
 import { useContext } from 'preact/hooks';
 
+import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { queueCounts } from '../lib/merge-queue.mjs';
+import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { pageAllowed, wizardOpen } from '../lib/rights.mjs';
 import { href, location } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { TunnelContext, tunnelState } from '../lib/tunnel.mjs';
 import { Icon } from './icons.mjs';
 import { MergeCount } from './merge-badge.mjs';
+import { markOverflow } from './tabs.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 /** @import { Markup, NavItem, Rights, Status } from '../types.d.ts' */
@@ -63,6 +67,7 @@ const NAV = [
     icon: 'memory',
     group: 'Operate',
     count: suggestedMemories,
+    counted: ['suggestion', 'suggestions'],
   },
   {
     path: '/followups',
@@ -70,6 +75,7 @@ const NAV = [
     icon: 'flag',
     group: 'Operate',
     count: followupsToDecide,
+    counted: ['to decide'],
   },
   {
     path: '/queue',
@@ -77,6 +83,7 @@ const NAV = [
     icon: 'queue',
     group: 'Operate',
     count: activeJobs,
+    counted: ['job', 'jobs'],
   },
   {
     path: '/orchestrator',
@@ -90,6 +97,7 @@ const NAV = [
     icon: 'requests',
     group: 'Operate',
     count: waitingForHuman,
+    counted: ['waiting for you'],
   },
   {
     path: '/approvals',
@@ -97,11 +105,18 @@ const NAV = [
     icon: 'approvals',
     group: 'Operate',
     count: pendingApprovals,
+    counted: ['waiting'],
   },
   { path: '/logs', label: 'Logs', icon: 'logs', group: 'Observe' },
   { path: '/usage', label: 'Usage', icon: 'usage', group: 'Observe' },
   { path: '/nodes', label: 'Nodes', icon: 'nodes', group: 'Observe' },
-  { path: '/tunnel', label: 'Tunnel', icon: 'link', group: 'Observe' },
+  {
+    path: '/tunnel',
+    label: 'Tunnel',
+    icon: 'link',
+    group: 'Observe',
+    counted: ['node connected', 'nodes connected'],
+  },
   { path: '/updates', label: 'Updates', icon: 'updates', group: 'Observe' },
   {
     path: '/projects',
@@ -170,40 +185,58 @@ const isCurrent = path => {
 };
 
 /**
- * Shows the route count, including zero on a tunnel hub, and on the Queue the
- * merges beside its jobs.
+ * What an entry shows besides its name: its count, on a tunnel hub also zero,
+ * and whether a node's tunnel is down, both in words too.
  *
- * @param {{ path: string, count: number, showZero: boolean }} props - Badge data
- * @returns {Markup} The badges when visible
+ * @param {NavItem} item - The entry
+ * @returns {{ count: number | null, alarm: boolean, said: string }} The count
+ * to show, the warning, and their words
  */
-const NavCount = ({ path, count, showZero }) =>
-  html`${
-    count > 0 || showZero
-      ? html`<span
-          class=${path === '/queue' ? 'count icon-count' : 'count'}
-          data-tone=${path === '/queue' ? 'info' : undefined}
-          aria-label=${`${count} active`}
-          >${path === '/queue' && html`<${Icon} name="play" />`}${count}</span
-        >`
-      : null
-  }${path === '/queue' && html`<${MergeCount} />`}`;
+const useNavState = item => {
+  const current = status.value;
+  const tunnel = useContext(TunnelContext);
+  const [one = '', many = one] = item.counted ?? [];
+  let count = (current && item.count?.(current)) || null;
+  let alarm = false;
+  if (item.path === '/tunnel' && tunnel) {
+    const { data, error } = tunnel;
+    count = data?.transport === 'hub' ? data.connected : null;
+    alarm = tunnelState(data, error) === 'degraded';
+  }
+
+  return {
+    count,
+    alarm,
+    said: [
+      count !== null && plural(count, one, many),
+      alarm && 'needs attention',
+    ]
+      .filter(Boolean)
+      .join(', '),
+  };
+};
 
 /**
- * One entry of the sidebar, with its count badge.
+ * One entry of the sidebar with what waits there: its count, the merges
+ * beside the Queue's jobs, and a warning while a node's tunnel is down. The
+ * compact sidebar's tooltip says all of it in words.
  *
  * @param {{ item: NavItem, compact: boolean }} props - The entry and layout
  * @returns {Markup} The list item
  */
 const NavLink = ({ item, compact }) => {
-  const current = status.value;
-  const tunnel = useContext(TunnelContext);
-  const hub = item.path === '/tunnel' ? tunnel : null;
-  const state = hub ? tunnelState(hub.data, hub.error) : undefined;
-  const count = hub?.data?.connected ?? (current && item.count?.(current)) ?? 0;
+  const { count, alarm, said } = useNavState(item);
+  const merges = useMergeQueue().data;
+  const queue = item.path === '/queue';
+  const words = [
+    item.label,
+    said,
+    queue && queueCounts({}, merges).mergeText,
+  ].filter(Boolean);
 
   return html`<li>
     <${Tooltip}
-      content=${compact && item.label}
+      content=${(compact || alarm) && words.join(', ')}
       description=${null}
       toggleOnClick=${false}
     >
@@ -211,16 +244,37 @@ const NavLink = ({ item, compact }) => {
         href=${href(item.path)}
         aria-current=${isCurrent(item.path) ? 'page' : undefined}
       >
-        ${state ? html`<i class="tunnel-icon" data-state=${state}><${Icon} name=${item.icon} /><span class="sr-only">${state}</span></i>` : html`<${Icon} name=${item.icon} />`}
+        <${Icon} name=${item.icon} />
         <span class=${compact ? 'sr-only' : undefined}>${item.label}</span>
-        <${NavCount}
-          path=${item.path}
-          count=${count}
-          showZero=${hub?.data?.transport === 'hub'}
-        />
+        ${said && html`<span class="sr-only">, ${said}</span>`}
+        ${alarm && html`<span class="nav-alarm"><${Icon} name="alert" /></span>`}
+        ${count === null ? null : html`<span class="count" data-tone=${queue ? 'info' : undefined} aria-hidden="true">${count}</span>`}
+        ${queue && html`<${MergeCount} />`}
       </a>
     <//>
   </li>`;
+};
+
+/**
+ * Keeps the marks of the ends the pages scroll past current. A ref callback,
+ * so that every place that shows the pages has them.
+ *
+ * @param {HTMLElement} nav - The navigation
+ * @returns {() => void} Stops watching it
+ */
+const followPages = nav => {
+  /** Marks the ends it scrolls past now. */
+  const mark = () => markOverflow(nav, true);
+  const resized = new ResizeObserver(mark);
+  for (const part of [nav, ...nav.children]) {
+    resized.observe(part);
+  }
+  nav.addEventListener('scroll', mark, { passive: true });
+
+  return () => {
+    resized.disconnect();
+    nav.removeEventListener('scroll', mark);
+  };
 };
 
 /**
@@ -230,7 +284,12 @@ const NavLink = ({ item, compact }) => {
  * @returns {Markup} The nav element
  */
 export const Navigation = ({ compact = false } = {}) =>
-  html`<nav aria-label="Main" id="main-navigation">
+  html`<nav
+    aria-label="Main"
+    id="main-navigation"
+    data-tooltip-viewport
+    ref=${followPages}
+  >
     ${navGroups().map(
       ([group, items]) =>
         html`<div

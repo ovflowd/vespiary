@@ -1,5 +1,5 @@
+import { actorText } from '../../lib/actors.mjs';
 import {
-  actorOf,
   approvalPath,
   decisionText,
   headline,
@@ -10,6 +10,7 @@ import { termsFailure } from '../../lib/terms.mjs';
 import { orchestratorPath } from '../orchestrator/fleet.mjs';
 
 /** @import { LiveEvent, TimelineKind } from '../../types.d.ts' */
+/** @import { Titles } from '../../lib/job-titles.mjs' */
 
 /**
  * What one event says in the feed.
@@ -19,10 +20,11 @@ import { orchestratorPath } from '../orchestrator/fleet.mjs';
  * @property {string} label - What happened, e.g. `Job failed`
  * @property {string} step - The same in a job's progression: `failed`
  * @property {string} [text] - What it happened to, e.g. the job's title
- * @property {string} [name] - What names it without `text`: the job's id
+ * @property {string} [name] - What names it without `text`: an approval's ref
  * @property {string} [note] - More about it, e.g. why the job failed
  * @property {string} [href] - Where `text` links to
  * @property {string | null} group - Subject key for looking up missing titles
+ * @property {string} [jobId] - The job it is about
  */
 
 /**
@@ -103,9 +105,10 @@ const subjectHref = subject => {
  * do not.
  *
  * @param {Record<string, any>} data - The `job.requeued` event's data
+ * @param {Titles} titles - Known job titles, by id
  * @returns {string} e.g. `Resumed by Demo laptop`
  */
-const requeueNote = data => {
+const requeueNote = (data, titles) => {
   if (data.reason === 'usage_limit') {
     return 'Usage limit reached: goes on with another account or after the reset';
   }
@@ -116,16 +119,17 @@ const requeueNote = data => {
 
   const verb = data.reason === 'resume' ? 'Resumed' : 'Retried';
 
-  return `${verb} by ${actorOf(data.by).name}`;
+  return `${verb} by ${actorText(data.by, id => titles.get(id))}`;
 };
 
 /**
  * Why a job event happened, when it says.
  *
  * @param {LiveEvent} event - A `job.*` event
+ * @param {Titles} titles - Known job titles, by id
  * @returns {string | undefined} The note
  */
-const jobNote = event => {
+const jobNote = (event, titles) => {
   const data = event.data ?? {};
   switch (event.type) {
     case 'job.failed': {
@@ -135,7 +139,7 @@ const jobNote = event => {
         : data.error || undefined;
     }
     case 'job.requeued':
-      return requeueNote(data);
+      return requeueNote(data, titles);
     case 'job.parked':
       return data.reason === 'held'
         ? undefined
@@ -143,7 +147,9 @@ const jobNote = event => {
     case 'job.succeeded':
       return data.branchNotPushed ? 'Its branch was not pushed' : undefined;
     case 'job.cancelled':
-      return data.by ? `Cancelled by ${actorOf(data.by).name}` : undefined;
+      return data.by
+        ? `Cancelled by ${actorText(data.by, id => titles.get(id))}`
+        : undefined;
     default:
       return undefined;
   }
@@ -153,9 +159,10 @@ const jobNote = event => {
  * The line of a job event.
  *
  * @param {LiveEvent} event - A `job.*` event
+ * @param {Titles} titles - Known job titles, by id
  * @returns {Line} e.g. `Job failed`, `Fix login`, `exit 1`
  */
-const jobLine = event => {
+const jobLine = (event, titles) => {
   const kind = /** @type {TimelineKind} */ (JOB_EVENTS[event.type]);
   const step = event.data?.reason === 'held' ? 'held' : kind;
   const id = String(event.subject?.id ?? event.data?.jobId ?? '');
@@ -164,9 +171,10 @@ const jobLine = event => {
     kind,
     label: `Job ${step}`,
     step,
-    text: event.data?.title || undefined,
-    name: id,
-    note: jobNote(event),
+    text: event.data?.title || titles.get(id),
+    name: 'A job',
+    note: jobNote(event, titles),
+    jobId: id,
     href: subjectHref({ kind: 'job', id }),
     group: id ? `job:${id}` : null,
   };
@@ -263,9 +271,10 @@ const alertLine = event => {
  * What an event says in the activity feed.
  *
  * @param {LiveEvent} event - The event
+ * @param {Titles} [titles] - Known job titles, by id
  * @returns {Line} Its line
  */
-export const describeEvent = event => {
+export const describeEvent = (event, titles = new Map()) => {
   const data = event.data ?? {};
   switch (event.type) {
     case 'request.posted':
@@ -287,7 +296,7 @@ export const describeEvent = event => {
       return alertLine(event);
     default: {
       if (Object.hasOwn(JOB_EVENTS, event.type)) {
-        return jobLine(event);
+        return jobLine(event, titles);
       }
 
       return {

@@ -1,5 +1,4 @@
 .overview-panels {
-  --overview-panel-height: 22rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: 'agent' 'jobs' 'reviews' 'capacity' 'feed' 'alerts';
@@ -12,12 +11,28 @@
 .overview-hosts-header h2 {
   margin: 0;
 }
-.overview-panels > .card {
-  max-height: var(--overview-panel-height);
+/* The way to all of it ends every card, whatever its neighbours' height. */
+.card-more {
+  margin-top: auto;
+  padding-top: 0.6rem;
+  font-size: 0.85rem;
+}
+.card-more button {
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-color: var(--muted) var(--surface-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+}
+.card > header a.card-link,
+.card-more :is(a, button) {
+  color: var(--muted);
+  text-decoration: none;
+}
+.card > header a.card-link:hover,
+.card-more :is(a, button):hover {
+  color: var(--text);
+  text-decoration: underline;
 }
 .overview-panels > .card,
 .activity-card {
@@ -68,56 +83,81 @@
   padding: 0;
   margin: 0;
 }
-.review-chains li,
-.alert-preview .alert-item {
+.review-chains {
+  container-type: inline-size;
+}
+.review-chains li {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  height: 2.25rem;
-  white-space: nowrap;
+  gap: 0.15rem 0.35rem;
+  min-height: 2.25rem;
+  padding-block: 0.3rem;
   font-size: 0.875rem;
-  padding: 0;
-  margin: 0;
-  border: none;
 }
 .review-chains li + li,
 .alert-preview .alert-item + .alert-item {
   border-top: 1px solid var(--border);
 }
-.review-chains .truncate,
-.alert-preview .truncate {
+.review-chains .truncate {
   flex: 1;
   min-width: 0;
 }
-.review-chains .badge,
-.alert-preview .badge {
+@container (width < 24rem) {
+  .review-chains li {
+    flex-wrap: wrap;
+  }
+  .review-chains .truncate {
+    flex: 1 1 100%;
+  }
+}
+.review-chains .badge {
   margin: 0;
-  padding-inline: 0.35rem;
+}
+/* The title over its job and time, what to do at the right. */
+.alert-preview .alert-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.65rem;
+  margin: 0;
+  padding: 0.45rem 0;
+  border-inline-start: 0;
+  font-size: 0.875rem;
+}
+.alert-preview .alert-item > :is(svg, .button, button) {
+  grid-row: 1 / span 2;
 }
 .alert-preview .alert-item > svg {
   color: var(--stripe);
-  flex: none;
 }
-.alert-preview .alert-item :is(.button, button) {
-  max-width: 30%;
-  padding-inline: 0.35rem;
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.alert-preview .alert-item > .truncate {
+  grid-column: 2;
+  justify-self: start;
+}
+@media (max-width: 600px) {
+  .alert-preview .alert-item > .truncate {
+    white-space: normal;
+  }
+}
+.alert-meta {
+  display: flex;
+  grid-column: 2;
+  gap: 0.35em;
+  min-width: 0;
   white-space: nowrap;
 }
-@media (hover: hover) {
-  .review-chains li:not(:hover, :focus-within) .row-actions {
-    opacity: 0;
-  }
+.alert-meta > a {
+  color: inherit;
+  text-decoration: none;
+}
+.alert-meta > a:hover {
+  text-decoration: underline;
+}
+.alert-preview .alert-item > :is(.button, button) {
+  grid-column: 3;
 }
 .overview-reviews > p {
   margin: 0 0 0.25rem;
-}
-.overview-reviews > footer,
-.alert-preview > footer {
-  margin-top: auto;
-  padding-top: 0.5rem;
 }
 .overview-orchestrator .usage-windows,
 .overview-jobs .bar-list {
@@ -140,27 +180,20 @@
   --activity-row: 2.25rem;
   flex: 1 0 auto;
   display: grid;
-  grid-template-rows: minmax(
-      calc(var(--activity-min-rows, 8) * var(--activity-row)),
-      1fr
-    ) auto;
-  gap: 0.5rem;
 }
 .activity-body .timeline {
   grid-area: 1 / 1;
   display: grid;
   grid-auto-rows: var(--activity-row);
+  /* Room for a few rows, but none for events that do not exist. */
+  min-height: calc(
+    min(var(--activity-min-rows, 8), var(--activity-events, 8)) *
+      var(--activity-row)
+  );
   contain: size;
 }
 .activity-body .timeline.full {
   align-content: space-between;
-}
-.activity-body .empty {
-  grid-area: 1 / 1;
-  align-self: center;
-}
-.activity-body > a {
-  justify-self: start;
 }
 .activity-body a {
   text-decoration: none;
@@ -196,7 +229,6 @@
 /* The live indicator speaks for the feed under the title, so it sits beside
    the title rather than at the far end, where a card's actions go. */
 .card.activity-card > header {
-  min-height: var(--control-sm);
   justify-content: flex-start;
 }
 
@@ -292,6 +324,7 @@
   align-items: center;
   grid-auto-rows: minmax(1.7rem, auto);
   row-gap: 0.15rem;
+  margin-bottom: 0.25rem;
 }
 .pool-facts dt span {
   cursor: help;
@@ -310,10 +343,6 @@
   padding: 0;
   list-style: none;
   font-variant-numeric: tabular-nums;
-}
-.pool-jobs.limited {
-  max-height: calc(6 * var(--job-height));
-  overflow-y: auto;
 }
 .pool-jobs li {
   display: grid;
@@ -366,13 +395,6 @@
   color: var(--warn);
 }
 @container capacity (width < 640px) {
-  .kv.pool-facts {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: auto;
-  }
-  .kv.pool-facts dd {
-    margin-bottom: 0.45rem;
-  }
   .pool-jobs {
     --job-height: 5rem;
   }

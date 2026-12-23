@@ -18,7 +18,7 @@ listen:
   host: 127.0.0.1 # 0.0.0.0 in the container image
   port: 7700 # vespiary.socket holds host:port; run `vespiary install service` after a change
   trustProxy: false # true, or proxy addresses, behind a TLS reverse proxy
-socket: run/vespiary.sock # relative paths are under home
+socket: run/vespiary.sock # relative paths are under home; owner-only (0600). Keep it in a folder only the daemon's user can write to
 logLevel: info # fatal, error, warn, info, debug, trace, silent
 store:
   driver: sqlite # sqlite or postgres; inferred from url
@@ -59,6 +59,10 @@ seed: {} # see Seed below
   longer first segment at 64. An empty result becomes `node-` plus a short random ID. If the
   name is taken, Vespiary adds `-2`, `-3` and so on within the same limit. A registered node
   keeps its name across restarts and upgrades unless you set a name explicitly.
+- A name or id means one node. Names that differ only in case, Unicode form, the kind of dash or
+  invisible characters count as the same, and a name cannot be another node's id or read like one (`n_...`). A
+  node that sets such a `cluster.nodeName` keeps the name it has, or gets a free one when it is new,
+  and a satellite logs that. `vespiary nodes ls` shows every name.
 - `cluster.gpuCapacity` counts only jobs with the `gpu` label, which also count against
   `capacity`. Docker gives every such container all of the node's GPUs, so the default runs one at
   a time ([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).
@@ -276,7 +280,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | Key                                  | Default                  | Meaning                                                                                                             |
 | ------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | `providers.<id>.preferredModels`     | `[]`                     | Ordered model names. The first is the default for new jobs.                                                         |
-| `providers.<id>.enabled`             | `true`                   | `false` refuses jobs and the orchestrator role for this provider                                                    |
+| `providers.<id>.enabled`             | `true` except Perplexity | `false` refuses jobs and the orchestrator role for this provider                                                    |
 | `providers.<id>.extraArgs`           | `[]`                     | Arguments added to every run                                                                                        |
 | `providers.<id>.env`                 | `{}`                     | Non-secret environment variables for every run (keys go in accounts)                                                |
 | `providers.claude.command`           | `claude`                 | Claude Code binary                                                                                                  |
@@ -291,15 +295,18 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `providers.grok.model`               | `null`                   | Grok model                                                                                                          |
 | `providers.copilot.command`          | `copilot`                | GitHub Copilot CLI binary                                                                                           |
 | `providers.copilot.model`            | `null`                   | Copilot model, such as `gpt-5.3-codex`; Copilot's default without one ([providers.md](providers.md#github-copilot)) |
+| `providers.perplexity.enabled`       | `false`                  | Enable Perplexity jobs and roles after [setting up an API key](providers-perplexity.md)                             |
 | `providers.perplexity.model`         | `sonar-pro`              | Perplexity model, run through OpenCode ([providers.md](providers.md#perplexity))                                    |
 | `providers.ollama.command`           | `ollama`                 | Ollama binary, for detection ([providers.md](providers.md#local-models-ollama-and-mlx))                             |
 | `providers.ollama.url`               | `http://127.0.0.1:11434` | Origin of the Ollama server on each node                                                                            |
 | `providers.ollama.model`             | `null`                   | Ollama model, such as `qwen3-coder:30b`; a run without one is refused                                               |
 | `providers.ollama.maxConcurrentJobs` | `1`                      | Ollama jobs each node runs at once (one GPU serves one well)                                                        |
+| `providers.ollama.serverUser`        | unset                    | Who else may run the server on this machine, or `*` ([whose server is used](providers.md#whose-server-is-used))     |
 | `providers.mlx.command`              | `mlx_lm.server`          | mlx-lm's server binary, for detection                                                                               |
 | `providers.mlx.url`                  | `http://127.0.0.1:8080`  | Origin of `mlx_lm.server` on each node                                                                              |
 | `providers.mlx.model`                | `null`                   | MLX model, a Hugging Face repo such as `mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit`                            |
 | `providers.mlx.maxConcurrentJobs`    | `1`                      | MLX jobs each node runs at once                                                                                     |
+| `providers.mlx.serverUser`           | unset                    | As `providers.ollama.serverUser`, for `mlx_lm.server`                                                               |
 
 ### messaging
 
@@ -419,8 +426,12 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 - Repair of failed checks uses `mergeQueue.gateRepairAttempts` (0 to 5, default 0, which
   turns it off). It always needs a separate review of the repaired commit.
 - Recovery includes `mergeQueue.requeueOnMovedBase`, `mergeQueue.maxRetries` and
-  `mergeQueue.queueFixOnFailure`. Set `mergeQueue.staleDays` to retire approvals after
+  `mergeQueue.queueFixOnFailure`, which starts at most `mergeQueue.maxRepairAttempts` fix jobs for
+  the same work. Set `mergeQueue.staleDays` to retire approvals after
   1 to 3650 days (default 30).
+- Cleanup includes `mergeQueue.failedRetentionHours` (0 to 8760, default 72), after which failed
+  entries retire (0 keeps them), and `mergeQueue.historyDays` (1 to 3650, default 30), after which
+  finished entries leave the queue record.
 - Conflict repair includes `mergeQueue.conflicts` (on by default), `mergeQueue.repairModels`
   (cheap defaults when empty), `mergeQueue.maxRepairAttempts` (default 4) and
   `mergeQueue.requireLightweightReview` (on by default). `mergeQueue.autoLandAfterRepair`
@@ -468,14 +479,18 @@ The worktree hours, the normal log retention and the normal build cache come fro
 compression times and the caps under pressure and at critical are fixed.
 
 It removes worktrees with `git worktree remove`, never with `--force`, so a worktree with
-uncommitted changes, or whose commit is on no branch, tag or remote, stays. Named Docker volumes are
-never pruned.
+uncommitted changes, or whose commit is on no branch, tag or remote, stays. With an agent user, so
+do the worktrees of a project whose repository [is not closed to agents](security.md#agent-user),
+and the report says what to change. Named Docker volumes are never pruned.
 
 On the leader and on member nodes, a job folder (`jobs/<id>/`: prompt, result, status and logs)
 whose job the store does not know is taken for a job deleted from the history and removed on the
 next full pass. That includes jobs newer than a restored database backup, or every job after a
 store reset: copy `jobs/` aside before restoring an older backup if you want to keep those
 results. Satellites, whose store knows none of their jobs, only drop logs after the retention.
+
+A worktree with a submodule checked out stays too, since something in there could be uncommitted.
+Remove it yourself when you no longer need it.
 
 ### runners
 

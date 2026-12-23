@@ -46,43 +46,59 @@ export const ActiveQueue = {
     const menu = canvas.queryByRole('button', {
       name: `Actions for ${job.title}`,
     });
+    const card = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.jobs-table')
+    );
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+    await expect(canvas.getByText('Queued')).toBeVisible();
+    for (const tip of canvasElement.querySelectorAll('.tooltip[hidden]')) {
+      await expect(getComputedStyle(tip).display).toBe('none');
+    }
+    // A job that waits has nothing to run again.
+    await expect(
+      canvas.queryByRole('button', { name: /^Run again/ })
+    ).toBeNull();
     if (menu) {
       await userEvent.click(menu);
     }
     const cancel = await canvas.findByRole('button', {
       name: `Cancel job ${job.title}`,
     });
-    cancel.focus();
-    const hint = await canvas.findByRole('tooltip', { name: 'Cancel job' });
-    await expect(hint).toBeVisible();
     const actions = canvas.getAllByRole('button');
     await expect(actions.at(-1)).toBe(cancel);
-    const priority = canvas.getByRole('button', { description: 'Priority' });
-    const reorder = canvas.getByRole('group', { name: 'Reorder' });
-    const moves = within(reorder).getAllByRole('button');
+    await expect(
+      canvas.getByRole('button', { name: /^Priority of / })
+    ).toBeVisible();
+    const moves = canvas.getAllByRole('button', { name: /^Move / });
     await expect(moves).toHaveLength(4);
-    await expect(actions.indexOf(priority)).toBeLessThan(
-      actions.indexOf(moves[0])
-    );
-    for (const button of [priority, cancel, ...moves]) {
-      await expect(getComputedStyle(button).borderTopColor).toBe(
+    const reorder = canvas.queryByRole('group', { name: 'Reorder' });
+    if (reorder) {
+      cancel.focus();
+      const hint = await canvas.findByRole('tooltip');
+      await expect(hint).toHaveTextContent('Cancel job');
+      await expect(getComputedStyle(reorder).boxShadow).toContain('inset');
+      await expect(getComputedStyle(moves[1]).borderInlineStartColor).not.toBe(
         'rgba(0, 0, 0, 0)'
       );
+    } else {
+      // In the menu every entry has its words on a line of its own.
+      const tops = moves.map(move => move.getBoundingClientRect().top);
+      await expect(tops).toEqual([...new Set(tops)].toSorted((a, b) => a - b));
+      await expect(moves[0]).toHaveTextContent('Move to top');
+      await expect(cancel).toHaveTextContent('Cancel job');
+      cancel.focus();
     }
-    await expect(getComputedStyle(reorder).boxShadow).toContain('inset');
-    await expect(getComputedStyle(moves[1]).borderInlineStartColor).not.toBe(
-      'rgba(0, 0, 0, 0)'
-    );
     await userEvent.keyboard('{Enter}');
-    const dialog = await within(document.body).findByRole('dialog', {
+    const dialog = await within(document.body).findByRole('alertdialog', {
       name: `Cancel “${job.title}”?`,
     });
     await expect(
       within(dialog).getByRole('button', { name: 'Cancel job' })
     ).toBeVisible();
     await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Keep running' })
+      within(dialog).getByRole('button', { name: 'Keep job' })
     );
+    await waitFor(() => expect(menu ?? cancel).toHaveFocus());
   },
 };
 
@@ -115,7 +131,7 @@ const refreshDraft = (state, action) => {
       await userEvent.click(
         action === 'Model'
           ? canvas.getByRole('button', { name: /^Model of/ })
-          : canvas.getByRole('button', { description: action })
+          : canvas.getByRole('button', { name: /^Priority of / })
       );
       const dialog = await canvas.findByRole('dialog');
       const fields = within(dialog);
@@ -225,7 +241,7 @@ const queueDialog = (action, scroll) => ({
       }
       return;
     }
-    await userEvent.click(first.getByRole('button', { description: action }));
+    await userEvent.click(first.getByRole('button', { name: /^Priority of / }));
     const dialog = first.getByRole('dialog');
     if (!(dialog instanceof HTMLDialogElement)) {
       throw new Error('Expected a native dialog');
@@ -277,10 +293,14 @@ export const HistoryQueue = {
   play: async ({ canvasElement }) => {
     await expectAttached(canvasElement);
     const canvas = within(canvasElement);
-    const button = canvas.getByRole('button', { name: /5\.5.*Read-only/ });
-    await expect(button).toHaveAttribute('aria-disabled', 'true');
-    await userEvent.click(button);
-    await expect(canvas.queryByRole('dialog')).toBeNull();
+    // The model of a finished job is a fact, not a switched-off button.
+    await expect(canvas.queryByRole('button', { name: /5\.5/ })).toBeNull();
+    const model = canvas.getByText('5.5');
+    await expect(getComputedStyle(model).opacity).toBe('1');
+    const card = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.jobs-table')
+    );
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   },
   render: () =>
     html`<${JobsTable}
@@ -289,6 +309,158 @@ export const HistoryQueue = {
       projects=${[]}
       footer=${html`<${Pagination} page=${2} size=${50} total=${340} change=${() => {}} />`}
     />`,
+};
+
+const long = {
+  ...job,
+  title:
+    'Investigate why the merge queue keeps rebuilding the same speculative batch after a flaky integration check',
+  model: 'gpt-6.3-astra-codex',
+  effort: 'high',
+  createdAt: now - 3_000_000,
+  finishedAt: now - 1_000_000,
+  links: {
+    issues: [
+      {
+        title: 'Update the project overview',
+        path: 'example/dashboard',
+        host: 'github',
+        kind: 'issue',
+        key: '1289',
+        url: 'https://github.com/example/dashboard/issues/1289',
+        state: 'open',
+      },
+    ],
+  },
+};
+const longProject = {
+  id: 'web',
+  name: 'extraordinarily-long-project-name-for-the-dashboard',
+  sourceKind: 'github',
+};
+
+/**
+ * Renders a list of long jobs in a page whose width the story sets.
+ * @param {any[]} list - The jobs
+ * @param {Record<string, any>} [props] - What else the table gets
+ * @returns {StoryObj<typeof JobsTable>['render']} The page
+ */
+const longQueue = (list, props) => () =>
+  html`<div class="main">
+    <${JobsTable}
+      list=${list.map((item, i) => ({ ...long, id: `j_${i}`, ...item }))}
+      projects=${[longProject]}
+      reload=${() => {}}
+      ...${props}
+    />
+  </div>`;
+
+/**
+ * Checks the table at the widths a page has beside the sidebar.
+ * @param {HTMLElement} root - The story's root
+ * @param {number[]} widths - Page widths in CSS pixels
+ * @param {(card: HTMLElement, width: number) => Promise<void>} check - What
+ * holds at each
+ */
+const atWidths = async (root, widths, check) => {
+  const page = /** @type {HTMLElement} */ (root.querySelector('.main'));
+  const card = /** @type {HTMLElement} */ (page.querySelector('.jobs-table'));
+  for (const width of widths) {
+    page.style.width = `${width}px`;
+    await waitFor(() => {
+      expect(card.scrollWidth, `at ${width}px`).toBeLessThanOrEqual(
+        card.clientWidth
+      );
+      const cut = [...card.querySelectorAll('button, .badge')].filter(
+        control =>
+          control.checkVisibility() &&
+          control.getBoundingClientRect().right >
+            card.getBoundingClientRect().right
+      );
+      expect(cut, `at ${width}px`).toHaveLength(0);
+      // An issue's number shows whole.
+      for (const label of card.querySelectorAll('.reference-mark + span')) {
+        expect(label.scrollWidth, `at ${width}px`).toBeLessThanOrEqual(
+          label.clientWidth
+        );
+      }
+    });
+    await check(card, width);
+  }
+  page.style.width = '';
+};
+
+/**
+ * Long titles, a long project name and an issue: the row's buttons move into
+ * its menu before the table gets wider than its card, in every row at once.
+ *
+ * @type {StoryObj<typeof JobsTable>}
+ */
+export const LongQueue = {
+  render: longQueue(
+    [
+      { state: 'running', startedAt: now },
+      { state: 'queued', priority: 3 },
+      { state: 'queued', position: 2 },
+      { state: 'parked', priority: -2, title: 'Short' },
+    ],
+    { active: true }
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    const widths = [1060, 1126, 1180, 1280, 1000, 1500];
+    await atWidths(canvasElement, widths, async (_, width) => {
+      await waitFor(() => {
+        const menus = canvas.queryAllByRole('button', {
+          name: /^Actions for /,
+        });
+        expect(width === 1500 ? [0] : [0, 3]).toContain(menus.length);
+      });
+    });
+  },
+};
+
+/**
+ * Finished jobs on phones: title, state and menu keep their places on the
+ * first line whatever the state is, and what more there is goes below.
+ *
+ * @type {StoryObj<typeof JobsTable>}
+ */
+export const LongHistory = {
+  render: longQueue(
+    [
+      { state: 'failed', pushError: 'the branch is protected' },
+      { state: 'succeeded' },
+      { state: 'cancelled' },
+      { state: 'succeeded', title: 'Short' },
+    ],
+    {
+      active: false,
+      selection: { ids: new Set(['j_1']), pick: fn(), pickAll: fn() },
+    }
+  ),
+  play: async ({ canvasElement }) => {
+    await atWidths(canvasElement, [360, 390, 640], async card => {
+      const rights = new Set();
+      for (const row of card.querySelectorAll('.job-row')) {
+        /** @param {string} selector - Part of the row */
+        const box = selector =>
+          /** @type {HTMLElement} */ (
+            row.querySelector(selector)
+          ).getBoundingClientRect();
+        const title = box('.job-line a');
+        const state = box('.job-state > .badge');
+        const menu = box('.actions-cell button');
+        await expect(state.left).toBeGreaterThanOrEqual(title.right);
+        await expect(menu.left).toBeGreaterThanOrEqual(state.right);
+        // One line: the middle of the badge is the middle of the button.
+        await expect(
+          Math.abs(state.top + state.bottom - menu.top - menu.bottom)
+        ).toBeLessThan(4);
+        rights.add(Math.round(menu.right));
+      }
+      await expect(rights.size).toBe(1);
+    });
+  },
 };
 
 /**
@@ -333,21 +505,26 @@ export const Queued = {
   play: async ({ canvas }) => {
     const remove = canvas.getByRole('button', { name: 'Remove from queue' });
     await expect(remove).toHaveTextContent('Remove from queue');
-    await expect(canvas.getAllByRole('button').at(-1)).toBe(remove);
-    const moves = within(canvas.getByRole('group', { name: 'Reorder' }));
-    const [first, second] = moves.getAllByRole('button');
-    await expect(second.getBoundingClientRect().left).toBeCloseTo(
-      first.getBoundingClientRect().right,
-      0
+    const park = canvas.getByRole('button', { name: /^Park / });
+    const more = canvas.getByRole('button', { name: 'More actions' });
+    await expect(canvas.getAllByRole('button').at(-1)).toBe(more);
+    // One line, from the left like everything above it.
+    await expect(park.getBoundingClientRect().top).toBe(
+      remove.getBoundingClientRect().top
     );
+    await userEvent.click(more);
+    await expect(
+      canvas.getAllByRole('button', { name: /^Move / })
+    ).toHaveLength(4);
+    await userEvent.click(more);
     await userEvent.click(remove);
-    const dialog = await canvas.findByRole('dialog');
+    const dialog = await canvas.findByRole('alertdialog');
     await expect(dialog).toHaveTextContent('removes the job from the queue');
     await expect(
-      within(dialog).getByRole('button', { name: 'Keep running' })
+      within(dialog).getByRole('button', { name: 'Keep job' })
     ).toHaveFocus();
     await userEvent.keyboard('{Enter}');
-    await expect(canvas.queryByRole('dialog')).toBeNull();
+    await expect(canvas.queryByRole('alertdialog')).toBeNull();
   },
 };
 
@@ -361,6 +538,7 @@ export const Parked = {
     ).toHaveTextContent('Cancel');
     await expect(resume).not.toHaveClass('primary');
     await expect(resume).toHaveTextContent('Run again');
+    await userEvent.click(canvas.getByRole('button', { name: 'More actions' }));
     await expect(
       canvas.getByRole('button', { name: /^Priority of / })
     ).toBeVisible();
@@ -482,7 +660,7 @@ export const InDialog = {
     api.post = send;
     try {
       await userEvent.click(cancel);
-      const dialog = await canvas.findByRole('dialog', {
+      const dialog = await canvas.findByRole('alertdialog', {
         name: `Cancel “${job.title}”?`,
       });
       await expect(dialog).toHaveTextContent('stops any running work');
@@ -525,8 +703,61 @@ export const CancelledRow = {
       name: `Run again: ${job.title}`,
     });
     await expect(again).not.toHaveClass('primary');
-    again.focus();
-    const hint = await canvas.findByRole('tooltip', { name: 'Run again' });
-    await expect(hint).toBeVisible();
+    if (menu) {
+      await expect(again).toHaveTextContent('Run again');
+    } else {
+      again.focus();
+      const hint = await canvas.findByRole('tooltip');
+      await expect(hint).toHaveTextContent('Run again');
+    }
+  },
+};
+
+/** @type {StoryObj<typeof JobsTable>} */
+export const CancelInPlace = {
+  render: () => {
+    const rows = signal(
+      Array.from({ length: 36 }, (_, i) => ({
+        ...job,
+        id: `j_${i}`,
+        title: `Build ${i}`,
+        state: 'running',
+      }))
+    );
+    /** Simulate a fresh queue snapshot after cancellation. */
+    const Queue = () =>
+      html`<${JobsTable}
+          active
+          projects=${[]}
+          list=${rows.value}
+          reload=${async () => {
+            rows.value = rows.value.filter(row => row.id !== 'j_17');
+          }}
+        /><${ConfirmHost} />`;
+    return html`<${Queue} />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const original = api.post;
+    api.post = async () => ({});
+    try {
+      const button = canvas.getByRole('button', {
+        name: 'Cancel job Build 17',
+      });
+      const next = canvas.getByRole('button', { name: 'Cancel job Build 18' });
+      button.scrollIntoView({ block: 'center' });
+      const top = window.scrollY;
+      await expect(top).toBeGreaterThan(0);
+      await userEvent.click(button);
+      const dialog = await canvas.findByRole('alertdialog');
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Cancel job' })
+      );
+      await waitFor(() => expect(button).not.toBeInTheDocument());
+      await expect(next).toHaveFocus();
+      await expect(window.scrollY).toBe(top);
+    } finally {
+      api.post = original;
+    }
   },
 };

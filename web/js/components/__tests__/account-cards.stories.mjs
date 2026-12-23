@@ -14,7 +14,7 @@ const ACCOUNTS = [
   {
     id: 'a1',
     provider: 'claude',
-    label: 'Claude Code Sign in on the node',
+    label: 'Personal',
     authKind: 'cli_login',
     enabled: true,
     secret: { set: false },
@@ -24,7 +24,7 @@ const ACCOUNTS = [
   {
     id: 'a2',
     provider: 'codex',
-    label: 'OpenAI Codex Sign in on the node',
+    label: 'Work',
     authKind: 'cli_login',
     enabled: true,
     secret: { set: false },
@@ -51,6 +51,13 @@ const KINDS = [
     add: 'vespiary accounts add claude',
   },
   { group: 'agent', kind: 'codex', label: 'OpenAI Codex' },
+  {
+    group: 'agent',
+    kind: 'perplexity',
+    label: 'Perplexity',
+    add: 'vespiary accounts add perplexity --api-key -',
+    signIn: false,
+  },
 ];
 
 /** @type {Meta<typeof AccountCards>} */
@@ -97,10 +104,16 @@ export const Existing = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getAllByRole('listitem')).toHaveLength(3);
-    await expect(canvas.getAllByText('needs sign-in')).toHaveLength(1);
+    await expect(canvas.getAllByText('Needs sign-in')).toHaveLength(1);
+    // The icon says nothing the line below the name does not.
+    await expect(
+      canvas.getByRole('heading', { name: 'Personal' })
+    ).toBeVisible();
+    await expect(canvas.getByText('Claude Code · CLI sign-in')).toBeVisible();
+    await expect(canvasElement.querySelector('[tabindex="0"]')).toBeNull();
     await userEvent.click(
       canvas.getByRole('button', {
-        name: 'Sign in to OpenAI Codex Sign in on the node',
+        name: 'Sign in to Work',
       })
     );
     await expect(args.onSignIn).toHaveBeenCalledWith(ACCOUNTS[1]);
@@ -149,5 +162,31 @@ export const AddingAnAgent = {
     await expect(
       body.getByRole('button', { name: 'Add another account' })
     ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof AccountCards>} */
+export const PerplexityKey = {
+  render: () => html`<${IntegrationCatalogue} id="perplexity" />`,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const add = await body.findByRole('button', { name: 'Add Perplexity' });
+    await expect(
+      body.getByRole('link', { name: 'Create key' })
+    ).toHaveAttribute('href', 'https://console.perplexity.ai/project/keys');
+    await userEvent.click(add);
+    const dialog = within(
+      body.getByRole('dialog', { name: 'Connect Perplexity' })
+    );
+    const createKey = await dialog.findByRole('link', { name: 'Create key' });
+    await expect(createKey).toBeVisible();
+    await expect(dialog.getByLabelText(/^API key/)).toHaveAttribute(
+      'type',
+      'password'
+    );
+    await expect(dialog.getByText(/billed separately/)).toBeVisible();
+    await expect(
+      dialog.queryByRole('button', { name: 'Sign in' })
+    ).not.toBeInTheDocument();
   },
 };

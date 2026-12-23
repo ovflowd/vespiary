@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
-import { modelGroups } from '../lib/model-choices.mjs';
+import { modelEffort, modelGroups } from '../lib/model-choices.mjs';
 import { IconButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { usePlacement } from './tooltip.mjs';
@@ -10,7 +10,8 @@ import { usePrefixedId } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Catalogue, Choice} from '../lib/model-choices.mjs' */
-/** @typedef {{list?:Catalogue,value:string,choose:(id:string)=>void,refresh:()=>void,initial:string}} MenuProps */
+/** @import {Picker, PickerProps} from './model-popover.mjs' */
+/** @typedef {{list?:Catalogue,value:string,unset:{label:string,hint:string},choose:(id:string)=>void,refresh:()=>void,initial:string}} MenuProps */
 
 /**
  * Focus search once the nested popover has entered the top layer.
@@ -57,7 +58,7 @@ const Option = ({ model, id, selected, active, preferred, choose }) =>
       onClick=${() => choose(model.name)}
     >
       <span>
-        ${preferred && '★ '}${model.label || model.name || 'Provider default'}
+        ${preferred && '★ '}${model.label || model.name}
         ${model.context ? html`<small class="model-context">${contextSize(model.context)}</small>` : null}
         ${model.description && html`<small class="model-description truncate">${model.description}</small>`}
         ${model.disabledReason && html`<small>${model.disabledReason}</small>`}
@@ -160,7 +161,7 @@ const useSearch = ({ list, value, choose, initial }) => {
  * @returns {Markup} Pinned default, search results and custom entry
  */
 export const ModelMenu = props => {
-  const { list, value, choose, refresh } = props;
+  const { list, value, unset, choose, refresh } = props;
   const [custom, edit] = useState(false);
   const state = useSearch(props);
   /** @param {Choice} model - Catalogue row */
@@ -195,7 +196,7 @@ export const ModelMenu = props => {
       onKeyDown=${state.key}
     />
     <div role="listbox" aria-label="Models" id=${state.id}>
-      ${option({ name: '' })}
+      ${option({ name: '', label: unset.label })}
       <div class="model-results">
         ${state.groups.map(
           group =>
@@ -225,3 +226,63 @@ const MenuActions = ({ refresh, custom }) => html`
     />
   </div>
 `;
+
+/**
+ * @param {{props:PickerProps,picker:Picker}} options - Active chooser
+ * @returns {Markup} Model name and expandable search
+ */
+export const ModelControl = ({ props, picker }) => {
+  const { menu, showMenu, busy, change, unset } = picker;
+  const { list } = picker.listing;
+  const { value } = props;
+  const label = list?.models.find(model => model.name === value)?.label;
+  const name = value ? label || value : unset.label;
+  const disabled = busy || props.pending;
+  /** @param {KeyboardEvent} event - Type directly from the focused name */
+  const key = event => {
+    if (disabled || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      showMenu('');
+    } else if (event.key.length === 1 && event.key !== ' ') {
+      event.preventDefault();
+      showMenu(event.key);
+    }
+  };
+  return html`<button
+      type="button"
+      ref=${picker.modelButton}
+      class="small model-name"
+      aria-haspopup="listbox"
+      aria-controls=${menu !== null ? `${picker.id}-menu` : undefined}
+      aria-disabled=${disabled}
+      aria-expanded=${menu !== null}
+      onKeyDown=${key}
+      onClick=${() => !disabled && showMenu(menu === null ? '' : null)}
+    >
+      <span>${name}</span><${Icon} name="expandModel" />
+    </button>
+    ${!value && unset.hint && html`<small class="model-hint">${unset.hint}</small>`}
+    ${
+      menu !== null &&
+      html`<div
+        ref=${picker.dropdown}
+        id=${`${picker.id}-menu`}
+        class="model-dropdown"
+        popover="manual"
+        data-placement="below"
+      >
+        <${ModelMenu}
+          key=${props.provider}
+          initial=${menu}
+          list=${list}
+          unset=${unset}
+          value=${value}
+          choose=${(/** @type {string} */ model) => change(model, modelEffort(list, model, props.effort || ''))}
+          refresh=${() => picker.reload(picker.refresh + 1)}
+        />
+      </div>`
+    }`;
+};

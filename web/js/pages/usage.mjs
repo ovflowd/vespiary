@@ -1,11 +1,13 @@
+import { useState } from 'preact/hooks';
+
 import { LineChart } from '../components/chart.mjs';
 import { SelectField } from '../components/fields.mjs';
+import { RowCards } from '../components/row-cards.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { StatGrid } from '../components/stat-grid.mjs';
 import { TruncatedText } from '../components/truncated-text.mjs';
 import {
   Card,
-  DataTable,
   Empty,
   ErrorNotice,
   Loaded,
@@ -50,13 +52,13 @@ const GROUP_LABELS = /** @type {Record<string, string>} */ ({
 });
 
 const NUMBER_COLUMNS = [
-  'Input',
-  'Output',
-  'Cache r/w',
-  'Reasoning',
-  'Total',
-  'Cost',
-].map(label => ({ label, class: 'num' }));
+  { label: 'Input', class: 'num' },
+  { label: 'Output', class: 'num' },
+  { label: 'Cache r/w', class: 'num wide-only' },
+  { label: 'Reasoning', class: 'num wide-only' },
+  { label: 'Total', class: 'num' },
+  { label: 'Cost', class: 'num' },
+];
 
 /**
  * Token and cost totals of the period.
@@ -79,8 +81,12 @@ const Totals = ({ totals }) => {
   <//>`;
 };
 
+/** Many times all other tokens, so it flattens their lines. */
+const CACHE = 'Cache read';
+
 /**
- * Input, output, reasoning and cache-read tokens per day of the period.
+ * Input, output and reasoning tokens per day of the period, and the cache
+ * reads for whoever asks for them.
  *
  * @param {{ since: string }} props - The period
  * @returns {Markup} The card
@@ -90,6 +96,14 @@ const PerDay = ({ since }) => {
     signal => api.get(`/usage?by=day&since=${since}`, { signal }),
     [since]
   );
+  const [hidden, setHidden] = useState([CACHE]);
+  /** @param {string} name - Line of the legend */
+  const toggle = name =>
+    setHidden(
+      hidden.includes(name)
+        ? hidden.filter(item => item !== name)
+        : [...hidden, name]
+    );
   /** @type {any[]} */
   const days = (daily.data?.rows ?? []).toSorted(
     (/** @type {any} */ a, /** @type {any} */ b) =>
@@ -117,12 +131,15 @@ const PerDay = ({ since }) => {
                 values: days.map(row => row.reasoningTokens),
               },
               {
-                label: 'Cache read',
+                label: CACHE,
                 values: days.map(row => row.cacheReadTokens),
               },
             ]}
             summary=${`Tokens per day over ${days.length} days, ${compact(total)} in total`}
             format=${compact}
+            daily
+            hidden=${hidden}
+            toggle=${toggle}
           />`
     }
   <//>`;
@@ -151,7 +168,7 @@ const Limits = () => {
         on a subscription login.<//
       >`}
     >
-      <${DataTable}
+      <${RowCards}
         busy=${limits.loading}
         caption="Usage limits by account"
         columns=${['Account', 'Provider', 'Windows']}
@@ -160,8 +177,10 @@ const Limits = () => {
           record =>
             html`<tr>
               <th scope="row">${record.label ?? 'Node login (no account)'}</th>
-              <td>${providerLabel(record.provider)}</td>
-              <td><${UsageWindows} windows=${record.windows} /></td>
+              <td data-label="Provider">${providerLabel(record.provider)}</td>
+              <td data-label="Windows">
+                <${UsageWindows} windows=${record.windows} />
+              </td>
             </tr>`
         )}
       <//>
@@ -176,28 +195,33 @@ const Limits = () => {
  * grouping, and the tokens of the period
  * @returns {Markup} The table row
  */
-const UsageRow = ({ row, by, total }) =>
-  html`<tr>
+const UsageRow = ({ row, by, total }) => {
+  const key = row.key ?? 'unknown';
+  const name = by === 'provider' ? providerLabel(key) : key;
+  return html`<tr>
     <th scope="row">
-      <${TruncatedText} text=${row.key ?? 'unknown'}>
-        ${by === 'job' && row.key ? html`<a href=${href(jobPath(row.key))}>${row.key}</a>` : html`<span>${row.key ?? 'unknown'}</span>`}
+      <${TruncatedText} text=${name}>
+        ${by === 'job' && row.key ? html`<a href=${href(jobPath(row.key))}>${name}</a>` : html`<span>${name}</span>`}
       <//>
     </th>
-    <td>
+    <td data-label="Share">
       <${ShareBar}
-        label=${`Share of ${row.key ?? 'unknown'} in all tokens`}
+        label=${`Share of ${name} in all tokens`}
         value=${percentOf(totalTokens(row), total)}
       />
     </td>
-    <td class="num">${num(row.inputTokens)}</td>
-    <td class="num">${num(row.outputTokens)}</td>
-    <td class="num">
+    <td class="num" data-label="Input">${num(row.inputTokens)}</td>
+    <td class="num" data-label="Output">${num(row.outputTokens)}</td>
+    <td class="num wide-only" data-label="Cache r/w">
       ${num(row.cacheReadTokens)} / ${num(row.cacheWriteTokens)}
     </td>
-    <td class="num">${num(row.reasoningTokens)}</td>
-    <td class="num">${num(totalTokens(row))}</td>
-    <td class="num"><${UsageCost} totals=${row} /></td>
+    <td class="num wide-only" data-label="Reasoning">
+      ${num(row.reasoningTokens)}
+    </td>
+    <td class="num" data-label="Total">${num(totalTokens(row))}</td>
+    <td class="num" data-label="Cost"><${UsageCost} totals=${row} /></td>
   </tr>`;
+};
 
 /**
  * The group-by and period pickers, kept in the URL.
@@ -266,7 +290,7 @@ export const UsagePage = () => {
           empty=${!grouped.loading && rows.length === 0}
           fallback=${html`<${Empty} title="No usage recorded in this period" />`}
         >
-          <${DataTable}
+          <${RowCards}
             busy=${grouped.loading}
             caption=${`Usage by ${by}`}
             columns=${[label, 'Share', ...NUMBER_COLUMNS]}

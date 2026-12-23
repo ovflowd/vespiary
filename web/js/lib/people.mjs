@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api } from './api.mjs';
+import { CHAT_KINDS, PERSON_ACTIONS, ROLE_ACTIONS } from './constants.mjs';
 import { pageAllowed } from './rights.mjs';
 import { authState } from './session.mjs';
 
@@ -67,4 +68,84 @@ export const usePeople = needed => {
     };
   }, [viewer]);
   return loaded?.viewer === viewer ? loaded.people : undefined;
+};
+
+/** What each permission lets a person do. */
+const ACTION_WORDS = /** @type {Record<string, string>} */ ({
+  ask: 'ask questions',
+  request: 'request work',
+  approve: 'decide approvals',
+  queue: 'steer the queue',
+});
+
+const listFormat = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+
+/** @param {string} what - A kind of thing
+ * @param {string[]} names - Those a person is limited to
+ * @returns {string} e.g. `the projects api and web`, or `no project` */
+const named = (what, names) =>
+  names.length === 0
+    ? `no ${what}`
+    : `the ${what}${names.length === 1 ? '' : 's'} ${listFormat.format(names)}`;
+
+/**
+ * Where rights of a person's own hold. An empty list allows nothing, so it is
+ * said on its own instead of left out.
+ *
+ * @param {any} own - Permissions from GET /people
+ * @returns {string} e.g. `, only in groups, but for no project`
+ */
+const limitsText = own => {
+  /** @type {[string, string, string[]][]} */
+  const lists = [
+    ['in', 'channel', own.channels],
+    ['for', 'project', own.projects],
+  ];
+  const scopes = lists.filter(([, , names]) => names);
+  /** @param {boolean} empty - Whether to take the lists that allow nothing */
+  const phrases = empty =>
+    scopes
+      .filter(([, , names]) => (names.length === 0) === empty)
+      .map(([word, what, names]) => `${word} ${named(what, names)}`);
+  const only = phrases(false);
+  if (own.chats.length < CHAT_KINDS.length) {
+    only.unshift(own.chats[0] === 'dm' ? 'in direct messages' : 'in groups');
+  }
+  const never = phrases(true);
+
+  return [
+    only.length > 0 && `, only ${listFormat.format(only)}`,
+    never.length > 0 && `, but ${listFormat.format(never)}`,
+  ]
+    .filter(Boolean)
+    .join('');
+};
+
+/**
+ * What a person can do and where, in a sentence.
+ *
+ * @param {any} person - A person from GET /people
+ * @returns {string} Such as "Can ask questions and send requests, only in
+ * direct messages and for the project web. Set for this person, not by a role."
+ */
+export const permissionsText = person => {
+  const own = person.roles.includes('owner') ? null : person.permissions;
+  /** @type {string[]} */
+  const actions =
+    own?.actions ??
+    PERSON_ACTIONS.filter((/** @type {string} */ action) =>
+      person.roles.some((/** @type {string} */ role) =>
+        ROLE_ACTIONS[role]?.includes(action)
+      )
+    );
+  const does =
+    actions.length === 0
+      ? 'only read the dashboard'
+      : listFormat.format(
+          actions.map(action => ACTION_WORDS[action] ?? action)
+        );
+
+  return own
+    ? `Can ${does}${limitsText(own)}. Set for this person, not by a role.`
+    : `Can ${does}.`;
 };

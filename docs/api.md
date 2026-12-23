@@ -11,8 +11,9 @@ to reach it, sign in and follow its conventions, and lists every route; the
 a `status`, a `queuedBehind` count and `unchanged`, which is true if a retry can only repeat the
 last failure. During parallel preparation, `stackedOn` identifies the previous job. A `direct`
 candidate keeps the reviewed SHA. A queue that paused itself because the base fails has a
-`pauseReason`. Optional
-`history` records preparation details. `batchWith` lists the other members of a batch, and
+`pauseReason`. Optional `history` records preparation details. `overlap` counts the `files` of a
+change and how many the target already holds (`contained`). `failedAt` and `leftAt` say when an
+entry failed or left. `batchWith` lists the other members of a batch, and
 `gate` holds the attempts, jobs and last result of a check repair. See
 [merge queue](merge-queue.md).
 
@@ -115,8 +116,9 @@ in their projects only. Refused, a session gets 403; without one, a route answer
 
 **Errors** look like `{ "error": { "code": "E_NOT_FOUND", "message": "..." } }`, with the HTTP
 status of the code: `E_INVALID` 400, `E_UNAUTHENTICATED` 401, `E_FORBIDDEN` 403, `E_NOT_FOUND` 404,
-`E_CONFLICT` 409, `E_RATE_LIMITED` 429, `E_INTERNAL` 500 and `E_UNAVAILABLE` 503. A body or query
-that fails its schema is an `E_INVALID` with the issues in `details`.
+`E_CONFLICT` 409, `E_RATE_LIMITED` 429, `E_INTERNAL` 500 and `E_UNAVAILABLE` 503, which says in
+`Retry-After` when to ask again. A body or query that fails its schema is an `E_INVALID` with the
+issues in `details`.
 
 **Limits.** TCP clients may make 600 requests a minute per address. The socket has no limit. A JSON
 body may be up to 1 MiB.
@@ -240,6 +242,7 @@ The queue in the order it runs, and the controls that queue, move, park and canc
 | `POST /jobs/:id/move`      | may queue               | Move a job up or down the queue                                     |
 | `POST /jobs/:id/model`     | may queue               | Set a job's model                                                   |
 | `PATCH /jobs/:id/model`    | may queue               | Change fields of a queued job's target                              |
+| `POST /jobs/:id/node`      | admin                   | Choose the node of a waiting job                                    |
 | `POST /jobs/:id/priority`  | may queue               | Set a job's priority                                                |
 
 ### Jobs

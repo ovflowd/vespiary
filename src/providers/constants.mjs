@@ -1,5 +1,7 @@
 /** @import { KeyCheck } from './types.d.ts' */
 
+/** @typedef {KeyCheck & {errors?: Partial<Record<number, string>>}} ProviderKeyCheck */
+
 /** How long a `--version`, `--help` or login status probe may run. */
 export const DETECT_TIMEOUT_MS = 15_000;
 
@@ -71,7 +73,7 @@ const anthropicHeaders = key => ({
  * Model-list endpoints per provider: cheap, authenticated, and they spend no
  * tokens.
  *
- * @type {Readonly<Record<string, KeyCheck>>}
+ * @type {Readonly<Record<string, ProviderKeyCheck>>}
  */
 export const KEY_CHECKS = Object.freeze({
   claude: {
@@ -84,6 +86,12 @@ export const KEY_CHECKS = Object.freeze({
   perplexity: {
     url: 'https://api.perplexity.ai/v1/models',
     headers: bearerHeaders,
+    errors: {
+      401: 'Perplexity rejected the API key (HTTP 401). Check that it is active in your API project.',
+      402: 'Perplexity requires API credits (HTTP 402). Check your project billing in the API Console.',
+      403: 'Perplexity denied access (HTTP 403). Check your API key and project permissions.',
+      429: 'Perplexity rate limit reached (HTTP 429). Try again later.',
+    },
   },
 });
 
@@ -172,3 +180,13 @@ export const LOGIN_TMUX_LINES = 500;
 
 /** How long stopping a sign-in's CLI may take before it is killed. */
 export const LOGIN_STOP_GRACE_MS = 2_000;
+
+/**
+ * @param {string} provider - Provider id
+ * @param {string} authKind - Account authentication method
+ * @returns {string|null} Guidance for unsupported methods
+ */
+export const accountAuthError = (provider, authKind) =>
+  provider === 'perplexity' && authKind !== 'api_key'
+    ? 'Perplexity requires a project API key from the API Console.'
+    : null;

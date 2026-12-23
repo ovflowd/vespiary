@@ -21,6 +21,7 @@ export function checkOutput() {
   const stdout = createHash('sha256');
   const stderr = createHash('sha256');
   let tail = '';
+  let errors = '';
   return {
     /** @param {Buffer} chunk - Standard output */
     output(chunk) {
@@ -30,7 +31,10 @@ export function checkOutput() {
     /** @param {Buffer} chunk - Diagnostic output */
     error(chunk) {
       stderr.update(chunk);
+      errors = (errors + chunk.toString()).slice(-TAIL_LIMIT);
     },
+    /** What standard output and standard error ended with. */
+    ends: () => [tail, errors],
     /** @param {number} code - Check exit code */
     result(code) {
       if (code === 0) {

@@ -2,16 +2,14 @@ import { useState } from 'preact/hooks';
 
 import { Modal } from '../../components/dialog.mjs';
 import { names } from '../../components/relations.mjs';
-import { Tooltip } from '../../components/tooltip.mjs';
 import {
   JobTitle,
   TruncatedText,
   workTitle,
 } from '../../components/truncated-text.mjs';
-import { StateBadge } from '../../components/ui.mjs';
-import { ago } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { commonModel, commonState, RelationList } from './relation-list.mjs';
 
 /** @type {Record<string,string>} */
 const plurals = {
@@ -21,9 +19,21 @@ const plurals = {
   reviewOf: 'reviews',
   rerunOf: 'reruns',
   retryOf: 'retries',
-  references: 'references',
-  dependsOn: 'dependencies',
 };
+
+/** @type {Record<string,string>} */
+const pointsTo = {
+  parent: 'Part of',
+  followUpOf: 'Follow-up to',
+  fixOf: 'Fixes',
+  rerunOf: 'Runs again',
+  retryOf: 'Retries',
+  references: 'Refers to',
+  dependsOn: 'Depends on',
+};
+
+/** @type {Record<string,string>} */
+const pointedAt = { references: 'Referenced by', dependsOn: 'Needed by' };
 
 /** @param {any} job - Current job */
 function parentChain(job) {
@@ -65,18 +75,16 @@ function groupLabel(job, first, sent, count) {
     const round = job.metadata?.reviewRound;
     return `Reviews this work${round ? `, round ${round}` : ''}`;
   }
-  let label = names[kind] ?? 'Relation';
-  if (!sent && kind === 'fixOf') {
-    label = 'Fixed by';
-  } else if (!sent && kind === 'references') {
-    label = 'Referenced by';
+  const label = (sent ? pointsTo : pointedAt)[kind];
+  if (label || (sent && kind !== 'reviewOf')) {
+    return [label ?? 'Related to', count > 1 && `${count} jobs`]
+      .filter(Boolean)
+      .join(' ');
   }
   if (count > 1) {
-    label = `${count} ${plurals[kind] ?? 'relations'}`;
-  } else if (kind === 'reviewOf' && first.round) {
-    label = `Reviewed in round ${first.round}`;
+    return `${count} ${plurals[kind] ?? 'relations'}`;
   }
-  return label;
+  return kind === 'fixOf' ? 'Fixed by' : (names[kind] ?? 'Relation');
 }
 
 /** @param {any} job - Current job
@@ -96,44 +104,53 @@ function relationGroups(job, parent) {
   const incoming = job.relatedJobs ?? [];
   const outgoingRows = new Set(outgoing);
   const groups = Map.groupBy([...outgoing, ...incoming], row => {
-    const sent = outgoingRows.has(row);
-    const target = sent ? row.id : job.id;
     const review = row.type === 'references' && row.kind === 'review';
     return JSON.stringify([
       relationKind(row),
-      (review && row.reviewTarget) || target,
-      sent,
+      review && row.reviewTarget,
+      outgoingRows.has(row),
     ]);
   });
+  const own = workTitle(job.title ?? '', job.autopilot?.rootTitle);
   return [...groups.values()].map(rows => {
-    const first = rows[0];
+    const [first] = rows;
     const sent = outgoingRows.has(first);
-    const target =
-      sent || (first.type === 'references' && first.kind === 'review')
-        ? first
-        : job;
-    const label = groupLabel(job, first, sent, rows.length);
-    const states = [...Map.groupBy(rows, row => row.state)]
-      .filter(([state]) => state)
-      .map(([state, matches]) => `${matches.length} ${state}`)
-      .join(', ');
-    const title = workTitle(
-      target.title ?? target.id,
-      target.autopilot?.rootTitle
-    );
     return {
       rows,
+      label: groupLabel(job, first, sent, rows.length),
+      // Reviews carry the title of the work, which can be another job's.
+      subject:
+        first.type === 'references' && first.kind === 'review'
+          ? workTitle(first.title ?? '')
+          : own,
+      own,
       sent,
-      title,
-      label: [
-        label,
-        title !== workTitle(job.title, job.autopilot?.rootTitle) && title,
-        !reviewsWork(first, sent) && states,
-      ]
-        .filter(Boolean)
-        .join(' · '),
+      quiet: reviewsWork(first, sent),
     };
   });
+}
+
+/** @typedef {ReturnType<typeof relationGroups>[number]} Group */
+
+/** @param {Group} group - Jobs with the same relation
+ * @returns {string} What the closed list says about them */
+function summaryOf({ rows, label, subject, own, sent, quiet }) {
+  const [first] = rows;
+  const only = rows.length === 1;
+  const states = [...Map.groupBy(rows, row => row.state)]
+    .filter(([state]) => state)
+    .map(([state, { length }]) =>
+      only ? state : `${length === rows.length ? 'all' : length} ${state}`
+    );
+  const title =
+    only && sent && !quiet && subject === own && workTitle(first.title ?? '');
+  return [
+    title ? `${label} ${title}` : label,
+    subject !== own && subject,
+    !quiet && states.join(', '),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** @param {{job:any}} props - Current job */
@@ -152,7 +169,7 @@ export function HeaderRelations({ job }) {
     0
   );
   const summary =
-    summaries.length === 1 ? summaries[0].label : `${count} relations`;
+    summaries.length === 1 ? summaryOf(summaries[0]) : `${count} relations`;
   return html`<div
     class="job-header-context control-row small"
     data-size="small"
@@ -177,58 +194,54 @@ export function HeaderRelations({ job }) {
     <${Modal}
       open=${Boolean(panel)}
       title=${panel === 'ancestors' ? 'Parent chain' : 'Job relations'}
+      class="job-relations"
       onClose=${() => setPanel('')}
     >
       ${
         panel === 'ancestors'
-          ? html`<ol class="job-relation-list">
-              ${middle.map(row => html`<li key=${row.id}><${JobTitle} job=${row} href=${href(jobPath(row.id))} /><${StateBadge} state=${row.state} /></li>`)}
-            </ol>`
-          : panel === 'relations' &&
-            html`<div class="job-relation-groups">
-              <${RelationGroups} job=${job} groups=${summaries} />
-            </div>`
+          ? html`<${RelationList}
+              ordered
+              rows=${middle}
+              common="succeeded"
+              model=${commonModel(middle)}
+            />`
+          : html`<${RelationGroups} job=${job} groups=${summaries} />`
       }
     <//>
   </div>`;
 }
 
-/** @param {{job:any, groups:ReturnType<typeof relationGroups>}} props - Grouped relation rows */
+/** @param {Group} group - Jobs with the same relation
+ * @param {{state:string,count:number}} common - State most of them share
+ * @returns {string} What the rows below do not say */
+function headingOf({ rows, label, subject, own }, { state, count }) {
+  const rounds = rows.some(row => row.round);
+  const shared = count === rows.length ? `all ${state}` : `${count} ${state}`;
+  return [label, rounds && subject !== own && subject, count > 0 && shared]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** @param {{job:any, groups:Group[]}} props - Grouped relations */
 function RelationGroups({ job, groups }) {
-  return groups.map(
-    ({ rows, sent, title, label }) =>
-      html`<section>
-        <h3>${label}</h3>
-        <ul class="job-relation-list">
-          ${rows.map(row => {
-            const round = !reviewsWork(row, sent) && row.round;
-            const name = workTitle(row.title ?? row.id);
-            const known =
-              row.title &&
-              (name === title ||
-                name === workTitle(job.title, job.autopilot?.rootTitle));
-            return html`<li key=${row.id}>
-              ${
-                known
-                  ? html`<${Tooltip}
-                      content=${row.originalTitle ?? row.title}
-                      toggleOnClick=${false}
-                      ><a href=${href(jobPath(row.id))}
-                        >${round ? `Round ${round}` : `#${row.id.slice(-8)}`}</a
-                      ><//
-                    >`
-                  : html`<${JobTitle}
-                      job=${row}
-                      href=${href(jobPath(row.id))}
-                    />`
-              }
-              <${StateBadge} state=${row.state} />
-              <span class="small muted"
-                >${[row.model, row.createdAt && ago(row.createdAt)].filter(Boolean).join(' · ')}</span
-              >
-            </li>`;
-          })}
-        </ul>
-      </section>`
-  );
+  const model = commonModel(groups.flatMap(group => group.rows));
+  const { merge, bases = [] } = job;
+  const entry = {
+    base: merge?.base,
+    target: merge?.target ?? (bases.length === 1 ? bases[0] : undefined),
+  };
+  return groups.map(group => {
+    const { rows, subject } = group;
+    const common = commonState(rows);
+    return html`<section>
+      <h3>${headingOf(group, common)}</h3>
+      <${RelationList}
+        rows=${rows}
+        common=${common.state}
+        model=${model}
+        subject=${subject}
+        entry=${entry}
+      />
+    </section>`;
+  });
 }

@@ -178,8 +178,32 @@ const registerRerun = (io, queue) => {
 };
 
 /**
+ * Registers `queue node`: where a waiting job runs.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} queue - The `queue` command
+ * @returns {void}
+ */
+const registerNode = (io, queue) => {
+  const node = queue
+    .command('node')
+    .argument('<id>', JOB_ID)
+    .argument('<node|any>', 'node id, or any')
+    .description('choose the node of a waiting job');
+  bind(io, clientOptions(node), async (ctx, id, where) => {
+    const client = await ctx.client();
+    const job = await client.post(`/jobs/${enc(id)}/node`, {
+      nodeId: where === 'any' ? null : where,
+    });
+    ctx.out.result(job, () =>
+      ctx.out.success(`${job.id} runs on ${job.nodeAffinity ?? 'any node'}`)
+    );
+  });
+};
+
+/**
  * Registers the commands that change queued jobs: state changes, `rerun`,
- * `move`, `prio` and `clear`.
+ * `move`, `node`, `prio` and `clear`.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} queue - The `queue` command
@@ -215,6 +239,8 @@ export const registerQueueChanges = (io, queue) => {
       ctx.out.success(`${job.id} ${job.provider} ${job.model ?? 'default'}`)
     );
   });
+
+  registerNode(io, queue);
 
   const prio = queue
     .command('prio')

@@ -12,7 +12,8 @@ import { digest } from '../queue-policy.mjs';
 import { group } from '../queue-summary.mjs';
 import { repository } from './merge-repo.mjs';
 
-/** @import {Job} from '#services/types.d.ts' */
+/** @import {Job,JobFailure} from '#services/types.d.ts' */
+/** @typedef {JobFailure|undefined} MaybeEnd */
 
 const actor = { by: 'test' };
 
@@ -24,8 +25,9 @@ export async function lab(t, policy) {
   const { source, run } = await repository(t.paths.home);
   const { projects, queue, jobs } = t.services;
   /** Scripted parts. Checks see the tested commit, a repair edits the failing
-   * checkout, and a push can fail. No result means that the worker crashed.
-   * @type {{authorize?:()=>Promise<void>,check:(ref:string,job:Job)=>Promise<string|undefined>,crash?:string,repair?:(job:Job)=>Promise<void>,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
+   * checkout, a node can sign, and a push can fail. No result means that the worker crashed. `end` fails a job
+   * before it does anything.
+   * @type {{authorize?:()=>Promise<void>,check:(ref:string,job:Job)=>Promise<string|undefined>,crash?:string,end?:(job:Job)=>MaybeEnd|Promise<MaybeEnd>,repair?:(job:Job)=>Promise<void>,signing?:string[][],problem?:string,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
   const hooks = {
     check: async () => 'ok',
     verdict: async () => 'APPROVED',
@@ -157,6 +159,7 @@ export async function lab(t, policy) {
         workspace: { root, isGit: true, branch, baseCommit },
         job,
         gitUser: { name: 'Queue', email: 'queue@example.org' },
+        signing: hooks.signing,
       })
     );
     const { error: failure, ...evidence } = result;
@@ -178,6 +181,11 @@ export async function lab(t, policy) {
   /** @param {Job & {leaseToken:string}} job - Leased worker
    * @param {(job:Job)=>Promise<string|undefined>} [reply] - Model answers */
   async function perform(job, reply) {
+    const ended = await hooks.end?.(job);
+    if (ended) {
+      await queue.fail(job.id, job.leaseToken, ended);
+      return;
+    }
     /** @type {object} */
     let metadata = { baseCommit: job.baseRef };
     let text = await reply?.(job);
@@ -199,7 +207,11 @@ export async function lab(t, policy) {
       error = text ? undefined : 'lease expired: node stopped heartbeating';
     } else if (!text) {
       const result = await hooks.check(String(job.baseRef), job);
-      metadata = { ...metadata, mergeReport: result && [result] };
+      metadata = {
+        ...metadata,
+        mergeReport: result && [result],
+        checkProblems: [hooks.problem ?? ''],
+      };
       error = result ? undefined : (hooks.crash ?? 'Setup failed');
     }
     if (error) {

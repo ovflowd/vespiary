@@ -79,7 +79,8 @@ const layout = count => ({
         if (button !== remove) {
           await expect(bounds.width).toBe(square);
           await expect(bounds.width).toBeCloseTo(bounds.height, 1);
-          await expect(button).toHaveAttribute('aria-describedby');
+          // Its name is in its text: the tooltip shows it and adds nothing.
+          await expect(button).not.toHaveAttribute('aria-describedby');
         }
       }
       await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
@@ -100,6 +101,14 @@ const layout = count => ({
         await expect(overflow.at(-1)).toHaveAccessibleName(
           actions[count - 2][0]
         );
+        const [first, second] = overflow.map(entry =>
+          entry.getBoundingClientRect()
+        );
+        if (second) {
+          await expect(second.top).toBeGreaterThanOrEqual(first.bottom);
+          await expect(second.left).toBe(first.left);
+        }
+        await expect(menu.scrollWidth).toBeLessThanOrEqual(menu.clientWidth);
         for (const button of overflow) {
           const label = /** @type {HTMLElement} */ (
             button.querySelector('.card-action-label')
@@ -108,6 +117,8 @@ const layout = count => ({
           await expect(getComputedStyle(label).clip).toBe('auto');
         }
         overflow[0].focus();
+        await userEvent.keyboard('{ArrowUp}');
+        await expect(overflow.at(-1)).toHaveFocus();
         await userEvent.keyboard('{Escape}');
         await expect(more).toHaveFocus();
         await expect(menu).not.toBeVisible();

@@ -10,6 +10,7 @@ import { FitBadge, ModelCard } from '../model-catalogue.mjs';
 import { Installations, PullProgress } from '../model-installation.mjs';
 import { InstalledModels } from '../model-inventory.mjs';
 import { TermsHost } from '../terms.mjs';
+import { openFilters } from './open-filters.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -172,9 +173,9 @@ export const Catalogue = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Fits 1 of 2 nodes' })
     );
-    await expect(
-      canvas.getByRole('button', { name: 'node-1: GPU + CPU' })
-    ).toHaveAccessibleDescription(/partly on node-1's CPU/);
+    await expect(canvas.getByText('node-1: GPU + CPU')).toHaveTextContent(
+      /partly on node-1's CPU/
+    );
 
     canvas.getByRole('button', { name: 'Install qwen3:30b' }).click();
     await expect(args.onInstall).toHaveBeenCalledWith(QWEN3.variants[1]);
@@ -195,7 +196,7 @@ export const PhoneLayout = {
     const tag = within(table).getByText(QWEN3_MLX.variants[0].id).closest('th');
     await expect(tag).toHaveAttribute('scope', 'row');
     await expect(getComputedStyle(tag?.parentElement ?? table).display).toBe(
-      'grid'
+      'flex'
     );
     await expect(canvasElement.scrollWidth).toBe(canvasElement.clientWidth);
     await expect(scroller.scrollWidth).toBe(scroller.clientWidth);
@@ -339,6 +340,10 @@ export const ModelDetails = {
     const tab = canvas.getByRole('tab', { name: 'Overview' });
     await userEvent.click(tab);
     await userEvent.tab();
+    // The tabs without room are in a list before the panel.
+    if (document.activeElement?.tagName === 'SELECT') {
+      await userEvent.tab();
+    }
     await expect(panel).toHaveFocus();
     await expect(getComputedStyle(panel).outlineStyle).toBe('solid');
     await userEvent.click(
@@ -519,9 +524,7 @@ export const ConfirmInstall = {
         const dialog = await canvas.findByRole('dialog', {
           name: `Install ${model}?`,
         });
-        await expect(dialog).toHaveTextContent(
-          `Download ${size} to node-1 (n1).`
-        );
+        await expect(dialog).toHaveTextContent(`Download ${size} to node-1.`);
         await expect(pull).toHaveBeenCalledTimes(count);
         const closed = new Promise(resolve =>
           dialog.addEventListener('close', resolve, { once: true })
@@ -574,7 +577,7 @@ export const ManyNodes = {
       canvas.getAllByRole('button', { name: '6 nodes' })
     ).toHaveLength(2);
     await expect(
-      canvas.getByText(/No local models on worker-6, worker-7/)
+      canvas.getByText(/No local models on worker-6, -7/)
     ).toBeVisible();
   },
 };
@@ -600,6 +603,13 @@ export const NoModels = {
       nodeId=""
       install=${fn()}
     />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('No installed models')).toBeVisible();
+    await expect(canvas.queryByText(/No local models/)).toBeNull();
+    await expect(
+      canvas.getByRole('button', { name: 'Install on…' })
+    ).toBeVisible();
+  },
 };
 /** @type {StoryObj<typeof ModelCard>} */
 export const FiltersActive = {
@@ -607,6 +617,7 @@ export const FiltersActive = {
   render: BrowseModels.render,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await openFilters(canvasElement);
     const capability = await canvas.findByRole('button', {
       name: /Capability · Any/,
     });
@@ -637,9 +648,7 @@ export const PullElsewhereWhileFiltered = {
     await expect(
       canvas.getByRole('progressbar', { name: 'Pulling qwen3:30b' })
     ).toBeVisible();
-    await expect(
-      canvas.getByText('mac (n2)', { selector: 'strong' })
-    ).toBeVisible();
+    await expect(canvas.getByText('mac', { selector: 'strong' })).toBeVisible();
   },
 };
 
@@ -716,9 +725,7 @@ export const ReviewRemoval = {
     const summaries = await canvas.findAllByRole('button', { name: '2 nodes' });
     await userEvent.click(summaries[0]);
     const nodes = within(canvas.getByRole('group', { name: '2 nodes' }));
-    await expect(
-      nodes.getByRole('button', { name: 'node-1 (n2)' })
-    ).toHaveAccessibleDescription(/Pulled/);
+    await expect(nodes.getByText('node-1 (n2)')).toHaveTextContent(/Pulled/);
     await userEvent.keyboard('{Escape}');
     for (const id of ['n1', 'n2']) {
       const more = await canvas.findByRole('button', {
@@ -740,7 +747,7 @@ export const ReviewRemoval = {
       await userEvent.click(
         canvas.getByRole('button', { name: 'Review removal' })
       );
-      const confirm = await canvas.findByRole('dialog', {
+      const confirm = await canvas.findByRole('alertdialog', {
         name: 'Remove qwen3:8b?',
       });
       await expect(confirm).toHaveTextContent(`deleted from ${label}`);
@@ -846,9 +853,7 @@ export const ThirtyNodes = {
     await expect(list.firstElementChild).toHaveTextContent('node-30: GPU');
     await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
     await userEvent.tab();
-    await expect(
-      within(panel).getByRole('button', { name: 'node-30: GPU' })
-    ).toHaveFocus();
+    await expect(list).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     await expect(trigger).toHaveFocus();
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');

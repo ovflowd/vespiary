@@ -10,6 +10,7 @@ import { boundNode } from './binding.mjs';
 
 /** @import { IncomingMessage } from 'node:http' */
 /** @import { Duplex } from 'node:stream' */
+/** @import { FailureThrottle } from '#api/auth/types.d.ts' */
 /** @import { Auth } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { NodeTunnel, TunnelPeer } from './types.d.ts' */
@@ -86,7 +87,7 @@ const forwardedHeaders = req => {
  * @param {IncomingMessage} req - The upgrade request
  * @returns {Promise<TunnelPeer>} The node and how to call the API as it
  */
-export const authenticateTunnel = async (ctx, req) => {
+const authenticateTunnel = async (ctx, req) => {
   const match = BEARER.exec(req.headers.authorization ?? '');
 
   if (!match?.[1]) {
@@ -110,6 +111,33 @@ export const authenticateTunnel = async (ctx, req) => {
     headers: forwardedHeaders(req),
     ip: req.socket.remoteAddress ?? '',
   };
+};
+
+/**
+ * The node opening a tunnel (`authenticateTunnel`). Failed logins are throttled
+ * per address, and only they are: behind a reverse proxy every node comes from
+ * the same address as any stranger, whose failures must not keep it out.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FailureThrottle} throttle - The failed logins
+ * @param {IncomingMessage} req - The upgrade request
+ * @returns {Promise<TunnelPeer>} The node and how to call the API as it
+ */
+export const loginTunnel = async (ctx, throttle, req) => {
+  try {
+    const peer = await authenticateTunnel(ctx, req);
+
+    return peer;
+  } catch (error) {
+    if (isVespiaryError(error)) {
+      const ip = req.socket.remoteAddress ?? '';
+
+      throttle.check(ip);
+      throttle.fail(ip);
+    }
+
+    throw error;
+  }
 };
 
 /**

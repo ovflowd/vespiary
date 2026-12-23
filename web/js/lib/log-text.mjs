@@ -20,7 +20,7 @@ const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
 
 /** Token formats known by their prefix, including Vespiary bearer tokens. */
 const KNOWN_TOKENS =
-  /\b(?:(?:vsp_[a-z]+_[a-z0-9]+_|gh[pousr]_|github_pat_|glpat-|gloas-|hf_)[\w-]+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
+  /\b(?:(?:vsp_[a-z]+_[a-z0-9]+_|gh[pousr]_|github_pat_|glpat-|gloas-|hf_)[\w-]+|(?:sk|pplx)-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
 
 /**
  * A string with credentials in URLs, authorization headers, credential-like

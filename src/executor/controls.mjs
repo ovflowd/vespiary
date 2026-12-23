@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { runCommand } from '#core/process.mjs';
 
 import { SYSTEMD_PROBE_TIMEOUT_MS } from './constants.mjs';
+import { NO_DEBUG_SIGNAL } from './debug-signal.mjs';
 import { memoryBytes, unitLimits } from './limits.mjs';
 
 /** @import {JobLimits} from './types.d.ts' */
@@ -65,10 +66,12 @@ export const installedLimits = output => {
   };
 };
 
+const PROBE_UNIT = 'vespiary-agent@probe.service';
+
 /** Query a template instance without starting it.
  * @param {string} [unit] - Instance name
  */
-export const installed = async (unit = 'vespiary-agent@probe.service') => {
+export const installed = async (unit = PROBE_UNIT) => {
   const result = await runCommand(
     'systemctl',
     [
@@ -86,6 +89,26 @@ export const installed = async (unit = 'vespiary-agent@probe.service') => {
     return null;
   }
   return installedLimits(result.stdout);
+};
+
+/**
+ * Whether the installed agent unit is one of a release that keeps jobs of the
+ * same user out of each other's wrappers. Only root can renew it.
+ *
+ * @param {string} [unit] - Instance name
+ * @returns {Promise<boolean | null>} Null when systemd does not say
+ */
+export const protectsWrappers = async (unit = PROBE_UNIT) => {
+  const result = await runCommand(
+    'systemctl',
+    ['show', unit, '--property=ExecStart,Environment'],
+    { timeoutMs: SYSTEMD_PROBE_TIMEOUT_MS }
+  );
+  if (result.code !== 0 || !/^ExecStart=./m.test(result.stdout)) {
+    return null;
+  }
+
+  return result.stdout.includes(NO_DEBUG_SIGNAL);
 };
 
 /** @param {JobLimits} limits - Settings

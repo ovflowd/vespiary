@@ -6,6 +6,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   symlink,
@@ -15,8 +16,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { METADATA_DENY } from '#core/constants.mjs';
 import { startFakeGithub } from '#test/fake-github.mjs';
 import { runRootScript, statAnswers } from '#test/root-script.mjs';
+import { swapFolders } from '#test/swapped-folders.mjs';
 
 import {
   installManifest,
@@ -103,10 +106,7 @@ describe('GitHub runner units', () => {
     assert.match(unit, /^TimeoutStopSec=10min$/m);
     assert.doesNotMatch(start, /jitconfig|JITCONFIG/i);
     assert.equal(start, '/var/lib/vespiary-runners/ci/bin/slot-run %i');
-    assert.match(
-      unit,
-      /^IPAddressDeny=.*169\.254\.0\.0\/16.*168\.63\.129\.16$/m
-    );
+    assert.ok(unit.includes(`\n${METADATA_DENY}\n`));
     assert.match(unit, /^Restart=no$/m);
     assert.match(unit, /^User=vespiary-ci-%i$/m);
     assert.match(unit, /^ExecStopPost=\+.*slot-cleanup %i$/m);
@@ -150,14 +150,10 @@ describe('GitHub runner units', () => {
     }
   });
 
-  it('cleans as the slot user, records failures and takes the image store out only through owned directories', () => {
+  // What it does in the slot's own directories: runners/__tests__/slot-dirs.
+  it('cleans everything of the slot user and records failures', () => {
     const cleanup = renderSlotCleanup(manifestOf());
-    assert.match(
-      cleanup,
-      /setpriv --reuid="\$uid" --regid="\$uid" --clear-groups/
-    );
     assert.match(cleanup, /docker system prune --all --force --volumes/);
-    assert.match(cleanup, /owned_dir "\$home\/\.local\/share\/docker"/);
     assert.match(cleanup, /mark failed/);
     assert.match(cleanup, /crontab -r -u/);
     assert.match(cleanup, /find "\$ci\/events\/\$n" -xdev -mindepth 1 -delete/);
@@ -167,7 +163,7 @@ describe('GitHub runner units', () => {
   it("starts the user manager again after a rootless slot's cleanup, so the next job has a dockerd", () => {
     const cleanup = renderSlotCleanup(manifestOf({ docker: 'rootless' }));
     const stop = cleanup.indexOf('systemctl stop "user@$uid.service"');
-    const home = cleanup.indexOf('cp -rT -- "$ci/skel" "$home"');
+    const home = cleanup.indexOf('fill_home "$ci/skel" "$home"');
     const start = cleanup.indexOf(
       'systemctl start "user@$uid.service" >/dev/null 2>&1 || failed+=(user-manager)'
     );
@@ -586,6 +582,51 @@ describe('GitHub job hooks', () => {
     const got1 = await takeEvents(root, 9);
     assert.deepEqual(got1, []);
   });
+
+  it('leaves folders among the hook files alone and still takes every event', async () => {
+    const dir = eventsDir(root, 2);
+    // More of them, and first by name, than one tick takes.
+    for (let n = 10; n < 40; n++) {
+      await mkdir(join(dir, `0${n}`), { recursive: true });
+      await writeFile(join(dir, `0${n}`, 'file'), '');
+    }
+    await writeFile(
+      join(dir, '1-started.json'),
+      JSON.stringify({ phase: 'started', at: 1, repo: 'acme/api' })
+    );
+
+    const events = await takeEvents(root, 2);
+    assert.deepEqual(
+      events.map(event => event.phase),
+      ['started']
+    );
+    const again = await takeEvents(root, 2);
+    assert.deepEqual(again, []);
+    const left = await readdir(dir, { recursive: true });
+    assert.equal(left.length, 60);
+    assert.equal(left.includes('1-started.json'), false);
+  });
+
+  it(
+    'deletes nothing behind a link that takes the place of a folder',
+    { skip: process.platform !== 'linux' },
+    async () => {
+      const dir = eventsDir(root, 3);
+      const kept = join(root, 'kept');
+      await mkdir(join(kept, 'nested'), { recursive: true });
+      await writeFile(join(kept, 'nested', 'file'), 'daemon only');
+      await writeFile(join(kept, 'file'), 'daemon only');
+      await using _swaps = await swapFolders(dir, kept);
+
+      for (let tick = 0; tick < 10; tick++) {
+        const events = await takeEvents(root, 3);
+        assert.deepEqual(events, []);
+      }
+
+      const names = await readdir(kept, { recursive: true });
+      assert.equal(names.length, 3);
+    }
+  );
 });
 
 describe('GitHub runner release', () => {

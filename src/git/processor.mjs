@@ -2,25 +2,34 @@ import { conflict } from '#core/errors.mjs';
 
 import { advanceBatch, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
+import { eachQueue } from './each-queue.mjs';
 import { discover } from './enrollment.mjs';
 import { sweep } from './equivalence.mjs';
 import { compare, failedGate, validateIntegration } from './evidence.mjs';
+import { needsPerson } from './failure-cause.mjs';
 import { advanceRepairs, repairable, startRepair } from './gate-repair.mjs';
 import { confirmLanding } from './inspect-landing.mjs';
 import { check, integrate } from './integration.mjs';
 import { UnknownSwap, approver, remote, ciReady } from './land.mjs';
+import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
 import { requestLanding } from './landing-decision.mjs';
 import { nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
+import { adoptQueues } from './queue-adoption.mjs';
 import { saveOutcome, deliver } from './queue-audit.mjs';
+import { flushDigest } from './queue-digest.mjs';
+import { retire } from './queue-hygiene.mjs';
 import { leaseKey, leased } from './queue-lease.mjs';
 import { announce, notify } from './queue-notify.mjs';
-import { digest, policyFor } from './queue-policy.mjs';
+import { digest, laneFor, policyFor } from './queue-policy.mjs';
 import {
-  reasonOf,
   requeue,
   retryTransient,
   settledWith,
+  transient,
 } from './queue-retry.mjs';
+import { saveTerms } from './queue-state.mjs';
+import { failureText } from './queue-summary.mjs';
+import { SettingsChanged, settingsChanged } from './queue-terms.mjs';
 import { assertPolicy, retryRepair, verifyRepair } from './repair.mjs';
 import { landingMethod } from './reviewed-range.mjs';
 import { restack, prepareFollowers } from './train.mjs';
@@ -102,16 +111,17 @@ async function land(ctx, p, work, policy) {
  * @param {Project} p - Git project
  * @param {QueueWork} work - Current entry and resources held until persistence */
 async function advance(ctx, p, work) {
-  const { entry: e } = work;
+  const { lane, entry: e } = work;
   const { jobs } = ctx.services;
-  const policy = await policyFor(ctx, p);
+  const { policy, terms } = await laneFor(ctx, p, lane.base);
+  if (terms !== lane.terms) {
+    throw new SettingsChanged();
+  }
 
   const source = await jobs.get(e.id);
   const review = await reviewed(ctx, p, source);
   if (review.id !== e.review || source.metadata.commit !== e.head) {
-    e.state = 'failed';
-    e.cause = 'superseded';
-    e.reason = 'Superseded by newer reviewed work';
+    retire(e, 'Superseded by newer reviewed work');
     return;
   }
   await assertPolicy(ctx, e, policy, e.state === 'landing');
@@ -163,7 +173,7 @@ export async function processProject(ctx, p, base) {
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Lane safety
  * @param {unknown} error - Cause */
 function park({ lane, entry }, policy, error) {
-  const reason = reasonOf(error);
+  const reason = failureText(error);
   const unknown = error instanceof UnknownSwap;
   if (
     unknown ||
@@ -180,6 +190,10 @@ function park({ lane, entry }, policy, error) {
   entry.settled =
     entry.state === 'landing' ? undefined : settledWith(reason, policy);
   entry.state = 'failed';
+  // What outlived its own retries is no fault of the work either.
+  if (needsPerson(error) || transient(error)) {
+    entry.needsPerson = true;
+  }
   if (entry.repair) {
     entry.repair.stage = 'parked';
   }
@@ -204,11 +218,14 @@ function doubt(lane, entry, reason) {
  * @param {{base:string,id:string}} claim - Leased branch */
 async function processLane(ctx, p, { base, id }) {
   await using cleanup = new AsyncDisposableStack();
-  let old = await readLane(ctx, p, base);
+  const read = await readLane(ctx, p, base);
+  let old = await saveTerms(ctx, read);
   const lane = structuredClone(old);
   const policy = await policyFor(ctx, p);
 
-  await sweep(ctx, p, lane, policy.staleDays);
+  flushDigest(lane, ctx.clock.now());
+  await sweep(ctx, p, lane, policy);
+  await withdrawEnded(ctx, lane);
   restack(lane);
   const stopped = await advanceRepairs(ctx, p, lane, policy);
   const entry = nextEntry(lane);
@@ -232,10 +249,8 @@ async function processLane(ctx, p, { base, id }) {
     assertReady(entry);
     await advance(ctx, p, { lane, entry, cleanup });
   } catch (error) {
-    if (
-      !(error instanceof UnknownSwap) &&
-      retryTransient(lane, entry, error, ctx.clock.now())
-    ) {
+    const again = await startsOver(ctx, p, { lane, entry }, error);
+    if (again) {
       restack(lane);
       await saveLane(ctx, old, lane);
       await announce(ctx, p, lane, stopped);
@@ -257,9 +272,28 @@ async function processLane(ctx, p, { base, id }) {
   await persist(ctx, p, old, { lane, entry, cleanup });
   await announce(ctx, p, lane, stopped);
 }
+/** Nothing reached the target, so the entry may go on in a later pass. Under new
+ * settings that pass drops what it had.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {Pick<QueueWork,'lane'|'entry'>} work - Interrupted work
+ * @param {unknown} error - Cause
+ * @returns {Promise<boolean>} False if it failed */
+async function startsOver(ctx, p, { lane, entry }, error) {
+  if (error instanceof UnknownSwap) {
+    return false;
+  }
+  const changed = await settingsChanged(ctx, lane);
+  if (changed || error instanceof ApprovalEnded) {
+    delete entry.inFlight;
+    await withdrawEnded(ctx, lane);
+    return true;
+  }
+  return retryTransient(lane, entry, error, ctx.clock.now());
+}
 /** The process stopped between the marker and the saved outcome. A commit that
  * the target already contains needs no owner. Everything else does, because an
- * earlier push could still arrive.
+ * earlier push could still arrive. So does a host that never answers.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {QueueWork} work - Interrupted landing
@@ -267,6 +301,10 @@ async function processLane(ctx, p, { base, id }) {
 async function recover(ctx, p, work, old) {
   const { lane, entry } = work;
   const observedBase = await confirmLanding(ctx, p, lane, entry);
+  if (observedBase === null) {
+    await saveLane(ctx, old, lane);
+    return;
+  }
   if (!observedBase) {
     doubt(lane, entry, new UnknownSwap().message);
   }
@@ -307,34 +345,26 @@ async function persist(ctx, p, old, { lane, entry }) {
   }
   await notify(ctx, p, lane, entry);
 }
-/** @param {ModuleContext} ctx - Daemon */
-export async function tick(ctx) {
+/** @param {ModuleContext} ctx - Daemon
+ * @param {AbortSignal} [signal] - Ends the pass before its next branch */
+export async function tick(ctx, signal) {
   if (ctx.isLeader()) {
-    await leased(ctx, 'worker', () => drain(ctx));
+    await leased(ctx, 'worker', () => drain(ctx, signal));
   }
 }
-/** @param {ModuleContext} ctx - Leader */
-async function drain(ctx) {
+/** @param {ModuleContext} ctx - Leader
+ * @param {AbortSignal} [signal] - Ends the pass before its next branch */
+async function drain(ctx, signal) {
   if (!ctx.isLeader()) {
     return;
   }
   await deliver(ctx);
-  const projects = await ctx.services.projects.list();
+  // Reviewed work must find the entries it replaces.
+  await eachQueue(ctx, adoptQueues, signal);
   await discover(ctx);
-  for (const p of projects) {
-    if (p.sourceKind !== 'git' || !p.pushBranches) {
-      continue;
-    }
-    try {
-      const policy = await policyFor(ctx, p);
-      for (const base of policy.enabled ? policy.bases : []) {
-        await processProject(ctx, p, base);
-      }
-    } catch (error) {
-      ctx.log.warn({ err: error }, 'Merge queue tick failed');
-    }
-  }
+  await eachQueue(ctx, processProject, signal);
 }
+
 /** @param {Entry} entry - Next work
  */
 function assertReady(entry) {
@@ -359,12 +389,12 @@ async function decide(ctx, p, work, { source, policy }) {
         throw error;
       }
       if (e.repair?.pending) {
-        return retryRepair({ ctx, e, source, policy }, String(error));
+        return retryRepair({ ctx, e, source, policy }, failureText(error));
       }
       if (!repairable(e, policy)) {
         throw error;
       }
-      return startRepair({ ctx, p, lane, policy }, e, String(error));
+      return startRepair({ ctx, p, lane, policy }, e, failureText(error));
     }
     if (e.state === 'checking') {
       return;

@@ -69,6 +69,10 @@ const installedCell = row => installedText(row.detected);
 const loginText = provider => {
   const local = provider.detected?.local;
   if (local) {
+    if (local.refused) {
+      return 'no login (server not used)';
+    }
+
     return local.running ? 'no login (server up)' : 'no login (server down)';
   }
 

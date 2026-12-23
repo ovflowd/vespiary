@@ -30,7 +30,7 @@ const FollowUp = ({ id, item }) =>
 function Evidence({ item }) {
   return html`<div>
       <strong>Explanation</strong>
-      ${item.explanation ? html`<${Markdown} source=${item.explanation} />` : `${sentence(item.severity)} severity in ${item.location.component ?? item.location.file} · ${item.reachable} · ${item.origin.replaceAll('-', ' ')}`}
+      ${item.explanation ? html`<${Markdown} source=${item.explanation} />` : html`<p>${sentence(item.severity)} severity in ${item.location.component ?? item.location.file} · ${item.reachable} · ${item.origin.replaceAll('-', ' ')}</p>`}
     </div>
     <strong>Reproduction</strong
     ><${Markdown} source=${item.reproduction ?? 'Unavailable'} />

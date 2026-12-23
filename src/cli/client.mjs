@@ -1,5 +1,6 @@
 import { ERROR_STATUS } from '#core/constants.mjs';
 import { knownErrorCode, unavailable, VespiaryError } from '#core/errors.mjs';
+import { isRoot } from '#core/owners.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 
 import { parseSse } from './sse.mjs';
@@ -118,9 +119,12 @@ const connectionError = (error, target) => {
     );
   }
 
+  const start = isRoot()
+    ? '`systemctl start vespiary`'
+    : '`vespiary daemon` (or `systemctl --user start vespiary`)';
   const hint =
     target.kind === 'socket'
-      ? 'start it with `vespiary daemon` (or `systemctl --user start vespiary`), or pass --url for a remote node'
+      ? `start it with ${start}, or pass --url for a remote node`
       : 'check --url and that the daemon is running';
 
   return unavailable(
@@ -136,6 +140,27 @@ const connectionError = (error, target) => {
  * @returns {boolean} True for an `AbortError`
  */
 const isAbort = error => /** @type {Error} */ (error)?.name === 'AbortError';
+
+/**
+ * What a request that got no answer throws: the caller's own abort as it is.
+ *
+ * @param {unknown} error - The error
+ * @param {Target} target - The daemon
+ * @param {RequestOptions} options - The request options
+ * @returns {unknown} The error to throw
+ */
+const sendError = (error, target, options) => {
+  if (!isAbort(error)) {
+    return connectionError(error, target);
+  }
+
+  return options.signal
+    ? error
+    : unavailable(
+        `the Vespiary daemon at ${describeTarget(target)} did not answer in time`,
+        error
+      );
+};
 
 /**
  * Sends one request to the target, over the socket or HTTP(S).
@@ -163,7 +188,10 @@ const sendTo = async (target, { method, path, options }) => {
   const init = { method, headers, body, signal: options.signal };
 
   if (target.kind === 'socket') {
-    return socketFetch(target.socket, full, init);
+    const { socket, timeoutMs } = target;
+    const limit = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
+
+    return socketFetch(socket, full, { ...init, signal: init.signal ?? limit });
   }
 
   if (target.token) {
@@ -218,11 +246,7 @@ export const createClient = target => {
 
       return response;
     } catch (error) {
-      if (isAbort(error)) {
-        throw error;
-      }
-
-      throw connectionError(error, target);
+      throw sendError(error, target, options);
     }
   };
 

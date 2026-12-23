@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { open } from 'node:fs/promises';
 
+import { ownCommand } from '#core/umask.mjs';
+
 /** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { StreamOptions } from './types.d.ts' */
 
@@ -25,7 +27,7 @@ export const runToFile = async (command, args, options) => {
   let timedOut = false;
 
   try {
-    const child = spawn(command, args, {
+    const child = spawn(...ownCommand(command, args), {
       cwd: options.cwd,
       env: options.env,
       stdio: ['ignore', out.fd, 'pipe'],

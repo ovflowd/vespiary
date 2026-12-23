@@ -1149,6 +1149,30 @@ describe('systemd units', () => {
     nodePath: '/usr/local/bin/node',
     entry: '/usr/local/lib/node_modules/vespiary/bin/vespiary.mjs',
   });
+  for (const [from, read] of Object.entries({
+    '`vespiary install service`': async () =>
+      agentUnits['vespiary-agent@.service'],
+    'deploy/systemd': () => readText('deploy/systemd/vespiary-agent@.service'),
+    'the Coder template': async () => {
+      const text = await readText(
+        'deploy/coder/vm-azure/cloud-init/cloud-config.yaml.tftpl'
+      );
+      const [, unit = ''] = text.split('vespiary-agent@.service\n', 2);
+
+      return unit.split('  - path:', 1)[0];
+    },
+  })) {
+    it(`the agent unit of ${from} keeps the memory of a wrapper to itself`, async () => {
+      const text = await read();
+      const unit = directives(text);
+      assert.match(
+        unit.get('ExecStart')?.[0] ?? '',
+        /\bnode --disable-sigusr1 .*vespiary.* exec-wrapper --socket\b/
+      );
+      assert.deepEqual(unit.get('LimitCORE'), ['0']);
+    });
+  }
+
   for (const [name, text] of Object.entries(agentUnits)) {
     it(`deploy/systemd/${name} is the unit \`vespiary install service --systemd-system\` writes`, async () => {
       const shippedText = await readText(`deploy/systemd/${name}`);

@@ -212,7 +212,7 @@ const validateFallbacks = (config, overrides, nodeAffinity) => {
  * Read the routing defaults once for all targets in a write.
  * @param {QueueDeps['settings']} settings - Current routing settings
  */
-const routing = async settings => {
+export const routing = async settings => {
   const providers = await settings.get('providers');
   const swarm = await settings.get('swarm');
   return { providers, swarm };
@@ -370,7 +370,7 @@ export const resolveTarget = async (deps, overrides, provider, input) => {
 /** Reads snapshots from current and pre-snapshot queued jobs.
  * @param {import('#store/types.d.ts').Row} row - Locked job
  */
-function savedTargets(row) {
+export function savedTargets(row) {
   return parseInput(
     nodeTargets,
     row.node_targets

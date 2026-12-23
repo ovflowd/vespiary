@@ -17,8 +17,10 @@ import { batchOptions } from '../lib/bulk.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import {
+  activeFilters,
   changeFilters,
   isFiltered,
+  memoryCommand,
   memoryCounts,
   memoryFilters,
   memoryQuery,
@@ -107,12 +109,7 @@ const useMemoryPage = () => {
       }
     }
     try {
-      await api.post('/memories', {
-        action,
-        id: item.id,
-        pinned: action === 'pin' ? !item.pinned : undefined,
-        revision: action === 'approve' ? item.revision : undefined,
-      });
+      await api.post('/memories', memoryCommand(action, item));
     } finally {
       // A refused change means the card is out of date.
       await refresh();
@@ -165,7 +162,7 @@ const Toolbar = ({ page }) => {
         : null,
   }));
   return html`<div class="memory-toolbar">
-    <${FilterBar} label="Memory filters">
+    <${FilterBar} label="Memory filters" active=${activeFilters(filters)}>
       <div class="field">
         <span class="label">Scope</span>
         <${FilterChips}
@@ -189,7 +186,7 @@ const Toolbar = ({ page }) => {
         label="Search"
         showIcon=${true}
         value=${filters.search}
-        placeholder="Search memories"
+        placeholder="Search"
         maxLength=${300}
         onChange=${(/** @type {string} */ search) => update({ search })}
       />

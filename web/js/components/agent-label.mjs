@@ -1,53 +1,15 @@
-import { useEffect, useState } from 'preact/hooks';
-
-import { api } from '../lib/api.mjs';
+import { defaultModel, orchestratorDefaults } from '../lib/default-model.mjs';
 import { providerLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { authState } from '../lib/session.mjs';
+import { useProviderModels } from '../lib/provider-models.mjs';
 import { useCopy } from './buttons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 
-/** @import { Catalogue } from '../lib/model-choices.mjs' */
-/** @import { AuthState, Markup } from '../types.d.ts' */
+/** @import { Markup } from '../types.d.ts' */
 
 /** @typedef {{id?:string, provider:string, model?:string|null, effort?:string|null, accountId?:string|null, leaseNode?:string|null, nodeId?:string|null, metadata?:{fallback?:{reason?:string}}}} Agent */
-
-/** @type {WeakMap<AuthState, Map<string,Promise<Map<string,string>>>>} */
-const catalogues = new WeakMap();
-
-/**
- * Share a provider lookup across rows, including while it is in flight.
- * @param {AuthState} session - Current viewer
- * @param {string} provider - Provider id
- * @returns {Promise<Map<string,string>>} Display names by model id
- */
-const labelsFor = (session, provider) => {
-  const cache = catalogues.get(session) ?? new Map();
-  catalogues.set(session, cache);
-  let labels = cache.get(provider);
-  if (!labels) {
-    /** @returns {Promise<Map<string,string>>} The available labels */
-    const load = async () => {
-      try {
-        /** @type {Catalogue} */
-        const catalogue = await api.get(
-          `/providers/${encodeURIComponent(provider)}/models`
-        );
-        return new Map(
-          catalogue.models.map(model => [model.name, model.label || model.name])
-        );
-      } catch {
-        cache.delete(provider);
-        return new Map();
-      }
-    };
-    labels = load();
-    cache.set(provider, labels);
-  }
-  return labels;
-};
 
 /**
  * Omit a redundant family prefix and keep custom ids intact.
@@ -74,28 +36,11 @@ export const shortModel = (id, label) => {
  * @param {string} model - Stored id
  */
 export const useModelName = (provider, model) => {
-  const session = authState.value;
-  const [labels, setLabels] = useState(
-    /** @type {Map<string,string>|null} */ (null)
+  const known = useProviderModels(model ? provider : '');
+  return shortModel(
+    model,
+    known?.models.find(item => item.name === model)?.label
   );
-  useEffect(() => {
-    let active = true;
-    /** Ignore a response for a previous session or an unmounted row. */
-    const resolve = async () => {
-      if (!model || !session?.user) {
-        return;
-      }
-      const result = await labelsFor(session, provider);
-      if (active) {
-        setLabels(result);
-      }
-    };
-    void resolve();
-    return () => {
-      active = false;
-    };
-  }, [session, provider, model]);
-  return shortModel(model, labels?.get(model));
 };
 
 /**
@@ -126,9 +71,29 @@ const Model = ({ provider, model, effort, detail, icon }) => {
 };
 
 /**
- * The configured agent. A model reported at runtime does not change a
- * provider-default selection.
- * @param {{agent:Agent}} props - Job or orchestrator
+ * An orchestrator nobody chose a model for, with what its provider picks.
+ * @param {{agent:Agent, icon:Markup, detail:string}} props - Agent and tooltip
+ * @returns {Markup} The label
+ */
+const DefaultModel = ({ agent: { provider, accountId }, icon, detail }) => {
+  const known = useProviderModels(provider);
+  const { short, hint } = defaultModel(provider, known, {
+    defaults: orchestratorDefaults(known),
+    session: { accountId },
+  });
+  return html`<${Tooltip}
+    content=${[detail, hint].filter(Boolean).join(' · ')}
+    toggleOnClick=${false}
+  >
+    <span class="agent-label" tabindex="0">
+      ${icon}<span class="agent-model truncate">${short}</span>
+    </span>
+  <//>`;
+};
+
+/**
+ * The configured agent, or what stands in where nothing is configured.
+ * @param {{agent:Agent}} props - Orchestrator
  * @returns {Markup} Provider, model and optional effort
  */
 export const AgentLabel = ({ agent }) =>
@@ -181,7 +146,10 @@ export const AgentIcon = ({ agent, labelled, decorative }) => {
       detail=${detail}
     />`;
   }
-  return html`<${Tooltip} key=${key} content=${detail} toggleOnClick=${false}>
-    <span class="agent-label" tabindex="0"> ${icon} default </span>
-  <//>`;
+  return html`<${DefaultModel}
+    key=${key}
+    agent=${agent}
+    icon=${icon}
+    detail=${detail}
+  />`;
 };

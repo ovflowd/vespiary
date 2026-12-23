@@ -1,12 +1,18 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { z } from 'zod';
 
 import { invalid, isVespiaryError, VespiaryError } from '#core/errors.mjs';
-import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
+import {
+  isNotFound,
+  lstatOrNull,
+  openNoFollow,
+  writeFileAtomic,
+} from '#core/fs.mjs';
 import { defaultNodeName } from '#core/node-name.mjs';
+import { othersOnTheWay } from '#core/owners.mjs';
 import { resolveHome } from '#core/paths.mjs';
 import { adminEndpoint } from '#core/windows-pipe.mjs';
 
@@ -14,6 +20,7 @@ import { bootstrapFileSchema } from './bootstrap-schema.mjs';
 import {
   CONFIG_FILE_NAME,
   MASTER_KEY_FILE_NAME,
+  MAX_CONFIG_BYTES,
   SQLITE_FILE_NAME,
 } from './constants.mjs';
 import { applyEnvOverrides } from './env.mjs';
@@ -26,6 +33,8 @@ import { resolveValueRef } from './value-ref.mjs';
  *   BootstrapFile,
  *   BootstrapFileInput,
  *   LoadBootstrapOptions,
+ *   PlainConfig,
+ *   PlainConfigOptions,
  * } from './types.d.ts'
  */
 
@@ -159,6 +168,44 @@ const resolveMasterKey = (masterKey, { home, inHome }) => {
 };
 
 /**
+ * Where the config file is, and the home while neither the file nor the
+ * environment names one.
+ *
+ * @param {{ env: NodeJS.ProcessEnv, home?: string, configFile?: string }}
+ * options - The environment, and explicit config file or home
+ * @returns {{ initialHome: string, configFile: string }} Absolute paths
+ */
+export const configLocation = ({ env, home, configFile }) => {
+  const initialHome = home ? resolve(home) : resolveHome(env);
+
+  return {
+    initialHome,
+    configFile: resolve(
+      configFile ?? env.VESPIARY_CONFIG ?? join(initialHome, CONFIG_FILE_NAME)
+    ),
+  };
+};
+
+/**
+ * Resolves configured paths against the home.
+ *
+ * @param {string} home - The absolute home
+ * @returns {(path: string) => string} Makes a path absolute, relative to the
+ * home unless it already is
+ */
+const pathsIn = home => path => (isAbsolute(path) ? path : resolve(home, path));
+
+/**
+ * The admin socket the config names, `run/vespiary.sock` by default.
+ *
+ * @param {BootstrapFile} file - The validated config
+ * @param {(path: string) => string} inHome - Resolves a path in the home
+ * @returns {string} The socket's path
+ */
+const adminSocket = (file, inHome) =>
+  adminEndpoint(inHome(file.socket ?? join('run', 'vespiary.sock')));
+
+/**
  * Loads `config.yaml` (from `options.configFile`, `VESPIARY_CONFIG`, or
  * `$VESPIARY_HOME/config.yaml`), applies `VESPIARY_*` overrides, validates,
  * and fills defaults. A missing file is fine: everything has a default.
@@ -169,12 +216,7 @@ const resolveMasterKey = (masterKey, { home, inHome }) => {
  */
 export const loadBootstrapConfig = async (options = {}) => {
   const env = options.env ?? process.env;
-  const initialHome = options.home ? resolve(options.home) : resolveHome(env);
-  const configFile = resolve(
-    options.configFile ??
-      env.VESPIARY_CONFIG ??
-      join(initialHome, CONFIG_FILE_NAME)
-  );
+  const { initialHome, configFile } = configLocation({ ...options, env });
   const { raw, found } = await readConfigFile(configFile);
   if (options.store) {
     raw.store = mergePatch(raw.store ?? {}, options.store);
@@ -187,14 +229,7 @@ export const loadBootstrapConfig = async (options = {}) => {
 
   const file = parseBootstrapFile(withEnv, `bootstrap config (${configFile})`);
   const home = resolve(file.home ?? initialHome);
-
-  /**
-   * Resolves a configured path against the home.
-   *
-   * @param {string} path - A path, relative to the home unless absolute
-   * @returns {string} The absolute path
-   */
-  const inHome = path => (isAbsolute(path) ? path : resolve(home, path));
+  const inHome = pathsIn(home);
   const storeUrl = await resolveNullableRef(file.store.url, env);
   const nodeToken = await resolveNullableRef(file.cluster.nodeToken, env);
   const store = resolveStore(file.store.driver, storeUrl, inHome);
@@ -206,7 +241,7 @@ export const loadBootstrapConfig = async (options = {}) => {
     configFile,
     configFileFound: found,
     listen: file.listen,
-    socket: adminEndpoint(inHome(file.socket ?? join('run', 'vespiary.sock'))),
+    socket: adminSocket(file, inHome),
     logLevel: file.logLevel,
     store,
     cluster: {
@@ -219,6 +254,117 @@ export const loadBootstrapConfig = async (options = {}) => {
     files: file.files,
     masterKey: resolveMasterKey(file.masterKey, { home, inHome }),
     seed: file.seed,
+  };
+};
+
+/**
+ * Reads a config file another user may have written: the file itself, whose
+ * owner is known, up to a size. Links are followed only where all of them and
+ * all around them is root's. Errors never quote the file.
+ *
+ * @param {string} path - The config file
+ * @param {number[]} owners - The uids that may own it
+ * @returns {Promise<{ raw: Record<string, unknown>, owner: number | null }>}
+ * The parsed mapping (empty for a missing file) and its owner
+ */
+const readOwnedConfig = async (path, owners) => {
+  const there = await lstatOrNull(path);
+  const theirs = await othersOnTheWay(path);
+  let file = path;
+
+  if (there?.isSymbolicLink() && !theirs) {
+    file = await realpath(path);
+  }
+
+  const opened = await openNoFollow(file, 'file');
+
+  if (!opened) {
+    if (there) {
+      throw invalid(
+        `${path} is a link or not a regular file: name the file itself with --config or VESPIARY_CONFIG`
+      );
+    }
+
+    return { raw: {}, owner: null };
+  }
+
+  await using handle = opened.handle;
+
+  if (!owners.includes(opened.uid)) {
+    throw invalid(
+      `${path} belongs to uid ${opened.uid}, neither root nor the owner of the data directory`
+    );
+  }
+
+  const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1);
+  const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+
+  if (bytesRead > MAX_CONFIG_BYTES) {
+    throw invalid(`${path} is larger than ${MAX_CONFIG_BYTES} bytes`);
+  }
+
+  let parsed;
+
+  try {
+    const text = buffer.toString('utf8', 0, bytesRead);
+
+    // Comparing every key with all before it would take minutes on a hostile
+    // file. The daemon refuses one that names a key twice.
+    parsed = parseYaml(text, { logLevel: 'error', uniqueKeys: false }) ?? {};
+  } catch {
+    throw invalid(`${path} is not valid YAML`);
+  }
+
+  if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw invalid(`${path}: top level must be a mapping`);
+  }
+
+  return { raw: parsed, owner: opened.uid };
+};
+
+/**
+ * The plain fields of the bootstrap config that root's installers need, from
+ * a data directory whose owner is another user. It resolves no `env:` or
+ * `file:` reference and returns no field that can hold one.
+ *
+ * @param {PlainConfigOptions} options - The environment, explicit config
+ * file or home, and who may own the file
+ * @returns {Promise<PlainConfig>} The fields
+ */
+export const loadPlainConfig = async ({ owners, ...options }) => {
+  const { env } = options;
+  const { initialHome, configFile } = configLocation(options);
+  const { raw, owner } = await readOwnedConfig(configFile, owners);
+  const config = applyEnvOverrides(raw, env);
+
+  if (options.home) {
+    config.home = options.home;
+  }
+
+  const result = bootstrapFileSchema.safeParse(config);
+
+  if (!result.success) {
+    const fields = result.error.issues.map(({ path }) => path.join('.'));
+
+    throw invalid(
+      `invalid bootstrap config (${configFile}): ${[...new Set(fields)].filter(Boolean).join(', ') || 'unknown fields'}`
+    );
+  }
+
+  const file = result.data;
+  const home = resolve(file.home ?? initialHome);
+
+  return {
+    home,
+    fileHome: typeof raw.home === 'string' ? resolve(raw.home) : null,
+    configFile,
+    configFileFound: owner !== null,
+    owner,
+    listen: file.listen,
+    socket: adminSocket(file, pathsIn(home)),
+    seed: file.seed,
+    labels: file.cluster.labels,
+    agentUser: file.executor.agentUser,
   };
 };
 

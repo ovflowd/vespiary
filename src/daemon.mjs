@@ -13,10 +13,12 @@ import { createLogSink, sinkDestination } from '#core/log-sink.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { localUrl, socketAnswers } from '#core/net.mjs';
 import { ensureNodeId } from '#core/node-id.mjs';
+import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { every } from '#core/schedule.mjs';
 import { createSecrets, loadMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
+import { useJailFor } from '#executor/git-jail.mjs';
 import { checkBootstrapTerms } from '#integrations/terms.mjs';
 import { createServices } from '#services/index.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';
@@ -33,7 +35,7 @@ import {
 } from './constants.mjs';
 import { createDefaultModules, createModuleRegistry } from './modules.mjs';
 import { Shutdown } from './shutdown.mjs';
-import { checkStart } from './start-checks.mjs';
+import { checkHome, checkStart } from './start-checks.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { LeaderElector } from '#cluster/types.d.ts' */
@@ -161,6 +163,17 @@ const seedAndRegister = async (services, { config, env, nodeId, log }) => {
     platform: process.platform,
     capabilities: config.cluster.capabilities,
   });
+
+  if (
+    !config.cluster.nameFromHost &&
+    !sameNodeName(node.name, config.cluster.nodeName)
+  ) {
+    log.warn(
+      { asked: config.cluster.nodeName, name: node.name },
+      NAME_NOT_GIVEN
+    );
+  }
+
   config.cluster.nodeName = node.name;
 };
 
@@ -340,6 +353,12 @@ const loadNode = async options => {
     });
   const paths = createPaths(config.home);
 
+  if (process.getuid?.() === 0) {
+    log.warn(
+      'the daemon runs as root, and so does all that its orchestrator and jobs do: give it an account of its own (docs/deployment/bare-metal.md#a-daemon-that-runs-as-root)'
+    );
+  }
+
   await ensureHomeDirs(paths);
   await assertNotRunning(config, paths.pidfile);
 
@@ -492,6 +511,7 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
 
   const api = { url: /** @type {string | null} */ (null) };
   const ctx = createContext(node, { services, clock, elector, api });
+  await checkHome(ctx);
   const modules = options.modules ?? createDefaultModules();
   const registry = createModuleRegistry({ modules, ctx });
   const server = await createApiServer({ ctx, modules });
@@ -500,8 +520,7 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
 
   if (listenFds.length > 1) {
     log.warn(
-      { count: listenFds.length },
-      'systemd passed more than one socket: the daemon listens on the first'
+      `systemd passed ${listenFds.length} sockets: the daemon listens on the first`
     );
   }
 
@@ -566,6 +585,11 @@ export const startDaemon = async (options = {}) => {
 
   const node = await loadNode(options);
   const { config, log } = node;
+  // Before anything can start a program, also on a node that runs no jobs now:
+  // the folders of earlier ones are still there.
+  if (config.executor.agentUser) {
+    await useJailFor(node.paths, config.executor.agentUser);
+  }
   const store = openStore({
     driver: config.store.driver,
     url: config.store.url,

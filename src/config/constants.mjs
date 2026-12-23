@@ -95,6 +95,9 @@ export const CONFIG_FILE_NAME = 'config.yaml';
 export const SQLITE_FILE_NAME = 'vespiary.db';
 export const MASTER_KEY_FILE_NAME = 'master.key';
 
+/** The largest config.yaml root's installers read. */
+export const MAX_CONFIG_BYTES = 256 * 1024;
+
 /**
  * The node and job label that marks GPU work: a job with it runs only on a
  * node with it, and counts against that node's `cluster.gpuCapacity`.

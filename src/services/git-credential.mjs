@@ -1,4 +1,4 @@
-import { conflict, hasErrorCode, invalid } from '#core/errors.mjs';
+import { conflict, invalid, isVespiaryError } from '#core/errors.mjs';
 
 import { toAccount } from './git-records.mjs';
 import { decrypt } from './secrets.mjs';
@@ -32,8 +32,9 @@ const missingCredential = ({ label, method, connection }) => {
 };
 
 /**
- * An account's stored credential, or null once its secret was deleted: that
- * must not keep the accounts from being listed.
+ * An account's stored credential, or null once its secret was deleted or no
+ * longer decrypts: neither may keep the accounts from being listed, or one
+ * from being removed or given another credential.
  *
  * @param {CredentialDeps} deps - The secrets
  * @param {GitAccountRecord} account - The account
@@ -45,7 +46,7 @@ export const storedCredential = async ({ secretsService }, { secretRef }) => {
 
     return value;
   } catch (error) {
-    if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+    if (!isVespiaryError(error)) {
       throw error;
     }
 

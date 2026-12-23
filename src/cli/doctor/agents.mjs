@@ -157,7 +157,7 @@ const serverDown = (result, usedAs) =>
   usedAs.length > 0 && result.local?.running === false;
 
 /**
- * The check of one agent CLI from what its adapter detected.
+ * The check of an agent CLI whose server, if it has one, is Vespiary's to use.
  *
  * @param {string} id - The provider id
  * @param {DetectResult} result - What detection found; `authenticated`
@@ -168,7 +168,7 @@ const serverDown = (result, usedAs) =>
  * this node runs jobs
  * @returns {Check} The check
  */
-export const agentCheck = (id, result, usedAs = [], context = {}) => {
+const foundCheck = (id, result, usedAs = [], context = {}) => {
   const role = usedAs.length ? `, the ${usedAs.join(' and ')} provider` : '';
   const check = { id: `agent:${id}`, label: id };
 
@@ -197,6 +197,29 @@ export const agentCheck = (id, result, usedAs = [], context = {}) => {
     data: { ...result, ...(context.login ? { login: context.login } : {}) },
   };
 };
+
+/**
+ * The check of one agent CLI from what its adapter detected.
+ *
+ * @param {string} id - The provider id
+ * @param {DetectResult} result - What detection found; `authenticated`
+ * counts the enabled accounts
+ * @param {string[]} [usedAs] - Roles this provider fills on this node; a
+ * missing one then fails
+ * @param {LoginContext} [context] - Where the login comes from, and whether
+ * this node runs jobs
+ * @returns {Check} The check
+ */
+export const agentCheck = (id, result, usedAs = [], context = {}) =>
+  result.local?.refused
+    ? {
+        id: `agent:${id}`,
+        label: id,
+        status: usedAs.length ? 'fail' : 'warn',
+        detail: result.local.refused,
+        data: { ...result },
+      }
+    : foundCheck(id, result, usedAs, context);
 
 /**
  * The check of a provider the settings disable: a failure when this node

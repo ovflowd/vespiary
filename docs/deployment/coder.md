@@ -84,11 +84,27 @@ Without a wildcard access URL, leave the dashboard URL empty, run
 `coder port-forward <workspace> --tcp 7700:7700` and open `http://localhost:7700`. A port forward
 arrives on loopback, so it needs no further setup.
 
+### Git keys in Coder
+
+Both templates set `api_key_scope = "no_user_data"` on the Coder agent, so nothing in the workspace
+gets your Git SSH key in Coder or the tokens of Git hosts you linked there. This needs Coder 2.22 or
+later: `coder gitssh` must fail in the workspace's terminal. Give Vespiary an account of its own for
+each Git host ([git.md](../git.md)). In the terminal, use a key of your own in `~/.ssh`, or
+`gh auth login` for https.
+
+Coder's [user secrets](https://coder.com/docs/user-guides/user-secrets) still go into every workspace
+of yours. In the Docker template jobs can read them: disable them, or use another Coder user for this
+workspace.
+
 ## Docker template
 
 - The container runs the Vespiary image as user 10001, with no capabilities and
   `no-new-privileges`. It uses the [same seccomp and AppArmor profiles as Compose](docker.md#review-isolation).
   The Coder agent is the main process.
+- The Coder agent, the daemon and the jobs are one user in one container and are not kept apart, nor
+  are the credentials given in the current build. Use this template only with repositories and
+  people you trust with that. The [Azure VM template](#azure-vm-template) keeps them apart.
+- [Your Git keys in Coder](#git-keys-in-coder) stay out of the workspace.
 - On every start, a startup script runs `vespiary init`, then keeps `vespiary daemon` running in a
   restart loop without the credentials in its environment. It logs to
   `/var/lib/vespiary/logs/daemon.log`.
@@ -110,6 +126,10 @@ cloud-init runs on every boot, because the OS disk is new each time. It:
   packages from apt, Node.js from nodejs.org, checked against its checksums, and Vespiary from
   its GitHub release tarball, checked against the release's `SHA256SUMS` (`main` is packed from a
   clone instead).
+- Closes the [cloud metadata service](../security.md#cloud-metadata) to every user but the system's
+  and `coder`, with a firewall rule (`vespiary-metadata.service`) that holds for containers and
+  processes outside the units too. The VM's identity is what signs the Coder agent in, so neither
+  jobs nor the orchestrator may use it. No job starts without the rule.
 - Loads the AppArmor profile [`deploy/apparmor/bwrap`](../../deploy/apparmor/bwrap), so bubblewrap
   may create user namespaces under Ubuntu 24.04's restriction
   ([bare-metal.md](bare-metal.md#codexs-sandbox-on-ubuntu)).

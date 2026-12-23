@@ -114,7 +114,7 @@ const toOptions = draft => ({
  */
 const facts = pool => [
   ['Sessions', `${pool.status?.busy ?? 0} of ${pool.instances} slots`],
-  ['Secret', pool.hasSecret ? `set (version ${pool.secretVersion})` : 'none'],
+  ['Secret', pool.hasSecret ? `Set (version ${pool.secretVersion})` : 'None'],
 ];
 
 /**

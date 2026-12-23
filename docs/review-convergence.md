@@ -138,7 +138,7 @@ missing tests and findings nobody can reach. A later round can still fix those.
 - A blocker you or triage let through is always filed, with the severity
   triage gave it.
 - A failed check that the change did not cause is never a follow-up. It counts
-  as a known problem of its project. Open **Projects → CI** or use
+  as a known problem of its project. Open it in **Projects** or use
   `vespiary followups ls --for checks`.
 
 A project has one record per class, file and symbol. Another report of the same
@@ -158,6 +158,7 @@ the ones that no longer apply. The **Closed** filter shows the reason.
 | The work was cancelled, stopped, failed, replaced or taken out of the merge queue | Findings outside its scope, or that other work reported too            |
 | The symbol or the file is gone from the target branch, which had it before        | Needs a clone on the primary that was fetched after the report         |
 | A later review or a clean-up job says it is fixed, and that work landed           | Closes at once if the job shows that the target had the fix already    |
+| All of CI passes on the branch, in runs that started after the last report        | Only known problems, and not with a choice of **Workflows to watch**   |
 | Nobody reported it again for 30 days                                              | Critical and high severity, security, data loss, lost drafts, upgrades |
 
 Work with a live merge queue entry, or that you had reviewed by hand after its

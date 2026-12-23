@@ -4,9 +4,10 @@ import { html } from '../../lib/html.mjs';
 import { identityName } from '../../lib/identities.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { ActionButton } from '../buttons.mjs';
+import { IconActionButton } from '../buttons.mjs';
 import { Icon } from '../icons.mjs';
 import { Identity, PlatformIcon } from '../identity.mjs';
+import { LookUpNamesButton } from './names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -35,11 +36,25 @@ const MissingIdentity = ({ platform, onEdit }) =>
     <button
       type="button"
       class="small"
-      aria-label=${`Add identity for ${platformLabel(platform)}`}
+      aria-label=${`Link ${platformLabel(platform)}`}
       onClick=${onEdit}
     >
-      Add identity
+      Link
     </button>
+  </li>`;
+
+/** @param {{platform:string,id:string,names:any,unlink?:(platform:string,id:string)=>Promise<void>}} props - A linked account and what unlinks it */
+const LinkedIdentity = ({ platform, id, names, unlink }) =>
+  html`<li class="chip">
+    <${Identity} platform=${platform} id=${id} names=${names} />
+    ${
+      unlink &&
+      html`<${IconActionButton}
+        icon="close"
+        label=${`Unlink ${identityName(platform, id)}`}
+        onClick=${() => unlink(platform, id)}
+      />`
+    }
   </li>`;
 
 /**
@@ -47,12 +62,18 @@ const MissingIdentity = ({ platform, onEdit }) =>
  * Web chat uses the dashboard account and has no separate link to remove.
  *
  * @param
- * {{ person: any, platforms?: string[] | null, onEdit?: () => void, reload?: () => Promise<void> }}
- * props - The person, profile channels and identity actions, none on a
- * read-only profile
+ * {{ person: any, platforms?: string[] | null, editable?: boolean, onEdit?: () => void, reload?: () => Promise<void> }}
+ * props - The person, the chat channels and identity actions, none on a
+ * read-only profile. The directory only lists what is linked
  * @returns {Markup} The chips, or a note when none is linked
  */
-export const ProfileIdentities = ({ person, platforms, onEdit, reload }) => {
+export const ProfileIdentities = ({
+  person,
+  platforms,
+  editable,
+  onEdit,
+  reload,
+}) => {
   /**
    * Removes one chat identity.
    *
@@ -68,45 +89,43 @@ export const ProfileIdentities = ({ person, platforms, onEdit, reload }) => {
     await reload?.();
   };
 
-  const identities = identitiesOf(person);
-  const missing =
-    platforms?.filter(
-      platform => platform !== 'web' && !person.identities[platform]?.length
-    ) ?? [];
-  if (!platforms && identities.length === 0) {
-    return html`<p class="muted small">No chat identity linked yet.</p>`;
-  }
+  const chips = [
+    ...identitiesOf(person).map(
+      ([platform, id]) =>
+        html`<${LinkedIdentity}
+          platform=${platform}
+          id=${id}
+          names=${person.identityNames?.[`${platform}:${id}`]}
+          unlink=${editable && reload ? unlink : undefined}
+        />`
+    ),
+    platforms?.includes('web') &&
+      html`<li class="chip"><${Icon} name="chat" />Dashboard chat</li>`,
+    ...(editable && onEdit ? unlinked(person, platforms) : []).map(
+      platform =>
+        html`<${MissingIdentity} platform=${platform} onEdit=${onEdit} />`
+    ),
+  ].filter(Boolean);
+  const channels = platforms?.length !== 0;
 
-  return html`${platforms ? html`<h4>Chat identities</h4>` : null}
-  ${platforms?.length === 0 ? html`<p class="muted small"><span>No chat channel connected</span> <a href=${href('/integrations/chat')}>Connect a channel</a></p>` : null}
-  ${
-    identities.length || platforms?.length
-      ? html`<ul
-          class="chips"
-          aria-label=${`Chat identities of ${person.name}`}
-        >
-          ${identities.map(
-            ([platform, platformId]) =>
-              html`<li class="chip">
-                ${platforms ? platformLabel(platform) : null}
-                <${Identity}
-                  platform=${platform}
-                  id=${platformId}
-                  names=${person.identityNames?.[`${platform}:${platformId}`]}
-                />
-                ${
-                  reload &&
-                  html`<${ActionButton}
-                    label=${`Unlink ${identityName(platform, platformId)}`}
-                    onClick=${() => unlink(platform, platformId)}
-                    ><${Icon} name="close"
-                  /><//>`
-                }
-              </li>`
-          )}
-          ${platforms?.includes('web') ? html`<li class="chip"><${Icon} name="chat" />Web chat · ${person.name}</li>` : null}
-          ${onEdit ? missing.map(platform => html`<${MissingIdentity} platform=${platform} onEdit=${onEdit} />`) : null}
-        </ul>`
-      : null
-  }`;
+  return html`<div class="person-chat">
+    <h4 class="access-title">Chat accounts</h4>
+    ${!channels && html`<p class="muted small">No chat channel is connected.${editable && html` <a href=${href('/integrations/chat')}>Connect a channel</a>`}</p>`}
+    ${channels && !chips.length && html`<p class="muted small">No chat account linked yet.</p>`}
+    ${
+      chips.length > 0 &&
+      html`<ul class="chips" aria-label=${`Chat accounts of ${person.name}`}>
+        ${chips}
+        ${editable && reload && html`<${LookUpNamesButton} person=${person} reload=${reload} />`}
+      </ul>`
+    }
+  </div>`;
 };
+
+/** @param {any} person - A person
+ * @param {string[]|null} [platforms] - Channels, when known
+ * @returns {string[]} Those the person has no account on. Web chat uses the dashboard's */
+const unlinked = (person, platforms) =>
+  (platforms ?? []).filter(
+    platform => platform !== 'web' && !person.identities[platform]?.length
+  );

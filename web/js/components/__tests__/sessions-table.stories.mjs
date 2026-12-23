@@ -1,4 +1,4 @@
-import { expect, fn, spyOn, userEvent } from 'storybook/test';
+import { expect, fn, spyOn } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -60,20 +60,8 @@ export const OnePasskey = {
   args: { sessions: [session], passkeys: [laptop] },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('Firefox on Linux')).toBeVisible();
-    await expect(canvas.getByText(laptop.label)).toHaveAccessibleDescription(
-      laptop.id
-    );
-    const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
-      undefined
-    );
-    try {
-      await userEvent.click(
-        canvas.getByRole('button', { name: 'Copy credential ID for Linux PC' })
-      );
-      await expect(copy).toHaveBeenCalledWith(laptop.id);
-    } finally {
-      copy.mockRestore();
-    }
+    await expect(canvas.getByText(laptop.label)).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: /Copy/ })).toBeNull();
     for (const hidden of [
       session.id,
       person.id,
@@ -82,9 +70,13 @@ export const OnePasskey = {
     ]) {
       await expect(canvasElement.innerText).not.toContain(hidden);
     }
+    // The browser's own text is all a tooltip adds.
+    for (const hidden of [session.id, person.id, laptop.id]) {
+      await expect(canvasElement.textContent).not.toContain(hidden);
+    }
     await expect(
       canvasElement.querySelectorAll('time[aria-describedby]')
-    ).toHaveLength(4);
+    ).toHaveLength(2);
   },
 };
 
@@ -119,6 +111,19 @@ export const CurrentBrowser = {
     await expect(
       canvas.getByRole('button', { name: 'Sign out' })
     ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof SessionsTable>} */
+export const NoBrowser = {
+  args: {
+    sessions: [{ ...session, userAgent: null, ip: null }],
+    passkeys: [laptop],
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      canvasElement.querySelector('[data-label="Browser"]')
+    ).toHaveTextContent(/^Unknown browser$/);
   },
 };
 
@@ -160,6 +165,14 @@ export const ManagePasskeys = {
     await expect(
       canvas.getByRole('button', { name: 'Rename or move passkey Linux PC' })
     ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Copy credential ID for Linux PC' })
+    ).toBeVisible();
+    const name = canvas.getByText('Linux PC').getBoundingClientRect();
+    const badge = canvas.getByText('This browser').getBoundingClientRect();
+    await expect(
+      Math.abs(name.top + name.height / 2 - badge.top - badge.height / 2)
+    ).toBeLessThanOrEqual(2);
     await expect(
       canvas.getByRole('button', { name: 'Remove passkey Office backup' })
     ).toBeVisible();

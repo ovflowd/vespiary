@@ -3,9 +3,16 @@ import { CLI_ENTRY } from '#core/shell.mjs';
 import { createDetector, detectorOf } from '#providers/detector.mjs';
 import { createSourceTools } from '#sources/tools.mjs';
 
-import { EXECUTOR_DEFAULTS, KILL_SLACK_MS } from './constants.mjs';
+import {
+  END_GRACE_MS,
+  EXECUTOR_DEFAULTS,
+  KILL_SLACK_MS,
+} from './constants.mjs';
+import { protectsWrappers } from './controls.mjs';
+import { NO_DEBUG_SIGNAL } from './debug-signal.mjs';
 import { createGitGrants } from './git-access.mjs';
 import { gitEnvironmentFrom } from './git.mjs';
+import { jobGroups } from './job-group.mjs';
 import { poolGroup } from './pool-cgroup.mjs';
 import { sampleCapacityHost, sampleSlice } from './pool.mjs';
 import { createWorkspaceManager } from './workspace.mjs';
@@ -37,6 +44,7 @@ const resolveTimings = options => {
     heartbeatMs: options.heartbeatMs ?? EXECUTOR_DEFAULTS.heartbeatMs,
     monitorMs: options.monitorMs ?? EXECUTOR_DEFAULTS.monitorMs,
     cancelGraceMs: options.cancelGraceMs ?? EXECUTOR_DEFAULTS.cancelGraceMs,
+    endGraceMs: options.endGraceMs ?? END_GRACE_MS,
     leaseTtlMs: options.leaseTtlMs ?? EXECUTOR_DEFAULTS.leaseTtlMs,
     retryMs: options.retryMs ?? EXECUTOR_DEFAULTS.retryMs,
     accountCooldownMs:
@@ -81,6 +89,7 @@ const resolveIsolation = (config, options) => {
  */
 const defaultWrapperArgv = (jobId, home) => [
   process.execPath,
+  NO_DEBUG_SIGNAL,
   CLI_ENTRY,
   'exec-wrapper',
   '--job',
@@ -115,6 +124,8 @@ export const createRuntime = (ctx, options, { release }) => {
     getSlice: options.getSlice ?? poolGroup,
     sampleCapacityHost: options.sampleCapacityHost ?? sampleCapacityHost,
     sampleSlice: options.sampleSlice ?? sampleSlice,
+    jobGroups: options.jobGroups ?? jobGroups,
+    protectsWrappers: options.protectsWrappers ?? protectsWrappers,
     gitEnvironment,
     sourceTools: options.sourceTools ?? createSourceTools(),
     workspaces: createWorkspaceManager({
@@ -141,6 +152,8 @@ export const createRuntime = (ctx, options, { release }) => {
       readySkips: 0,
       notReady: null,
       agentUid: null,
+      managerReported: false,
+      jailBroken: null,
       systemd: null,
     },
     release,

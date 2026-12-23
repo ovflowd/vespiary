@@ -1,0 +1,261 @@
+import assert from 'node:assert/strict';
+import {
+  access,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { it } from 'node:test';
+
+import { dropJail, JailError, useJail } from '#executor/git-jail.mjs';
+import { git } from '#executor/git.mjs';
+import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
+import { createTestServices } from '#test/services.mjs';
+
+import { inspectLanded } from '../landed-work.mjs';
+
+/** @param {import('#test/types.d.ts').TestServices} t - Scratch home */
+async function clone(t) {
+  const env = {
+    PATH: process.env.PATH ?? '',
+    HOME: t.paths.home,
+    GIT_AUTHOR_NAME: 'Author',
+    GIT_AUTHOR_EMAIL: 'author@example.org',
+    GIT_COMMITTER_NAME: 'Author',
+    GIT_COMMITTER_EMAIL: 'author@example.org',
+  };
+  const project = await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.org/org/demo.git',
+    defaultBranch: 'main',
+  });
+  const cwd = t.paths.repo(project.name);
+  await mkdir(cwd, { recursive: true });
+  /** @param {string[]} args - Command in the clone */
+  const run = async (...args) => {
+    const out = await git(args, { cwd, env });
+    return out.trim();
+  };
+  await run('init', '-q', '-b', 'work');
+  /** @param {string} parent - Commit to build on, or nothing for the first
+   * @param {Record<string,string>} files - New contents
+   * @returns {Promise<string>} New commit */
+  async function commit(parent, files) {
+    if (parent) {
+      await run('checkout', '-q', '--detach', parent);
+    }
+    for (const [name, text] of Object.entries(files)) {
+      await mkdir(dirname(join(cwd, name)), { recursive: true });
+      await writeFile(join(cwd, name), text);
+      await run('add', name);
+    }
+    await run('commit', '-q', '-m', 'change');
+    return run('rev-parse', 'HEAD');
+  }
+  /** @type {Map<string,string>} */
+  const hosted = new Map();
+  /** @param {string} tip - What the last fetch saw
+   * @param {string} [branch] - Where */
+  async function fetched(tip, branch = 'main') {
+    await run('update-ref', `refs/remotes/origin/${branch}`, tip);
+    hosted.set(branch, tip);
+    const lines = [...hosted].map(
+      ([name, id]) =>
+        `${id}\tnot-for-merge\tbranch '${name}' of https://example.org/org/demo\n`
+    );
+    const file = join(cwd, 'fetch-head');
+    await writeFile(file, lines.join(''), { mode: 0o600 });
+  }
+  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+    /** @type {unknown} */ (t)
+  );
+  /** @param {string[]} heads - Commits to look for */
+  async function look(...heads) {
+    const sites = heads.map(head => ({
+      id: head,
+      projectId: project.id,
+      branches: [],
+      head,
+    }));
+    const found = await inspectLanded(ctx, sites);
+    return heads.map(head => found.has(head));
+  }
+  /** Finished work whose review loop waits for the owner.
+   * @param {{baseRef:string,branch:string}} refs - Start and branch of its job
+   * @param {{commit:string,baseCommit:string}} metadata - What it changed */
+  async function waiting({ baseRef, branch }, metadata) {
+    const { id } = await t.services.queue.enqueue(
+      { project: project.id, title: 'work', prompt: 'x', baseRef, branch },
+      { by: 'test' }
+    );
+    await t.store.run(
+      "UPDATE jobs SET state='succeeded', metadata=?, review_status='needs owner', review_data=? WHERE id=?",
+      [
+        JSON.stringify(metadata),
+        JSON.stringify({ workId: id, history: [] }),
+        id,
+      ]
+    );
+    return id;
+  }
+  /** @param {string} id - Loop
+   * @returns {Promise<string|null|undefined>} Its state after a pass */
+  async function pass(id) {
+    await t.services.reviews.endFinished(sites => inspectLanded(ctx, sites));
+    const { autopilot } = await t.services.jobs.get(id);
+    return autopilot?.status;
+  }
+  return { cwd, run, commit, fetched, look, waiting, pass };
+}
+
+it('finds work that somebody squashed into the target by hand', async () => {
+  await using t = await createTestServices();
+  const { commit, fetched, look } = await clone(t);
+  const base = await commit('', { a: '1\n2\n3\n', b: 'b\n' });
+  const first = await commit(base, { a: '1\ntwo\n3\n' });
+  const work = await commit(first, { c: 'c\n' });
+  const open = await commit(base, { d: 'd\n' });
+  const part = await commit(base, { b: 'bee\n', e: 'e\n' });
+  await fetched(base);
+  const missing = 'f'.repeat(40);
+  const before = await look(work, open, part, missing);
+  assert.deepEqual(before, [false, false, false, false]);
+
+  const squash = await commit(base, {
+    a: '1\ntwo\n3\n',
+    b: 'bee\n',
+    c: 'c\n',
+  });
+  await fetched(squash);
+  const after = await look(work, open, part, missing);
+  assert.deepEqual(after, [true, false, false, false]);
+
+  const reverted = await commit(squash, { a: '1\n2\n3\n' });
+  await fetched(reverted);
+  const undone = await look(work);
+  assert.deepEqual(undone, [false]);
+});
+
+it('believes the host about the target, not the clone', async () => {
+  await using t = await createTestServices();
+  const { run, commit, fetched, look } = await clone(t);
+  const base = await commit('', { a: '1\n' });
+  const work = await commit(base, { a: 'work\n' });
+  await fetched(base);
+  // Jobs write there too.
+  await run('update-ref', 'refs/remotes/origin/main', work);
+  const found = await look(work);
+  assert.deepEqual(found, [false]);
+});
+
+it('compares in the sandbox of Git where jobs have a user of their own', async test => {
+  await using t = await createTestServices();
+  const { commit, fetched, look } = await clone(t);
+  const work = await commit('', { a: '1\n' });
+  await fetched(work);
+  const program = join(t.paths.home, 'sandbox');
+  await writeFile(program, '#!/bin/sh\necho "$*" >>"$0.log"\nexit 126\n', {
+    mode: 0o700,
+  });
+  useJail(t.paths, program);
+  test.after(() => dropJail(t.paths));
+  await assert.rejects(look(work), JailError);
+  const started = await readFile(`${program}.log`, 'utf8');
+  assert.match(started, / cat-file -t /);
+});
+
+it('sees only the objects of the clone there', async test => {
+  await using t = await createTestServices();
+  const missing = await sandboxProblem(t.paths);
+  if (missing) {
+    test.skip(missing);
+    return;
+  }
+  const { cwd, run, commit, fetched, look } = await clone(t);
+  const base = await commit('', { a: '1\n' });
+  const tip = await commit(base, { a: '2\n' });
+  await fetched(tip);
+  /** @param {string} message - Of a commit with the change of the target */
+  const same = message =>
+    run('commit-tree', `${tip}^{tree}`, '-p', base, '-m', message);
+  const inClone = await same('here');
+  const elsewhere = await same('elsewhere');
+  const own = join(t.paths.home, 'own');
+  await mkdir(own, { mode: 0o700 });
+  const folder = join(cwd, '.git/objects', elsewhere.slice(0, 2));
+  await rename(folder, join(own, 'objects'));
+  await symlink(join(own, 'objects'), folder);
+  await useTestJail(t.paths);
+  test.after(() => dropJail(t.paths));
+  const found = await look(inClone, elsewhere);
+  assert.deepEqual(found, [true, false]);
+});
+
+it('runs nothing from the settings of the clone and leaves no objects in it', async () => {
+  await using t = await createTestServices();
+  const { cwd, run, commit, fetched, look } = await clone(t);
+  const base = await commit('', { a: '1\n', '.gitattributes': 'a merge=x\n' });
+  const work = await commit(base, { a: 'work\n', b: 'b\n' });
+  const tip = await commit(base, { a: 'other\n' });
+  await fetched(tip);
+  const mark = join(t.paths.home, 'ran');
+  await run('config', 'merge.x.driver', `touch ${mark}`);
+  await run('checkout', '-q', 'work');
+  const before = await run('count-objects', '-v');
+  const found = await look(work);
+  assert.deepEqual(found, [false]);
+  await assert.rejects(access(mark));
+  const after = await run('count-objects', '-v');
+  assert.equal(after, before);
+  assert.ok(cwd);
+  const left = await readdir(t.paths.home);
+  assert.ok(!left.some(name => name.startsWith('landed-')));
+});
+
+it('never takes the branch of the work itself for its target', async () => {
+  await using t = await createTestServices();
+  const { commit, fetched, waiting, pass } = await clone(t);
+  const base = await commit('', { a: '1\n' });
+  const work = await commit(base, { a: 'one\n' });
+  await fetched(base);
+  await fetched(work, 'topic');
+  const id = await waiting(
+    { baseRef: 'topic', branch: 'topic' },
+    { commit: work, baseCommit: base }
+  );
+  const open = await pass(id);
+  assert.equal(open, 'needs owner');
+  await fetched(work);
+  const landed = await pass(id);
+  assert.equal(landed, 'stopped');
+});
+
+it('looks for stacked work on the target of the work below it', async () => {
+  await using t = await createTestServices();
+  const { commit, fetched, waiting, pass } = await clone(t);
+  const base = await commit('', { a: '1\n' });
+  const lower = await commit(base, { a: 'one\n' });
+  const upper = await commit(lower, { b: 'b\n' });
+  await fetched(base);
+  await fetched(base, 'next');
+  const below = await waiting(
+    { baseRef: 'origin/next', branch: 'below' },
+    { commit: lower, baseCommit: base }
+  );
+  const branch = `vespiary/${below}`;
+  await fetched(upper, branch);
+  const id = await waiting(
+    { baseRef: branch, branch: 'above' },
+    { commit: upper, baseCommit: lower }
+  );
+  const open = await pass(id);
+  assert.equal(open, 'needs owner');
+  await fetched(upper, 'next');
+  const landed = await pass(id);
+  assert.equal(landed, 'stopped');
+});

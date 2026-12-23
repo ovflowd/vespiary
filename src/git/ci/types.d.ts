@@ -1,14 +1,21 @@
+import type { Logger } from 'pino';
+
 import type { Services } from '#services/types.d.ts';
 
 import type { HostDeps } from '../types.d.ts';
 
-export type Context = { services: Services; host: HostDeps };
+export type Context = {
+  services: Services;
+  host: HostDeps;
+  log?: Pick<Logger, 'warn'>;
+};
 export type State =
   | 'queued'
   | 'running'
   | 'passing'
   | 'failing'
   | 'cancelled'
+  | 'unknown'
   | 'none';
 export interface Failure {
   id: number;
@@ -24,6 +31,14 @@ export interface Run {
   end: number | null;
   state: State;
   failures: Failure[];
+  /** It ended without a verdict, so it proves nothing. */
+  skipped?: boolean;
+}
+/** Parts of a result GitHub did not give. */
+export interface Gap {
+  text: string;
+  /** Nothing to retry until somebody grants access. */
+  denied: boolean;
 }
 export interface Result {
   sha: string;
@@ -31,6 +46,7 @@ export interface Result {
   runs: Run[];
   url?: string;
   failures: string[];
+  gap?: Gap;
 }
 export interface Snapshot {
   source?: string;

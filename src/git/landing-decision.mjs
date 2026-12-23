@@ -1,9 +1,10 @@
-import { conflict, forbidden } from '#core/errors.mjs';
+import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
-import { batchBinding, leaderOf } from './batch.mjs';
+import { batchBinding, landingRange, leaderOf } from './batch.mjs';
 import { approver, ciReady } from './land.mjs';
-import { digest, policyFor } from './queue-policy.mjs';
+import { landingRight } from './landing-approval.mjs';
+import { comparison, digest, policyFor, projectPage } from './queue-policy.mjs';
 import { readLane, saveLane } from './queue-state.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -14,12 +15,12 @@ import { readLane, saveLane } from './queue-state.mjs';
 
 const LAND = 'Land tested commit';
 
-/** @param {Lane} lane - Current policy and target
+/** @param {Lane} lane - Current settings and target
  * @param {Entry} entry - Tested candidate */
 const binding = (lane, entry) =>
   digest(
     JSON.stringify([
-      lane.key,
+      lane.terms,
       entry.id,
       entry.base,
       entry.candidate,
@@ -39,9 +40,18 @@ export const landingDecision = async (ctx, lane, entry) => {
     return;
   }
   const key = binding(lane, entry);
-  const approval = await approvalFor(ctx, lane, entry, key);
+  let approval = await approvalFor(ctx, lane, entry, key);
+  let by = authorizedBy(approval, key);
+  if (by) {
+    const { denied } = await landingRight(ctx, lane, entry, by);
+    if (denied) {
+      // Waiting on an answer that no longer counts would never end.
+      by = null;
+      delete entry.decisionRef;
+      approval = await approvalFor(ctx, lane, entry, key);
+    }
+  }
   entry.decisionRef = approval.ref;
-  const by = landingApprover(approval, entry, key);
   if (by) {
     entry.approved = by;
     entry.approvedBase = entry.base;
@@ -50,17 +60,15 @@ export const landingDecision = async (ctx, lane, entry) => {
 };
 
 /** @param {Approval} approval - Decision attached to the candidate
- * @param {Entry} entry - Tested candidate
- * @param {string} key - Current candidate binding */
-const landingApprover = (approval, entry, key) => {
+ * @param {string} key - Current candidate binding
+ * @returns {string|null} Who chose to land it */
+const authorizedBy = (approval, key) => {
   const detail = decisionDetail(approval);
   const choice = detail.options.find(option => option.label === detail.choice);
   if (
     approval.state === 'approved' &&
     choice?.action?.type === 'land' &&
     approval.decidedBy &&
-    approval.decidedBy !== entry.requester &&
-    approval.decidedBy !== entry.author &&
     detail.landing?.key === key
   ) {
     return approval.decidedBy;
@@ -78,18 +86,40 @@ const together = (lane, entry) => {
     : '';
 };
 
-/** The stored decision, or a new one if nobody answered it in time.
+/** What only the queue may say about a landing decision. The page to look at
+ * comes from the entry and the project, never from the request.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @param {string} key - Candidate binding
+ * @returns {Promise<NonNullable<import('#services/decision-types.d.ts').DecisionOrigin['landing']>>} Trusted facts */
+const landingFacts = async (ctx, lane, entry, key) => {
+  const project = await ctx.services.projects.get(lane.project);
+  const page = await projectPage(ctx, project);
+  const commits = landingRange(lane, entry);
+  return { key, base: lane.base, commits, change: comparison(page, commits) };
+};
+
+/** The stored decision, or a new one if nobody answered it in time. One that
+ * waits since before decisions named the page of the change is asked again.
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Tested candidate
  * @param {string} key - Candidate binding */
 const approvalFor = async (ctx, lane, entry, key) => {
   if (entry.decisionRef) {
-    const stored = await ctx.services.approvals.get(entry.decisionRef);
-    if (stored.state !== 'expired') {
+    const { approvals } = ctx.services;
+    const stored = await approvals.get(entry.decisionRef);
+    const outdated =
+      stored.state === 'pending' &&
+      decisionDetail(stored).landing?.change === undefined;
+    if (outdated) {
+      await approvals.cancel(stored.id, { by: 'merge-queue' });
+    } else if (stored.state !== 'expired') {
       return stored;
     }
   }
+  const landing = await landingFacts(ctx, lane, entry, key);
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
@@ -116,47 +146,102 @@ const approvalFor = async (ctx, lane, entry, key) => {
     {
       by: entry.requester ?? 'merge-queue',
       key: `land:${key}`,
-      landing: { key, base: lane.base },
+      landing: { ...landing, quoted: false },
     }
   );
 };
 
-/** Validate the candidate before taking the owner's one-use passkey confirmation.
- * @param {ModuleContext} ctx - Daemon
- * @param {Approval} approval - Visible approval
- * @param {string} choice - Selected label
- * @param {string} actor - Person authorizing landing
- */
-export const checkLandingChoice = async (ctx, approval, choice, actor) => {
-  const detail = decisionDetail(approval);
-  const action = detail.options.find(option => option.label === choice)?.action;
-  if (action?.type !== 'land') {
-    return false;
+/** @param {ModuleContext} ctx - Daemon
+ * @param {string} id - Queued work
+ * @param {string} base - Target branch
+ * @returns {Promise<Lane|null>} Its queue, unless somebody deleted the work */
+const laneOf = async (ctx, id, base) => {
+  const { jobs, projects } = ctx.services;
+  try {
+    const job = await jobs.get(id);
+    const project = await projects.get(job.projectId);
+    const lane = await readLane(ctx, project, base);
+    return lane;
+  } catch (error) {
+    if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+      throw error;
+    }
+    return null;
   }
+};
+
+/** The queue entry that a landing decision asks about, as it is now.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Approval} approval - Landing decision
+ * @returns {Promise<QueueWork|undefined>} Nothing if the tested candidate changed */
+export const landingWork = async (ctx, approval) => {
+  const { landing, options } = decisionDetail(approval);
+  const action = options.find(o => o.action?.type === 'land')?.action;
+  if (!landing || action?.type !== 'land') {
+    return;
+  }
+  const { workItem } = action;
+  const lane = await laneOf(ctx, workItem, landing.base);
+  const entry = lane?.entries.find(e => e.id === workItem);
   if (
-    !detail.landing ||
+    lane &&
+    entry?.state === 'needs decision' &&
+    binding(lane, entry) === landing.key
+  ) {
+    return { lane, entry };
+  }
+};
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Approval} approval - Visible approval */
+const assertOpen = (ctx, approval) => {
+  const { landing } = decisionDetail(approval);
+  if (
+    !landing ||
     approval.state !== 'pending' ||
     approval.expiresAt <= ctx.clock.now()
   ) {
     throw conflict('Landing decision is no longer open');
   }
-  const job = await ctx.services.jobs.get(action.workItem);
-  const project = await ctx.services.projects.get(job.projectId);
-  const lane = await readLane(ctx, project, detail.landing.base);
-  const entry = lane.entries.find(e => e.id === job.id);
-  if (
-    !entry ||
-    entry.state !== 'needs decision' ||
-    binding(lane, entry) !== detail.landing.key
-  ) {
-    throw conflict('Tested candidate changed');
-  }
-  if (actor === entry.requester || actor === entry.author) {
-    throw forbidden(
-      'Someone other than the requester or author must approve landing'
+  if (landing.change === undefined) {
+    throw conflict(
+      'This request has no link to the change. The merge queue will ask again'
     );
   }
-  return true;
+};
+
+/** Validate the candidate before taking the owner's one-use passkey confirmation.
+ * Whoever may not land the work may not close the request either, because the
+ * others would no longer see it.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Approval} approval - Visible approval
+ * @param {string} choice - Selected label
+ * @param {string} actor - Person authorizing landing
+ * @returns {Promise<{lands:boolean,alone:boolean}|null>} What they decide about their work, or nothing if this is no landing request
+ */
+export const checkLandingChoice = async (ctx, approval, choice, actor) => {
+  const detail = decisionDetail(approval);
+  const type = detail.options.find(({ label }) => label === choice)?.action
+    ?.type;
+  const lands = type === 'land';
+  if (lands) {
+    assertOpen(ctx, approval);
+  } else if (!detail.landing || type === 'request_clarification') {
+    return null;
+  }
+  const work = await landingWork(ctx, approval);
+  if (!work) {
+    if (lands) {
+      throw conflict('Tested candidate changed');
+    }
+    return null;
+  }
+  const { lane, entry } = work;
+  const { denied, own, alone } = await landingRight(ctx, lane, entry, actor);
+  if (denied && (lands || own)) {
+    throw forbidden(denied);
+  }
+  return { lands, alone: Boolean(alone) };
 };
 
 /** File a decision and attach any landing proposal to its tested candidate.
@@ -196,17 +281,22 @@ export const fileDecision = async (ctx, input, origin) => {
       const key = binding(lane, entry);
       if (entry.decisionRef) {
         const previous = await ctx.services.approvals.get(entry.decisionRef);
-        if (landingApprover(previous, entry, key)) {
-          throw conflict(
-            'This tested candidate is already authorized for landing'
-          );
+        const by = authorizedBy(previous, key);
+        if (by) {
+          const { denied } = await landingRight(ctx, lane, entry, by);
+          if (!denied) {
+            throw conflict(
+              'This tested candidate is already authorized for landing'
+            );
+          }
         }
       }
 
+      const landing = await landingFacts(ctx, lane, entry, key);
       const approval = await ctx.services.approvals.createDecision(input, {
         ...origin,
         key: `land:${key}`,
-        landing: { key, base },
+        landing: { ...landing, quoted: true },
       });
       if (entry.decisionRef !== approval.ref) {
         entry.decisionRef = approval.ref;

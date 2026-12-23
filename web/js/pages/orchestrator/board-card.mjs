@@ -1,6 +1,7 @@
-import { Markdown } from '../../components/markdown.mjs';
+import { ClampedMarkdown } from '../../components/markdown.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, ErrorNotice, Time } from '../../components/ui.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 
@@ -56,7 +57,7 @@ const Written = ({ view }) => {
   }
 
   return html`<span class="muted small"
-    >${view.updatedBy ? `by ${view.updatedBy} · ` : ''}<${Time}
+    >${view.updatedBy && html`By <${UserLink} actor=${view.updatedBy} /> · `}<${Time}
       at=${view.updatedAt}
   /></span>`;
 };
@@ -73,8 +74,12 @@ export const BoardCard = ({ id, board }) => {
   /** @type {Markup} */
   let body = null;
   if (view?.text) {
-    body = html`<${Markdown}
-      source=${view.text}
+    body = html`<${ClampedMarkdown}
+      class="board-text"
+      variant="full"
+      lazy=${false}
+      softBreaks=${false}
+      body=${view.text}
       openRouteLinksInNewTab=${isAdmin()}
     />`;
   } else if (view) {

@@ -8,6 +8,7 @@ import {
 } from '#config/bootstrap.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
+import { dropJail } from '#executor/git-jail.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
@@ -99,6 +100,7 @@ export const startTestDaemon = async (options = {}) => {
     try {
       await daemon.stop();
     } finally {
+      dropJail(daemon.ctx.paths);
       await lifetime.disposeAsync();
     }
   };

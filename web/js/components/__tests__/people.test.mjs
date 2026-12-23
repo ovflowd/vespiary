@@ -13,6 +13,7 @@ const { PersonForm } = await import('../forms/person-form.mjs');
 const { PeopleDialogs } = await import('../people/dialogs.mjs');
 const { ProfileIdentities } = await import('../people/identities.mjs');
 const { filterPeople, platformsOf } = await import('../people.mjs');
+const { permissionsText } = await import('../../lib/people.mjs');
 
 it('filterPeople matches names and aliases or selects a profile by id', () => {
   const people = [
@@ -77,6 +78,7 @@ describe('PeopleDialogs', () => {
 describe('ProfileIdentities', () => {
   const props = {
     person: { name: 'Casey', identities: { telegram: ['123'] } },
+    editable: true,
     onEdit() {},
     async reload() {},
   };
@@ -90,8 +92,76 @@ describe('ProfileIdentities', () => {
     const setup = empty.find(node => node.type === 'a');
     assert.equal(setup.props.href, '#/integrations/chat');
     assert.equal(setup.props.children, 'Connect a channel');
-    assert.ok(
-      empty.some(node => node.props.label === 'Unlink Telegram ID 123')
+    assert.ok(empty.some(node => node.props.id === '123' && node.props.unlink));
+  });
+});
+
+describe('permissionsText', () => {
+  const own = {
+    actions: ['ask', 'request'],
+    projects: null,
+    chats: ['dm', 'group'],
+    channels: null,
+  };
+
+  it('says what the roles let a person do', () => {
+    assert.equal(
+      permissionsText({ roles: ['member'] }),
+      'Can ask questions and request work.'
+    );
+    assert.equal(
+      permissionsText({
+        roles: ['owner'],
+        permissions: { ...own, actions: [] },
+      }),
+      'Can ask questions, request work, decide approvals and steer the queue.'
+    );
+    assert.equal(
+      permissionsText({ roles: [] }),
+      'Can only read the dashboard.'
+    );
+  });
+
+  it('names the limits of permissions of their own', () => {
+    assert.equal(
+      permissionsText({
+        roles: ['member'],
+        permissions: {
+          ...own,
+          actions: ['ask'],
+          chats: ['dm'],
+          projects: ['web'],
+        },
+      }),
+      'Can ask questions, only in direct messages and for the project web. Set for this person, not by a role.'
+    );
+  });
+
+  it('keeps the limits of someone who can only read', () => {
+    assert.equal(
+      permissionsText({
+        roles: ['observer'],
+        permissions: { ...own, actions: [], projects: ['web'] },
+      }),
+      'Can only read the dashboard, only for the project web. Set for this person, not by a role.'
+    );
+  });
+
+  it('says so when a list allows nothing', () => {
+    const permissions = { ...own, actions: ['ask'], projects: [] };
+    assert.equal(
+      permissionsText({
+        roles: ['member'],
+        permissions: { ...permissions, channels: [] },
+      }),
+      'Can ask questions, but in no channel and for no project. Set for this person, not by a role.'
+    );
+    assert.equal(
+      permissionsText({
+        roles: ['member'],
+        permissions: { ...permissions, channels: ['c1', 'c2'] },
+      }),
+      'Can ask questions, only in the channels c1 and c2, but for no project. Set for this person, not by a role.'
     );
   });
 });

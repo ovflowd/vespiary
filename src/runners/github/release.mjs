@@ -149,7 +149,8 @@ const prune = async (dir, keep) => {
 
 /**
  * Extracts a runner archive and opens it to the slots' group: they read the
- * cache through it, whatever the daemon's umask, and nobody else does.
+ * cache through it, whatever the daemon's umask, and nobody else does. Not
+ * setgid, as the cache is: a slot's unit may not copy such a directory.
  *
  * @param {string} archive - The verified archive
  * @param {string} staging - Where it goes
@@ -160,7 +161,7 @@ const unpack = async (archive, staging, env) => {
   const options = { env: minimalEnv(env), timeoutMs: DOWNLOAD_TIMEOUT_MS };
   const steps = [
     ['tar', ['-xzf', archive, '-C', staging, '--no-same-owner']],
-    ['chmod', ['-R', 'g+rX,g-w,o-rwx', staging]],
+    ['chmod', ['-R', 'g+rX,g-ws,o-rwx', staging]],
   ];
 
   for (const [command, args] of /** @type {[string, string[]][]} */ (steps)) {

@@ -2,10 +2,14 @@ import { z } from 'zod';
 
 import { unavailable } from '#core/errors.mjs';
 
+import { localFetch, serverOf } from './local-fetch.mjs';
 import { modelRequest } from './protocol.mjs';
 import { LOCAL_RUNTIMES } from './runtimes.mjs';
 
 /** @import {SettingsService} from '#services/types.d.ts' */
+
+/** The hosts memories may go to. */
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 const local = z.object({
   remote_model: z.never().optional(),
@@ -21,20 +25,18 @@ const local = z.object({
  */
 export const memoryModel = async (settings, model) => {
   const { ollama } = await settings.get('providers');
-  const origin = new URL(ollama.url);
-  if (origin.hostname === 'localhost') {
-    origin.hostname = '127.0.0.1';
-  }
-  const url = origin.origin;
+  const server = serverOf(LOCAL_RUNTIMES.ollama, ollama);
+  const { url } = server;
   if (
     !ollama.enabled ||
-    !['127.0.0.1', '[::1]'].includes(origin.hostname) ||
+    !LOOPBACK.has(new URL(url).hostname) ||
     /cloud/i.test(model) ||
     !modelRequest.shape.model.safeParse(model).success
   ) {
     return null;
   }
-  const installed = await LOCAL_RUNTIMES.ollama.listModels(url, fetch);
+  const fetcher = localFetch(server);
+  const installed = await LOCAL_RUNTIMES.ollama.listModels(url, fetcher);
   if (!installed.some(m => m.name === model || m.name === `${model}:latest`)) {
     return null;
   }
@@ -43,7 +45,7 @@ export const memoryModel = async (settings, model) => {
    * @param {object} data - Operation arguments
    */
   const call = async (endpoint, data) => {
-    const response = await fetch(`${url}/api/${endpoint}`, {
+    const response = await fetcher(`${url}/api/${endpoint}`, {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(endpoint === 'generate' ? 30000 : 5000),

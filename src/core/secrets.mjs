@@ -20,6 +20,9 @@ const SEALED_VERSION = 'v1';
 const HEX_KEY = /^[0-9a-f]{64}$/i;
 const BASE64_KEY = /^[A-Za-z0-9+/_-]{43}=?$/;
 
+/** The whole authentication tag: Node.js also accepts one cut to 4 bytes. */
+const TAG_BYTES = 16;
+
 /**
  * Accepts 32 raw bytes, or 32 bytes encoded as base64/base64url/hex text.
  *
@@ -172,15 +175,21 @@ const seal = (key, { plaintext, aad }) => {
  * @throws {VespiaryError} `E_INTERNAL` for a wrong key or tampered data
  */
 const openSealed = (key, { sealed, aad }) => {
-  const decipher = createDecipheriv(CIPHER, key, sealed.nonce);
-
-  if (aad) {
-    decipher.setAAD(Buffer.from(aad));
-  }
-
-  decipher.setAuthTag(sealed.tag);
-
   try {
+    if (sealed.nonce.length !== GCM_NONCE_BYTES) {
+      throw new RangeError('nonce of another length');
+    }
+
+    const decipher = createDecipheriv(CIPHER, key, sealed.nonce, {
+      authTagLength: TAG_BYTES,
+    });
+
+    if (aad) {
+      decipher.setAAD(Buffer.from(aad));
+    }
+
+    decipher.setAuthTag(sealed.tag);
+
     return Buffer.concat([
       decipher.update(sealed.ciphertext),
       decipher.final(),

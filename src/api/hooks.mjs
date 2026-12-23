@@ -5,10 +5,21 @@ import fastifyRateLimit from '@fastify/rate-limit';
 import { ERROR_STATUS, HOUR_MS } from '#core/constants.mjs';
 
 import { assertSameOrigin, resolveAuth } from './auth/guard.mjs';
-import { CONTENT_SECURITY_POLICY, RATE_LIMIT } from './constants.mjs';
+import {
+  CONTENT_SECURITY_POLICY,
+  RATE_LIMIT,
+  RETRY_AFTER_SEC,
+} from './constants.mjs';
 import { toErrorResponse } from './errors.mjs';
 
-/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/**
+ * @import {
+ *   FastifyInstance,
+ *   FastifyReply,
+ *   FastifyRequest,
+ *   preParsingAsyncHookHandler,
+ * } from 'fastify'
+ */
 /** @import { Socket } from 'node:net' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
@@ -62,6 +73,25 @@ export const registerSecurity = async (app, isSocket) => {
 };
 
 /**
+ * Runs each route's `preHandler`, the check of who may call it, before the
+ * request's body is read, so nobody a route refuses makes the daemon hold a
+ * body. The check stays after the rate limit, which counts refused calls too.
+ *
+ * @param {FastifyInstance} app - The Fastify instance, without routes yet
+ * @returns {void}
+ */
+export const registerGuards = app => {
+  app.addHook('onRoute', route => {
+    const { preHandler = [], preParsing = [] } = route;
+
+    route.preParsing = /** @type {preParsingAsyncHookHandler[]} */ (
+      [preHandler, preParsing].flat()
+    );
+    route.preHandler = [];
+  });
+};
+
+/**
  * Registers the hooks every request goes through: who is calling, the
  * same-origin check for dashboard sessions, and the access log.
  *
@@ -111,7 +141,10 @@ export const registerRequestHooks = (app, services) => {
       via: request.auth?.via ?? 'anonymous',
     };
 
-    if (reply.statusCode >= 500) {
+    if (
+      reply.statusCode >= 500 &&
+      reply.statusCode !== ERROR_STATUS.E_UNAVAILABLE
+    ) {
       request.log.warn(entry, 'request failed');
     } else {
       request.log.debug(entry, 'request');
@@ -121,6 +154,7 @@ export const registerRequestHooks = (app, services) => {
 
 /**
  * Sends errors in the API's `{ error }` shape, logging the unexpected ones.
+ * What is only unavailable for now is no fault: the caller may ask again.
  *
  * @param {unknown} error - The thrown value
  * @param {FastifyRequest} request - The failed request
@@ -130,7 +164,10 @@ export const registerRequestHooks = (app, services) => {
 const handleError = async (error, request, reply) => {
   const { status, body } = toErrorResponse(error);
 
-  if (status >= 500) {
+  if (status === ERROR_STATUS.E_UNAVAILABLE) {
+    request.log.info({ err: error }, 'not available now');
+    reply.header('retry-after', RETRY_AFTER_SEC);
+  } else if (status >= 500) {
     request.log.error({ err: error }, 'unhandled error');
   }
 

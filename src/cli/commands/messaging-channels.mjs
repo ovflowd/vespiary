@@ -1,6 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 
 import { enc } from '../arguments.mjs';
+import { KEPT_SECRET } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret, readValueArg } from '../input.mjs';
 import { parseBoolean } from '../values.mjs';
@@ -88,7 +89,9 @@ const registerLifecycle = (io, messaging) => {
     .command('rm')
     .alias('remove')
     .argument('<id>', CHANNEL_ID)
-    .description('remove a channel, its secrets and session');
+    .description(
+      `remove a channel, its session and its secrets ${KEPT_SECRET}`
+    );
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, id) => {
     await ctx.confirm(`Remove channel ${id}?`);

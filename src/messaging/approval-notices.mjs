@@ -1,8 +1,12 @@
 import { accessFor, projectResource } from '#access/index.mjs';
+import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
 import { isDecision, mayChoose } from '#services/decision-input.mjs';
+import { changeNotice } from '#services/landing-notice.mjs';
+import { senderText } from '#web/lib/actors.mjs';
+import { changeOf } from '#web/lib/landing-change.mjs';
 
 import {
   APPROVAL_DETAIL_SHOWN,
@@ -75,19 +79,23 @@ const detailLines = ({ detail }, keys) =>
 /**
  * What an announcement says of an approval. A command comes first, where no
  * platform cuts it and no markup in the text before it can end its code span
- * or hide it. A token is not named `token:<label>`: masking takes that for a
- * secret and hides the rest of the message.
+ * or hide it. The requester is named in words: masking takes `token:<label>`
+ * for a secret and hides the rest of the message.
  *
  * @param {Approval} approval - The approval
  * @returns {string} The description as Markdown
  */
 const description = approval => {
-  const job = approval.jobId ? ` for job ${short(approval.jobId)}` : '';
+  const requester = senderText(approval.requestedBy, id => `job ${short(id)}`);
+  const job =
+    approval.jobId && !requester.includes(short(approval.jobId))
+      ? ` for job ${short(approval.jobId)}`
+      : '';
 
   return [
     ...detailLines(approval, ['command']),
     `**${chatSummary(approval.summary)}**`,
-    `Requested by ${approval.requestedBy.replace(/^token:(.*)$/s, 'the $1 token')}${job} (${approval.kind}).`,
+    `Requested by ${requester}${job} (${approval.kind}).`,
     ...detailLines(approval, ['cwd', 'path', 'project', 'branch', 'reason']),
   ].join('\n');
 };
@@ -169,7 +177,9 @@ const announcement = (approval, options) => {
   return (approvableInChat(approval) ? parts : parts.toReversed()).join('\n\n');
 };
 
-/** @param {Approval} approval - Decision
+/** Says that a decision waits, never what it is about. The change of a landing
+ * is on the Approvals page.
+ * @param {Approval} approval - Decision
  * @param {string|null} publicUrl - Dashboard URL
  * @param {boolean} overdue - Escalating reminder */
 const decisionNotice = (approval, publicUrl, overdue) => {
@@ -178,7 +188,10 @@ const decisionNotice = (approval, publicUrl, overdue) => {
   const link = publicUrl
     ? `[Open Approvals](${new URL(path, publicUrl).href})`
     : 'Open the dashboard’s Approvals tab';
-  return `${title} · ${approval.ref}. ${link} to choose an option.`;
+  return [
+    `${title} · ${approval.ref}. ${link} to choose an option.`,
+    ...changeNotice(changeOf(approval)),
+  ].join('\n');
 };
 
 /**
@@ -276,7 +289,7 @@ const outcomeNotice = event => {
 
   return {
     kind: data.approved ? 'approved' : 'rejected',
-    text: `Ref ${ref} was ${verdict} by ${String(data.by ?? 'someone')}${via}.`,
+    text: `Ref ${ref} was ${verdict} by ${data.by ? actorName(String(data.by)) : 'someone'}${via}.`,
   };
 };
 

@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { Modal } from '../../components/dialog.mjs';
+import { FormActions } from '../../components/fields.mjs';
 import { EnqueueForm } from '../../components/forms/enqueue-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
@@ -160,7 +161,6 @@ export const DoneStep = ({ checks, skipped }) => {
 
   return html`<div class="stack">
     <${SetupSummary} checks=${checks} skipped=${skipped} />
-    <${WizardAction} action="finish" />
     <h2 class="setup-subhead">Next</h2>
     <${NextSteps}
       project=${Boolean(checks.project)}
@@ -172,6 +172,9 @@ export const DoneStep = ({ checks, skipped }) => {
       does the same setup in one command, and every page has a matching
       <code>vespiary</code> subcommand.
     </p>
+    <div class="setup-footer">
+      <${FormActions}><${WizardAction} action="finish" /><//>
+    </div>
     <${Modal}
       open=${queueing}
       title="Queue a job"

@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import { BlockList, isIP } from 'node:net';
 
+import { METADATA_ADDRESSES } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 
 /** @import { FetchLike } from '#git/types.d.ts' */
@@ -28,11 +29,7 @@ const reserved = [
 ];
 
 const permanent = [
-  '169.254.0.0/16',
-  '100.100.100.200/32',
-  '168.63.129.16/32',
-  'fe80::/10',
-  'fd00:ec2::254/128',
+  ...METADATA_ADDRESSES,
   '0.0.0.0/8',
   '224.0.0.0/3',
   'ff00::/8',
@@ -152,6 +149,16 @@ const readResponse = async response => {
 };
 
 /**
+ * `node:https` names no client, and GitHub refuses a request without a name.
+ * @param {ConstructorParameters<typeof Headers>[0]} headers - Those of the caller
+ * @returns {Record<string,string>} The same with a user agent
+ */
+const requestHeaders = headers => ({
+  'user-agent': 'vespiary',
+  ...Object.fromEntries(new Headers(headers)),
+});
+
+/**
  * Connect to a checked DNS answer and preserve the original TLS name.
  * @param {string[]} allow - Admin-controlled private network allow-list
  * @returns {FetchLike} HTTPS client for git host requests
@@ -178,7 +185,7 @@ export const guardedFetch = allow => async (value, init) => {
       url,
       {
         method: init?.method,
-        headers: Object.fromEntries(new Headers(init?.headers)),
+        headers: requestHeaders(init?.headers),
         agent: false,
         signal,
         rejectUnauthorized: true,
@@ -189,10 +196,11 @@ export const guardedFetch = allow => async (value, init) => {
          * @param done - Lookup completion
          */
         lookup(_host, _opts, done) {
+          // Before this returns, nobody handles a connection that fails at once.
           if (_opts.all) {
-            done(null, addresses);
+            process.nextTick(done, null, addresses);
           } else {
-            done(null, first.address, first.family);
+            process.nextTick(done, null, first.address, first.family);
           }
         },
       },

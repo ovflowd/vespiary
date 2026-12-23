@@ -216,9 +216,7 @@ const templates = new Map([
   ],
   [
     'ci.updated',
-    ({ d, project }) => [
-      `${project || 'Project'} · CI ${d.state ?? 'updated'}`,
-    ],
+    ({ d, project }) => [project || 'Project', ` · CI ${d.state ?? 'updated'}`],
   ],
   [
     'git.updated',

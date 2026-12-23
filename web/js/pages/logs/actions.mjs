@@ -1,13 +1,13 @@
-import { approvalPath } from '../../lib/approvals.mjs';
-import { href, jobPath } from '../../lib/router.mjs';
+import { senderText } from '../../lib/actors.mjs';
 import {
   isRequestSender,
   actorId,
   dataId,
   targetId,
 } from '../security/names.mjs';
+import { auditTarget } from './audit-target.mjs';
 import { grantMessage } from './git-grant.mjs';
-import { job, label, projectPart, textDetail, who } from './references.mjs';
+import { label, projectPart, textDetail, who } from './references.mjs';
 
 /** @import {LogEntry} from './rows.mjs' */
 /** @import {Part} from '../../components/log-table.mjs' */
@@ -24,13 +24,13 @@ const ACTIONS = new Map([
   ['account.login.finish', 'signed in to @'],
   ['account.login.fail', 'failed to sign in to @'],
   ['approval.request', 'requested approval for @'],
-  ['decision.request', 'requested a decision for @'],
-  ['decision.answer', 'resolved decision @'],
+  ['decision.request', 'asked for a decision on @'],
+  ['decision.answer', 'answered @'],
   ['approval.approve', 'approved @'],
   ['approval.standing-rule', 'approved @ by standing rule'],
-  ['standing-approval.create', 'created standing approval @'],
-  ['standing-approval.edit', 'edited standing approval @'],
-  ['standing-approval.revoke', 'revoked standing approval @'],
+  ['standing-approval.create', 'created a standing approval'],
+  ['standing-approval.edit', 'edited a standing approval'],
+  ['standing-approval.revoke', 'revoked a standing approval'],
   ['approval.deny', 'denied @'],
   ['approval.cancel', 'withdrew @'],
   ['attachment.save', 'saved an attachment'],
@@ -87,6 +87,7 @@ const ACTIONS = new Map([
   ['review.cancel', 'cancelled the review loop for @'],
   ['job.model', 'changed the model for @'],
   ['job.move', 'moved @'],
+  ['job.node', 'changed the node for @'],
   ['job.park', 'parked @'],
   ['job.priority', 'changed the priority of @'],
   ['job.push', 'pushed the branch for @'],
@@ -115,6 +116,7 @@ const ACTIONS = new Map([
   ['memory.delete', 'deleted a memory'],
   ['memory.approve', 'accepted a suggested memory'],
   ['memory.reject', 'discarded a suggested memory'],
+  ['memory.merge', 'merged two memories'],
   ['merge.repair', 'attempted conflict repair for @'],
   ['merge.gate-repair', 'started a check repair for @'],
   ['merge.approval', 'verified the repaired candidate for @'],
@@ -230,72 +232,6 @@ const ACTIONS = new Map([
 ]);
 
 /**
- * The named object of an audit action and its page, when available.
- * @param {LogEntry} entry - Audit record
- * @param {Names} names - Available names
- * @returns {{name:Part,link?:string}} Display target
- */
-const auditTarget = ({ type, subject, data }, names) => {
-  const target = subject?.id;
-  const id = targetId({ action: type, target }) ?? '';
-  const name =
-    label(names, id) || [data.label, data.name, data.title].find(textDetail);
-  if (id.startsWith('j_') && type !== 'job.delete') {
-    return { name: job(id, names, name), link: href(jobPath(id)) };
-  }
-  if (id.startsWith('p_')) {
-    return { name: projectPart(names, id) ?? name ?? '(unavailable)' };
-  }
-  if (id.startsWith('pe_')) {
-    return { name: { text: name || 'a person', personId: id } };
-  }
-  if (id.startsWith('r_')) {
-    return { name: name || 'a request', link: href(`/requests/${id}`) };
-  }
-  if (id.startsWith('ga_')) {
-    return { name: name || '(unavailable)', link: '#/integrations/git' };
-  }
-  return otherTarget(type, target, name, names);
-};
-
-/**
- * Audit targets that use a section, a node or an approval reference.
- * @param {string} type - Action code
- * @param {string|undefined} rawTarget - Original target
- * @param {string} name - Any recorded name
- * @param {Names} names - Available names
- * @returns {{name:string,link?:string}} Display target
- */
-const otherTarget = (type, rawTarget, name, names) => {
-  const target = typeof rawTarget === 'string' ? rawTarget : '';
-  const family = type.split('.')[0];
-  if (family === 'node' || family === 'updates' || family === 'login-tool') {
-    return {
-      name: label(names, dataId('nodeId', target.split(':')[0])) ?? 'a node',
-      link: family === 'updates' ? '#/updates' : '#/nodes',
-    };
-  }
-  if (family === 'settings') {
-    return { name: target };
-  }
-  if (type === 'memory.archive') {
-    return {
-      name: 'a memory',
-      link: href(
-        `/memory?${new URLSearchParams({ status: 'archived', id: target })}`
-      ),
-    };
-  }
-  if (family === 'approval') {
-    return {
-      name: 'the request',
-      link: target ? href(approvalPath(target)) : undefined,
-    };
-  }
-  return { name: name || '(unavailable)' };
-};
-
-/**
  * A secondary name or fact when the action has one.
  * @param {LogEntry} entry - Audit record
  * @param {Names} names - Available names
@@ -349,7 +285,7 @@ const auditPrefix = ({ actor, type }, names, before) => {
   const raw = actor?.name ?? '';
   const sender = isRequestSender(type, actor?.via);
   const personId = sender ? null : actorId(raw, type, actor?.personId);
-  const text = sender ? raw : who(raw, names);
+  const text = sender ? senderText(raw) : who(raw, names);
   return personId?.startsWith('pe_')
     ? [{ text, personId, actor: raw, via: actor?.via }, ` ${before}`]
     : [`${text} ${before}`];

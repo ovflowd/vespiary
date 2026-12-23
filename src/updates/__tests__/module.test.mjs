@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { chmodSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
 import { createClusterModule } from '#cluster/index.mjs';
@@ -169,7 +172,10 @@ describe('updates module', () => {
       confirm: 'agent:codex',
     });
     assert.equal(codex.status, 409);
-    assert.match(codex.body.error.message, /sudo npm install/);
+    assert.match(
+      codex.body.error.message,
+      /sudo env NODE_DISABLE_COMPILE_CACHE=1 npm install/
+    );
     const git = await call('/updates/apply', {
       target: 'system:git',
       confirm: 'system:git',
@@ -240,6 +246,38 @@ describe('updates module', () => {
     const actions = new Set(audits.map(entry => entry.action));
     assert.ok(actions.has('updates.apply'));
     assert.ok(actions.has('updates.applied'));
+  });
+
+  it('leaves other users no write access to what it installed', async t => {
+    if (process.platform === 'win32') {
+      t.skip('file modes');
+      return;
+    }
+    const { config } = daemon.daemon.ctx;
+    const { executor } = config;
+    config.executor = { ...executor, agentUser: 'agent' };
+    t.after(() => {
+      config.executor = executor;
+      Reflect.deleteProperty(deps.installs, 'push');
+    });
+    const file = join(daemon.home, '.installed');
+    // The fake notes each install, as this one: it leaves an open file.
+    deps.installs.push = () => {
+      writeFileSync(file, '');
+      chmodSync(file, 0o775);
+      return 1;
+    };
+    const queued = await call('/updates/apply', {
+      target: 'agent:claude',
+      confirm: 'agent:claude',
+    });
+    assert.equal(queued.status, 202);
+    await waitUntil(async () => {
+      const { body } = await call('/updates');
+      return body.nodes[0].request === null;
+    });
+    const { mode } = await stat(file);
+    assert.equal((mode & 0o777).toString(8), '755');
   });
 
   it('names every orchestrator on this node that keeps the old CLI', async () => {

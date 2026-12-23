@@ -8,6 +8,7 @@ import {
   QrCode,
   SIGN_IN_QR_ALT,
 } from '../../components/qr-code.mjs';
+import { SignInResult } from '../../components/sign-in-result.mjs';
 import {
   isGone,
   LoginProgress,
@@ -99,8 +100,13 @@ const nodesOf = (node, type) => {
 
 const URL = 'https://auth.openai.com/codex/device';
 
-/** Takes a sign-in's next state; these renders never call it. */
-const update = () => {};
+/** What the dialog passes along; these renders call none of the handlers. */
+const DIALOG = {
+  update: () => {},
+  onClose: () => {},
+  onRetry: () => {},
+  account: { provider: 'claude', label: 'Personal' },
+};
 
 describe('sign-in dialog', () => {
   it('shows the link and the device code with copy buttons', () => {
@@ -129,26 +135,27 @@ describe('sign-in dialog', () => {
 
   it('asks for the pasted code only while the sign-in waits for it', () => {
     const waiting = LoginProgress({
+      ...DIALOG,
       session: { state: 'waiting_for_code', url: URL, userCode: null },
-      update,
     });
     assert.ok(components(waiting).includes('PasteCode'));
     assert.equal(nodesOf(waiting, DeviceSignInLayout)[0].props.url, URL);
 
     const done = LoginProgress({
+      ...DIALOG,
       session: { state: 'done', url: null, detail: 'logged in' },
-      update,
     });
     const [layout] = nodesOf(done, DeviceSignInLayout);
-    assert.equal(layout.props.url, null);
-    assert.ok(texts(done).includes('logged in'));
-    assert.equal(layout.props.status.text, 'Signed in.');
+    assert.equal(layout.props.url, undefined);
+    assert.equal(layout.props.status, undefined);
+    const [result] = nodesOf(done, SignInResult);
+    assert.equal(result.props.done, 'Claude Code is signed in as Personal');
   });
 
   it('shows a device link before its code is read', () => {
     const waiting = LoginProgress({
+      ...DIALOG,
       session: { state: 'waiting_for_user', url: URL, userCode: null },
-      update,
     });
     assert.equal(nodesOf(waiting, DeviceSignInLayout)[0].props.url, URL);
     assert.ok(!components(waiting).includes('PasteCode'));

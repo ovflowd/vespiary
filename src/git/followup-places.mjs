@@ -1,9 +1,8 @@
-import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { runCommand } from '#core/process.mjs';
-import { HARDENED_GIT } from '#executor/constants.mjs';
-import { gitEnvironmentFrom } from '#executor/git.mjs';
+import { HARDENED_GIT, OFFLINE_GIT } from '#executor/constants.mjs';
+import { gitEnvironmentFrom, runGit } from '#executor/git.mjs';
+import { hostBranches } from '#executor/host-branches.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Place,Site} from '#services/review/followup-upkeep.mjs' */
@@ -12,19 +11,18 @@ import { gitEnvironmentFrom } from '#executor/git.mjs';
  * network, or that git could not give in full, is no answer.
  * @param {ModuleContext} ctx - Daemon
  * @param {string} repo - Shared clone */
-function reader(ctx, repo) {
+export function reader(ctx, repo) {
   const gitDir = join(repo, '.git');
   const env = {
     ...gitEnvironmentFrom(ctx.env ?? process.env),
     GIT_DIR: gitDir,
     GIT_COMMON_DIR: gitDir,
-    GIT_NO_LAZY_FETCH: '1',
+    ...OFFLINE_GIT,
   };
   /** @param {string[]} args - Read-only git command
    * @returns {Promise<{code:number,out:string}|null>} Its answer */
   return async args => {
-    const { code, stdout, stderr } = await runCommand(
-      'git',
+    const { code, stdout, stderr } = await runGit(
       [...HARDENED_GIT, '--literal-pathspecs', ...args],
       { cwd: repo, env, timeoutMs: 30000 }
     );
@@ -64,12 +62,11 @@ async function missing(read, { file, symbol, head }, tip) {
 
 /** @param {ReturnType<typeof reader>} read - Clone
  * @param {Site} site - Reported place
- * @param {number} fetched - When the clone was last updated
+ * @param {string|undefined} tip - Target branch as last fetched
+ * @param {number} fetched - When that was
  * @returns {Promise<Place>} What the target says */
-async function inspect(read, site, fetched) {
-  const tip = `refs/remotes/origin/${site.base}`;
-  const known = await read(['rev-parse', '--verify', '--quiet', tip]);
-  if (known?.code !== 0) {
+async function inspect(read, site, tip, fetched) {
+  if (!tip) {
     return {};
   }
   if (!site.onTarget) {
@@ -103,23 +100,17 @@ export async function inspectPlaces(ctx, sites) {
       continue;
     }
     const repo = ctx.paths.repo(project.name);
-    const updated = await stat(join(repo, '.git', 'FETCH_HEAD')).catch(
-      () => null
-    );
-    if (!updated) {
+    const fetched = await hostBranches(repo);
+    if (!fetched) {
       continue;
     }
     const read = reader(ctx, repo);
     for (const site of group) {
       // A clone fetched after the last check also has what had landed by then.
       const base = site.base ?? project.defaultBranch;
-      if (
-        base &&
-        site.file &&
-        site.symbol &&
-        updated.mtimeMs > site.checkedAt
-      ) {
-        const place = await inspect(read, { ...site, base }, updated.mtimeMs);
+      if (base && site.file && site.symbol && fetched.at > site.checkedAt) {
+        const tip = fetched.branches.get(base);
+        const place = await inspect(read, site, tip, fetched.at);
         places.set(site.id, place);
       }
     }

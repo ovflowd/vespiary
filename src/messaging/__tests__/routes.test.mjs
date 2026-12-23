@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { createLogger } from '#core/logger.mjs';
 import { openStore } from '#store/index.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 import { acknowledge } from '#test/terms.mjs';
@@ -511,6 +512,36 @@ describe('a channel as a node that does not lead sees it', () => {
       config
     );
     assert.deepEqual([odd.reason, odd.linked], [null, null]);
+  });
+});
+
+describe('messaging routes of a node that just started', () => {
+  it('says when to ask again and logs no error', async () => {
+    /** @type {{ level: number, msg: string }[]} */
+    const logged = [];
+    const log = createLogger({
+      level: 'info',
+      destination: { write: line => void logged.push(JSON.parse(line)) },
+    });
+    // The API listens before the messaging module runs.
+    const module = { ...createMessagingModule(), start: async () => {} };
+    await using d = await startTestDaemon({ modules: [module], log });
+    logged.length = 0;
+    const response = await d.adminFetch(`${API}/channels/web/test`, {
+      method: 'POST',
+      body: {},
+    });
+    const { error } = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(error.code, 'E_UNAVAILABLE');
+    assert.match(error.message, /still starting/);
+    assert.ok(Number(response.headers.get('retry-after')) > 0);
+    const said = logged.find(line => line.msg === 'not available now');
+    assert.equal(said?.level, 30);
+    assert.deepEqual(
+      logged.filter(line => line.level > 30).map(line => line.msg),
+      []
+    );
   });
 });
 

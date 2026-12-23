@@ -146,14 +146,17 @@ describe('system update helper', () => {
     }
   });
 
-  it('allows the apt packages the bare-metal guide installs, but Docker’s', async () => {
+  it('allows the apt packages the bare-metal guide installs, but Docker’s and those for other package sources', async () => {
     const guide = await readFile(
       join(import.meta.dirname, '../../../docs/deployment/bare-metal.md'),
       'utf8'
     );
     const names = [...guide.matchAll(/^apt-get install -y ([^#\n]+)/gm)]
       .flatMap(match => (match[1] ?? '').trim().split(/\s+/))
-      .filter(name => !/docker|dbus-user-session/.test(name));
+      .filter(
+        name =>
+          !/docker|dbus-user-session|software-properties-common/.test(name)
+      );
 
     assert.ok(names.length >= 4);
     for (const name of names) {

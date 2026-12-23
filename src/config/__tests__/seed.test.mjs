@@ -132,6 +132,90 @@ describe('applySeed', () => {
     assert.equal(people.length, 1);
   });
 
+  const none = { projects: [], people: [], accounts: [] };
+  const project = { ...seed.projects[0], name: 'research' };
+  for (const [use, input] of Object.entries({
+    'the swarm': { settings: { swarm: { provider: 'perplexity' } } },
+    'a fallback': {
+      settings: { swarm: { fallbacks: ['perplexity:sonar-pro'] } },
+    },
+    'an orchestrator beside other provider settings': {
+      settings: {
+        orchestrator: { provider: 'perplexity' },
+        providers: { perplexity: { model: 'sonar' } },
+      },
+    },
+    'the reviews of a project': {
+      projects: [
+        {
+          ...project,
+          providerOverrides: { review: { provider: 'perplexity' } },
+        },
+      ],
+    },
+    'the conflict repairs of a project under their old name': {
+      projects: [
+        {
+          ...project,
+          providerOverrides: { land: { repairModels: ['perplexity:sonar'] } },
+        },
+      ],
+    },
+  })) {
+    it(`turns Perplexity on for ${use}, once`, async () => {
+      const { services } = t;
+      const given = { settings: {}, ...none, ...input };
+      const report = await applySeed({ services, seed: given });
+      assert.ok(report.settings.includes('providers'));
+      const { perplexity } = await services.settings.get('providers');
+      assert.equal(perplexity.enabled, true);
+      await services.settings.update('providers', {
+        perplexity: { enabled: false },
+      });
+      const again = await applySeed({ services, seed: given });
+      assert.deepEqual(again.settings, []);
+    });
+  }
+
+  it('leaves Perplexity off without a role, and when the seed says so', async () => {
+    const { services } = t;
+    const account = {
+      provider: 'perplexity',
+      label: 'research',
+      authKind: 'api_key',
+      secret: 'synthetic-provider-key',
+    };
+    const report = await applySeed({
+      services,
+      seed: { settings: {}, ...none, accounts: [account] },
+    });
+    assert.deepEqual(report.settings, []);
+    await applySeed({
+      services,
+      seed: {
+        ...none,
+        settings: {
+          swarm: { fallbacks: ['perplexity'] },
+          providers: { perplexity: { enabled: false } },
+        },
+      },
+    });
+    const { perplexity } = await services.settings.get('providers');
+    assert.equal(perplexity.enabled, false);
+  });
+
+  it('refuses a Perplexity role where somebody set the providers up without it', async () => {
+    const { services } = t;
+    await services.settings.update('providers', { codex: { extraArgs: [] } });
+    const settings = { swarm: { provider: 'perplexity' } };
+    await assert.rejects(
+      applySeed({ services, seed: { settings, ...none } }),
+      /Enable Perplexity/
+    );
+    const written = await services.settings.isWritten('swarm');
+    assert.equal(written, false);
+  });
+
   it('rejects unknown sections', async () => {
     await assert.rejects(
       applySeed({

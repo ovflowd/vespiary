@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { isAccessible, readTextFile } from '#core/fs.mjs';
@@ -86,7 +86,31 @@ const serverUnitCheck = text => {
 };
 
 /**
- * The binary, units and polkit rule the Codex install wrote.
+ * Whether the directory systemd writes pairing codes and sign-ins to is
+ * root's, as the current install makes it.
+ *
+ * @param {string} dir - The directory
+ * @returns {Promise<DoctorCheck>} The check
+ */
+const outputCheck = async dir => {
+  const again = 'run sudo vespiary install runners --kind codex again';
+  const info = await stat(dir).catch(() => null);
+  const own = info !== null && info.uid === process.getuid?.();
+
+  return {
+    ...check('codex output', info !== null && !own, [
+      "its directory is not the daemon's",
+      info === null
+        ? `${dir} is missing: ${again}`
+        : `${dir} was made by an earlier version: ${again}`,
+    ]),
+    stale: own,
+  };
+};
+
+/**
+ * The binary, units, output directory and polkit rule the Codex install
+ * wrote.
  *
  * @param {CodexManifest} manifest - The install
  * @param {{ systemdDir?: string, polkitRule?: string }} where - Where
@@ -118,8 +142,12 @@ const installChecks = async (manifest, where) => {
   }
 
   const ruled = await isAccessible(rule);
+  const output = await outputCheck(layout.outDir);
 
-  checks.push(check('codex polkit rule', ruled, [rule, `${rule} is missing`]));
+  checks.push(
+    check('codex polkit rule', ruled, [rule, `${rule} is missing`]),
+    output
+  );
 
   return checks;
 };

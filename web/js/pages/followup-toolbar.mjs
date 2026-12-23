@@ -1,0 +1,72 @@
+import { ActionButton } from '../components/buttons.mjs';
+import { SelectField, TextField } from '../components/fields.mjs';
+import { FilterBar } from '../components/list-controls.mjs';
+import { sentenceCase } from '../lib/format.mjs';
+import { html } from '../lib/html.mjs';
+import { FindingActions } from './followup-actions.mjs';
+import { classLabel, statuses, statusLabel } from './followup-filters.mjs';
+
+/** @import { defaults } from './followup-filters.mjs' */
+
+/** @param {{scope:{checked:boolean,partial:boolean,toggle:(()=>void)|null},selected:any[],everything?:()=>Promise<void>,clear:()=>void,finish:()=>void}} props - The page's checkbox, what is selected and what it can do */
+export const SelectionToolbar = ({
+  scope,
+  selected,
+  everything,
+  clear,
+  finish,
+}) => html`
+  <div class="row control-row" role="group" aria-label="Bulk actions">
+    <label class="check"
+      ><input
+        type="checkbox"
+        checked=${scope.checked}
+        indeterminate=${scope.partial}
+        onChange=${scope.toggle}
+      />Select page</label
+    >
+    <span role="status"
+      >${selected.length > 0 && `${selected.length} selected`}</span
+    >
+    ${selected.length > 0 && html`<button class="small ghost" type="button" onClick=${clear}>Clear selection</button>`}
+    ${everything && html`<${ActionButton} class="small" onClick=${everything}>Select all matching<//>`}
+    ${selected.length > 0 && html`<${FindingActions} items=${selected} bulk refresh=${finish} />`}
+  </div>
+`;
+
+/** @param {{facets?:Record<string,string[]>, filters:typeof defaults,counts:Record<string,number>,apply:(changes:Partial<typeof defaults>)=>void}} props - Registry facets */
+export function FindingFilters({ facets, filters, counts, apply }) {
+  /** @param {'project'|'severity'|'category'} key - Facet
+   * @param {string} label - Its name
+   * @param {(value:string)=>string} [name] - How a value reads */
+  const facet = (key, label, name = value => value) =>
+    html`<${SelectField}
+      label=${label}
+      value=${filters[key]}
+      onChange=${(/** @type {string} */ value) => apply({ [key]: value })}
+      options=${[
+        { value: '', label: 'All' },
+        ...[...new Set([...(facets?.[key] ?? []), filters[key]])]
+          .filter(Boolean)
+          .toSorted()
+          .map(value => ({ value, label: name(value) })),
+      ]}
+    />`;
+  return html`<${FilterBar}
+    label="Filter follow-ups"
+    active=${[filters.project, filters.category, filters.severity].filter(Boolean).length}
+  >
+    <${TextField}
+      label="Search"
+      type="search"
+      placeholder="Finding or file"
+      value=${filters.search}
+      onInput=${(/** @type {string} */ search) => apply({ search })}
+    />
+    ${facet('project', 'Project')} ${facet('category', 'Class', classLabel)}
+    ${facet('severity', 'Severity', sentenceCase)}
+    <div class="policy-segments" role="group" aria-label="Status">
+      ${statuses.map(status => html`<button class="small" type="button" aria-pressed=${filters.status === status} onClick=${() => apply({ status })}>${statusLabel(status)}${status === 'Open' && ` (${counts[status] ?? 0})`}</button>`)}
+    </div>
+  <//>`;
+}

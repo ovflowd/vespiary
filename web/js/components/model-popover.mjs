@@ -1,19 +1,17 @@
 import { useState, useLayoutEffect, useRef } from 'preact/hooks';
 
+import { defaultModel } from '../lib/default-model.mjs';
 import { providerLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import {
-  modelEffort,
-  prettyModelName,
-  useListing,
-} from '../lib/model-choices.mjs';
+import { prettyModelName, useListing } from '../lib/model-choices.mjs';
+import { useProviderModels } from '../lib/provider-models.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { AgentIcon, shortModel } from './agent-label.mjs';
 import { IconButton } from './buttons.mjs';
 import { EffortScale, levelName } from './effort-scale.mjs';
 import { Field } from './fields.mjs';
 import { Icon } from './icons.mjs';
-import { ModelMenu, useModelDropdown } from './model-menu.mjs';
+import { ModelControl, useModelDropdown } from './model-menu.mjs';
 import { ProviderChips } from './provider-chips.mjs';
 import { LoadingStatus } from './skeleton.mjs';
 import { usePlacement, Tooltip } from './tooltip.mjs';
@@ -21,6 +19,7 @@ import { usePrefixedId } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Catalogue} from '../lib/model-choices.mjs' */
+/** @import {DefaultsOf} from '../lib/default-model.mjs' */
 /** @typedef {{model:string|null,effort:string|null}} Selection */
 /** @import {useProviderStatus,ProviderTarget} from '../lib/provider-hosts.mjs' */
 /**
@@ -33,8 +32,10 @@ import { usePrefixedId } from './ui.mjs';
  * @property {boolean} [providerOnly] - Only provider is configurable
  * @property {string} value - Model ID or the empty default
  * @property {string|null} [effort] - Selected level
- * @property {string} [defaultEffort] - Level used when none is selected, if known
+ * @property {DefaultsOf} [defaults] - What the settings give when nothing is selected
+ * @property {string|null} [accountId] - Account the target runs on
  * @property {boolean} [inherit] - Offer the swarm provider
+ * @property {string} [inherited] - The provider that is, if known
  * @property {boolean} [summary] - Show the selection on the trigger
  * @property {Catalogue} [catalogue] - Supplied models instead of discovery
  * @property {string} [label] - Accessible trigger and panel name
@@ -213,12 +214,23 @@ const usePicker = props => {
   });
   const [refresh, reload] = useState(0);
 
+  const { provider, inherited, accountId } = props;
+  const runs = provider || inherited || '';
+  const known = useProviderModels(
+    props.value || props.providerOnly ? '' : runs
+  );
   const listing = useListing({
     ...props,
+    known,
     open: open && !props.providerOnly,
     node: props.node ?? '',
     refresh,
     level: save.preview ?? props.effort ?? '',
+  });
+  const unset = defaultModel(runs, listing.list ?? known, {
+    defaults: listing.given,
+    accountId,
+    inherited: !provider,
   });
   const bindings = usePanel(open, () => {
     toggle(false);
@@ -234,12 +246,15 @@ const usePicker = props => {
     reload,
     refresh,
     listing,
+    unset,
   };
 };
 
+/** @typedef {ReturnType<typeof usePicker>} Picker */
+
 /**
  * @param {PickerProps} props - Trigger details
- * @param {ReturnType<typeof usePicker>} picker - Popover bindings
+ * @param {Picker} picker - Popover bindings
  * @returns {Markup} Trigger
  */
 const trigger = (props, picker) => {
@@ -252,17 +267,14 @@ const trigger = (props, picker) => {
     denied,
     onOpen,
   } = props;
-  const { anchor, open, id, close, toggle } = picker;
+  const { anchor, open, id, close, toggle, unset } = picker;
   const providerName = provider ? providerLabel(provider) : 'Swarm default';
-  const name = props.providerOnly
-    ? providerName
-    : prettyModelName(provider, value);
-  const title = [
-    providerName,
-    !props.providerOnly && (value ? shortModel(value) : null),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const selected = value ? prettyModelName(provider, value) : unset.label;
+  const name = props.providerOnly ? providerName : selected;
+  let title = providerName;
+  if (!props.providerOnly) {
+    title = value ? `${title} · ${shortModel(value)}` : unset.hint || title;
+  }
   const content =
     props.triggerContent ??
     html`${provider ? html`<${AgentIcon} decorative agent=${{ provider }} />` : html`<${Icon} name="nodes" />`}
@@ -301,61 +313,6 @@ const trigger = (props, picker) => {
     : html`${button()}${error && html`<span class="error">${error}</span>`}`;
 };
 
-/**
- * @param {{props:PickerProps,picker:ReturnType<typeof usePicker>}} options - Active chooser
- * @returns {Markup} Model name and expandable search
- */
-const ModelControl = ({ props, picker }) => {
-  const { menu, showMenu, busy, change } = picker;
-  const { name, list } = picker.listing;
-  const disabled = busy || props.pending;
-  /** @param {KeyboardEvent} event - Type directly from the focused name */
-  const key = event => {
-    if (disabled || event.ctrlKey || event.metaKey || event.altKey) {
-      return;
-    }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      showMenu('');
-    } else if (event.key.length === 1 && event.key !== ' ') {
-      event.preventDefault();
-      showMenu(event.key);
-    }
-  };
-  return html`<button
-      type="button"
-      ref=${picker.modelButton}
-      class="small model-name"
-      aria-haspopup="listbox"
-      aria-controls=${menu !== null ? `${picker.id}-menu` : undefined}
-      aria-disabled=${disabled}
-      aria-expanded=${menu !== null}
-      onKeyDown=${key}
-      onClick=${() => !disabled && showMenu(menu === null ? '' : null)}
-    >
-      <span>${name}</span><${Icon} name="expandModel" />
-    </button>
-    ${
-      menu !== null &&
-      html`<div
-        ref=${picker.dropdown}
-        id=${`${picker.id}-menu`}
-        class="model-dropdown"
-        popover="manual"
-        data-placement="below"
-      >
-        <${ModelMenu}
-          key=${props.provider}
-          initial=${menu}
-          list=${list}
-          value=${props.value}
-          choose=${(/** @type {string} */ model) => change(model, modelEffort(list, model, props.effort || ''))}
-          refresh=${() => picker.reload(picker.refresh + 1)}
-        />
-      </div>`
-    }`;
-};
-
 /** @param {PickerProps} props - Field configuration
  * @returns {boolean} Whether effort changes have somewhere to go
  */
@@ -363,12 +320,13 @@ const isEditable = props => Boolean(props.onEffort || props.apply);
 
 /**
  * @param {PickerProps} props - Field configuration
- * @param {ReturnType<typeof usePicker>} picker - Active chooser
+ * @param {Picker} picker - Active chooser
  */
 const modelControls = (props, picker) => {
   const { pending, onProvider, value } = props;
   const { busy, change } = picker;
-  const { loading, levels, index, defaultLevel, chosen } = picker.listing;
+  const { loading, levels, index, defaultLevel, chosen, given } =
+    picker.listing;
   const showEffort = levels.length > 0 && isEditable(props);
   return html`
     ${
@@ -394,7 +352,7 @@ const modelControls = (props, picker) => {
           <strong>Model</strong>
           <${IconButton}
             bordered
-            label="Reset to provider default"
+            label="Reset to default"
             disabled=${busy || pending}
             onClick=${() => change('', '')}
             icon="refresh"
@@ -402,7 +360,7 @@ const modelControls = (props, picker) => {
         </div>
         <${ModelControl} props=${props} picker=${picker} />
         ${picker.notice && html`<small role="status">${picker.notice}</small>`}
-        ${!pending && showEffort && html`<${EffortScale} levels=${levels} index=${index} disabled=${picker.listing.disabled} defaultLevel=${defaultLevel} chosen=${chosen} explicit=${Boolean(props.effort)} busy=${busy} preview=${picker.previewLevel} commit=${(/** @type {string} */ next) => change(value, next)} />`} `
+        ${!pending && showEffort && html`<${EffortScale} levels=${levels} index=${index} disabled=${picker.listing.disabled} defaultLevel=${defaultLevel} defaultSource=${given.effort?.level} chosen=${chosen} explicit=${Boolean(props.effort)} busy=${busy} preview=${picker.previewLevel} commit=${(/** @type {string} */ next) => change(value, next)} />`} `
     }
     ${props.children && html`<div class="model-target" inert=${busy}>${props.children}</div>`}
     ${

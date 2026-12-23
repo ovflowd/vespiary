@@ -1,29 +1,24 @@
-import { mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { unavailable } from '#core/errors.mjs';
 import { pathExists, readTextFile } from '#core/fs.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
+import { chmodNoFollow } from './files.mjs';
+import { answerIn } from './host-branches.mjs';
+import { REFSPECS, seedRefs, takeAnswer } from './tracking-refs.mjs';
 
 /** @import {VespiaryError} from '#core/errors.mjs' */
-/** @import {WorkspaceContext} from './types.d.ts' */
-/** @typedef {{dir: string, fetch: (args: string[], options?: {input?: string, timeoutMs?: number}) => Promise<string>}} OwnRepository */
+/** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
+/** @typedef {{dir: string, options: GitOptions, fetch: (args: string[], options?: {input?: string, timeoutMs?: number}) => Promise<string>, lfs: (commits: string[]) => Promise<string>}} OwnRepository */
 
 /**
  * The settings of the shared clone a fetch still needs: which files stay out of
- * it, who may read new ones, and whether old branch tips are kept in a log. None
- * of them can run a program or name a host.
+ * it, and who may read new ones. None of them can run a program or name a host.
  */
 const KEPT_CONFIG =
-  '^(core\\.(sharedrepository|logallrefupdates)|remote\\.origin\\.(promisor|partialclonefilter))$';
-
-/**
- * What a fetch of branches reads and changes in the shared clone. Git writes
- * and locks the files these links lead to, so commands jobs run in the clone
- * meanwhile stay safe.
- */
-const LINKED = ['refs', 'packed-refs', 'reftable', 'logs', 'shallow'];
+  '^(core\\.sharedrepository|remote\\.origin\\.(promisor|partialclonefilter))$';
 
 /**
  * All the settings a fetch gets besides the user's own.
@@ -47,7 +42,7 @@ const originConfig = async (context, repoDir) => {
 
   return [
     `remote.origin.url=${source}`,
-    'remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*',
+    ...REFSPECS.map(refspec => `remote.origin.fetch=${refspec}`),
     // Otherwise git also runs in the repositories a job can name in the
     // `info/alternates` of the objects, to list their refs.
     'core.alternateRefsCommand=true',
@@ -63,7 +58,7 @@ const originConfig = async (context, repoDir) => {
  * the clone's config, hooks and git dir, also while another job is prepared, and
  * Git has no way to ignore a repository's config. A URL rewrite, proxy or helper
  * in there would get the login. So this one is new each time, names the
- * project's own URL, and has only its objects and refs in common with the clone.
+ * project's own URL, and has only its objects in common with the clone.
  *
  * @param {WorkspaceContext} context - The workspace context
  * @param {string} repoDir - The shared clone
@@ -74,12 +69,10 @@ const originConfig = async (context, repoDir) => {
  */
 const withOwnRepository = async (context, repoDir, auth, work) => {
   const config = await originConfig(context, repoDir);
-  // Git before 2.44 repeats the second option and ignores the variable below.
-  const formats = await context.run(
-    ['rev-parse', '--show-object-format', '--show-ref-format'],
+  const format = await context.run(
+    ['rev-parse', '--show-object-format'],
     context.at(repoDir)
   );
-  const [objects, refs] = formats.trim().split('\n');
 
   // Next to the clone, so that files can be moved into it.
   const dir = await mkdtemp(join(repoDir, 'fetch-'));
@@ -87,7 +80,7 @@ const withOwnRepository = async (context, repoDir, auth, work) => {
     ...context.env,
     GIT_DIR: dir,
     GIT_OBJECT_DIRECTORY: join(repoDir, '.git', 'objects'),
-    GIT_DEFAULT_REF_FORMAT: refs,
+    GIT_DEFAULT_REF_FORMAT: 'files',
   };
   try {
     await context.run(
@@ -96,15 +89,40 @@ const withOwnRepository = async (context, repoDir, auth, work) => {
         '--bare',
         '--quiet',
         '--template=',
-        `--object-format=${objects}`,
+        `--object-format=${format.trim()}`,
       ],
       { cwd: dir, env }
     );
+    const at = { cwd: dir, env: { ...env, GIT_WORK_TREE: dir, ...auth } };
     await work({
       dir,
+      options: { cwd: dir, env },
 
       /**
-       * The one command that gets the login. Maintenance would take the
+       * Git LFS takes its address from the project's URL here, not from the
+       * project's `.lfsconfig`.
+       *
+       * @param {string[]} commits - Whose files to load
+       * @returns {Promise<string>} git's output
+       */
+      lfs: async commits => {
+        // Not the setting for it: the side of a remote that is a folder would
+        // take that for its own.
+        const files = join(repoDir, '.git', 'lfs');
+        const made = await mkdir(files, { recursive: true });
+        if (made) {
+          await chmodNoFollow(files, 0o2770);
+        }
+        await symlink(files, join(dir, 'lfs'));
+        const out = await context.run(
+          [...HARDENED_GIT, ...config, 'lfs', 'fetch', 'origin', ...commits],
+          { ...at, timeoutMs: GIT_TIMEOUTS.clone }
+        );
+        return out;
+      },
+
+      /**
+       * The one Git command that gets the login. Maintenance would take the
        * objects that only the clone's worktrees use for garbage.
        *
        * @param {string[]} args - Its arguments
@@ -123,12 +141,7 @@ const withOwnRepository = async (context, repoDir, auth, work) => {
             ...args,
           ],
           // Git 2.48 learns the host's default branch only with a worktree.
-          {
-            cwd: dir,
-            env: { ...env, GIT_WORK_TREE: dir, ...auth },
-            input,
-            timeoutMs,
-          }
+          { ...at, input, timeoutMs }
         ),
     });
   } finally {
@@ -153,9 +166,10 @@ export const readShallow = async gitDir => {
 };
 
 /**
- * Fetches the project's branches into the shared clone, and drops the ones the
- * host no longer has. Also the history a shallow clone lacks, as far as the
- * host has it: a job can have cut it off.
+ * Asks the host for the project's branches, keeps its answer for the daemon and
+ * puts it into the shared clone, without the ones the host no longer has. Also
+ * the history a shallow clone lacks, as far as the host has it: a job can have
+ * cut it off.
  *
  * @param {WorkspaceContext} context - The workspace context
  * @param {string} repoDir - The shared clone
@@ -165,13 +179,10 @@ export const readShallow = async gitDir => {
 export const fetchBranches = async (context, repoDir, auth) => {
   const gitDir = join(repoDir, '.git');
   const shallow = await readShallow(gitDir);
-  await withOwnRepository(context, repoDir, auth, async ({ dir, fetch }) => {
-    // The only one git does not make itself when the link leads nowhere.
-    await mkdir(join(gitDir, 'logs'), { recursive: true });
-    for (const name of LINKED) {
-      await rm(join(dir, name), { recursive: true, force: true });
-      await symlink(join(gitDir, name), join(dir, name));
-    }
+  await withOwnRepository(context, repoDir, auth, async own => {
+    const { dir, fetch } = own;
+    const had = await seedRefs(context, repoDir, dir);
+    await symlink(join(gitDir, 'shallow'), join(dir, 'shallow'));
 
     // Quiet, or a line for each of very many refs would be more than we read.
     const branches = ['--quiet', '--prune', 'origin'];
@@ -197,10 +208,25 @@ export const fetchBranches = async (context, repoDir, auth) => {
       }
     }
 
-    // Its time says when the branches were last fetched.
-    await rename(join(dir, 'FETCH_HEAD'), join(gitDir, 'FETCH_HEAD'));
+    await takeAnswer(context, repoDir, own.options, had);
+    // `hostBranches` believes it and its time.
+    const answer = join(dir, 'FETCH_HEAD');
+    await chmod(answer, 0o600);
+    await rename(answer, answerIn(repoDir));
   });
 };
+
+/**
+ * Fetches the Git LFS files of some commits into the shared clone.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} repoDir - The shared clone
+ * @param {Record<string, string>} auth - The job's git credential
+ * @param {string[]} commits - Their ids or names
+ * @returns {Promise<void>}
+ */
+export const fetchLfs = (context, repoDir, auth, commits) =>
+  withOwnRepository(context, repoDir, auth, ({ lfs }) => lfs(commits));
 
 /**
  * Fetches objects into the shared clone by their ids. The new repository has no

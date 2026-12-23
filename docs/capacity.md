@@ -19,7 +19,9 @@ job reserves its ceiling. Admission checks both the remaining pool and available
 the host reserve, growth reservations and potentially reclaimable job cache. Memory pressure or
 CPU load can also hold starts.
 
-**Slots by memory / CPU / limit** shows independent budgets. Memory divides remaining pool bytes
+**Room for** on the Overview shows how many more jobs fit, and its tooltip the independent budgets
+of memory, CPU and the job limit. While something holds starts, **Next job** says what it waits for
+instead. **Memory by job** compares each job's use to its estimate. Memory divides remaining pool bytes
 by the candidate estimate, or the default when no candidate was evaluated. With 6.9 GiB used in a
 35 GiB pool and no reservations, nine 3 GiB estimates fit. With 25 GiB available and a 4.7 GiB
 host reserve, at most six fit on the host. Five running jobs leave three starts under
@@ -113,6 +115,6 @@ delegation. Without a verified slice the scheduler continues checking headroom.
 Overview shows the local pool, host headroom, job reservations and the admission constraint.
 Job details show the last usage sample, peak and any memory pause. The same pool snapshot is
 available through `vespiary capacity --json` and `GET /api/v1/capacity`. **Settings → Swarm → Capacity**
-edits the pool. Use **Reset learned estimates** or `vespiary capacity --reset` to clear the history.
+edits the pool. Use **Reset what it learned** or `vespiary capacity --reset` to clear the history.
 Doctor warns when the configured cap exceeds RAM, slice enforcement cannot be verified or some
 learned profiles are stale.

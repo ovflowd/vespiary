@@ -100,6 +100,7 @@ export const NodeActions = ({
 
   const info = html`<${CardAction}
     label=${`Info on ${node.name}`}
+    text="Info"
     icon="info"
     onClick=${() => open('info')}
   />`;
@@ -108,34 +109,38 @@ export const NodeActions = ({
   }
 
   return html`<${CardActions}
-    remove=${node.id === selfId ? null : html`<${ActionButton} class="small danger" opensDialog onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
+    remove=${node.id === selfId ? null : html`<${ActionButton} class="small danger" label=${`Remove ${node.name}`} opensDialog onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
   >
     ${info}
     <${NodeModels} node=${node} initial=${models} />
     <${CardAction}
       label=${`Update ${node.name}`}
+      text="Update"
       icon="updates"
       count=${updates}
       onClick=${() => open('update')}
     />
     <${CardAction}
       label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
+      text=${node.draining ? 'Resume' : 'Drain'}
       icon=${node.draining ? 'play' : 'pause'}
       opensDialog=${!node.draining}
       onClick=${() => run(toggleDrain)}
     />
     <${CardAction}
       label=${`Housekeeping on ${node.name}`}
+      text="Housekeeping"
       icon="wrench"
       denied=${blocked.housekeeping}
       onClick=${() => open('housekeeping')}
     />
     <${CardAction}
       label=${`Files on ${node.name}`}
+      text="Files"
       icon="download"
       denied=${blocked.files}
       onClick=${() => open('files')}
     />
-    ${node.tunnel ? html`<${CardAction} label=${`Tunnel of ${node.name}`} icon="network" onClick=${() => open('tunnel')} />` : null}
+    ${node.tunnel ? html`<${CardAction} label=${`Tunnel of ${node.name}`} text="Tunnel" icon="network" onClick=${() => open('tunnel')} />` : null}
   <//>`;
 };

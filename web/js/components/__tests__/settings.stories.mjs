@@ -157,24 +157,49 @@ export default {
     />`,
 };
 
+/** Opens a tab, which a phone may keep in the list of those that do not fit.
+ * @param {ReturnType<typeof within>} canvas - The page
+ * @param {string} name - The tab */
+const openTab = async (canvas, name) => {
+  const tab = canvas.queryByRole('tab', { name });
+  if (tab) {
+    await userEvent.click(tab);
+    return;
+  }
+  await userEvent.selectOptions(
+    canvas.getByRole('combobox', { name: /^More / }),
+    canvas.getByRole('option', { name: new RegExp(`^${name}`) })
+  );
+};
+
 /** @type {StoryObj<typeof SettingsPage>} */
 export const GroupSearch = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const progress = await canvas.findByRole('tab', { name: 'Progress' });
     await expect(progress).toHaveAttribute('aria-selected', 'true');
-    await expect(canvas.getByText(/Changed by Robin/)).toBeVisible();
+    await expect(canvas.getByText(/^Changed by/)).toHaveTextContent(
+      /^Changed by .*Robin,/
+    );
     await userEvent.type(canvas.getByRole('searchbox'), 'transcriber');
     await waitFor(() =>
       expect(location.value.path).toBe('/settings/messaging/voice')
     );
     await expect(canvas.getByDisplayValue('none')).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'CLI commands' }));
+    const cli = canvas.queryByRole('button', { name: 'CLI commands' });
+    if (!cli) {
+      // A phone has no terminal to type them in.
+      await expect(matchMedia('(max-width: 600px)').matches).toBe(true);
+      return;
+    }
+    await userEvent.click(cli);
     await expect(
       canvas.getByText('vespiary config get messaging.voice')
     ).toBeVisible();
     await expect(
-      canvas.getByText('vespiary config set messaging.voice.<key> <value>')
+      canvas.getByText(
+        'vespiary config set messaging.voice.transcriber <value>'
+      )
     ).toBeVisible();
   },
 };
@@ -183,8 +208,8 @@ export const GroupSearch = {
 export const General = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const general = await canvas.findByRole('tab', { name: 'General' });
-    await userEvent.click(general);
+    await canvas.findByRole('tab', { name: 'Progress' });
+    await openTab(canvas, 'General');
     await expect(
       canvas.getByText(
         /Notifications reach 1 chat channel, including the dashboard chat/
@@ -194,7 +219,11 @@ export const General = {
     await expect(
       canvas.getByRole('link', { name: /Integrations/ })
     ).toHaveAttribute('href', '#/integrations/chat');
-    await userEvent.click(canvas.getByRole('button', { name: 'CLI commands' }));
+    const cli = canvas.queryByRole('button', { name: 'CLI commands' });
+    if (!cli) {
+      return;
+    }
+    await userEvent.click(cli);
     await expect(
       canvas.getByText('vespiary config get messaging')
     ).toBeVisible();
@@ -240,16 +269,14 @@ export const SaveAcrossTabs = {
     const level = await canvas.findByDisplayValue('normal');
     await userEvent.clear(level);
     await userEvent.type(level, 'quiet');
-    await userEvent.click(canvas.getByRole('tab', { name: 'Voice' }));
+    await openTab(canvas, 'Voice');
     const transcriber = await canvas.findByDisplayValue('none');
     await userEvent.clear(transcriber);
     await userEvent.type(transcriber, 'local');
-    await userEvent.click(canvas.getByRole('tab', { name: 'General' }));
+    await openTab(canvas, 'General');
     const prefix = await canvas.findByDisplayValue('chat');
     await userEvent.type(prefix, '-bot');
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Save Messaging' })
-    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(save).toHaveBeenCalledExactlyOnceWith({
         prefix: 'chat-bot',
@@ -271,7 +298,15 @@ export const ProviderEnvironment = {
     await userEvent.type(mode, 'new');
     const entry = canvas.getByLabelText('New entry');
     await userEvent.type(entry, 'NEW=value');
-    const button = canvas.getByRole('button', { name: 'Save Agents' });
+    // Beside the field on its line, or below it with a gap.
+    const [field, add] = [
+      entry,
+      canvas.getByRole('button', { name: 'Add entry' }),
+    ].map(control => control.getBoundingClientRect());
+    await expect(add.top === field.top || add.top - field.bottom > 4).toBe(
+      true
+    );
+    const button = canvas.getByRole('button', { name: 'Save' });
     await userEvent.click(button);
     await expect(canvas.getByRole('alert')).toHaveTextContent(
       'You have an unfinished entry'
@@ -326,10 +361,10 @@ export const GrokCommands = {
       canvasElement,
       'Allowed commands',
       'Bash(cargo test)',
-      { button: 'Save Agents' }
+      { button: 'Save' }
     );
     await expect(save).not.toHaveBeenCalled();
-    await userEvent.click(canvas.getByRole('button', { name: 'Save Agents' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -437,10 +472,8 @@ const resetPending = (section, { label, edit, defaultValue }, kept) => {
       const resetButton = canvas.getByRole('button', {
         name: 'Reset to defaults',
       });
-      const saveButton = canvas.getByRole('button', {
-        name: `Save ${humanize(section)}`,
-      });
-      const discard = canvas.getByRole('button', { name: 'Discard changes' });
+      const [saveButton] = canvas.getAllByRole('button', { name: 'Save' });
+      const discard = canvas.getByRole('button', { name: 'Discard' });
       await userEvent.clear(field);
       await userEvent.type(field, edit);
       await expect(saveButton).toBeEnabled();
@@ -476,7 +509,7 @@ const resetPending = (section, { label, edit, defaultValue }, kept) => {
 
 export const SwarmResetPending = resetPending(
   'swarm',
-  { label: 'Memory Tokens', edit: '2600', defaultValue: 1500 },
+  { label: 'Memories per job (tokens)', edit: '2600', defaultValue: 1500 },
   {
     nodeModels: [{ nodeId: 'n_demo', provider: 'claude' }],
     memory: { maxTotal: '50%' },
@@ -493,13 +526,25 @@ export const ConsoleSettings = {
     await expect(toggle).toBeChecked();
     await expect(canvas.getByLabelText('Columns')).toHaveValue(160);
     await expect(canvas.getByLabelText('Rows')).toHaveValue(50);
+    const submit = canvas.getByRole('button', { name: 'Save' });
+    const discard = canvas.getByRole('button', { name: 'Discard' });
+    const box = canvas.getByRole('group', { name: 'Default size' });
+    for (const input of box.querySelectorAll('input')) {
+      await expect(input.getBoundingClientRect().right).toBeLessThan(
+        box.getBoundingClientRect().right
+      );
+    }
+    await expect(submit.getBoundingClientRect().top).toBeCloseTo(
+      discard.getBoundingClientRect().top,
+      0
+    );
     await userEvent.click(toggle);
     await expect(toggle).not.toBeChecked();
   },
 };
 export const OrchestratorResetPending = resetPending(
   'orchestrator',
-  { label: 'Prompt Append', edit: 'New draft prompt', defaultValue: '' },
+  { label: 'Your instructions', edit: 'New draft prompt', defaultValue: '' },
   { instances: [{ id: 'docs', provider: 'codex' }] }
 );
 
@@ -531,7 +576,10 @@ export const ResetChangedElsewhere = {
     const reset = await canvas.findByRole('button', {
       name: 'Reset to defaults',
     });
-    await userEvent.type(canvas.getByLabelText('Prompt Append'), 'My draft');
+    await userEvent.type(
+      canvas.getByLabelText('Your instructions'),
+      'My draft'
+    );
     await userEvent.click(reset);
     const confirm = await canvas.findByRole('button', { name: 'Reset' });
     await userEvent.click(confirm);
@@ -540,7 +588,7 @@ export const ResetChangedElsewhere = {
     );
     await expect(refusal).toBeVisible();
     await waitFor(() => expect(reset).toBeEnabled());
-    await expect(canvas.getByLabelText('Prompt Append')).toHaveValue(
+    await expect(canvas.getByLabelText('Your instructions')).toHaveValue(
       'My draft'
     );
   },
@@ -582,7 +630,7 @@ export const StandingAnswers = {
   args: { section: 'requests' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const empty = await canvas.findByText('No standing answers');
+    const empty = await canvas.findByText('No standing answers yet.');
     await expect(empty).toBeVisible();
     await userEvent.type(
       canvas.getByRole('textbox', { name: 'When a job asks' }),
@@ -592,15 +640,13 @@ export const StandingAnswers = {
       canvas.getByRole('textbox', { name: 'Answer with' }),
       'See the reports folder.'
     );
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Add standing answer' })
-    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Add' }));
     const saved = await canvas.findByText('See the reports folder.');
     await expect(saved).toBeVisible();
     await userEvent.click(
       canvas.getByRole('button', { name: /Remove Where is the report/ })
     );
-    const removed = await canvas.findByText('No standing answers');
+    const removed = await canvas.findByText('No standing answers yet.');
     await expect(removed).toBeVisible();
   },
 };
@@ -619,10 +665,17 @@ const sectionSpacing = (section, cards, tab) => ({
       name: section === 'mergeQueue' ? 'Merge queue defaults' : title,
     });
     if (section !== 'dashboard') {
-      await canvas.findByRole('button', { name: `Save ${title}` });
+      await canvas.findAllByRole('button', { name: 'Save' });
+      // Keys belong to the command line, not to a person's form.
+      const panel = /** @type {HTMLElement} */ (
+        canvasElement.querySelector(`#panel-settings-${section}`)
+      );
+      await expect(panel.innerText).not.toMatch(
+        new RegExp(`\\b${section}\\.[a-z]`)
+      );
     }
     if (section === 'mergeQueue') {
-      await canvas.findByRole('heading', { name: 'Project overrides' });
+      await canvas.findByRole('heading', { name: 'Settings of one project' });
     }
     if (section === 'swarm') {
       await canvas.findByRole('heading', { name: 'Capacity' });
@@ -655,6 +708,41 @@ export const MessagingSpacing = sectionSpacing('messaging', 1);
 export const DashboardSpacing = sectionSpacing('dashboard', 1);
 export const ExecutorSpacing = sectionSpacing('executor', 1);
 export const GitPolicySpacing = sectionSpacing('gitPolicy', 1);
+
+/**
+ * Settings that nothing acts on yet say so, so nobody relies on them.
+ *
+ * @type {StoryObj<typeof SettingsPage>}
+ */
+export const GitPolicyInactive = {
+  args: { section: 'gitPolicy', tab: 'general' },
+  play: async ({ canvas }) => {
+    const delivery = await canvas.findByRole('combobox', {
+      name: 'Deliver work as',
+    });
+    await expect(delivery).toHaveAccessibleDescription(/you only get an alert/);
+    for (const name of ['Before a merge', 'After a merge']) {
+      await expect(
+        canvas.getByText(new RegExp(`^${name}: `))
+      ).toHaveTextContent(
+        /Saved for later\. Vespiary does not run these yet\./
+      );
+    }
+  },
+};
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const AutoMergeInactive = {
+  args: { section: 'gitPolicy', tab: 'pullRequest' },
+  play: async ({ canvas }) => {
+    const merging = await canvas.findByRole('checkbox', {
+      name: 'Merge automatically',
+    });
+    await expect(merging).toHaveAccessibleDescription(
+      /does not merge by itself yet/
+    );
+  },
+};
 export const MergeQueueSpacing = sectionSpacing('mergeQueue', 2);
 export const SecuritySpacing = sectionSpacing('security', 1);
 export const JanitorSpacing = sectionSpacing('janitor', 1);

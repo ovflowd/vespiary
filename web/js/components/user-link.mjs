@@ -1,13 +1,15 @@
-import { actorOf, viaLabel } from '../lib/approvals.mjs';
-import { actorLabel, dateTime } from '../lib/format.mjs';
+import { actorJob, actorOf, actorText, senderText } from '../lib/actors.mjs';
+import { viaLabel } from '../lib/approvals.mjs';
+import { actorLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { useJobTitles } from '../lib/job-titles.mjs';
 import { usePeople } from '../lib/people.mjs';
 import { isAdmin, pageAllowed } from '../lib/rights.mjs';
-import { href as routeHref } from '../lib/router.mjs';
+import { href as routeHref, jobPath } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
-import { CopyButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip, Tooltip, useTruncated } from './tooltip.mjs';
+import { workTitle } from './truncated-text.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -50,7 +52,7 @@ const usePerson = id => {
   return id ? people?.get(id) : undefined;
 };
 
-/** @typedef {{personId?:string|null,detail?:string, actor?:string|null, displayOnly?:boolean, copyName?:boolean, name?:string, via?:string|null, onClick?:()=>void, at?:number|null, ip?:string|null, location?:string|null, jobHref?:string}} IdentityProps */
+/** @typedef {{personId?:string|null,detail?:string, actor?:string|null, displayOnly?:boolean, name?:string, via?:string|null, onClick?:()=>void, ip?:string|null, location?:string|null, jobHref?:string}} IdentityProps */
 
 /**
  * Chat decisions record a display name. Request labels can also contain
@@ -66,40 +68,26 @@ const identityOf = ({ actor, displayOnly, via }) => {
 };
 
 /**
- * Prefer the principal's method to the transport used for the action.
  * @param {string} actor - Recorded principal
- * @param {string|null} via - Transport
  * @param {string|null} role - Parsed actor kind
- * @returns {string} Icon name
+ * @returns {boolean} Whether an agent, an orchestrator or Vespiary acted
  */
-const methodIcon = (actor, via, role) => {
-  if (
-    ['agent', 'orchestrator'].includes(role ?? '') ||
-    /^(?:job:|agent:|orchestrator:|[\w-]+-autopilot$|vespiary$|daemon$|agent$|orchestrator$)/.test(
-      actor
-    )
-  ) {
-    return 'robot';
-  }
-  if (actor.startsWith('passkey:')) {
-    return 'key';
-  }
-  if (actor.startsWith('token:') || via === 'token') {
-    return 'token';
-  }
-  if (actor === 'cli' || ['socket', 'cli'].includes(String(via))) {
-    return 'terminal';
-  }
-  if (['web', 'dashboard'].includes(via ?? '')) {
-    return 'browser';
-  }
-  return via === 'chat' || via?.includes(':') || actor.startsWith('chat:')
-    ? 'messaging'
-    : '';
-};
+const isMachine = (actor, role) =>
+  ['agent', 'orchestrator'].includes(role ?? '') ||
+  /^(?:agent:|orchestrator:|[\w-]+-autopilot$|vespiary$|daemon$|agent$|orchestrator$)/.test(
+    actor
+  );
+
+/** What a principal's prefix says about how its holder signed in. */
+const METHODS = new Map([
+  ['passkey', 'Passkey'],
+  ['token', 'Token'],
+  ['chat', 'Chat'],
+]);
 
 /**
- * Keep credential labels distinct from the person's display name.
+ * How the actor signed in, with the credential's own label unless that is the
+ * visible name.
  * @param {string} raw - Recorded principal
  * @param {string} label - Visible name
  * @param {string} sender - Original sender label
@@ -109,49 +97,47 @@ const credentialOf = (raw, label, sender) => {
   if (sender) {
     return sender === label ? null : `Sender: ${sender}`;
   }
-  if (!raw || personActorId(raw) || ['cli', 'vespiary'].includes(raw)) {
-    return null;
-  }
-  const value = raw.replace(/^(?:passkey|token|chat):/, '');
   if (
-    value === label ||
-    raw === label ||
-    raw === `token:job ${label}` ||
-    raw === `token:orchestrator:${label}`
+    !raw ||
+    personActorId(raw) ||
+    ['cli', 'vespiary'].includes(raw) ||
+    raw.includes('[redacted]')
   ) {
     return null;
   }
-  if (raw.startsWith('passkey:')) {
-    return `Passkey: ${value}`;
+  if (raw === label || /^token:orchestrator(?::|$)/.test(raw)) {
+    return null;
   }
-  return raw.startsWith('token:') ? `Token: ${value}` : `Account: ${value}`;
+  const [, kind = '', value = raw] =
+    /^(passkey|token|chat):(.*)$/s.exec(raw) ?? [];
+  const method = METHODS.get(kind);
+  return value === label
+    ? (method ?? null)
+    : `${method ?? 'Account'}: ${value}`;
 };
 
 /**
- * @param {IdentityProps['at']} at - Recorded event time
- * @returns {Date | null} A timestamp safe to format or copy
- */
-const eventDate = at => {
-  const date = typeof at === 'number' ? new Date(at) : null;
-  return date && Number.isFinite(date.getTime()) ? date : null;
-};
+ * @param {string|null} role - Parsed actor kind
+ * @param {string} label - Visible name
+ * @returns {string|null} The kind, unless another detail or the name tells it */
+const kindOf = (role, label) =>
+  ['passkey', 'token'].includes(role ?? '') || label.includes(role ?? '')
+    ? null
+    : role;
 
 /**
  * @param {IdentityProps} props - Recorded event
  * @param {string} label - Visible identity
  * @returns {string[]} Only the additional event details
  */
-const eventDetails = ({ via, at, ip, location }, label) => {
+const eventDetails = ({ via, ip, location }, label) => {
   const channel = viaLabel(via)
     ?.replace(/^the /, '')
     .replace(/^(api|cli)$/i, value => value.toUpperCase());
   const details = [];
-  if (channel && label.toLowerCase() !== channel.toLowerCase()) {
+  const name = label.toLowerCase().replace(/^the /, '');
+  if (channel && name !== channel.toLowerCase()) {
     details.push(`via ${channel}`);
-  }
-  const date = eventDate(at);
-  if (date) {
-    details.push(dateTime(date.getTime()));
   }
   if (isAdmin()) {
     details.push(ip, location);
@@ -171,7 +157,6 @@ export const IdentityChip = ({
   person,
   via = null,
   onClick,
-  at,
   ip,
   location,
   jobHref,
@@ -181,13 +166,11 @@ export const IdentityChip = ({
 }) => {
   const { principal: raw, sender } = identityOf({ actor, displayOnly, via });
   const { role } = actorOf(raw);
-  const icon = methodIcon(raw, via, role);
-
   const details = [
     ...(person?.roles ?? []),
-    !['passkey', 'token'].includes(String(role)) && role,
+    kindOf(role, label),
     credentialOf(raw, label, sender),
-    ...eventDetails({ via, at, ip, location }, label),
+    ...eventDetails({ via, ip, location }, label),
     detail,
     clipped && label,
   ].filter(Boolean);
@@ -202,12 +185,32 @@ export const IdentityChip = ({
       href=${href}
       tabindex=${!href && details.length ? 0 : undefined}
     >
-      ${icon !== 'robot' && html`<span class="avatar" aria-hidden="true">${initials(label)}</span>`}
+      ${isMachine(raw, role) && html`<${Icon} name="robot" />`}
       <span class="truncate" ref=${labelRef}>${label}</span>
-      ${icon && html`<${Icon} name=${icon} />`}
     <//>
   <//>`;
 };
+
+/**
+ * The job an actor worked for, by its title and linked once that is known.
+ * @param {string|null} id - Job behind the actor
+ * @returns {{label:string,href:string|undefined}|undefined} Nothing for anyone else
+ */
+const useActorJob = id => {
+  const title = useJobTitles([id]).get(id ?? '');
+  if (!id) {
+    return undefined;
+  }
+  return title
+    ? { label: workTitle(title), href: routeHref(jobPath(id)) }
+    : { label: 'A job', href: undefined };
+};
+
+/** @param {string} principal - Trusted actor
+ * @param {string} sender - Label a sender may have chosen
+ * @returns {string} Its words, or nothing without either */
+const recordedName = (principal, sender) =>
+  sender ? senderText(sender) : principal && actorText(principal);
 
 /**
  * Only verified person references can lead to profiles. A token label
@@ -222,30 +225,22 @@ export const UserLink = props => {
   const person = usePerson(
     token ? null : (personId ?? personActorId(principal))
   );
+  const job = useActorJob(name ? null : actorJob(principal));
   const label =
     person?.name ||
     name ||
-    sender ||
-    (principal && actorOf(principal).name) ||
+    job?.label ||
+    recordedName(principal, sender) ||
     'Unknown person';
-  const date = eventDate(props.at);
-  const copyText = props.copyName ? label : date?.toISOString();
-  const copyLabel = props.copyName
-    ? `Copy name: ${label}`
-    : 'Copy ISO timestamp';
   const [labelRef, clipped] = useTruncated(label);
-  const chip = html`<${IdentityChip}
+  return html`<${IdentityChip}
     ...${props}
     label=${label}
     person=${person}
     labelRef=${labelRef}
     clipped=${clipped}
+    jobHref=${props.jobHref ?? job?.href}
   />`;
-  return copyText
-    ? html`<span class="user-copy"
-        >${chip}<${CopyButton} compact text=${copyText} label=${copyLabel}
-      /></span>`
-    : chip;
 };
 
 /**

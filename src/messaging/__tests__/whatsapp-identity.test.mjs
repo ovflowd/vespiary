@@ -1,0 +1,648 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { describe, it } from 'node:test';
+import { deflateSync } from 'node:zlib';
+
+import * as baileys from '@whiskeysockets/baileys';
+import { WebSocketServer } from 'ws';
+
+import { createLogger } from '#core/logger.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
+
+import { CHANNEL_KV_PREFIX, OUTBOX_NAMESPACE } from '../constants.mjs';
+import { createHub } from '../hub.mjs';
+import { tick } from '../platforms/__tests__/fixtures/fakes.mjs';
+import { useKvAuthState } from '../platforms/whatsapp-auth.mjs';
+import { createScopedKv } from '../scoped-kv.mjs';
+import { GROUP, PHONES } from './fixtures/harness.mjs';
+
+/** @import { TestContext } from 'node:test' */
+/** @typedef {ReturnType<typeof baileys.makeWASocket>} Socket */
+
+const { getBinaryNodeChild, getBinaryNodeChildren, proto } = baileys;
+const DAY = 86_400_000;
+const BOT = '15550000000';
+const BOT_LID = '11111111111111@lid';
+const ALICE_LID = '98765432101234@lid';
+const CAROL_LID = '98765432105678@lid';
+/** A stranger's. */
+const LID = '66600000000001@lid';
+
+/** @param {string} phone */
+const jid = phone => `${phone}@s.whatsapp.net`;
+
+const IN_GROUP = { from: GROUP, participant: LID, addressing_mode: 'lid' };
+
+/**
+ * The stanzas that the library sends before it has signed in, which nothing
+ * encrypts yet.
+ *
+ * @param {Buffer} data
+ */
+const stanzasIn = async data => {
+  const header = baileys.NOISE_WA_HEADER.length;
+  /** @type {baileys.BinaryNode[]} */
+  const stanzas = [];
+  let at = data.subarray(0, 2).toString() === 'WA' ? header : 0;
+  while (at < data.length) {
+    const end = at + 3 + data.readUIntBE(at, 3);
+    const stanza = await baileys
+      .decodeBinaryNode(data.subarray(at + 3, end))
+      .catch(() => null);
+    if (stanza?.tag === 'iq') {
+      stanzas.push(stanza);
+    }
+    at = end;
+  }
+  return stanzas;
+};
+
+/**
+ * A hub over real services whose one WhatsApp channel runs the library's own
+ * socket. Alice owns the instance and Carol is a member, both known by phone
+ * number. The server tells whose a phone number is, and nothing else; what the
+ * channel sends is only noted.
+ *
+ * @param {TestContext} test
+ * @param {{ group?: string, silent?: boolean }} [options]
+ */
+const setup = async (test, { group, silent = false } = {}) => {
+  const whatsapp = {
+    silent,
+    /** @type {Record<string, string>} */
+    accounts: { [PHONES.alice]: ALICE_LID, [PHONES.carol]: CAROL_LID },
+    /** @type {string[][]} The numbers of every question */
+    questions: [],
+  };
+  /** @type {Socket[]} */
+  const sockets = [];
+  const socket = () => /** @type {Socket} */ (sockets.at(-1));
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await once(server, 'listening');
+  const { port } = /** @type {import('node:net').AddressInfo} */ (
+    server.address()
+  );
+  /** @param {Buffer} data */
+  const answer = async data => {
+    const stanzas = await stanzasIn(data);
+    for (const iq of stanzas) {
+      const usync = getBinaryNodeChild(iq, 'usync');
+      const users = getBinaryNodeChildren(
+        getBinaryNodeChild(usync, 'list'),
+        'user'
+      ).map(({ attrs }) => attrs.jid);
+      if (!usync || whatsapp.silent) {
+        continue;
+      }
+      whatsapp.questions.push(users);
+      const content = users.map(user => ({
+        tag: 'user',
+        attrs: { jid: user },
+        content: [
+          { tag: 'lid', attrs: { val: whatsapp.accounts[user.split('@')[0]] } },
+        ].filter(({ attrs }) => attrs.val),
+      }));
+      socket().ws.emit(`TAG:${iq.attrs.id}`, {
+        tag: 'iq',
+        attrs: { id: iq.attrs.id, type: 'result' },
+        content: [
+          {
+            tag: 'usync',
+            attrs: {},
+            content: [{ tag: 'list', attrs: {}, content }],
+          },
+        ],
+      });
+    }
+  };
+  server.on('connection', client => client.on('message', answer));
+
+  const t = await createTestServices();
+  const { services } = t;
+  await services.people.create({
+    name: 'Alice',
+    roles: ['owner'],
+    identities: { whatsapp: [PHONES.alice] },
+  });
+  await services.people.create({
+    name: 'Carol',
+    roles: ['member'],
+    identities: { whatsapp: [PHONES.carol] },
+  });
+  await services.settings.update('messaging', {
+    channels: [{ id: 'wa', platform: 'whatsapp', dm: true, group }],
+  });
+  await services.kv.set('integration.terms', 'whatsapp:wa', {
+    version: TERMS.whatsapp.version,
+  });
+  const auth = await useKvAuthState(
+    createScopedKv(services.kv, `${CHANNEL_KV_PREFIX}wa`),
+    baileys
+  );
+  auth.state.creds.me = {
+    id: `${BOT}:3@s.whatsapp.net`,
+    lid: BOT_LID.replace('@', ':3@'),
+  };
+  await auth.saveCreds();
+  /** @type {{ jid: string, content: any }[]} */
+  const sent = [];
+  const hub = createHub(
+    {
+      config: /** @type {any} */ ({}),
+      services,
+      events: t.events,
+      log: createLogger({ level: 'silent' }),
+      paths: t.paths,
+      nodeId: t.nodeId,
+      isLeader: () => true,
+      leaderEpoch: () => 1,
+      verifyLeader: async () => true,
+      url: () => null,
+      secrets: /** @type {any} */ ({}),
+      clock: t.clock,
+    },
+    {
+      libs: {
+        whatsapp: {
+          ...baileys,
+          fetchLatestBaileysVersion: undefined,
+          timing: {
+            backoffBaseMs: 1,
+            numberCheckMs: 10,
+            // With an answer on its way, a slow test would ask over and over.
+            numberRetryMs: silent ? 10 : 10_000,
+            numberAskMs: silent ? 10 : 10_000,
+          },
+          /** @param {baileys.UserFacingSocketConfig} config */
+          makeWASocket: config => {
+            const made = baileys.makeWASocket({
+              ...config,
+              waWebSocketUrl: `ws://127.0.0.1:${port}`,
+            });
+            Object.assign(made, {
+              groupMetadata: async () => ({
+                id: GROUP,
+                participants: [
+                  { id: ALICE_LID },
+                  { id: CAROL_LID },
+                  { id: LID },
+                ],
+              }),
+              /** @param {string} to @param {any} content */
+              sendMessage: async (to, content) => {
+                sent.push({ jid: to, content });
+                return { key: { id: `OUT${sent.length}`, remoteJid: to } };
+              },
+            });
+            sockets.push(made);
+            return made;
+          },
+        },
+      },
+    }
+  );
+  test.after(async () => {
+    await hub.stop();
+    await t.cleanup();
+    for (const client of server.clients) {
+      client.terminate();
+    }
+    server.close();
+  });
+
+  const runtime = () => {
+    const found = hub.runtime('wa');
+    assert.ok(found);
+    return found;
+  };
+  /** Signs the newest socket in, and waits for the answer about People. */
+  const connect = async (count = 1) => {
+    await waitUntil(() => sockets.length === count && socket().ws.isOpen);
+    const before = whatsapp.questions.length;
+    socket().ev.emit('connection.update', { connection: 'open' });
+    // Without a question a test goes on, to fail by what it checks.
+    await waitUntil(
+      () => whatsapp.silent || whatsapp.questions.length > before,
+      { timeoutMs: 1000 }
+    ).catch(() => {});
+    await tick();
+    await tick();
+  };
+  await hub.start();
+  await connect();
+
+  let delivered = 0;
+  let received = 0;
+  /**
+   * Has WhatsApp deliver a message. Its padding is left out: the library only
+   * strips it from encrypted text.
+   *
+   * @param {string} text
+   * @param {Record<string, string>} attrs What is on it
+   * @param {string} [tag] The kind of stanza
+   */
+  const deliver = (text, attrs, tag = 'message') => {
+    delivered += 1;
+    socket().ws.emit(`CB:${tag}`, {
+      tag,
+      attrs: { id: `M${delivered}`, type: 'text', t: '1765000000', ...attrs },
+      content: [
+        {
+          tag: 'plaintext',
+          attrs: {},
+          content: proto.Message.encode({ conversation: text }).finish(),
+        },
+      ],
+    });
+  };
+
+  return {
+    ...t,
+    whatsapp,
+    socket,
+    sent,
+    deliver,
+    stats: () => runtime().stats,
+    /**
+     * Has WhatsApp deliver a message, from the stranger unless told otherwise,
+     * and waits until it was handled.
+     *
+     * @param {string} text
+     * @param {Record<string, string>} [attrs] What else is on it
+     * @param {string} [tag] The kind of stanza
+     */
+    receive: async (text, attrs = {}, tag = undefined) => {
+      received += 1;
+      deliver(text, { from: LID, notify: 'Alice', ...attrs }, tag);
+      await waitUntil(() => runtime().stats.received === received);
+      await runtime().chain;
+    },
+    /** Drops the connection, so that the channel makes a new socket. */
+    reconnect: async () => {
+      const count = sockets.length;
+      const error = Object.assign(new Error('lost'), {
+        output: { statusCode: baileys.DisconnectReason.connectionLost },
+      });
+      socket().ev.emit('connection.update', {
+        connection: 'close',
+        lastDisconnect: { error, date: new Date() },
+      });
+      await connect(count + 1);
+    },
+    /** The kinds of the alerts so far. */
+    alerts: async () => {
+      const alerts = await services.eventsLog.list({ types: ['alert'] });
+      return alerts.map(({ data }) => data.kind);
+    },
+    /** What went out or waits to go out in chat, of the hub's own accord. */
+    chatTexts: async () => {
+      await hub.progress.idle();
+      const ids = await services.kv.keys(OUTBOX_NAMESPACE);
+      const entries = await Promise.all(
+        ids.map(id => services.kv.get(OUTBOX_NAMESPACE, id))
+      );
+      return entries.map(({ message }) => message.text).join('\n');
+    },
+  };
+};
+
+/**
+ * Puts a pair of a LID and a phone number into the list that the library
+ * keeps.
+ *
+ * @param {Socket} socket
+ * @param {string} phone
+ */
+const store = (socket, phone) =>
+  socket.signalRepository.lidMapping.storeLIDPNMappings([
+    { lid: LID, pn: jid(phone) },
+  ]);
+
+/**
+ * The bot's phone hands over its chat history, with such a pair.
+ *
+ * @param {Socket} socket
+ * @param {string} phone
+ */
+const syncHistory = (socket, phone) => {
+  const syncType = proto.HistorySync.HistorySyncType.RECENT;
+  const history = proto.HistorySync.encode({
+    syncType,
+    conversations: [],
+    phoneNumberToLidMappings: [{ pnJid: jid(phone), lidJid: LID }],
+  }).finish();
+  return socket.upsertMessage(
+    {
+      key: { id: 'H1', remoteJid: jid(BOT), fromMe: true },
+      message: {
+        protocolMessage: {
+          type: proto.Message.ProtocolMessage.Type.HISTORY_SYNC_NOTIFICATION,
+          historySyncNotification: {
+            syncType,
+            initialHistBootstrapInlinePayload: deflateSync(history),
+          },
+        },
+      },
+    },
+    'notify'
+  );
+};
+
+/** @param {Socket} socket */
+const listed = socket => socket.signalRepository.lidMapping.getPNForLID(LID);
+
+describe('who a WhatsApp message is from', () => {
+  for (const [kind, attrs, chat] of /** @type {const} */ ([
+    ['a private message', { from: ALICE_LID }, ALICE_LID],
+    ['another device', { from: ALICE_LID.replace('@', ':7@') }, ALICE_LID],
+    [
+      'a group message',
+      { ...IN_GROUP, participant: ALICE_LID },
+      jid(PHONES.alice),
+    ],
+    [
+      'a private message by number',
+      { from: jid(PHONES.alice) },
+      jid(PHONES.alice),
+    ],
+  ])) {
+    it(`is the person whose number WhatsApp has for the account: ${kind}`, async test => {
+      const group = 'participant' in attrs ? GROUP : undefined;
+      const { receive, sent, stats, alerts, whatsapp } = await setup(test, {
+        group,
+      });
+      assert.deepEqual(whatsapp.questions[0], [
+        jid(PHONES.alice),
+        jid(PHONES.carol),
+      ]);
+      await receive('/people', attrs);
+
+      assert.equal(stats().commands, 1);
+      assert.match(sent.at(-1)?.content.text, /People/);
+      assert.equal(sent.at(-1)?.jid, chat);
+      const told = await alerts();
+      assert.deepEqual(told, []);
+    });
+  }
+
+  for (const [source, fill] of /** @type {const} */ ([
+    ['the list of numbers that the library keeps', store],
+    ["the history of the bot's phone", syncHistory],
+  ])) {
+    it(`is never taken from ${source}`, async test => {
+      const { socket, receive, services, stats } = await setup(test);
+      await fill(socket(), PHONES.alice);
+      const pair = await listed(socket());
+      assert.equal(pair, `${PHONES.alice}:0@s.whatsapp.net`);
+
+      await receive(`/trust ${PHONES.stranger} mallory owner`);
+      assert.equal(stats().commands, 0);
+      assert.equal(stats().droppedUnknown, 1);
+      const people = await services.people.list();
+      assert.deepEqual(
+        people.map(person => person.name),
+        ['Alice', 'Carol']
+      );
+    });
+  }
+
+  it('is never a number or an account that came beside the address', async test => {
+    const { socket, whatsapp, deliver, reconnect, stats } = await setup(test, {
+      group: GROUP,
+    });
+    const people = whatsapp.questions[0];
+    const senders = [LID, jid(PHONES.stranger)];
+    const kinds = [
+      ...senders.map(from => ({ tag: 'message', attrs: { from } })),
+      ...['message', 'status'].flatMap(tag =>
+        senders.map(participant => ({
+          tag,
+          attrs: { from: GROUP, participant },
+        }))
+      ),
+    ];
+    const names = [
+      ...['sender', 'participant', 'peer_recipient'].flatMap(who => [
+        `${who}_pn`,
+        `${who}_lid`,
+      ]),
+      'participant',
+    ];
+    /** @type {Record<string, string>[]} */
+    const modes = [{}, { addressing_mode: 'lid' }, { addressing_mode: 'pn' }];
+    const stanzas = kinds.flatMap(({ tag, attrs }) =>
+      names
+        .filter(name => !(name in attrs))
+        .flatMap(name =>
+          [jid(PHONES.alice), ALICE_LID].flatMap(alice =>
+            modes.map(mode => ({
+              tag,
+              attrs: { ...attrs, ...mode, [name]: alice },
+              claim: `${name}=${alice} beside ${'participant' in attrs ? attrs.participant : attrs.from}`,
+            }))
+          )
+        )
+    );
+    let count = 0;
+    /** @type {string[]} */
+    const taken = [];
+
+    for (const again of [false, true]) {
+      if (again) {
+        await reconnect();
+      }
+      /** @type {Map<string, string>} */
+      const claims = new Map();
+      // What the library itself makes of each stanza.
+      socket().ev.on('messages.upsert', ({ messages }) => {
+        for (const { key } of messages) {
+          const { id, ...ids } = key;
+          const claim = claims.get(String(id));
+          const isAlice = Object.values(ids).some(value =>
+            [PHONES.alice, ALICE_LID.split('@')[0]].includes(
+              String(value).split('@')[0]
+            )
+          );
+          if (claim && isAlice) {
+            taken.push(claim);
+          }
+        }
+      });
+      for (const { tag, attrs, claim } of stanzas) {
+        count += 1;
+        claims.set(`C${count}`, claim);
+        deliver('/people', { ...attrs, id: `C${count}` }, tag);
+      }
+      await waitUntil(
+        () => stats().commands + stats().droppedUnknown === count
+      );
+    }
+
+    assert.equal(count, 2 * 6 * (2 * 7 + 4 * 6));
+    assert.equal(stats().commands, 0);
+    assert.equal(stats().droppedUnknown, count);
+    // The one that WhatsApp's servers write there still reaches the library,
+    // which only finds its encryption sessions with it.
+    assert.deepEqual([...new Set(taken)].toSorted(), [
+      `participant_lid=${ALICE_LID} beside ${jid(PHONES.stranger)}`,
+      `participant_pn=${jid(PHONES.alice)} beside ${LID}`,
+      `sender_lid=${ALICE_LID} beside ${jid(PHONES.stranger)}`,
+      `sender_pn=${jid(PHONES.alice)} beside ${LID}`,
+    ]);
+    // No message made the bot ask who somebody in People is. It may ask a few
+    // times over each connection when the answer is slow.
+    const own = whatsapp.questions.filter(({ length }) => length > 1);
+    assert.deepEqual([...new Set(own.map(String))], [String(people)]);
+    assert.ok(own.length < 10, `asked ${own.length} times`);
+  });
+
+  it('is not learned by the library from what a sending app can write', async test => {
+    const { socket, deliver, receive } = await setup(test);
+    const claim = { peer_recipient_pn: jid(PHONES.alice) };
+    const queued = new Promise(resolve => {
+      socket().ev.on('messages.upsert', ({ type }) => {
+        if (type === 'append') {
+          resolve(type);
+        }
+      });
+    });
+    deliver('sent while offline', { from: LID, offline: '1', ...claim });
+    await receive('sent now', claim);
+    await queued;
+
+    const pair = await listed(socket());
+    assert.equal(pair, null);
+  });
+
+  it("is not the bot's own number after its phone wrote to the sender", async test => {
+    const { socket, deliver, receive, services, stats } = await setup(test);
+    // The owner runs the bot on their own number.
+    await services.people.link('Alice', 'whatsapp', BOT);
+    // WhatsApp puts the writer's number on it, and the library keeps that
+    // number for the recipient.
+    deliver('hi', { from: BOT_LID, recipient: LID, sender_pn: jid(BOT) });
+    await waitUntil(async () => {
+      const pair = await listed(socket());
+      return pair === `${BOT}:0@s.whatsapp.net`;
+    });
+
+    await receive(`/trust ${PHONES.stranger} mallory owner`);
+    assert.equal(stats().commands, 0);
+    assert.equal(stats().droppedUnknown, 1);
+  });
+
+  it('is told to the owners once a day when no number in People has the account', async test => {
+    const { receive, alerts, chatTexts, clock } = await setup(test);
+    await receive('hello?');
+    await receive('hello?', { sender_pn: jid(PHONES.stranger) });
+    let told = await alerts();
+    assert.deepEqual(told, ['messaging.unnamed_sender']);
+    const text = await chatTexts();
+    assert.match(text, /create a link code for them under People/);
+
+    clock.advance(DAY + 1);
+    await receive('hello?');
+    told = await alerts();
+    assert.equal(told.length, 2);
+  });
+
+  for (const [text, count] of /** @type {const} */ ([
+    ['good morning', 0],
+    ['yes K7Q2', 1],
+    ['/status', 1],
+  ])) {
+    it(`is told to the owners when it was for the bot: ${text}`, async test => {
+      const { receive, alerts } = await setup(test, { group: GROUP });
+      await receive(text, IN_GROUP);
+      const told = await alerts();
+      assert.equal(told.length, count);
+    });
+  }
+
+  it('does not take long to look at, however long the text is', async test => {
+    const { receive, stats } = await setup(test, { group: GROUP });
+    const before = process.cpuUsage();
+    await receive(`@${','.repeat(65_535)}`, IN_GROUP);
+    const { user } = process.cpuUsage(before);
+    assert.equal(stats().droppedUnknown, 1);
+    assert.ok(user < 4_000_000, `${user} µs`);
+  });
+
+  it('is not known before WhatsApp answered, which the owners hear, and known afterwards', async test => {
+    const { whatsapp, receive, stats, alerts, chatTexts } = await setup(test, {
+      silent: true,
+    });
+    await receive('/people', { from: ALICE_LID });
+    assert.equal(stats().commands, 0);
+    const told = await alerts();
+    assert.deepEqual(told, ['messaging.unchecked_sender']);
+    const text = await chatTexts();
+    assert.match(text, /Could not check who sent .* send it again/);
+
+    whatsapp.silent = false;
+    await waitUntil(async () => {
+      await receive('/people', { from: ALICE_LID });
+      return stats().commands > 0;
+    });
+  });
+
+  it('is somebody new in People without a restart, and nobody removed', async test => {
+    const { whatsapp, receive, services, stats } = await setup(test);
+    whatsapp.accounts[PHONES.dave] = LID;
+    const dave = await services.people.create({
+      name: 'Dave',
+      roles: ['owner'],
+      identities: { whatsapp: [PHONES.dave] },
+    });
+    await waitUntil(() => whatsapp.questions.at(-1)?.length === 3);
+    await tick();
+    await receive('/people');
+    assert.equal(stats().commands, 1);
+
+    await services.people.unlink(dave.id, 'whatsapp', PHONES.dave);
+    await receive('/people');
+    assert.equal(stats().commands, 1);
+    assert.equal(stats().droppedUnknown, 1);
+  });
+
+  it('is the person who linked the account', async test => {
+    const { receive, services, stats, alerts } = await setup(test);
+    const { code } = await services.people.createLinkCode('Carol');
+    // An honest app writes the bot's own number there, as it wrote to it.
+    await receive(`/link ${code}`, { peer_recipient_pn: jid(BOT) });
+
+    assert.equal(stats().links, 1);
+    const carol = await services.people.get('Carol');
+    assert.deepEqual(carol.identities.whatsapp, [PHONES.carol, LID]);
+    await services.people.unlink(carol.id, 'whatsapp', PHONES.carol);
+    await receive('/status', { sender_pn: jid(PHONES.stranger) });
+    assert.equal(stats().commands, 1);
+    const told = await alerts();
+    assert.deepEqual(told, []);
+  });
+
+  for (const [number, account] of /** @type {const} */ ([
+    ['Alice', 'Carol'],
+    ['Carol', 'Alice'],
+  ])) {
+    it(`is nobody when the number belongs to ${number} and the account is linked to ${account}`, async test => {
+      const { receive, services, stats, alerts, chatTexts } = await setup(test);
+      const from = number === 'Alice' ? ALICE_LID : CAROL_LID;
+      await services.people.link(account, 'whatsapp', from);
+      await receive('/people', { from });
+      await receive('/status', { from });
+
+      assert.equal(stats().commands, 0);
+      assert.equal(stats().droppedUnknown, 2);
+      const told = await alerts();
+      assert.deepEqual(told, ['messaging.ambiguous_sender']);
+      const text = await chatTexts();
+      assert.match(
+        text,
+        new RegExp(`number belongs to ${number}, its account to ${account}`)
+      );
+    });
+  }
+});

@@ -3,12 +3,18 @@ import { mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { unavailable } from '#core/errors.mjs';
+import { GIT_DIR } from '#git/constants.mjs';
 
 import { READY_BACKOFF_MAX_TICKS } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
-import { requestAgent, userId } from './isolation.mjs';
+import { jailProblem } from './git-jail.mjs';
+import { requestAgent } from './isolation.mjs';
+import { reportManager } from './job-end.mjs';
 import { reattach } from './reattach.mjs';
+import { closeOpenClones } from './repo-guard.mjs';
+import { namespaceRefused, PROFILE_HINT } from './sandbox-hint.mjs';
 import { stateDir } from './state.mjs';
+import { userId } from './user-id.mjs';
 
 /** @import { ExecutorRuntime, Isolation } from './types.d.ts' */
 
@@ -56,6 +62,8 @@ const resolveAgentUid = async isolation => {
 const restrictHome = async runtime => {
   const { paths } = runtime;
   const { config } = runtime.ctx;
+  await mkdir(paths.reposDir, { recursive: true, mode: 0o700 });
+  await closeOpenClones(paths.reposDir, runtime.log);
   for (const dir of [
     paths.home,
     paths.jobsDir,
@@ -74,6 +82,7 @@ const restrictHome = async runtime => {
 
   await chmodNoFollow(stateDir(paths), 0o700);
   await chmodNoFollow(paths.run, 0o700);
+  await chmodNoFollow(join(paths.home, GIT_DIR), 0o700);
 };
 
 /**
@@ -93,6 +102,48 @@ const umaskKeepsGroup = async runtime => {
 };
 
 /**
+ * Tries the Git jail, and tells the owner once when it stops working and once
+ * when it works again. Jobs wait until then.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @returns {Promise<string | null>} The problem, with what helps, or null
+ */
+const checkJail = async runtime => {
+  const { ctx, flags, log } = runtime;
+  let problem = await jailProblem(runtime.paths);
+  if (problem) {
+    const hint = namespaceRefused(problem)
+      ? PROFILE_HINT
+      : 'install bubblewrap, or update it';
+    problem = `${problem}; ${hint}`;
+  }
+  if (flags.jailBroken === Boolean(problem)) {
+    return problem;
+  }
+
+  const known = flags.jailBroken !== null;
+  flags.jailBroken = Boolean(problem);
+  if (problem || known) {
+    const node = ctx.config.cluster.nodeName;
+    await ctx.services.eventsLog
+      .append('alert', {
+        subject: { kind: 'node', id: ctx.nodeId },
+        data: {
+          level: problem ? 'error' : 'info',
+          kind: problem ? 'executor.git_sandbox' : 'executor.git_sandbox_works',
+          text: problem
+            ? `No jobs start on ${node}. ${problem}`
+            : `Git runs in its sandbox again on ${node}`,
+        },
+      })
+      .catch(error => {
+        log.warn({ err: error }, 'could not raise an alert');
+      });
+  }
+  return problem;
+};
+
+/**
  * Isolated: the reason jobs cannot run as the agent user yet.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
@@ -105,10 +156,11 @@ const isolationProblem = async runtime => {
     return null;
   }
 
-  const { uid, problem } = await resolveAgentUid(isolation);
-  if (problem) {
-    return problem;
+  const agent = await resolveAgentUid(isolation);
+  if (agent.problem) {
+    return agent.problem;
   }
+  const { uid } = agent;
 
   flags.agentUid = uid;
   let reply;
@@ -122,13 +174,20 @@ const isolationProblem = async runtime => {
     return `the agent launcher at ${isolation.socket} runs as uid ${reply.uid}, not as the agent user (${uid})`;
   }
 
+  // PID 1 is another user's process on every host, and always in a group.
+  const visible = await runtime.jobGroups.groupOf(1);
+  if (!visible) {
+    return "the daemon can't see the control groups of other users' processes, so it could not tell when a job has ended: mount /proc without hidepid, or with gid= set to a group of the daemon's user, and make /sys/fs/cgroup readable";
+  }
+
   await restrictHome(runtime);
   const keeps = await umaskKeepsGroup(runtime);
   if (!keeps) {
     return "the daemon's umask takes group access away from what agents need to write: run it with UMask=0007";
   }
 
-  return null;
+  const problem = await checkJail(runtime);
+  return problem;
 };
 
 /**
@@ -151,6 +210,7 @@ const becomeReady = async runtime => {
     notReady: null,
   });
   runtime.log.info({ isolated: runtime.isolated }, 'executor ready');
+  await reportManager(runtime);
 };
 
 /**

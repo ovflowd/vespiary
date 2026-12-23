@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -28,12 +28,16 @@ import {
   git,
   waitForState,
 } from '#test/executor.mjs';
+import { useTestJail } from '#test/git-jail.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { dropJail } from '../git-jail.mjs';
 import { git as runGit, gitConfigEnv, gitEnvironmentFrom } from '../git.mjs';
+import { hostBranches } from '../host-branches.mjs';
 import { publish, repositoryIdentity } from '../publish.mjs';
 import { pushJob } from '../push-job.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
+import { backend } from './fixtures/git-backend.mjs';
 
 /** @import {Job,Project} from '#services/types.d.ts' */
 
@@ -51,49 +55,6 @@ const listen = async (t, server) => {
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   return `127.0.0.1:${address.port}`;
-};
-
-/**
- * @param {string} root - Repository directory
- * @returns {import('node:http').RequestListener} Authenticated smart HTTP endpoint
- */
-const backend = root => (req, res) => {
-  if (
-    req.headers.authorization !==
-    `Basic ${Buffer.from('demo:secret').toString('base64')}`
-  ) {
-    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Git"' }).end();
-    return;
-  }
-  const url = new URL(req.url ?? '/', 'http://localhost');
-  const child = spawn('git', ['http-backend'], {
-    cwd: root,
-    env: {
-      PATH: process.env.PATH,
-      GIT_HTTP_EXPORT_ALL: '1',
-      GIT_PROJECT_ROOT: root,
-      REMOTE_USER: 'demo',
-      REQUEST_METHOD: req.method,
-      PATH_INFO: url.pathname.replace('/acme/demo.git', '/.git'),
-      QUERY_STRING: url.search.slice(1),
-      CONTENT_TYPE: req.headers['content-type'],
-      CONTENT_LENGTH: req.headers['content-length'],
-    },
-  });
-  child.stdin.on('error', () => req.resume());
-  req.pipe(child.stdin);
-  /** @type {Buffer[]} */
-  const chunks = [];
-  child.stdout.on('data', chunk => chunks.push(chunk));
-  child.on('close', () => {
-    const data = Buffer.concat(chunks);
-    const end = data.indexOf('\r\n\r\n');
-    for (const header of data.toString('utf8', 0, end).split('\r\n')) {
-      const colon = header.indexOf(':');
-      res.setHeader(header.slice(0, colon), header.slice(colon + 1).trim());
-    }
-    res.end(data.subarray(end + 4));
-  });
 };
 
 /**
@@ -761,6 +722,10 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
     ['http.extraHeader', `Authorization: Basic ${login}`],
   ]);
   const auth = ownLogin ? {} : access;
+  if (isolated) {
+    await useTestJail(h.paths);
+    t.after(() => dropJail(h.paths));
+  }
   const manager = createWorkspaceManager({
     paths: h.paths,
     env: ownLogin ? { ...env, ...access } : env,
@@ -855,14 +820,16 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
 for (const isolated of [false, true]) {
   it(`checks out a private project and merges its moved target (isolated ${isolated})`, async t => {
     const { prepare, advance, repo } = await privateProject(t, { isolated });
-    const { cwd } = await prepare();
+    const { cwd, baseCommit: first } = await prepare();
     assert.equal(existsSync(join(cwd, 'old')), true);
-    // Its time says when the branches were last fetched, not some files.
-    assert.equal(existsSync(join(repo, '.git/FETCH_HEAD')), false);
+    // Fetching some files says nothing about the branches.
+    const cloned = await hostBranches(repo);
+    assert.equal(cloned?.branches.get('main'), first);
     const target = await advance();
     const { baseCommit } = await prepare();
     assert.equal(baseCommit, target);
-    assert.equal(existsSync(join(repo, '.git/FETCH_HEAD')), true);
+    const fetched = await hostBranches(repo);
+    assert.equal(fetched?.branches.get('main'), target);
     const ref = await stat(join(repo, '.git/refs/remotes/origin/main'));
     assert.ok(!isolated || ref.mode & 0o020, 'agents can change it too');
     const merged = await readFile(join(cwd, 'README.md'), 'utf8');
@@ -1034,7 +1001,7 @@ it('follows the branches and tags of the host and keeps those of jobs', async t 
     [
       `refs/heads/main ${base}`,
       `refs/heads/${branch} ${base}`,
-      `refs/remotes/origin/HEAD ${work} refs/remotes/origin/work`,
+      `refs/remotes/origin/HEAD ${target} refs/remotes/origin/main`,
       `refs/remotes/origin/main ${target}`,
       `refs/remotes/origin/topic/next ${base}`,
       `refs/remotes/origin/work ${work}`,
@@ -1046,24 +1013,18 @@ it('follows the branches and tags of the host and keeps those of jobs', async t 
   // It keeps commits the host drops from Git's cleanup for a while.
   git(repo, ['reflog', 'exists', 'refs/remotes/origin/main']);
   const left = await readdir(repo);
-  assert.deepEqual(left, ['.git']);
+  assert.deepEqual(left, ['.git', 'fetch-head']);
 });
 
-const oldGit = Number(git('.', ['--version']).split('.')[1]) < 48;
-
 // As after cloning an empty project.
-it(
-  'learns the default branch',
-  { skip: oldGit && 'Git before 2.48' },
-  async t => {
-    const { prepare, advance, repo } = await privateProject(t);
-    await prepare();
-    git(repo, ['remote', 'set-head', 'origin', '--delete']);
-    const target = await advance();
-    const { baseCommit } = await prepare({ id: 'j_next' });
-    assert.equal(baseCommit, target);
-  }
-);
+it('learns the default branch', async t => {
+  const { prepare, advance, repo } = await privateProject(t);
+  await prepare();
+  git(repo, ['remote', 'set-head', 'origin', '--delete']);
+  const target = await advance();
+  const { baseCommit } = await prepare({ id: 'j_next' });
+  assert.equal(baseCommit, target);
+});
 
 /**
  * Without negotiation: a pack made for this clone can build on files it lacks.

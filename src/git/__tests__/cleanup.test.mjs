@@ -13,6 +13,7 @@ import {
 } from '#git/branch-archive.mjs';
 import { batchSize } from '#git/branch-plan.mjs';
 import { cleanup, sweepBranches } from '#git/cleanup.mjs';
+import { finishedWork, saveFinished } from '#git/finished-work.mjs';
 import { cleanupDestination } from '#git/github-repository.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { activeSeries } from '#services/review/state.mjs';
@@ -682,6 +683,57 @@ it('trusts the queue only while the commit that landed is on its target', async 
   await f.publish(base);
   const rewritten = await f.scan();
   assert.deepEqual(rewritten.remove, []);
+});
+
+it('still knows what landed after the queue dropped its history', async () => {
+  await using t = await createTestServices();
+  const f = await setup(t);
+  const base = await f.commit(f.base, { a: '1\n' });
+  const head = await f.commit(base, { a: '2\n' });
+  const work = await f.work(head);
+  // Without the record nothing shows that the changed line ever landed.
+  const candidate = await f.commit(base, { a: '2\n', batch: 'x\n' });
+  const tip = await f.commit(candidate, { a: '3\n' });
+  await f.publish(tip);
+  t.clock.advance(3 * DAY_MS);
+  const unknown = await f.scan();
+  assert.equal(reasons(unknown).get(work.name), 'not on the target');
+
+  const receipt = JSON.stringify([f.project.id, f.project.source, work.name]);
+  await t.services.kv.set('git-created', receipt, { commit: head });
+  /** @type {import('../merge.mjs').Entry} */
+  const entry = {
+    id: work.id,
+    head,
+    candidate,
+    reviewedBase: base,
+    reviewedAt: 0,
+    leftAt: 1,
+    review: 'j_review',
+    priority: 0,
+    depends: [],
+    state: 'landed',
+    sourceBranch: work.name,
+  };
+  const lane = {
+    project: f.project.id,
+    name: 'demo',
+    base: 'main',
+    key: 'k',
+    terms: 't',
+    paused: false,
+    entries: [entry],
+  };
+  await saveFinished(t.services, f.project, lane, entry);
+  const plan = await f.scan();
+  assert.equal(reasons(plan).get(work.name), '+ landed');
+  const kept = await finishedWork(t.services, f.project);
+  assert.equal(kept.length, 1);
+  await f.scan({ confirm: plan.confirm });
+  f.branches.length = 0;
+  await f.scan();
+  const left = await finishedWork(t.services, f.project);
+  assert.deepEqual(left, []);
 });
 
 it('scopes identical landing heads to their target and review', async () => {

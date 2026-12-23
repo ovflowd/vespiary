@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
-import { git, gitTry } from '#executor/git.mjs';
+import { commitById, git, gitTry } from '#executor/git.mjs';
 import { isolatedEnv } from '#executor/publish.mjs';
 
 import { digest } from './queue-policy.mjs';
@@ -133,7 +133,7 @@ export async function pushTips(options, url, tips, restore = false) {
     }
     const ref = `refs/heads/${name}`;
     leases.push(`--force-with-lease=${ref}:${restore ? '' : sha}`);
-    specs.push(`${restore ? sha : ''}:${ref}`);
+    specs.push(`${restore ? commitById(sha) : ''}:${ref}`);
   }
   await git(
     [

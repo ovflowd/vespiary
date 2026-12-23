@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { EXIT_CANNOT_START } from '#core/constants.mjs';
 import { writeJsonAtomic } from '#core/fs.mjs';
+import { ownCommand } from '#core/umask.mjs';
 import { LAUNCHER_PATH } from '#orchestrator/launch.mjs';
 import { createTmux, createTmuxRunner } from '#orchestrator/tmux.mjs';
 
@@ -104,7 +105,7 @@ const terminalDecoder = () => {
  * @returns {Promise<LoginTerminal>} The running program
  */
 export const startPipeTerminal = async options => {
-  const child = spawn(options.command, options.args, {
+  const child = spawn(...ownCommand(options.command, options.args), {
     cwd: options.cwd,
     env: options.env,
     stdio: ['pipe', 'pipe', 'pipe'],

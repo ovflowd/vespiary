@@ -380,10 +380,10 @@ it('refuses a fast-forward of rejected work prepared before the upgrade', async 
     checkedHead: fix.head,
     checkedBase: start,
     checks: [],
-    approved: 'operator',
+    approved: 'person:operator',
     approvedBase: start,
     approvedHead: fix.head,
-    actor: 'operator',
+    actor: 'person:operator',
   });
   await saveLane(ctx, old, lane);
   await processProject(ctx, p);

@@ -1,8 +1,6 @@
-import { join } from 'node:path';
-
 import { pathExists } from '#core/fs.mjs';
-import { shellJoin } from '#core/shell.mjs';
 import { requestAgent } from '#executor/isolation.mjs';
+import { namespaceRefused, PROFILE_HINT } from '#executor/sandbox-hint.mjs';
 import { probeSandbox } from '#executor/sandbox-probe.mjs';
 import { inContainer } from '#updates/system.mjs';
 
@@ -12,12 +10,7 @@ import { nodeRoles } from './agents.mjs';
 /** @import { SandboxProbe } from '#executor/types.d.ts' */
 /** @import { Check } from '../types.d.ts' */
 
-const SANDBOX_DOCS = 'docs/deployment/bare-metal.md#codexs-sandbox-on-ubuntu';
 const CONTAINER_DOCS = 'docs/deployment/docker.md#review-isolation';
-
-/** The AppArmor profile for bwrap in this package, and where it goes. */
-const PROFILE = join(import.meta.dirname, '../../../deploy/apparmor/bwrap');
-const INSTALLED_PROFILE = '/etc/apparmor.d/bwrap';
 
 /**
  * @typedef {object} SandboxCheckOptions
@@ -80,19 +73,13 @@ const runProbe = async (config, env) => {
  * @returns {string} The hint
  */
 const failureHint = (stderr, container) => {
-  if (
-    !/uid map|user namespace|Permission denied|Operation not permitted/i.test(
-      stderr
-    )
-  ) {
+  if (!namespaceRefused(stderr)) {
     return '';
   }
 
   return container
     ? `; prepare the container's host (${CONTAINER_DOCS})`
-    : '; on Ubuntu 24.04 and later run as root: ' +
-        `${shellJoin(['install', '-m', '0644', PROFILE, INSTALLED_PROFILE])} && ` +
-        `apparmor_parser -r ${INSTALLED_PROFILE} (${SANDBOX_DOCS})`;
+    : `; ${PROFILE_HINT}`;
 };
 
 /**

@@ -9,6 +9,7 @@ import { FilterBar } from './list-controls.mjs';
 import { Progress, RelationBadge, names } from './relations.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { StateBadge, DataTable, Time } from './ui.mjs';
+import { UserLink } from './user-link.mjs';
 
 /** @param {{job:any,row:any}} props - Source job and related job */
 function ChildRow({ job, row: r }) {
@@ -22,7 +23,7 @@ function ChildRow({ job, row: r }) {
         <${JobTitle} job=${r} href=${href(jobPath(r.id))} />
       </div>
       <div class="small muted">
-        ${r.provider} ${r.model} · ${r.createdBy} ·
+        ${r.provider} ${r.model} · <${UserLink} actor=${r.createdBy} /> ·
         <${Time} at=${r.createdAt} />
       </div>
       ${r.resultSummary && html`<div>${r.resultSummary}</div>`}
@@ -35,6 +36,34 @@ function ChildRow({ job, row: r }) {
     </td>
   </tr>`;
 }
+
+/** Jobs on one page of the list. */
+const PAGE = 20;
+
+/** @param {{start:number,total:number,move:(page:number)=>void}} props - First row shown, all rows and the page to show */
+const Pages = ({ start, total, move }) =>
+  html`<div class="row control-row">
+    <button disabled=${!start} onClick=${() => move(start / PAGE - 1)}>
+      Previous
+    </button>
+    <button
+      disabled=${start + PAGE >= total}
+      onClick=${() => move(start / PAGE + 1)}
+    >
+      Next
+    </button>
+  </div>`;
+
+/** @param {{job:any,rows:any[],title:string|false}} props - Source job, jobs of one kind and their name where there are several kinds */
+const JobGroup = ({ job, rows, title }) =>
+  html`${title && html`<h3>${title}</h3>`}
+    <${DataTable}
+      card
+      caption=${title || 'Related jobs'}
+      columns=${['Job', 'State']}
+    >
+      ${rows.map(r => html`<${ChildRow} key=${r.id} job=${job} row=${r} />`)}
+    <//>`;
 
 /** @param {{job:any,reload:()=>void|Promise<void>}} props - Filterable child list */
 export function ChildList({ job, reload }) {
@@ -50,9 +79,9 @@ export function ChildList({ job, reload }) {
   if (!oldest) {
     rows.reverse();
   }
-  const start =
-    Math.min(page, Math.max(0, Math.floor((rows.length - 1) / 20))) * 20;
-  const groups = Map.groupBy(rows.slice(start, start + 20), r => r.type);
+  const last = Math.max(0, Math.ceil(rows.length / PAGE) - 1);
+  const start = Math.min(page, last) * PAGE;
+  const groups = Map.groupBy(rows.slice(start, start + PAGE), r => r.type);
   /** @param {string} key - Filter
    * @param {string} value - Selection
    * @param {(v:string)=>void} set - Setter */
@@ -63,12 +92,12 @@ export function ChildList({ job, reload }) {
       options=${[
         { value: '', label: 'All' },
         // Keep a selection whose last job a live update just removed.
-        ...[
-          ...new Set([...all.map(r => r[key]), ...(value ? [value] : [])]),
-        ].map(v => ({
-          value: v,
-          label: names[v] ?? sentenceCase(v),
-        })),
+        ...[...new Set([...all.map(r => r[key]), value])]
+          .filter(Boolean)
+          .map(v => ({
+            value: v,
+            label: names[v] ?? sentenceCase(v),
+          })),
       ]}
       onChange=${(/** @type {string} */ next) => {
         set(next);
@@ -77,28 +106,17 @@ export function ChildList({ job, reload }) {
     />`;
   return html`<div class="stack child-list">
     <${Progress} job=${job} />
-    <${FilterBar} label="Sub-job filters">
+    <${FilterBar}
+      label="Sub-job filters"
+      summary=${html`<${ChildActions} rows=${rows} reload=${reload} />`}
+    >
       ${filter('type', type, setType)}${filter('state', state, setState)}
       <button type="button" onClick=${() => sort(!oldest)}>
         ${oldest ? 'Oldest first' : 'Newest first'}
       </button>
-      <${ChildActions} rows=${rows} reload=${reload} />
     <//>
-    ${Array.from(
-      groups,
-      ([key, group]) =>
-        html` ${groups.size > 1 && html`<h3>${names[key]} (${rows.filter(r => r.type === key).length})</h3>`}
-          <${DataTable}
-            card
-            caption=${groups.size > 1 ? names[key] : 'Related jobs'}
-            columns=${['Job', 'State']}
-          >
-            ${group.map(
-              r => html`<${ChildRow} key=${r.id} job=${job} row=${r} />`
-            )}
-          <//>`
-    )}
+    ${Array.from(groups, ([key, group]) => html`<${JobGroup} key=${key} job=${job} rows=${group} title=${groups.size > 1 && `${names[key]} (${rows.filter(r => r.type === key).length})`} />`)}
     ${!rows.length && html`<p>No matching jobs</p>`}
-    ${rows.length > 20 && html`<div class="row control-row"><button disabled=${!start} onClick=${() => move(start / 20 - 1)}>Previous</button><button disabled=${start + 20 >= rows.length} onClick=${() => move(start / 20 + 1)}>Next</button></div>`}
+    ${rows.length > PAGE && html`<${Pages} start=${start} total=${rows.length} move=${move} />`}
   </div>`;
 }

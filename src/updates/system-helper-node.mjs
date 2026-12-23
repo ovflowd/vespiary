@@ -42,6 +42,9 @@ const NODE_STAGING = '.vespiary-node-staging';
 /** What a release folder's `lib/node_modules` holds of its own. */
 const BUNDLED_MODULES = new Set(['corepack', 'npm']);
 
+/** npm's entry point, below the folder of the global packages. */
+const NPM_CLI = 'npm/bin/npm-cli.js';
+
 /**
  * The global npm packages in a release folder's `lib/node_modules` besides
  * its own npm and corepack, which a new release folder would not have.
@@ -240,6 +243,42 @@ export const linkSteps = async path => {
   }
 
   return steps;
+};
+
+/**
+ * The Node.js binary the install checked, checked again before root runs it,
+ * with the npm that came with it: every link on the way, both files and every
+ * folder above them must be root's alone.
+ *
+ * @param {string} path - The binary the install found, links unresolved
+ * @param {Pick<HelperDeps, 'owner' | 'top'>} deps - Who must own it, and
+ * where checking stops
+ * @returns {Promise<{ node: string, npm: string }>} The binary as given, and
+ * npm's entry point
+ */
+export const checkedNode = async (path, deps) => {
+  const real = await realOrNull(path);
+
+  if (!real) {
+    throw new Error(`${path} leads to no Node.js`);
+  }
+
+  const steps = await linkSteps(path);
+  const prefix = dirname(dirname(real));
+  // Node.js's own releases and packages, then Debian's npm package.
+  const bundled = await realOrNull(join(prefix, 'lib/node_modules', NPM_CLI));
+  const packaged = await realOrNull(join(prefix, 'share/nodejs', NPM_CLI));
+  const npm = bundled ?? packaged;
+
+  if (!npm) {
+    throw new Error(`${real} came with no npm`);
+  }
+
+  for (const checked of [...steps.map(step => step.path), real, npm]) {
+    await checkRootChain(checked, deps);
+  }
+
+  return { node: path, npm };
 };
 
 /**

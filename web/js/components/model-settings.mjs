@@ -4,6 +4,7 @@ import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { AccountChoice } from './account-status.mjs';
+import { IconButton } from './buttons.mjs';
 import { Fieldset, SelectField } from './fields.mjs';
 import { ModelPicker, PreferenceList } from './model-picker.mjs';
 
@@ -29,20 +30,24 @@ const SuggestionModels = ({ models = {}, onChange }) => {
     onChange(next);
     setProject('');
   };
-  return html`<${Fieldset} legend="Memory suggestion models">
+  return html`<${Fieldset} legend="Models that suggest memories">
     ${Object.entries(models).map(
       ([key, value]) =>
-        html`<div class="actions control-row" key=${key}>
-          <${ModelPicker}
-            summary
-            provider="ollama"
-            label=${name(key)}
-            value=${value}
-            onInput=${choose(key)}
+        html`<div class="setting-item" key=${key}>
+          <div>
+            <${ModelPicker}
+              summary
+              provider="ollama"
+              label=${name(key)}
+              value=${value}
+              onInput=${choose(key)}
+            />
+          </div>
+          <${IconButton}
+            icon="trash"
+            label=${`Remove ${name(key)}`}
+            onClick=${() => choose(key)('')}
           />
-          <button type="button" onClick=${() => choose(key)('')}>
-            Remove ${name(key)}
-          </button>
         </div>`
     )}
     <${SelectField}
@@ -83,13 +88,15 @@ export const modelSetting = (path, key, value, onChange) => {
     />`;
   }
   if (path === 'swarm' && key === 'memoryEmbeddingModel') {
-    return html`<${ModelPicker}
-      summary
-      label="Memory embedding model"
-      provider="ollama"
-      value=${value[key] ?? ''}
-      onInput=${(/** @type {string} */ model) => change(model || null)}
-    />`;
+    return html`<${Fieldset} legend="Model that finds memories">
+      <${ModelPicker}
+        summary
+        label="Memory embedding model"
+        provider="ollama"
+        value=${value[key] ?? ''}
+        onInput=${(/** @type {string} */ model) => change(model || null)}
+      />
+    <//>`;
   }
   if (path.startsWith('providers.') && key === 'preferredModels') {
     return html`<${PreferenceList}

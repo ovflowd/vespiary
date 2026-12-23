@@ -16,8 +16,8 @@ export class ApiError extends Error {
    * answer
    * @param {string} code - Stable error code, e.g. `E_INVALID`
    * @param {string} message - Human-readable message
-   * @param {{ details?: unknown, cause?: unknown }} [extra] - Validation issues
-   * and the underlying error
+   * @param {{ details?: unknown, cause?: unknown, retryAfterSec?: number }} [extra] - Validation
+   * issues, the underlying error and when to ask again
    */
   constructor(status, code, message, extra = {}) {
     super(message, { cause: extra.cause });
@@ -25,6 +25,7 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
     this.details = extra.details;
+    this.retryAfterSec = extra.retryAfterSec ?? 0;
   }
 }
 
@@ -156,7 +157,10 @@ const errorOf = async response => {
     response.status,
     data?.error?.code ?? 'E_HTTP',
     data?.error?.message ?? fallback,
-    { details: data?.error?.details }
+    {
+      details: data?.error?.details,
+      retryAfterSec: Number(response.headers.get('retry-after')) || 0,
+    }
   );
 };
 

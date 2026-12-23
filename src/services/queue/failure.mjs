@@ -167,6 +167,8 @@ function retryMetadata(row, baseRetry, usageLimited, { availableAt, now }) {
   delete metadata.usageLimitUntil;
   if (baseRetry) {
     metadata.baseRequeues = (metadata.baseRequeues ?? 0) + 1;
+    // Later jobs of this work must not take the node for a wish of a person.
+    metadata.keptOnNode ??= row.node_affinity === null;
   }
   if (usageLimited) {
     if (availableAt > now) {

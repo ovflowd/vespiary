@@ -99,7 +99,9 @@ const forgeRequest =
         etag: prior?.etag,
         verifyEndpoint: true,
       });
-      return rememberResponse({
+      // Awaited before the token is revoked: nobody handles a failure
+      // meanwhile, and Node ends the process on one that nobody handles.
+      const data = await rememberResponse({
         cache,
         key,
         prior,
@@ -109,6 +111,8 @@ const forgeRequest =
         scrub: body =>
           deps.services.secrets.scrubWithKnownSecrets(body, credential.token),
       });
+
+      return data;
     } finally {
       if (credential.minted) {
         try {

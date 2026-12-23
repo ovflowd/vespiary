@@ -11,7 +11,11 @@ import { createTestServices } from '#test/services.mjs';
 import { runnerDoctor } from '../../doctor.mjs';
 import { runnerLayout } from '../../manifest.mjs';
 import { githubInstallOptions, githubManifest } from '../install.mjs';
-import { renderCiUnit, renderSlotCredential } from '../units.mjs';
+import {
+  renderCiUnit,
+  renderSlotCleanup,
+  renderSlotCredential,
+} from '../units.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 
@@ -131,6 +135,35 @@ describe('GitHub runner doctor', () => {
       checks['pool ci permissions']?.detail ?? '',
       /"Administration: read" \(repository\)/
     );
+  });
+
+  it('says when the cleanup is one of an earlier version', async () => {
+    const manifest = githubManifest(
+      githubInstallOptions(
+        {
+          maxSlots: 1,
+          root: join(dir, 'root'),
+          vespiaryHome: join(dir, 'home'),
+          arch: 'x64',
+        },
+        null
+      ),
+      null
+    );
+    const cleanup = join(runnerLayout(manifest).ciBin, 'slot-cleanup');
+
+    await mkdir(join(cleanup, '..'), { recursive: true });
+    await writeFile(cleanup, '#!/bin/bash\nmark ok\n', { mode: 0o755 });
+    const old = await doctor();
+    assert.match(
+      old['github slot-cleanup']?.detail ?? '',
+      /run sudo vespiary install runners --kind github again/
+    );
+
+    await writeFile(cleanup, renderSlotCleanup(manifest));
+    const current = await doctor();
+    assert.equal(current['github slot-cleanup']?.ok, true);
+    assert.equal(current['github slot-cleanup']?.detail, 'current');
   });
 
   it("says when root's slot-credential predates the daemon user named at install", async () => {

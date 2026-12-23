@@ -1,0 +1,134 @@
+import { hasErrorCode } from '#core/errors.mjs';
+
+import { group } from './queue-summary.mjs';
+
+/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {Job} from '#services/types.d.ts' */
+/** @import {Entry,Lane} from './merge.mjs' */
+/** @typedef {Pick<Entry,'id'|'author'|'requester'>} Named */
+
+const PASSKEY = 'passkey:';
+
+/** @param {string|undefined} name - Caller
+ * @returns {boolean} Whether it is one person of the directory */
+const isPerson = name => Boolean(name?.startsWith('person:'));
+
+/** Nobody can tell which person used a passkey that is gone.
+ * @param {string} name - Recorded caller */
+const isUnknown = name => name.startsWith(PASSKEY);
+
+/** The dashboard records some jobs under the name of the passkey, and their
+ * person next to it.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Pick<Job,'createdBy'|'requesterPersonId'>} job - Any job
+ * @returns {Promise<string[]>} Who asked for it */
+const creators = async (ctx, { createdBy, requesterPersonId }) => {
+  const person = requesterPersonId && `person:${requesterPersonId}`;
+  if (!isUnknown(createdBy)) {
+    return person ? [createdBy, person] : [createdBy];
+  }
+  if (person) {
+    return [person];
+  }
+  const passkeys = await ctx.services.webSessions.listCredentials();
+  const people = passkeys.flatMap(({ userLabel, personId }) =>
+    personId && createdBy === PASSKEY + userLabel ? [`person:${personId}`] : []
+  );
+  return people.length ? people : [createdBy];
+};
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {string} id - Job, which the history may no longer have
+ * @returns {Promise<Job|null>} The job */
+const find = async (ctx, id) => {
+  try {
+    const job = await ctx.services.jobs.get(id);
+    return job;
+  } catch (error) {
+    if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+      throw error;
+    }
+    return null;
+  }
+};
+
+/** @param {Job} job - Any job
+ * @returns {unknown[]} The jobs it continues, repairs or repeats */
+const sources = ({ parentId, autopilot, metadata }) => [
+  parentId,
+  autopilot?.root,
+  metadata.rerunOf,
+  metadata.retryOf,
+  metadata.fixOf,
+];
+
+/** Everyone the stored records name as an author or requester of queued work.
+ * A fix round, a repair or a rerun carries another name than the work it
+ * continues, so the search goes back to where that began.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Pick<Lane,'entries'>} lane - Current queue
+ * @param {Named} entry - Queued work
+ * @returns {Promise<string[]>} Each person as `person:<id>`, and passkeys nobody can place */
+export const contributors = async (ctx, { entries }, entry) => {
+  const rows = new Map(entries.map(row => [row.id, row]));
+  // Whoever asks an agent to fix failed work did not write that work.
+  const fixes = new Set(entries.map(row => row.fix));
+  /** @type {(string|undefined)[]} */
+  const names = [entry.requester];
+  /** @type {Set<unknown>} */
+  const jobs = new Set([entry.id]);
+  for (const id of jobs) {
+    if (typeof id !== 'string') {
+      continue;
+    }
+    const row = rows.get(id);
+    // Whoever queues the same work again takes the place of who did before.
+    if (id !== entry.id || !isPerson(entry.requester)) {
+      names.push(row?.requester, ...(row?.people ?? []));
+    }
+    const job = await find(ctx, id);
+    if (!job) {
+      names.push(id === entry.id ? entry.author : row?.author);
+      continue;
+    }
+    if (job.kind !== 'review' && !fixes.has(id)) {
+      const by = await creators(ctx, job);
+      names.push(...by);
+    }
+    for (const source of sources(job)) {
+      jobs.add(source);
+    }
+  }
+  return [...new Set(names)].flatMap(name =>
+    name && (isPerson(name) || isUnknown(name)) ? [name] : []
+  );
+};
+
+/** @param {Pick<Entry,'author'|'requester'|'people'>} entry - Queued work
+ * @param {string} actor - A person
+ * @returns {string|undefined} What makes it their own work, for a sentence */
+export const ownPart = ({ author, requester, people }, actor) => {
+  if (requester === actor) {
+    return 'You queued this work';
+  }
+  if (author === actor) {
+    return 'You wrote this work';
+  }
+  if (people?.includes(actor)) {
+    return 'This continues work you queued or wrote';
+  }
+  return (people ?? [author ?? '']).some(isUnknown)
+    ? 'Nobody can tell whether you wrote this work'
+    : undefined;
+};
+
+/** Entries from before the queue kept these names get them now.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Leased queue */
+export const nameContributors = async (ctx, lane) => {
+  for (const entry of lane.entries) {
+    if (!entry.people && group(entry) !== 'Retired') {
+      entry.people = await contributors(ctx, lane, entry);
+    }
+  }
+};

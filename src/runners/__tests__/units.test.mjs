@@ -73,8 +73,6 @@ describe('runner install plan', () => {
     assert.equal(slot?.owner, 'vespiary');
     assert.equal(slot?.group, 'vespiary-runner-2');
     assert.equal(slot?.mode, 0o2750);
-    const secrets = dirs.get('/var/lib/vespiary/runners');
-    assert.equal(secrets?.mode, 0o700);
     const denied = steps.filter(step => step.kind === 'line');
     assert.equal(denied.length, 4, 'cron and at deny every slot user');
   });

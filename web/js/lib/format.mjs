@@ -36,6 +36,11 @@ const dayFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeZone: 'UTC',
 });
+const shortDayFormat = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
 const timeFormat = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit',
   minute: '2-digit',
@@ -161,6 +166,12 @@ export const duration = ms => {
 };
 
 /**
+ * @param {string} span - e.g. `9 min`
+ * @param {boolean} past - Whether it lies behind
+ * @returns {string} e.g. `9 min ago` or `in 9 min` */
+const briefly = (span, past) => (past ? `${span} ago` : `in ${span}`);
+
+/**
  * How long ago (or from now) a moment is, in words.
  *
  * @param {number | null | undefined} at - Milliseconds since the epoch
@@ -181,8 +192,8 @@ export const ago = (at, brief = false) => {
    * @returns {string} Relative time
    */
   const format = (scale, unit, short) =>
-    brief && seconds < 0
-      ? `${Math.round(abs / scale)} ${short} ago`
+    brief && seconds
+      ? briefly(`${Math.round(abs / scale)} ${short}`, seconds < 0)
       : relativeFormat.format(Math.round(seconds / scale), unit);
   if (abs < AGO_LIMITS.seconds) {
     return format(1, 'second', 's');
@@ -211,6 +222,14 @@ export const dateTime = at => (at ? dateTimeFormat.format(at) : DASH);
  * @returns {string} e.g. `Dec 20, 2026`
  */
 export const calendarDate = date => dayFormat.format(Date.parse(date));
+
+/**
+ * A day of a daily chart, the same in every time zone.
+ *
+ * @param {number} at - Milliseconds since the epoch
+ * @returns {string} e.g. `Dec 20`
+ */
+export const shortDay = at => shortDayFormat.format(at);
 
 /**
  * A moment as time of day.
@@ -346,3 +365,21 @@ export const sentenceCase = label =>
  */
 export const reviewVerdictLabel = verdict =>
   sentenceCase(verdict.toLowerCase());
+
+/**
+ * A server sentence as people read it: a capital first and a full stop.
+ *
+ * @param {string} text - The sentence
+ * @returns {string} The sentence, tidied
+ */
+export const sentence = text => {
+  const trimmed = text.trim();
+
+  if (!trimmed) {
+    return trimmed;
+  }
+
+  const capital = `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
+
+  return /[.!?…]$/.test(capital) ? capital : `${capital}.`;
+};

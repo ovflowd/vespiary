@@ -3,14 +3,14 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { nameUpdate } from '#services/identity-names.mjs';
 import { listensTo, may } from '#services/permissions.mjs';
 
-import { tryApproval } from './chat-approvals.mjs';
+import { explainUnanswered, tryApproval } from './chat-approvals.mjs';
 import { forwardToOrchestrator } from './chat-forward.mjs';
 import { linkAccount } from './chat-link.mjs';
 import { handleReaction } from './chat-reactions.mjs';
 import { recordInbound, replyTo } from './chat-utils.mjs';
 import { dispatchChatCommand } from './commands.mjs';
 import { WEB_CHANNEL_ID } from './constants.mjs';
-import { parseCommand } from './intent.mjs';
+import { isBareAnswer, parseCommand } from './intent.mjs';
 import { notifyMentions } from './mentions.mjs';
 import { platformMessageSchema } from './model.mjs';
 
@@ -105,6 +105,15 @@ const fromStranger = async (deps, inbound, command) => {
     return;
   }
 
+  // They were given the command to send, so say why forwarding it does nothing.
+  if (
+    message.forwarded.some(({ text }) => parseCommand(text)?.name === 'link')
+  ) {
+    await linkAccount(deps, inbound, undefined);
+
+    return;
+  }
+
   runtime.stats.droppedUnknown += 1;
   deps.log.debug(
     { channel: runtime.id, chatKind: message.chatKind },
@@ -189,6 +198,31 @@ const runCommand = async (deps, inbound, command) => {
   );
   runtime.stats.commands += 1;
   await recordInbound(deps, inbound, { handledAs: 'command', person });
+};
+
+/**
+ * Tells someone who forwarded a command or an approval answer that it did
+ * nothing: those words are somebody else's.
+ *
+ * @param {RouterDeps} deps - Router dependencies
+ * @param {Inbound & { person: Person }} inbound - Channel, message and sender
+ * @returns {Promise<void>}
+ */
+const explainForwarded = async (deps, inbound) => {
+  const { runtime, message } = inbound;
+  const asks = message.forwarded.some(
+    ({ text }) =>
+      isBareAnswer(text) ||
+      (runtime.config.commands && parseCommand(text) !== null)
+  );
+
+  if (asks && !message.text) {
+    await replyTo(
+      deps,
+      inbound,
+      'That message was forwarded or came from another bot, so nothing in it was run or decided. If you want it, write it yourself.'
+    );
+  }
 };
 
 /**
@@ -293,7 +327,13 @@ const handleMessage = async (deps, runtime, raw) => {
     return undefined;
   }
 
-  if (!addressed(message)) {
+  await explainForwarded(deps, sent);
+
+  const forBot = addressed(message);
+
+  await explainUnanswered(deps, sent, forBot);
+
+  if (!forBot) {
     return undefined;
   }
 
@@ -318,7 +358,8 @@ const handleMessage = async (deps, runtime, raw) => {
  * Creates the router for everything that arrives from a chat: who sent it, then
  * approvals, commands, and finally a request to the orchestrator. Unknown
  * senders are dropped unread (only `/link <code>` is read). Chat text, quotes
- * and files are data; nothing here ever runs what a message says.
+ * and files are data; nothing here ever runs what a message says. What a sender
+ * forwards is in `forwarded`, never in `text`, so it is no answer and no command.
  *
  * @param {RouterDeps} deps - Router dependencies
  * @returns {Router} The router

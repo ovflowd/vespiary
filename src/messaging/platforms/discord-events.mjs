@@ -20,6 +20,12 @@ import { fetchLimited } from './download.mjs';
  */
 
 /**
+ * discord.js' `MessageReferenceType.Forward`; the library is loaded only when a
+ * channel uses it.
+ */
+const FORWARD = 1;
+
+/**
  * The attachment kind of a MIME type.
  *
  * @param {string} contentType - MIME type, possibly empty
@@ -44,7 +50,7 @@ const kindOf = contentType => {
 /**
  * The files a message carries; the audio of a voice message is a voice note.
  *
- * @param {Message} message - The message
+ * @param {Pick<Message, 'attachments'>} message - The message
  * @param {boolean} voice - Whether Discord flagged it as a voice message
  * @returns {PlatformAttachment[]} The attachments
  */
@@ -77,12 +83,12 @@ const attachmentsOf = (message, voice) =>
  * @param {{ botId: string, isSent: (id: string) => boolean, log: Logger }}
  * context - The bot, its sent ids and a logger
  * @returns {Promise<PlatformMessage['quoted']>} The quote, or null when the
- * message replies to nothing
+ * message replies to nothing or forwards one
  */
 const quotedOf = async (message, { botId, isSent, log }) => {
   const id = message.reference?.messageId;
 
-  if (!id) {
+  if (!id || message.reference?.type === FORWARD) {
     return null;
   }
 
@@ -114,6 +120,8 @@ export const normalizeMessage = async (message, context) => {
   const { botId } = context;
   const leadingMention = new RegExp(String.raw`^\s*<@!?${botId}>[\s,:]*`);
   const quoted = await quotedOf(message, context);
+  // Discord sends what a forwarded message held, not who wrote it.
+  const snapshots = [...(message.messageSnapshots?.values?.() ?? [])];
 
   return {
     chatKind: message.guildId ? 'group' : 'dm',
@@ -129,7 +137,13 @@ export const normalizeMessage = async (message, context) => {
       username: message.author.username ?? null,
     },
     text: String(message.content ?? '').replace(leadingMention, ''),
-    attachments: attachmentsOf(message, context.voice),
+    attachments: [message, ...snapshots].flatMap(item =>
+      attachmentsOf(item, context.voice)
+    ),
+    forwarded: snapshots.map(({ content }) => ({
+      from: null,
+      text: String(content ?? ''),
+    })),
     quoted,
     mentionsBot: Boolean(message.mentions?.users?.has?.(botId)),
     at: Number(message.createdTimestamp ?? Date.now()),

@@ -18,6 +18,7 @@ const {
   mergeActivity,
   emptyFeed,
   receiveActivity,
+  unnamedJobs,
 } = await import('../feed.mjs');
 const { describeEvent } = await import('../event-lines.mjs');
 
@@ -167,7 +168,7 @@ describe('activity timeline', () => {
     assert.equal(after?.fresh, true);
   });
 
-  it('names a job by its title from any of its events, its id otherwise', () => {
+  it('names a job by its title from any of its events, or looks it up', () => {
     const [titled] = activityTimeline(
       [
         jobEvent(2, 'job.cancelled', 'j1', { by: 'passkey:Demo laptop' }),
@@ -178,19 +179,34 @@ describe('activity timeline', () => {
     );
     assert.equal(titled?.text, 'Translate the docs');
     assert.equal(titled?.note, 'Cancelled by Demo laptop');
-    const [bare] = activityTimeline([jobEvent(1, 'job.cancelled', 'j9')]);
-    assert.equal(bare?.text, 'j9');
-    assert.equal(bare?.note, undefined);
+    const bare = [jobEvent(1, 'job.cancelled', 'j9')];
+    assert.deepEqual(unnamedJobs(bare, 1).filter(Boolean), ['j9']);
+    const [unknown] = activityTimeline(bare);
+    assert.equal(unknown?.text, 'A job');
+    assert.equal(unknown?.note, undefined);
+    const [found] = activityTimeline(
+      bare,
+      new Set(),
+      1,
+      new Map([['j9', 'Rename the queue']])
+    );
+    assert.equal(found?.text, 'Rename the queue');
   });
 
   it('names who cancelled a job as the approvals do, not by its raw actor id', () => {
-    const notes = ['cli', 'passkey:Demo laptop', 'vespiary'].map(
-      by => describeEvent(jobEvent(1, 'job.cancelled', 'j1', { by })).note
-    );
+    const notes = [
+      'cli',
+      'passkey:Demo laptop',
+      'vespiary',
+      'token:orchestrator',
+      'token=[redacted]',
+    ].map(by => describeEvent(jobEvent(1, 'job.cancelled', 'j1', { by })).note);
     assert.deepEqual(notes, [
       'Cancelled by the CLI',
       'Cancelled by Demo laptop',
       'Cancelled by Vespiary',
+      'Cancelled by the orchestrator',
+      'Cancelled by a token',
     ]);
   });
 

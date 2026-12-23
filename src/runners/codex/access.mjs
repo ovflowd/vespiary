@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { conflict, invalid, unavailable } from '#core/errors.mjs';
-import { isNotFound, readTextFile } from '#core/fs.mjs';
+import { isNotFound } from '#core/fs.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
 
 import { kindOptions, requireKindEnabled } from '../kinds.mjs';
@@ -14,7 +14,7 @@ import {
   PAIR_TIMEOUT_MS,
 } from './constants.mjs';
 import { codexKind } from './kind.mjs';
-import { CODEX_DEVICE_FLOW } from './login-state.mjs';
+import { CODEX_DEVICE_FLOW, readOutput } from './login-state.mjs';
 import {
   codexLayout,
   codexLoginUnit,
@@ -153,7 +153,7 @@ export const checkPairable = async (deps, target) => {
 /**
  * Asks an instance's running server for a short-lived manual pairing code,
  * through the pairing oneshot. The code is returned once and never stored,
- * logged or audited; the file Codex printed it to is deleted at once.
+ * logged or audited; the file Codex printed it to is emptied at once.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {ReconcilerDeps} deps - systemd and files
@@ -181,12 +181,12 @@ export const pairInstance = async (ctx, deps, target, options = {}) => {
   pairing.add(key);
 
   try {
-    await deps.files.remove(path);
+    await deps.files.clear(path);
     await deps.driver.run(
       codexPairUnit(slot.n),
       options.timeoutMs ?? PAIR_TIMEOUT_MS
     );
-    text = await readTextFile(path);
+    text = await readOutput(path);
   } catch (error) {
     throw unavailable(
       `codex could not create a pairing code: see vespiary runners logs ${pool.name}/${slot.n}`,
@@ -194,7 +194,7 @@ export const pairInstance = async (ctx, deps, target, options = {}) => {
     );
   } finally {
     pairing.delete(key);
-    await deps.files.remove(path);
+    await deps.files.clear(path);
   }
 
   return readPairOutput(text);
@@ -234,7 +234,7 @@ const outputTime = async path => {
  */
 export const loginView = async (deps, target, at) => {
   const { slot, layout } = target;
-  const text = await readTextFile(layout.loginOut(slot.n));
+  const text = await readOutput(layout.loginOut(slot.n));
   const none = { url: null, userCode: null, expiresAt: null, detail: null };
 
   if (text === null && at.fresh) {
@@ -313,7 +313,7 @@ export const startLogin = async (ctx, deps, target, options = {}) => {
     await deps.driver.resetFailed(unit);
   }
 
-  await deps.files.remove(layout.loginOut(slot.n));
+  await deps.files.clear(layout.loginOut(slot.n));
   await deps.driver.start(unit);
 
   const deadline = Date.now() + (options.timeoutMs ?? LOGIN_SHOW_TIMEOUT_MS);

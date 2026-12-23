@@ -2,6 +2,7 @@ import { unavailable } from '#core/errors.mjs';
 import { isFileProject } from '#services/projects.mjs';
 import { createSourceGit } from '#sources/git.mjs';
 import { refreshSnapshot } from '#sources/manager.mjs';
+import { readSnapshotState } from '#sources/snapshot.mjs';
 import { proposeWrite } from '#sources/write-back.mjs';
 
 import { PermanentJobError } from './errors.mjs';
@@ -74,6 +75,24 @@ export const prepareSource = async (runtime, project, jobId) => {
       data: { job: jobId, commit: state.commit, changed: state.changed },
     });
   }
+};
+
+/**
+ * The commit of a file project's last pull, as the daemon noted it. Jobs can
+ * move the branch it is on.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {Project} project - A job's project
+ * @returns {Promise<string | null>} Null for any other project
+ */
+export const pulledCommit = async (runtime, project) => {
+  if (!isFileProject(project)) {
+    return null;
+  }
+
+  const state = await readSnapshotState(runtime.paths.home, project.id);
+
+  return state?.commit ?? null;
 };
 
 /**

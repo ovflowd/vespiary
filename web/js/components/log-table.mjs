@@ -1,12 +1,20 @@
+import { useState } from 'preact/hooks';
+
+import { dateTime } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
+import { CopyButton, IconButton } from './buttons.mjs';
+import { DataTree, withoutRedacted } from './data-details.mjs';
+import { Modal } from './dialog.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { SeverityMeter } from './severity-meter.mjs';
-import { TruncatedText, workTitle } from './truncated-text.mjs';
+import { workTitle } from './truncated-text.mjs';
 import { DataTable, Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+
+const DETAILS_COLUMN = { label: 'Details', hidden: true };
 
 /** @typedef {string | {text:string, href:string} | {text:string,personId:string,href?:never,actor?:string,via?:string} | {text:string,href?:never,project:import('./project-link.mjs').Project}} Part */
 
@@ -17,10 +25,10 @@ import { UserLink } from './user-link.mjs';
  * @property {string} id - Unique in the table
  * @property {string} category - e.g. `Jobs`
  * @property {string} event - What happened, e.g. `Job failed`
- * @property {string} type - The event type or audit action, e.g. `job.failed`
  * @property {string} description - What it was about, on one line
  * @property {Part[]} [parts] - Linked message fragments
- * @property {string} [tooltip] - Message and original fields
+ * @property {Record<string, unknown>} [record] - The entry as it was written,
+ * with its codes and ids, for its details
  * @property {string} level - Its severity, e.g. `warning`
  * @property {string} node - The node that wrote it, empty for none
  * @property {number} at - When, in ms since the epoch
@@ -30,7 +38,8 @@ import { UserLink } from './user-link.mjs';
  */
 
 /**
- * Opens a row's page, unless the click was on a control or link in it.
+ * Opens a row's page, unless the click was on a control or link in it, or in
+ * the details, whose dialog is inside the row.
  *
  * @param {MouseEvent} event - The click
  * @param {string | undefined} link - The row's page
@@ -39,7 +48,7 @@ import { UserLink } from './user-link.mjs';
 const openRow = (event, link) => {
   const target = /** @type {Element | null} */ (event.target);
 
-  if (link && !target?.closest('a, button')) {
+  if (link && !target?.closest('a, button, dialog')) {
     navigate(link.replace(/^#/, ''));
   }
 };
@@ -47,10 +56,9 @@ const openRow = (event, link) => {
 /**
  * Render only structured references as links.
  * @param {Part} part - Message fragment
- * @param {number} at - Event timestamp
  * @returns {Markup} Text or a link
  */
-const renderPart = (part, at) => {
+const renderPart = part => {
   if (typeof part === 'string') {
     return part;
   }
@@ -59,7 +67,6 @@ const renderPart = (part, at) => {
   }
   if ('personId' in part) {
     return html`<${UserLink}
-      at=${at}
       personId=${part.personId}
       actor=${part.actor}
       via=${part.via}
@@ -72,52 +79,96 @@ const renderPart = (part, at) => {
 };
 
 /**
- * One line of the log.
+ * An entry with all its fields, behind a small button: the only place that
+ * shows codes and ids.
+ *
+ * @param {{ row: LogRow }} props - The line
+ * @returns {Markup} The button and its dialog
+ */
+const LogDetails = ({ row }) => {
+  const [open, setOpen] = useState(false);
+  const { value } = withoutRedacted(open ? row.record : null);
+
+  return html`<${IconButton}
+      icon="info"
+      label=${`Details of ${row.event}`}
+      tooltip="Details"
+      onClick=${() => setOpen(true)}
+    />
+    ${
+      open &&
+      html`<${Modal}
+        open
+        title=${row.event}
+        onClose=${() => setOpen(false)}
+        wide
+      >
+        <p>${row.description}</p>
+        <p class="muted small">
+          ${[row.category, row.node, dateTime(row.at)].filter(Boolean).join(' · ')}
+        </p>
+        <${DataTree} data=${value} />
+        <div class="row">
+          <${CopyButton}
+            text=${JSON.stringify(value, null, 2)}
+            label="Copy JSON"
+          />
+        </div>
+      <//>`
+    }`;
+};
+
+/**
+ * One line of the log. The event links to its page unless the description
+ * does already.
  *
  * @param {{ row: LogRow }} props - The line
  * @returns {Markup} The table row
  */
-const LogLine = ({ row }) =>
-  html`<tr
+const LogLine = ({ row }) => {
+  const linked = row.parts?.some(
+    part => typeof part !== 'string' && part.href === row.href
+  );
+
+  return html`<tr
     class=${classes('log-row', row.href && 'clickable', row.fresh && 'fresh')}
     onClick=${(/** @type {MouseEvent} */ event) => openRow(event, row.href)}
   >
-    <td class="nowrap small muted">${row.category}</td>
-    <td class="nowrap">
-      ${row.href ? html`<a href=${row.href}>${row.event}</a>` : row.event}
-      <div class="muted small mono">${row.type}</div>
+    <td class="log-event">
+      ${row.href && !linked ? html`<a href=${row.href}>${row.event}</a>` : row.event}
+      <div class="muted small">${row.category}</div>
     </td>
-    <td class="log-description">
-      <${TruncatedText} text=${row.description} detail=${row.tooltip}
-        ><span class="log-text" aria-description=${row.tooltip}
-          >${row.parts?.map(part => renderPart(part, row.at)) ?? row.description}</span
-        ><//
-      >
+    <td class="log-message">
+      <div>${row.parts?.map(renderPart) ?? row.description}</div>
     </td>
     <td class="nowrap"><${SeverityMeter} level=${row.level} /></td>
-    <td class="nowrap small muted">${row.node}</td>
-    <td class="nowrap small"><${Time} at=${row.at} /></td>
+    <td class="nowrap small muted log-node">${row.node}</td>
+    <td class="nowrap small"><${Time} at=${row.at} compact /></td>
+    <td class="actions-cell">
+      ${row.record && html`<${LogDetails} row=${row} />`}
+    </td>
   </tr>`;
+};
 
 /**
  * The log as a dense table, newest first: what happened, about what, how
- * bad and when. A row with a page opens it on a click; its description, cut
- * to one line, shows whole on hover. On a phone the category and node
- * columns go.
+ * bad and when. A row with a page opens it on a click. A description has two
+ * lines, and all of them while one of its links has the focus. On a phone the
+ * description goes below the rest of its row, without category and node.
  *
  * @param {{ rows: LogRow[], busy?:boolean, paging?:import('./paging.mjs').Paging, caption?: string }} props - The lines, and the
  * table's accessible name
  * @returns {Markup} The table
  */
 export const LogTable = ({ rows, busy, paging, caption = 'Log' }) =>
-  html`<div class="log-table">
+  html`<div class="log-list">
     <${DataTable}
       busy=${busy}
       paging=${paging}
       detail
       card=${true}
       caption=${caption}
-      columns=${['Category', 'Event', 'Description', 'Severity', 'Node', 'Time']}
+      columns=${['Event', 'Description', 'Severity', 'Node', 'Time', DETAILS_COLUMN]}
     >
       ${rows.map(row => html`<${LogLine} key=${row.id} row=${row} />`)}
     <//>

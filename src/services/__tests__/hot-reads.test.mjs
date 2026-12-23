@@ -155,6 +155,21 @@ it('picks the finished jobs of the inbox in index order', async () => {
   );
 });
 
+it('looks up what followed each failed job through an index', async () => {
+  await using t = await createTestServices();
+  await createProject(t.services);
+  await reviewed(t);
+  const plan = await planOf(
+    t,
+    () => t.services.jobs.notices({ projectIds: null }),
+    /later\.review_root/
+  );
+  assert.match(plan, /later USING INDEX jobs_review_root \(review_root=\?/);
+  assert.match(plan, /f USING .*job_related \(related_id=\? AND relation=\?\)/);
+  assert.doesNotMatch(plan, /SCAN (?:later|root|f|r)\b/);
+  assert.doesNotMatch(plan, BROAD);
+});
+
 it('finds the newest event of a subject without walking its type', async () => {
   await using t = await createTestServices();
   const plan = await planOf(

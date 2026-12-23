@@ -1,10 +1,7 @@
-import { useState } from 'preact/hooks';
-
-import { bytes } from '../lib/format.mjs';
+import { bytes, plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { AgentIcon } from './agent-label.mjs';
 import { Entry } from './key-values.mjs';
-import { ListCard } from './list-card.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Badge } from './ui.mjs';
 
@@ -82,11 +79,7 @@ export const PoolBar = ({ pool }) => {
             return span
               ? html`<td colspan=${span} data-colour=${segment.colour}>
                   <${Tooltip} content=${segment.detail}
-                    ><span
-                      tabindex="0"
-                      role="img"
-                      aria-label=${segment.label}
-                    ></span
+                    ><span role="img" aria-label=${segment.label}></span
                   ><//>
                 </td>`
               : null;
@@ -95,7 +88,7 @@ export const PoolBar = ({ pool }) => {
       </tbody>
     </table>
     <div class="row small pool-key">
-      ${segments.map(segment => html`<${Tooltip} content=${segment.detail}><span tabindex="0" data-colour=${segment.colour}>${segment.label}</span><//>`)}
+      ${segments.map(segment => html`<${Tooltip} content=${segment.detail}><span data-colour=${segment.colour}>${segment.label}</span><//>`)}
     </div>`;
 };
 
@@ -119,7 +112,7 @@ const health = pool => {
     return { label: 'Paused for memory', tone: 'warn' };
   }
   if (pool.pressure || pool.reason === 'Memory pressure') {
-    return { label: 'Pressure', tone: 'danger' };
+    return { label: 'Memory pressure', tone: 'danger' };
   }
   if (waitingForMemory(pool)) {
     return { label: 'Waiting for memory', tone: 'warn' };
@@ -131,46 +124,39 @@ const health = pool => {
 };
 
 /**
- * @param {{pool:CapacityPool}} props - Scheduler snapshot
- * @returns {Markup} Admission status badge
+ * What the next job waits for. The badge in the card's header names the state.
+ * @param {CapacityPool} pool - Scheduler snapshot
+ * @returns {string} The reason, with the memory it lacks
  */
-export const AdmissionBadge = ({ pool }) => {
-  if (waitingForMemory(pool)) {
-    return html`<${Badge} tone="warn">Waiting for memory<//>`;
+const nextJob = pool => {
+  if (pool.pressure) {
+    return 'Waits until the memory pressure ends';
   }
-  const pressure = pool.pressure || pool.reason === 'Memory pressure';
-  const tone = pool.reason ? 'warn' : 'ok';
-  return html`<${Badge} tone=${pressure ? 'danger' : tone}
-    >${pressure ? 'Memory pressure' : (pool.reason ?? 'Ready to admit')}<//
-  >`;
-};
-
-/**
- * Explain which guard blocks the next launch.
- * @param {{pool:CapacityPool}} props - Scheduler snapshot
- * @returns {Markup} Admission decision
- */
-const Admission = ({ pool }) => {
+  if (pool.reason === 'Job held by its memory limit') {
+    return 'Waits for the job at its limit';
+  }
+  if (!waitingForMemory(pool) || !pool.nextEstimate) {
+    const estimate = pool.nextEstimate
+      ? `, needs ${bytes(pool.nextEstimate)}`
+      : '';
+    return `${pool.reason ?? 'Can start now'}${estimate}`;
+  }
   const remaining = Math.max(0, pool.max - pool.used - pool.reserved);
-  const hostLimited = pool.free !== undefined && pool.free < remaining;
-  const available = hostLimited
-    ? `${bytes(pool.free)} available on the host`
-    : `${bytes(remaining)} left in the pool`;
-  const detail =
-    waitingForMemory(pool) && pool.nextEstimate
-      ? `needs ${bytes(pool.nextEstimate)}, ${available}`
-      : null;
-  return html`<${AdmissionBadge} pool=${pool} />${detail}`;
+  const available =
+    pool.free !== undefined && pool.free < remaining
+      ? `${bytes(pool.free)} available on the host`
+      : `${bytes(remaining)} left in the pool`;
+  return `Needs ${bytes(pool.nextEstimate)}, ${available}`;
 };
 
 /**
- * Provide label help on focus, tap or hover.
+ * A term with its help on hover or a tap.
  * @param {{label:string,help:string,children:Markup}} props - Fact and explanation
  * @returns {Markup} Definition pair
  */
 const Fact = ({ label, help, children }) =>
   html`<${Entry}
-    term=${html`<${Tooltip} content=${help}><span tabindex="0">${label}</span><//>`}
+    term=${html`<${Tooltip} content=${help}><span>${label}</span><//>`}
     >${children}<//
   >`;
 
@@ -191,14 +177,14 @@ export const JobUsage = ({ job, index }) => {
   const above = (job.current ?? 0) > job.estimate;
   return html`<span class="pool-index">
       <${Tooltip} content=${memoryDetail(job)}
-        ><span tabindex="0" data-colour=${colour(index)}>${index + 1}</span><//
+        ><span data-colour=${colour(index)}>${index + 1}</span><//
       >
       ${job.provider && html`<${AgentIcon} agent=${{ ...job, provider: job.provider }} />`}
     </span>
     ${job.paused ? html`<${Badge} tone="warn" title="Paused for memory">Paused<//>` : null}
     ${job.held ? html`<${Badge} tone="warn" title="Held by its own memory limit, not by a full node">At limit<//>` : null}
-    <${Tooltip} content="Current / estimated memory" toggleOnClick=${false}
-      ><div tabindex="0" class="meter" data-colour=${colour(index)}>
+    <${Tooltip} content="Current / estimated memory"
+      ><div class="meter" data-colour=${colour(index)}>
         <span
           ><strong class=${above ? 'above' : undefined}
             >${leading(job.current, job.estimate)}</strong
@@ -211,64 +197,18 @@ export const JobUsage = ({ job, index }) => {
 };
 
 /**
- * Compare actual consumption to the scheduler's estimate.
- * @param {{pool:CapacityPool,children?:Markup}} props - Visible jobs and sample time
- * @returns {Markup} Running jobs
- */
-export const RunningJobs = ({ pool, children }) => {
-  const [expanded, setExpanded] = useState(false);
-  const many = pool.jobs.length > 6;
-  const actions = many
-    ? html`<button
-        class="small"
-        aria-expanded=${expanded}
-        onClick=${() => setExpanded(!expanded)}
-      >
-        ${expanded ? 'Show less' : `View all ${pool.jobs.length}`}
-      </button>`
-    : null;
-  return html`<${ListCard}
-    title="Running jobs"
-    count=${pool.jobs.length}
-    actions=${actions}
-  >
-    ${
-      pool.jobs.length
-        ? html`<ol
-            class=${many && !expanded ? 'pool-jobs limited small' : 'pool-jobs small'}
-          >
-            ${children}
-          </ol>`
-        : html`<span class="small muted">No jobs running</span>`
-    }
-  <//>`;
-};
-
-/**
  * @param {{pool:CapacityPool}} props - Scheduler snapshot
  * @returns {Markup} Host, admission and enforcement facts
  */
-export const PoolFacts = ({ pool }) => html`
-  <${Fact} label="Host free" help="Memory available across the whole host."
-    >${bytes(pool.hostFree)}<//
-  >
-  <${Fact}
-    label="Host reserve"
-    help="Memory kept aside for the host and other services."
-    >${bytes(pool.reserve)}<//
-  >
-  <${Fact}
-    label="Slots by memory / CPU / limit"
-    help="Additional jobs allowed by each constraint, in order."
-    >${pool.slots.memory} / ${pool.slots.cpu} / ${pool.slots.limit}<//
-  >
-  <${Fact} label="Admission" help="What currently limits the next job launch."
-    ><${Admission} pool=${pool}
-  /><//>
-  <${Fact}
-    label="Kernel limit"
-    help="Whether the kernel limits total job memory."
-  >
-    ${pool.enforcedMax === null ? html`<${Badge} tone="warn">Not enforced<//>` : html`<${Badge} tone="ok">Enforced by systemd slice<//>`}
-  <//>
-`;
+export const PoolFacts = ({ pool }) => {
+  const { memory, cpu, limit } = pool.slots;
+  const room = Math.max(0, Math.min(memory, cpu, limit));
+  return html`<${Fact} label="Next job" help="What the next job waits for."
+      >${nextJob(pool)}<//
+    >
+    ${pool.reason || pool.pressure ? null : html`<${Fact} label="Room for" help=${`${memory} by memory, ${cpu} by CPU and ${limit} by the job limit.`}>${plural(room, 'more job')}<//>`}
+    <${Fact} label="Host free" help="Memory available across the whole host."
+      >${bytes(pool.hostFree)}, ${bytes(pool.reserve)} kept aside<//
+    >
+    ${pool.enforcedMax === null ? html`<${Fact} label="Kernel limit" help="Whether the kernel limits the total memory of the jobs.">Not enforced. ${pool.enforcementHint ?? 'Check vespiary-agents.slice.'}<//>` : null}`;
+};

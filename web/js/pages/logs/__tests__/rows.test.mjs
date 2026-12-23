@@ -308,7 +308,7 @@ describe('log messages', () => {
     }
   });
 
-  it('links the jobs in a wake-up and lists their titles on hover', () => {
+  it('links the jobs in a wake-up and keeps the code for the details', () => {
     const record = entry({
       type: 'orchestrator.nudged',
       subject: null,
@@ -320,7 +320,11 @@ describe('log messages', () => {
       row.description,
       'Woken for work: 2 jobs · Repair login, Update docs'
     );
-    assert.match(row.tooltip ?? '', /Repair login, Update docs/);
+    assert.equal(row.record?.type, 'orchestrator.nudged');
+    assert.doesNotMatch(
+      `${row.event} ${row.category} ${row.description}`,
+      /nudged\b.*\.|j_/
+    );
     assert.deepEqual(
       row.parts
         ?.filter(part => typeof part !== 'string')
@@ -362,6 +366,24 @@ describe('log messages', () => {
     assert.equal(row.href, `#/jobs/${first}`);
   });
 
+  it('names the project of a CI change by its record', () => {
+    const named = Object.assign(new Map(labels), {
+      projects: new Map([[project, { id: project, name: 'Dashboard' }]]),
+    });
+    const record = entry({
+      type: 'ci.updated',
+      subject: null,
+      data: { projectId: project, state: 'failing' },
+    });
+    const row = toRow(record, named);
+    assert.equal(row.event, 'CI updated');
+    assert.equal(row.description, 'Dashboard · CI failing');
+    assert.equal(
+      toRow({ ...record, data: {} }, named).description,
+      'Project · CI updated'
+    );
+  });
+
   it('names both audit principals and targets without exposing ids', () => {
     const record = entry({
       type: 'git.grant',
@@ -392,13 +414,68 @@ describe('log messages', () => {
     assert.equal(row.href, `#/jobs/${first}`);
   });
 
-  it('scrubs resolved titles in links, messages and tooltips', () => {
+  it('names a job behind a token or a review by its title', () => {
+    const resumed = entry({
+      type: 'job.requeued',
+      subject: { kind: 'job', id: first },
+      data: { by: `token:job ${second}`, reason: 'resume' },
+    });
+    assert.ok(references(resumed).includes(second));
+    assert.equal(
+      toRow(resumed, labels).description,
+      `Repair login · Resumed by ${labels.get(second)}`
+    );
+    for (const [by, name] of [
+      ['token:orchestrator', 'the orchestrator'],
+      ['token=[redacted]', 'a token'],
+    ]) {
+      const record = entry({ type: 'board.updated', subject: null });
+      assert.equal(
+        toRow({ ...record, data: { by } }, labels).description,
+        `Board updated by ${name}`
+      );
+    }
+    for (const type of ['review.transition', 'merge.repair', 'ci.fix']) {
+      const record = entry({
+        source: 'audit',
+        type,
+        actor: { name: 'review-autopilot', via: 'daemon' },
+        subject: { kind: 'target', id: first },
+        data: {},
+      });
+      assert.ok(references(record).includes(first), type);
+      const row = toRow(record, labels);
+      assert.match(row.description, /Repair login/, type);
+      assert.equal(row.href, `#/jobs/${first}`);
+    }
+  });
+
+  it('names who sent a request without its raw actor', () => {
+    for (const [name, words] of [
+      ['token:orchestrator', 'the orchestrator'],
+      [`token:job ${second}`, 'a job'],
+      ['CI via token:ops', 'CI via ops'],
+    ]) {
+      const record = entry({
+        source: 'audit',
+        type: 'approval.request',
+        actor: { name, via: 'daemon' },
+        subject: { kind: 'target', id: 'K7Q2' },
+        data: {},
+      });
+      assert.match(
+        toRow(record, labels).description,
+        new RegExp(`^${words} requested approval`)
+      );
+    }
+  });
+
+  it('scrubs resolved titles in links and messages', () => {
     const row = toRow(
       entry({ subject: { kind: 'job', id: first }, data: {} }),
       new Map([[first, 'Build token=example123']])
     );
     assert.equal(row.description, 'Build token=[redacted]');
-    assert.match(row.tooltip ?? '', /Build token=\[redacted\]/);
     assert.doesNotMatch(JSON.stringify(row), /example123/);
   });
 
@@ -522,7 +599,7 @@ describe('log messages', () => {
         row.description,
         'job: Repair login · checks: gpu: true, note: done'
       );
-      assert.ok(row.tooltip?.includes(first));
+      assert.ok(JSON.stringify(row.record).includes(first));
       assert.doesNotMatch(toRow(record, new Map()).description, /[{]|j_/);
     }
   });

@@ -1,5 +1,6 @@
-import { expect, userEvent } from 'storybook/test';
+import { expect, spyOn, userEvent } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
 import { Activity } from '../../pages/overview/activity.mjs';
@@ -60,7 +61,7 @@ export default {
 export const Empty = {
   args: { read: async () => [] },
   play: async ({ canvas }) => {
-    await canvas.findByText('No activity yet');
+    await canvas.findByText('No activity yet.');
   },
 };
 
@@ -87,6 +88,42 @@ export const SteadyStream = {
       'href',
       '#/logs'
     );
+  },
+};
+
+const untitled = 'j_0000000000000000000001';
+
+/** Later events carry no title, and the first one may be out of the feed.
+ * @type {StoryObj<typeof Activity>} */
+export const TitlesById = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      jobs: [{ id: untitled, title: 'Speed up the package build' }],
+    });
+    return () => get.mockRestore();
+  },
+  args: {
+    read: async () => [
+      {
+        ...job(30),
+        type: 'job.requeued',
+        subject: { kind: 'job', id: untitled },
+        data: { by: 'token:orchestrator', reason: 'resume' },
+      },
+      {
+        ...job(29),
+        subject: { kind: 'job', id: 'j_0000000000000000000002' },
+        data: {},
+      },
+    ],
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const title = await canvas.findByText('Speed up the package build');
+    await expect(title.closest('a')).toHaveAccessibleDescription(
+      'Resumed by the orchestrator'
+    );
+    await expect(canvas.getByText('A job')).toBeVisible();
+    await expect(canvasElement.innerText).not.toContain('j_0');
   },
 };
 

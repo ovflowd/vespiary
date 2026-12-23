@@ -188,6 +188,30 @@ export const useDebounced = (value, ms) => {
   return settled;
 };
 
+/**
+ * Whether a media query holds, as the window changes.
+ *
+ * @param {string} query - e.g. `(width < 760px)`
+ * @returns {boolean} True while it does
+ */
+export const useMedia = query => {
+  const [matches, setMatches] = useState(
+    () => typeof matchMedia === 'function' && matchMedia(query).matches
+  );
+
+  useEffect(() => {
+    const list = matchMedia(query);
+    /** Follows the window. */
+    const change = () => setMatches(list.matches);
+    change();
+    list.addEventListener('change', change);
+
+    return () => list.removeEventListener('change', change);
+  }, [query]);
+
+  return matches;
+};
+
 /** @type {Map<number,{listeners:Set<()=>void>,timer:ReturnType<typeof setInterval>}>} */
 const clocks = new Map();
 

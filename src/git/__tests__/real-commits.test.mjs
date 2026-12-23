@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { chmod, glob, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { it } from 'node:test';
+
+import { minimalEnv } from '#core/process.mjs';
+import { gitEnv } from '#executor/git.mjs';
+import { jobEnvironment } from '#executor/job-environment.mjs';
+import {
+  createExecutorHarness,
+  createSourceRepo,
+  git,
+  waitForState,
+} from '#test/executor.mjs';
+
+import { discover } from '../enrollment.mjs';
+import { control } from '../merge.mjs';
+import { processProject } from '../processor.mjs';
+
+const ROOT = new URL('../../', import.meta.url).pathname;
+const AGENT = join(ROOT, '__tests__/fixtures/real-commits-agent.mjs');
+
+/** What makes an environment in which Git shows the real commits. */
+const SAFE =
+  /\b(?:REAL_COMMITS_ENV|minimalEnv|gitEnv|gitEnvironmentFrom|isolatedEnv)\b/;
+
+/** They add to an environment they are given, or only use it. */
+const GIVEN = [
+  'executor/git-jail-remote.mjs',
+  'executor/git-jail-settings.mjs',
+  'executor/review-home.mjs',
+  'sources/diff.mjs',
+];
+
+it('lets no environment show replaced commits', () => {
+  const replaced = { GIT_NO_REPLACE_OBJECTS: '', GIT_GRAFT_FILE: 'left' };
+  for (const make of [minimalEnv, gitEnv, jobEnvironment]) {
+    const env = make(replaced);
+    assert.equal(env.GIT_NO_REPLACE_OBJECTS, '1', make.name);
+    assert.equal(env.GIT_GRAFT_FILE, '/dev/null/none', make.name);
+  }
+});
+
+it('starts Git only with an environment that shows the real commits', async () => {
+  const starts =
+    /(?:runCommand|execFile\w*|spawn\w*|createCommandRunner)\(\s*'git'|host\.git \?\?|GIT_CONFIG_NOSYSTEM/;
+  const unsafe = [];
+  for await (const file of glob('**/*.mjs', { cwd: ROOT })) {
+    const text = await readFile(join(ROOT, file), 'utf8');
+    if (!file.includes('__tests__') && starts.test(text) && !SAFE.test(text)) {
+      unsafe.push(file);
+    }
+  }
+  assert.deepEqual(unsafe.toSorted(), GIVEN);
+});
+
+it(
+  'reviews all of a change whose job replaced the target in the clone, and starts no Git that would not',
+  { skip: process.platform === 'win32' },
+  async t => {
+    const h = await createExecutorHarness();
+    t.after(() => h.cleanup());
+    const { services, ctx, paths } = h;
+    const host = await createSourceRepo();
+    h.track(host);
+    for (const name of ['app.js', 'notes.txt']) {
+      await writeFile(join(host, name), 'old\n');
+      git(host, ['add', name]);
+      git(host, ['commit', '-qm', name]);
+    }
+    const target = git(host, ['rev-parse', 'main']);
+
+    // Every Git of this process and its children says so when it would show
+    // replaced commits.
+    const bin = join(paths.home, 'git-bin');
+    const log = join(paths.home, 'unsafe-git');
+    const real = execFileSync('sh', ['-c', 'command -v git'], {
+      encoding: 'utf8',
+    }).trim();
+    await mkdir(bin);
+    await writeFile(
+      join(bin, 'git'),
+      `#!/bin/sh\n[ "$GIT_NO_REPLACE_OBJECTS" = 1 ] || echo "$*" >> '${log}'\nexec '${real}' "$@"\n`
+    );
+    await chmod(join(bin, 'git'), 0o755);
+    const { PATH } = process.env;
+    t.after(() => {
+      process.env.PATH = PATH;
+    });
+    process.env.PATH = `${bin}:${PATH}`;
+
+    await services.settings.update('swarm', {
+      provider: 'claude',
+      memory: { pressureAvg10: 100 },
+    });
+    await services.settings.update('providers', {
+      claude: { command: AGENT },
+    });
+    const project = await services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${host}`,
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: {
+        review: { enabled: true },
+        mergeQueue: {
+          enabled: true,
+          requireSignature: false,
+          approvalMode: 'standing',
+          queueReviewedWork: true,
+        },
+      },
+    });
+    await control(ctx, { action: 'grant', id: project.id }, 'operator', true);
+    const executor = h.executor();
+    t.after(() => executor.stop());
+    await executor.start();
+    const work = await services.queue.enqueue(
+      { project: 'demo', title: 'Change', prompt: 'Change', maxAttempts: 1 },
+      { by: 'person:ann' }
+    );
+    const done = await waitForState(services, work.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', JSON.stringify(done));
+
+    let review;
+    for (let i = 0; i < 600 && !review; i++) {
+      await services.reviews.tick();
+      await discover(ctx);
+      await processProject(ctx, project);
+      const { autopilot } = await services.jobs.get(work.id);
+      review = autopilot?.history?.[0];
+      await new Promise(resolve => {
+        setTimeout(resolve, 50);
+      });
+    }
+    assert.equal(
+      review?.verdict,
+      'CHANGES REQUESTED',
+      review?.reviewFailure ?? ''
+    );
+    assert.equal(git(host, ['rev-parse', 'main']), target);
+    const unsafe = existsSync(log) ? readFileSync(log, 'utf8') : '';
+    assert.equal(unsafe, '');
+  }
+);

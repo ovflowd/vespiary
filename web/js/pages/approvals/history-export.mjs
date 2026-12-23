@@ -1,7 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { Icon } from '../../components/icons.mjs';
-import { actorOf, headline, REVIEW_CHOICES } from '../../lib/approvals.mjs';
+import { actorText } from '../../lib/actors.mjs';
+import { headline, REVIEW_CHOICES } from '../../lib/approvals.mjs';
 import { collectRows } from '../../lib/bulk.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
@@ -67,6 +68,12 @@ const FIELDS = [
   'sha',
 ];
 
+/** An export has no lookup beside it, so a person or a job keeps its id.
+ * @param {string} actor - Recorded actor
+ */
+const recordedName = actor =>
+  actor.startsWith('person:') ? actor : actorText(actor, id => id);
+
 /** @param {any} approval - Decided approval
  * @returns {Record<string, string|null>} Allowlisted audit fields */
 function auditRow(approval) {
@@ -77,9 +84,9 @@ function auditRow(approval) {
     kind: redactText(approval.kind),
     request: redactText(approval.summary),
     choice: choiceOf(approval),
-    requester: redactText(actorOf(approval.requestedBy).name),
+    requester: redactText(recordedName(approval.requestedBy)),
     decider: approval.decidedBy
-      ? redactText(actorOf(approval.decidedBy).name)
+      ? redactText(recordedName(approval.decidedBy))
       : null,
     decidedAt:
       typeof approval.decidedAt === 'number'

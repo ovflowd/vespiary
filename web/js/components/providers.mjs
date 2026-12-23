@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { api, ApiError } from '../lib/api.mjs';
 import { INSTALLABLE_AGENTS } from '../lib/constants.mjs';
-import { DASH, providerLabel } from '../lib/format.mjs';
+import { DASH, providerLabel, sentenceCase } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import {
@@ -15,7 +15,9 @@ import { ActionButton, CopyCommand } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { installation } from './login-tool.mjs';
 import { ProviderListSetting } from './model-picker.mjs';
-import { Badge, Card, DataTable, ErrorNotice } from './ui.mjs';
+import { ActionsCell } from './row-actions.mjs';
+import { RowCards } from './row-cards.mjs';
+import { ACTIONS_COLUMN, Badge, Card, ErrorNotice } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -130,6 +132,12 @@ const ServerBadge = ({ local }) => {
     return html`<${Badge} tone="ok" detail="No login needed">Server up<//>`;
   }
 
+  if (local.refused) {
+    return html`<${Badge} tone="warn" detail=${local.refused}
+      >Server not used<//
+    >`;
+  }
+
   return local.installed
     ? html`<${Badge} tone="warn" detail=${`Nothing answers at ${local.url}`}
         >Server down<//
@@ -210,20 +218,8 @@ const ProviderRow = ({ provider, opencodeMissing, where }) => {
   const [editing, setEditing] = useState(false);
 
   return html`<tr>
-    <th scope="row">
-      ${provider.label ?? providerLabel(provider.id)}${where}
-      ${
-        provider.id === 'grok' && isAdmin()
-          ? html`<div>
-              <${ActionButton} class="small" onClick=${() => setEditing(true)}
-                >Allowed commands<//
-              >
-              ${editing ? html`<${ProviderListSetting} provider="grok" setting="allowRules" close=${() => setEditing(false)} />` : null}
-            </div>`
-          : null
-      }
-    </th>
-    <td>
+    <th scope="row">${provider.label ?? providerLabel(provider.id)}${where}</th>
+    <td class="row-state">
       <span class="provider-install-status">
         <${InstalledBadge}
           provider=${provider}
@@ -232,12 +228,25 @@ const ProviderRow = ({ provider, opencodeMissing, where }) => {
       </span>
       <${LocalModels} local=${provider.detected?.local} />
     </td>
-    <td><${LoginBadge} provider=${provider} /></td>
-    <td>
-      ${roles.length > 0 ? html`<span class="small">${roles.join(', ')}</span> ` : null}
+    <td data-label="Logged in"><${LoginBadge} provider=${provider} /></td>
+    <td data-label="Can be">
+      ${roles.length > 0 ? html`<span class="small">${sentenceCase(roles.join(', '))}</span> ` : null}
       ${blocked.map(entry => html`<${Badge} plain=${true} detail=${entry.why}>No ${entry.role}<//>`)}
       ${roles.length === 0 && blocked.length === 0 ? DASH : null}
     </td>
+    <${ActionsCell}>
+      ${
+        provider.id === 'grok' && isAdmin()
+          ? html`<${ActionButton}
+                class="small"
+                opensDialog
+                onClick=${() => setEditing(true)}
+                >Allowed commands<//
+              >
+              ${editing ? html`<${ProviderListSetting} provider="grok" setting="allowRules" close=${() => setEditing(false)} />` : null}`
+          : null
+      }
+    <//>
   </tr>`;
 };
 
@@ -273,10 +282,10 @@ export const ProviderTable = ({ busy, list: all, nodes = null }) => {
     )
     .map(provider => provider.id);
 
-  return html`<${DataTable}
+  return html`<${RowCards}
       busy=${busy}
       caption="Agent CLIs"
-      columns=${['Provider', 'Installed', 'Logged in', 'Can be']}
+      columns=${['Provider', 'Installed', 'Logged in', 'Can be', ACTIONS_COLUMN]}
     >
       ${list.map(provider => html`<${ProviderRow} provider=${provider} opencodeMissing=${opencodeMissing} where=${hostsSuffix(provider.id, nodes)} />`)}
     <//>

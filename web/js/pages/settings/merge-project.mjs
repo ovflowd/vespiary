@@ -12,13 +12,19 @@ import {
   PolicyGroups,
   replacePolicyLists,
 } from '../../components/policy-fields.mjs';
+import { AddButton } from '../../components/schema-fields.mjs';
 import { SettingsCard } from '../../components/settings-card.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { policyIssues } from '../../lib/policy-draft.mjs';
+import {
+  changeSetting,
+  commandText,
+  missingInstall,
+  policyIssues,
+} from '../../lib/policy-draft.mjs';
 import { toast } from '../../lib/toast.mjs';
 import {
   saveProjectFields,
@@ -30,6 +36,7 @@ import {
 
 const queueGroups = {
   Enrollment: ['baseBranches', 'queueReviewedWork', 'staleDays'],
+  Cleanup: ['failedRetentionHours', 'historyDays'],
   Approval: ['approvalMode', 'approvalHours'],
   Safety: [
     'requireSignature',
@@ -58,7 +65,20 @@ const queueGroups = {
   Checks: ['checks', 'gateRepairAttempts'],
 };
 
+const queueColumns = [
+  ['Enrollment', 'Approval', 'Safety', 'Checks'],
+  ['Landing', 'Conflicts', 'Cleanup'],
+];
+
 /** @typedef {{project:any,patch:Patch,edit:(patch:Patch)=>void,onInvalid:(invalid:boolean)=>void,draftForm?:DraftForm}} QueueProps */
+
+/** @param {{command:string[],add:()=>void}} props - Step before the other checks */
+const InstallStep = ({ command, add }) => html`
+  <div class="settings-line">
+    <span class="small">No check installs the packages of this project.</span>
+    <${AddButton} onClick=${add}>Add ${commandText(command)}<//>
+  </div>
+`;
 
 /**
  * Resolve the queue in the same order as the server, including legacy projects.
@@ -79,8 +99,25 @@ export const ProjectPolicy = ({
   const issues = policyIssues(schema, patch);
   const invalid = issues.length > 0;
   useLayoutEffect(() => onInvalid(invalid), [invalid]);
+  const saved = useResource(
+    signal =>
+      api.get(`/projects/${encodeURIComponent(project.id)}`, { signal }),
+    [project.id]
+  );
+  const checks = patch.checks ?? inherited.checks ?? [];
+  const install = missingInstall(saved.data, checks);
+  /** Put the install step first, also over inherited checks. */
+  const addInstall = () =>
+    replacePolicyLists(draftForm, ['mergeQueue.checks'], () =>
+      edit(changeSetting(patch, 'checks', [install, ...checks]))
+    );
   const policy = {
     section: 'mergeQueue',
+    notes: {
+      checks:
+        install &&
+        html`<${InstallStep} command=${install} add=${addInstall} />`,
+    },
     schema,
     defaults: inherited,
     patch,
@@ -96,10 +133,15 @@ export const ProjectPolicy = ({
       count=${Object.keys(patch).length}
       clear=${() => replacePolicyLists(draftForm, ['mergeQueue'], () => edit({}))}
       dimmed=${!enabled}
-      description=${enabled ? `Review and land changes for ${project.name}.` : 'Queue off. You can still prepare settings before enabling it.'}
+      commands=${[`vespiary merge-queue settings --project ${project.id}`, `vespiary merge-queue settings --project ${project.id} '{"enabled":true}'`]}
+      description=${html`${enabled ? `How reviewed work lands in ${project.name}.` : 'The queue is off. You can still prepare its settings.'} What you don’t change follows the <a href="#/settings/mergeQueue">global defaults</a>.`}
       master=${html`<${PolicyField} ...${policy} path="enabled" />`}
     >
-      <${PolicyGroups} ...${policy} groups=${queueGroups} /> <//
+      <${PolicyGroups}
+        ...${policy}
+        groups=${queueGroups}
+        columns=${queueColumns}
+      /> <//
   ><//>`;
 };
 
@@ -150,13 +192,13 @@ export function MergeProjects() {
     const saved = await saveProjectFields(draft, project);
     if (saved) {
       await projects.reload();
-      toast('Merge queue overrides saved.', 'ok');
+      toast('Merge queue settings saved.', 'ok');
     }
   };
   if (projects.loading) {
     return html`<${SkeletonCard} label="Loading project overrides" />`;
   }
-  return html`<${Card} title="Project overrides">
+  return html`<${Card} title="Settings of one project">
     <div class="stack">
       <${ErrorNotice} error=${projects.error} />
       <${SelectField}
@@ -178,9 +220,10 @@ export function MergeProjects() {
           <${DraftStatus} form=${draft} />
           <${FormActions}>
             <${ActionButton}
+              class="primary"
               disabled=${invalid || draft.busy || !draft.dirty}
               onClick=${save}
-              >Save project overrides<//
+              >Save<//
             >
           <//>`
       }

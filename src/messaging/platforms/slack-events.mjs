@@ -1,3 +1,6 @@
+import { invalid, unavailable } from '#core/errors.mjs';
+import { isVendorUrl } from '#core/net.mjs';
+
 import { fetchLimited } from './download.mjs';
 
 /** @import { ReactionAddedEvent } from '@slack/types' */
@@ -10,7 +13,7 @@ import { fetchLimited } from './download.mjs';
  * } from '../types.d.ts'
  */
 
-/** @typedef {{ mimetype?: string, subtype?: string, size?: number, name?: string, url_private?: string, url_private_download?: string }} SlackFile */
+/** @typedef {{ mimetype?: string, subtype?: string, size?: number, name?: string, is_external?: boolean, url_private?: string, url_private_download?: string }} SlackFile */
 
 /**
  * The fields read from a message event. Bolt types each subtype as its own
@@ -28,6 +31,14 @@ import { fetchLimited } from './download.mjs';
  * @property {string} [thread_ts] - Thread root timestamp
  * @property {string} [parent_user_id] - Author of the thread root
  * @property {SlackFile[]} [files] - Shared files
+ * @property {SlackAttachment[]} [attachments] - Shared messages and previews
+ */
+
+/**
+ * What Slack attaches to a message: another message the person shared, or the
+ * preview of a link, which nobody passed on.
+ *
+ * @typedef {{ is_share?: boolean, is_msg_unfurl?: boolean, author_name?: string, text?: string, fallback?: string }} SlackAttachment
  */
 
 /**
@@ -51,6 +62,9 @@ const REACTION_EMOJI = new Map([
  * like are ignored.
  */
 const PERSON_SUBTYPES = new Set([undefined, 'file_share', 'thread_broadcast']);
+
+/** Where Slack serves the files it hosts: the only hosts sent the bot token. */
+const FILE_HOSTS = Object.freeze(['files.slack.com']);
 
 /**
  * A message id that also carries its channel, since Slack numbers messages per
@@ -109,6 +123,26 @@ const kindOf = file => {
 };
 
 /**
+ * The address of a file that Slack hosts. Any other file is refused.
+ *
+ * @param {SlackFile} file - The file
+ * @returns {string} The address, safe to send the bot token to
+ */
+const hostedUrl = file => {
+  const url = URL.parse(file.url_private_download ?? file.url_private ?? '');
+
+  if (!url) {
+    throw unavailable('slack gave no address for the file');
+  }
+
+  if (file.is_external || !isVendorUrl(url, FILE_HOSTS, { exact: true })) {
+    throw invalid('stored outside Slack; upload the file itself instead');
+  }
+
+  return url.href;
+};
+
+/**
  * A Slack file as an attachment.
  *
  * @param {SlackFile} file - The file
@@ -121,13 +155,13 @@ const attachmentOf = (file, botToken) => ({
   size: typeof file.size === 'number' ? file.size : null,
   name: file.name ?? null,
   /**
-   * Downloads the file with the bot token.
+   * Downloads the file with the bot token, refusing one stored elsewhere.
    *
    * @param {number} maxBytes - Size cap
    * @returns {Promise<Buffer>} The content
    */
-  download: maxBytes =>
-    fetchLimited(file.url_private_download ?? file.url_private ?? '', {
+  download: async maxBytes =>
+    fetchLimited(hostedUrl(file), {
       maxBytes,
       headers: { authorization: `Bearer ${botToken}` },
     }),
@@ -197,6 +231,20 @@ const typedText = text =>
     .replaceAll('&amp;', '&');
 
 /**
+ * The messages a person shared, next to what they wrote themselves.
+ *
+ * @param {SlackMessage} event - The event
+ * @returns {PlatformMessage['forwarded']} The messages
+ */
+const forwardedOf = event =>
+  (event.attachments ?? [])
+    .filter(item => item.is_share || item.is_msg_unfurl)
+    .map(item => ({
+      from: item.author_name || null,
+      text: typedText(String(item.text || item.fallback || '').slice(0, 8000)),
+    }));
+
+/**
  * Normalizes a person's message event.
  *
  * @param {SlackMessage & { user: string }} event - The event
@@ -221,6 +269,7 @@ export const normalizeMessage = (event, context) => {
     attachments: (event.files ?? []).map(file =>
       attachmentOf(file, context.botToken)
     ),
+    forwarded: forwardedOf(event),
     quoted: quotedOf(event, context),
     mentionsBot: Boolean(mention && raw.includes(mention)),
     at: Math.round(Number(event.ts) * 1000) || Date.now(),

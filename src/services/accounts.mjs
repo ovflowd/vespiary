@@ -13,8 +13,14 @@ import {
   withShares,
 } from './account-selection.mjs';
 import * as terms from './account-terms.mjs';
+import { announceUsable, onUsable, registerTester } from './account-usable.mjs';
 import { record } from './audit.mjs';
-import { CREDENTIAL_RESET, refToId, secretRef } from './secrets.mjs';
+import {
+  CREDENTIAL_RESET,
+  isSecretRef,
+  refToId,
+  secretRef,
+} from './secrets.mjs';
 import { forgetAccountWindows, rankByHeadroom } from './usage-windows.mjs';
 import {
   forUpdate,
@@ -30,7 +36,6 @@ import {
  *   Account,
  *   AccountsDeps,
  *   AccountsService,
- *   AccountTester,
  *   PickOptions,
  *   SecretsService,
  *   ServiceDeps,
@@ -155,6 +160,7 @@ const create = async (deps, input) => {
         authKind: data.authKind,
         name: `${data.provider}/${data.label}`,
       });
+      announceUsable(deps, id);
     }
 
     await store.run(
@@ -181,15 +187,17 @@ const create = async (deps, input) => {
  * The SET clauses for an account's new credential. A replaced secret keeps
  * its id unless something else uses it; a new one is stored; dropping one is
  * only allowed for `cli_login`.
- * Any change clears the account's last error.
+ * Any change clears the account's last error, and a new one makes it usable.
  *
- * @param {AccountsDeps} deps - The secrets service
+ * @param {AccountsDeps} deps - The secrets service and the listeners
  * @param {Row} row - The account's row
- * @param {string | null} value - The new credential, or null to drop it
+ * @param {string | null} value - The new credential, a `secret:<id>` ref, or
+ * null to drop it
  * @returns {Promise<{ sets: string[], params: SqlValue[] }>} The clauses and
  * their parameters
  */
-const credentialChange = async ({ secretsService }, row, value) => {
+const credentialChange = async (deps, row, value) => {
+  const { secretsService } = deps;
   /** @type {string[]} */
   const sets = [];
   /** @type {SqlValue[]} */
@@ -206,7 +214,7 @@ const credentialChange = async ({ secretsService }, row, value) => {
       kind: `account.${row.auth_kind}`,
       label: `${row.provider}/${row.label}`,
     };
-    const ref = await (row.secret_id
+    const ref = await (row.secret_id && !isSecretRef(value)
       ? secretsService.replace(secretRef(row.secret_id), {
           ...made,
           user: { table: 'accounts', id: row.id },
@@ -216,6 +224,7 @@ const credentialChange = async ({ secretsService }, row, value) => {
 
     sets.push('secret_id = ?');
     params.push(refToId(ref));
+    announceUsable(deps, row.id);
   }
 
   sets.push(CREDENTIAL_RESET);
@@ -224,7 +233,7 @@ const credentialChange = async ({ secretsService }, row, value) => {
 };
 
 /**
- * Changes an account; a dropped secret is deleted if nothing else uses it.
+ * Changes an account; a secret made for it is deleted once nothing uses it.
  *
  * @param {AccountsDeps} deps - The store, transactor and secrets service
  * @param {string} id - The account id
@@ -291,7 +300,7 @@ const update = async (deps, id, patch, actor) => {
       await forgetAccountWindows(deps, id);
     }
 
-    if (data.secret === null && row.secret_id) {
+    if (data.secret !== undefined && row.secret_id) {
       await deps.secretsService.release(row.secret_id);
     }
   });
@@ -300,7 +309,7 @@ const update = async (deps, id, patch, actor) => {
 };
 
 /**
- * Deletes an account, and its secret if nothing else uses it.
+ * Deletes an account, and the secret made for it once nothing uses it.
  *
  * @param {AccountsDeps} deps - The store, transactor and secrets service
  * @param {string} id - The account id
@@ -308,13 +317,19 @@ const update = async (deps, id, patch, actor) => {
  */
 const remove = (deps, id) =>
   deps.tx.run(async () => {
-    const row = await getRow(deps, id);
+    const removed = await deps.store.get(
+      'DELETE FROM accounts WHERE id = ? RETURNING secret_id',
+      [id]
+    );
 
-    await deps.store.run('DELETE FROM accounts WHERE id = ?', [id]);
+    if (!removed) {
+      throw notFound(`account ${id} not found`);
+    }
+
     await forgetAccountWindows(deps, id);
 
-    if (row.secret_id) {
-      await deps.secretsService.release(row.secret_id);
+    if (removed.secret_id) {
+      await deps.secretsService.release(removed.secret_id);
     }
   });
 
@@ -450,24 +465,6 @@ const ready = (deps, provider, pinned, recordUse = true) =>
   terms.accountReady(deps, provider, { pinned, recordUse }, bestAccount);
 
 /**
- * Registers how to verify a provider's accounts.
- *
- * @param {AccountsDeps} deps - The testers
- * @param {string} provider - The provider
- * @param {AccountTester} tester - The check
- * @returns {() => void} Unregisters the tester, unless replaced since
- */
-const registerTester = ({ testers }, provider, tester) => {
-  testers.set(provider, tester);
-
-  return () => {
-    if (testers.get(provider) === tester) {
-      testers.delete(provider);
-    }
-  };
-};
-
-/**
  * Verifies an account with its provider's tester, and records the outcome as
  * its last error.
  *
@@ -492,11 +489,16 @@ const test = async (deps, id, stage) => {
   }
 
   const secretValue = await credential(deps, id);
-  return verify(deps, account, tester, {
+  const result = await verify(deps, account, tester, {
     value: secretValue,
     revision: row.credential_revision,
     stage,
   });
+  // A pending login is not in the account's home yet.
+  if (result.ok && !stage) {
+    announceUsable(deps, id);
+  }
+  return result;
 };
 
 /**
@@ -509,7 +511,12 @@ const test = async (deps, id, stage) => {
  */
 export const createAccountsService = (deps, { secrets }) =>
   bindOperations(
-    { ...deps, secretsService: secrets, testers: new Map() },
+    {
+      ...deps,
+      secretsService: secrets,
+      testers: new Map(),
+      usableListeners: new Set(),
+    },
     {
       list,
       get,
@@ -526,6 +533,8 @@ export const createAccountsService = (deps, { secrets }) =>
       resolve,
       pick,
       ready,
+      announceUsable,
+      onUsable,
       registerTester,
       test,
     }

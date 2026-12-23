@@ -107,7 +107,7 @@ export interface Prompter {
 
 /** Where the daemon is reached: its local unix socket, or a remote node over HTTP(S). */
 export type Target =
-  | { kind: 'socket'; socket: string }
+  | { kind: 'socket'; socket: string; timeoutMs?: number }
   | { kind: 'http'; url: string; token: string | null };
 
 export type Query = Record<
@@ -212,7 +212,7 @@ export interface ExportOptions {
 
 /** The subset of `Services` that `applySeed` uses, implemented over the REST API. */
 export type ApiServices = SeedServices & {
-  settings: Pick<Services['settings'], 'entry' | 'get'>;
+  settings: Pick<Services['settings'], 'entry' | 'get' | 'update'>;
 };
 
 export type AgentName = keyof typeof AGENTS;
@@ -272,6 +272,8 @@ export interface ServiceOptions {
   /** Only when it is not `$VESPIARY_HOME/config.yaml`. */
   configFile?: string | null;
   env: NodeJS.ProcessEnv;
+  /** For tests: the machine's resolver configuration. */
+  resolvConf?: string;
 }
 
 export interface SystemctlResult {

@@ -1,18 +1,11 @@
 import { CopyValue } from '../../components/buttons.mjs';
+import { STATUS_LOOKS } from '../../components/checks-list.mjs';
 import { Badge } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { checkStatus } from '../../lib/checks.mjs';
 import { html } from '../../lib/html.mjs';
 
-/** @import { Markup, Tone } from '../../types.d.ts' */
-
-/** The tone of each check status. */
-const TONES = /** @type {Record<string, Tone>} */ ({
-  ok: 'ok',
-  warn: 'warn',
-  fail: 'danger',
-  info: 'info',
-  skip: 'neutral',
-});
+/** @import { Markup } from '../../types.d.ts' */
 
 /**
  * The last test or check of an account or profile, its detail in the badge's
@@ -23,14 +16,11 @@ const TONES = /** @type {Record<string, Tone>} */ ({
  */
 export const CheckBadge = ({ check }) => {
   if (!check) {
-    return html`<${Badge} tone="neutral">Not checked<//>`;
+    return html`<${Badge} tone="neutral">Not tested<//>`;
   }
 
-  return html`<${Badge}
-    tone=${TONES[check.status] ?? 'neutral'}
-    detail=${check.detail}
-    >${check.status}<//
-  >`;
+  const { tone, word } = STATUS_LOOKS[checkStatus(check.status)];
+  return html`<${Badge} tone=${tone} detail=${check.detail}>${word}<//>`;
 };
 
 /**
@@ -43,7 +33,7 @@ export const CheckBadge = ({ check }) => {
 export const PublicKey = ({ value, what }) =>
   html`<div class="stack">
     <p class="small">
-      Add this as ${what} on the host, then run the check. Commits show as
+      Add this as ${what} on the host, then run the test. Commits show as
       verified only once the host lists the key and has verified the email.
     </p>
     <${CopyValue} value=${value} label="Copy public key" />

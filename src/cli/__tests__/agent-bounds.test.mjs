@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, beforeEach, describe, it, mock } from 'node:test';
+
+import { UNIT_METADATA_DENY } from '#core/constants.mjs';
+
+import * as constants from '../constants.mjs';
+
+// An install as root, into a directory of its own.
+const root = await mkdtemp(join(tmpdir(), 'agent-bounds-'));
+const etc = join(root, 'etc');
+const units = join(etc, 'systemd', 'system');
+mock.module('../constants.mjs', {
+  namedExports: { ...constants, ETC_DIR: etc, SYSTEM_UNIT_DIR: units },
+});
+mock.method(/** @type {any} */ (process), 'getuid', () => 0);
+
+const { fakeBin } = await import('./fixtures/cli.mjs');
+const { installService } = await import('../service.mjs');
+const { unitPath } = await import('../systemd.mjs');
+assert.equal(unitPath('system', {}), join(units, 'vespiary.service'));
+
+/** What cron says to a user it lets in, and to one it does not. */
+const OPEN = 'echo "no crontab for nobody" >&2; exit 1';
+const CLOSED =
+  'echo "You (nobody) are not allowed to use this program" >&2; exit 1';
+
+/**
+ * Installs the system units as root would.
+ *
+ * @param {Record<string, string>} [commands] - What stands in for commands
+ * @returns {Promise<string[]>} The hints
+ */
+const install = async (commands = {}) => {
+  const bin = await fakeBin(root, {
+    getent:
+      'case "$2" in vespiary-agent) echo "$2:x:990:990::/nonexistent:/bin/false" ;; *) echo "$2:x:980:980::/srv/vespiary:/bin/sh" ;; esac',
+    systemctl: `case "$*" in
+show*) echo loaded ;;
+daemon-reload) ls "${units}" > "${root}/reloaded" ;;
+"is-active user@990.service") test -e "${root}/active" ;;
+esac`,
+    crontab: 'echo "no crontab for vespiary-agent" >&2; exit 1',
+    setpriv: OPEN,
+    ...commands,
+  });
+  const { hints } = await installService({
+    scope: 'system',
+    user: 'vespiary',
+    home: '/srv/vespiary',
+    listen: { host: '127.0.0.1', port: 7700 },
+    env: { PATH: `${bin}:/usr/bin:/bin` },
+    resolvConf: join(etc, 'resolv.conf'),
+  });
+
+  return hints;
+};
+/** @param {string} name - A file of the test's /etc */
+const read = name => readFile(join(etc, name), 'utf8');
+
+describe('what the agent user starts outside its unit', () => {
+  beforeEach(async () => {
+    await rm(etc, { recursive: true, force: true });
+    await mkdir(units, { recursive: true });
+    await writeFile(join(etc, 'resolv.conf'), 'nameserver 127.0.0.53\n');
+  });
+  after(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('has the metadata addresses closed on its slice before systemd reads the units', async () => {
+    await install();
+    const text = await read('systemd/system/user-990.slice.d/vespiary.conf');
+    assert.equal(text, `[Slice]\n${UNIT_METADATA_DENY}\n`);
+    const reloaded = await readFile(join(root, 'reloaded'), 'utf8');
+    assert.match(reloaded, /^user-990\.slice\.d$/m);
+  });
+
+  it('is named when it already runs, since the line holds only from its next start', async () => {
+    const again = /systemctl restart user@990\.service/;
+    const quiet = await install();
+    assert.doesNotMatch(quiet.join('\n'), again);
+
+    await rm(join(units, 'user-990.slice.d'), { recursive: true });
+    await writeFile(join(root, 'active'), '');
+    const running = await install();
+    assert.match(running.join('\n'), again);
+    const unchanged = await install();
+    assert.doesNotMatch(unchanged.join('\n'), again);
+
+    // An older release's list was shorter.
+    await writeFile(
+      join(units, 'user-990.slice.d', 'vespiary.conf'),
+      '[Slice]\nIPAddressDeny=169.254.0.0/16\n'
+    );
+    const changed = await install();
+    assert.match(changed.join('\n'), again);
+  });
+
+  it('is kept from cron where that is open to every user, and from nothing else', async () => {
+    await install();
+    const listed = await read('cron.deny');
+    assert.equal(listed, 'vespiary-agent\n');
+    const { mode } = await stat(join(etc, 'cron.deny'));
+    assert.equal(mode & 0o777, 0o644);
+    // Without a list only root may use `at`.
+    const files = await readdir(etc);
+    assert.ok(!files.includes('at.deny'));
+  });
+
+  it("leaves cron alone where it is root's or missing: a list would open it to others", async () => {
+    for (const setpriv of [CLOSED, 'echo "crontab: not found" >&2; exit 127']) {
+      await install({ setpriv });
+      const files = await readdir(etc);
+      assert.ok(!files.includes('cron.deny'), setpriv);
+    }
+  });
+
+  it('goes on a line of its own in lists that exist, once', async () => {
+    await writeFile(join(etc, 'cron.deny'), 'guest');
+    await writeFile(join(etc, 'at.deny'), 'guest\n');
+    await install({ setpriv: CLOSED });
+    await install({ setpriv: CLOSED });
+    for (const name of ['cron.deny', 'at.deny']) {
+      const listed = await read(name);
+      assert.equal(listed, 'guest\nvespiary-agent\n', name);
+    }
+  });
+
+  it('has a crontab from before named, since cron goes on with it', async () => {
+    const without = await install();
+    assert.ok(!without.some(hint => hint.includes('crontab')));
+    const hints = await install({ crontab: 'echo "* * * * * true"' });
+    assert.ok(
+      hints.some(hint => hint.includes('crontab -r -u vespiary-agent'))
+    );
+  });
+
+  it('does not stop the install when a list cannot be written', async () => {
+    await mkdir(join(etc, 'cron.deny'));
+    const hints = await install();
+    assert.ok(hints.some(hint => hint.includes('from cron and at')));
+    const unit = await read('systemd/system/vespiary.service');
+    assert.match(unit, /^\[Unit\]/);
+  });
+
+  it('gets nothing from an install that is refused for its nameserver', async () => {
+    await writeFile(join(etc, 'resolv.conf'), 'nameserver 169.254.169.254\n');
+    await assert.rejects(install(), /169\.254\.169\.254/);
+    const files = await readdir(units);
+    assert.deepEqual(files, []);
+  });
+});

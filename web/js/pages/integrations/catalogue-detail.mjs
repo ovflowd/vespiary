@@ -1,6 +1,8 @@
 import { needsSignIn } from '../../components/account-status.mjs';
-import { ActionButton, IconButton } from '../../components/buttons.mjs';
+import { ActionMenu } from '../../components/action-menu.mjs';
+import { ActionButton } from '../../components/buttons.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { MarketplaceDetail } from '../../components/marketplace.mjs';
 import { Badge, DataTable, Time } from '../../components/ui.mjs';
 import {
@@ -12,6 +14,7 @@ import { html } from '../../lib/html.mjs';
 import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
+import { settingsPath } from '../../lib/settings-search.mjs';
 import { methodsFor, HINTS } from '../git/account-form.mjs';
 import { Activity } from './activity.mjs';
 import { RemoveAction } from './card.mjs';
@@ -37,6 +40,7 @@ export const listing = (kind, connections, count) => {
     license: 'BUSL-1.1 · Vespiary adapter',
     icon: kind.kind,
     name: kind.label,
+    mark: 'builtIn',
     category: kind.group,
     description: info.description,
     tags: [info.tag, ...(kind.signIn ? ['Sign-in'] : [])],
@@ -57,17 +61,20 @@ const Connection = ({ connection, reload, onSignIn }) => {
     <strong class="truncate">${connection.name}</strong>
     <${Badge} tone=${status.tone}>${status.label}<//>
     <span class="connection-actions">
-      ${
-        connection.signIn &&
-        connection.status !== 'disabled' &&
-        html`<${IconButton}
-          icon="login"
-          label=${`${label} ${connection.name}`}
-          tooltip=${label}
-          onClick=${() => onSignIn(connection)}
-        />`
-      }
-      <${RemoveAction} compact item=${connection} reload=${reload} />
+      <${ActionMenu} label=${`More actions for ${connection.name}`}>
+        ${
+          connection.signIn &&
+          connection.status !== 'disabled' &&
+          html`<button
+            type="button"
+            class="small ghost"
+            onClick=${() => onSignIn(connection)}
+          >
+            <${Icon} name="login" />${label}
+          </button>`
+        }
+        <${RemoveAction} item=${connection} reload=${reload} />
+      <//>
     </span>
     <span class="small muted">
       ${connection.detail}${connection.checkedAt ? html` · checked <${Time} at=${connection.checkedAt} />` : null}
@@ -183,6 +190,22 @@ const ModeTable = ({ kind }) => {
 };
 
 /**
+ * @param {any} kind - Catalogue entry
+ * @param {()=>void} onAdd - Open setup
+ * @param {string} [url] - Provider key creation page
+ * @returns {Markup} Setup controls
+ */
+const connectionActions = (kind, onAdd, url) => {
+  const verb =
+    LOCAL_KINDS.has(kind.kind) || kind.group === 'ci' ? 'Configure' : 'Add';
+  return html`<${ActionButton} class="primary" onClick=${onAdd}
+      >${`${verb} ${kind.label}`}<//
+    >
+    ${url ? html`<a class="button" href=${url} target="_blank" rel="noopener noreferrer">Create key</a>` : null}
+    <${CliCommands} commands=${[kind.add]} />`;
+};
+
+/**
  * @param {{kind:any,connections:any[]|null,reload:()=>void,onAdd:()=>void,onSignIn:(item:any)=>void}} props - Connection controls
  * @returns {Markup} Setup modes and installed instances
  */
@@ -201,7 +224,7 @@ export const IntegrationDetail = ({
   const local = LOCAL_KINDS.has(kind.kind);
   return html`<${MarketplaceDetail}
     item=${item}
-    action=${html`<${ActionButton} class="primary" onClick=${onAdd}>${local || kind.group === 'ci' ? 'Configure' : 'Add'} ${kind.label}<//><${CliCommands} commands=${[kind.add]} />`}
+    action=${connectionActions(kind, onAdd, provider?.createKeyUrl)}
     metadata=${html`<div class="stack">
       <a href="https://github.com/ovflowd/vespiary/tree/main/src/integrations"
         >Vespiary · BUSL-1.1 ↗</a
@@ -242,6 +265,7 @@ export const IntegrationDetail = ({
           </ol>`
         : null
     }
+    ${kind.kind === 'perplexity' ? html`<p>Enable Perplexity in <a href=${href(settingsPath('providers', 'perplexity'))}>provider settings</a> before running jobs. Use <strong>Test</strong> on its card under Installed to check the key without running a job.</p>` : null}
     ${local ? html`<a href=${href(`/integrations/models?category=${kind.kind}`)}>Browse models</a>` : null}
   <//>`;
 };

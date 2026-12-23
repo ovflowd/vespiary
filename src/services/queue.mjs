@@ -7,6 +7,7 @@ import {
   reclaimExpired,
 } from './queue/active.mjs';
 import { holds, jobHold } from './queue/holds.mjs';
+import { setNode } from './queue/job-node.mjs';
 import { lease } from './queue/lease.mjs';
 import { list, page } from './queue/listing.mjs';
 import {
@@ -63,6 +64,7 @@ export const createQueueService = (deps, services, options = {}) =>
     },
     {
       setModel,
+      setNode,
       enqueue,
       list,
       page,

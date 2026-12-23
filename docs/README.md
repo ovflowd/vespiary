@@ -26,6 +26,7 @@ the reference lists every command, setting and route.
 - [Memories](memories.md) for shared, project and personal job context
 - [Providers](providers.md): the agent CLIs that can be the orchestrator or the swarm, and their
   [accounts](providers.md#accounts)
+- [Perplexity](providers-perplexity.md): API key setup and supported sign-in methods
 - [Issues and chat references](issues.md): link jobs, look up issues and mention people.
 - [Dashboard Markdown](markdown.md): formatting messages, memories, and job results.
 - [Chat](messaging.md): [dashboard chat](dashboard.md#chat), [Telegram](messaging.md#telegram),

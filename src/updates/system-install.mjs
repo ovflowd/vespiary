@@ -1,7 +1,8 @@
-import { chmod, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { invalid, unavailable } from '#core/errors.mjs';
+import { lstatOrNull, writeFileAtomic } from '#core/fs.mjs';
 import { commandFailure } from '#core/process.mjs';
 
 import {
@@ -226,7 +227,8 @@ const runAll = async (commands, options) => {
 
 /**
  * Writes an install plan's folders and files as root, then runs its
- * commands.
+ * commands. Each file takes the place of the one before in one step, so the
+ * rule never stands without the unit.
  *
  * @param {SystemInstallPlan} plan - The plan
  * @param {ApplyOptions} options - Where `/` is and how to run commands
@@ -247,15 +249,14 @@ export const applySystemUpdatesInstall = async (plan, options) => {
     const path = join(root, file.path);
 
     await mkdir(dirname(path), { recursive: true, mode: 0o755 });
-    await rm(path, { force: true });
-    await writeFile(path, file.content, { mode: file.mode, flag: 'wx' });
+    await writeFileAtomic(path, file.content, { mode: file.mode });
     await chmod(path, file.mode);
   }
 
   await runAll(plan.commands, options);
 };
 
-/** Every file an install writes, and the helper's last result. */
+/** Every file an install writes, the rule first, and the helper's last result. */
 export const SYSTEM_UPDATE_INSTALLED_FILES = Object.freeze([
   SYSTEM_UPDATE_FILES.polkit,
   SYSTEM_UPDATE_FILES.unit,
@@ -269,6 +270,36 @@ export const SYSTEM_UPDATE_INSTALLED_FILES = Object.freeze([
   SYSTEM_UPDATE_FILES.result,
 ]);
 
+/** What makes polkit forget a rule that is gone. */
+export const FORGET_RULE = Object.freeze([
+  'systemctl',
+  'try-restart',
+  'polkit.service',
+]);
+
+/**
+ * Takes the polkit rule out first. An empty unit file, which masks the unit,
+ * holds the name until polkit has forgotten the rule.
+ *
+ * @param {ApplyOptions} options - Where `/` is and how to run commands
+ * @returns {Promise<void>}
+ */
+const removeRule = async options => {
+  const root = options.root ?? '/';
+  const rule = join(root, SYSTEM_UPDATE_FILES.polkit);
+  const there = await lstatOrNull(rule);
+
+  if (!there) {
+    return;
+  }
+
+  await writeFileAtomic(join(root, SYSTEM_UPDATE_FILES.unit), '', {
+    mode: 0o644,
+  });
+  await rm(rule, { force: true });
+  await runAll([[...FORGET_RULE]], options);
+};
+
 /**
  * Takes out everything an install wrote, the last result included. Folders
  * other installs share are kept unless empty.
@@ -279,6 +310,8 @@ export const SYSTEM_UPDATE_INSTALLED_FILES = Object.freeze([
 export const removeSystemUpdates = async options => {
   const root = options.root ?? '/';
   const files = [...SYSTEM_UPDATE_INSTALLED_FILES];
+
+  await removeRule(options);
 
   for (const file of files) {
     await rm(join(root, file), { force: true });

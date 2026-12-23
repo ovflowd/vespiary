@@ -1,5 +1,5 @@
 import { isVespiaryError } from '#core/errors.mjs';
-import { every } from '#core/schedule.mjs';
+import { every, stopTimers } from '#core/schedule.mjs';
 import { pushJob } from '#executor/push-job.mjs';
 
 import { startObserver } from './ci/observer.mjs';
@@ -11,6 +11,7 @@ import { refreshPulls } from './delivery.mjs';
 import { createDeviceFlows } from './device.mjs';
 import { inspectPlaces } from './followup-places.mjs';
 import { hostDeps } from './host-deps.mjs';
+import { inspectLanded } from './landed-work.mjs';
 import { tick } from './processor.mjs';
 import { registerGitRoutes } from './routes.mjs';
 
@@ -61,11 +62,12 @@ export const migrateExecutorIdentity = async ctx => {
   await ctx.services.kv.set(namespace, key, { at: ctx.clock.now() });
 };
 
-/** @param {ModuleContext} ctx - Daemon */
-const pollQueue = ctx =>
+/** @param {ModuleContext} ctx - Daemon
+ * @param {AbortSignal} signal - Ends the pass under way */
+const pollQueue = (ctx, signal) =>
   every(
     15000,
-    () => tick(ctx),
+    () => tick(ctx, signal),
     err => ctx.log.warn({ err }, 'Merge queue failed')
   );
 
@@ -96,6 +98,20 @@ const pollFollowups = ctx =>
     err => ctx.log.warn({ err }, 'Could not check the review follow-ups')
   );
 
+/** @param {ModuleContext} ctx - Daemon */
+const pollLoops = ctx =>
+  every(
+    60000,
+    async () => {
+      if (ctx.isLeader()) {
+        await ctx.services.reviews.endFinished(sites =>
+          inspectLanded(ctx, sites)
+        );
+      }
+    },
+    err => ctx.log.warn({ err }, 'Could not check the waiting review loops')
+  );
+
 /**
  * The `git` module: accounts, profiles and mappings for the dashboard and
  * CLI, device sign-ins, job signing, and the grants satellites ask for.
@@ -106,10 +122,9 @@ const pollFollowups = ctx =>
 export const createGitModule = (options = {}) => {
   /** @type {DeviceFlows | null} */
   let devices = null;
-  /** @type {NodeJS.Timeout | undefined} */
-  let timer;
-  /** @type {NodeJS.Timeout|undefined} */ let ciTimer;
-  /** @type {NodeJS.Timeout[]} */ let polls = [];
+  /** @type {NodeJS.Timeout[]} */
+  let timers = [];
+  let stopping = new AbortController();
 
   return {
     name: 'git',
@@ -126,11 +141,12 @@ export const createGitModule = (options = {}) => {
         await migrateExecutorIdentity(ctx);
         await sweepCliLogins(ctx.services, ctx.paths.home);
         const deps = { services: ctx.services, host: hostDeps(ctx, options) };
-        ciTimer = startObserver({ ...ctx, host: deps.host });
+        stopping = new AbortController();
+        const observer = startObserver({ ...ctx, host: deps.host });
         /** Report store failures without including credential details. */
         const warn = () =>
           ctx.log.warn('could not list git accounts for CLI refresh');
-        timer = every(
+        const refresh = every(
           CLI_REFRESH_MS,
           async () => {
             await refreshCliAccounts(deps);
@@ -148,25 +164,27 @@ export const createGitModule = (options = {}) => {
           }
         };
         void resume();
-        polls = [
+        timers = [
+          observer,
+          refresh,
           pollReviews(ctx),
           pollFollowups(ctx),
-          pollQueue(ctx),
+          pollLoops(ctx),
+          pollQueue(ctx, stopping.signal),
           pollIssues(ctx),
         ];
       }
     },
 
     /**
-     * Stops the device sign-ins' timers.
+     * Stops the device sign-ins and the timers, once their runs ended.
      *
      * @returns {Promise<void>}
      */
     async stop() {
-      polls.forEach(clearInterval);
-      clearInterval(ciTimer);
       devices?.stop();
-      clearInterval(timer);
+      stopping.abort();
+      await stopTimers(timers);
     },
 
     /**

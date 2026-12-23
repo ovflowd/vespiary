@@ -1,4 +1,5 @@
 import { idParams } from '#api/helpers.mjs';
+import { nodeBody } from '#api/routes/queue-node.mjs';
 import {
   againBody,
   cancelBody,
@@ -54,7 +55,7 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary: 'List the queue',
     description:
-      'Leased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.',
+      'Leased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names up to five jobs that wait for one node: `signedOut` when their provider is signed out there, `bound` when their work is saved only there, and `movable` when another node could run them. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.',
     roles: READ,
     projects: 'scoped',
     query: listQuery,
@@ -162,6 +163,18 @@ ${HELD} A job held for such an approval that was never granted can be rerun only
     action: 'queue',
     params: idParams,
     body: modelPatchSchema,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/node`,
+    id: 'setJobNode',
+    tag: 'Queue',
+    summary: 'Choose the node of a waiting job',
+    description:
+      'For a queued or parked job. `null` lets any node take it. The choice stays until somebody changes it. A model the job had only because its old node prefers it is replaced. A job whose work is saved only on its node cannot leave it (409).',
+    roles: ADMIN,
+    params: idParams,
+    body: nodeBody,
   },
   {
     method: 'POST',

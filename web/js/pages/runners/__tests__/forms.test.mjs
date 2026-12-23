@@ -642,9 +642,9 @@ const cardButtons = (kind, desired) =>
 describe('pool cards', () => {
   it('offer the actions of a kind the API lists', () => {
     assert.deepEqual(cardButtons(listed('claude'), 'running'), [
-      'Configure',
       'Drain',
       'Restart orchestrator',
+      'Configure',
       'Stop',
       'Drain',
       'End session',

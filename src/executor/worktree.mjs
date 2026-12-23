@@ -3,10 +3,12 @@ import { basename, dirname, join } from 'node:path';
 import { pathExists } from '#core/fs.mjs';
 
 import { chooseBranch, resolveBase, resolveCommit } from './branches.mjs';
+import { addCheckout, dropDeletedCheckouts } from './checkouts.mjs';
 import { loadFiles, mkdirShared } from './clone.mjs';
-import { GIT_TIMEOUTS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
+import { commitById } from './git.mjs';
 import { isIntegration } from './integration-job.mjs';
+import { hasChanges } from './stage-files.mjs';
 
 export { syncClone, loadFiles, locateFolder, commonDirOf } from './clone.mjs';
 
@@ -183,7 +185,7 @@ const addBranchWorktree = async (context, request, baseCommit) => {
     throw new PermanentJobError(`fix destination ${branch} is occupied`);
   }
 
-  let start = upstream ? `refs/remotes/origin/${branch}` : baseCommit;
+  let start = upstream ?? baseCommit;
   if (!local && !upstream) {
     start = await continuationStart(
       context,
@@ -193,9 +195,9 @@ const addBranchWorktree = async (context, request, baseCommit) => {
   }
   await loadFiles(context, repoDir, [local ?? start, baseCommit], auth);
   const args = local
-    ? ['worktree', 'add', worktree, branch]
-    : ['worktree', 'add', '-b', branch, worktree, start];
-  await context.run(args, context.at(repoDir, GIT_TIMEOUTS.worktreeAdd));
+    ? [worktree, branch]
+    : ['-b', branch, worktree, commitById(start)];
+  await addCheckout(context, request, args);
 
   return branch;
 };
@@ -206,9 +208,7 @@ const addBranchWorktree = async (context, request, baseCommit) => {
  */
 const prepareDirectory = async (context, { worktree, repoDir }) => {
   await mkdirShared(context, dirname(worktree));
-  // A worktree directory deleted by hand leaves a stale registration that
-  // blocks `worktree add`.
-  await context.probe(['worktree', 'prune'], context.at(repoDir));
+  await dropDeletedCheckouts(context, repoDir);
 };
 
 /**
@@ -224,10 +224,8 @@ const addDetached = async (context, request, baseCommit, compared = []) => {
   await loadFiles(context, repoDir, [baseCommit, ...compared], auth).catch(() =>
     loadFiles(context, repoDir, [baseCommit], auth)
   );
-  await context.run(
-    ['worktree', 'add', '--detach', worktree, baseCommit],
-    context.at(repoDir, GIT_TIMEOUTS.worktreeAdd)
-  );
+  const start = commitById(baseCommit);
+  await addCheckout(context, request, ['--detach', worktree, start]);
 };
 
 /**
@@ -371,11 +369,10 @@ async function pinnedReview(context, request, gitDir, existing) {
     throw new PermanentJobError(`expected detached review at ${baseCommit}`);
   }
   if (existing) {
-    const changes = await context.run(
-      ['status', '--porcelain', '--untracked-files=no'],
-      options
-    );
-    if (changes.trim()) {
+    const changed = await hasChanges(context, options, [
+      '--untracked-files=no',
+    ]);
+    if (changed) {
       throw new PermanentJobError('retained review has tracked changes');
     }
   }

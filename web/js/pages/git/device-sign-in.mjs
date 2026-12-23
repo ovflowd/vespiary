@@ -12,11 +12,12 @@ import {
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { GitLoginTool } from '../../components/login-tool.mjs';
 import { useQrCode } from '../../components/qr-code.mjs';
+import { SignInResult } from '../../components/sign-in-result.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { usePoll } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { loginStatus } from '../../lib/login.mjs';
+import { loginEnded, loginStatus } from '../../lib/login.mjs';
 import { toastError } from '../../lib/toast.mjs';
 import {
   createWithDraft,
@@ -75,11 +76,11 @@ const useFollow = (session, update) => {
  * The code to enter, while the sign-in waits, with the link's QR code for a
  * phone, and its outcome.
  *
- * @param {{ session: any, onDone: () => void }} props - The session and the
- * close handler
+ * @param {{ session: any, onDone: () => void, onRetry: () => void }} props - The
+ * session, the close handler and what starts over
  * @returns {Markup} The status
  */
-const Waiting = ({ session, onDone }) => {
+const Waiting = ({ session, onDone, onRetry }) => {
   const qr = useQrCode(
     session.state === 'waiting' ? session.verificationUri : null,
     signal =>
@@ -94,21 +95,25 @@ const Waiting = ({ session, onDone }) => {
       toastError(error);
     }
   }, onDone);
-  const waiting = session.state === 'waiting';
-  const status = loginStatus(session);
+  if (loginEnded(session)) {
+    return html`<${DeviceSignInLayout}
+      ><${SignInResult}
+        session=${session}
+        done=${`Signed in to ${session.host}`}
+        onClose=${onDone}
+        onRetry=${onRetry}
+    /><//>`;
+  }
 
   return html`<${DeviceSignInLayout}
-    status=${{ ...status, label: session.state, text: waiting ? 'Confirm sign-in on the host.' : status.text }}
-    url=${waiting ? session.verificationUri : null}
+    status=${{ ...loginStatus(session), label: session.state, text: 'Confirm sign-in on the host.' }}
+    url=${session.verificationUri}
     qr=${qr}
-    code=${waiting ? session.userCode : null}
+    code=${session.userCode}
   >
-    ${session.state === 'done' ? html`<p>The account is saved.</p>` : null}
     ${session.detail ? html`<p class="muted small">${session.detail}</p>` : null}
     <${SubmitForm} submission=${cancel}>
-      <${FormActions}>
-        ${waiting ? html`<button type="submit">Cancel</button>` : html`<button type="button" class="primary" onClick=${onDone}>Done</button>`}
-      <//>
+      <${FormActions}><button type="submit">Cancel</button><//>
     <//>
   <//>`;
 };
@@ -146,15 +151,19 @@ export const ClientIdField = ({ method, hostType, value, onInput }) => {
  * A started sign-in, followed until it ends: the code to enter, then how it
  * ended.
  *
- * @param {{ session: any, onDone: () => void }} props - The started session
- * and the close handler
+ * @param {{ session: any, setSession: (session: null) => void, onDone: () => void }} props - The
+ * started session, its setter to start over, and the close handler
  * @returns {Markup} The status
  */
-export const DeviceProgress = ({ session, onDone }) => {
+export const DeviceProgress = ({ session, setSession, onDone }) => {
   const [current, setCurrent] = useState(session);
   useFollow(current, setCurrent);
 
-  return html`<${Waiting} session=${current} onDone=${onDone} />`;
+  return html`<${Waiting}
+    session=${current}
+    onDone=${onDone}
+    onRetry=${() => setSession(null)}
+  />`;
 };
 
 /**
@@ -303,7 +312,7 @@ export const DeviceSignIn = ({ account, onDone }) => {
     setSession
   );
   if (session) {
-    return html`<${DeviceProgress} session=${session} onDone=${onDone} />`;
+    return html`<${DeviceProgress} ...${{ session, setSession, onDone }} />`;
   }
 
   return html`<${SubmitForm} class="stack device-dialog" submission=${submit}>

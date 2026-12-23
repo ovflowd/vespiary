@@ -118,6 +118,9 @@ describe('provider chips', () => {
     await using daemon = await startTestDaemon({
       modules: [createProvidersModule()],
     });
+    await daemon.services.settings.update('providers', {
+      perplexity: { enabled: true },
+    });
     const response = await daemon.adminFetch('/api/v1/providers');
     const data = await response.json();
     const responseStatus = {
@@ -161,6 +164,7 @@ describe('provider chips', () => {
       modules: [createProvidersModule()],
     });
     const { projects, settings, queue } = daemon.services;
+    await settings.update('providers', { perplexity: { enabled: true } });
     const provider = 'perplexity';
     const model = 'anthropic/claude-sonnet-5';
     await settings.update('swarm', {

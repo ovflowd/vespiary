@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 import { digest } from '#git/queue-policy.mjs';
+import { fingerprint } from '#services/ci.mjs';
 import { followupOutcomes, refOf } from '#services/review/followup-rules.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
@@ -699,6 +700,56 @@ for (const driver of DRIVERS) {
     ]);
     const [check] = await listed(t, 'checks');
     assert.equal(check.dismissalReason, 'Nobody reported it again for 30 days');
+  });
+
+  it(`closes known problems once all of CI passes on the branch (${driver})`, async () => {
+    await using t = await services();
+    const { ci, projects, followups } = t.services;
+    const check = outside('check', { class: 'failing-check' });
+    await reviewed(t, [check, outside('other')]);
+    await t.store.run(
+      "UPDATE projects SET source='https://github.com/acme/demo.git', source_kind='git', default_branch='main'"
+    );
+    const project = await projects.get('demo');
+    const { id } = project;
+    /** @param {'passing'|'unknown'} state @param {number[]} starts */
+    const observe = async (state, starts) => {
+      await ci.schedule(id);
+      const watches = await ci.due();
+      const watch = watches.find(item => !item.target);
+      assert.ok(watch);
+      const runs = starts.map((start, i) => ({
+        id: i + 1,
+        kind: /** @type {const} */ ('workflow'),
+        name: `Run ${i}`,
+        url: '',
+        end: start,
+        state: /** @type {const} */ ('passing'),
+        failures: [],
+        start,
+      }));
+      const current = { sha: head, state, runs, failures: [] };
+      const config = fingerprint(project);
+      await ci.save(watch, { config, branch: 'main', current }, null);
+      await pass(t);
+      const [item] = await listed(t, 'checks');
+      return item.dismissalReason;
+    };
+    const before = t.clock.now() - 1;
+    const old = await observe('passing', [before, t.clock.now() + 1]);
+    assert.equal(old, null, 'one run is older than the report');
+    const after = t.clock.now();
+    const partial = await observe('unknown', [after]);
+    assert.equal(partial, null, 'nobody knows whether all of it passes');
+    const green = await observe('passing', [after, after]);
+    assert.equal(green, `CI passes on main at ${head.slice(0, 7)}`);
+    const counts = await followups.checks(all);
+    assert.equal(counts.get(id), undefined);
+    await assertClosed(t, [['other', null]]);
+
+    await reviewed(t, [check], { branch: 'again' });
+    const [reported] = await listed(t, 'checks');
+    assert.equal(reported.dismissedAt, null, 'it fails after all');
   });
 
   it(`closes a follow-up once the work its reviewer calls the fix has landed (${driver})`, async () => {

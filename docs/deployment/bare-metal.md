@@ -15,6 +15,7 @@ As root, download the tarball from the [GitHub release](https://github.com/ovflo
 and check its checksum before installing it.
 
 Before installing Vespiary by hand with npm, run `umask go-w` so its hooks pass permission checks.
+Set `NODE_DISABLE_COMPILE_CACHE=1` when root runs npm.
 
 To also verify build provenance for the release workflow and tag, change `verify_provenance`
 to `yes` in the block below. This option requires an authenticated GitHub CLI.
@@ -23,7 +24,8 @@ add `--predicate-type https://spdx.dev/Document/v2.3` to the `gh` command.
 
 ```sh
 # Node.js 24.12 or later from your distribution or nodejs.org, then:
-apt-get install -y git tmux bubblewrap       # for parent reviews and Codex's sandbox
+export NODE_DISABLE_COMPILE_CACHE=1
+apt-get install -y git tmux bubblewrap       # Git 2.43 or later; Bubblewrap for its sandbox, reviews and Codex
 apt-get install -y libatomic1                # Node.js 26 from nodejs.org needs it
 version=0.1.0
 verify_provenance=no
@@ -57,6 +59,7 @@ only links to the clone.
 ```sh
 git clone https://github.com/ovflowd/vespiary.git /usr/local/src/vespiary
 cd /usr/local/src/vespiary
+export NODE_DISABLE_COMPILE_CACHE=1
 npm pack --ignore-scripts && npm install --global ./vespiary-*.tgz && rm vespiary-*.tgz
 ```
 
@@ -79,6 +82,25 @@ unit, not from either file.
 `vespiary install agents` works with npm 12 as is: it lets each agent's package run its own install
 script, which npm 12 otherwise blocks, and no other.
 
+### Git version
+
+The primary, every member and every satellite that runs jobs need Git 2.43 or later. Ubuntu 24.04
+and Debian 13 have it. On Ubuntu 22.04, which has 2.34, install the current version from the
+[Git maintainers' PPA](https://git-scm.com/install/linux) as root:
+
+```sh
+apt-get install -y software-properties-common
+add-apt-repository -y ppa:git-core/ppa
+apt-get install -y git
+systemctl restart vespiary
+```
+
+Debian 12 has 2.39 and no newer package, so upgrade it to Debian 13.
+
+With an older Git the daemon still starts, runs jobs and takes updates, but it raises an alert and
+`vespiary doctor` warns, because the merge queue cannot land work. Before Git 2.38, finished work
+whose target branch moved is not pushed either, and its reviews fail.
+
 ## Codex's sandbox on Ubuntu
 
 Ubuntu 24.04 and later let only programs with an AppArmor profile create user namespaces
@@ -87,6 +109,10 @@ then fails with `bwrap: setting up uid map: Permission denied`. Run `vespiary do
 happens, it prints the two commands that install the profile
 [`deploy/apparmor/bwrap`](../../deploy/apparmor/bwrap) from the installed package. Run them as root.
 The profile lets `/usr/bin/bwrap` create user namespaces and changes nothing else.
+
+With the agent user, the daemon's Git [needs bubblewrap
+too](../security.md#git-on-the-work-of-jobs): no job starts on the node until the profile is there.
+Install it before you upgrade from 0.3.0-rc.5 or older.
 
 The profile needs AppArmor 4 (`abi <abi/4.0>`), which every distribution with the restriction has.
 `vespiary doctor` runs bubblewrap as the agent user, through the agent launcher, and says whether
@@ -160,6 +186,9 @@ systemctl daemon-reload
 vespiary install gpu --user vespiary-agent --docker rootless
 ```
 
+Reviews run in a [sandbox](../providers.md) that hides this socket, because Docker leads out of it.
+Their checks cannot start containers.
+
 Docker's own packages put `dockerd-rootless-setuptool.sh` on `PATH`; a distribution's Docker
 package may keep it elsewhere or leave it out. Pick a subordinate id range no other user has
 (`/etc/subuid`). If the setup tool stops with a
@@ -191,8 +220,9 @@ vespiary install service --systemd-system --user vespiary --home /var/lib/vespia
 journalctl -u vespiary -f
 ```
 
-Add `--print` to see the unit first, and `--print socket` for its socket. It runs the daemon as
-`vespiary` with systemd's sandboxing and a raised open-file limit, and enables
+Add `--print` to see the unit first, and `--print socket` for its socket. Without `--user` it keeps
+the installed unit's account, or takes the owner of the data directory, and never root. It runs the
+daemon as `vespiary` with systemd's sandboxing and a raised open-file limit, and enables
 `vespiary-agent.socket`, which starts each job as a `vespiary-agent@.service` unit.
 [`deploy/systemd`](../../deploy/systemd) has the same units for configuration management, starting
 `vespiary` from `PATH`. These settings in them matter:
@@ -237,6 +267,79 @@ Without root, `install service` writes a user unit with no sandboxing, the same 
 To stop the daemon for good, stop both units (`systemctl stop vespiary.socket vespiary`): with the
 socket still up, the next request to the port starts the daemon again. Without systemd (Docker,
 Kubernetes, a shell), the daemon binds the address itself, as before.
+
+### Cloud VMs
+
+The system units reach no [cloud metadata service](../security.md#cloud-metadata), nor anything else
+in `169.254.0.0/16`. A satellite joined over a direct cable needs another address. Two more things
+follow on a cloud VM.
+
+**Names.** Google Cloud and Oracle Cloud (169.254.169.254), AWS (169.254.169.253) and Azure
+(168.63.129.16) answer DNS at such addresses too. That works where systemd-resolved asks them and
+programs ask it on 127.0.0.53, as on Ubuntu. Where `/etc/resolv.conf` names only the cloud's address,
+the daemon and its jobs would find no host, so `vespiary install service --systemd-system` stops and
+`vespiary doctor` fails. Put systemd-resolved in between, as root, then run the install again. This
+is for Debian. Use `dnf install` on Fedora and RHEL, and leave that line out where systemd-resolved
+is part of systemd, as on Arch:
+
+```sh
+server=$(awk '$1 == "nameserver" && $2 !~ /^127/ { print $2; exit }' /etc/resolv.conf) &&
+  [ -n "$server" ] &&
+  mkdir -p /etc/systemd/resolved.conf.d &&
+  printf '[Resolve]\nDNS=%s\n' "$server" > /etc/systemd/resolved.conf.d/cloud.conf &&
+  apt-get install -y systemd-resolved &&
+  systemctl enable systemd-resolved &&
+  systemctl restart systemd-resolved &&
+  resolvectl query github.com &&
+  ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+```
+
+The last line switches the machine over, so it runs only once systemd-resolved has answered. Names
+from a `search` line go into `cloud.conf` as `Domains=`. If a DHCP client keeps rewriting
+`/etc/resolv.conf`, have it hand its servers to systemd-resolved instead. Any other resolver on
+127.0.0.1 does as well.
+
+**Processes outside the units.** The install bounds what `vespiary-agent` starts there: the line is
+on the user's slice, and the user is in `/etc/cron.deny`. Run it again after you install cron or
+`at`. What the daemon's user runs outside `vespiary.service` is not covered: jobs without an agent
+user and with lingering on, a user unit, its own cron jobs. Put the line on that user's slice, as
+root, and on `vespiary-agent`'s if you installed the units by hand. It then holds for everything the
+user runs, a login included:
+
+```sh
+uid=$(id -u vespiary) &&
+  mkdir -p "/etc/systemd/system/user-$uid.slice.d" &&
+  cat > "/etc/systemd/system/user-$uid.slice.d/vespiary.conf" <<'END' &&
+[Slice]
+IPAddressDeny=169.254.0.0/16 fe80::a9fe:a9fe/128 fd00:ec2::254/128 fd20:ce::254/128 fd00:c1::a9fe:a9fe/128 100.100.100.200/32 168.63.129.16/32
+END
+  systemctl daemon-reload
+```
+
+What already runs on such a slice still reaches the service until it starts again: run
+`systemctl restart user@<uid>.service`, which also restarts rootless Docker and its containers, or
+log out and in. The installer says so where that is needed for `vespiary-agent`.
+
+For cron, list the user in `/etc/cron.deny`, on Debian and Ubuntu also when the file is missing. Do not
+create `/etc/at.deny`: without it only root may use `at`, and a new one opens it to everybody it
+doesn't list. Or match the users in the host's firewall (`meta skuid` in nftables), which covers both.
+
+### A daemon that runs as root
+
+Everybody who may use such a daemon, its orchestrator and its jobs has root's rights. To give it an
+account of its own, create the user as in [Install](#install), without `--create-home` when its home
+is to be the data directory. Then, as root, with the present data directory in place of
+`/root/.local/share/vespiary`:
+
+```sh
+systemctl stop vespiary.socket vespiary
+mv /root/.local/share/vespiary /var/lib/vespiary   # an account cannot use a folder below /root
+chown -R vespiary: /var/lib/vespiary
+vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary
+```
+
+`/var/lib/vespiary` must not exist before the move. Paths in `config.yaml` that name the old folder
+need the new one.
 
 ## System package updates
 
@@ -398,12 +501,13 @@ Back up as well:
 Clones and worktrees can be fetched again.
 
 To restore a SQLite copy, stop the daemon first, and remove the `-wal` and `-shm` of the database it
-replaces, which SQLite would otherwise apply to the copy:
+replaces, which SQLite would otherwise apply to the copy. Both folders belong to `vespiary`, so the
+copy is made as that user:
 
 ```sh
 systemctl stop vespiary.socket vespiary
-install -o vespiary -g vespiary -m 0600 /var/backups/vespiary/vespiary-2026-12-18.db /var/lib/vespiary/vespiary.db
-rm -f /var/lib/vespiary/vespiary.db-wal /var/lib/vespiary/vespiary.db-shm
+runuser -u vespiary -- install -m 0600 /var/backups/vespiary/vespiary-2026-12-18.db /var/lib/vespiary/vespiary.db
+runuser -u vespiary -- rm -f /var/lib/vespiary/vespiary.db-wal /var/lib/vespiary/vespiary.db-shm
 systemctl start vespiary.socket vespiary
 ```
 

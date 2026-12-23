@@ -1,4 +1,4 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 
 import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
@@ -14,7 +14,7 @@ import { agentAccess, gateCommand } from './agent-access.mjs';
 import { deliver } from './catalog.mjs';
 import { gateSpec, invocationChecks } from './completion-gate.mjs';
 import { PermanentJobError } from './errors.mjs';
-import { chmodNoFollow } from './files.mjs';
+import { chmodNoFollow, claimFolder } from './files.mjs';
 import { agentGit, grantSigningConfig } from './git-access.mjs';
 import { gpuEnv, gpuGrant, wantsGpu } from './gpu.mjs';
 import { isIntegration } from './integration-job.mjs';
@@ -26,13 +26,18 @@ import {
   writeLaunchSpec,
 } from './launch-files.mjs';
 import { promptText } from './prompt.mjs';
-import { repositoryIdentity } from './publish.mjs';
+import { removeTree } from './remove-tree.mjs';
 import { repairWorkspace } from './repair-workspace.mjs';
 import { parentReview, reviewCwd } from './review-export.mjs';
+import {
+  handedInstructions,
+  trustedInstructions,
+} from './review-instructions.mjs';
 import { attemptScratch } from './review-scratch.mjs';
 import { bestEffort } from './runtime.mjs';
-import { prepareSource } from './sources.mjs';
+import { prepareSource, pulledCommit } from './sources.mjs';
 import { saveState } from './state.mjs';
+import { identityOf } from './workspace-identity.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { GitGrant } from '#git/types.d.ts' */
@@ -150,17 +155,24 @@ const prepareScratch = async (
   await bestEffort(
     runtime,
     { what: 'clear the scratch directory', jobId: item.id },
-    () => rm(files.scratch, { recursive: true, force: true })
+    () => removeTree(files.scratch)
   );
   const reviewExport = parentReview(item.state.job) && workspace.isGit;
   const scratch = reviewExport
     ? attemptScratch(files.scratch, item.state.attempt)
     : files.scratch;
-  if (!reviewExport) {
+  if (reviewExport) {
+    const snapshot = await pulledCommit(runtime, project);
+    workspace.instructions = await trustedInstructions(
+      workspace,
+      { defaultBranch: project.defaultBranch, snapshot },
+      runtime.gitEnvironment
+    );
+  } else {
     await mkdir(files.scratch, { recursive: true, mode: 0o700 });
 
     if (runtime.isolated) {
-      await chmodNoFollow(files.scratch, 0o770);
+      await claimFolder(files.scratch, 0o770);
     }
   }
 
@@ -253,10 +265,11 @@ const resolveJob = async (runtime, item, all) => {
   if (job.restart) {
     workspace.repositoryIdentity = job.restart.repositoryIdentity;
   } else if (job.mode === 'rw' && workspace.isGit && !isFileProject(project)) {
-    workspace.repositoryIdentity = await repositoryIdentity(project, {
-      cwd: workspace.root,
-      env: runtime.gitEnvironment,
-    });
+    workspace.repositoryIdentity = await identityOf(
+      runtime,
+      project,
+      workspace
+    );
   }
   item.state.workspace = workspace;
   item.state.push =
@@ -331,6 +344,7 @@ async function prepareInvocation(runtime, item, resolved, all) {
   const options = {
     ...permissions,
     reviewExport,
+    instructionFiles: handedInstructions(workspace),
     cwd: reviewExport ? reviewCwd(workspace, scratch) : workspace.cwd,
     settings,
     allProviders: all.providers,

@@ -33,6 +33,14 @@ const platformAttachment = z.strictObject({
   stored: z.custom(value => typeof value === 'object').optional(),
 });
 
+const forwardedMessage = z.strictObject({
+  from: z
+    .string()
+    .transform(name => name.slice(0, 200))
+    .nullable(),
+  text: z.string().transform(text => text.slice(0, 8000)),
+});
+
 /**
  * Platform events are validated like any other boundary: a library update must
  * not smuggle in odd shapes.
@@ -44,6 +52,10 @@ export const platformMessageSchema = z.strictObject({
   sender,
   text: z.string().transform(text => text.slice(0, 8000)),
   attachments: z.array(platformAttachment).max(10).default([]),
+  forwarded: z
+    .array(forwardedMessage)
+    .default([])
+    .transform(messages => messages.slice(0, 10)),
   quoted: z
     .strictObject({
       messageId: z.string().max(300),

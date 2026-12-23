@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { quoteData } from '#core/text.mjs';
 import { memoryKey } from '#web/lib/memory-key.mjs';
 
 import { cache, embedding } from './memory-embeddings.mjs';
@@ -38,6 +39,7 @@ export const memoryInput = z.strictObject({
     'delete',
     'approve',
     'reject',
+    'merge',
     'pin',
     'history',
     'restore',
@@ -47,6 +49,7 @@ export const memoryInput = z.strictObject({
   jobId: key.optional(),
   version: z.number().int().positive().optional(),
   revision: key.optional(),
+  into: z.object({ id: key, revision: key }).optional(),
   facets: z.boolean().optional(),
   search: z.string().max(300).optional(),
   offset: z.number().int().nonnegative().optional(),
@@ -98,7 +101,7 @@ export const openText = ({ secrets }, row, id) => {
  * same millisecond, and the nonce changes whenever a vector is added.
  * @param {{title:string,body:string,tags:string[]}} value - Opened text
  */
-const revisionOf = ({ title, body, tags }) =>
+export const revisionOf = ({ title, body, tags }) =>
   createHash('sha256')
     .update(JSON.stringify([title, body, tags]))
     .digest('base64url');
@@ -121,6 +124,13 @@ export const copyKey = (deps, row) => {
 export const noteKey = ({ title, body }) =>
   JSON.stringify([memoryKey(title), memoryKey(body)]);
 
+/** A token is recorded by its id, which says nothing to a reader.
+ * @param {string} actor - Recorded writer
+ * @param {string|null} label - The token's label, if it is one
+ */
+export const writerOf = (actor, label) =>
+  label ? `token:${label}` : String(actor);
+
 /**
  * Open only rows already authorized in SQL.
  * @param {ServiceDeps} deps - Encryption key
@@ -140,6 +150,7 @@ export const decode = (deps, row) => {
   }
   const item = {
     sourceJobId: row.source_job_id ?? null,
+    sourceJobTitle: row.source_job_title ?? null,
     id: String(row.id),
     scope: scope.parse(row.scope),
     projectId: row.project_id ?? null,
@@ -148,7 +159,7 @@ export const decode = (deps, row) => {
     revision: revisionOf(value),
     reviewerId: row.reviewer_id ?? null,
     needsReview,
-    author: String(row.author),
+    author: writerOf(row.author, row.author_label),
     source: String(row.source),
     status: status.parse(row.status),
     pinned: Boolean(row.pinned),
@@ -211,7 +222,7 @@ export const rankContext = (items, query, budget, scores = new Map()) => {
       excluded.push({ id, title, reason: 'Below the relevance threshold' });
       continue;
     }
-    const line = `${JSON.stringify({ title: item.title, body: item.body, tags: item.tags }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n`;
+    const line = `${quoteData({ title: item.title, body: item.body, tags: item.tags }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n`;
     if (Buffer.byteLength(block + line + end) <= budget) {
       block += line;
       included.push({ item, ...detail, tokens: Buffer.byteLength(line) });

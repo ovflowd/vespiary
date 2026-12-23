@@ -7,6 +7,7 @@ import { FormError, usePrefixedId } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, navigate } from '../../lib/router.mjs';
 import { authState } from '../../lib/session.mjs';
+import { WizardAction } from './action.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -232,9 +233,12 @@ export const StepFooter = ({
   return html`<div class="setup-footer">
     ${error && missing ? html`<${FormError} message=${error} />` : skip.note}
     <${FormActions}>
-      <${BackLink} step=${step} />
-      ${skip.link}
-      ${next && (submit ? html`<${SubmitButton} busy=${busy}>${nextLabel}<//>` : html`<${ActionButton} class="primary" disabled=${busy} onClick=${proceed}>${nextLabel}<//>`)}
+      <${WizardAction} action="skip" /><span class="spacer"></span>
+      <div class="row control-row">
+        <${BackLink} step=${step} />
+        ${skip.link}
+        ${next && (submit ? html`<${SubmitButton} busy=${busy}>${nextLabel}<//>` : html`<${ActionButton} class="primary" disabled=${busy} onClick=${proceed}>${nextLabel}<//>`)}
+      </div>
     <//>
   </div>`;
 };

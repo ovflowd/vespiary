@@ -5,16 +5,14 @@ import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
 import {
-  AdmissionBadge,
   PoolFacts,
   JobUsage,
   PoolBar,
   PoolStatus,
-  RunningJobs,
   leading,
 } from './capacity-details.mjs';
 import { Disclosure } from './disclosure.mjs';
-import { Entry, KeyValues } from './key-values.mjs';
+import { KeyValues } from './key-values.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { Card } from './ui.mjs';
 
@@ -55,11 +53,40 @@ import { Card } from './ui.mjs';
  * @property {CapacityJob[]} jobs - Visible jobs
  */
 
+/** How many jobs show before "View all". */
+const JOBS_SHOWN = 6;
+
 /**
- * @param {{pool: CapacityPool, viewer: string}} props - Latest reading and viewer
- * @returns {Markup} Capacity facts disclosure
+ * Compare each job's memory to the scheduler's estimate.
+ * @param {{pool: CapacityPool}} props - Latest reading
+ * @returns {Markup} The jobs, the first of them until asked for all
  */
-const CapacityFacts = ({ pool, viewer }) => {
+const JobMemory = ({ pool }) => {
+  const [all, setAll] = useState(false);
+  const jobs = all ? pool.jobs : pool.jobs.slice(0, JOBS_SHOWN);
+  return html`<ol class="pool-jobs small">
+      ${jobs.map(
+        (job, index) =>
+          html`<li key=${job.id}>
+            <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
+            <span class="muted">
+              ${typeof job.startedAt !== 'number' ? 'Starting' : duration((pool.at ?? Date.now()) - job.startedAt)}
+            </span>
+            <${JobUsage} job=${job} index=${index} />
+          </li>`
+      )}
+    </ol>
+    ${pool.jobs.length > JOBS_SHOWN ? html`<button class="small" aria-expanded=${all} onClick=${() => setAll(!all)}>${all ? 'Show less' : `View all ${pool.jobs.length}`}</button>` : null}`;
+};
+
+/**
+ * What each job uses, folded away because the jobs themselves are listed
+ * beside the card. The browser remembers whether the person opened it.
+ *
+ * @param {{pool: CapacityPool, viewer: string}} props - Latest reading and viewer
+ * @returns {Markup} The disclosure
+ */
+const MemoryByJob = ({ pool, viewer }) => {
   const key = `vespiary.capacity-facts.${viewer}`;
   const [open, setOpen] = useState(() => {
     try {
@@ -81,13 +108,9 @@ const CapacityFacts = ({ pool, viewer }) => {
   return html`<${Disclosure}
     open=${open}
     onToggle=${onToggle}
-    label=${html`Capacity details ${(pool.reason || pool.pressure) && html`<${AdmissionBadge} pool=${pool} />`}`}
+    label="Memory by job"
   >
-    <${KeyValues} class="pool-facts" small>
-      <${PoolFacts} pool=${pool} />
-      ${pool.nextEstimate ? html`<${Entry} term="Next job estimate">${bytes(pool.nextEstimate)}<//>` : null}
-      ${pool.enforcedMax === null ? html`<${Entry} term="Pool enforcement">Slice unavailable. ${pool.enforcementHint ?? 'Check vespiary-agents.slice.'}<//>` : null}
-    <//>
+    <${JobMemory} pool=${pool} />
   <//>`;
 };
 
@@ -99,7 +122,6 @@ const CapacityFacts = ({ pool, viewer }) => {
 export const CapacityPanel = ({ pool }) => {
   const viewer = authState.value?.user?.person?.id ?? 'local';
   return html`<${Card}
-    focusable
     class="capacity"
     title="Capacity"
     actions=${pool && html`<${PoolStatus} pool=${pool} />`}
@@ -114,26 +136,10 @@ export const CapacityPanel = ({ pool }) => {
               ><span class="small muted">${bytes(pool.reserved)} reserved</span>
             </div>
             <${PoolBar} pool=${pool} />
-            <${CapacityFacts} key=${viewer} viewer=${viewer} pool=${pool} />
-            ${
-              pool.jobs.length
-                ? html`<${RunningJobs} pool=${pool}>
-                    ${pool.jobs.map(
-                      (job, index) =>
-                        html`<li key=${job.id}>
-                          <${JobTitle}
-                            job=${job}
-                            href=${href(jobPath(job.id))}
-                          />
-                          <span class="muted">
-                            ${typeof job.startedAt !== 'number' ? 'Starting' : duration((pool.at ?? Date.now()) - job.startedAt)}
-                          </span>
-                          <${JobUsage} job=${job} index=${index} />
-                        </li>`
-                    )}
-                  <//>`
-                : html`<${RunningJobs} pool=${pool} />`
-            }
+            <${KeyValues} class="pool-facts" small
+              ><${PoolFacts} pool=${pool}
+            /><//>
+            ${pool.jobs.length ? html`<${MemoryByJob} key=${viewer} viewer=${viewer} pool=${pool} />` : null}
           `
         : html`<p class="muted small">
             Capacity measurements are unavailable.

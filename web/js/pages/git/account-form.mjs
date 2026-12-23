@@ -218,12 +218,16 @@ const send = async draft => {
 };
 
 /**
- * @param {{ account: any, signIn: boolean, onDone: () => void }} props - The new account or sign-in session
+ * @param {{ account: any, signIn: boolean, setAccount: (account: null) => void, onDone: () => void }} props - The new account or sign-in session
  * @returns {Markup} The sign-in flow or key to register
  */
-const CreatedAccount = ({ account, signIn, onDone }) =>
+const CreatedAccount = ({ account, signIn, setAccount, onDone }) =>
   signIn
-    ? html`<${DeviceProgress} session=${account} onDone=${onDone} />`
+    ? html`<${DeviceProgress}
+        session=${account}
+        setSession=${setAccount}
+        onDone=${onDone}
+      />`
     : html`<${PublicKey}
           value=${account.publicKey}
           what="a deploy key with write access (or a user SSH key)"
@@ -270,9 +274,9 @@ export const AccountForm = ({
   );
   if (created) {
     return html`<${CreatedAccount}
+      ...${{ signIn, onDone }}
       account=${created}
-      signIn=${signIn}
-      onDone=${onDone}
+      setAccount=${setCreated}
     />`;
   }
 

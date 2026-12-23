@@ -14,9 +14,24 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
+import { checkedNode } from './system-helper-node.mjs';
+
 const execute = promisify(execFile);
 export const RELEASE = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+)*)?$/;
 const PATH = '/usr/local/bin:/usr/bin:/bin';
+const SYSTEM_PATH = '/usr/sbin:/usr/bin:/sbin:/bin';
+const UNIT_DIR = '/etc/systemd/system';
+
+/** Every unit `vespiary install service --systemd-system` writes. */
+export const SERVICE_UNITS = Object.freeze([
+  'vespiary.service',
+  'vespiary.socket',
+  'vespiary-agent@.service',
+  'vespiary-agent.socket',
+  'vespiary-agents.slice',
+  'vespiary-memory@.service',
+  'vespiary-memory.socket',
+]);
 
 /**
  * Fetches one bounded asset only from the project's release.
@@ -48,8 +63,13 @@ const asset = async (version, file, limit) => {
  * Stages a complete installation before touching the running package.
  * @param {string} dir - Private staging area
  * @param {string} version - Exact target
+ * @param {{npm:string[],path:string}} [tools] - npm, and the PATH it runs with
  */
-export const stageRelease = async (dir, version) => {
+export const stageRelease = async (
+  dir,
+  version,
+  tools = { npm: ['npm'], path: PATH }
+) => {
   if (!RELEASE.test(version)) {
     throw new Error('Invalid release');
   }
@@ -66,8 +86,9 @@ export const stageRelease = async (dir, version) => {
     '/bin/sh',
     [
       '-c',
-      'umask go-w && exec npm "$@"',
+      'umask go-w && exec "$@"',
       'npm',
+      ...tools.npm,
       'install',
       '--global',
       '--prefix',
@@ -77,7 +98,11 @@ export const stageRelease = async (dir, version) => {
       '--no-fund',
       path,
     ],
-    { cwd: dir, env: { PATH, HOME: dir }, timeout: 600000 }
+    {
+      cwd: dir,
+      env: { PATH: tools.path, HOME: dir, NODE_DISABLE_COMPILE_CACHE: '1' },
+      timeout: 600000,
+    }
   );
   const root = join(dir, 'lib/node_modules/vespiary');
   const pkg = await readFile(join(root, 'package.json'), 'utf8');
@@ -112,21 +137,31 @@ export const awaitHealth = async (request, id) => {
 /**
  * Regenerates daemon and agent units with the release's service installer.
  * @param {import('./system-helper.mjs').HelperConfig} config - Root configuration
- * @param {string} cli - Root-owned global entry
+ * @param {string} cli - Root-owned entry point of the package
+ * @param {{node:string,path:string,run?:typeof execute,unitDir?:string}} tools - The Node.js the install checked, root's PATH and stand-ins for tests
  */
-const restart = async (config, cli) => {
-  const options = { env: { PATH, HOME: '/root' }, cwd: '/', timeout: 120000 };
+export const refreshService = async (
+  config,
+  cli,
+  { node, path, run = execute, unitDir = UNIT_DIR }
+) => {
+  const options = {
+    env: { PATH: path, HOME: '/root' },
+    cwd: '/',
+    timeout: 120000,
+  };
   const home = dirname(dirname(config.request));
-  const unit = await readFile('/etc/systemd/system/vespiary.service', 'utf8');
+  const unit = await readFile(join(unitDir, 'vespiary.service'), 'utf8');
   const override = /^Environment="VESPIARY_CONFIG=(\/[\w./+-]+)"$/m.exec(
     unit
   )?.[1];
   if (unit.includes('VESPIARY_CONFIG=') && !override) {
     throw new Error('Cannot preserve custom service configuration');
   }
-  await execute(
-    cli,
+  await run(
+    node,
     [
+      cli,
       'install',
       'service',
       '--systemd-system',
@@ -139,7 +174,52 @@ const restart = async (config, cli) => {
     ],
     options
   );
-  await execute('systemctl', ['restart', 'vespiary.service'], options);
+  await run('systemctl', ['restart', 'vespiary.service'], options);
+};
+
+/** @param {string} path - Unit file, null when it is not there */
+const unitText = async path => {
+  try {
+    const text = await readFile(path, 'utf8');
+    return text;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Keeps the units as they are, so a rollback puts them back itself and never
+ * runs the installer of the older release as root.
+ * @param {{path:string,run?:typeof execute,unitDir?:string}} tools - Root's PATH and stand-ins for tests
+ * @returns {Promise<()=>Promise<void>>} Writes them back and restarts the daemon
+ */
+export const saveService = async ({
+  path,
+  run = execute,
+  unitDir = UNIT_DIR,
+}) => {
+  /** @type {Map<string,string|null>} */
+  const units = new Map();
+  for (const name of SERVICE_UNITS) {
+    const text = await unitText(join(unitDir, name));
+    units.set(name, text);
+  }
+  return async () => {
+    for (const [name, text] of units) {
+      const file = join(unitDir, name);
+      const current = await unitText(file);
+      if (current === text) {
+        continue;
+      }
+      await rm(file, { force: true });
+      if (text !== null) {
+        await writeFile(file, text, { flag: 'wx', mode: 0o644 });
+      }
+    }
+    const options = { env: { PATH: path }, cwd: '/', timeout: 120000 };
+    await run('systemctl', ['daemon-reload'], options);
+    await run('systemctl', ['restart', 'vespiary.service'], options);
+  };
 };
 
 /**
@@ -181,12 +261,14 @@ const checkInstalled = async (root, entry, version) => {
  * @param {{root:string,staged:string,previous:string}} paths - Same filesystem
  * @param {()=>Promise<void>} refresh - Install units and restart
  * @param {()=>Promise<void>} verify - Watchdog
+ * @param {()=>Promise<void>} [restore] - Put the previous units back and restart
  * @returns {Promise<string|null>} Why rollback ran, or null on success
  */
 export const activatePackage = async (
   { root, staged, previous },
   refresh,
-  verify
+  verify,
+  restore = refresh
 ) => {
   await rename(root, previous);
   try {
@@ -196,7 +278,7 @@ export const activatePackage = async (
   } catch (error) {
     await rm(root, { recursive: true, force: true });
     await rename(previous, root);
-    await refresh();
+    await restore();
     return String(error);
   }
   return null;
@@ -216,13 +298,23 @@ export const replacePackage = async ({ id, vespiary }, config) => {
   let dir;
   try {
     await checkInstalled(root, cli, vespiary);
+    const { node, npm } = await checkedNode(config.node, {
+      owner: 0,
+      top: '/',
+    });
+    const tools = { node, path: `${SYSTEM_PATH}:${dirname(node)}` };
     dir = await mkdtemp(join(dirname(root), '.update-'));
     const previous = join(dir, 'previous');
-    const staged = await stageRelease(dir, vespiary);
+    const staged = await stageRelease(dir, vespiary, {
+      npm: [node, npm],
+      path: tools.path,
+    });
+    const restore = await saveService(tools);
     const failure = await activatePackage(
       { root, staged, previous },
-      () => restart(config, cli),
-      () => awaitHealth(config.request, id)
+      () => refreshService(config, join(root, 'bin/vespiary.mjs'), tools),
+      () => awaitHealth(config.request, id),
+      restore
     );
     if (failure) {
       return {

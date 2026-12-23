@@ -1,4 +1,5 @@
 import { notFound } from '#core/errors.mjs';
+import { matchNode } from '#core/node-name.mjs';
 
 /** @import { NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -12,7 +13,7 @@ import { notFound } from '#core/errors.mjs';
  */
 export const nodeByRef = async (ctx, ref) => {
   const nodes = await ctx.services.nodes.list();
-  const node = nodes.find(one => one.id === ref || one.name === ref);
+  const node = matchNode(nodes, ref);
 
   if (!node) {
     throw notFound(`node ${ref} not found`);

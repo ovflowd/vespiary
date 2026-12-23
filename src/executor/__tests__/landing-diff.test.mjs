@@ -212,12 +212,10 @@ for (const [name, { lands, versions }] of Object.entries(cases)) {
     const head = await commit(reviewed, [fork]);
     const base = await commit(target, [fork]);
     const landed = await commit(result);
-    const found = await unlike(args => git(args, { cwd: home.path, env }), {
-      fork,
-      head,
-      base,
-      result: landed,
-    });
+    const found = await unlike(
+      (args, input) => git(args, { cwd: home.path, env, input }),
+      { fork, head, base, result: landed }
+    );
     assert.deepEqual([...found], lands ? [] : ['file']);
   });
 }

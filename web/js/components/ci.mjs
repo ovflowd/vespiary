@@ -1,4 +1,5 @@
 import { api } from '../lib/api.mjs';
+import { dateTime } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
@@ -38,6 +39,65 @@ export function CiChip({ ci }) {
   return html`<${Tooltip} content=${detail}
     ><a href=${ci.url} target="_blank" rel="noopener noreferrer">${badge}</a><//
   >`;
+}
+
+/** Why the badge says what it says, and how old that is.
+ * @param {any} ci - Observation of the default branch
+ * @returns {string} One or more sentences */
+function ciReason({ current, last, problem, observedAt }) {
+  if (!current) {
+    const before =
+      last &&
+      `Last result: ${last.sha.slice(0, 7)} was ${last.state}${last.at ? ` on ${dateTime(last.at)}` : ''}.`;
+    return [problem ?? 'Not read yet.', before].filter(Boolean).join(' ');
+  }
+  const failed =
+    current.failures?.length > 0 && `Failed: ${current.failures.join(', ')}.`;
+  return [
+    current.gap?.text,
+    failed,
+    `${current.sha.slice(0, 7)}${observedAt ? `, read ${dateTime(observedAt)}` : ''}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** The state of the default branch in a table cell. It opens the runs.
+ * @param {{project:any,onOpen:()=>void}} props - Visible project and what a click does */
+export function BranchCi({ project, onOpen }) {
+  const { ci, name } = project;
+  if (!ci?.settings.observe) {
+    return null;
+  }
+  const state = ci.current?.state ?? 'unknown';
+  return html`<${Tooltip} content=${ciReason(ci)} toggleOnClick=${false}
+    ><button
+      type="button"
+      class=${`badge ${tones[state]}`}
+      aria-label=${`CI ${state}, show the runs of ${name}`}
+      onClick=${onOpen}
+    >
+      CI ${state}
+    </button><//
+  >`;
+}
+
+/** The number of known problems in a table cell. It opens the list.
+ * @param {{project:any,onOpen:()=>void}} props - Visible project and what a click does */
+export function KnownProblems({ project, onOpen }) {
+  const { knownChecks: count, name } = project;
+  if (!count) {
+    return null;
+  }
+  const text = `${count} known ${count === 1 ? 'problem' : 'problems'}`;
+  return html`<button
+    type="button"
+    class="badge warn plain"
+    aria-label=${`${text}, show the list of ${name}`}
+    onClick=${onOpen}
+  >
+    ${text}
+  </button>`;
 }
 
 /** @param {{target?:Target}} props - Exact failing default branch commit */
@@ -96,6 +156,12 @@ export function CiSettings({ value, form, onChange }) {
   </fieldset>`;
 }
 
+/** @param {{ci:any}} props - What GitHub did not give */
+const ReadProblem = ({ ci: { problem, current } }) => {
+  const text = problem ?? current?.gap?.text;
+  return text ? html`<p role="status">${text}</p>` : null;
+};
+
 /** @param {{project:any}} props - Visible GitHub project */
 export function ProjectCi({ project }) {
   const { id, name, ci } = project;
@@ -114,7 +180,7 @@ export function ProjectCi({ project }) {
       ${current?.state === 'failing' && html`<${CiActions} target=${{ project: id, name, sha: current.sha, url: current.url }} />`}
     </div>
     ${last && html`<p>Out of date · <code>${last.sha.slice(0, 12)}</code> was ${last.state} <${Time} at=${last.at} /></p>`}
-    ${problem && html`<p role="status">${problem}</p>`}
+    <${ReadProblem} ci=${ci} />
     ${current?.failures?.length > 0 && html`<p>Failed jobs and checks · ${current.failures.join(', ')}</p>`}
     <h3>Last 10 runs</h3>
     ${
@@ -151,7 +217,6 @@ export function KnownChecks({ project }) {
   );
   const items = /** @type {any[]} */ (data?.items ?? []);
   return html`<section class="stack" aria-label="Known problems">
-    <h3>Known problems</h3>
     <p class="muted">
       Checks that failed in reviews although the reviewed change did not cause
       it.

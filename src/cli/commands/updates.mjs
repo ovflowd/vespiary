@@ -311,7 +311,7 @@ export const registerUpdatesCommands = (io, program) => {
     .argument('<action>', 'status, preview, start, pause, resume or cancel')
     .option('--node <id>', NODE);
   bind(io, clientOptions(cluster), async (ctx, action) => {
-    const client = await ctx.client();
+    const { client } = await installationTarget(ctx);
     const plan = await client.post('/updates/cluster', {
       action,
       node: ctx.opts.node,

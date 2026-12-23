@@ -1,12 +1,15 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, spyOn, userEvent, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { NodeDialog } from '../../pages/nodes.mjs';
 import { NodeCapabilities } from '../../pages/nodes/capabilities.mjs';
 import { NodeActions } from '../../pages/nodes/node-actions.mjs';
 import { reachBadge } from '../../pages/nodes/reach.mjs';
 import { Hosts } from '../../pages/overview.mjs';
 import { ConfirmHost } from '../dialog.mjs';
-import { NodeCard } from '../node-card.mjs';
+import { ListCard } from '../list-card.mjs';
+import { NodeCard, NodeReadings } from '../node-card.mjs';
 import { Badge } from '../ui.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 import styles from './node-card.module.css';
@@ -23,7 +26,7 @@ const GIB = 1024 ** 3;
  */
 const node = overrides => ({
   id: 'n_primary',
-  name: 'angelthesis',
+  name: 'build-1',
   role: 'primary',
   leader: true,
   draining: false,
@@ -56,7 +59,7 @@ const NODES = [
     role: 'satellite',
     leader: false,
     capabilities: ['agents'],
-    tunnel: { connected: false, ops: null },
+    tunnel: { connected: false, version: '0.3.0-rc.3', ops: null },
     jobs: [
       {
         id: 'j_1',
@@ -66,6 +69,15 @@ const NODES = [
         startedAt: Date.now() - 60_000,
       },
     ],
+  }),
+  // Never had a tunnel here: it reaches the primary over HTTPS on purpose.
+  node({
+    id: 'n_https',
+    name: 'node-3',
+    role: 'satellite',
+    leader: false,
+    capabilities: ['agents'],
+    tunnel: { connected: false, ops: null },
   }),
 ];
 
@@ -77,7 +89,7 @@ const NODES = [
  */
 const chartTop = card =>
   /** @type {HTMLElement} */ (
-    card.querySelector('.chart-empty')
+    card.querySelector('.chart-figure')
   ).getBoundingClientRect().top;
 
 /** @type {Meta<typeof NodeCard>} */
@@ -85,6 +97,7 @@ export default {
   decorators: [story => html`${story()}<${ConfirmHost} />`],
   title: 'Pages/NodeCards',
   component: NodeCard,
+  subcomponents: { ListCard, NodeReadings },
   render: () =>
     html`<div class="grid node-grid">
       ${NODES.map(item => {
@@ -95,7 +108,9 @@ export default {
           reload=${() => {}}
           status=${badge ? html`<${Badge} tone=${badge.tone} detail=${badge.detail}>${badge.text}<//>` : null}
         >
-          <p class="chart-empty muted small">CPU history</p>
+          <figure class="chart-figure">
+            <div class="chart spark"></div>
+          </figure>
           <${NodeCapabilities} node=${item} reload=${async () => {}} />
           <${NodeActions}
             node=${item}
@@ -120,7 +135,7 @@ export const ModelSettings = {
     const canvas = within(canvasElement);
     for (const card of canvas.getAllByRole('article')) {
       const scope = within(card);
-      const settings = scope.getByRole('button', { name: 'Models' });
+      const settings = scope.getByRole('button', { name: /^Models on / });
       const info = scope.getByRole('button', { name: /^Info on / });
       const actions = /** @type {HTMLElement} */ (
         card.querySelector('.card-actions')
@@ -134,7 +149,7 @@ export const ModelSettings = {
     }
 
     const card = canvas.getByRole('article', {
-      name: 'angelthesis',
+      name: 'build-1',
     });
     const badge = within(card).getByText('3');
     await expect(badge).toBeVisible();
@@ -161,12 +176,18 @@ export const Grid = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByRole('button', { name: 'Update angelthesis (3 available)' })
+      canvas.getByRole('button', { name: 'Update build-1 (3 available)' })
     ).toBeVisible();
     const satellite = within(canvas.getByRole('article', { name: 'node-2' }));
     const more = satellite.queryByRole('button', { name: 'More' });
     if (more) {
       await userEvent.click(more);
+      // The card says which node it is, so the entries do not repeat it.
+      const menu = satellite.getByRole('group', { name: 'More' });
+      await expect(menu.textContent).not.toContain('node-2');
+      await expect(
+        within(menu).getByRole('button', { name: 'Tunnel of node-2' })
+      ).toHaveTextContent(/^Tunnel$/);
     }
     await expect(
       satellite.getByRole('button', { name: 'Drain node-2' })
@@ -178,23 +199,23 @@ export const Grid = {
       name: 'Housekeeping on node-2',
     });
     await expect(files).toHaveAttribute('aria-disabled', 'true');
-    await expect(canvas.getByRole('button', { name: 'Remove' })).toBeVisible();
     await expect(
-      canvas.getByRole('link', { name: 'Runner pools' })
-    ).toBeInTheDocument();
+      canvas.getByRole('button', { name: 'Remove node-2' })
+    ).toBeVisible();
+    await expect(
+      canvas.getAllByRole('link', { name: 'Runner pools' })
+    ).not.toHaveLength(0);
 
     if (more) {
       await userEvent.click(more);
     }
-    const tunnel = canvas.getByRole('button', { name: 'tunnel down' });
-    await userEvent.click(tunnel);
-    await waitFor(() =>
-      expect(
-        canvas
-          .getAllByRole('tooltip')
-          .some(tip => /is offline/.test(tip.textContent ?? ''))
-      ).toBe(true)
-    );
+    // One badge says it: the node is not also "Online".
+    await expect(satellite.getByText('Tunnel down')).toBeVisible();
+    await expect(satellite.queryByText('Online')).toBeNull();
+    const https = within(canvas.getByRole('article', { name: 'node-3' }));
+    await expect(https.getByText('Online')).toBeVisible();
+    await expect(https.queryByText('Tunnel down')).toBeNull();
+    await expect(https.getByText('No tunnel')).not.toHaveClass('warn');
 
     const [first, second] = /** @type {HTMLElement[]} */ ([
       ...canvasElement.querySelectorAll('.node-card'),
@@ -202,7 +223,7 @@ export const Grid = {
     for (const card of [first, second]) {
       const actions = card.querySelector('.card-actions');
       await expect(actions).toContainElement(
-        within(card).getByRole('button', { name: 'Models' })
+        within(card).getByRole('button', { name: /^Models on / })
       );
       await expectCardPadding(card);
     }
@@ -233,18 +254,11 @@ export const AtCapacity = {
     }),
   },
   play: async ({ canvas }) => {
-    const jobs = canvas.getByRole('list', { name: 'Jobs on angelthesis' });
-    await expect(jobs.children).toHaveLength(13);
-    const hosts = canvas.getByRole('region', { name: 'Hosts' });
-    for (
-      let element = /** @type {HTMLElement|null} */ (jobs);
-      element && element !== hosts;
-      element = element.parentElement
-    ) {
-      await expect(element.scrollHeight).toBeLessThanOrEqual(
-        element.clientHeight + 1
-      );
-    }
+    // The jobs are listed beside the hosts, so a host only counts them.
+    await expect(canvas.getByText('13 of 12 running')).toBeVisible();
+    await expect(
+      canvas.queryByRole('list', { name: 'Jobs on build-1' })
+    ).toBeNull();
   },
 };
 
@@ -260,19 +274,92 @@ export const ConnectedTunnel = {
   },
   render: args => html`<${NodeCard} ...${args} />`,
   play: async ({ canvas, canvasElement }) => {
-    const badge = canvas.getByRole('button', {
-      name: 'Connected · round trip 130 ms',
+    const online = canvas.getByText('Online');
+    const tunnel = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.kv .badge')
+    );
+    await expect(tunnel).toHaveTextContent(/^Connected· round trip 130 ms/);
+    await expect(getComputedStyle(tunnel).fontSize).toBe(
+      getComputedStyle(online).fontSize
+    );
+  },
+};
+
+/**
+ * The details of a node say what its tunnel does, which no header above them
+ * does.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const DetailsWithoutTunnel = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ nodes: [] });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${NodeDialog}
+      dialog=${{ kind: 'info', node: NODES[1] }}
+      selfId="n_primary"
+      onClose=${() => {}}
+      reload=${async () => {}}
+    />`,
+  play: async ({ canvas }) => {
+    const dialog = within(canvas.getByRole('dialog', { name: 'node-2' }));
+    await expect(dialog.getByText('Tunnel')).toBeVisible();
+    await expect(dialog.getByText('Down')).toHaveClass('warn');
+  },
+};
+
+/**
+ * The details of a node. Its long versions fit the dialog.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const Details = {
+  beforeEach: () => {
+    const items = ['Claude Code', 'git', 'Node.js'].map(label => ({
+      id: label,
+      label,
+      kind: 'system',
+      source: 'apt',
+      state: 'outdated',
+      installed: '1:2.43.0-1ubuntu7.3',
+      latest: '1:2.43.0-1ubuntu7.3+esm1',
+      applicable: false,
+      command: `sudo apt-get install --only-upgrade ${label.toLowerCase()}`,
+      note: null,
+      restartPending: false,
+      advisories: [],
+    }));
+    const get = spyOn(api, 'get').mockResolvedValue({
+      nodes: [
+        {
+          id: 'n_primary',
+          name: 'build-1',
+          report: { items, last: null, checkedAt: Date.now() },
+        },
+      ],
     });
-    const rows = [...canvasElement.querySelectorAll('.kv > dt, .kv > dd')];
-    await expect(rows.length).toBeGreaterThan(2);
-    const row = getComputedStyle(rows[0]);
-    for (const cell of rows) {
-      await expect(getComputedStyle(cell).height).toBe(row.height);
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${NodeDialog}
+      dialog=${{ kind: 'info', node: node({ address: null }) }}
+      selfId="n_primary"
+      onClose=${() => {}}
+      reload=${async () => {}}
+    />`,
+  play: async ({ canvas }) => {
+    const dialog = canvas.getByRole('dialog', { name: /build-1/ });
+    const last = await within(dialog).findByText('Node.js');
+    await expect(last).toBeVisible();
+    await expect(within(dialog).getByText('4, set on this node')).toBeVisible();
+    await expect(within(dialog).queryByText('Address')).toBeNull();
+    const boxes = [dialog, ...dialog.querySelectorAll('*')].filter(box =>
+      /auto|scroll/.test(getComputedStyle(box).overflowX)
+    );
+    for (const box of boxes) {
+      await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
     }
-    const style = getComputedStyle(badge);
-    await expect(style.fontSize).toBe(row.fontSize);
-    await expect(style.lineHeight).toBe(row.lineHeight);
-    await expect(style.height).toBe(row.height);
-    await expect(style.textDecorationLine).toBe('none');
   },
 };

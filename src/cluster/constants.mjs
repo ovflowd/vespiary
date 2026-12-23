@@ -120,6 +120,9 @@ export const USAGE_SETTLEMENT_FEATURE = 'usage-settlement';
 /** The primary records which account a job ran on. */
 export const ACCOUNT_USE_FEATURE = 'account-use';
 
+/** The primary stores what ended a job. */
+export const FAILURE_KIND_FEATURE = 'failure-kind';
+
 /**
  * What this primary serves beyond the base satellite API, so a newer
  * satellite skips what an older primary lacks instead of calling a route it
@@ -140,4 +143,5 @@ export const PRIMARY_FEATURES = Object.freeze([
   MEMORY_POOL_FEATURE,
   TERMS_FEATURE,
   ACCOUNT_USE_FEATURE,
+  FAILURE_KIND_FEATURE,
 ]);

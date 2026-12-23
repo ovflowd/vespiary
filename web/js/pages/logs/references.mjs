@@ -1,4 +1,4 @@
-import { actorOf } from '../../lib/approvals.mjs';
+import { actorJob, actorOf, actorText } from '../../lib/actors.mjs';
 import { scrubText } from '../../lib/log-text.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import {
@@ -61,10 +61,14 @@ export const projectPart = (names, id) => {
  * @returns {(string|null)[]} Typed references
  */
 export const references = ({ actor, subject, type, data, source }) => [
-  isRequestSender(type, actor?.via)
-    ? null
-    : actorId(actor?.name ?? '', type, actor?.personId),
+  ...(isRequestSender(type, actor?.via)
+    ? []
+    : [
+        actorId(actor?.name ?? '', type, actor?.personId),
+        actorJob(actor?.name),
+      ]),
   actorId(data?.by),
+  typeof data?.by === 'string' ? actorJob(data.by) : null,
   source === 'audit'
     ? targetId({ action: type, target: subject?.id })
     : subjectId(subject),
@@ -81,7 +85,9 @@ export const references = ({ actor, subject, type, data, source }) => [
  */
 export const words = type => {
   const text =
-    typeof type === 'string' ? type.replaceAll(/[._-]/g, ' ') : 'Unknown';
+    typeof type === 'string'
+      ? type.replaceAll(/[._-]/g, ' ').replace(/^ci\b/, 'CI')
+      : 'Unknown';
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
@@ -124,9 +130,12 @@ export const who = (actor, names) => {
   if (typeof actor !== 'string') {
     return 'Someone';
   }
-  const principal = /^(token|passkey):(.*)$/s.exec(actor);
-  if (principal) {
-    return `${words(principal[1])} “${principal[2]}”`;
+  const { name: recorded, role } = actorOf(actor);
+  if (
+    actor.startsWith('passkey:') ||
+    (role === 'token' && recorded !== 'a token')
+  ) {
+    return `${words(role ?? '')} “${recorded}”`;
   }
   const id = actorId(actor);
   if (actor.startsWith('oauth:')) {
@@ -139,7 +148,7 @@ export const who = (actor, names) => {
     }
     return name ? `Person “${name}”` : 'A person';
   }
-  return actorOf(actor).name.replace(/^chat:/, '');
+  return actorText(actor, job => label(names, dataId('jobId', job)));
 };
 
 /**

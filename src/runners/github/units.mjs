@@ -3,6 +3,7 @@ import { invalid } from '#core/errors.mjs';
 import { RUNNERS_SLICE } from '../constants.mjs';
 import { CREDENTIAL_FUNCTIONS } from '../credential-shell.mjs';
 import { runnerLayout } from '../manifest.mjs';
+import { SLOT_DIRS_SHELL } from '../slot-shell.mjs';
 import { DOCS, METADATA_DENY } from '../units.mjs';
 import { CI_UNIT, CI_USER_PREFIX } from './constants.mjs';
 
@@ -266,7 +267,9 @@ slot=$ci/slots/$n
 find "$slot" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} +
 find "$ci/events/$n" -mindepth 1 -delete 2>/dev/null || true
 mkdir -m 0700 -- "$slot/runner" "$slot/tools"
-cp -a --reflink=auto -- "$ci/cache/$version/." "$slot/runner/"
+# Without the daemon's own marker in it, which its umask can keep slot users from reading.
+find "$ci/cache/$version" -mindepth 1 -maxdepth 1 ! -name .vespiary-sha256 \\
+  -exec cp -a --reflink=auto -t "$slot/runner" -- {} +
 register=\${VESPIARY_CI_REGISTER:?}
 [ -f "$register" ] || exit 0
 inputs=()
@@ -347,12 +350,12 @@ systemctl start "user@$uid.service" >/dev/null 2>&1 || failed+=(user-manager)
 /**
  * Runs as root after every job (ExecStopPost=+): ends everything of the
  * slot user, removes its containers, volumes, networks and images, its
- * crontab and temporary files, and empties its runner, work folder, tool
- * cache and home. Deletes inside the slot's own directories run as the slot
- * user, so a link cannot point them at anyone else's files. With rootless
- * Docker it starts the user manager again, which linger starts only at
- * boot. Any failure is recorded, and the daemon takes the slot out of
- * service.
+ * crontab and temporary files, and makes the directory of its runner, work
+ * folder and tool cache and its home anew. Root works in the slot's own
+ * directories as the slot's user (`SLOT_DIRS_SHELL`), so a link cannot
+ * point it at anyone else's files. With rootless Docker it starts the user
+ * manager again, which linger starts only at boot. Any failure is recorded,
+ * and the daemon takes the slot out of service.
  *
  * @param {RunnerManifest} manifest - The install
  * @returns {string} The script
@@ -367,6 +370,7 @@ n=\${1:?slot}
 [[ $n =~ ^[0-9]+$ ]] || exit 2
 user=${CI_USER_PREFIX}$n
 uid=$(id -u -- "$user") || exit 2
+gid=$(id -g -- "$user") || exit 2
 ci=${layout.ciDir}
 home=$ci/home/$n
 state=$ci/state/$n
@@ -393,22 +397,12 @@ crontab -r -u "$user" >/dev/null 2>&1 || true
 # The hook drop box: a job can leave files the daemon cannot read or delete.
 find "$ci/events/$n" -xdev -mindepth 1 -delete >/dev/null 2>&1 || failed+=(events)
 find /tmp /var/tmp /dev/shm /dev/mqueue -xdev -user "$uid" -delete >/dev/null 2>&1 || true
-owned_dir() {
-  [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u -- "$1")" = "$uid" ]
-}
-# The rootless image store belongs to the slot's subordinate ids, which the slot user cannot delete. Root removes
-# it only through real directories the slot user owns; nothing of the slot user runs any more.
-if owned_dir "$home" && owned_dir "$home/.local" && owned_dir "$home/.local/share" && owned_dir "$home/.local/share/docker"; then
-  rm -rf --one-file-system -- "$home/.local/share/docker" || failed+=(docker-data)
-fi
-for dir in "$ci/slots/$n" "$home"; do
-  setpriv --reuid="$uid" --regid="$uid" --clear-groups -- \\
-    find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} + >/dev/null 2>&1
-  [ -z "$(ls -A -- "$dir" 2>/dev/null)" ] || failed+=("$(basename -- "$(dirname -- "$dir")")")
+${SLOT_DIRS_SHELL}for dir in "$ci/slots/$n" "$home"; do
+  if ! rm -rf -- "$dir" || ! install -d -o "$user" -g "$user" -m 0700 -- "$dir"; then
+    failed+=("$(basename -- "$(dirname -- "$dir")")")
+  fi
 done
-if ! cp -rT -- "$ci/skel" "$home" || ! chown -R -h -- "$user:$user" "$home"; then
-  failed+=(home)
-fi
+fill_home "$ci/skel" "$home" || failed+=(home)
 ${restartUserManager(manifest)}if [ \${#failed[@]} -gt 0 ]; then
   mark failed "\${failed[*]}"
   exit 1

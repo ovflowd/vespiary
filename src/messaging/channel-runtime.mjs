@@ -238,6 +238,19 @@ export const channelView = (config, runtime) => {
 };
 
 /**
+ * The ids that People has on a platform.
+ *
+ * @param {import('#services/types.d.ts').Services} services - People
+ * @param {ChannelConfig['platform']} platform - The platform
+ * @returns {Promise<string[]>} Everybody's ids there
+ */
+export const identitiesOn = async ({ people }, platform) => {
+  const everyone = await people.list();
+
+  return everyone.flatMap(({ identities }) => identities[platform] ?? []);
+};
+
+/**
  * Resolves a channel's secret references.
  *
  * @param {import('#services/types.d.ts').Services} services - Secrets

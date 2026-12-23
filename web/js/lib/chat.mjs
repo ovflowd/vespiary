@@ -4,6 +4,7 @@ import { computed, effect, signal, untracked } from '@preact/signals';
 
 import { api, ApiError } from './api.mjs';
 import { unreadOf } from './conversation.mjs';
+import { sentence } from './format.mjs';
 import { connection, subscribe } from './live.mjs';
 import { rights } from './rights.mjs';
 import { authState } from './session.mjs';
@@ -26,6 +27,9 @@ const MAX_SHARE = 0.6;
 
 /** How often an open panel asks after an answer it waits for. */
 const WAIT_POLL_MS = 10_000;
+
+/** How often a node that is still starting is asked again: about half a minute. */
+const START_TRIES = 15;
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -193,6 +197,16 @@ export const chatAvailable = () => {
 export const chatCanAttach = () => status.value?.chat?.files ?? false;
 
 /**
+ * Whether a refusal says that the chat is turned off.
+ *
+ * @param {ApiError} error - What a request threw
+ * @returns {boolean} True when asking again would not help
+ */
+const isOff = error =>
+  /** @type {{ reason?: string } | undefined} */ (error.details)?.reason ===
+  'off';
+
+/**
  * Why the thread could not be loaded, in a sentence: the chat turned off, or
  * this node not running it.
  *
@@ -204,33 +218,11 @@ export const chatLoadError = error => {
     return error;
   }
 
-  const off =
-    /** @type {{ reason?: string } | undefined} */ (error.details)?.reason ===
-    'off';
-
   return new Error(
-    off
+    isOff(error)
       ? 'The dashboard chat is turned off.'
       : 'Chat runs on the cluster leader. Open the dashboard there.'
   );
-};
-
-/**
- * A server sentence as the panel shows it: a capital first and a full stop.
- *
- * @param {string} text - The sentence
- * @returns {string} The sentence, tidied
- */
-export const sentence = text => {
-  const trimmed = text.trim();
-
-  if (!trimmed) {
-    return trimmed;
-  }
-
-  const capital = `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
-
-  return /[.!?…]$/.test(capital) ? capital : `${capital}.`;
 };
 
 /**
@@ -351,6 +343,36 @@ export const saveChatPreference = (key, value) => {
 };
 
 /**
+ * Reads from the chat, quietly asking again while the node that runs it is
+ * still starting.
+ *
+ * @template T
+ * @param {() => Promise<T>} read - Sends the request
+ * @returns {Promise<T>} The answer
+ */
+const readWhenReady = async read => {
+  const generation = chatGeneration;
+
+  for (let left = START_TRIES; ; left -= 1) {
+    try {
+      return await read();
+    } catch (error) {
+      const starting =
+        error instanceof ApiError && error.retryAfterSec > 0 && !isOff(error);
+      if (!starting || left === 0) {
+        throw error;
+      }
+
+      const ms = error.retryAfterSec * 1000;
+      await new Promise(resolve => setTimeout(resolve, ms));
+      if (generation !== chatGeneration) {
+        throw error;
+      }
+    }
+  }
+};
+
+/**
  * One page of the thread.
  *
  * @param {number | undefined} after - Only what came after this message
@@ -384,7 +406,7 @@ export const loadChat = async after => {
   }
 
   try {
-    const answer = await readPage(after);
+    const answer = await readWhenReady(() => readPage(after));
 
     if (generation !== chatGeneration) {
       return;
@@ -424,7 +446,9 @@ export const loadCommands = async () => {
   }
 
   try {
-    const answer = await api.get('/messaging/web/commands');
+    const answer = await readWhenReady(() =>
+      api.get('/messaging/web/commands')
+    );
 
     if (generation === chatGeneration) {
       chatCommands.value = answer.commands;

@@ -82,8 +82,8 @@ export const freshState = job => ({
  *
  * @param {Paths} paths - The daemon's paths
  * @param {string} jobId - The job
- * @returns {Promise<JobSummary | null>} Its phase, launcher and worktree, or
- * null when it has no state
+ * @returns {Promise<JobSummary | null>} Its phase, launcher, wrapper and
+ * worktree, or null when it has no state
  */
 export const readJobSummary = async (paths, jobId) => {
   const state = await loadState(paths, jobId);
@@ -94,6 +94,7 @@ export const readJobSummary = async (paths, jobId) => {
   return {
     phase: state.phase,
     launcher: state.launcher ?? null,
+    wrapper: state.wrapper ?? null,
     worktree: state.workspace?.cwd ?? null,
   };
 };

@@ -114,8 +114,9 @@ const ProviderAndKind = ({
   kinds,
   setKind,
   error,
-}) =>
-  html`<div class="form-grid">
+}) => {
+  const info = accountProvider(provider);
+  return html`<div class="form-grid">
       <${ModelPicker}
         summary
         providerOnly
@@ -134,8 +135,10 @@ const ProviderAndKind = ({
       />
     </div>
     <p class="hint muted small">
-      ${accountProvider(provider)?.auth[/** @type {AuthKind} */ (kind)]}
+      ${info?.auth[/** @type {AuthKind} */ (kind)]}
+      ${info?.createKeyUrl && kind === 'api_key' ? html`${' '}<a href=${info.createKeyUrl} target="_blank" rel="noopener noreferrer">Create key</a>` : null}
     </p>`;
+};
 
 /**
  * Adds a provider account (API key, OAuth token or CLI login). POST /accounts.

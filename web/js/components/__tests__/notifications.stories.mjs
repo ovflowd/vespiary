@@ -124,10 +124,34 @@ export const UnreadSeverity = {
   },
 };
 /** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const SettingsNotice = {
+  args: {
+    items: [
+      {
+        ...items[0],
+        kind: 'doctor',
+        actionable: true,
+        path: '/settings/messaging/approvals',
+        title: 'Approvals can now be answered in private messages',
+        detail:
+          'Since 0.3.0 for people who may approve, only from their own linked chat account.',
+      },
+    ],
+  },
+  play: async ({ canvas }) => {
+    const link = canvas.getByRole('link', { name: 'Open settings' });
+    await expect(link).toHaveAttribute(
+      'href',
+      '#/settings/messaging/approvals'
+    );
+  },
+};
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
 export const AccountFailures = {
   args: {
     items: ['auth', 'network'].map((lastErrorClass, i) => ({
       ...items[i],
+      actionable: true,
       kind: 'account',
       path: '/accounts',
       title: lastErrorClass,
@@ -155,6 +179,7 @@ export const Approval = {
       {
         ...items[0],
         kind: 'approval',
+        actionable: true,
         title: 'Publish release',
         detail: 'git.push',
         requestedBy: 'passkey:Laptop',
@@ -323,6 +348,48 @@ const activity = {
   history: [{ ...items[3], title: 'Earlier build', detail: 'Done `j_213`' }],
 };
 
+/** News is a quiet line whose title is the link, beside what needs a person.
+ * @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const News = {
+  args: {
+    items: [
+      {
+        ...mixed[4],
+        title: 'Publish release',
+        requestedBy: 'token=[redacted]',
+      },
+      {
+        ...items[0],
+        title: 'Claude Code',
+        detail: 'mac-mini · 2.1.0 → 2.1.3',
+        path: '/updates',
+        occurrences: 6,
+        summary: '6 updates available',
+        history: [
+          { ...items[3], title: 'Codex', detail: 'mac-mini · 0.42 → 0.43' },
+        ],
+      },
+      { ...activity, at: Date.now() - 1000, read: false, path: '/queue' },
+      { ...items[2], title: 'Speed up the package build', path: '/jobs/j_1' },
+    ],
+  },
+  play: async ({ canvas, args }) => {
+    const update = canvas.getByRole('link', { name: 'Claude Code' });
+    await expect(update).toHaveAttribute('href', '#/updates');
+    await expect(canvas.queryByText('View updates')).toBeNull();
+    await expect(canvas.getByText('6 updates available')).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: 'Review approval' })
+    ).toBeVisible();
+    await expect(canvas.getByText('a token')).toBeVisible();
+    update.addEventListener('click', event => event.preventDefault(), {
+      once: true,
+    });
+    await userEvent.click(update);
+    await expect(args.change).toHaveBeenCalledWith('read', '0');
+  },
+};
+
 /** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
 export const GroupedActivity = {
   args: { items: [activity] },
@@ -379,6 +446,7 @@ export const Terms = {
         ...items[0],
         title: 'Review GitHub Copilot terms',
         kind: 'terms',
+        actionable: true,
         detail: 'Daily · Terms version 2026-12-19',
         review: { id: 'agent:day', kind: 'copilot', name: 'Daily' },
       },
@@ -438,7 +506,7 @@ const layoutItems = [
     kind: 'security',
     actionable: true,
     title: advisory,
-    detail: `vespiary-job-3 · git.example.org/${'production-dependencies/'.repeat(8)}`,
+    detail: `build-3 · git.example.org/${'production-dependencies/'.repeat(8)}`,
   },
   {
     ...items[1],
@@ -524,7 +592,7 @@ const layoutStory = width => ({
     await userEvent.click(ci);
     await expect(canvas.getByRole('link', { name: 'Open run' })).toBeVisible();
     await userEvent.click(ci);
-    longTitle.focus();
+    await userEvent.hover(longTitle);
     const tooltip = await canvas.findByRole('tooltip');
     await expect(tooltip).toHaveTextContent(layoutItems[1].title);
   },

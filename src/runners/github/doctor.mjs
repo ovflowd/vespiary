@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { isAccessible, readTextFile } from '#core/fs.mjs';
 
 import { CREDENTIAL_MARK } from '../credential-shell.mjs';
+import { markedCheck } from '../doctor-status.mjs';
 import { runnerLayout } from '../manifest.mjs';
+import { RESET_MARK } from '../slot-shell.mjs';
 import { createGithubClient } from './client.mjs';
 import { CI_UNIT, VERSION_WARN_MS } from './constants.mjs';
 import { poolCredential } from './credential.mjs';
@@ -102,34 +104,32 @@ const dockerCheck = async () => {
   return check('github docker', true, 'rootless Docker per slot');
 };
 
+/** The command that installs the current units and scripts. */
+const AGAIN = 'vespiary install runners --kind github';
+
 /**
- * Whether root's `slot-credential` checks the daemon's directory against
- * the daemon user named at install. One from before took the daemon's uid
- * from the directory itself, so a directory swapped for a link to someone
- * else's passed.
+ * Whether root's scripts for the GitHub slots are the current ones.
  *
- * @param {string | null} text - The installed script, or null when none
- * @returns {DoctorCheck} The check
+ * @param {RunnerManifest} manifest - The install
+ * @returns {Promise<DoctorCheck[]>} The checks
  */
-const credentialScriptCheck = text => {
-  const name = 'github slot-credential';
+const rootScriptChecks = async manifest => {
+  const { ciBin } = runnerLayout(manifest);
+  const credential = await readTextFile(join(ciBin, 'slot-credential'));
+  const cleanup = await readTextFile(join(ciBin, 'slot-cleanup'));
 
-  if (text === null) {
-    return check(
-      name,
-      false,
-      'missing: run sudo vespiary install runners --kind github again'
-    );
-  }
-
-  if (text.includes(CREDENTIAL_MARK)) {
-    return check(name, true, 'current');
-  }
-
-  return staleCheck(
-    name,
-    'written before it checked the daemon user named at install: run sudo vespiary install runners --kind github again'
-  );
+  return [
+    markedCheck('github slot-credential', credential, {
+      mark: CREDENTIAL_MARK,
+      old: 'written by an earlier version',
+      again: AGAIN,
+    }),
+    markedCheck('github slot-cleanup', cleanup, {
+      mark: RESET_MARK,
+      old: 'written by an earlier version',
+      again: AGAIN,
+    }),
+  ];
 };
 
 /**
@@ -160,7 +160,7 @@ export const githubInstallChecks = async (manifest, options) => {
     join(layout.ciBin, 'slot-cleanup'),
     constants.X_OK
   );
-  const credential = await readTextFile(join(layout.ciBin, 'slot-credential'));
+  const scripts = await rootScriptChecks(manifest);
   const unitText = await readTextFile(
     join(options.systemdDir, `${CI_UNIT}@.service`)
   );
@@ -172,7 +172,7 @@ export const githubInstallChecks = async (manifest, options) => {
         ? `${github.slots.length} slot(s), ${github.arch}, Docker ${github.docker}`
         : `${CI_UNIT}@.service or the cleanup script is missing: run vespiary install runners --kind github again`
     ),
-    credentialScriptCheck(credential),
+    ...scripts,
   ];
 
   if (unitText !== null && !unitText.includes('.register')) {

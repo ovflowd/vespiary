@@ -13,7 +13,6 @@ import { listing } from './catalogue-detail.mjs';
 import { modelListing } from './families.mjs';
 import {
   Installed,
-  categories,
   path,
   installedAgents,
   inventoryNodes,
@@ -22,6 +21,7 @@ import {
 import { listings } from './listings.mjs';
 import { useModelInventory } from './models.mjs';
 import { useIntegrations } from './overview.mjs';
+import { CATEGORIES } from './sections.mjs';
 import { Sources } from './sources.mjs';
 
 /** @param {Record<string,string>} labels - Choices */
@@ -73,7 +73,7 @@ export const Controls = ({ nodes, activity }) => {
     <${FilterChips}
       label="Kind"
       value=${query.get('category') ?? ''}
-      chips=${options({ '': 'All', ...categories })}
+      chips=${options({ '': 'All', ...CATEGORIES })}
       onChange=${changeFilter('category')}
     />`;
 };
@@ -123,7 +123,7 @@ export function Store({ marketplace, list, reports }) {
       marketplace
         ? html`<${Marketplace}
             path=${path}
-            categories=${categories}
+            categories=${CATEGORIES}
             items=${offers}
             loading=${kinds.loading || families.loading || catalog.loading}
           /> `
@@ -206,9 +206,10 @@ function Inventory({
     [owner]
   );
   const updates = reports.data?.nodes ?? [];
+  const known = inventoryNodes(nodes, updates);
   const tools = [
     ...installedAgents(updates),
-    ...runnerCards(pools.data?.pools ?? []),
+    ...runnerCards(pools.data?.pools ?? [], known),
   ];
   const resources = [models, catalog, reports, pools];
   const loading = resources.some(resource => resource.loading);
@@ -217,7 +218,7 @@ function Inventory({
   return html`${owner ? html`<${FilterChips} label="Installed view" chips=${options({ '': 'Inventory', activity: 'Activity' })} value=${activity ? 'activity' : ''} onChange=${changeFilter('view')} />` : null}
     <${ErrorNotice} error=${reports.error} retry=${reports.reload} />
     <${ErrorNotice} error=${pools.error} retry=${pools.reload} />
-    <${Controls} nodes=${inventoryNodes(nodes, updates)} activity=${activity} />
+    <${Controls} nodes=${known} activity=${activity} />
     ${
       activity
         ? html`<${Activity}

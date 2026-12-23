@@ -33,13 +33,32 @@ export default {
     />`,
 };
 
+/**
+ * @param {ReturnType<typeof within>} canvas - Story canvas
+ * @param {string} name - Row name
+ * @returns {Promise<void>}
+ */
+const openEditor = async (canvas, name) => {
+  await userEvent.click(
+    canvas.getByRole('button', { name: `More actions for ${name}` })
+  );
+  const menu = canvas.getByRole('group', { name: `More actions for ${name}` });
+  await userEvent.click(within(menu).getByRole('button', { name: 'Edit' }));
+};
+
 /** @type {StoryObj<typeof ProfilesPanel>} */
 export const Rows = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByRole('button', { name: 'Check local' })
+      canvas.getByRole('button', { name: 'Test local' })
     ).toBeEnabled();
+    const wrap = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.table-wrap')
+    );
+    await expect(wrap.scrollWidth).toBeLessThanOrEqual(wrap.clientWidth);
+    const user = canvas.getAllByText('GitHub user octocat')[0];
+    await expect(user.getClientRects()).toHaveLength(1);
   },
 };
 
@@ -47,7 +66,7 @@ export const Rows = {
 export const Edit = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: 'Edit work' }));
+    await openEditor(canvas, 'work');
     const dialog = await canvas.findByRole('dialog');
     const form = within(dialog);
     await expect(form.getByDisplayValue('Build Bot')).toBeVisible();
@@ -72,7 +91,7 @@ export const Edit = {
  */
 const save = async (element, name) => {
   const canvas = within(element);
-  await userEvent.click(canvas.getByRole('button', { name: `Edit ${name}` }));
+  await openEditor(canvas, name);
   const dialog = await canvas.findByRole('dialog');
   const form = within(dialog);
   if (name === 'work') {
@@ -140,12 +159,12 @@ export const FailedCheck = {
     try {
       api.post = async () => ({ status: 'fail', detail: 'Key missing' });
       await userEvent.click(
-        within(canvasElement).getByRole('button', { name: 'Check work' })
+        within(canvasElement).getByRole('button', { name: 'Test work' })
       );
       await waitFor(() =>
         expect(toasts.value.at(-1)).toMatchObject({
           kind: 'danger',
-          text: 'work: fail: Key missing',
+          text: 'work: Key missing',
         })
       );
     } finally {

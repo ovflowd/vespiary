@@ -420,7 +420,8 @@ const entries = async deps => {
 /**
  * Merge-patches one section (arrays replace), validates and stores it, and
  * bumps its version. Plaintext in secret fields moves to the secrets table
- * and is replaced by a ref; refs no longer used are deleted.
+ * and is replaced by a ref; a secret made for the section is deleted once
+ * nothing uses it.
  *
  * @param {SettingsDeps} deps - The service's dependencies
  * @param {string} section - The section

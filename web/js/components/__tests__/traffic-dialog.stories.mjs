@@ -54,7 +54,19 @@ export default {
 };
 
 /** @type {StoryObj<typeof TrafficDialog>} */
-export const WithData = {};
+export const WithData = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByText('View chart data as a table'));
+    const table = canvas.getByRole('table', { name: 'Calls over time' });
+    await expect(table).toBeVisible();
+    const boxes = canvasElement.querySelectorAll('dialog .table-wrap');
+    await expect(boxes).toHaveLength(2);
+    for (const box of boxes) {
+      await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+    }
+  },
+};
 /** @type {StoryObj<typeof TrafficDialog>} */
 export const Errors = {
   play: async ({ canvasElement }) => {
@@ -67,12 +79,17 @@ export const Errors = {
     await userEvent.click(canvas.getByLabelText('Show only errors'));
     await expect(canvas.getAllByRole('rowheader')).toHaveLength(1);
     await expect(
-      canvas.getByRole('rowheader', { name: '/cluster/info' })
+      canvas.getByRole('rowheader', { name: 'GET /cluster/info' })
     ).toBeVisible();
     await userEvent.type(canvas.getByRole('searchbox'), 'missing');
     await expect(canvas.getByText('No matching calls.')).toBeVisible();
     await userEvent.selectOptions(canvas.getByLabelText('Call range'), 'hour');
     await expect(canvas.getByText('No calls in the last hour.')).toBeVisible();
+    // One sentence needs no dialog the size of the screen.
+    const dialog = canvas.getByRole('dialog');
+    if (!matchMedia('(max-width: 42rem)').matches) {
+      await expect(dialog.offsetHeight).toBeLessThan(300);
+    }
   },
 };
 /** @type {StoryObj<typeof TrafficDialog>} */
@@ -105,6 +122,11 @@ export const LongPaths = {
       canvas.getByRole('table', { name: 'Calls by operation or path' })
     );
     await expect(table.getAllByRole('rowheader')).toHaveLength(16);
+    const dialog = canvas.getByRole('dialog');
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    if (dialog.clientWidth < 700) {
+      return;
+    }
     await userEvent.click(canvas.getByRole('button', { name: /Calls ↓/ }));
     await expect(
       canvas.getByRole('columnheader', { name: /Calls ↑/ })

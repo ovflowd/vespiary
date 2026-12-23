@@ -12,6 +12,7 @@ import { requestSignature } from '#security/signer.mjs';
 import { localApiUrl } from './agent-access.mjs';
 import { signingConfig } from './commit-signing.mjs';
 import { chmodNoFollow } from './files.mjs';
+import { isSignedCandidate } from './integration-job.mjs';
 
 /** @import { GitModuleOptions } from '#git/host-deps.mjs' */
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
@@ -195,6 +196,53 @@ export const sshsigKey = armored => {
 };
 
 /**
+ * The key this node's signer signs with.
+ *
+ * @param {string} socket - The signer socket
+ * @returns {Promise<string | null>} The key blob, or null without an answer
+ */
+const signerKey = async socket => {
+  try {
+    const signature = await requestSignature(socket, SIGNER_PROBE);
+
+    return sshsigKey(signature);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The key of a public key line, as {@link sshsigKey} finds it in a signature.
+ *
+ * @param {string | null} publicKey - The profile's public key
+ * @returns {string | undefined} The key blob
+ */
+export const keyBlob = publicKey => publicKey?.trim().split(/\s+/)[1];
+
+/**
+ * A merge queue candidate lands exactly as it was tested, so if the project
+ * requires signatures, it needs the project's from the start. Unless this
+ * node's signer holds that key, the daemon with the store signs, as it does for
+ * a key Vespiary holds.
+ *
+ * @param {TrackedJob} item - The job
+ * @param {GitGrant} grant - Its grant
+ * @param {SigningSettings} legacy - `executor.signing`
+ * @returns {Promise<GitGrant>} The grant to commit with
+ */
+export const candidateGrant = async (item, grant, legacy) => {
+  const { signing } = grant;
+  if (signing?.kind !== 'signer' || !isSignedCandidate(item.state.job)) {
+    return grant;
+  }
+
+  const actual = await signerKey(signing.socket ?? legacy.socket);
+  return actual && actual === keyBlob(signing.publicKey)
+    ? grant
+    : { ...grant, signing: { ...signing, kind: 'ssh' } };
+};
+
+/**
  * Warns when this node's signer holds another key than the profile names: a
  * `signer` profile signs with whatever key the local signer has, so on a
  * satellite set up with its own key, commits would not verify against the
@@ -207,19 +255,12 @@ export const sshsigKey = armored => {
  * @returns {Promise<void>}
  */
 const checkSignerKey = async (runtime, socket, publicKey) => {
-  const expected = publicKey?.trim().split(/\s+/)[1];
+  const expected = keyBlob(publicKey);
   if (!expected) {
     return;
   }
 
-  let signature;
-  try {
-    signature = await requestSignature(socket, SIGNER_PROBE);
-  } catch {
-    return;
-  }
-
-  const actual = sshsigKey(signature);
+  const actual = await signerKey(socket);
   if (actual && actual !== expected) {
     runtime.ctx.log.warn(
       { socket },

@@ -1,4 +1,5 @@
 import { createDetector, registerDetector } from './detector.mjs';
+import { serverUserProblem } from './local/local-fetch.mjs';
 import { createModelManager } from './local/manager.mjs';
 import { registerModelRoutes } from './local/model-routes.mjs';
 import { registerModelManager } from './local/registry.mjs';
@@ -12,6 +13,7 @@ import { createAccountTester } from './testers.mjs';
 
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { Settings } from '#config/types.d.ts' */
+/** @import { SettingsValidator } from '#services/types.d.ts' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { LoginSessions } from './login-sessions.mjs' */
 /** @import { ModelManager } from './local/types.d.ts' */
@@ -71,6 +73,18 @@ const loginSettings = (ctx, env) => ({
 });
 
 /**
+ * What a change of the settings must respect: who may run a local model
+ * server, and what each provider can do.
+ *
+ * @param {ModuleContext} ctx - This node
+ * @returns {SettingsValidator} The check
+ */
+const settingsValidator = ctx => (section, value, all, previous) =>
+  (section === 'providers'
+    ? serverUserProblem(value, ctx.config.executor.agentUser)
+    : undefined) ?? validateProviderRoles(section, all, previous);
+
+/**
  * The providers module: validates role settings against what each provider
  * can do, registers account testers, serves provider status and runs guided
  * sign-ins.
@@ -79,7 +93,7 @@ const loginSettings = (ctx, env) => ({
  * {{ terminals?: LoginTerminalFactory, env?: NodeJS.ProcessEnv, fetch?: typeof fetch }}
  * [options] - How sign-ins start their CLI (tests run them on pipes), the
  * environment detection runs in (default: the daemon's), and how local
- * runtimes' servers are reached (tests use a fake)
+ * runtimes and provider APIs are reached (tests use a fake)
  * @returns {Module} The module
  */
 export const createProvidersModule = (options = {}) => {
@@ -111,6 +125,7 @@ export const createProvidersModule = (options = {}) => {
        * @param {string} provider - The provider signed in
        */
       onFinished: provider => detector.invalidate(provider),
+      onSignedIn: ctx.services.accounts.announceUsable,
     });
 
     return logins;
@@ -136,16 +151,14 @@ export const createProvidersModule = (options = {}) => {
       }
 
       cleanups.push(
-        services.settings.registerValidator((section, _value, all, previous) =>
-          validateProviderRoles(section, all, previous)
-        )
+        services.settings.registerValidator(settingsValidator(ctx))
       );
 
       for (const adapter of listProviders()) {
-        const test = createAccountTester(
-          adapter,
-          loginSettings(ctx, options.env)
-        );
+        const test = createAccountTester(adapter, {
+          ...loginSettings(ctx, options.env),
+          fetch: options.fetch,
+        });
         /** @type {AccountTester} */
         const tester = async (account, credential, stage) => {
           const result = await test(account, credential, stage);

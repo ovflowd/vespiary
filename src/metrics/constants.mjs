@@ -58,12 +58,9 @@ export const PSEUDO_FS =
 export const LOOPBACK_HOST =
   /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?$/i;
 
-/** Headers a reverse proxy adds when it relays a request. */
-export const FORWARDING_HEADERS = Object.freeze([
-  'x-forwarded-for',
-  'forwarded',
-  'x-real-ip',
-]);
+/** The headers a reverse proxy adds when it relays a request. */
+export const FORWARDING_HEADER =
+  /^(?:x-forwarded(?:-.+)?|forwarded|via|x-real-ip)$/;
 
 /** The sample id of the orchestrator's process tree. */
 export const ORCHESTRATOR_ID = 'orchestrator';

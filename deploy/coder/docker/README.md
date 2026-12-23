@@ -25,5 +25,8 @@ In the workspace's terminal, run `vespiary setup-code`. Then open the dashboard 
 workspace's **Vespiary** button if you gave its URL as the dashboard URL parameter, or at
 `http://localhost:7700` after `coder port-forward <workspace> --tcp 7700:7700`.
 
+Jobs and the Coder agent run as the same user and are not kept apart, nor are the credentials given
+in the current build, so use this template only with repositories and people you trust with that.
+
 [docs/deployment/coder.md](https://github.com/ovflowd/vespiary/blob/main/docs/deployment/coder.md)
 has the full guide, including what the template does and how to log in agents.

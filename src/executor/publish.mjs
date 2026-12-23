@@ -13,7 +13,7 @@ import {
 import { ownBranch } from '#services/job-branch.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
-import { git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
+import { commitById, git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
 import {
   checkProtection,
   inspectBranch,
@@ -159,11 +159,12 @@ export const publish = async input => {
       ['init', '--bare', '--quiet', '--template=', `--object-format=${format}`],
       transport
     );
-    await writeFile(join(cwd, 'objects/info/alternates'), objects);
     if (!account) {
       const credentials = await daemonCredentials(cwd, options.env);
       Object.assign(transport.env, credentials);
     }
+    // From here on the repository borrows the clone's objects.
+    await writeFile(join(cwd, 'objects/info/alternates'), objects);
     const created = await updateRemote(transport, {
       url,
       createOnly: input.createOnly,
@@ -381,7 +382,7 @@ const updateRemote = async (transport, target) => {
       '--recurse-submodules=no',
       '--',
       url,
-      `${commit}:${ref}`,
+      `${commitById(commit)}:${ref}`,
     ],
     transport
   );

@@ -5,9 +5,10 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ReleaseButton } from '../../components/release-history.mjs';
+import { ActionsCell } from '../../components/row-actions.mjs';
 import { Snippet } from '../../components/snippet.mjs';
 import { Toggletip } from '../../components/tooltip.mjs';
-import { Badge, usePrefixedId } from '../../components/ui.mjs';
+import { ACTIONS_COLUMN, Badge, usePrefixedId } from '../../components/ui.mjs';
 import { hasFixableAdvisories, pendingFixNote } from '../../lib/advisories.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH, sentenceCase } from '../../lib/format.mjs';
@@ -214,28 +215,31 @@ const Instructions = ({ item, guidance, docs }) => {
 };
 
 /**
- * How to update one component: Update, when the daemon does it itself, or a
- * panel with the manual instructions.
+ * Whether a component's guidance is something to do. A current system package
+ * with a fixable advisory still shows its command: apt's lists may only be
+ * stale.
+ *
+ * @param {any} item - The component
+ * @param {ReturnType<typeof guidanceFor>} guidance - Its guidance
+ * @returns {boolean} True when there is a step to take
+ */
+const hasSteps = (item, guidance) =>
+  item.state !== 'current' ||
+  item.restartPending ||
+  hasFixableAdvisories(item) ||
+  Boolean(pendingFixNote(item) || guidance.restart) ||
+  aheadOfRelease(item);
+
+/**
+ * What to do about one component: Update, when the daemon does it itself, or
+ * a panel with the manual steps. Without any, what is known about it.
  *
  * @param {{ node: any, item: any, busy: boolean, reload?: () => Promise<void>, guidance: ReturnType<typeof guidanceFor> }}
  * props - The node, the component, whether an update is pending there, and a
  * reload
- * @returns {Markup} The cell's content
+ * @returns {Markup} The button, or nothing
  */
 const ItemAction = ({ node, item, busy, reload, guidance }) => {
-  // A current system package with a fixable advisory still shows its
-  // command: apt's lists may only be stale.
-  if (
-    item.state === 'current' &&
-    !item.restartPending &&
-    !hasFixableAdvisories(item) &&
-    !pendingFixNote(item) &&
-    !guidance.restart &&
-    !aheadOfRelease(item)
-  ) {
-    return null;
-  }
-
   if (
     reload &&
     item.applicable &&
@@ -251,7 +255,7 @@ const ItemAction = ({ node, item, busy, reload, guidance }) => {
     };
 
     return html`<${ActionButton}
-      class="small primary"
+      class="small"
       disabled=${busy}
       title=${busy ? 'An update is already pending on this node' : undefined}
       onClick=${update}
@@ -259,46 +263,37 @@ const ItemAction = ({ node, item, busy, reload, guidance }) => {
     >`;
   }
 
-  if (!reload && !(guidance.command || guidance.restart)) {
-    return null;
+  const steps =
+    hasSteps(item, guidance) &&
+    Boolean(reload || guidance.command || guidance.restart);
+  if (steps) {
+    return html`<${Toggletip}
+      label=${`How to update ${item.label}`}
+      icon=${'How to update'}
+      triggerClass="small"
+      class="update-guidance"
+      ><${Instructions}
+        item=${item}
+        guidance=${guidance}
+        docs=${!guidance.command}
+    /><//>`;
   }
 
-  return html`<${Toggletip}
-    label=${`How to update ${item.label}`}
-    icon=${'How to update'}
-    triggerClass="small ghost"
-    class="update-guidance"
-    ><${Instructions}
-      item=${item}
-      guidance=${guidance}
-      docs=${!guidance.command}
-  /><//>`;
+  const about = [guidance.summary, guidance.detail].filter(Boolean).join(' ');
+  return about
+    ? html`<${Toggletip}
+        label=${`${item.label} update details`}
+        preview=${about}
+        icon=${html`<${Icon} name="info" />`}
+        class="update-guidance"
+        ><${Instructions} item=${item} guidance=${guidance}
+      /><//>`
+    : null;
 };
 
 /**
- * A component's name and the button that shows its advisories.
- *
- * @param
- * {{ item: any, open: boolean, controls: string, onToggle: () => void }}
- * props - The component, whether its advisories show, their row's id, and
- * the toggle
- * @returns {Markup} The header cell
- */
-const ComponentName = ({ item, open, controls, onToggle }) =>
-  html`<th scope="row">
-    ${item.label}
-    <${AdvisoryToggle}
-      item=${item}
-      open=${open}
-      controls=${controls}
-      onToggle=${onToggle}
-    />
-  </th>`;
-
-/**
- * Report status and optional guidance alongside the installed version.
  * @param {{ item: any, guidance: ReturnType<typeof guidanceFor> }} props - The component and its guidance
- * @returns {Markup} The status and its description
+ * @returns {Markup} Where the installed version stands
  */
 const ItemStatus = ({ item, guidance }) => {
   const ahead = aheadOfRelease(item);
@@ -316,23 +311,17 @@ const ItemStatus = ({ item, guidance }) => {
     ahead || item.restartPending
       ? 'info'
       : (STATE_TONES[item.state] ?? 'neutral');
-  const description = [guidance.summary, guidance.detail, guidance.restart]
-    .filter(Boolean)
-    .join(' ');
 
-  return html`<${Badge} tone=${tone}>${sentenceCase(text)}<//>${
-      description || guidance.command
-        ? html`<${Toggletip}
-            label=${`${item.label} update details`}
-            preview=${description || 'Command for this component.'}
-            icon=${html`<${Icon} name="info" />`}
-            triggerClass="small icon ghost update-info"
-            class="update-guidance"
-            ><${Instructions} item=${item} guidance=${guidance}
-          /><//>`
-        : null
-    }`;
+  return html`<${Badge} tone=${tone}>${sentenceCase(text)}<//>`;
 };
+
+/** The columns of a node's components. */
+export const UPDATE_COLUMNS = [
+  'Component',
+  'Version',
+  'Status',
+  ACTIONS_COLUMN,
+];
 
 /**
  * One component with optional advisories below it.
@@ -350,39 +339,38 @@ export const UpdateRow = ({
   const [open, setOpen] = useState(shown);
   const id = usePrefixedId('advisories');
   const guidance = guidanceFor(item, shared);
+  const next =
+    (item.state !== 'current' || item.restartPending) &&
+    item.latest !== item.installed &&
+    item.latest;
 
-  return html`<tr class="component-update-row">
-      <${ComponentName}
-        item=${item}
-        open=${open}
-        controls=${id}
-        onToggle=${() => setOpen(!open)}
-      />
-      <td class="version-cell">
-        <div class="update-versions">
-          <span class="version">${item.installed ?? DASH}</span>
-          <${ItemStatus} item=${item} guidance=${guidance} />
-          ${
-            (item.state !== 'current' || item.restartPending) &&
-            item.latest &&
-            item.latest !== item.installed
-              ? html`<span class="version">→ ${item.latest}</span>`
-              : null
-          }
-        </div>
+  return html`<tr class="update-row">
+      <th scope="row">
+        <span>${item.label}</span>
+        <${AdvisoryToggle}
+          item=${item}
+          open=${open}
+          controls=${id}
+          onToggle=${() => setOpen(!open)}
+        />
+      </th>
+      <td class="update-version version">
+        <span>${item.installed ?? DASH}</span>
+        ${next ? html`<span>→ ${next}</span>` : null}
       </td>
-      <td>
-        <div class="update-actions control-row" data-size="small">
-          <${ItemAction}
-            node=${node}
-            item=${item}
-            busy=${busy}
-            reload=${reload}
-            guidance=${guidance}
-          />
-          <${ReleaseButton} item=${item} />
-        </div>
+      <td class="row-state">
+        <${ItemStatus} item=${item} guidance=${guidance} />
       </td>
+      <${ActionsCell}>
+        <${ItemAction}
+          node=${node}
+          item=${item}
+          busy=${busy}
+          reload=${reload}
+          guidance=${guidance}
+        />
+        <${ReleaseButton} item=${item} />
+      <//>
     </tr>
-    ${open ? html`<${AdvisoryRow} item=${item} id=${id} columns=${3} />` : null}`;
+    ${open ? html`<${AdvisoryRow} item=${item} id=${id} columns=${UPDATE_COLUMNS.length} />` : null}`;
 };

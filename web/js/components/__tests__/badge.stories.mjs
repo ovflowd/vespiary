@@ -1,4 +1,4 @@
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { Badge, DataTable, StateBadge } from '../ui.mjs';
@@ -139,16 +139,21 @@ export const DetailInATable = {
       canvasElement.querySelector('tbody tr')
     );
     const height = row.getBoundingClientRect().height;
-    const badge = /** @type {HTMLElement} */ (
-      row.querySelector('button.badge')
-    );
-    const tip = /** @type {HTMLElement} */ (
-      document.getElementById(badge.getAttribute('aria-describedby') ?? '')
-    );
-    await expect(tip).toHaveTextContent(PROFILES[0]?.detail ?? '');
+    const badge = /** @type {HTMLElement} */ (row.querySelector('.badge'));
+    // Text, not a button. Only one that reports a problem is a Tab stop.
+    await expect(badge.tagName).toBe('SPAN');
     await userEvent.tab();
     await expect(badge).toHaveFocus();
-    await waitFor(() => expect(tip).toBeVisible());
+    const reason = await within(row).findByRole('tooltip');
+    await expect(reason).toBeVisible();
+    await userEvent.tab();
+    await expect(
+      canvasElement.querySelectorAll('.badge[tabindex="0"]')
+    ).toHaveLength(1);
+    await expect(badge).toHaveTextContent(PROFILES[0]?.detail ?? '');
+    await userEvent.hover(badge);
+    const tip = await within(row).findByRole('tooltip');
+    await expect(tip).toHaveTextContent(PROFILES[0]?.detail ?? '');
     await expect(row.getBoundingClientRect().height).toBe(height);
   },
 };

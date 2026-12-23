@@ -19,6 +19,24 @@ for (const driver of DRIVERS) {
     });
     afterEach(() => t.cleanup());
 
+    it('names a pool after its node in characters a shell leaves alone', async () => {
+      await t.services.nodes.register({
+        id: 'n2',
+        name: 'Mac Mini; $(id) `x`.lan',
+        role: 'satellite',
+        version: '1',
+      });
+      const pool = await t.services.runners.addPool({
+        node: 'n2',
+        kind: 'github',
+        instances: 1,
+        secret: 'github_pat_11AAAAAAAAAAAAAAAAAAAAAAAAAA',
+        options: { scope: 'org:acme' },
+      });
+
+      assert.equal(pool.name, 'github-Mac-Mini-id-x-.lan');
+    });
+
     it('adds a stopped pool with its slots and keeps the secret out of it', async () => {
       const pool = await t.services.runners.addPool({
         node: 'n1',
@@ -65,6 +83,30 @@ for (const driver of DRIVERS) {
         label: ' office-1 ',
       });
       assert.equal(labelled.label, 'office-1');
+    });
+
+    it('stores no secret for a pool it refuses', async () => {
+      const pool = { node: 'n1', kind: 'claude', instances: 1 };
+      await t.services.runners.addPool({ ...pool, secret: 'first' });
+      await assert.rejects(
+        t.services.runners.addPool({ ...pool, secret: 'second' }),
+        /exists/
+      );
+      const stored = await t.services.secrets.list();
+      assert.equal(stored.length, 1);
+    });
+
+    it('keeps the secret of a removed pool unless told to delete it', async () => {
+      const { id } = await t.services.runners.addPool({
+        node: 'n1',
+        kind: 'claude',
+        instances: 1,
+        secret: 'the-secret',
+      });
+      const [stored] = await t.services.secrets.list();
+      await t.services.runners.removePool(id);
+      const kept = await t.services.secrets.resolve(stored?.ref);
+      assert.equal(kept, 'the-secret');
     });
 
     it('adds a GitHub pool without MCP, checks its credential and counts live slots', async () => {

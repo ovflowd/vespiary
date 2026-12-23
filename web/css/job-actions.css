@@ -9,11 +9,6 @@
   background: var(--danger);
   color: var(--danger-contrast);
 }
-.job-moves > span {
-  align-self: center;
-  padding-inline: 0.55rem;
-  font-size: 0.85rem;
-}
 .job-moves {
   display: flex;
   border-radius: 0.45rem;
@@ -36,25 +31,212 @@
   color: var(--danger);
   background: var(--danger-soft);
 }
-@media (max-width: 600px) {
-  .job-title ~ .actions-cell {
-    position: sticky;
-    right: 0;
-    background: var(--surface);
-  }
-  .toggletip > .compact-actions {
-    max-width: 17rem;
-  }
-}
 .bar-list li.active-job {
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 0.5rem;
   overflow-wrap: anywhere;
 }
 .active-job > .muted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
   grid-column: 1;
 }
 .active-job > .row-actions {
   grid-column: 2;
   grid-row: 1 / span 2;
+}
+
+.job-notes {
+  display: contents;
+}
+.jobs-table {
+  container: jobs / inline-size;
+}
+/* The sidebar and the chat take their part of the window, so the columns go by
+   the width of the table. */
+.jobs-table .job-project {
+  max-width: clamp(7rem, 12cqi, 14rem);
+}
+.jobs-table .job-agent {
+  min-width: clamp(10.5rem, 16cqi, 15.5rem);
+}
+.jobs-table .job-agent .agent-label {
+  max-width: clamp(9.5rem, 14cqi, 14rem);
+}
+.jobs-table .job-issues {
+  max-width: 10rem;
+  font-size: 0.8rem;
+}
+.jobs-table .job-issues .reference-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jobs-table .job-issues .reference-chip > .reference-mark {
+  flex-shrink: 0;
+}
+.jobs-table .job-issues :is(.issue-links, .reference-wrap) {
+  min-width: 0;
+}
+.jobs-table .job-issues .reference-wrap > a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jobs-table .job-issues .reference-wrap > a:not(.reference-chip) {
+  display: block;
+}
+@container jobs (width >= 58rem) {
+  .jobs-table .job-issues :is(.reference-title, .integration-icon) {
+    display: none;
+  }
+}
+@container jobs (58rem <= width < 76rem) {
+  .jobs-table .job-state {
+    white-space: normal;
+  }
+}
+/* A list of jobs that is too narrow for columns: the title with its state and
+   menu, then the project, the agent and the time, then what else there is to
+   say about the state. */
+@container jobs (width < 58rem) {
+  .jobs-table :is(table, tbody) {
+    display: block;
+  }
+  .jobs-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    overflow: hidden;
+  }
+  /* The box that picks every row stays, with words since no column shows. */
+  .jobs-table thead:has(.select-cell) {
+    position: static;
+    clip-path: none;
+    display: block;
+    width: auto;
+  }
+  .jobs-table thead tr {
+    display: block;
+    border-bottom: 1px solid var(--border);
+  }
+  .jobs-table thead th:not(.select-cell) {
+    display: none;
+  }
+  .jobs-table thead .select-cell {
+    display: block;
+    width: auto;
+    border: 0;
+    padding: 0.5rem 0.75rem;
+  }
+  .jobs-table thead .select-cell::after {
+    content: 'Select all';
+    margin-inline-start: 0.6rem;
+  }
+  .jobs-table .job-row {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.15rem 0.6rem;
+    height: auto;
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .jobs-table .job-row:last-child {
+    border-bottom: 0;
+  }
+  .jobs-table .job-row:has(> .select-cell) {
+    padding-inline-start: 2.6rem;
+  }
+  .jobs-table .job-row > td {
+    order: 3;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+  }
+  .jobs-table .job-row > .num {
+    display: none;
+  }
+  .jobs-table .job-row > .select-cell {
+    position: absolute;
+    inset: 0.75rem auto auto 0.75rem;
+  }
+  .jobs-table .job-row > .job-title {
+    flex: 1 1 0;
+    order: 0;
+    align-self: start;
+    padding-block-start: calc((var(--control-sm) - 1lh) / 2);
+  }
+  .jobs-table .job-row > .job-title,
+  .jobs-table .job-line {
+    white-space: normal;
+  }
+  .jobs-table .job-line > .single-value {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+  }
+  /* Its badge is an item of the row, in the middle of the title's first line
+     like the button after it. */
+  .jobs-table .job-row > .job-state {
+    display: contents;
+  }
+  .jobs-table .job-state > .badge {
+    order: 1;
+    align-self: start;
+    margin: calc((var(--control-sm) - 1lh - 0.1rem) / 2) 0 0;
+  }
+  .jobs-table .job-row > .actions-cell {
+    order: 1;
+    align-self: start;
+  }
+  /* Ends the first line. */
+  .jobs-table .job-row::after {
+    content: '';
+    order: 2;
+    flex-basis: 100%;
+  }
+  .jobs-table .job-row > .job-project {
+    flex: 0 1 auto;
+    font-size: 0.85rem;
+  }
+  .jobs-table .job-project :is(.single-value, .project-link) {
+    max-width: 100%;
+  }
+  .jobs-table .job-row > .job-agent {
+    flex: 0 1 auto;
+    max-width: 11rem;
+  }
+  .jobs-table .job-agent .agent-label {
+    max-width: 100%;
+  }
+  .jobs-table .job-row > .job-time {
+    flex: none;
+    color: var(--muted);
+  }
+  .jobs-table .job-row > .job-issues,
+  .jobs-table .job-notes:not(:empty) {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.4rem;
+    order: 4;
+    white-space: normal;
+  }
+  .jobs-table .job-notes .badge {
+    margin: 0;
+  }
+  /* The number says which issue, so the title is cut first. */
+  .jobs-table .job-issues .reference-mark + span {
+    flex-shrink: 0;
+    max-width: 75%;
+  }
 }

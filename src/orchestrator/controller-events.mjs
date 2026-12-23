@@ -1,6 +1,7 @@
 import { can } from '#access/index.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 
+import { startsOn } from './cli-login.mjs';
 import { FINISHED_JOB_EVENTS, WATCHED_SECTIONS } from './constants.mjs';
 import { orchestratorOfActor } from './instances.mjs';
 import {
@@ -28,6 +29,7 @@ import { requestKey } from './wake.mjs';
  * @property {HeadlessDriver} headless - The headless driver
  * @property {() => Promise<void>} stopCurrent - Ends the running session or
  * turn; called as a method
+ * @property {() => Promise<void>} tick - One guard pass; called as a method
  */
 
 /**
@@ -87,8 +89,9 @@ const deliverOwnerLine = async (
 };
 
 /**
- * A new request: the owner's chat messages are typed into a tmux session (or
- * wake a headless one). The tmux guard picks up other requests on its tick.
+ * A new request: the owner's own chat messages are typed into a tmux session
+ * (or wake a headless one). The tmux guard picks up other requests on its tick,
+ * messages the owner only forwarded too.
  *
  * @param {Wiring} wiring - The controller's parts
  * @param {VespiaryEvent} event - The `request.posted` event
@@ -112,7 +115,11 @@ const onRequestPosted = async (wiring, event) => {
     return;
   }
 
-  if (data.source !== 'chat' || typeof data.personId !== 'string') {
+  if (
+    data.source !== 'chat' ||
+    typeof data.personId !== 'string' ||
+    data.forwarded === true
+  ) {
     headless.wake();
 
     return;
@@ -300,6 +307,36 @@ const onSettings = async (wiring, event) => {
 };
 
 /**
+ * An account can be used now, such as after a sign-in in the dashboard: an
+ * orchestrator that waits for it does its next guard pass at once.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {string} accountId - The account
+ * @returns {Promise<void>}
+ */
+const onAccountUsable = async (wiring, accountId) => {
+  const { runtime, tmuxDriver } = wiring;
+  try {
+    const waits = await runtime.serial(async () => {
+      const starts = await startsOn(runtime, accountId);
+      if (starts) {
+        runtime.signIn.signedIn = accountId;
+      }
+      if (starts && !runtime.session) {
+        await tmuxDriver.starts.reset('Its account was signed in');
+      }
+
+      return starts;
+    });
+    if (waits) {
+      await wiring.tick();
+    }
+  } catch (error) {
+    runtime.log.warn({ err: error }, 'could not start on a signed-in account');
+  }
+};
+
+/**
  * Runs an event handler while the controller is active, logging its failure.
  *
  * @param {Wiring} wiring - The controller's parts
@@ -346,7 +383,7 @@ const onRequestReopened = async (wiring, event) => {
  * @returns {(() => void)[]} Unsubscribes each handler
  */
 export const subscribeEvents = wiring => {
-  const { events } = wiring.runtime.ctx;
+  const { events, services } = wiring.runtime.ctx;
   /**
    * Wraps a handler so it runs only while the controller is active.
    *
@@ -367,5 +404,6 @@ export const subscribeEvents = wiring => {
     events.on('approval.expired', guarded(onApproval)),
     events.on('job.*', guarded(onJobFinished)),
     events.on('settings.changed', guarded(onSettings)),
+    services.accounts.onUsable(id => void onAccountUsable(wiring, id)),
   ];
 };

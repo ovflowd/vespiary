@@ -237,10 +237,11 @@
 .md-task {
   list-style: none;
 }
-.md-task input {
+/* The box hangs where the bullets beside it do. */
+.markdown .md-task input {
   inline-size: 1em;
   block-size: 1em;
-  margin: 0 0.45em 0 -1.25em;
+  margin: 0 0.5em 0 -1.5em;
   accent-color: var(--accent);
 }
 .md-task input + p {

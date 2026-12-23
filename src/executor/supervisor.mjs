@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { pathExists } from '#core/fs.mjs';
 
 import { STOP_POLL_MS } from './constants.mjs';
+import { NO_DEBUG_SIGNAL } from './debug-signal.mjs';
 
 /** @import { ChildProcess, SpawnOptions } from 'node:child_process' */
 /** @import { ChildExit, Supervisor } from './types.d.ts' */
@@ -42,7 +43,8 @@ const waitForExit = async child => {
 };
 
 /**
- * Keeps agent environment variables out of the supervising Node process.
+ * Keeps agent environment variables out of the supervising Node process, and
+ * its debugger closed.
  *
  * @param {SpawnOptions} spawnOptions - Working directory and streams
  * @returns {ChildProcess} The detached group leader
@@ -50,7 +52,7 @@ const waitForExit = async child => {
 const startLeader = spawnOptions => {
   const leader = fileURLToPath(new URL('./group-leader.mjs', import.meta.url));
   const stdio = Array.isArray(spawnOptions.stdio) ? spawnOptions.stdio : [];
-  return spawn(process.execPath, [leader], {
+  return spawn(process.execPath, [NO_DEBUG_SIGNAL, leader], {
     cwd: spawnOptions.cwd,
     env: {},
     detached: true,

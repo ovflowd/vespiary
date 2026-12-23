@@ -421,6 +421,31 @@ describe('accounts service', () => {
     );
   });
 
+  it('rotates a Perplexity key independently of a legacy shared account', async () => {
+    const { accounts, secrets } = t.services;
+    const input = /** @type {const} */ ({
+      provider: 'perplexity',
+      authKind: 'api_key',
+      label: 'research',
+      secret: 'synthetic-original',
+    });
+    const first = await accounts.create(input);
+    const [{ id, ref }] = await secrets.list();
+    const second = await accounts.create({ ...input, label: 'other' });
+    // Simulate an existing installation with two references to the same key.
+    await t.store.run('UPDATE accounts SET secret_id = ? WHERE id = ?', [
+      id,
+      second.id,
+    ]);
+    await accounts.update(first.id, { secret: 'synthetic-replacement' });
+    const retained = await accounts.credential(second.id);
+    assert.equal(retained, input.secret);
+    await accounts.remove(second.id);
+    await assert.rejects(secrets.resolve(ref), { code: 'E_NOT_FOUND' });
+    const rotated = await accounts.credential(first.id);
+    assert.equal(rotated, 'synthetic-replacement');
+  });
+
   it('rotates secrets, updates fields and removes the secret with the account', async () => {
     const account = await t.services.accounts.create({
       provider: 'codex',

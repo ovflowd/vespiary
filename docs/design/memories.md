@@ -33,6 +33,11 @@ data and keep private context out of shared conversations.
    project facts, but only that owner sees them first (`memories.reviewer_id`).
 4. Copy the sealed text into `memory_versions` before an edit replaces it. Only
    editors read it, because an edit may take something out for a reason.
-5. Let the janitor archive and never delete or rewrite. Count a note as unused
+5. Compare the words of notes in one place when a person lists them, instead of
+   storing links between notes. A merge is one more reviewed edit of the earlier
+   note, bound to the revisions of both texts. It appends the whole second text
+   and archives that note: one swapped word can turn a rule around, so comparing
+   words cannot tell what is safe to drop.
+6. Let the janitor archive and never delete or rewrite. Count a note as unused
    only while at least 20 jobs started in its scope, so a quiet project keeps its
    notes. Skip personal notes, which only their owner manages.

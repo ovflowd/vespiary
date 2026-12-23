@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 import { z } from 'zod';
 
 import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
@@ -20,14 +20,21 @@ import { InheritedField, SettingRow, SettingsCard } from '../settings-card.mjs';
 const defaults = mergeQueueSchema.parse({ enabled: true });
 const schema = z.toJSONSchema(mergeQueueSchema, { io: 'input' });
 
-/** @param {{initial?:Record<string,any>}} props - Interactive sparse draft */
-const Queue = ({ initial = {} }) => {
-  const [patch, edit] = useState(initial);
+const saved = fn();
+
+/** @param {{initial?:Record<string,any>,off?:boolean,onPatch?:(patch:any)=>void}} props - Interactive sparse draft, and whether the global queue is off */
+const Queue = ({ initial = {}, off, onPatch }) => {
+  const [patch, setPatch] = useState(initial);
+  /** @param {any} next - Edited overrides */
+  const edit = next => {
+    setPatch(next);
+    onPatch?.(next);
+  };
   return html`<${ProjectPolicy}
     project=${{ name: 'vespiary' }}
     patch=${patch}
     edit=${edit}
-    defaults=${defaults}
+    defaults=${off ? { ...defaults, enabled: false } : defaults}
     schema=${schema}
     onInvalid=${() => {}}
   />`;
@@ -54,7 +61,6 @@ const overrides = {
   approvalMode: 'standing',
   queueReviewedWork: true,
   mergeMethod: 'rebase',
-  speculativeGroupSize: 1,
   checks: [
     ['npm', 'test'],
     ['node', 'tools/build.mjs', 'two words'],
@@ -65,19 +71,54 @@ const overrides = {
 export const Inherited = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const count = Object.keys(defaults).length;
+    const card = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.settings-card')
+    );
+    // The card's own surface shows wherever no setting is.
+    const grid = card.querySelector('.settings-grid');
     await expect(
-      canvas.getAllByRole('button', { name: /^Override / })
-    ).toHaveLength(count);
+      getComputedStyle(/** @type {Element} */ (grid)).backgroundColor
+    ).toBe('rgba(0, 0, 0, 0)');
+    await expect(card.innerText).not.toMatch(/inherit|override/i);
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Override Approval mode' })
+      canvas.getByRole('button', { name: 'Change Approval needed' })
     );
+    await expect(
+      canvas.getByRole('button', { name: 'For each change' })
+    ).toHaveFocus();
     await userEvent.click(canvas.getByRole('button', { name: 'Standing' }));
-    await expect(canvas.getByText('1 override')).toBeVisible();
+    await expect(canvas.getByText('1 changed')).toBeVisible();
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Reset Approval mode to inherited' })
+      canvas.getByRole('button', { name: 'Reset Approval needed' })
     );
-    await expect(canvas.getByText('Using inherited settings')).toBeVisible();
+    await expect(canvas.queryByText('1 changed')).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: 'Reset all' })
+    ).toBeNull();
+  },
+};
+
+/**
+ * A switch stores what it shows, also when that is the global value, so a
+ * later change of the default does not reach the project.
+ *
+ * @type {StoryObj<typeof SettingsCard>}
+ */
+export const PinnedSwitch = {
+  render: () => html`<${Queue} off onPatch=${saved} />`,
+  play: async ({ canvas }) => {
+    const enabled = canvas.getByRole('switch', { name: 'Enabled' });
+    await userEvent.click(enabled);
+    await expect(saved).toHaveBeenLastCalledWith({ enabled: true });
+    await userEvent.click(enabled);
+    await expect(saved).toHaveBeenLastCalledWith({ enabled: false });
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Reset Enabled' })
+    );
+    await expect(saved).toHaveBeenLastCalledWith({});
+    await userEvent.click(canvas.getByRole('button', { name: 'Pin Enabled' }));
+    await expect(saved).toHaveBeenLastCalledWith({ enabled: false });
+    await expect(enabled).toHaveFocus();
   },
 };
 
@@ -196,7 +237,9 @@ function unfinishedRow(name) {
         name === 'checks'
           ? canvas.getByRole('textbox', { name: `check ${index}` })
           : within(
-              canvas.getByRole('group', { name: `${kind} ${index}` })
+              canvas.getByRole('group', {
+                name: new RegExp(`^${kind} ${index}$`, 'i'),
+              })
             ).getByRole('textbox');
       await userEvent.clear(input(1));
       await userEvent.type(input(1), pending);

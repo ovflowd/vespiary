@@ -596,6 +596,7 @@ it('warns again when a retried failure needs reconciliation', async () => {
   const lane = {
     name: 'demo',
     key: 'key',
+    terms: 't',
     project: 'demo',
     base: 'main',
     paused: false,
@@ -620,6 +621,7 @@ it('ends queue alerts once the work moves on, and raises a new failure', async (
   let lane = {
     name: 'demo',
     key: 'key',
+    terms: 't',
     project: 'demo',
     base: 'main',
     paused: false,
@@ -681,6 +683,7 @@ it('raises a failure again once nobody sees the last alert any more', async () =
   let lane = {
     name: 'demo',
     key: 'key',
+    terms: 't',
     project: 'demo',
     base: 'main',
     paused: false,
@@ -1090,7 +1093,7 @@ for (const driver of DRIVERS) {
       await control(
         ctx,
         { action: 'approve', id, candidate, expected },
-        'operator',
+        'person:operator',
         true
       );
       await step(id);
@@ -1518,7 +1521,7 @@ PATH='${process.env.PATH}' exec git "$@"
     await control(
       ctx,
       { action: 'approve', id, candidate: c, expected: base },
-      'operator',
+      'person:operator',
       true
     );
     const lane = await readLane(ctx, p);
@@ -1601,6 +1604,7 @@ it('limits standing grants to vetted repairs', () => {
   const lane = {
     name: 'demo',
     key: 'key',
+    terms: 't',
     project: 'demo',
     base: 'main',
     paused: false,
@@ -1696,6 +1700,8 @@ it('records a regeneration as the integration worker of its entry', async () => 
   const key = trainKey(digest(p.source), 'main', id);
   const worker = await t.services.kv.get('merge.train', key);
   assert.equal(worker, entry.integration);
+  const { metadata } = await t.services.jobs.get(String(worker));
+  assert.equal(metadata.requireSignature, false);
 });
 
 for (const mergeMethod of /** @type {const} */ (['squash', 'rebase', 'keep'])) {
@@ -1866,7 +1872,7 @@ it('defers a rejected speculative repair until its predecessor changes', async (
   await control(
     ctx,
     { action: 'approve', id: first, candidate: head, expected: base },
-    'operator',
+    'person:operator',
     true
   );
   await step(first);

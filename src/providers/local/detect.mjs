@@ -1,4 +1,7 @@
+import { hasErrorCode } from '#core/errors.mjs';
+
 import { detectVersion } from '../detect.mjs';
+import { localFetch, serverOf } from './local-fetch.mjs';
 import { localModelName } from './models.mjs';
 
 /**
@@ -31,7 +34,7 @@ export const runtimeSupported = (runtime, { platform, arch }) =>
  * @param {LocalRuntime} runtime - The runtime
  * @param {string} url - The server's origin
  * @param {typeof fetch} fetcher - The fetch implementation
- * @returns {Promise<{ running: boolean, models: LocalModel[], version?: string, error?: string }>}
+ * @returns {Promise<{ running: boolean, models: LocalModel[], version?: string, refused?: string }>}
  * What the server reported
  */
 const probeServer = async (runtime, url, fetcher) => {
@@ -42,7 +45,9 @@ const probeServer = async (runtime, url, fetcher) => {
     return {
       running: false,
       models: [],
-      error: /** @type {Error} */ (error).message,
+      ...(hasErrorCode(error, 'E_CONFLICT') && {
+        refused: /** @type {Error} */ (error).message,
+      }),
     };
   }
 
@@ -64,6 +69,10 @@ const probeServer = async (runtime, url, fetcher) => {
  * @returns {string} The line
  */
 const runtimeLine = (runtime, local) => {
+  if (local.refused) {
+    return local.refused;
+  }
+
   if (!local.installed) {
     return `${runtime.label} not found: ${runtime.installHint}`;
   }
@@ -103,6 +112,7 @@ const runtimeStatus = (runtime, { base, cli, model }, server) => {
     running: server.running,
     models: server.models,
     modelPulled,
+    ...(server.refused ? { refused: server.refused } : {}),
     ...(version ? { version } : {}),
   };
 };
@@ -156,7 +166,7 @@ const combine = (runtime, local, opencode) => {
  */
 const initialStatus = (runtime, settings, host) => ({
   runtime: runtime.id,
-  url: String(settings.url ?? runtime.defaultUrl),
+  url: serverOf(runtime, settings).url,
   supported: runtimeSupported(runtime, host),
   installed: false,
   running: false,
@@ -195,7 +205,8 @@ export const detectLocal = async (runtime, opts, deps = {}) => {
     opts.env,
     runtime.probeArgs
   );
-  const server = await probeServer(runtime, base.url, deps.fetch ?? fetch);
+  const fetcher = deps.fetch ?? localFetch(serverOf(runtime, settings));
+  const server = await probeServer(runtime, base.url, fetcher);
   const model = localModelName(runtime, settings.model);
   const local = runtimeStatus(runtime, { base, cli, model }, server);
 

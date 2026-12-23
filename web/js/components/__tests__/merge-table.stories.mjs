@@ -5,10 +5,12 @@ import { html } from '../../lib/html.mjs';
 import { location as route } from '../../lib/router.mjs';
 import { MergeList } from '../../pages/merge-queue.mjs';
 import { MergeTable, RetiredTable } from '../../pages/queue/merge-table.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { expectAttached } from './attached-pager.mjs';
 import {
   entry,
   expectNoOverflow,
+  landingChange,
   lane,
   longReport,
   longTitle,
@@ -34,7 +36,10 @@ const landing = [
     integration: 'j_integration',
     ci: { state: 'running' },
   }),
-  entry('j_run_3', 'needs decision', { candidate: '26dab488'.repeat(5) }),
+  entry('j_run_3', 'needs decision', {
+    candidate: '26dab488'.repeat(5),
+    change: landingChange,
+  }),
 ];
 const failed = [
   'VespiaryError: Automatic reintegration disabled',
@@ -45,8 +50,7 @@ const failed = [
   entry(`j_failed_${i}`, 'failed', {
     reason,
     status: `Blocked · ${reason}`,
-    attempt: 4,
-    limit: 4,
+    tries: { used: 4, limit: 4 },
     unchanged: i === 1,
     parentId: 'j_parent',
     ci: { state: 'none' },
@@ -101,9 +105,9 @@ const all = [...landing, ...waiting, ...failed, ...outcomes, ...wide];
 /** @param {any[]} lanes - Queues on the page */
 const page = lanes =>
   html`<${MergeList}
-    projects=${[{ id: 'project', name: 'Dashboard', sourceKind: 'git', source: 'https://github.com/example/dashboard' }]}
-    resource=${{ data: lanes, reload: async () => {} }}
-  />`;
+      projects=${[{ id: 'project', name: 'Dashboard', sourceKind: 'git', source: 'https://github.com/example/dashboard' }]}
+      resource=${{ data: lanes, reload: async () => {} }}
+    /><${ConfirmHost} />`;
 
 /** @type {Meta<typeof MergeTable>} */
 export default {
@@ -159,9 +163,138 @@ export const Active = tab('', all, async ({ canvas }) => {
     })
   ).toBeVisible();
   await expect(
-    canvas.getByRole('button', { name: 'Approve Land' })
+    canvas.getByRole('button', {
+      name: 'Approve Land Refresh the navigation 3',
+    })
   ).toBeVisible();
+  const reason = /automatic rebuilding is off/;
+  await expect(canvas.queryByText(reason)).toBeNull();
+  await expect(
+    canvas.getByText(`${failed.length + 1} failed entries`)
+  ).toBeVisible();
+  await userEvent.click(canvas.getByText('Show failed work'));
+  const shown = await canvas.findByText(reason);
+  await expect(shown).toBeVisible();
 });
+export const Approve = tab('landing', landing, async ({ canvas }) => {
+  const post = spyOn(api, 'post');
+  const name = 'See the change on GitHub';
+  await expect(canvas.getByRole('link', { name })).toHaveAttribute(
+    'href',
+    landingChange.url
+  );
+  await userEvent.click(canvas.getByRole('button', { name: /^Approve Land/ }));
+  const box = await canvas.findByRole('dialog');
+  const dialog = within(box);
+  await expect(dialog.getByRole('link', { name })).toHaveAttribute(
+    'href',
+    landingChange.url
+  );
+  await expect(dialog.getByText(/^Look at it there before/)).toBeVisible();
+  await expect(
+    dialog.getByRole('button', { name: 'Confirm with passkey' })
+  ).toBeVisible();
+  await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+  await expect(post).not.toHaveBeenCalled();
+  post.mockRestore();
+});
+
+const ownWork =
+  'You wrote this work, so another person has to approve it. Ben could until recently, so you can approve it yourself in 23 hours.';
+export const OwnWork = tab(
+  'landing',
+  [
+    entry('j_own', 'needs decision', {
+      candidate: '26dab488'.repeat(5),
+      change: landingChange,
+      landingDenied: ownWork,
+    }),
+    landing[2],
+  ],
+  async ({ canvas, canvasElement }) => {
+    const reason = canvas.getByText(ownWork);
+    await expect(reason).toBeVisible();
+    await expect(reason).toHaveClass('merge-reason');
+    // Only the entry without a reason of its own waits for an owner.
+    await expect(
+      canvas.getAllByText('Waiting for an owner to approve landing')
+    ).toHaveLength(1);
+    await expectNoOverflow(canvasElement);
+    // Only the other entry offers it.
+    await expect(
+      canvas.getAllByRole('button', { name: /^Approve Land/ })
+    ).toHaveLength(1);
+  }
+);
+
+/** One request and one confirmation cover the whole group.
+ * @param {string} name - Button
+ * @param {string} title - Dialog title
+ * @param {string} confirm - Confirming button
+ * @param {string} action - Queue command
+ * @returns {StoryObj} Bulk change of the failed work */
+const bulk = (name, title, confirm, action) => ({
+  parameters: { entries: [...waiting, ...failed] },
+  render: (_, { parameters }) => page([lane(parameters.entries)]),
+  play: async ({ canvas, canvasElement }) => {
+    const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
+    try {
+      await userEvent.click(canvas.getByRole('button', { name }));
+      const screen = within(canvasElement.ownerDocument.body);
+      const dialog = await screen.findByRole(
+        action === 'remove-failed' ? 'alertdialog' : 'dialog',
+        { name: title }
+      );
+      await expect(post).not.toHaveBeenCalled();
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: confirm })
+      );
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      const [path, body] = post.mock.calls[0];
+      await expect(path).toBe('/merge-queue');
+      await expect(body).toMatchObject({ action, id: 'project', base: 'main' });
+    } finally {
+      post.mockRestore();
+    }
+  },
+});
+export const RemoveAllFailed = bulk(
+  'Remove all failed',
+  'Remove 4 failed entries?',
+  'Remove all failed',
+  'remove-failed'
+);
+export const RetryAllFailed = bulk(
+  'Retry all',
+  'Retry 4 failed entries?',
+  'Retry all',
+  'retry-failed'
+);
+
+const partly = [
+  entry('j_partly', 'failed', {
+    reason: 'Reviewed changes conflict with target',
+    overlap: { files: 14, contained: 12 },
+    tries: { used: 9, limit: 9 },
+  }),
+];
+export const MostlyLanded = tab(
+  'failed',
+  partly,
+  async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByText(/^Mostly on main: 12 of 14 files/)
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: /^Remove Refresh the navigation/ })
+    ).toBeVisible();
+    await expect(canvas.getByText('Review: Approved')).toBeVisible();
+    // The status says that it failed. Nothing else has to say so.
+    await expect(canvas.queryByText(/not approved/)).toBeNull();
+    await expect(canvasElement.querySelector('.merge-state')).not.toBeNull();
+    await expect(canvas.getByText('Try 9 of 9')).toBeVisible();
+  }
+);
 export const Waiting = tab('waiting', all, async ({ canvas }) => {
   await expect(canvas.getByText('Behind 3 other entries')).toBeVisible();
   await expect(
@@ -190,13 +323,15 @@ export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
   await expect(reasons[2]).toHaveTextContent(/target branch kept moving/);
   await expect(reasons[3]).toHaveTextContent(/^The integration agent stopped/);
   // Trying again cannot change one of them, so it offers the next step instead.
-  await expect(canvas.getAllByRole('button', { name: 'Retry' })).toHaveLength(
-    failed.length
-  );
-  await expect(canvas.getByRole('button', { name: 'Queue fix' })).toBeVisible();
+  await expect(
+    canvas.getAllByRole('button', { name: /^Retry (?!all)/ })
+  ).toHaveLength(failed.length);
+  await expect(
+    canvas.getByRole('button', { name: 'Queue fix Refresh the navigation 1' })
+  ).toBeVisible();
 });
 
-export const Retired = tab('retired', outcomes, async ({ canvasElement }) => {
+export const History = tab('history', outcomes, async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   /** @param {string} title - Row
    * @returns {HTMLElement} Its status cell */
@@ -213,7 +348,7 @@ export const Retired = tab('retired', outcomes, async ({ canvasElement }) => {
   await expect(canvas.queryByText('Pending')).toBeNull();
   await expect(canvas.queryByText('Review')).toBeNull();
   await expect(status('Add a branch selector')).toHaveTextContent(
-    'main already had this change'
+    'Already on main'
   );
   await expect(status('Remember the last tab')).toHaveTextContent(
     'By the queue: its branch changed after the review'
@@ -222,9 +357,7 @@ export const Retired = tab('retired', outcomes, async ({ canvasElement }) => {
   await expect(removed).toHaveTextContent('By');
   await expect(removed).toHaveTextContent('Robin');
   await expect(removed).toHaveTextContent('1 hour ago');
-  await userEvent.hover(
-    within(removed).getByRole('button', { name: 'Removed' })
-  );
+  await userEvent.hover(within(removed).getByText('Removed'));
   await waitFor(() =>
     expect(canvas.getByRole('tooltip')).toHaveTextContent(
       /Earlier failure: This change may already be on the target/
@@ -241,8 +374,8 @@ export const Retired = tab('retired', outcomes, async ({ canvasElement }) => {
 });
 
 /** @type {StoryObj} */
-export const RetiredWithoutAudit = {
-  parameters: { entries: outcomes, query: '&state=retired' },
+export const HistoryWithoutAudit = {
+  parameters: { entries: outcomes, query: '&state=history' },
   beforeEach: () => {
     const get = spyOn(api, 'get').mockRejectedValue(new Error('Audit offline'));
     return () => get.mockRestore();
@@ -269,7 +402,7 @@ export const EmptyTabs = {
   parameters: { entries: [] },
   play: async ({ canvas }) => {
     for (const [name, text] of [
-      ['Retired', 'Nothing has left the queue yet'],
+      ['History', 'Nothing has left the queue yet'],
       ['Failed', 'Nothing has failed'],
       ['Landing', 'Nothing is landing'],
       ['Waiting', 'Nothing is waiting'],
@@ -283,7 +416,7 @@ export const EmptyTabs = {
 };
 
 export const OnePage = tab(
-  'retired',
+  'history',
   manyRetired(12),
   async ({ canvas, canvasElement }) => {
     await expect(canvas.queryByRole('navigation')).toBeNull();
@@ -292,7 +425,7 @@ export const OnePage = tab(
 );
 
 export const SeveralPages = tab(
-  'retired',
+  'history',
   manyRetired(120),
   async ({ canvas, canvasElement }) => {
     // Newest retirement first, although it had the oldest review.
@@ -315,7 +448,7 @@ export const SeveralPages = tab(
     await expectNoOverflow(canvasElement);
     await open(canvas, 'Active');
     await expect(route.value.query.has('page')).toBe(false);
-    await open(canvas, 'Retired');
+    await open(canvas, 'History');
     await canvas.findByText('1–10 of 120');
   }
 );
@@ -361,7 +494,7 @@ export const LinkedEntry = {
   play: async ({ canvas, canvasElement }) => {
     await canvas.findByText('Older change 70');
     await expect(
-      canvas.getByRole('button', { name: /^Retired/ })
+      canvas.getByRole('button', { name: /^History/ })
     ).toHaveAttribute('aria-pressed', 'true');
     await expect(canvas.getByText('51–100 of 120')).toBeVisible();
     const row = canvas.getByText('Older change 70').closest('tr');
@@ -387,12 +520,12 @@ export const SeparateQueues = {
     const [first, second] = [
       ...canvasElement.querySelectorAll('.merge-lane'),
     ].map(card => within(/** @type {HTMLElement} */ (card)));
-    await open(first, 'Retired');
+    await open(first, 'History');
     await first.findByText('1–50 of 60');
     await userEvent.click(first.getByRole('button', { name: 'Next' }));
     await first.findByText('51–60 of 60');
     await expect(second.getByText('Nothing in the queue')).toBeVisible();
-    await open(second, 'Retired');
+    await open(second, 'History');
     await second.findByText('1–50 of 60');
     await expect(first.getByText('51–60 of 60')).toBeVisible();
     await expectNoOverflow(canvasElement);
@@ -400,6 +533,7 @@ export const SeparateQueues = {
 };
 
 export const LongText = tab('', wide, async ({ canvas, canvasElement }) => {
+  await userEvent.click(canvas.getByText('Show failed work'));
   await userEvent.click(canvas.getByRole('button', { name: /^Conflict in/ }));
   await expect(canvas.getByText(/610 tokens/)).toBeVisible();
   await expectNoOverflow(canvasElement);
@@ -425,7 +559,7 @@ const atWidth = width => ({
   play: async ({ canvas, canvasElement }) => {
     await expect(window.innerWidth).toBe(width);
     const list = /** @type {HTMLElement} */ (canvasElement.firstElementChild);
-    for (const name of ['Active', 'Waiting', 'Landing', 'Failed', 'Retired']) {
+    for (const name of ['Active', 'Waiting', 'Landing', 'Failed', 'History']) {
       await open(canvas, name);
       await loaded(canvasElement);
       for (const room of [0, 40, 250]) {

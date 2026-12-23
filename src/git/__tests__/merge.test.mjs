@@ -33,6 +33,7 @@ it('orders eligible work, skips failed dependencies and gates standing approvals
   const lane = {
     project: 'p',
     key: 'k',
+    terms: 't',
     name: 'project',
     base: 'main',
     paused: false,
@@ -191,13 +192,13 @@ for (const scenario of [
     };
     await assert.rejects(control(ctx, approve, 'agent', false));
     await assert.rejects(
-      control(ctx, { ...approve, candidate: base }, 'owner', true)
+      control(ctx, { ...approve, candidate: base }, 'person:owner', true)
     );
     await assert.rejects(control(ctx, approve, 'test', true));
     await assert.rejects(
-      control(ctx, { ...approve, expected: head }, 'owner', true)
+      control(ctx, { ...approve, expected: head }, 'person:owner', true)
     );
-    await control(ctx, approve, 'owner', true);
+    await control(ctx, approve, 'person:owner', true);
     await tick(ctx);
     const dependent = await queue.enqueue(input, { by: 'test' });
     await finish('Done', { commit: moved, baseCommit: base, pushed: true });
@@ -549,7 +550,7 @@ echo ${next} >refs/heads/main
         assert.equal(events[0].data.observedBase, later);
         assert.equal(events[0].data.old, base);
         assert.equal(events[0].data.new, head);
-        assert.equal(events[0].data.approver, 'owner');
+        assert.equal(events[0].data.approver, 'person:owner');
       }
       await control(ctx, { action: 'resume', id: p.id }, 'owner', true);
       const recovered = await readLane(ctx, p);
@@ -1309,6 +1310,7 @@ it('retires approved reviews on every confirmed landing', async () => {
     const old = {
       project: 'p',
       key: 'k',
+      terms: 't',
       name: 'project',
       base: 'main',
       paused: false,
@@ -1407,7 +1409,7 @@ it('lands a manually reviewed job that was queued without a branch', async () =>
   await control(
     ctx,
     { action: 'approve', id: work.id, candidate: head, expected: base },
-    'owner',
+    'person:owner',
     true
   );
   await tick(ctx);

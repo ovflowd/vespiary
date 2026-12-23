@@ -1,0 +1,170 @@
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { hasErrorCode } from '#core/errors.mjs';
+import { git, gitEnvironmentFrom, gitTry } from '#executor/git.mjs';
+import { hostBranches } from '#executor/host-branches.mjs';
+
+import { onTarget } from './branch-plan.mjs';
+import { branchName, targetStep } from './work-target.mjs';
+
+/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {GitOptions} from '#executor/types.d.ts' */
+/** @import {Site} from '#services/review/loop-upkeep.mjs' */
+
+/** Comparing takes several Git processes per commit. The rest follows on the
+ * next passes. */
+const BATCH = 20;
+
+/** Results by clone and target. They hold until the target moves.
+ * @type {Map<string,{tip:string,heads:Map<string,boolean>}>} */
+const compared = new Map();
+
+/** @param {string} repo - Clone
+ * @param {string} base - Target branch
+ * @param {string} tip - Its commit
+ * @returns {Map<string,boolean>} What is known about that commit */
+function resultsOf(repo, base, tip) {
+  const key = JSON.stringify([repo, base]);
+  const known = compared.get(key);
+  if (known?.tip === tip) {
+    return known.heads;
+  }
+  const heads = new Map();
+  compared.set(key, { tip, heads });
+  return heads;
+}
+
+/** Jobs can write to the clone and its settings, and a merge can run commands
+ * from there. A repository of its own only borrows the objects.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {string} repo - Clone
+ * @param {(options:GitOptions)=>Promise<void>} work - Comparison */
+async function borrow(ctx, repo, work) {
+  const cwd = await mkdtemp(join(ctx.paths.home, 'landed-'));
+  const options = {
+    cwd,
+    env: {
+      ...gitEnvironmentFrom(ctx.env ?? process.env),
+      GIT_DIR: cwd,
+      GIT_NO_LAZY_FETCH: '1',
+    },
+    timeoutMs: 30000,
+  };
+  try {
+    await git(['init', '--bare', '--quiet', '--template='], options);
+    // A file, not a variable: by it the jail knows whose objects these are.
+    const objects = join(repo, '.git', 'objects');
+    await writeFile(join(cwd, 'objects/info/alternates'), `${objects}\n`);
+    await work(options);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {string} repo - Clone of one project
+ * @param {(Site & {base:string})[]} sites - Commits
+ * @param {{left:number}} budget - Comparisons left in this pass
+ * @returns {Promise<string[]>} Loops whose change is on the target */
+async function inspectClone(ctx, repo, sites, budget) {
+  const host = await hostBranches(repo);
+  /** @type {string[]} */
+  const landed = [];
+  /** @type {{id:string,head:string,tip:string,heads:Map<string,boolean>}[]} */
+  const open = [];
+  for (const { id, base, head } of sites) {
+    const tip = host?.branches.get(base);
+    if (!tip) {
+      continue;
+    }
+    const heads = resultsOf(repo, base, tip);
+    if (heads.get(head)) {
+      landed.push(id);
+    } else if (!heads.has(head) && budget.left > 0) {
+      budget.left--;
+      open.push({ id, head, tip, heads });
+    }
+  }
+  if (open.length) {
+    await borrow(ctx, repo, async options => {
+      for (const { id, head, tip, heads } of open) {
+        // Another node may hold the commit.
+        const known = await gitTry(['cat-file', '-t', head], options);
+        let reason;
+        if (known?.trim() === 'commit') {
+          reason = await onTarget(options, tip, head).catch(() => undefined);
+        }
+        heads.set(head, Boolean(reason));
+        if (reason) {
+          landed.push(id);
+        }
+      }
+    });
+  }
+  return landed;
+}
+
+/** A commit is always on the branch its own loop pushed it to, which says
+ * nothing about where the work should go.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Site} site - Commit of a review loop
+ * @param {string|null} fallback - Default branch of the project
+ * @returns {Promise<string|undefined>} Branch the work is for, if any is known */
+async function targetOf({ services }, site, fallback) {
+  const own = new Set(site.branches.map(branchName));
+  const seen = new Set();
+  let next = site.id;
+  while (next && !seen.has(next)) {
+    seen.add(next);
+    try {
+      const job = await services.jobs.get(next);
+      const { target, from = '' } = targetStep(job, own);
+      if (target) {
+        return target;
+      }
+      next = from;
+    } catch (error) {
+      if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+        throw error;
+      }
+      break;
+    }
+  }
+  return fallback && !own.has(fallback) ? fallback : undefined;
+}
+
+/** Compare commits with their target branch in this node's clones, as last
+ * fetched. Somebody can land work without the merge queue.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Site[]} sites - Commits of review loops
+ * @returns {Promise<Set<string>>} Loops whose change is on the target */
+export async function inspectLanded(ctx, sites) {
+  /** @type {Set<string>} */
+  const landed = new Set();
+  const budget = { left: BATCH };
+  for (const [id, group] of Map.groupBy(sites, site => site.projectId)) {
+    const project = await ctx.services.projects.find(id, { idOnly: true });
+    if (project?.sourceKind !== 'git') {
+      continue;
+    }
+    const repo = ctx.paths.repo(project.name);
+    const clone = await stat(join(repo, '.git')).catch(() => null);
+    if (!clone) {
+      continue;
+    }
+    /** @type {(Site & {base:string})[]} */
+    const targets = [];
+    for (const site of group) {
+      const base = await targetOf(ctx, site, project.defaultBranch);
+      if (base) {
+        targets.push({ ...site, base });
+      }
+    }
+    const found = await inspectClone(ctx, repo, targets, budget);
+    for (const loop of found) {
+      landed.add(loop);
+    }
+  }
+  return landed;
+}

@@ -1,4 +1,6 @@
 import { MAX_CONCURRENT_JOBS, NODE_CAPABILITIES } from '#config/constants.mjs';
+import { invalid } from '#core/errors.mjs';
+import { isRoot } from '#core/owners.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 
 import {
@@ -12,11 +14,13 @@ import {
 import { SERVICE_KINDS } from '../constants.mjs';
 import { bind } from '../context.mjs';
 import { parseListen } from '../init/arguments.mjs';
+import { initConfigFile, initHome } from '../init/config-file.mjs';
 import { inputFromFlags } from '../init/flags.mjs';
 import { promptMissing } from '../init/prompts.mjs';
 import { printReport } from '../init/report.mjs';
 import { runInit } from '../init/run.mjs';
 import { AGENT_NAMES } from '../installers.mjs';
+import { assertRootsOwn, ROOT_INIT } from '../root.mjs';
 import { installedHome } from '../systemd.mjs';
 import { reviewInit } from '../terms.mjs';
 import { parseProviderSpec } from '../values.mjs';
@@ -36,7 +40,7 @@ const serviceArg = value => {
     return choice(SERVICE_KINDS, 'service')(value);
   }
 
-  return process.getuid?.() === 0 ? 'systemd-system' : 'systemd-user';
+  return isRoot() ? 'systemd-system' : 'systemd-user';
 };
 
 /**
@@ -226,6 +230,25 @@ const selectServiceHome = async (input, env) => {
 };
 
 /**
+ * As root, refuses a data directory that is another user's, before init reads
+ * or writes anything there.
+ *
+ * @param {import('../types.d.ts').InitInput} input - Requested setup
+ * @param {NodeJS.ProcessEnv} env - Installer environment
+ * @returns {Promise<void>}
+ */
+const assertRootHome = async (input, env) => {
+  const home = initHome(input, env);
+
+  await assertRootsOwn([home, initConfigFile(home, env)], {
+    args: ['init', '--home', home],
+    env,
+    cwd: home,
+    home,
+  });
+};
+
+/**
  * Runs `vespiary init`: flags first, questions for the rest on a terminal.
  *
  * @param {CommandContext} ctx - The command context
@@ -241,9 +264,23 @@ const initHandler = async ctx => {
     ctx.opts.json
   );
 
+  if (isRoot() && (input.service ?? 'none') !== 'none') {
+    throw invalid(ROOT_INIT);
+  }
+
   await selectServiceHome(input, ctx.io.env);
+
+  if (isRoot()) {
+    await assertRootHome(input, ctx.io.env);
+  }
+
   if (!nonInteractive) {
     await promptMissing(ctx, input);
+  }
+
+  // The answers may name another home.
+  if (isRoot()) {
+    await assertRootHome(input, ctx.io.env);
   }
 
   input.reviews = await reviewInit(ctx, input, !nonInteractive);

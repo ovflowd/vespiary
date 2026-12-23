@@ -109,9 +109,10 @@ export const PROVIDERS = [
     id: 'perplexity',
     label: 'Perplexity',
     site: 'https://docs.perplexity.ai/',
+    createKeyUrl: 'https://console.perplexity.ai/project/keys',
     auth: {
       api_key:
-        'A Perplexity API key (PERPLEXITY_API_KEY) from perplexity.ai → Settings → API.',
+        'Ask a Perplexity API project admin to create a key, or create one in your own project. Jobs use project API credits, billed separately from Perplexity subscriptions.',
     },
   },
   {
@@ -154,6 +155,13 @@ export const AUTH_KIND_LABELS = /** @type {Record<string, string>} */ ({
   oauth_token: 'OAuth token',
   cli_login: 'Sign in on the node',
 });
+
+/**
+ * When removing a provider account or a chat channel keeps its credential. A
+ * key entered later for an account from before 0.3.0-rc.5 stays too.
+ */
+export const KEPT_CREDENTIAL =
+  'unless you added it with `vespiary secrets add` or connected this before 0.3.0-rc.5. Then `vespiary secrets rm` deletes it.';
 
 /** @type {PlatformInfo[]} */
 export const PLATFORMS = [
@@ -371,6 +379,9 @@ export const TOASTS_KEPT = 5;
 
 /** How long an info or ok toast stays. */
 export const TOAST_MS = 5000;
+
+/** How long a toast with an undo stays: long enough to reach it. */
+export const TOAST_UNDO_MS = 20_000;
 
 /** How long an error toast stays. */
 export const TOAST_ERROR_MS = 10_000;

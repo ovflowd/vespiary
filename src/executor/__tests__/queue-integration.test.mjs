@@ -3,6 +3,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { readJson } from '#core/fs.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { control, readLane } from '#git/merge.mjs';
 import { processProject } from '#git/processor.mjs';
@@ -14,6 +15,7 @@ import {
   waitForState,
 } from '#test/executor.mjs';
 import { createTestServices } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { gitEnv } from '../git.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
@@ -230,4 +232,35 @@ it('publishes a check repair as one commit on the tested base', async t => {
   assert.equal(review.metadata.reviewCommit, commit);
   // Let the reviewer end before the fixture goes away.
   await waitForState(services, review.id, ['succeeded', 'failed', 'parked']);
+});
+
+it('tries a check again whose process was killed, without a fix', async t => {
+  const policy = { checks: [['sleep', '1']], queueFixOnFailure: true };
+  const f = await fixture(t, policy, ['a']);
+  const { ctx, p, services, paths, clock, until, ids } = f;
+  const [before] = await until('checking');
+  const check = String(before?.checks?.[1]);
+  /** @type {number|undefined} */
+  let pid;
+  await waitUntil(
+    async () => {
+      const info = await readJson(paths.job(check).pidfile, null);
+      pid = info?.pid;
+      return pid !== undefined;
+    },
+    { what: 'the process of the check' }
+  );
+  process.kill(Number(pid), 'SIGKILL');
+  await waitForState(services, check, ['parked']);
+  for (const id of before?.checks ?? []) {
+    await waitForState(services, id, ['succeeded', 'parked']);
+  }
+  await processProject(ctx, p);
+  const lane = await readLane(ctx, p);
+  const e = lane.entries.find(row => row.id === ids[0]);
+  assert.equal(e?.state, 'waiting', e?.reason);
+  assert.match(String(e.reason), /ended without a result\. Retrying\.$/);
+  clock.advance(60_000);
+  const [after] = await until('landed');
+  assert.equal(after?.fix, undefined);
 });

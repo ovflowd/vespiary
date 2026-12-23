@@ -1,23 +1,26 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import {
+import fs, {
   lstat,
   mkdir,
   readdir,
   readFile,
+  rename,
   rm,
   symlink,
   utimes,
   writeFile,
 } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
 import { stateFile } from '#executor/state.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
+import { swapFolders } from '#test/swapped-folders.mjs';
 
-import { newestMtime, treeSize } from '../files.mjs';
+import { newestMtime, safeRemoveTree, treeSize } from '../files.mjs';
 import { createCommandRunner, pressureLevel, runJanitor } from '../janitor.mjs';
 
 /** @import { JanitorDeps, JanitorReport } from '../types.d.ts' */
@@ -427,6 +430,58 @@ describe('janitor', () => {
     );
   });
 
+  it('runs nothing from a submodule, and keeps what may be unsaved in it', async () => {
+    const pwned = join(t.paths.home, 'PWNED');
+    const file = join(repo, '.git', 'file');
+    await writeFile(file, 'one\n');
+    const id = await git(['-C', repo, 'hash-object', '-w', file]);
+    const inner = await makeCommit(repo, 'inner');
+    const entry = `160000 commit ${inner}\tsub`;
+    const tree = await git(['-C', repo, 'mktree', '--missing'], {
+      input: `${entry}\n`,
+    });
+    const at = ['-C', t.paths.worktree('demo', jobs.clean)];
+    const body = await git([...at, 'cat-file', 'commit', 'HEAD']);
+    const commit = await git(
+      [...at, 'hash-object', '-tcommit', '-w', '--stdin'],
+      {
+        input: `${body.replace(/^tree .*/, `tree ${tree}`)}\n`,
+      }
+    );
+    await git([...at, 'reset', '-q', '--hard', commit]);
+
+    const dir = t.paths.worktree('demo', jobs.clean);
+    const sub = join(dir, 'sub');
+    await git(['init', '-q', sub]);
+    await git(['-C', sub, 'fetch', '-q', repo, inner]);
+    await git(['-C', sub, 'update-ref', 'HEAD', inner]);
+    await writeFile(join(sub, 'file'), 'two\n');
+    await git([
+      '-C',
+      sub,
+      'update-index',
+      '--add',
+      '--cacheinfo',
+      `100644,${id},file`,
+    ]);
+    await writeFile(join(sub, '.gitattributes'), '* filter=job\n');
+    await git(['-C', sub, 'config', 'filter.job.clean', `touch ${pwned}; cat`]);
+    await age(dir, now - 2 * DAY);
+
+    const report = await run({ apply: true });
+    const ran = await exists(pwned);
+    assert.equal(ran, false);
+    const action = actionFor(report, dir);
+    assert.equal(action?.done, false);
+    assert.equal(
+      action?.note,
+      'kept: a submodule may have uncommitted changes'
+    );
+    await git([...at, 'status']);
+    const trap = await exists(pwned);
+    assert.equal(trap, true, 'the trap works');
+  });
+
   it("never writes a log's compressed copy through a symlink", async () => {
     const finished = t.paths.job(jobs.clean);
     const victim = join(t.paths.home, 'victim.txt');
@@ -676,6 +731,97 @@ describe('janitor helpers', () => {
     assert.equal(pressureLevel(75), 1);
     assert.equal(pressureLevel(90), 2);
   });
+
+  it(
+    'deletes nothing outside a worktree in which another process turns folders into links',
+    { skip: process.platform !== 'linux' },
+    async () => {
+      await using t = await createTestServices();
+      const kept = join(t.paths.home, 'kept');
+      await mkdir(join(kept, 'nested'), { recursive: true });
+      await writeFile(join(kept, 'nested', 'file'), 'daemon only');
+      await writeFile(join(kept, 'file'), 'daemon only');
+      for (let round = 0; round < 5; round++) {
+        const dir = t.paths.worktree('demo', `job_${round}`);
+        {
+          await using _swaps = await swapFolders(dir, kept);
+          // What the other process puts back in time stays, with an error.
+          await safeRemoveTree(dir, [t.paths.worktreesDir]).catch(error =>
+            assert.equal(error.code, 'E_CONFLICT')
+          );
+        }
+        const names = await readdir(kept, { recursive: true });
+        assert.deepEqual(names.toSorted(), ['file', 'nested', 'nested/file']);
+        const left = await exists(dir);
+        if (left) {
+          await safeRemoveTree(dir, [t.paths.worktreesDir]);
+        }
+      }
+    }
+  );
+
+  it(
+    "leaves another job's files alone when a job makes its scratch a link to them meanwhile",
+    { skip: process.platform !== 'linux' },
+    async t => {
+      await using services = await createTestServices();
+      const { jobsDir } = services.paths;
+      const mine = services.paths.job('job_mine');
+      const other = services.paths.job('job_other');
+      await mkdir(mine.scratch, { recursive: true });
+      await writeFile(join(mine.scratch, 'file'), '');
+      await mkdir(other.dir, { recursive: true });
+      await writeFile(other.result, 'kept');
+      const original = fs.lstat;
+      let swapped = false;
+      t.mock.method(fs, 'lstat', async (/** @type {string} */ path) => {
+        const info = await original(path);
+        if (path === mine.scratch && !swapped) {
+          swapped = true;
+          await rename(mine.scratch, join(mine.dir, 'moved'));
+          await symlink(other.dir, mine.scratch);
+        }
+        return info;
+      });
+      syncBuiltinESMExports();
+      t.after(() => {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+      });
+
+      await safeRemoveTree(mine.scratch, [jobsDir]);
+
+      assert.ok(swapped);
+      const result = await readFile(other.result, 'utf8');
+      assert.equal(result, 'kept');
+      const left = await exists(mine.scratch);
+      assert.equal(left, false);
+    }
+  );
+
+  it(
+    'deletes below a root that is a link, and nothing beside it',
+    { skip: process.platform !== 'linux' },
+    async () => {
+      await using t = await createTestServices();
+      const disk = join(t.paths.home, 'disk');
+      const root = join(t.paths.home, 'linked');
+      const dir = join(root, 'demo', 'job_1');
+      await mkdir(join(disk, 'demo', 'job_1', 'src'), { recursive: true });
+      await mkdir(join(disk, 'job_2', 'scratch'), { recursive: true });
+      await symlink(disk, root);
+      await assert.rejects(safeRemoveTree(`${dir}/../../..`, [root]), {
+        code: 'E_FORBIDDEN',
+      });
+      await assert.rejects(safeRemoveTree(root, [disk]), {
+        code: 'E_FORBIDDEN',
+      });
+      await safeRemoveTree(dir, [root]);
+      await safeRemoveTree(join(root, 'job_2'), [root]);
+      const names = await readdir(disk, { recursive: true });
+      assert.deepEqual(names, ['demo']);
+    }
+  );
 
   it('measures the newest mtime below a tree, ignoring node_modules, and its size', async () => {
     await using t = await createTestServices();

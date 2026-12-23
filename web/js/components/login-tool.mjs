@@ -2,9 +2,11 @@ import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
+import { providerLabel } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
+import { href } from '../lib/router.mjs';
 import { CopyCommand, CopyValue } from './buttons.mjs';
 import { SkeletonText } from './skeleton.mjs';
 import { Badge, ErrorNotice, Spinner } from './ui.mjs';
@@ -33,6 +35,26 @@ const inspect = async () => {
 };
 
 /**
+ * A program somebody set in the settings that this node does not have. There
+ * is nothing to install, so it leads to the setting.
+ *
+ * @param {{id:string, compact?:boolean, owner:boolean}} props - Provider and presentation
+ * @returns {Markup} What is wrong and where to change it
+ */
+const WrongProgram = ({ id, compact, owner }) => {
+  const text = `The program set for ${providerLabel(id)} is not on this node.`;
+  const link =
+    owner &&
+    html`<a class="setting-link" href=${href(`/settings/providers/${id}`)}
+      >Change it in Settings</a
+    >`;
+  return compact
+    ? html`<${Badge} tone="warn" detail=${text}>Program not found<//>${link}`
+    : html`<p>${text}</p>
+        ${link}`;
+};
+
+/**
  * Shows an install command to everyone and lets owners run it here.
  *
  * @param {{tool:Tool, compact?:boolean, owner?:boolean}} props - Missing CLI and presentation
@@ -55,15 +77,17 @@ export const MissingTool = ({ tool, compact, owner = isAdmin() }) => {
     }
   };
   return html`<div class=${compact ? 'row' : 'stack'} aria-live="polite">
+    ${!tool.command && html`<${WrongProgram} id=${tool.id} compact=${compact} owner=${owner} />`}
     ${
-      tool.command && compact
+      tool.command &&
+      (compact
         ? html`<${Badge} tone="warn" detail=${tool.message}>Not installed<//>
             <${CopyCommand}
               command=${tool.command}
               name=${`Copy install command for ${tool.id}`}
             />`
         : html`<p>${tool.message}</p>
-            ${tool.command && html`<${CopyValue} value=${tool.command} />`}`
+            <${CopyValue} value=${tool.command} />`)
     }
     ${owner && tool.command && tool.canInstall ? html`<button aria-label=${`Install ${tool.id}`} class=${compact ? 'small' : 'primary'} type="button" disabled=${busy} aria-busy=${busy} onClick=${install}>${busy ? html`<${Spinner} />Installing…` : 'Install'}</button>` : null}
     ${!compact ? html`<button type="button" disabled=${busy} onClick=${() => installation.value++}>Check again</button>` : null}

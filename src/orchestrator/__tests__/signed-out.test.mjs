@@ -7,6 +7,7 @@ import { accountHome } from '#providers/accounts.mjs';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { createCodexAdapter } from '#providers/codex/index.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { blocksTyping, classifyPane } from '../pane.mjs';
 import { claudeScreen, EARLIER, message } from './fixtures/claude-screen.mjs';
@@ -141,6 +142,17 @@ describe('an orchestrator whose login expired', () => {
       secret: 'old',
     });
 
+  /** @param {string} id - Account the dashboard signs in, then tests */
+  const signInOutside = async id => {
+    await signIn(id);
+    const off = h.services.accounts.registerTester('claude', async () => ({
+      ok: true,
+    }));
+    await h.services.accounts.test(id);
+    off();
+    await settle();
+  };
+
   const ticks = async (count = 1) => {
     for (let pass = 0; pass < count; pass += 1) {
       h.clock.advance(10_000);
@@ -232,6 +244,109 @@ describe('an orchestrator whose login expired', () => {
     assert.equal(status.state, 'idle');
     assert.equal(status.error, null);
     assert.equal(status.session?.accountId, own.id);
+  });
+
+  it('starts at once, and only once, after a sign-in in the dashboard', async () => {
+    // Restarts of the guard's own keep minutes apart.
+    await h.orchestrator.restart({ by: 'admin' });
+    h.tmux.state.pane = EXPIRED;
+    await ticks(3);
+    const before = await h.orchestrator.status();
+    assert.equal(before.state, 'needs_login');
+    assert.equal(before.screen, 'login');
+    const { length } = h.tmux.sessions;
+    const { kills } = h.tmux.state;
+    const kill = h.tmux.killSession;
+    /** @type {string[]} */
+    const during = [];
+    h.tmux.killSession = async () => {
+      const { state, error, screen } = await h.orchestrator.status();
+      during.push(`${state} ${error} ${screen}`);
+      await kill();
+    };
+
+    h.clock.advance(1000);
+    await signInOutside(own.id);
+    await waitUntil(() => h.tmux.sessions.length === length + 1);
+    assert.deepEqual(during, ['starting null null']);
+    const event = h.recorded.findLast(
+      item => item.type === 'orchestrator.state'
+    );
+    assert.equal(event?.data.state, 'starting');
+    assert.equal(event?.data.accountId, own.id);
+
+    h.tmux.state.pane = IDLE;
+    await signInOutside(own.id);
+    await ticks(3);
+    assert.equal(h.tmux.sessions.length, length + 1);
+    assert.equal(h.tmux.state.kills, kills + 1);
+  });
+
+  it('starts at once on a key added while it waits without an account', async () => {
+    await h.services.accounts.remove(own.id);
+    await h.services.settings.update('orchestrator', { account: null });
+    // Restarts of the guard's own keep minutes apart.
+    await h.orchestrator.restart({ by: 'admin' });
+    h.tmux.state.pane = EXPIRED;
+    await ticks(3);
+    const before = await h.orchestrator.status();
+    assert.equal(before.state, 'needs_login');
+    assert.equal(before.session?.accountId, null);
+    const { length } = h.tmux.sessions;
+
+    h.clock.advance(1000);
+    // The dashboard stores the reviewed terms with the account.
+    const key = await h.services.kv.transaction(addKey);
+    await waitUntil(async () => {
+      const { session } = await h.orchestrator.status();
+      return session?.accountId === key.id;
+    });
+    const { state } = await h.orchestrator.status();
+    assert.equal(state, 'starting');
+    assert.equal(h.tmux.sessions.length, length + 1);
+  });
+
+  it('starts at once when nothing ran for want of a login', async () => {
+    await h.services.accounts.setError(own.id, 'Not signed in', 'auth');
+    h.tmux.state.alive = false;
+    await ticks(30);
+    const before = await h.orchestrator.status();
+    assert.equal(before.session, null);
+    assert.equal(h.tmux.sessions.length, 1);
+    h.clock.advance(1000);
+    await signInOutside(own.id);
+    await waitUntil(async () => {
+      const { state } = await h.orchestrator.status();
+      return state === 'starting';
+    });
+    const { error } = await h.orchestrator.status();
+    assert.equal(error, null);
+    assert.equal(h.tmux.sessions.length, 2);
+  });
+
+  it('keeps its session when another account signs in', async () => {
+    const other = await addLogin('spare');
+    h.tmux.state.pane = EXPIRED;
+    await ticks(3);
+    h.clock.advance(1000);
+    await signInOutside(other.id);
+    const status = await h.orchestrator.status();
+    assert.equal(status.state, 'needs_login');
+    assert.equal(h.tmux.sessions.length, 1);
+  });
+
+  it('waits after a sign-in in the dashboard while someone types', async () => {
+    h.tmux.state.pane = claudeScreen([...message('go on'), NOTICE], {
+      input: 'my careful draft',
+      footer: FOOTER,
+    });
+    await ticks(3);
+    h.clock.advance(1000);
+    await signInOutside(own.id);
+    assert.equal(h.tmux.sessions.length, 1);
+    h.tmux.state.pane = EXPIRED;
+    await ticks();
+    assert.equal(h.tmux.sessions.length, 2);
   });
 
   it('goes on in the same session once someone signs in there', async () => {

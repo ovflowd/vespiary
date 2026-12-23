@@ -3,6 +3,7 @@ import { hash } from 'node:crypto';
 import { z } from 'zod';
 
 import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
+import { actorName } from '#core/actors.mjs';
 import { conflict } from '#core/errors.mjs';
 import { ISSUE_WRITE_KIND, MCP_CONFIRM_KIND } from '#services/constants.mjs';
 
@@ -164,7 +165,7 @@ const askedBy = call => {
     ? `, from a client calling itself "${call.client.name}"`
     : '';
 
-  return `asked over MCP by ${call.auth.actor} (${call.auth.role}${client})`;
+  return `asked over MCP by ${actorName(call.auth.actor)} (${call.auth.role}${client})`;
 };
 
 /**

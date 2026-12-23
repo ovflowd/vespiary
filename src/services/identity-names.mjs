@@ -27,7 +27,8 @@ export const nameKey = (platform, id) => `${platform}:${id}`;
 
 /**
  * Writes an id the way the platform reports senders: WhatsApp gives bare
- * digits, so `+49 151 1234` is stored as `491511234` and matches.
+ * digits, so `+49 151 1234` is stored as `491511234` and matches. A LID keeps
+ * its `@lid`, or its digits would pass for a phone number.
  *
  * @param {string} platform - The chat platform
  * @param {string} id - The id as typed

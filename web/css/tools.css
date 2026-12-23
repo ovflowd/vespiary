@@ -1,0 +1,425 @@
+/* Integrations, Marketplace, Models, Updates and Logs. */
+
+/* RowCards: table rows as cards where the columns have no room. In a card of
+   its own each row is a card; inside another card a line parts them. */
+.row-cards {
+  container: row-cards / inline-size;
+  min-width: 0;
+}
+:is(.row-cards, .log-list) dialog {
+  text-align: start;
+  white-space: normal;
+}
+.card > .row-cards:last-child > .table-wrap {
+  padding-bottom: 0;
+}
+/* A column stays as wide as its longest word. Paths, ids and commands have
+   none, so those may break anywhere. */
+.row-cards td {
+  overflow-wrap: break-word;
+}
+.row-cards td code {
+  overflow-wrap: anywhere;
+}
+.row-cards th > .muted {
+  font-weight: 400;
+}
+.row-cards td.nowrap {
+  white-space: nowrap;
+}
+.row-cards .card-only {
+  display: none;
+}
+.row-state .badge:is(:last-child, :has(+ .tooltip:last-child)) {
+  margin-inline-end: 0;
+}
+@container row-cards (width < 40rem) {
+  .row-cards :is(.table-wrap, .page-scroll) {
+    overflow: visible;
+  }
+  .row-cards .card-only {
+    display: inline;
+  }
+  .row-cards > .card.table-wrap {
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .row-cards :is(table, tbody) {
+    display: block;
+  }
+  .row-cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .row-cards tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.35rem 0.75rem;
+    padding-block: 0.75rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .row-cards tbody tr:last-child {
+    border-bottom: 0;
+    padding-block-end: 0;
+  }
+  .card.flush > .row-cards tbody tr {
+    padding: 0.75rem 1.1rem;
+  }
+  .row-cards > .card.table-wrap tbody {
+    display: grid;
+    gap: var(--gap);
+  }
+  .row-cards > .card.table-wrap tbody tr {
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .row-cards tbody tr > :is(th, td) {
+    display: block;
+    grid-column: 1 / -1;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: start;
+  }
+  .row-cards tbody tr > th[scope='row'] {
+    grid-area: 1 / 1;
+  }
+  .row-cards tbody tr > .row-state {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+  .row-cards tbody tr > [data-label] {
+    position: relative;
+    padding-inline-start: 7rem;
+  }
+  .row-cards tbody tr > [data-label]::before {
+    content: attr(data-label);
+    position: absolute;
+    inset-inline-start: 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 400;
+  }
+  .row-cards tbody tr > td > .single-value {
+    max-width: 100%;
+  }
+  .row-cards tbody tr > .row-extra,
+  .row-cards tbody tr > td:empty,
+  .row-cards tbody tr > .actions-cell:not(:has(button, a)) {
+    display: none;
+  }
+  .row-cards tbody tr > .actions-cell {
+    padding-top: 0.35rem;
+    white-space: normal;
+  }
+  .row-cards .actions-cell > .row-actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* Updates */
+.update-row > th > span {
+  margin-inline-end: 0.5rem;
+}
+.update-row > th > button.advisory-toggle {
+  margin: 0;
+}
+.update-version {
+  width: 40%;
+}
+.update-version > span {
+  display: block;
+}
+.update-row:has(+ .advisory-row) > * {
+  border-bottom: 0;
+}
+.advisory-list > li > .badge {
+  justify-self: start;
+  margin: 0;
+}
+@container row-cards (width < 40rem) {
+  .update-version > span {
+    display: inline;
+    margin-inline-end: 0.35rem;
+  }
+  .update-row:has(+ .advisory-row) {
+    border-bottom: 0;
+  }
+  .row-cards tbody tr.advisory-row {
+    padding: 0 0 0.75rem;
+  }
+  .row-cards tbody tr.advisory-row > td {
+    padding: 0.35rem 0.75rem;
+    border-radius: var(--radius-sm);
+  }
+  .advisory-list {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  .advisory-list > li > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+}
+.cluster-advice {
+  grid-column: 1 / -1;
+}
+
+/* An ItemCard with its badge on the line of the name, not between the name
+   and the line below it. */
+.card.name-line > .row.between:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.75rem;
+}
+.card.name-line > .row.between:first-child > div:has(> h3) {
+  display: contents;
+}
+.card.name-line > .row.between:first-child h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.card.name-line > .row.between:first-child h3 + .muted {
+  grid-area: 2 / 1 / auto / -1;
+}
+.card.name-line > .row.between:first-child > :last-child:not(:first-child) {
+  grid-area: 1 / 2;
+}
+
+/* Integrations > Agents */
+.account-weight {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+.row-cards th .setting-link {
+  font-weight: 400;
+}
+/* Projects: long names and branches wrap before anything is out of view. */
+.projects-table :is(.project-link, .with-icon) .truncate,
+.projects-table td > .truncate {
+  overflow: visible;
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+@container row-cards (width < 40rem) {
+  .row-cards .projects-table tbody tr > .actions-cell {
+    grid-area: 1 / 2;
+    padding: 0;
+  }
+}
+@container row-cards (40rem <= width < 56rem) {
+  /* The name has the source's icon too. */
+  .projects-table td > .with-icon > .integration-icon {
+    display: none;
+  }
+  .account-weight {
+    flex-wrap: wrap;
+  }
+  .row-cards .wide-only {
+    display: none;
+  }
+  .row-cards .usage-lines {
+    grid-template-columns:
+      minmax(1.5rem, max-content) minmax(2.5rem, 1fr)
+      5ch max-content;
+    column-gap: 0.4rem;
+  }
+}
+
+/* Checks: a command as wide as the row at most, so its Copy stays inside. */
+.check-row > .check-body:not(:has(> button)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Integrations > Installed */
+.stack.installed {
+  gap: 1.5rem;
+}
+.integration-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21.5rem), 1fr));
+  gap: 0.75rem;
+}
+.card.integration-slot {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 1.1rem;
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+.integration-slot > strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.market-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+}
+.market-name > .badge {
+  margin: 0;
+}
+.market-list > .market-entry {
+  padding: 1rem 1.1rem;
+}
+
+.pool-card > p {
+  margin: 0;
+}
+
+/* Logs: a description takes what the other columns leave, on two lines. While
+   the keyboard is on a link in it, all of it shows, with the whole ring. */
+.log-list {
+  container: log-list / inline-size;
+}
+.log-list td {
+  padding-block: 0.35rem;
+}
+.log-list th {
+  white-space: nowrap;
+}
+/* Inside another card, such as an item's history, the table has no box. */
+.card .log-list > .card.table-wrap {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.log-list tr.clickable {
+  cursor: pointer;
+}
+.log-list dialog {
+  cursor: auto;
+}
+.log-list tr.fresh {
+  animation: log-fresh 6s ease-out;
+}
+.log-list .log-event {
+  white-space: nowrap;
+}
+.log-list .log-message {
+  width: 100%;
+  min-width: 12rem;
+  max-width: 0;
+  overflow-wrap: anywhere;
+}
+.log-message > div {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.log-message > div:has(:focus-visible) {
+  display: block;
+  overflow: visible;
+}
+.log-list .sk-row td:nth-child(2) {
+  width: 100%;
+  min-width: 12rem;
+}
+/* On a phone: what happened, how bad and when, and below it about what. */
+@container log-list (width < 40rem) {
+  .log-list :is(table, tbody) {
+    display: block;
+  }
+  .log-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .log-list tbody tr:not(.sk-row) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    align-items: center;
+    gap: 0 0.6rem;
+    padding: 0.4rem 0.35rem 0.6rem 0.85rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .log-list tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .log-list tbody tr:not(.sk-row) > td {
+    display: block;
+    width: auto;
+    max-width: none;
+    padding: 0;
+    border: 0;
+  }
+  .log-list tbody tr:not(.sk-row) > .log-message {
+    grid-area: 2 / 1 / auto / -1;
+    padding-inline-end: 0.5rem;
+  }
+  .log-list tr > .log-event {
+    font-weight: 600;
+    white-space: normal;
+  }
+  .log-list tbody tr:not(.sk-row) > .log-node,
+  .log-event > div {
+    display: none;
+  }
+}
+/* The five filters share one row where they do not fold away. */
+@media (min-width: 701px) {
+  .log-filters .row.filters {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .log-filters .row.filters > .field {
+    max-width: none;
+  }
+}
+
+/* Changes dialog: status, path and copy on one line, a long path wrapped. */
+.diff-view > .diff-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.diff-head > .status-mark {
+  margin-top: 0.3rem;
+}
+.diff-file {
+  flex: 1;
+  min-width: 0;
+  padding-top: 0.2rem;
+  overflow-wrap: anywhere;
+}
+.changes-skipped .change-list {
+  gap: 0.5rem;
+}
+.changes-skipped .change-list li {
+  display: grid;
+  gap: 0;
+}
+
+/* Tabs with a "More" list inside a card do not stick to the page. */
+.card .primary-tabs {
+  position: static;
+  z-index: auto;
+  background: none;
+}
+/* The one place that has all of a model's description. */
+.market-hero > .market-summary {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.model-install > .badge {
+  align-self: flex-start;
+}
+.card.name-line > p {
+  margin: 0;
+}

@@ -1,6 +1,5 @@
 import { conflict } from '#core/errors.mjs';
-import { runCommand } from '#core/process.mjs';
-import { git, gitTry } from '#executor/git.mjs';
+import { git, gitTry, runGit } from '#executor/git.mjs';
 import { assertReviewed, unlikeCommit } from '#executor/landing-rule.mjs';
 /** @import {GitOptions} from '#executor/types.d.ts' */
 /** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[]}} Candidate */
@@ -14,11 +13,10 @@ export const unknownRange =
  * @param {string} tip - Verified remote base
  * @param {string} candidate - Commit to locate */
 export async function includesCommit(options, tip, candidate) {
-  const probe = await runCommand(
-    'git',
-    ['cat-file', '--batch-check=%(objecttype)'],
-    { ...options, input: `${candidate}\n` }
-  );
+  const probe = await runGit(['cat-file', '--batch-check=%(objecttype)'], {
+    ...options,
+    input: `${candidate}\n`,
+  });
   if (probe.code !== 0) {
     throw conflict('Cannot inspect candidate');
   }
@@ -28,8 +26,7 @@ export async function includesCommit(options, tip, candidate) {
   if (probe.stdout.trim() !== 'commit') {
     throw conflict('Invalid candidate');
   }
-  const ancestry = await runCommand(
-    'git',
+  const ancestry = await runGit(
     ['merge-base', '--is-ancestor', candidate, tip],
     options
   );
@@ -156,7 +153,10 @@ export async function assertCandidate(options, target) {
   if (method === 'rebase') {
     await assertCommits(options, target);
   }
-  await assertReviewed(args => git(['--literal-pathspecs', ...args], options), {
+  /** @type {import('#executor/conflict-hunks.mjs').Run} */
+  const run = (args, input) =>
+    git(['--literal-pathspecs', ...args], { ...options, input });
+  await assertReviewed(run, {
     base: expected,
     head: String(reviewed),
     fork: String(reviewedBase),
@@ -198,7 +198,7 @@ async function assertCommits(
   const approved = await identities(options, `${reviewedBase}..${reviewed}`);
   const actual = await identities(options, `${expected}..${head}`);
   /** @type {import('#executor/conflict-hunks.mjs').Run} */
-  const run = args => git(args, options);
+  const run = (args, input) => git(args, { ...options, input });
   /** @type {{original:string,at:string}[]} */
   const absent = [];
   let next = 0;

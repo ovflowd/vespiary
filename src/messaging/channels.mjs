@@ -11,11 +11,12 @@ import {
 import {
   beginStart,
   canPair,
+  channelReady,
   channelView,
   createRuntime,
   fingerprintOf,
+  identitiesOn,
   isLinked,
-  channelReady,
   resolveSecrets,
   restartDelay,
   statusOf,
@@ -489,11 +490,6 @@ export class ChannelSet {
    */
   async #createPlatform(runtime, secrets) {
     const { ctx, log, options } = this.#deps;
-    const inbound = {
-      router: this.#deps.router,
-      leading: this.#deps.leading,
-      log,
-    };
     const { config } = runtime;
     const factory = await this.#factoryFor(config.platform);
     const platform = factory({
@@ -506,6 +502,7 @@ export class ChannelSet {
       webChat: ctx.services.webChat,
       events: ctx.events,
       clock: ctx.clock,
+      identities: identitiesOn.bind(null, ctx.services, config.platform),
     });
     platform.on('status', info => {
       if (runtime.platform === platform) {
@@ -519,7 +516,7 @@ export class ChannelSet {
     for (const event of /** @type {const} */ (['message', 'reaction'])) {
       platform.on(event, raw => {
         if (runtime.platform === platform) {
-          routeInbound(inbound, { runtime, event, raw });
+          routeInbound(this.#deps, { runtime, event, raw });
         }
       });
     }

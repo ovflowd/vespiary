@@ -1,5 +1,6 @@
 import { LOCAL_PROVIDER_IDS } from '#config/constants.mjs';
-import { invalid } from '#core/errors.mjs';
+import { hasErrorCode, invalid } from '#core/errors.mjs';
+import { localFetch, serverOf } from '#providers/local/local-fetch.mjs';
 import { localModelName } from '#providers/local/models.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 
@@ -144,13 +145,19 @@ export const testLocalRuntime = async (deps, id) => {
   let names;
 
   try {
-    const models = await runtime.listModels(config.url, deps.fetch);
+    const server = serverOf(runtime, config);
+    const fetcher = deps.localFetch ?? localFetch(server);
+    const models = await runtime.listModels(server.url, fetcher);
 
     names = models.map(entry => entry.name);
   } catch (error) {
+    const { message } = /** @type {Error} */ (error);
+
     return {
       ok: false,
-      detail: `${config.url} does not answer on this node: ${/** @type {Error} */ (error).message}`,
+      detail: hasErrorCode(error, 'E_CONFLICT')
+        ? message
+        : `${config.url} does not answer on this node: ${message}`,
     };
   }
 

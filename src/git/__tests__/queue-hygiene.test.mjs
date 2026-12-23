@@ -22,6 +22,7 @@ it('lets other work run between the entries of a long queue', async () => {
     name: project.name,
     base: 'main',
     key: 'k',
+    terms: 't',
     paused: false,
     entries: Array.from({ length: 20 }, (_, i) => ({
       id: `j_${i}`,

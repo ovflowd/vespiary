@@ -60,8 +60,8 @@ const TryCommand = () => {
   return html`<${Card} title="Try a command">
     <p class="muted small">
       Enter a shell command to see which rules it matches: the built-in ones and
-      your <a href=${href('/settings/security')}>security.gate</a> patterns. The
-      gate still denies an ask if an approver could not read the whole command.
+      <a href=${href('/settings/security')}>your own patterns</a>. The gate
+      still denies an ask if an approver could not read the whole command.
     </p>
     <form onSubmit=${check}>
       <${FieldRow}>

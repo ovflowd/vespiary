@@ -1,7 +1,3 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
@@ -10,14 +6,16 @@ import { COMMIT_SUBJECT_MAX } from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs.mjs';
 
-import { stageLeftovers } from './base-freshness.mjs';
+import { hasChanges, stageLeftovers } from './base-freshness.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
+import { errorKind } from './failure-kind.mjs';
 import { integrationBase } from './integration-job.mjs';
 import { named } from './landing-rule.mjs';
 import { UnresolvedMerge } from './merge-work.mjs';
 import { publishRound, UNKNOWN_REPOSITORY } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
 import { applyApproved, repairCommit, replay, squash } from './replay.mjs';
+import { assertStillLockedDown } from './repo-guard.mjs';
 import { retain, unanswered } from './unpushed.mjs';
 
 /**
@@ -188,28 +186,22 @@ const commitLeftovers = async (context, input, options) => {
       : input
   );
 
-  const dir = await mkdtemp(join(tmpdir(), 'vespiary-message-'));
-  try {
-    const file = join(dir, 'message');
-    await writeFile(file, message, { mode: 0o600, flag: 'wx' });
-    await context.run(
-      [
-        ...identityArgs(input),
-        'commit',
-        '--quiet',
-        '--cleanup=verbatim',
-        '-F',
-        file,
-      ],
-      {
-        ...options,
-        env: { ...options.env, ...input.commitEnv },
-        timeoutMs: GIT_TIMEOUTS.commit,
-      }
-    );
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  await context.run(
+    [
+      ...identityArgs(input),
+      'commit',
+      '--quiet',
+      '--cleanup=verbatim',
+      '-F',
+      '-',
+    ],
+    {
+      ...options,
+      env: { ...options.env, ...input.commitEnv },
+      input: message,
+      timeoutMs: GIT_TIMEOUTS.commit,
+    }
+  );
   return true;
 };
 
@@ -218,11 +210,10 @@ const commitLeftovers = async (context, input, options) => {
  * @param {GitOptions} options - Worktree options
  */
 const detachedError = async (context, options) => {
-  const status = await context.run(
-    ['status', '--porcelain', '--untracked-files=normal'],
-    options
-  );
-  return status.trim()
+  const unsaved = await hasChanges(context, options, [
+    '--untracked-files=normal',
+  ]);
+  return unsaved
     ? 'Detached HEAD has uncommitted changes that could not be saved to a branch'
     : null;
 };
@@ -252,6 +243,17 @@ export const finalizeWorkspace = async (context, input) => {
     return result;
   }
 
+  try {
+    await assertStillLockedDown(context, workspace);
+  } catch (error) {
+    const { message } = /** @type {Error} */ (error);
+    const kept = `The job's changes are not committed and stay in ${workspace.root}. Fix this, then retry the job.`;
+    result.error = workspace.branch ? `${message}. ${kept}` : message;
+    result.failureKind = errorKind(error) ?? 'refused';
+
+    return result;
+  }
+
   const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
   try {
     if (!workspace.branch) {
@@ -277,6 +279,7 @@ export const finalizeWorkspace = async (context, input) => {
       result.securityAlert = true;
     }
     result.error = scrubText(/** @type {Error} */ (error).message, 1000);
+    result.failureKind = errorKind(error);
     result.unanswered = unanswered(error);
     result.retryable = error instanceof UnresolvedMerge;
   }
@@ -331,9 +334,9 @@ async function integrate(context, input, options) {
   ) {
     return commitLeftovers(context, input, options);
   }
-  const status = await context.run(['status', '--porcelain'], options);
+  const unsaved = await hasChanges(context, options);
   const start = await context.run(['rev-parse', 'HEAD'], options);
-  if (status.trim() || start.trim() !== input.workspace.baseCommit) {
+  if (unsaved || start.trim() !== input.workspace.baseCommit) {
     throw new Error('Integration requires a clean checkout');
   }
   try {

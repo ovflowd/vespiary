@@ -153,6 +153,27 @@ export interface StringLiteral {
   raw: string;
 }
 
+/** A make-believe host for root's reset scripts (`createSlotHost`). */
+export interface SlotHost {
+  /** Writes a file only root can change, and gives its path. */
+  onlyRoot(name: string, text: string): string;
+  /**
+   * What a process of the slot does before each of root's commands. `LOOKED`
+   * is set once root has looked at the slot's directories.
+   */
+  survivor(act: string): void;
+  /** Opens every directory again, so that the scratch one can go. */
+  open(): void;
+  /**
+   * Runs a script; `calls` has each command that works on files, after who
+   * ran it: `root` or `user`.
+   */
+  run(
+    script: string,
+    args: string[]
+  ): { status: number | null; stdout: string; stderr: string; calls: string[] };
+}
+
 /** How `runRootScript`'s shims behave. */
 export interface RootScriptOptions {
   /** A scratch directory for the shims, the markers and `stat`'s log. */

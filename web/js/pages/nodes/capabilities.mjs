@@ -120,23 +120,25 @@ export const NodeCapabilities = ({ node, reload }) => {
       ${CAPABILITIES.map(([capability, label, hint]) => {
         const available = supported.includes(capability);
 
-        return html`<${Tooltip}
-            content=${admin ? capabilityTitle(node, available, hint) : DENIED.admin}
-            toggleOnClick=${false}
-            ><label tabindex="0" class="check">
-              <input
+        const on = current.includes(capability);
+        const locked = !admin || busy || (!available && !on);
+
+        return html`<label class="check"
+            ><${Tooltip}
+              content=${admin ? capabilityTitle(node, available, hint) : DENIED.admin}
+              toggleOnClick=${false}
+              ><input
                 type="checkbox"
-                checked=${current.includes(capability)}
-                disabled=${!admin || busy || (!available && !current.includes(capability))}
+                checked=${on}
+                aria-disabled=${locked ? 'true' : undefined}
+                onClick=${(/** @type {Event} */ event) => locked && event.preventDefault()}
                 onChange=${(/** @type {Event} */ event) =>
                   void change(
                     capability,
                     /** @type {HTMLInputElement} */ (event.currentTarget)
-                  )}
-              />
-              <span>${label}</span>
-            </label><//
-          >${capability === 'runners' && current.includes('runners') ? html`<${RunnersLink} />` : null}`;
+                  )} /><//
+            ><span>${label}</span></label
+          >${capability === 'runners' && on ? html`<${RunnersLink} />` : null}`;
       })}
     </div>
   </fieldset>`;

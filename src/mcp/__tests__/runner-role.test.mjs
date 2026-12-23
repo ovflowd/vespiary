@@ -162,7 +162,7 @@ describe('the runner MCP role', () => {
       assert.equal(held.isError, false, held.text);
       assert.equal(held.data.job.state, 'parked');
       const approval = await d.services.approvals.get(held.data.approvalRef);
-      assert.match(approval.summary, /Queued by token:operator while a remote/);
+      assert.match(approval.summary, /Queued by operator while a remote/);
       const around = await call(people.operator, 'queue_resume', {
         id: held.data.job.id,
       });

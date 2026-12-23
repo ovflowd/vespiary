@@ -33,9 +33,10 @@ const SECRET_ASSIGNMENT =
 /** A Telegram bot token in a URL path. */
 const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
 
-/** Token formats known by their prefix: GitHub, Anthropic, OpenAI, Slack, JWTs. */
+/** Token formats known by their prefix: GitHub, Anthropic, OpenAI, Perplexity,
+ * Slack, JWTs. */
 const KNOWN_TOKENS =
-  /(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
+  /(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|(?:sk|pplx)-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
 
 /** @typedef {string | null | undefined} Credential */
 

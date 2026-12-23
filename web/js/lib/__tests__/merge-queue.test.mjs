@@ -4,13 +4,16 @@ import { it } from 'node:test';
 import { summary } from '../../../../src/git/queue-summary.mjs';
 import {
   approval,
+  company,
   mergeEntries,
   mergeBadge,
+  mostlyLanded,
   pending,
-  progress,
   queueCounts,
   queueViews,
   queued,
+  triesText,
+  workText,
 } from '../merge-queue.mjs';
 
 it('counts active entries per base, dropping removals and retaining history', () => {
@@ -69,16 +72,21 @@ it('shows only approvals that cover this candidate or review window', () => {
     reviewedAt: 100,
     author: 'author',
   };
-  assert.equal(approval(entry, {}), 'Approved');
+  assert.equal(approval(entry, {}), 'Landing approved');
   const moved = { ...entry, base: 'new' };
   const grant = { since: 99, until: Date.now() + 60000, actor: 'owner' };
-  assert.equal(approval(moved, {}), 'Pending');
-  assert.equal(approval(moved, { grant }), 'Standing');
-  assert.equal(
-    approval(moved, { grant: { ...grant, actor: 'author' } }),
-    'Pending'
+  assert.equal(approval(moved, {}), '');
+  assert.equal(approval(moved, { grant }), 'Standing landing approval');
+  assert.equal(approval(moved, { grant: { ...grant, actor: 'author' } }), '');
+  assert.equal(approval(moved, { grant: { ...grant, since: 101 } }), '');
+});
+
+it('says how much of the change the target holds', () => {
+  assert.equal(mostlyLanded({ target: 'main' }), '');
+  assert.match(
+    mostlyLanded({ target: 'main', overlap: { files: 14, contained: 12 } }),
+    /^Mostly on main: 12 of 14 files\. Remove it/
   );
-  assert.equal(approval(moved, { grant: { ...grant, since: 101 } }), 'Pending');
 });
 
 it('counts active jobs and unfinished merges, raising the tone for failures', () => {
@@ -126,19 +134,32 @@ it('offers the merge view and its count to admins only', () => {
   );
 });
 
-it('describes batches and check repairs', () => {
+it('describes batches and the job behind an entry', () => {
   const member = { state: 'checking', stackedOn: 'a', leader: 'a' };
   assert.equal(queued(member), false);
   assert.equal(queued({ state: 'checking', stackedOn: 'a' }), true);
-  assert.deepEqual(progress({ batchWith: ['a'] }), ['Lands with 1 other']);
-  assert.deepEqual(progress({ batchWith: ['a', 'b'] }), [
-    'Lands with 2 others',
-  ]);
-  assert.deepEqual(progress({ gate: { attempts: 1, limit: 2 } }), [
-    'Check repair 1 of 2',
-  ]);
-  assert.deepEqual(progress({ gate: { attempts: 1 } }), ['Check repair 1']);
-  assert.deepEqual(progress({ batchWith: [], gate: { attempts: 0 } }), []);
+  assert.equal(company({ batchWith: ['a'] }), 'Lands with 1 other');
+  assert.equal(company({ batchWith: ['a', 'b'] }), 'Lands with 2 others');
+  assert.equal(company({ batchWith: [] }), '');
+  const work = { text: 'Fix running', since: 0 };
+  assert.deepEqual(
+    [30, 270, 3600, 7500].map(seconds => workText(work, seconds * 1000)),
+    [
+      'Fix running',
+      'Fix running, 4 min',
+      'Fix running, 1 h',
+      'Fix running, 2 h 5 min',
+    ]
+  );
+  assert.equal(workText({ text: 'Fix failed' }, 5000), 'Fix failed');
+  assert.equal(triesText({}, 0), '');
+  assert.equal(triesText({ tries: { used: 5 } }, 0), 'Try 5');
+  const tries = { used: 2, limit: 4 };
+  assert.equal(triesText({ tries, retryAt: 100 }, 200), 'Try 2 of 4');
+  assert.equal(
+    triesText({ tries, retryAt: 42000 }, 0),
+    'Try 2 of 4 · next in 42 s'
+  );
   const badge = mergeBadge({
     id: 'j',
     target: 'main',

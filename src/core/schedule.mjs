@@ -1,6 +1,13 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
 /**
+ * The run under way, or the last one, of each timer `every` made.
+ *
+ * @type {WeakMap<NodeJS.Timeout, Promise<void>>}
+ */
+const runs = new WeakMap();
+
+/**
  * Runs `task` every `ms` milliseconds. A tick that comes while the previous
  * run is still going is skipped, so a slow run never piles up behind itself.
  * The timer is unref'd: it does not keep the process alive.
@@ -14,15 +21,11 @@ export const every = (ms, task, onError) => {
   let busy = false;
 
   /**
-   * Runs the task unless the previous run is still going.
+   * Runs the task once.
    *
    * @returns {Promise<void>}
    */
-  const tick = async () => {
-    if (busy) {
-      return;
-    }
-
+  const run = async () => {
     busy = true;
 
     try {
@@ -34,11 +37,30 @@ export const every = (ms, task, onError) => {
     }
   };
 
-  const timer = setInterval(tick, ms);
+  const timer = setInterval(() => {
+    if (!busy) {
+      runs.set(timer, run());
+    }
+  }, ms);
 
   timer.unref();
 
   return timer;
+};
+
+/**
+ * Stops timers `every` made and waits for the runs under way, so none of them
+ * goes on after what it works with, such as the store, is closed.
+ *
+ * @param {(NodeJS.Timeout | undefined)[]} timers - The timers
+ * @returns {Promise<void>}
+ */
+export const stopTimers = async timers => {
+  for (const timer of timers) {
+    clearInterval(timer);
+  }
+
+  await Promise.all(timers.map(timer => timer && runs.get(timer)));
 };
 
 /**

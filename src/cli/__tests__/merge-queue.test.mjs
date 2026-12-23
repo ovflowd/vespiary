@@ -1,9 +1,85 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { it } from 'node:test';
 
+import { taskOf, triesOf, workOf } from '#git/entry-work.mjs';
 import { summary } from '#git/queue-summary.mjs';
 
 import { compact } from '../commands/merge-queue.mjs';
+import { cli } from './fixtures/cli.mjs';
+
+it('changes all failed work with one request', async () => {
+  /** @type {object[]} */
+  const bodies = [];
+  await using http = createServer(async (request, response) => {
+    assert.equal(request.url, '/api/v1/merge-queue');
+    const parts = [];
+    for await (const part of request) {
+      parts.push(part);
+    }
+    bodies.push(JSON.parse(Buffer.concat(parts).toString()));
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ ok: true }));
+  });
+  http.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  const address = http.address();
+  assert.ok(address && typeof address === 'object');
+  for (const action of ['retry-failed', 'remove-failed']) {
+    const result = await cli([
+      'merge-queue',
+      action,
+      'demo',
+      '--base',
+      'main',
+      '--url',
+      `http://127.0.0.1:${address.port}`,
+      '--token',
+      'fake-test-token',
+    ]);
+    assert.equal(result.code, 0, result.stderr);
+  }
+  assert.deepEqual(bodies, [
+    { id: 'demo', action: 'retry-failed', base: 'main' },
+    { id: 'demo', action: 'remove-failed', base: 'main' },
+  ]);
+});
+
+it('explains failures without raw reports', () => {
+  const entry = {
+    id: 'j',
+    priority: 0,
+    review: 'r',
+    reviewedAt: 0,
+    head: 'h',
+    depends: [],
+    state: 'failed',
+  };
+  const lane = {
+    project: 'p',
+    name: 'Demo',
+    base: 'main',
+    key: 'k',
+    terms: 't',
+    paused: false,
+    entries: [
+      { ...entry, reason: 'VespiaryError: INTEGRATED\nEQUIVALENCE: COMPLETE' },
+      {
+        ...entry,
+        reason: 'Error: VespiaryError: conflict',
+        overlap: { files: 14, contained: 12 },
+      },
+    ],
+  };
+  const [, report, partial] = compact([{ ...lane, entries: summary(lane, 1) }]);
+  assert.match(report, /cannot confirm that the target contains it/);
+  assert.doesNotMatch(report, /VespiaryError|EQUIVALENCE/);
+  assert.equal(
+    partial,
+    'Blocked · conflict · Mostly on main: 12 of 14 files j'
+  );
+});
 
 it('summarizes live work without dumping history or check details', () => {
   const lane = {
@@ -11,6 +87,7 @@ it('summarizes live work without dumping history or check details', () => {
     name: 'Demo',
     base: 'main',
     key: 'k',
+    terms: 't',
     paused: false,
     entries: [
       'checking',
@@ -55,7 +132,7 @@ it('summarizes live work without dumping history or check details', () => {
   assert.match(stopped, /^Demo → main \(paused: Base checks failed\) · /);
 });
 
-it('shows batch members and used attempts next to each entry', () => {
+it('shows batch members, the job at work and used tries next to each entry', () => {
   const entry = {
     priority: 0,
     review: 'review',
@@ -68,6 +145,7 @@ it('shows batch members and used attempts next to each entry', () => {
     name: 'Demo',
     base: 'main',
     key: 'k',
+    terms: 't',
     paused: false,
     entries: [
       {
@@ -87,7 +165,7 @@ it('shows batch members and used attempts next to each entry', () => {
         ...entry,
         id: 'job-2',
         state: 'repairing',
-        gate: { attempts: 1, limit: 2 },
+        gate: { attempts: 1, limit: 2, job: 'job-9' },
       },
       {
         ...entry,
@@ -101,10 +179,21 @@ it('shows batch members and used attempts next to each entry', () => {
     ],
   };
   // A long title must not hide them.
-  const rows = summary(lane, 10).map(row => ({
-    ...row,
-    title: 'x'.repeat(200),
-  }));
+  const workers = new Map([
+    [
+      'job-9',
+      { state: 'running', startedAt: Date.now() - 240000, error: null },
+    ],
+  ]);
+  const rows = summary(lane, 10).map(row => {
+    const task = taskOf(lane, row);
+    return {
+      ...row,
+      title: 'x'.repeat(200),
+      work: task && workOf(row, task, workers),
+      tries: triesOf(lane, row, { maxRepairAttempts: 4 }),
+    };
+  });
   const lines = compact([{ ...lane, entries: rows }]);
   assert.match(
     lines[1],
@@ -116,8 +205,57 @@ it('shows batch members and used attempts next to each entry', () => {
   );
   assert.match(
     lines[3],
-    /preparing check repair 1 of 2 job-2 .*\[check repair 1 of 2\]$/
+    /preparing a check repair job-2 .*\[try 1 of 2\] {2}\[Repair running, 4 min · job-9\]$/
   );
   // A repair does not hold up the entries behind it.
-  assert.match(lines[4], /^queued behind 1 .* job-3 .*\[attempt 2 of 4\]$/);
+  assert.match(lines[4], /^queued behind 1 .* job-3 .*\[try 2 of 4\]$/);
+});
+
+it('says why a landing cannot be approved from here', () => {
+  const landingDenied =
+    'Only an owner can approve landing, on the dashboard with a passkey.';
+  const [, line] = compact([
+    {
+      name: 'demo',
+      base: 'main',
+      paused: false,
+      entries: [
+        {
+          id: 'job-0',
+          state: 'needs decision',
+          category: 'Landing',
+          status: 'Blocked · needs decision',
+          landingDenied,
+        },
+      ],
+    },
+  ]);
+  assert.equal(line, `Blocked · needs decision job-0  ${landingDenied}`);
+});
+
+it('leaves out how long a job runs in its first minute', () => {
+  const [, line] = compact([
+    {
+      name: 'demo',
+      base: 'main',
+      paused: false,
+      entries: [
+        {
+          id: 'job-0',
+          state: 'checking',
+          category: 'Landing',
+          status: 'In progress',
+          work: {
+            kind: 'checks',
+            job: 'job-9',
+            state: 'running',
+            text: 'Checks running',
+            failed: false,
+            since: Date.now() - 20_000,
+          },
+        },
+      ],
+    },
+  ]);
+  assert.equal(line, 'In progress job-0  [Checks running · job-9]');
 });

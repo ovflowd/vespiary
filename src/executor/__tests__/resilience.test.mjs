@@ -817,6 +817,9 @@ describe('executor resilience', () => {
       what: 'the agent to be stopped',
     });
     const done = await waitForState(h.services, job.id, ['failed', 'parked']);
-    assert.match(done.error ?? '', /without writing a status/);
+    assert.match(done.error ?? '', /ended without a result/);
+    assert.equal(done.failureKind, 'process');
+    const again = await h.services.queue.retry(job.id, { by: 'test' });
+    assert.equal(again.failureKind, undefined);
   });
 });

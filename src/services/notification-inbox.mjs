@@ -1,14 +1,19 @@
-import { recipientsFor } from '#access/index.mjs';
+import { can, recipientsFor } from '#access/index.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { gitHostNotices } from '#src/githosts/notices.mjs';
+import { senderText } from '#web/lib/actors.mjs';
+import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
 import { DECISION_KIND } from './constants.mjs';
 import { mayChoose, STALE_DECISION_MS } from './decision-input.mjs';
+import { changeNotice } from './landing-notice.mjs';
 import { retained } from './notification-groups.mjs';
 import { alertNotices, recoveries, webNotices } from './notification-posts.mjs';
 import {
   item,
   fleet,
   accountNotices,
+  approvalsInDmNotice,
   storeNotices,
   termsNotices,
 } from './notification-sources.mjs';
@@ -112,7 +117,10 @@ const jobItem = job => {
   const done = job.state === 'succeeded';
   const failed = job.state === 'failed' || (!done && !job.held && !!job.error);
   const severity = done || job.held ? 'info' : 'warning';
-  const reason = (failed && job.error) || job.state;
+  const reason = ((failed && job.error) || job.state).replaceAll(
+    /\b[0-9a-f]{40}\b/g,
+    sha => sha.slice(0, 7)
+  );
   // The number of failures stays out of the key: it drops as old events are
   // pruned, and a dismissed notice would come back. A retry starts the attempts
   // over, so its failures need the number of retries.
@@ -179,6 +187,7 @@ const approvalItems = async (s, scope, approvals, now) => {
     if (!allows(scope, 'approval', project)) {
       continue;
     }
+    const change = changeOf(approval);
     rows.push({
       ...item('approval', approval.id, [
         approval.summary,
@@ -191,10 +200,17 @@ const approvalItems = async (s, scope, approvals, now) => {
         'warning',
         approval.ref,
       ]),
+      ...(change !== undefined && { change: changeNotice(change) }),
+      ...(isQuoted(approval) && {
+        digest:
+          'Landing request. Its text from the orchestrator is in Approvals',
+      }),
       projectId: project?.id,
       projectName: project?.name,
       ...(scope.admin && {
-        requestedBy: approval.requestedBy,
+        requestedBy: approval.requestedBy.includes(' via ')
+          ? scrubText(senderText(approval.requestedBy), 200)
+          : approval.requestedBy,
         requesterPersonId: approval.requesterPersonId,
       }),
     });
@@ -223,6 +239,9 @@ const otherSources = async (s, scope, now, rows) => {
     await fleet(s, now, rows);
     await accountNotices(s, now, rows);
     await storeNotices(s, scope, now, rows);
+    if (scope.person && can(scope.person, 'instance.owner')) {
+      await approvalsInDmNotice(s, now, rows);
+    }
   }
   await alertNotices(s, now, rows, { recovered, scope });
   if (scope.recipientId) {

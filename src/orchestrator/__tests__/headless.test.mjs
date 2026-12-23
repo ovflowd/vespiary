@@ -126,22 +126,55 @@ describe('headless turns', () => {
       'process.stderr.write("helper failed"); process.exit(127)'
     );
     assert.equal(internal.error, 'helper failed');
-    const missing = await runHeadlessTurn({
+    for (const isolated of process.platform === 'win32'
+      ? [false]
+      : [false, true]) {
+      const missing = await runHeadlessTurn({
+        invocation: {
+          command: '/nonexistent/agent',
+          args: [],
+          env: {},
+          stdin: 'ignore',
+        },
+        isolated,
+        parseLine,
+        cwd: process.cwd(),
+        prompt: '',
+        timeoutMs: 5000,
+      });
+      assert.match(
+        String(missing.error),
+        /\/nonexistent\/agent isn't installed on/
+      );
+    }
+  });
+
+  it('gives the group no write access, and gets its arguments as they are', async t => {
+    if (process.platform === 'win32') {
+      t.skip('umask');
+      return;
+    }
+    const own = process.umask(0o007);
+    t.after(() => process.umask(own));
+    const argument = '$(id); "a" \'b\' *';
+    const result = await runHeadlessTurn({
       invocation: {
-        command: '/nonexistent/agent',
-        args: [],
+        command: process.execPath,
+        args: [
+          '-e',
+          `process.stderr.write(process.umask().toString(8) + ' ' + process.env.NODE_DISABLE_COMPILE_CACHE + ' ' + process.argv[1]); process.exit(1)`,
+          argument,
+        ],
         env: {},
         stdin: 'ignore',
       },
+      isolated: true,
       parseLine,
       cwd: process.cwd(),
       prompt: '',
-      timeoutMs: 5000,
+      timeoutMs: 20_000,
     });
-    assert.match(
-      String(missing.error),
-      /\/nonexistent\/agent isn't installed on/
-    );
+    assert.equal(result.error, `27 1 ${argument}`);
   });
 
   it('suppresses echoed prompt data on a broken pipe and SIGTERM', async () => {

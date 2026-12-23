@@ -81,6 +81,10 @@ export const record = async ({ store, clock }, entry) => {
 const auditTable = query =>
   query.area === 'integrations' ? 'installation_history' : 'audit';
 
+/** An action as the dashboard shows it: `job.run-again` is "Job run again". */
+const ACTION_WORDS =
+  "REPLACE(REPLACE(REPLACE(action, '.', ' '), '-', ' '), '_', ' ')";
+
 /**
  * Use the same filters and publication order for snapshots and live reads.
  * @param {ServiceDeps} deps - Audit store
@@ -92,7 +96,7 @@ const auditTable = query =>
 const readRows = async ({ store }, query, limit, range) => {
   const table = auditTable(query);
   const { where, params } = whereClause([
-    textSearch(['actor', 'action', 'target'], query.search),
+    textSearch(['actor', 'action', 'target', ACTION_WORDS], query.search),
     query.since && ['at >= ?', Date.parse(query.since)],
     query.until && ['at <= ?', Date.parse(`${query.until}T23:59:59.999Z`)],
     range && [
@@ -104,7 +108,11 @@ const readRows = async ({ store }, query, limit, range) => {
       `publication < (SELECT publication FROM ${table} WHERE id = ?)`,
       query.before,
     ],
-    query.action && ['action = ?', query.action],
+    query.action && [
+      `(action = ? OR LOWER(${ACTION_WORDS}) = LOWER(?))`,
+      query.action,
+      query.action,
+    ],
     query.actor && ['actor = ?', query.actor],
   ]);
   return store.all(

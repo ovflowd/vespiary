@@ -375,7 +375,7 @@ export const ConnectionForm = ({
     }
   });
   if (session) {
-    return html`<${DeviceProgress} session=${session} onDone=${onDone} />`;
+    return html`<${DeviceProgress} ...${{ session, setSession, onDone }} />`;
   }
   return html`<form class="stack" onSubmit=${submit.onSubmit}>
     ${account ? null : html`<${HostSetup} draft=${draft} set=${set} server=${server} onReport=${setServer} />`}

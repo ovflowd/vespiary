@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -84,6 +84,23 @@ it('audits the actor, node, tool and both installation outcomes', async () => {
       node: daemon.daemon.ctx.nodeId,
     });
   }
+});
+
+it('leaves other users no write access to what it installed', async t => {
+  if (process.platform === 'win32') {
+    t.skip('file modes');
+    return;
+  }
+  const f = await fixture(
+    'umask 007\n/bin/cp /bin/true "$HOME/.local/bin/copilot"\n/bin/chmod 775 "$HOME/.local/bin/copilot"'
+  );
+  await using daemon = f.daemon;
+  const { config } = daemon.daemon.ctx;
+  config.executor = { ...config.executor, agentUser: 'agent' };
+  const response = await f.post('copilot');
+  assert.equal(response.status, 200);
+  const { mode } = await stat(join(daemon.home, '.local/bin/copilot'));
+  assert.equal((mode & 0o777).toString(8), '755');
 });
 
 it('ignores a writable global npm prefix and only plans checked releases for Git', async () => {

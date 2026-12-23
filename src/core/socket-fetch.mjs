@@ -1,8 +1,9 @@
 import { once } from 'node:events';
 import { request } from 'node:http';
 import { Readable } from 'node:stream';
+import { urlToHttpOptions } from 'node:url';
 
-/** @import { IncomingMessage } from 'node:http' */
+/** @import { Agent, IncomingMessage, RequestOptions } from 'node:http' */
 /** @import { SocketFetchInit } from './types.d.ts' */
 
 /**
@@ -50,18 +51,16 @@ const toResponse = (res, method) => {
 };
 
 /**
- * `fetch` over a unix socket (the global fetch cannot dial one without
- * undici's Agent). Returns a real `Response` whose body streams, so SSE works
- * too.
+ * Sends one request and wraps its answer.
  *
- * @param {string} socketPath - The unix socket to connect to
- * @param {string} path - The request path, e.g. `/api/v1/status`
- * @param {SocketFetchInit} [init] - Method, headers, body and abort signal
+ * @param {RequestOptions} target - Where to: a unix socket, or an address and
+ * the agent that connects to it
+ * @param {SocketFetchInit} init - Method, headers, body and abort signal
  * @returns {Promise<Response>} The response, once its headers arrived
  */
-export const socketFetch = async (socketPath, path, init = {}) => {
+const exchange = async (target, init) => {
   /** @type {Record<string, string>} */
-  const headers = { host: 'localhost', ...init.headers };
+  const headers = { ...init.headers };
 
   const hasLength = Object.keys(headers).some(
     name => name.toLowerCase() === 'content-length'
@@ -72,8 +71,7 @@ export const socketFetch = async (socketPath, path, init = {}) => {
   }
 
   const req = request({
-    socketPath,
-    path,
+    ...target,
     method: init.method ?? 'GET',
     headers,
     signal: init.signal,
@@ -88,3 +86,31 @@ export const socketFetch = async (socketPath, path, init = {}) => {
 
   return toResponse(res, init.method);
 };
+
+/**
+ * `fetch` over a unix socket (the global fetch cannot dial one without
+ * undici's Agent). Returns a real `Response` whose body streams, so SSE works
+ * too.
+ *
+ * @param {string} socketPath - The unix socket to connect to
+ * @param {string} path - The request path, e.g. `/api/v1/status`
+ * @param {SocketFetchInit} [init] - Method, headers, body and abort signal
+ * @returns {Promise<Response>} The response, once its headers arrived
+ */
+export const socketFetch = (socketPath, path, init = {}) =>
+  exchange(
+    { socketPath, path },
+    { ...init, headers: { host: 'localhost', ...init.headers } }
+  );
+
+/**
+ * `fetch` over the connections an agent makes. It follows no redirect: the
+ * caller gets the 3xx answer itself.
+ *
+ * @param {Agent} agent - Makes the connections
+ * @param {URL} url - An `http:` URL
+ * @param {SocketFetchInit} [init] - Method, headers, body and abort signal
+ * @returns {Promise<Response>} The response, once its headers arrived
+ */
+export const agentFetch = (agent, url, init = {}) =>
+  exchange({ ...urlToHttpOptions(url), agent }, init);

@@ -114,7 +114,8 @@ const list = async (services, { tests }) => {
         name: channel.label || channel.id,
         status,
         detail: joinDetail([
-          channel.group ? `group ${channel.group}` : 'no group yet',
+          // The settings hold the platform's id, which tells nobody the group.
+          channel.group ? null : 'no group yet',
           detail,
         ]),
         checkedAt: last?.at ?? report.at,

@@ -3,16 +3,18 @@ import { useState } from 'preact/hooks';
 import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { FROM_ORCHESTRATOR, isQuoted } from '../lib/landing-change.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
 import { ApprovalRow } from './approval-card.mjs';
 import { useApprovalDetail } from './approval-detail.mjs';
 import { ActionButton } from './buttons.mjs';
+import { QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
 import { Badge, usePrefixedId } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @typedef {{label:string, consequence:string, action?:{type:string, connection?:string, integration?:string, workItem?:string, job?:string, sha?:string, target?:{provider:string,model?:string}}}} DecisionOption */
-/** @typedef {{context:string, options:DecisionOption[], recommendation?:string, default?:string, choice?:string,note?:string,detected?:boolean}} DecisionDetail */
+/** @typedef {{context:string, options:DecisionOption[], recommendation?:string, default?:string, choice?:string,note?:string,detected?:boolean,landing?:object}} DecisionDetail */
 /** @typedef {(option: DecisionOption, note: string) => Promise<boolean>} ChooseOption */
 
 /** @param {DecisionOption['action']} action - Daemon action behind a choice */
@@ -39,6 +41,31 @@ export const actionDescription = action => {
   }
 };
 
+/** What a button or a dialog calls a choice. Words of the orchestrator are
+ * quoted, and those of an option that lands work are Vespiary's own.
+ * @param {Pick<DecisionOption,'label'|'action'>} option - The choice
+ * @param {boolean} quoted - Whether the orchestrator worded the landing request */
+export const optionLabel = ({ label, action }, quoted) => {
+  if (action?.type === 'land') {
+    return 'Land tested commit';
+  }
+  return quoted ? `“${label}”` : label;
+};
+/** Whoever may not approve a landing may not close the request for the others
+ * either, but can still ask about it.
+ * @param {string|undefined} landingDenied - Why this person may not approve it
+ * @param {string|undefined} type - Effect of the choice
+ * @returns {boolean} Whether the daemon would take the choice */
+export const mayChoose = (landingDenied, type) =>
+  !landingDenied || type === 'request_clarification';
+
+/** @param {{detail:DecisionDetail,landingDenied?:string}} approval - Pending decision
+ * @param {string|null} [denied] - Why this person cannot decide anything
+ * @returns {boolean} Whether any option is left for a note to go with */
+const mayAnswer = ({ detail, landingDenied }, denied) =>
+  !denied &&
+  detail.options.some(({ action }) => mayChoose(landingDenied, action?.type));
+
 const stateLabels = new Map([
   ['approved', 'Answered'],
   ['expired', 'Expired'],
@@ -63,7 +90,7 @@ const Outcome = ({ state, detail }) => {
     ${
       detail.note
         ? html`<p class="small">Note</p>
-            <${Markdown} source=${detail.note} />`
+            ${detail.landing ? html`<p class="data-string">${detail.note}</p>` : html`<${Markdown} source=${detail.note} />`}`
         : null
     }`;
 };
@@ -83,26 +110,44 @@ const Note = ({ note, onInput }) => {
   </div>`;
 };
 
-/** @param {{detail:DecisionDetail, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, disabled:boolean, denied?:string|null}} props - Choices and their consequences */
-const Options = ({ detail, hasNote, choose, disabled, denied }) =>
-  html`<div class="row approval-actions control-row" data-size="small">
+/** @param {{detail:DecisionDetail, quoted:boolean, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, disabled:boolean, denied?:string|null, landingDenied?:string}} props - Choices, their consequences and whether this person may land it */
+const Options = ({
+  detail,
+  quoted,
+  hasNote,
+  choose,
+  disabled,
+  denied,
+  landingDenied,
+}) => {
+  const options = detail.options.filter(({ action }) =>
+    mayChoose(landingDenied, action?.type)
+  );
+  if (!options.length) {
+    return null;
+  }
+  return html`<div class="row approval-actions control-row" data-size="small">
     ${hasNote && html`<span class="small">Note attached</span>`}
-    ${detail.options.map(option => html`<${ActionButton} key=${option.label} onClick=${() => choose?.(option)} disabled=${disabled} denied=${denied} class=${detail.recommendation === option.label ? 'small primary' : 'small'} opensDialog title=${option.consequence}>${option.label}<//>`)}
+    ${options.map(option => html`<${ActionButton} key=${option.label} onClick=${() => choose?.(option)} disabled=${disabled} denied=${denied} class=${detail.recommendation === option.label ? 'small primary' : 'small'} opensDialog title=${option.consequence}>${optionLabel(option, quoted)}<//>`)}
   </div>`;
+};
 
-/** @param {{detail:DecisionDetail}} props - Effects of each available choice */
-const Consequences = ({ detail }) =>
-  html`<ul class="stack">
-    ${detail.options.map(
-      option =>
-        html`<li key=${option.label}>
-          <strong>${option.label}</strong>
-          ${detail.recommendation === option.label && html`<${Badge} plain>Recommended<//>`}
-          <p class="small">${option.consequence}</p>
-          ${option.action && html`<p class="small muted">${actionDescription(option.action)}</p>`}
-        </li>`
-    )}
-  </ul>`;
+/** @param {{detail:DecisionDetail,quoted:boolean}} props - Effects of each available choice, and whether the orchestrator worded them */
+const Consequences = ({ detail, quoted }) =>
+  html`<div>
+    ${quoted && html`<p class="eyebrow">${FROM_ORCHESTRATOR}</p>`}
+    <ul class="stack">
+      ${detail.options.map(
+        option =>
+          html`<li key=${option.label}>
+            <strong>${option.label}</strong>
+            ${detail.recommendation === option.label && html`<${Badge} plain>Recommended<//>`}
+            <p class="small">${option.consequence}</p>
+            ${option.action && html`<p class="small muted">${actionDescription(option.action)}</p>`}
+          </li>`
+      )}
+    </ul>
+  </div>`;
 
 /** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null}} props - Decision and answer controls
  * @returns {Markup} Approval card with consequences and an optional note
@@ -115,6 +160,7 @@ export const DecisionCard = ({ approval: listed, check, onChoose, denied }) => {
   const [busy, setBusy] = useState(false);
   const detail = /** @type {DecisionDetail} */ (approval.detail);
   const pending = approval.state === 'pending';
+  const quoted = isQuoted(approval);
   const open = pending && approval.expiresAt > Date.now();
   /** @param {DecisionOption} option - Choice activated by the owner */
   const choose = async option => {
@@ -129,29 +175,34 @@ export const DecisionCard = ({ approval: listed, check, onChoose, denied }) => {
     }
   };
 
-  const actions =
-    open && onChoose
-      ? html`<${Options}
-          detail=${detail}
-          hasNote=${!denied && !!note.trim()}
-          choose=${choose}
-          disabled=${busy}
-          denied=${denied}
-        />`
-      : !pending &&
-        approval.state !== 'expired' &&
-        html`<${Badge} plain>${stateLabels.get(approval.state)}<//>`;
+  const answerable = open && onChoose;
+  const landingDenied =
+    answerable && !denied ? approval.landingDenied : undefined;
+  const actions = answerable
+    ? html`<${Options}
+        detail=${detail}
+        quoted=${quoted}
+        hasNote=${!denied && !!note.trim()}
+        choose=${choose}
+        disabled=${busy}
+        denied=${denied}
+        landingDenied=${landingDenied}
+      />`
+    : !pending &&
+      approval.state !== 'expired' &&
+      html`<${Badge} plain>${stateLabels.get(approval.state)}<//>`;
   return html`<${ApprovalRow}
     approval=${approval}
     check=${check}
     title=${approval.summary}
     actions=${actions}
+    reason=${landingDenied}
     onOpen=${() => setOpened(true)}
   >
-    ${waiting ?? html`<${ClampedMarkdown} body=${detail.context} />`}
+    ${waiting ?? (quoted ? html`<${QuotedText} text=${detail.context} />` : html`<${ClampedMarkdown} body=${detail.context} />`)}
     ${detail.detected ? html`<p class="muted small">Created from the orchestrator’s message.</p>` : null}
     <${Outcome} state=${approval.state} detail=${detail} />
-    ${open && onChoose && !denied ? html`<${Note} note=${note} onInput=${edit} />` : null}
-    ${pending && html`<${Consequences} detail=${detail} />`}
+    ${answerable && mayAnswer(approval, denied) ? html`<${Note} note=${note} onInput=${edit} />` : null}
+    ${pending && html`<${Consequences} detail=${detail} quoted=${quoted} />`}
   <//>`;
 };

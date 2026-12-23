@@ -10,6 +10,7 @@ import {
   rewrite,
 } from './conflict-hunks.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
+import { PermanentJobError } from './errors.mjs';
 import {
   assertCommit,
   assertReviewed,
@@ -43,7 +44,7 @@ async function conflicts({ run, root, report, generated, answers }) {
         resolveHunks(text, path, report.hunks, answers)
       );
     }
-    await run(['add', '--', path]);
+    await run(['update-index', '--', path]);
     // Restoring keeps the target's mode, and the index alone would leave the
     // checkout dirty for the next commit of the range.
     const flag = mode === '100755' ? '+x' : '-x';
@@ -64,7 +65,10 @@ async function applyRange(session, { base, head, shared, method }) {
   for (const commit of commits) {
     try {
       await run(['cherry-pick', '--no-commit', commit]);
-    } catch {
+    } catch (error) {
+      if (error instanceof PermanentJobError) {
+        throw error;
+      }
       await conflicts(session);
       if (report.hunks.some(h => h.resolution === undefined)) {
         await run(['reset', '--hard', base]);
@@ -120,7 +124,13 @@ async function generatedOutputs({ run, generated, report }, start) {
   if (!paths.length) {
     throw conflict('No generated output');
   }
-  await run(['add', '--', ...paths]);
+  await run(['update-index', '--remove', '--', ...paths]);
+  // In a checkout an agent can write, Git does not refuse an empty commit.
+  const parents = await run(['rev-parse', 'HEAD^@']);
+  const left = await run(['diff', '--cached', '--raw', 'HEAD^']);
+  if (!left && parents.trim().split('\n').length === 1) {
+    throw conflict('The generated output undoes the approved change');
+  }
   await run(['commit', '--amend', '--no-edit']);
   report.files = [...new Set([...report.files, ...paths])];
   delete report.generate;
@@ -238,7 +248,7 @@ export async function squash(context, input, options, commitLeftovers) {
   const head = sha.parse(input.job.metadata.mergeHead);
   const fork = sha.parse(input.job.metadata.reviewedBase);
   /** @type {Run} */
-  const run = args => context.run(args, options);
+  const run = (args, stdin) => context.run(args, { ...options, input: stdin });
   await run(['merge-base', '--is-ancestor', fork, head]);
   const start = await run(['rev-parse', 'HEAD']);
   const range = { base: start.trim(), head, fork };
@@ -278,10 +288,16 @@ export async function repairCommit(context, input, options) {
   const run = runner(context, input, options);
   await run(['merge-base', '--is-ancestor', base, start]);
   await run(['merge-base', '--is-ancestor', start, 'HEAD']);
-  const trees = await run(['rev-parse', `${start}^{tree}`, 'HEAD^{tree}']);
-  const [before, after] = trees.trim().split('\n');
+  const trees = await run([
+    'rev-parse',
+    ...[start, 'HEAD', base].map(commit => `${commit}^{tree}`),
+  ]);
+  const [before, after, target] = trees.trim().split('\n');
   if (before === after) {
     throw conflict('The repair changed nothing');
+  }
+  if (after === target) {
+    throw conflict('The repair undoes the approved change');
   }
   await run(['reset', '--soft', base]);
   await run(['commit', '-C', head]);
@@ -294,12 +310,13 @@ function runner(context, input, options) {
   const config = [
     ['user.name', input.gitUser.name],
     ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
-    ['rerere.enabled', 'true'],
-    ['rerere.autoupdate', 'false'],
+    // Every conflict is rebuilt from the index, and Git turns this on by itself
+    // as soon as a repository has recorded resolutions.
+    ['rerere.enabled', 'false'],
     ...(input.signing ?? []),
   ];
   /** @type {Run} */
-  const run = args =>
+  const run = (args, stdin) =>
     context.run(
       [
         '--literal-pathspecs',
@@ -308,6 +325,7 @@ function runner(context, input, options) {
       ],
       {
         ...options,
+        input: stdin,
         env: { ...options.env, ...input.commitEnv },
         timeoutMs: GIT_TIMEOUTS.commit,
       }

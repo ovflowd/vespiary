@@ -36,7 +36,6 @@ export default {
     label: 'Git checks',
     checks,
     checkedAt: Date.now() - 180000,
-    commands: ['vespiary git doctor'],
     reload,
   },
 };

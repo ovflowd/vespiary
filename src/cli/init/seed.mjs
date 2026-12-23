@@ -1,4 +1,5 @@
 import { bootstrapFileSchema } from '#config/bootstrap-schema.mjs';
+import { PERPLEXITY_ON } from '#config/perplexity.mjs';
 import { applySeed } from '#config/seed.mjs';
 import { SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { sameJson } from '#config/utils.mjs';
@@ -287,6 +288,15 @@ export const seedAccounts = async (services, input, env) => {
     env,
     select: accountsOnly,
   });
+
+  // Its settings have no roles that could turn a provider on, so the key does.
+  if (seeded.accounts.some(name => name.startsWith('perplexity/'))) {
+    await services.settings.updateMany(
+      { providers: PERPLEXITY_ON },
+      { by: 'init' }
+    );
+    return { seeded, settings: ['providers'], kept };
+  }
 
   return { seeded, settings: [], kept };
 };

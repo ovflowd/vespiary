@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import {
+  chmod,
+  mkdir,
   mkdtemp,
   mkdtempDisposable,
   readFile,
+  rename,
   rm,
   stat,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -79,6 +83,27 @@ describe(
       assert.equal(info.mode & 0o777, 0o600);
     });
 
+    it('writes a public key without its comment and through no link', async () => {
+      const keyDir = join(dir, 'commented');
+      const target = join(dir, 'elsewhere');
+      await mkdir(keyDir);
+      await ensureSigningKey({ keyDir, comment: 'x\nsecond line\n#' });
+      await rm(join(keyDir, 'key.pub'));
+      await symlink(target, join(keyDir, 'key.pub'));
+      const key = await ensureSigningKey({ keyDir });
+      assert.match(key.publicKey, /^ssh-ed25519 [\w+/=]+$/);
+      const saved = await readFile(join(keyDir, 'key.pub'), 'utf8');
+      assert.equal(saved, `${key.publicKey}\n`);
+      await assert.rejects(stat(target), { code: 'ENOENT' });
+
+      await rename(join(keyDir, 'key'), target);
+      await symlink(target, join(keyDir, 'key'));
+      await chmod(target, 0o644);
+      await assert.rejects(ensureSigningKey({ keyDir }), /is a link/);
+      const info = await stat(target);
+      assert.equal(info.mode & 0o777, 0o644);
+    });
+
     it('signs a buffer as git would ask and the signature verifies', async () => {
       const buffer = join(dir, 'commit.txt');
       const payload = 'tree 0000\nauthor a <a@b> 1 +0000\n\nmessage\n';
@@ -141,6 +166,25 @@ describe(
       assert.match(messages[0] ?? '', /only signs the git namespace/);
       assert.match(messages[1] ?? '', /missing the file/);
       assert.match(messages[2] ?? '', /ENOENT/);
+    });
+
+    it('answers without a signature, and goes on, when ssh-keygen leaves none', async () => {
+      const silent = join(dir, 'silent-keygen');
+      await writeFile(silent, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      const path = fixtureSocket(dir, 'run', 'silent.sock');
+      await using signer = await serveSigner({
+        socket: path,
+        keyFile: join(dir, 'keys', 'key'),
+        sshKeygen: silent,
+      });
+      assert.equal(signer.socket, path);
+
+      for (let i = 0; i < 2; i += 1) {
+        await assert.rejects(
+          requestSignature(path, Buffer.from('tree 0000\n')),
+          /returned no signature/
+        );
+      }
     });
 
     it('closes without a signature for oversized requests', async () => {

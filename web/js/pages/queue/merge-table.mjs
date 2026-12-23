@@ -17,12 +17,13 @@ import {
   statusCell,
   workCell,
 } from './merge-cells.mjs';
+import { focusGrip } from './merge-grip.mjs';
 import { useLinkedPage, useRetirementAudit } from './merge-view.mjs';
 import { useSelection } from './selection.mjs';
 
 /** @import { Selection } from './selection.mjs' */
 /** @typedef {{lane:any,entries:any[],project:any,prefix:string,target:string|null,history?:boolean,loading?:boolean,records?:ReturnType<typeof retirements>,recorded?:boolean,run:(action:string,items:any[],extra?:object)=>Promise<void>}} TableProps */
-/** @typedef {TableProps & {e:any,index:number,count:number,byId:Map<string,any>,drag:{current:string},move:(id:string,index:number)=>void,selection:Selection}} RowProps */
+/** @typedef {TableProps & {e:any,index:number,count:number,byId:Map<string,any>,drag:{current:string},move:(id:string,index:number)=>Promise<void>,selection:Selection}} RowProps */
 
 /** Picks or drops the editable entries of this page.
  * @param {{page:any[],selection:Selection}} props - Editable entries shown and the lane's selection */
@@ -189,15 +190,20 @@ function moveHandlers({ drag, index, move, e }) {
         drag.current = '';
       }
     },
-    /** @param {KeyboardEvent} event - Move with Alt and an arrow */
-    onKeyDown: event => {
+    /** @param {KeyboardEvent} event - An arrow on the handle, or with Alt anywhere in the row */
+    onKeyDown: async event => {
+      const target = /** @type {Element} */ (event.target);
+      const handle = Boolean(target.closest('.merge-grip'));
       if (
         waiting &&
-        event.altKey &&
+        (event.altKey || handle) &&
         ['ArrowUp', 'ArrowDown'].includes(event.key)
       ) {
         event.preventDefault();
-        move(e.id, index + (event.key === 'ArrowUp' ? -1 : 1));
+        await move(e.id, index + (event.key === 'ArrowUp' ? -1 : 1));
+        if (handle) {
+          focusGrip(e.id);
+        }
       }
     },
   };

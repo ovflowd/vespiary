@@ -118,7 +118,6 @@ export const LongName = {
     const actions = canvasElement.querySelectorAll('.footer-actions button');
     await expect(actions).toHaveLength(4);
     for (const action of actions) {
-      await expect(action).toHaveAccessibleDescription();
       await expect(action).toHaveAttribute('aria-label');
     }
     const bell = canvas.getByRole('button', {
@@ -226,10 +225,11 @@ export const OfflineNoPerson = {
   beforeEach: () => given({ state: 'offline', person: null }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole('status')).toHaveTextContent('Offline');
-    await expect(canvasElement.querySelector('.footer-tags')).toHaveTextContent(
-      'Offline'
-    );
+    // The word follows its dot where no name does.
+    const state = canvas.getByRole('status');
+    await expect(canvas.getByText('Offline')).toBeVisible();
+    await expect(state).toHaveTextContent('Offline');
+    await expect(canvasElement.querySelector('.footer-tags')).toBeNull();
     await expect(
       canvas.getByRole('link', { name: 'Open your profile' })
     ).toHaveAttribute('href', '#/profile');

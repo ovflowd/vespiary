@@ -42,8 +42,6 @@ export type ChatKind = 'group' | 'dm';
 
 export type MessagingSettings = Settings['messaging'];
 
-export type VoiceSettings = MessagingSettings['voice'];
-
 export type ChannelConfig = MessagingSettings['channels'][number];
 
 export interface Clock {
@@ -69,7 +67,11 @@ export interface PlatformAttachment {
 }
 
 export interface Sender {
-  /** The id people.identities stores for this platform (WhatsApp: phone digits). */
+  /**
+   * The id people.identities stores for this platform. On WhatsApp that is the
+   * phone number's digits, or the LID (`…@lid`) when WhatsApp keeps the number
+   * back.
+   */
   platformId: string;
   displayName: string | null;
   /** The sender's handle, without `@`, where the platform has one. */
@@ -88,8 +90,14 @@ export interface PlatformMessage {
   /** Opaque, unique within the channel. */
   messageId: string;
   sender: Sender;
+  /** Only what the sender wrote: commands and approval answers are read here. */
   text: string;
   attachments: PlatformAttachment[];
+  /**
+   * Messages the sender passed on instead of writing them. `from` is who wrote
+   * one first, as the platform names them: shown, never trusted.
+   */
+  forwarded: { from: string | null; text: string }[];
   quoted: QuotedMessage | null;
   mentionsBot: boolean;
   at: number;
@@ -251,6 +259,8 @@ export interface PlatformOptions {
   /** The event bus, which tells the dashboard of new chat messages. */
   events?: EventBus;
   clock?: Clock;
+  /** Reads the ids that People has on this platform. */
+  identities?: () => Promise<string[]>;
 }
 
 export type PlatformFactory = (options: PlatformOptions) => Platform;
@@ -397,12 +407,6 @@ export interface Command {
   args: string[];
   /** Everything after the command name, whole (free text such as a description). */
   rest?: string;
-}
-
-export interface ApprovalAnswer {
-  intent: 'yes' | 'no' | null;
-  /** Refs typed in the reply, the last one first. */
-  candidates: string[];
 }
 
 export interface Lane {

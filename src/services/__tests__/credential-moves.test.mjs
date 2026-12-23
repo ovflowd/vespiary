@@ -1,51 +1,9 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { overlap } from '#test/overlap.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
-import { waitUntil } from '#test/wait.mjs';
-
-/** @import { TestServices } from '#test/types.d.ts' */
-
-/**
- * Runs `move` in a transaction that commits only once `repeat`, started from
- * outside it, waits for it: on PostgreSQL `repeat` has then read what it reads
- * without a lock, so it still sees the old address.
- *
- * @param {TestServices} t - The services
- * @param {() => Promise<unknown>} move - The first request
- * @param {() => Promise<unknown>} repeat - The one that overlaps it
- * @returns {Promise<any>} How `repeat` settled
- */
-const overlap = async ({ services, store }, move, repeat) => {
-  const moved = Promise.withResolvers();
-  const waiting = Promise.withResolvers();
-  const moving = services.kv.transaction(async () => {
-    await move();
-    let session;
-    if (store.driver === 'postgres') {
-      session = await store.get('SELECT pg_backend_pid() AS pid');
-    }
-    moved.resolve(session);
-    await waiting.promise;
-  });
-  const session = await moved.promise;
-  const repeating = Promise.allSettled([services.kv.transaction(repeat)]);
-  if (session) {
-    await waitUntil(
-      () =>
-        store.get(
-          'SELECT pid FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))',
-          [session.pid]
-        ),
-      { what: 'the second request to wait for the first' }
-    );
-  }
-  waiting.resolve(undefined);
-  await moving;
-  const [outcome] = await repeating;
-  return outcome;
-};
 
 for (const driver of DRIVERS) {
   it(`${driver} keeps a new token from an old API URL written at the same time`, async () => {

@@ -50,22 +50,7 @@ import type { createWebSessionsService } from './web-sessions.mjs';
 
 export type * from './chat-models.d.ts';
 export type * from './models.d.ts';
-export type { ApprovalsDeps } from './decision-types.d.ts';
-
-export interface ApprovalDecision {
-  reviewChoice?: 'land' | 'another' | 'three' | 'sweep';
-  option?: string;
-  note?: string;
-  /** Only the REST guard can attest to an interactive confirmation. */
-  passkeyConfirmed?: boolean;
-  principal?: string;
-  approve: boolean;
-  by: string;
-  via: string;
-  roles: string[];
-  /** The decider's own permissions, when they have any. */
-  permissions?: PersonPermissions | null;
-}
+export type { ApprovalDecision, ApprovalsDeps } from './decision-types.d.ts';
 
 /** Module-level operations `(deps, ...args)` with their deps bound. */
 export type BoundOperations<O> = {
@@ -370,6 +355,8 @@ export interface AccountsDeps extends ServiceDeps {
   paths: Paths;
   secretsService: SecretsService;
   testers: Map<string, AccountTester>;
+  /** Hear of each account that signed in, passed its test or got a credential. */
+  usableListeners: Set<(accountId: string) => void>;
 }
 
 export type { RequestDeps } from './request-types.d.ts';

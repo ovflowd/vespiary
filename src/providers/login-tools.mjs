@@ -7,6 +7,7 @@ import { which } from '#cli/system.mjs';
 import { missingCliMessage } from '#core/cli-missing.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 import { redactDeep } from '#core/logger.mjs';
+import { stripHomeWrites } from '#executor/home-writes.mjs';
 import { getRequest, withNodeLock } from '#updates/state.mjs';
 
 import { commandRepair } from './login-cli.mjs';
@@ -86,6 +87,7 @@ const install = async (ctx, detector, env, attempt) => {
     throw conflict(`Install manually on this node with ${tool.command}`);
   }
   const status = await runInstaller(plan, env, signal);
+  await stripHomeWrites(ctx);
   if (status !== 'success') {
     attempt.outcome = status;
     ctx.log.warn(

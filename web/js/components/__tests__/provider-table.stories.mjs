@@ -84,7 +84,8 @@ export const StatusCells = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // Ollama's row differs from MLX's only by the copy button beside its
-    // badge, which must neither make it taller nor wrap below the badge.
+    // badge, which must neither make it taller nor wrap below the badge. As
+    // cards on a phone the last one ends without a gap.
     const [ollama = 0, mlx = 0] = ['Ollama', 'MLX'].map(
       name =>
         canvas
@@ -92,19 +93,19 @@ export const StatusCells = {
           .closest('tr')
           ?.getBoundingClientRect().height ?? 0
     );
-    await expect(Math.abs(ollama - mlx)).toBeLessThan(1);
+    if (window.innerWidth >= 768) {
+      await expect(Math.abs(ollama - mlx)).toBeLessThan(1);
+    }
 
-    await expect(
-      canvas.getByRole('button', { name: 'Unsupported' })
-    ).toHaveAccessibleDescription(
-      'MLX runs only on darwin-arm64, not linux-x64'
+    await expect(canvas.getByText('Unsupported')).toHaveTextContent(
+      'Unsupported, MLX runs only on darwin-arm64, not linux-x64'
     );
-    await expect(
-      canvas.getByRole('button', { name: 'Not needed' })
-    ).toHaveAccessibleDescription(/runs none of its jobs/);
-    await expect(
-      canvas.getByRole('button', { name: 'No orchestrator' })
-    ).toHaveAccessibleDescription('Codex can’t lead on this node');
+    await expect(canvas.getByText('Not needed')).toHaveTextContent(
+      /runs none of its jobs/
+    );
+    await expect(canvas.getByText(/^No orchestrator/)).toHaveTextContent(
+      /Codex can’t lead on this node/
+    );
 
     const copy = canvas.getByRole('button', {
       name: 'Copy the install command for Ollama',

@@ -106,6 +106,13 @@ export interface JobState {
   timeoutMin: number;
   launchedAt: number | null;
   launcher: LauncherKind | null;
+  /**
+   * Isolated: the wrapper as the agent launcher answered before any code of the job ran, and the control group the
+   * kernel had it in (absent: an older daemon's job). The pid file is the agent user's and cannot replace it.
+   */
+  wrapper?: Pick<PidInfo, 'pid' | 'startTime'> & { group: string };
+  /** Isolated: what the wrapper signs its status with, given to it over the launcher's connection. */
+  statusKey?: string;
   usageRecorded: boolean;
   memoryPausedAt?: number;
   memoryThrottled?: boolean;
@@ -132,6 +139,16 @@ export interface TrackedJob {
   /** The stop has been sent. */
   signalled: boolean;
   finishing: boolean;
+  /** Finishing, but its processes still have to end by themselves. */
+  ending?: boolean;
+  /** Why the status that is there does not count. */
+  statusProblem?: string;
+  /** Something other than its wrapper wrote a status for it. */
+  forged?: boolean;
+  /** Which file of its folder the daemon could not read, and why. */
+  unreadable?: string;
+  /** The owner was told so. */
+  unreadableReported?: boolean;
   /** complete/fail went through: the lease is gone. */
   settled: boolean;
   /** When the lease was last known to be ours (clock). */
@@ -146,7 +163,16 @@ export interface Isolation {
   uid: number | null;
 }
 
+/** What the kernel knows about the processes of isolated jobs (job-group.mjs). */
+export interface JobGroups {
+  groupOf(pid: number): Promise<string | null>;
+  groupRuns(group: string): Promise<boolean>;
+  unexpectedManager(uid: number): Promise<boolean>;
+}
+
 export interface ExecutorOptions {
+  jobGroups?: JobGroups;
+  protectsWrappers?: typeof import('./controls.mjs').protectsWrappers;
   getSlice?: typeof import('./pool-cgroup.mjs').poolGroup;
   sampleCapacityHost?: typeof import('./pool.mjs').sampleCapacityHost;
   sampleSlice?: typeof import('./pool.mjs').sampleSlice;
@@ -157,6 +183,8 @@ export interface ExecutorOptions {
   monitorMs?: number;
   /** SIGTERM to SIGKILL. */
   cancelGraceMs?: number;
+  /** How long an isolated job's processes may take to end by themselves, before they are killed. */
+  endGraceMs?: number;
   /** The queue's lease TTL: a job whose lease could not be renewed for most of it is stopped first. */
   leaseTtlMs?: number;
   /** First delay when recording a result fails (doubles each time). */
@@ -180,6 +208,7 @@ export interface ExecutorTimings {
   heartbeatMs: number;
   monitorMs: number;
   cancelGraceMs: number;
+  endGraceMs: number;
   leaseTtlMs: number;
   retryMs: number;
   accountCooldownMs: number;
@@ -199,6 +228,10 @@ export interface ExecutorFlags {
   /** Why the executor is not ready yet, for the status route (doctor); null once ready. */
   notReady: string | null;
   agentUid: number | null;
+  /** The owner was told that the agent user runs a service manager. */
+  managerReported: boolean;
+  /** Whether the Git jail failed its last try, null before the first. */
+  jailBroken: boolean | null;
   systemd: boolean | null;
 }
 
@@ -215,6 +248,8 @@ export interface ExecutorRuntime {
   getSlice: typeof import('./pool-cgroup.mjs').poolGroup;
   sampleCapacityHost: typeof import('./pool.mjs').sampleCapacityHost;
   sampleSlice: typeof import('./pool.mjs').sampleSlice;
+  jobGroups: JobGroups;
+  protectsWrappers: typeof import('./controls.mjs').protectsWrappers;
   gitEnvironment: Record<string, string>;
   /** sftp, scp and smbclient for file projects' snapshots and writes. */
   sourceTools: SourceTools;
@@ -263,6 +298,7 @@ export interface PreparedJob {
 export interface JobSummary {
   phase: JobPhase;
   launcher: LauncherKind | null;
+  wrapper: JobState['wrapper'] | null;
   worktree: string | null;
 }
 

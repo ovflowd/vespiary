@@ -90,6 +90,7 @@ printf '#!/bin/sh\\necho 1.0.0\\n' > "$HOME/.local/bin/copilot"
     assert.equal(claude.detected.installed, false);
     assert.equal(claude.capabilities.orchestrator, true);
     assert.equal(body.providers[4].roles.orchestrator === null, false);
+    assert.equal(body.providers[5].enabled, false);
 
     const one = await daemon.adminFetch('/api/v1/providers/codex');
     assert.equal(one.status, 200);
@@ -101,6 +102,93 @@ printf '#!/bin/sh\\necho 1.0.0\\n' > "$HOME/.local/bin/copilot"
       body: { provider: 'perplexity', model: 'sonar-pro' },
     });
     assert.equal(refused.status, 400);
+  });
+
+  it('takes no user of jobs as the user of a local model server, whatever its name', async () => {
+    await using daemon = await startTestDaemon({
+      env: { VESPIARY_AGENT_USER: 'agents' },
+      modules: [createProvidersModule()],
+    });
+    const answers = [];
+    for (const serverUser of ['agents', 'anna']) {
+      const response = await daemon.adminFetch('/api/v1/settings/providers', {
+        method: 'PATCH',
+        body: { ollama: { serverUser } },
+      });
+      const text = await response.text();
+      answers.push([response.status, /Jobs work as agents/.test(text)]);
+    }
+
+    assert.deepEqual(answers, [
+      [400, true],
+      [200, false],
+    ]);
+  });
+
+  it('tests a saved Perplexity key against the model list with actionable errors', async () => {
+    const key = 'pplx-test-secret';
+    /** @type {[string, RequestInit | undefined][]} */
+    const calls = [];
+    let status = 200;
+    await using daemon = await startTestDaemon({
+      modules: [
+        createProvidersModule({
+          fetch: async (url, init) => {
+            calls.push([String(url), init]);
+            return new Response(key, { status });
+          },
+        }),
+      ],
+    });
+    const account = await reviewedAccount(daemon.services, {
+      provider: 'perplexity',
+      label: 'research',
+      authKind: 'api_key',
+      secret: key,
+    });
+    assert.equal(account.secret.set, true);
+    assert.doesNotMatch(JSON.stringify(account), new RegExp(key));
+
+    const route = `/api/v1/accounts/${account.id}/test`;
+    const accepted = await daemon.adminFetch(route, { method: 'POST' });
+    const result = await accepted.json();
+    assert.equal(result.ok, true);
+    assert.equal(calls.length, 1);
+    const [url, init] = calls[0] ?? [];
+    assert.equal(url, 'https://api.perplexity.ai/v1/models');
+    assert.equal(init?.method ?? 'GET', 'GET');
+    assert.deepEqual(init?.headers, { authorization: `Bearer ${key}` });
+    assert.equal(init?.redirect, 'error');
+
+    for (const [code, detail] of /** @type {const} */ ([
+      [401, /active in your API project/],
+      [402, /API credits/],
+      [403, /project permissions/],
+      [429, /rate limit/],
+    ])) {
+      status = code;
+      const refused = await daemon.adminFetch(route, { method: 'POST' });
+      const outcome = await refused.json();
+      assert.equal(outcome.ok, false);
+      assert.match(outcome.detail, detail);
+      assert.doesNotMatch(JSON.stringify(outcome), new RegExp(key));
+    }
+
+    for (const authKind of /** @type {const} */ ([
+      'cli_login',
+      'oauth_token',
+    ])) {
+      await assert.rejects(
+        daemon.services.accounts.create({
+          provider: 'perplexity',
+          label: 'unsupported',
+          authKind,
+          secret: key,
+        }),
+        /requires a project API key/
+      );
+    }
+    assert.equal(calls.length, 5);
   });
 
   it('reports a provider logged in through an account, on this node and to its executor, once it is tested', async () => {

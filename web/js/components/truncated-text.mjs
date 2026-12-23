@@ -22,6 +22,18 @@ export const workTitle = (title, root) =>
   title;
 
 /**
+ * Whether a label shows less than all of its text: past its line, or past the
+ * lines a stylesheet clamps it to.
+ * @param {Element} part - The label
+ * @param {boolean} [multiline] - Whether it wraps in a box of fixed height
+ * @returns {boolean} True when some of it is cut off
+ */
+const isCut = (part, multiline) =>
+  part.scrollWidth > part.clientWidth ||
+  ((multiline || getComputedStyle(part).webkitLineClamp !== 'none') &&
+    part.scrollHeight > part.clientHeight);
+
+/**
  * Attach the overflow tooltip to the original control so focus and clicks
  * keep working. Composite controls mark their shrinking parts with .truncate.
  * @param {{text:string, original?:string, detail?:string, composite?:boolean, multiline?:boolean, children:import('preact').VNode<any>}} props - Visible value, stored title, control description and trigger
@@ -46,14 +58,7 @@ export const TruncatedText = ({
       ? Array.from(trigger.querySelectorAll('.truncate'))
       : [trigger];
     /** Recheck after a column resize or a live update. */
-    const measure = () =>
-      setCut(
-        parts.some(
-          part =>
-            part.scrollWidth > part.clientWidth ||
-            (multiline && part.scrollHeight > part.clientHeight)
-        )
-      );
+    const measure = () => setCut(parts.some(part => isCut(part, multiline)));
     const observer = new ResizeObserver(measure);
     parts.forEach(part => observer.observe(part));
     measure();
@@ -73,7 +78,6 @@ export const TruncatedText = ({
     ...(!composite && {
       class: `single-value truncate ${children.props.class ?? ''}`,
     }),
-    ...(!interactive && { tabIndex: content ? 0 : undefined }),
   });
   return html`<${Tooltip}
     content=${content}

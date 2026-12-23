@@ -3,6 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   access,
+  chmod,
   mkdir,
   mkdtempDisposable,
   readFile,
@@ -32,6 +33,44 @@ import { waitUntil } from '#test/wait.mjs';
 
 const run = promisify(execFile);
 const BIN = join(import.meta.dirname, '..', '..', 'bin', 'vespiary.mjs');
+
+/**
+ * Starts a daemon once and reads its open alerts.
+ *
+ * @param {{ path: string, socket: string }} home - Home of the node
+ * @param {string} version - What its Git reports
+ * @param {Partial<import('#config/types.d.ts').BootstrapConfig['cluster']>} [cluster] -
+ * Kind of node
+ * @returns {Promise<string[]>} Their texts
+ */
+const alertsWithGit = async (home, version, cluster) => {
+  const bin = join(home.path, 'bin');
+  await mkdir(bin, { recursive: true });
+  const script = `#!/bin/sh\necho "git version ${version}"\n`;
+  await writeFile(join(bin, 'git'), script, { mode: 0o755 });
+  const env = {
+    PATH: bin,
+    VESPIARY_HOME: home.path,
+    VESPIARY_LISTEN_PORT: '0',
+    VESPIARY_SOCKET: home.socket,
+  };
+  const config = await loadBootstrapConfig({ env });
+  const daemon = await startDaemon({
+    env,
+    config: { ...config, cluster: { ...config.cluster, ...cluster } },
+    log: createLogger({ level: 'silent' }),
+    modules: [],
+    handleSignals: false,
+  });
+  try {
+    const { eventsLog } = daemon.ctx.services;
+    await eventsLog.sweepAlerts();
+    const open = await eventsLog.recent({ alerts: 'open' });
+    return open.map(alert => String(alert.data.text));
+  } finally {
+    await daemon.stop();
+  }
+};
 
 describe('daemon', () => {
   it('keeps the registered name when upgrading a node with a domain', async () => {
@@ -66,6 +105,60 @@ describe('daemon', () => {
       assert.equal(ctx.config.cluster.nodeName, stored.name);
     } finally {
       await upgraded.stop();
+    }
+  });
+
+  it('takes write access to its programs from others before it runs one or listens', async t => {
+    if (process.platform === 'win32') {
+      t.skip('file modes');
+      return;
+    }
+    await using home = await tempDaemonHome();
+    const bin = join(home.path, '.local/bin');
+    await mkdir(bin, { recursive: true });
+    const seen = join(home.path, 'seen');
+    const git = join(bin, 'git');
+    const script = `#!/bin/sh\n/bin/ls -l "$0" >> ${seen}\necho "git version 2.55.0"\n`;
+    await writeFile(git, script);
+    await chmod(git, 0o775);
+    await symlink('../../jobs/one/codex', join(bin, 'codex'));
+    const env = {
+      HOME: home.path,
+      PATH: bin,
+      VESPIARY_HOME: home.path,
+      VESPIARY_LISTEN_PORT: '0',
+      VESPIARY_SOCKET: home.socket,
+      VESPIARY_AGENT_USER: 'agent',
+    };
+    /** @type {string[]} */
+    const lines = [];
+    const daemon = await startDaemon({
+      env,
+      log: createLogger({
+        destination: { write: line => lines.push(JSON.parse(line).msg) },
+      }),
+      modules: [],
+      handleSignals: false,
+    });
+    try {
+      const runs = await readFile(seen, 'utf8');
+      assert.match(runs, /^-rwxr-xr-x/);
+      assert.doesNotMatch(runs, /^-rwxrwxr-x/m);
+      const closed = lines.findIndex(line => line.startsWith('took write'));
+      assert.ok(
+        closed !== -1 && closed < lines.indexOf('listening'),
+        lines.join('\n')
+      );
+      const { eventsLog } = daemon.ctx.services;
+      await eventsLog.sweepAlerts();
+      const open = await eventsLog.recent({ alerts: 'open' });
+      const texts = open.map(alert => String(alert.data.text));
+      assert.ok(
+        texts.some(text => text.includes(join(bin, 'codex'))),
+        texts.join('\n')
+      );
+    } finally {
+      await daemon.stop();
     }
   });
 
@@ -232,6 +325,22 @@ describe('daemon', () => {
       );
     });
     assert.deepEqual(after, []);
+  });
+
+  it('alerts on an old Git until a start finds a newer one, but not on a node that only shares files', async () => {
+    await using home = await tempDaemonHome();
+    await using share = await tempDaemonHome();
+    const old = await alertsWithGit(home, '2.42.0');
+    assert.deepEqual(old, [
+      'Git 2.42.0 is too old here, Vespiary needs 2.43 or newer. The merge queue cannot land work with it. Update Git, then restart Vespiary on this node.',
+    ]);
+    const updated = await alertsWithGit(home, '2.43.0');
+    assert.deepEqual(updated, []);
+    const files = await alertsWithGit(share, '2.42.0', {
+      mode: 'satellite',
+      capabilities: ['files'],
+    });
+    assert.deepEqual(files, []);
   });
 
   it('drops the usage receipts of leases that ended over a month ago', async () => {

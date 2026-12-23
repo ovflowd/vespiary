@@ -1,6 +1,7 @@
 import { computed, signal as observable } from '@preact/signals';
 
 import { ActionButton } from '../../components/buttons.mjs';
+import { CopyTime } from '../../components/exact-time.mjs';
 import { CheckField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
@@ -45,7 +46,7 @@ const Replies = ({ replies, openRouteLinksInNewTab }) => {
         item =>
           html`<li class="card">
             <div class="muted small">
-              <${UserLink} at=${item.at} actor=${item.by} /> ·
+              <${UserLink} actor=${item.by} /> ·
               <${Time} at=${item.at} />${item.deliveredAt ? ' · delivered' : ''}
             </div>
             <${Markdown}
@@ -204,6 +205,27 @@ export const ReplyForm = ({ id, readOnly, onSent }) => {
   </form>`;
 };
 
+/** Where a request came from. A chat says which kind it was.
+ * @type {Record<string,string>} */
+const CHANNELS = {
+  dm: 'a direct message',
+  group: 'a group chat',
+  chat: 'a chat',
+  web: 'the dashboard',
+  cli: 'the CLI',
+  mcp: 'MCP',
+};
+
+/** @param {{data:any}} props - Request
+ * @returns {Markup} Who sent it, how and when */
+const Origin = ({ data }) =>
+  html`<p class="muted small time-line">
+    From <${Requester} item=${data} />
+    <span>via ${CHANNELS[data.chatKind ?? data.source] ?? data.source} ·</span>
+    <${Time} at=${data.createdAt} /> <${CopyTime} at=${data.createdAt} />
+    ${data.priority > 0 && html`<${Badge} tone="warn" plain>Priority ${data.priority}<//>`}
+  </p>`;
+
 /** @param {any} data - Request with its resolution */
 const canEdit = data =>
   isAdmin() &&
@@ -233,12 +255,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
     title=${data.title}
     actions=${actions}
   >
-    <p class="muted small">
-      From <${Requester} item=${data} /> via
-      ${data.source}${data.chatKind ? ` (${data.chatKind})` : ''} ·
-      <${Time} at=${data.createdAt} />
-      ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>Priority ${data.priority}<//>` : null}
-    </p>
+    <${Origin} data=${data} />
     <p><${RequestState} request=${data} forYou=${owesReply(data)} /></p>
     <div class="stack request-thread">
       <${Markdown}
@@ -259,7 +276,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       closed
         ? html`<div class="row between detail-footer">
             <p class="muted small">
-              Closed${data.closedAt ? html` <${Time} at=${data.closedAt} />` : null}${data.closedBy ? html` by <${UserLink} at=${data.closedAt} actor=${data.closedBy} />` : ''}.${editable ? ' Reopen it to reply.' : ''}
+              Closed${data.closedAt ? html` <${Time} at=${data.closedAt} />` : null}${data.closedBy ? html` by <${UserLink} actor=${data.closedBy} />` : ''}.${editable ? ' Reopen it to reply.' : ''}
             </p>
             ${
               editable &&

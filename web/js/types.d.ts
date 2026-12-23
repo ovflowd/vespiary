@@ -185,10 +185,28 @@ export interface UsageWindow {
   observedAt: number;
 }
 
+/** A queued job that waits for one node, with the ways out. */
+export interface WaitingJob {
+  id: string;
+  title: string;
+  provider: string;
+  node: { id: string; name: string };
+  signedOut: boolean;
+  /** Its work is saved only on that node. */
+  bound: boolean;
+  /** Another node could run it. */
+  movable: boolean;
+}
+
 /** GET /status. */
 export interface Status {
   redMain?: { project: string; name: string; branch: string; detail: string }[];
-  held?: { total: number; reasons: Record<string, number>; until?: number };
+  held?: {
+    total: number;
+    reasons: Record<string, number>;
+    until?: number;
+    waiting?: WaitingJob[];
+  };
   now: number;
   node: {
     id: string;
@@ -234,6 +252,7 @@ export interface ProviderInfo {
   label: string;
   site: string;
   auth: Partial<Record<AuthKind, string>>;
+  createKeyUrl?: string;
 }
 
 /** A chat platform the dashboard can set up. */
@@ -337,6 +356,8 @@ export interface NavItem {
   icon: string;
   group: string;
   count?: (status: Status) => number;
+  /** What it counts, for one and for more, such as "job" and "jobs". */
+  counted?: [one: string, many?: string];
 }
 
 /** A column header of a data table. */

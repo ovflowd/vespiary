@@ -55,6 +55,12 @@ export const RATE_LIMIT = { max: 600, timeWindow: '1 minute' };
 
 export const SSE_KEEPALIVE_MS = 15_000;
 
+/**
+ * When a client may ask again for something that is not available yet, such
+ * as the chat of a node that just started.
+ */
+export const RETRY_AFTER_SEC = 2;
+
 /** How often a followed job file is polled for appended lines. */
 export const FOLLOW_POLL_MS = 1000;
 

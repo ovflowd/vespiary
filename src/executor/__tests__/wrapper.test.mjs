@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
-import {
+import promises, {
   mkdir,
   mkdtempDisposable,
   stat,
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { readJson, writeJsonAtomic } from '#core/fs.mjs';
+import { pathExists, readJson, writeJsonAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { fingerprint } from '#git/repair-policy.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
@@ -23,6 +24,8 @@ import {
 
 import { checkOutput } from '../check-output.mjs';
 import { ACCOUNT_DIR, LAUNCH_FILE } from '../constants.mjs';
+import { exitKind } from '../failure-kind.mjs';
+import { describeFailure } from '../failure.mjs';
 import { clearScratch } from '../job-files.mjs';
 import { readResultFile, runExecWrapper } from '../wrapper.mjs';
 
@@ -102,6 +105,85 @@ for (const stage of ['setup', 'agent']) {
     assert.equal(code, 0);
   });
 }
+
+it('fails the job with the reason, and stops its agent, when the agent cannot be recorded', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-record-'));
+  const home = dir.path;
+  const jobId = 'record';
+  const files = createPaths(home).job(jobId);
+  const worked = join(home, 'worked');
+  await mkdir(files.dir, { recursive: true });
+  await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+    version: 1,
+    jobId,
+    attempt: 'first',
+    provider: 'claude',
+    parser: 'claude',
+    model: null,
+    command: '/bin/sh',
+    args: ['-c', 'sleep 3; echo yes > "$1"', 'sh', worked],
+    cwd: home,
+    stdin: 'ignore',
+    timeoutMs: 20_000,
+    // Puts a folder where the wrapper writes the agent's pid.
+    setup: {
+      command: `rm '${files.pidfile}' && mkdir -p '${files.pidfile}/taken'`,
+      env: [],
+      timeoutMs: 5_000,
+    },
+  });
+
+  const code = await runExecWrapper({ home, jobId, env: {} });
+  assert.equal(code, 1);
+  const status = await readJson(files.status, null);
+  assert.equal(status.reason, 'setup-error');
+  assert.match(status.error, /^could not run the agent: E[A-Z]+: .*pid/);
+  const finished = await pathExists(worked);
+  assert.equal(finished, false, 'the agent was stopped');
+});
+
+/** @param {string} text - A message of Codex */
+const codexMessage = text =>
+  JSON.stringify({
+    type: 'item.completed',
+    item: { id: 'item', type: 'agent_message', text },
+  });
+
+it('takes the last message of a job of the agent user from its output, not from a file', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-shared-'));
+  const home = dir.path;
+  const jobId = 'shared';
+  const files = createPaths(home).job(jobId);
+  await mkdir(files.scratch, { recursive: true });
+  await writeFile(
+    join(home, 'stream'),
+    `${codexMessage('Looking.')}\n${codexMessage('BLOCKER: no')}\n`
+  );
+  await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+    version: 1,
+    jobId,
+    attempt: 'first',
+    provider: 'codex',
+    parser: 'codex',
+    model: null,
+    command: '/bin/sh',
+    args: [
+      '-c',
+      'cat "$1"; printf APPROVED > "$2"',
+      'sh',
+      join(home, 'stream'),
+      files.result,
+    ],
+    cwd: home,
+    stdin: 'ignore',
+    timeoutMs: 10_000,
+    shared: true,
+  });
+
+  await runExecWrapper({ home, jobId, env: { PATH: process.env.PATH } });
+  const status = await readJson(files.status, null);
+  assert.equal(status.resultText, 'BLOCKER: no');
+});
 it('opens a login the agent refreshed to the daemon while it runs', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-login-'));
   const home = dir.path;
@@ -158,6 +240,10 @@ it('runs merge checks without an agent and records failed command output', async
   });
   const checks = [
     [process.execPath, '-e', 'console.log("broken");process.exit(1)'],
+    ['no-such-linter', '--check'],
+    ['sh', '-c', 'no-such-formatter --check'],
+    [process.execPath, '-e', 'require("no-such-package")'],
+    ['sh', '-c', '(no-such-tool) || exit 1'],
     [process.execPath, '--version'],
   ];
   const job = await h.services.queue.enqueue(
@@ -178,8 +264,23 @@ it('runs merge checks without an agent and records failed command output', async
     'parked',
   ]);
   assert.equal(done.state, 'succeeded', done.error ?? '');
-  assert.match(done.metadata.mergeReport[0], /^1-[a-f0-9]{64}$/);
-  assert.equal(done.metadata.mergeReport[1], 'ok');
+  assert.deepEqual(
+    done.metadata.mergeReport.map((/** @type {string} */ report) =>
+      report.replace(/-[a-f0-9]{64}$/, '')
+    ),
+    ['1', '127', '127', '127', '127', 'ok']
+  );
+  assert.deepEqual(done.metadata.checkProblems, [
+    '',
+    'no-such-linter is not installed in the check job. Add an install step before it',
+    'no-such-formatter is not installed in the check job. Add an install step before it',
+    `The packages of the project are not installed in the check job. Add an install step before ${process.execPath} -e require("no-such-package")`.slice(
+      0,
+      done.metadata.checkProblems[3].length
+    ),
+    'no-such-tool is not installed in the check job. Add an install step before it',
+    '',
+  ]);
 });
 
 it('regenerates the lockfile before setup and names the command that failed', async t => {
@@ -250,6 +351,48 @@ const result = (name, time) => {
 it('matches Node failures across timing changes and keeps new test names distinct', () => {
   assert.equal(result('one', 1), result('one', 2));
   assert.notEqual(result('one', 1), result('two', 1));
+});
+
+it('says that the disk was full instead of reporting a failed check', async t => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-full-'));
+  const home = dir.path;
+  const jobId = 'full';
+  const files = createPaths(home).job(jobId);
+  await mkdir(files.scratch, { recursive: true });
+  await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+    version: 1,
+    jobId,
+    attempt: 'first',
+    provider: 'claude',
+    parser: 'claude',
+    model: null,
+    command: '/bin/false',
+    args: [],
+    checks: [
+      ['true'],
+      ['/bin/sh', '-c', 'echo "write: No space left on device"; exit 1'],
+    ],
+    cwd: home,
+    stdin: 'ignore',
+    timeoutMs: 20_000,
+    setup: null,
+  });
+  t.mock.method(promises, 'statfs', async () => ({ bavail: 1, bsize: 4096 }));
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+
+  await runExecWrapper({ home, jobId, env: { PATH: process.env.PATH } });
+  const status = await readJson(files.status, null);
+  assert.deepEqual(status.mergeReport, ['ok'], 'the failed check is left out');
+  const item = /** @type {import('../types.d.ts').TrackedJob} */ ({
+    stopping: null,
+  });
+  const message = describeFailure(item, status, '');
+  assert.match(message, /ENOSPC: no space left on device/);
+  assert.equal(exitKind(item, status, { resource: null, message }), 'disk');
 });
 
 it('turns an otherwise successful launch into a failure on a blocking hook', async () => {

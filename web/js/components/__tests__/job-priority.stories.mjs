@@ -49,12 +49,12 @@ export default {
 export const QueuedJob = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole('button', { name: 'high' })
-    ).toHaveAccessibleDescription('Priority 2. Higher runs first.');
-    await expect(
-      canvas.getByRole('button', { name: 'low' })
-    ).toHaveAccessibleDescription('Priority -1. Higher runs first.');
+    await expect(canvas.getByText('High')).toHaveTextContent(
+      'High, Priority 2. Larger numbers run first.'
+    );
+    await expect(canvas.getByText('Low')).toHaveTextContent(
+      'Low, Priority -1. Larger numbers run first.'
+    );
 
     const menu = canvas.queryByRole('button', { name: /^Actions for / });
     if (menu) {
@@ -63,9 +63,7 @@ export const QueuedJob = {
     }
     const up = canvas.getByRole('button', { name: `Move up: ${JOB.title}` });
     await expect(
-      within(canvas.getByRole('group', { name: 'Reorder' })).getAllByRole(
-        'button'
-      )
+      canvas.getAllByRole('button', { name: /^Move / })
     ).toHaveLength(4);
     const model = canvas.getByRole('button', {
       name: `Model of ${JOB.title} · 5.5`,
@@ -74,16 +72,16 @@ export const QueuedJob = {
     await expect(model.querySelector('.integration-icon')).toBeTruthy();
     await expect(model).toHaveAttribute('aria-haspopup', 'dialog');
     for (const action of ['Priority', 'Park']) {
-      const button = canvas.getByRole('button', { description: action });
-      await expect(button).toHaveAccessibleName(
-        new RegExp(`${action} .*${JOB.title}`)
-      );
-      await expect(button).toHaveAccessibleDescription(action);
+      const button = canvas.getByRole('button', {
+        name: new RegExp(`^${action} .*${JOB.title}`),
+      });
+      // Its name says it all.
+      await expect(button).not.toHaveAccessibleDescription();
       await expect(button.querySelector('svg')).toBeTruthy();
     }
     await expect(
-      canvas.getByRole('button', { description: 'Cancel job' })
-    ).toHaveAccessibleName(`Cancel job ${JOB.title}`);
+      canvas.getByRole('button', { name: `Cancel job ${JOB.title}` })
+    ).toBeVisible();
     await expect(up).toHaveAccessibleDescription(/takes its priority/);
 
     await userEvent.click(
@@ -99,6 +97,19 @@ export const QueuedJob = {
   },
 };
 
+/**
+ * Opens the editor from the job page, where the rare actions sit in a menu.
+ *
+ * @param {any} canvas - The story's queries
+ * @returns {Promise<void>} Settles once it was asked for
+ */
+const editPriority = async canvas => {
+  await userEvent.click(canvas.getByRole('button', { name: 'More actions' }));
+  await userEvent.click(
+    canvas.getByRole('button', { name: `Priority of ${JOB.title}` })
+  );
+};
+
 /** @type {StoryObj<typeof PriorityBadge>} */
 export const CancelledPriorityEdit = {
   render: () =>
@@ -107,11 +118,8 @@ export const CancelledPriorityEdit = {
       <${JobActions} labelled job=${JOB} reload=${() => {}} />
     <//>`,
   play: async ({ canvas }) => {
-    const open = canvas.getByRole('button', {
-      name: `Priority of ${JOB.title}`,
-    });
     for (const leave of ['Cancel', 'Close']) {
-      await userEvent.click(open);
+      await editPriority(canvas);
       const editor = await canvas.findByRole('dialog', {
         name: 'Job priority',
       });
@@ -141,9 +149,7 @@ export const JobStartsDuringPriorityEdit = {
     <//>`;
   },
   play: async ({ canvas }) => {
-    await userEvent.click(
-      canvas.getByRole('button', { name: `Priority of ${JOB.title}` })
-    );
+    await editPriority(canvas);
     const input = await canvas.findByRole('spinbutton', { name: 'Priority' });
     await userEvent.type(input, '5');
     await waitFor(() => expect(document.title).toMatch(/unsaved/i));
@@ -163,9 +169,7 @@ export const PendingPrioritySave = {
     const send = fn(() => pending.promise);
     api.post = send;
     try {
-      await userEvent.click(
-        canvas.getByRole('button', { name: `Priority of ${JOB.title}` })
-      );
+      await editPriority(canvas);
       const dialog = await canvas.findByRole('dialog', {
         name: 'Job priority',
       });

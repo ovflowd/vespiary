@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { ActionButton } from '../components/buttons.mjs';
-import { FilterBar } from '../components/list-controls.mjs';
 import { Pagination } from '../components/pagination.mjs';
 import { RowAction } from '../components/row-actions.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
@@ -19,15 +17,10 @@ import { useResource, useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
-import { FindingActions } from './followup-actions.mjs';
 import { CleanUps } from './followup-clean-up.mjs';
-import {
-  defaults,
-  filterFindings,
-  statuses,
-  statusLabel,
-} from './followup-filters.mjs';
+import { defaults, filterFindings } from './followup-filters.mjs';
 import { FindingGroup, occurrences } from './followup-row.mjs';
+import { FindingFilters, SelectionToolbar } from './followup-toolbar.mjs';
 
 const columns = [
   { label: 'Severity', class: 'finding-badge' },
@@ -233,17 +226,24 @@ export function FollowupsList({
 function useSelection(props) {
   const { items, admin, detail, filters, total, size, refresh, selectAll } =
     props;
-  const [selected, select] = useState(/** @type {any[]} */ ([]));
+  const [{ selected, complete }, setSelection] = useState({
+    selected: /** @type {any[]} */ ([]),
+    complete: false,
+  });
+  /** @param {any[]} next - Chosen findings
+   * @param {boolean} [every] - Whether they are all that match */
+  const choose = (next, every = false) =>
+    setSelection({ selected: next, complete: every });
   const selectable = admin && !detail && filters.status === 'Open';
   /** Clear a snapshot once its actions have run. */
   const finish = () => {
-    select([]);
+    choose([]);
     refresh();
   };
   /** Select past this page. */
   const everything = async () => {
     const all = await selectAll();
-    select(all);
+    choose(all, true);
   };
   const checked = new Set(selected.map(i => i.id));
   const matching = items.filter(i => i.matches !== false).flatMap(occurrences);
@@ -257,7 +257,7 @@ function useSelection(props) {
       partial: count > 0 && !full,
       toggle: selectable
         ? () =>
-            select([
+            choose([
               ...selected.filter(i => !ids.has(i.id)),
               ...(full ? [] : members),
             ])
@@ -265,30 +265,15 @@ function useSelection(props) {
     };
   }
   const scope = selection(matching);
-  const toolbar = html`
-    ${
-      selectable &&
-      html`<div class="row control-row" role="group" aria-label="Bulk actions">
-        <label class="check"
-          ><input
-            type="checkbox"
-            checked=${scope.checked}
-            indeterminate=${scope.partial}
-            onChange=${scope.toggle}
-          />Select page</label
-        >
-        ${total > size && html`<${ActionButton} onClick=${everything}>Select all matching<//>`}
-        <span role="status">${selected.length} selected</span>
-        ${
-          selected.length > 0 &&
-          html`<${FindingActions} items=${selected} bulk refresh=${finish} />
-            <button class="ghost" type="button" onClick=${() => select([])}>
-              Clear selection
-            </button>`
-        }
-      </div>`
-    }
-  `;
+  const toolbar =
+    selectable &&
+    html`<${SelectionToolbar}
+      scope=${scope}
+      selected=${selected}
+      everything=${total > size && !complete ? everything : undefined}
+      clear=${() => choose([])}
+      finish=${finish}
+    />`;
   return { toolbar, selection, selectable, finish };
 }
 
@@ -325,41 +310,6 @@ function Results(props) {
     <//>`;
 }
 
-/** @param {{facets?:Record<string,string[]>, filters:typeof defaults,counts:Record<string,number>,apply:(changes:Partial<typeof defaults>)=>void}} props - Registry facets */
-function FindingFilters({ facets, filters, counts, apply }) {
-  /** @param {'project'|'severity'|'category'} key - Facet
-   * @param {string} label - Accessible name
-   * @param {string[]} values - Available options */
-  const facet = (key, label, values) =>
-    html`<label
-      >${label}<select
-        value=${filters[key]}
-        onChange=${(/** @type {Event} */ e) => apply({ [key]: /** @type {HTMLSelectElement} */ (e.currentTarget).value })}
-      >
-        <option value="">All</option>
-        ${[...new Set([...values, filters[key]])]
-          .filter(Boolean)
-          .toSorted()
-          .map(value => html`<option value=${value}>${value}</option>`)}
-      </select></label
-    >`;
-  return html`<${FilterBar}>
-    <label
-      >Search<input
-        type="search"
-        maxlength="500"
-        placeholder="Findings, files or work items"
-        value=${filters.search}
-        onInput=${(/** @type {Event} */ e) => apply({ search: /** @type {HTMLInputElement} */ (e.currentTarget).value })}
-    /></label>
-    ${facet('project', 'Project', facets?.project ?? [])}
-    ${facet('category', 'Class', facets?.category ?? [])}
-    ${facet('severity', 'Severity', facets?.severity ?? [])}
-    <div class="policy-segments" role="group" aria-label="Status">
-      ${statuses.map(status => html`<button class="small" type="button" aria-pressed=${filters.status === status} onClick=${() => apply({ status })}>${statusLabel(status)} (${counts[status] ?? 0})</button>`)}
-    </div>
-  <//>`;
-}
 /** @param {{review:any,agents?:number}} props - Daemon defaults, and what agents still have when nothing needs a person */
 function EmptyRegistry({ review, agents }) {
   const off =

@@ -51,6 +51,8 @@ export default {
     };
   },
   component: TunnelSummary,
+  parameters: { layout: 'fullscreen' },
+  decorators: [story => html`<div class="main">${story()}</div>`],
   subcomponents: { TunnelSettings, Connections, RecentConnections },
   args: { onAdd: () => {}, view },
 };
@@ -61,8 +63,8 @@ export const NoSatellites = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('No satellites connected')).toBeVisible();
     await expect(
-      canvas.getAllByRole('button', { name: 'Add a node' })
-    ).toHaveLength(2);
+      canvas.getByRole('button', { name: 'Add a node' })
+    ).toBeVisible();
     await expect(
       canvas.getByRole('link', { name: 'Tunnel settings' })
     ).toHaveAttribute('href', '#/settings/cluster/tunnel');
@@ -131,9 +133,9 @@ export const Errors = {
     await expect(canvas.getByText('Down')).toBeVisible();
     const removed = await canvas.findByText('Retired worker');
     await expect(removed).toBeVisible();
-    await expect(canvas.getByText('Disconnected')).toBeVisible();
+    await expect(canvas.getByText('Left the cluster')).toBeVisible();
     const trigger = canvas.getByRole('button', {
-      name: /Calls by operation or path.*last day/,
+      name: /15 calls by operation.*last day/,
     });
     await userEvent.click(trigger);
     const dialog = within(canvas.getByRole('dialog'));
@@ -178,6 +180,10 @@ export const Healthy = {
       name: 'Recent connections',
     });
     await expect(within(log).getByText('Connected')).toBeVisible();
+    // Times and states are text, so only real controls take the keyboard.
+    await expect(
+      canvasElement.querySelectorAll('td [tabindex="0"], td button')
+    ).toHaveLength(0);
     await expect(
       canvas.getByRole('link', { name: 'View all' })
     ).toHaveAttribute('href', '#/tunnel?history=all&node=');
@@ -228,7 +234,8 @@ export const Flapping = {
     const canvas = within(canvasElement);
     const badge = await canvas.findByText('3 reconnects');
     await expect(badge).toBeVisible();
-    await expect(canvas.getByText('Disconnected')).toBeVisible();
+    // The same word in both tables.
+    await expect(canvas.getAllByText('Reconnecting')).toHaveLength(2);
   },
 };
 const many = Array.from({ length: 25 }, (_, i) => ({
@@ -302,7 +309,7 @@ const recent = (nodes, offline = false) => ({
       within(table).getAllByLabelText(/Connected \(100%\)/u)
     ).toHaveLength(nodes.length * 12 - Number(offline));
     if (offline) {
-      await expect(within(table).getByText('Disconnected')).toBeVisible();
+      await expect(within(table).getByText('Down')).toBeVisible();
       await expect(within(table).getByText('92%')).toBeVisible();
     }
   },
@@ -313,7 +320,7 @@ export const ThreeNodes = recent(satellites);
 export const OneDisconnected = recent(satellites, true);
 export const Empty = recent([]);
 
-/** Exercise the matching cards with either card providing the row height.
+/** Satellites over traffic, each as wide as the page, so neither is half empty.
  * @param {typeof satellites} nodes - Satellites to render
  * @param {boolean} startup - Whether both rolling windows cover startup
  * @returns {StoryObj<typeof TunnelSummary>} Tunnel layout story
@@ -331,7 +338,7 @@ const cardLayout = (nodes, startup) => ({
       },
     },
   },
-  play: async ({ canvasElement, globals }) => {
+  play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const satellitesCard = canvas.getByRole('region', { name: 'Satellites' });
     const trafficCard = canvas.getByRole('region', { name: 'Traffic' });
@@ -343,21 +350,14 @@ const cardLayout = (nodes, startup) => ({
     );
     const satelliteBounds = satellitesCard.getBoundingClientRect();
     const trafficBounds = trafficCard.getBoundingClientRect();
-    if (
-      globals.viewport?.value === 'large' ||
-      canvasElement.ownerDocument.defaultView?.matchMedia('(min-width: 1024px)')
-        .matches
-    ) {
-      await expect(satelliteBounds.top).toBe(trafficBounds.top);
-      await expect(satelliteBounds.height).toBe(trafficBounds.height);
-      const footnotes = [satellitesCard, trafficCard].map(
-        card =>
-          card.querySelector('.card-footnote')?.getBoundingClientRect().bottom
-      );
-      await expect(footnotes[0]).toBe(footnotes[1]);
-    } else {
-      await expect(trafficBounds.top).toBeGreaterThan(satelliteBounds.bottom);
-    }
+    await expect(trafficBounds.top).toBeGreaterThan(satelliteBounds.bottom);
+    await expect(trafficBounds.width).toBe(satelliteBounds.width);
+    const scroller = /** @type {HTMLElement} */ (
+      satellitesCard.querySelector('.table-wrap')
+    );
+    await expect(scroller.scrollWidth).toBeLessThanOrEqual(
+      scroller.clientWidth
+    );
     const traffic = within(trafficCard);
     if (startup) {
       await expect(traffic.getByText('Since startup')).toBeVisible();

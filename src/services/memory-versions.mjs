@@ -1,6 +1,6 @@
 import { invalid, notFound } from '#core/errors.mjs';
 
-import { openText } from './memory-content.mjs';
+import { openText, writerOf } from './memory-content.mjs';
 import { sameText } from './memory-embeddings.mjs';
 
 /** @import {ServiceDeps} from './types.d.ts' */
@@ -39,13 +39,13 @@ export const keepVersion = async ({ store, clock }, actor, old, value) => {
  */
 export const listVersions = async (deps, id) => {
   const rows = await deps.store.all(
-    'SELECT * FROM memory_versions WHERE memory_id=? ORDER BY id DESC',
+    'SELECT v.*,(SELECT label FROM api_tokens WHERE id=substr(v.actor,7)) AS actor_label FROM memory_versions v WHERE memory_id=? ORDER BY id DESC',
     [id]
   );
   return rows.map(row => ({
     version: Number(row.id),
     ...openText(deps, row, id).value,
-    actor: String(row.actor),
+    actor: writerOf(row.actor, row.actor_label),
     replacedAt: Number(row.replaced_at),
   }));
 };

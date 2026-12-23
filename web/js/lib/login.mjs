@@ -10,10 +10,10 @@ const STATE_TEXT = /** @type {Record<string, string>} */ ({
   waiting_for_user: 'Complete sign-in in your browser.',
   waiting_for_code: 'Paste the code after signing in.',
   verifying: 'Checking the sign-in…',
-  done: 'Signed in.',
-  failed: 'The sign-in failed.',
-  expired: 'The sign-in timed out.',
-  cancelled: 'The sign-in was cancelled.',
+  done: 'Signed in',
+  failed: 'The sign-in failed',
+  expired: 'The sign-in timed out',
+  cancelled: 'The sign-in was cancelled',
 });
 
 const STATE_TONES = /** @type {Record<string, Tone>} */ ({

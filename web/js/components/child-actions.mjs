@@ -25,10 +25,8 @@ export const ChildActions = ({ rows, reload }) => {
     closeOnSelect
     alignEnd
   >
-    <div class="stack">
-      ${queued.length > 0 && html`<${ActionButton} opensDialog onClick=${() => bulk('cancel', queued, reload)}>Cancel queued children<//>`}
-      ${failed.length > 0 && html`<${ActionButton} opensDialog onClick=${() => bulk('retry', failed, reload)}>Retry failed children<//>`}
-    </div>
+    ${failed.length > 0 && html`<${ActionButton} opensDialog onClick=${() => bulk('retry', failed, reload)}><${Icon} name="rerun" />Retry failed sub-jobs<//>`}
+    ${queued.length > 0 && html`<${ActionButton} class="danger" opensDialog onClick=${() => bulk('cancel', queued, reload)}><${Icon} name="cancel" />Cancel queued sub-jobs<//>`}
   <//>`;
 };
 

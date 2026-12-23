@@ -11,7 +11,7 @@ import { useDraftValue } from '../lib/draft-scope.mjs';
 import { useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
-import { bulkScope } from './followup-filters.mjs';
+import { bulkScope, siteOf } from './followup-filters.mjs';
 
 /** Match the open group partition in followup-groups.mjs across member changes.
  * @param {any} item - Full representative, including for compact groups */
@@ -28,33 +28,51 @@ function groupDraftKey(item) {
   ])}`;
 }
 
-/** @param {{items:any[],refresh:()=>void,bulk?:boolean,labelled?:boolean,group?:any}} props - Open findings, and whether the main action shows its name */
+/** @param {any[]} items - Findings to publish
+ * @returns {string|null} Why they cannot become issues */
+const exportDenied = items => {
+  if (
+    bulkScope(
+      items,
+      items.map(item => item.id)
+    ).exportable
+  ) {
+    return null;
+  }
+  return items.some(item => item.privateContext)
+    ? 'Private findings cannot be published.'
+    : 'Connect a GitHub or GitLab account to each project’s original repository in Git settings.';
+};
+
+/** One finding exports from its menu, several from a button.
+ * @param {{items:any[],refresh:()=>void,bulk?:boolean,labelled?:boolean,name?:string,group?:any}} props - Open findings, whether the main action shows its name, and which finding the buttons name */
 export function FindingActions({
   items,
   refresh,
   bulk = false,
   labelled = bulk,
+  name,
   group,
 }) {
   const key = group ? groupDraftKey(group) : `finding:${items[0].id}`;
   const [reason, setReason] = useDraftValue(bulk ? 'bulk' : key, '');
   const [request, setRequest] = useState(/** @type {any[] | null} */ (null));
-  const ids = items.map(item => item.id);
-  const { queueable, exportable } = bulkScope(items, ids);
-  const exportHint = items.some(item => item.privateContext)
-    ? 'Private findings cannot be published.'
-    : 'Connect a GitHub or GitLab account to each project’s original repository in Git settings.';
-  /** @param {'export'|'dismiss'} action - Selected operation */
-  const run = async action => {
-    await perform(action, items, reason, refresh);
-    if (action === 'dismiss') {
-      setReason(current => (current === reason ? '' : current));
-    }
+  const { queueable } = bulkScope(
+    items,
+    items.map(item => item.id)
+  );
+  /** @param {string} action - Visible text
+   * @returns {string} The same with the finding it is about */
+  const about = action => (name ? `${action} ${name}` : action);
+  /** Dismiss with the reason, and forget it unless it changed meanwhile. */
+  const dismiss = async () => {
+    await perform('dismiss', items, reason, refresh);
+    setReason(current => (current === reason ? '' : current));
   };
   return html`<${RowAction}
       primary=${bulk}
       labelled=${labelled}
-      label="Fix with an agent"
+      label=${about('Fix with an agent')}
       title="Fix with an agent"
       icon="robot"
       opensDialog
@@ -62,42 +80,83 @@ export function FindingActions({
       onClick=${() => setRequest(items)}
     />
     ${request && html`<${JobRequest} items=${request} close=${() => setRequest(null)} refresh=${refresh} />`}
-    <${RowAction}
-      labelled=${bulk}
-      icon="upload"
-      title="Export as issue"
-      label="Export as issue"
-      opensDialog
-      denied=${exportable ? null : exportHint}
-      onClick=${() => run('export')}
-    />
-    <${Toggletip} label="Dismiss" icon=${html`<${Icon} name="archive" />`}>
-      <div class="stack">
-        <label
-          >Reason (optional)<input
-            maxlength="500"
-            value=${reason}
-            onInput=${(/** @type {any} */ e) => setReason(e.currentTarget.value)}
-        /></label>
-        <${ActionButton} onClick=${() => run('dismiss')}
-          >Dismiss ${bulk || items.length > 1 ? items.length : 'finding'}<//
-        >
-      </div><//
-    > `;
+    ${
+      (bulk || group) &&
+      html`<${RowAction}
+        labelled=${bulk}
+        icon="upload"
+        title="Export as issue"
+        label=${about('Export as issue')}
+        opensDialog
+        denied=${exportDenied(items)}
+        onClick=${() => perform('export', items, '', refresh)}
+      />`
+    }
+    <${Toggletip}
+      label=${about('Dismiss')}
+      icon=${html`<${Icon} name="archive" />`}
+    >
+      ${(/** @type {()=>void} */ close) => html`<${DismissPanel} count=${bulk || items.length > 1 ? items.length : 0} reason=${reason} setReason=${setReason} dismiss=${dismiss} close=${close} />`}
+    <//> `;
 }
 
-/** @param {{item:any}} props - Finding links and clipboard */
-export const MoreActions = ({ item }) =>
-  html`<${Toggletip} label="More actions" icon=${html`<${Icon} name="more" />`}>
-    <div class="stack">
-      <a href=${href(`/followups/${encodeURIComponent(item.id)}`)}
-        >Open follow-up</a
+/** Leaving the panel with the keyboard closes it, so it never covers the rows
+ * below while the focus is on one of them.
+ * @param {{count:number,reason:string,setReason:(text:string)=>void,dismiss:()=>Promise<void>,close:()=>void}} props - Findings when there are several, the note and what closes the panel */
+const DismissPanel = ({ count, reason, setReason, dismiss, close }) => {
+  /** @param {FocusEvent} event - Focus moving on */
+  const leave = event => {
+    const panel = /** @type {HTMLElement} */ (event.currentTarget);
+    const next = event.relatedTarget;
+    const tip = panel.closest('.toggletip');
+    if (
+      next instanceof HTMLElement &&
+      !panel.contains(next) &&
+      next.getAttribute('aria-controls') !== tip?.id
+    ) {
+      close();
+    }
+  };
+  return html`<div class="stack finding-dismiss" onFocusOut=${leave}>
+    <${TextField}
+      label="Reason (optional)"
+      value=${reason}
+      onInput=${(/** @type {string} */ text) => setReason(text.slice(0, 500))}
+    />
+    <${ActionButton} class="small" onClick=${dismiss}
+      >Dismiss ${count > 0 ? count : 'finding'}<//
+    >
+  </div>`;
+};
+
+/** @param {{item:any,refresh?:()=>void}} props - Finding links, clipboard and, for an open one, its export */
+export const MoreActions = ({ item, refresh }) =>
+  html`<${Toggletip}
+    label=${`More actions for ${siteOf(item)}`}
+    icon=${html`<${Icon} name="more" />`}
+  >
+    <div class="finding-menu">
+      <a
+        class="button small ghost"
+        href=${href(`/followups/${encodeURIComponent(item.id)}`)}
+        ><${Icon} name="followup" />Open follow-up</a
       >
       <${CopyButton}
         label="Copy finding"
-        text=${[`${item.finding.location.file}:${item.finding.location.line}`, item.finding.suggestion, item.finding.reproduction].filter(Boolean).join('\n\n')}
-      /></div
-  ><//>`;
+        text=${[siteOf(item), item.finding.suggestion, item.finding.reproduction].filter(Boolean).join('\n\n')}
+      />
+      ${
+        refresh &&
+        html`<${ActionButton}
+          class="small ghost"
+          opensDialog
+          denied=${exportDenied([item])}
+          onClick=${() => perform('export', [item], '', refresh)}
+          ><${Icon} name="upload" />Export as issue<//
+        >`
+      }
+    </div>
+  <//>`;
 
 /** @param {{items:any[],close:()=>void,refresh:()=>void}} props - Selection captured when opening the job form */
 function JobRequest({ items, close, refresh }) {
@@ -162,7 +221,10 @@ async function perform(action, items, reason, refresh) {
   if (action === 'export') {
     const confirmed = await confirmAction({
       title: 'Export as issue?',
-      body: `Publish ${items.length} finding(s) as separate issues in their connected repositories.`,
+      body:
+        items.length === 1
+          ? 'Publish this finding as an issue in its repository.'
+          : `Publish ${items.length} findings as separate issues in their repositories.`,
       confirmLabel: 'Export',
     });
     if (!confirmed) {

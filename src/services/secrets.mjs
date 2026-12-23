@@ -11,7 +11,7 @@ import { getAt } from '#core/value-path.mjs';
 
 import { SECRET_MAX_BYTES } from './constants.mjs';
 import { forgetAccountWindows } from './usage-windows.mjs';
-import { bindOperations, parseInput, toBuffer } from './utils.mjs';
+import { bindOperations, forUpdate, parseInput, toBuffer } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { SecretMeta, SecretsService, ServiceDeps } from './types.d.ts' */
@@ -352,8 +352,10 @@ const remove = async ({ store }, id) => {
 const replace = async (deps, ref, { user, ...next }) => {
   if (ref) {
     const id = refToId(ref);
+    // Another server may detach the other user right now: wait for it, or the
+    // old secret stays without a user.
     const stored = await deps.store.get(
-      'SELECT id, kind, label FROM secrets WHERE id = ?',
+      `SELECT id, kind, label FROM secrets WHERE id = ?${forUpdate(deps.store)}`,
       [id]
     );
     const shared = await isShared(deps, id, user);
@@ -376,15 +378,29 @@ const replace = async (deps, ref, { user, ...next }) => {
 };
 
 /**
- * Deletes an owned secret once its last user detaches.
+ * Deletes a secret a record made once its last user detaches. An id from
+ * before 0.3.0 does not say who made the secret, but the records in `OWNERS`
+ * never took one a person added. Runs inside the transaction that detaches
+ * the record.
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} id - The secret id
- * @param {SecretUser} [user] - The record, while its row still has the ref
+ * @param {SecretUser} [user] - The record that no longer uses it
  * @returns {Promise<void>}
  */
 const release = async (deps, id, user) => {
-  if (!id.endsWith('owned')) {
+  if (id.endsWith('manual')) {
+    return;
+  }
+
+  // When two servers detach the last two users at once, the second waits here
+  // and then sees that the first one is gone.
+  await deps.store.get(
+    `SELECT id FROM secrets WHERE id = ?${forUpdate(deps.store)}`,
+    [id]
+  );
+
+  if (!id.endsWith('owned') && !(user && OWNERS.includes(user.table))) {
     return;
   }
 

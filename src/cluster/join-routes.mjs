@@ -209,6 +209,7 @@ const joinCluster = async (ctx, request) => {
     target: node.id,
     data: {
       name: node.name,
+      ...(node.name === body.name ? {} : { askedName: body.name }),
       labels: node.labels,
       capacity: node.capacity,
       capabilities: node.capabilities,

@@ -4,6 +4,7 @@
  * for a human.
  */
 
+import { quoteData } from '#core/text.mjs';
 import { agoInWords } from '#core/time.mjs';
 import { FINISHED_STATES } from '#services/constants.mjs';
 
@@ -108,7 +109,7 @@ export const nudgeText = pending => {
   const answers = approvals
     .filter(approval => approval.decision && validDecision(approval))
     .map(({ ref, state, choice, note, workRef }) =>
-      JSON.stringify({ ref, state, choice, note, workRef })
+      quoteData({ ref, state, choice, note, workRef })
     );
 
   return answers.length
@@ -148,9 +149,10 @@ export const HEARTBEAT_TEXT = typeableLine(
 
 /**
  * A message from the owner over chat, given to the session as their own words.
- * Everyone else's messages stay requests (information only). The header is one
- * line; the message follows it whole, with its line breaks, so nothing the
- * owner wrote is cut.
+ * Everyone else's messages stay requests (information only), also those the
+ * owner forwards; what an owner's message quotes is in it as `quoteData`. The
+ * header is one line; the message follows it whole, with its line breaks, so
+ * nothing the owner wrote is cut.
  *
  * @param {object} message - The owner's message
  * @param {string} message.requestId - The request it was saved as
@@ -175,7 +177,9 @@ export const ownerChatMessage = ({
       `session; answer with reply on that request${dm ? ', it goes back privately' : ''}]`,
     MAX_TYPED_LINE
   );
-  const quote = quoted ? `\n\n(replying to: ${typeableLine(quoted, 200)})` : '';
+  const quote = quoted
+    ? `\n\n(replying to: ${quoteData(typeableLine(quoted, 200))})`
+    : '';
 
   return `${header}\n\n${pasteableText(text)}${quote}`;
 };

@@ -1,4 +1,4 @@
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { AccountCard } from '../../pages/git/account-card.mjs';
@@ -166,9 +166,10 @@ export const AccountCards = {
     await expect(canvas.getByText('@ovflowd')).toBeVisible();
     await expect(canvas.getByText('@deploy')).toBeVisible();
     await expect(canvas.getByText('Default for github.com')).toBeVisible();
-    await expect(
-      canvas.getByRole('button', { name: 'Remove forge' })
-    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'More actions for forge' })
+    );
+    await expect(canvas.getByRole('button', { name: 'Remove' })).toBeVisible();
   },
 };
 

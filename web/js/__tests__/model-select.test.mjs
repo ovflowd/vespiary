@@ -17,7 +17,7 @@ const violations = source =>
   Array.from(source.matchAll(controls), match => match[0]).filter(
     control =>
       // Node pickers on the Models page name nodes, not models.
-      !control.includes('modelNodeLabel(') &&
+      !control.includes('nodeLabel(') &&
       (providers.test(control) || choices.test(control))
   );
 

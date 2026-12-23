@@ -52,6 +52,25 @@ export async function changedPaths(run, from, to) {
   return new Set(fields(out));
 }
 
+/** @param {Run} run - Protected Git
+ * @param {string} tree - Content
+ * @param {string[]} [parents] - Commits below it
+ * @returns {Promise<string>} A commit that never reaches a branch */
+export async function record(run, tree, parents = []) {
+  const commit = await run([
+    '-c',
+    'user.name=Vespiary',
+    '-c',
+    'user.email=vespiary@localhost',
+    'commit-tree',
+    tree,
+    ...parents.flatMap(parent => ['-p', parent]),
+    '-m',
+    'Shared version',
+  ]);
+  return commit.trim();
+}
+
 /** The last version both sides know: the start of the review plus everything
  * the work has in common with the target. Merging from here never undoes what
  * the target did later.
@@ -72,18 +91,7 @@ export async function sharedVersion(run, { base, head, fork }) {
   /** @param {string[]} args - Options and the two versions */
   const join = async (...args) => {
     const { tree } = await mergeTree(run, base, args);
-    const commit = await run([
-      '-c',
-      'user.name=Vespiary',
-      '-c',
-      'user.email=vespiary@localhost',
-      'commit-tree',
-      tree,
-      ...args.slice(-2).flatMap(parent => ['-p', parent]),
-      '-m',
-      'Shared version',
-    ]);
-    shared = commit.trim();
+    shared = await record(run, tree, args.slice(-2));
   };
   for (const other of others) {
     await join(shared, other);

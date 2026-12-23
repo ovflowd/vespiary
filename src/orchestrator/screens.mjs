@@ -136,8 +136,8 @@ const trackScreen = (
 
 /**
  * The guard pass while a sign-in or first-run screen shows: its alert, a
- * restart (at most one every few minutes) once a login is ready for a session
- * that waits to sign in, and nothing else.
+ * restart (at most one every few minutes, unless someone just signed in) once
+ * a login is ready for a session that waits to sign in, and nothing else.
  *
  * @param {GuardState} state - The guard state, updated in place
  * @param {PaneObservation} observation - What the session shows
@@ -152,7 +152,8 @@ export const screenPass = (state, observation, { now, pending }) => {
     observation.accountReady === true &&
     !observation.unconfirmed &&
     !observation.draft &&
-    now - state.lastRestartAt >= SCREEN_RESTART_MIN_MS;
+    (observation.signedIn ||
+      now - state.lastRestartAt >= SCREEN_RESTART_MIN_MS);
   const alert = trackScreen(state, observation, { now, restarts });
   if (!state.screen) {
     return null;

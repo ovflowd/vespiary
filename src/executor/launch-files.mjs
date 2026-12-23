@@ -135,6 +135,18 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
 const isHooksPath = ([key]) => key.toLowerCase() === 'core.hookspath';
 
 /**
+ * @param {TrackedJob} item - The review
+ * @param {Workspace} workspace - Its detached checkout
+ * @returns {NonNullable<LaunchSpec['review']>} What the wrapper exports for it
+ */
+const reviewSpec = (item, { root, baseCommit, instructions = [] }) => ({
+  root,
+  commit: baseCommit ?? '',
+  account: Boolean(item.state.lentLogin),
+  instructions,
+});
+
+/**
  * Writes `launch.json`, what the wrapper runs.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
@@ -180,13 +192,7 @@ export const writeLaunchSpec = async (runtime, item, input) => {
     cwd: review
       ? reviewCwd(workspace, attemptScratch(files.scratch, attempt))
       : workspace.cwd,
-    review: review
-      ? {
-          root: workspace.root,
-          commit: workspace.baseCommit ?? '',
-          account: Boolean(item.state.lentLogin),
-        }
-      : undefined,
+    review: review ? reviewSpec(item, workspace) : undefined,
     stdin: invocation.stdin,
     // The executor enforces the timeout while it runs; the wrapper's own limit
     // only matters while it is down.
@@ -268,6 +274,10 @@ export const agentEnv = async (runtime, input) => {
   const gitConfig = [...input.identity, ...(input.signing ?? [])];
   if (input.workspace.isGit) {
     gitConfig.push(...workspaceConfig(input.workspace.root));
+  }
+  if (input.reviewExport) {
+    // Outside the settings Git reads from files, which a review has none of.
+    gitConfig.push(['core.attributesFile', '/dev/null']);
   }
   /** @type {Record<string, string>} */
   const access = input.endpoint

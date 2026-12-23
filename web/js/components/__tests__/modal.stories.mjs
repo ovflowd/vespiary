@@ -55,6 +55,90 @@ export const Form = {
   },
 };
 
+/** @param {{ title: string, children: any, onSubmit?: () => void, unmounts?: boolean }} props - A dialog and whether it leaves the page when it closes */
+const FromButton = ({ unmounts, ...props }) => {
+  const [open, setOpen] = useState(false);
+  const modal = html`<${Modal}
+    ...${props}
+    open=${open}
+    onClose=${() => setOpen(false)}
+  />`;
+  return html`<button type="button" onClick=${() => setOpen(true)}>Open</button>
+    ${open || !unmounts ? modal : null}`;
+};
+
+/**
+ * Opens a dialog with Enter and closes it again.
+ *
+ * @param {any} canvas - The story's queries
+ * @param {(dialog: HTMLElement) => HTMLElement} start - Where it should start
+ * @returns {Promise<void>} Settles once focus is back on the button
+ */
+const startsAndReturns = async (canvas, start) => {
+  const opener = canvas.getByRole('button', { name: 'Open' });
+  opener.focus();
+  for (const close of ['{Escape}', 'x']) {
+    await userEvent.keyboard('{Enter}');
+    const dialog = await canvas.findByRole('dialog');
+    await expect(start(dialog)).toHaveFocus();
+    // Opening a dialog is no reason to explain one of its buttons.
+    await expect(canvas.queryByRole('tooltip')).toBeNull();
+    if (close === 'x') {
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Close' })
+      );
+      opener.focus();
+    } else {
+      dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    }
+    await waitFor(() => expect(dialog).not.toBeVisible());
+    await waitFor(() => expect(opener).toHaveFocus());
+  }
+};
+
+/**
+ * A form starts in its first field and gives focus back when it closes, also
+ * when it leaves the page then.
+ *
+ * @type {StoryObj<typeof Modal>}
+ */
+export const StartsInAForm = {
+  args: Form.args,
+  render: args => html`<${FromButton} ...${args} unmounts />`,
+  play: ({ canvas }) =>
+    startsAndReturns(canvas, dialog => within(dialog).getByRole('textbox')),
+};
+
+/**
+ * A dialog that only shows something starts on its title.
+ *
+ * @type {StoryObj<typeof Modal>}
+ */
+export const StartsOnItsTitle = {
+  render: args => html`<${FromButton} ...${args} />`,
+  play: ({ canvas }) =>
+    startsAndReturns(canvas, dialog => within(dialog).getByRole('heading')),
+};
+
+/**
+ * A long word or a wide child stays inside the dialog.
+ *
+ * @type {StoryObj<typeof Modal>}
+ */
+export const WideContent = {
+  args: {
+    children: html`<p>${'unbroken'.repeat(20)}</p>
+      <button type="button">
+        Use these settings for every project of this Vespiary from now on
+      </button>`,
+  },
+  play: async context => {
+    await opened(context);
+    const dialog = await context.canvas.findByRole('dialog');
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+  },
+};
+
 /**
  * A nested form that owns its own submit state, as the enqueue form does.
  * @param {{ save: () => Promise<void> }} props - The save action
@@ -188,6 +272,13 @@ export const ExtraLarge = {
   play: async ({ canvas }) => {
     const dialog = await canvas.findByRole('dialog');
     await expect(dialog).toHaveAttribute('data-size', 'xl');
+    if (matchMedia('(max-width: 600px)').matches) {
+      // It fills a phone already.
+      await expect(
+        canvas.queryByRole('button', { name: 'Fullscreen' })
+      ).toBeNull();
+      return;
+    }
     await userEvent.click(canvas.getByRole('button', { name: 'Fullscreen' }));
     await expect(dialog).toHaveAttribute('data-size', 'fullscreen');
     await userEvent.click(

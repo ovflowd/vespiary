@@ -201,6 +201,7 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
   monitor: ['M3 4h18v12H3z', 'M8 20h8', 'M12 16v4'],
   flag: ['M5 21V4m0 1c5-5 9 4 15-1v10c-6 5-10-4-15 1'],
   more: ['M5 12h.2M12 12h.2M19 12h.2'],
+  grip: ['M9 6h.2M9 12h.2M9 18h.2M15 6h.2M15 12h.2M15 18h.2'],
   rerun: ['M3 12a9 9 0 1 1 3 6M3 5v7h7', 'M11 8l5 4-5 4z'],
   play: ['M5 3l14 9-14 9z'],
   cancel: ['M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z', 'M9 9l6 6M15 9l-6 6'],

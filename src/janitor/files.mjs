@@ -9,12 +9,14 @@ import {
   unlink,
   utimes,
 } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 import { isNotFound, lstatOrNull, openNoFollow } from '#core/fs.mjs';
+import { removeTree } from '#executor/remove-tree.mjs';
 
 import { MTIME_DEPTH, MTIME_SKIP, SIZE_SCAN_LIMIT } from './constants.mjs';
 
@@ -226,8 +228,9 @@ export const inUse = (path, busy) => {
 };
 
 /**
- * Deletes a directory only when it resolves inside one of `roots` and is not
- * itself a symlink.
+ * Deletes a directory only when it lies inside one of `roots` and is not
+ * itself a symlink. Only the folder it is in is resolved: an agent can replace
+ * its scratch at any time, and must not choose what is deleted instead.
  *
  * @param {string} path - The directory
  * @param {string[]} roots - The directories it must lie in
@@ -239,18 +242,23 @@ export const safeRemoveTree = async (path, roots) => {
     throw forbidden('refusing to delete a symlink');
   }
 
-  const real = await realpath(path);
+  const target = resolve(path);
+  const parent = await realpath(dirname(target));
   const resolvedRoots = await Promise.all(
     roots.map(root => realpath(root).catch(() => root))
   );
-  const inside = resolvedRoots.some(root =>
-    real.startsWith(root.endsWith(sep) ? root : root + sep)
+  const inside = resolvedRoots.some(
+    root =>
+      parent === root ||
+      parent.startsWith(root.endsWith(sep) ? root : root + sep)
   );
   if (!inside) {
     throw forbidden(`refusing to delete outside ${roots.join(', ')}`);
   }
 
-  await rm(path, { recursive: true, force: true });
+  await removeTree(join(parent, basename(target)), {
+    timeoutMs: 15 * MINUTE_MS,
+  });
 };
 
 /**

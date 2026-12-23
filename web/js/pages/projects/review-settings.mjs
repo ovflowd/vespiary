@@ -6,6 +6,7 @@ import {
 } from '../../components/fields.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
 import { ModelPicker } from '../../components/model-picker.mjs';
+import { queueDefaults } from '../../lib/default-model.mjs';
 import { html } from '../../lib/html.mjs';
 
 /** @param {{label:string,value:any,change:(value:any)=>void}} props - Override one role */
@@ -20,6 +21,8 @@ const Target = ({ label, value = {}, change }) =>
       onProvider=${(/** @type {string} */ provider) => change(provider ? { provider } : undefined)}
       value=${value.model ?? ''}
       effort=${value.effort}
+      defaults=${queueDefaults}
+      accountId=${value.accountId}
       summary
       apply=${(/** @type {import('../../components/model-popover.mjs').Selection} */ { model, effort }) => change({ ...value, provider: value.provider, model: model || undefined, effort: effort || undefined })}
     />

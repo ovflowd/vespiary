@@ -1,5 +1,6 @@
-import { expect } from 'storybook/test';
+import { expect, spyOn, userEvent } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { ChannelCard } from '../channels/channel-card.mjs';
 
@@ -55,30 +56,43 @@ const TELEGRAM = {
 };
 
 /**
- * Checks every button of the card, in order (the primary one starred, Remove
- * by its label), and the line under the heading: the next step's hint, or
- * the status detail.
+ * Checks the card's button, which leaves the page's one main button to Add
+ * channel, the entries of its menu in order, and the line under the heading: the next step's hint, or
+ * the status detail. The status is on the line of the name, once.
  *
- * @param {string[]} expected - The labels
+ * @param {string | null} main - The button's label, if it has one
+ * @param {string[]} expected - The entries
  * @param {string | null} note - The line, or null when there is none
  * @returns {NonNullable<StoryObj<typeof ChannelCard>['play']>} The check
  */
 const shows =
-  (expected, note) =>
-  async ({ canvasElement }) => {
-    const card = canvasElement.querySelector('article');
-    const labels = [
-      ...(card?.querySelectorAll(':scope > .row button') ?? []),
-    ].map(button => {
-      const label =
-        button.getAttribute('aria-label') ?? button.textContent?.trim();
+  (main, expected, note) =>
+  async ({ canvas, canvasElement }) => {
+    const card = canvas.getByRole('article');
+    const button = card.querySelector(
+      ':scope > .control-row > button:not([aria-expanded])'
+    );
+    await expect(button?.textContent?.trim() ?? null).toBe(main);
+    await expect(card.querySelector('.primary')).toBeNull();
 
-      return `${button.classList.contains('primary') ? '*' : ''}${label}`;
-    });
-    const line = card?.querySelector(':scope > p.muted');
+    const more = canvas.getByRole('button', { name: /^More actions for / });
+    await userEvent.click(more);
+    const menu = canvas.getByRole('group', { name: /^More actions for / });
+    await expect(
+      [...menu.querySelectorAll('button')].map(entry =>
+        entry.textContent?.trim()
+      )
+    ).toEqual(expected);
+    await userEvent.keyboard('{Escape}');
 
-    await expect(labels).toEqual(expected);
+    const line = card.querySelector(':scope > p.muted');
     await expect(line?.textContent?.trim() ?? null).toBe(note);
+
+    const badges = canvasElement.querySelectorAll('.badge');
+    await expect(badges).toHaveLength(1);
+    const badge = badges[0].getBoundingClientRect();
+    const name = canvas.getByRole('heading').getBoundingClientRect();
+    await expect(badge.top + badge.height / 2).toBeLessThan(name.bottom);
   };
 
 /** @type {Meta<typeof ChannelCard>} */
@@ -86,6 +100,15 @@ export default {
   title: 'Channels/ChannelCard',
   component: ChannelCard,
   args: { channel: WHATSAPP, allIds: ['team'], onChanged: () => {} },
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async () => ({
+      groups: [
+        { id: GROUP, name: 'Release crew' },
+        { id: TELEGRAM.group, name: 'Ops' },
+      ],
+    }));
+    return () => get.mockRestore();
+  },
   render: args =>
     html`<div class="grid wide"><${ChannelCard} ...${args} /></div>`,
 };
@@ -93,7 +116,7 @@ export default {
 /** @type {StoryObj<typeof ChannelCard>} */
 export const WhatsAppUnpaired = {
   args: { channel: UNPAIRED },
-  play: shows(['*Pair', 'Disable', 'Edit', 'Remove team'], PAIR_HINT),
+  play: shows('Pair', ['Edit', 'Disable', 'Remove'], PAIR_HINT),
 };
 
 /** @type {StoryObj<typeof ChannelCard>} */
@@ -106,10 +129,7 @@ export const WhatsAppPairing = {
       reason: 'pairing',
     },
   },
-  play: shows(
-    ['*Pair', 'Disable', 'Edit', 'Remove team'],
-    'preparing a QR code'
-  ),
+  play: shows('Pair', ['Edit', 'Disable', 'Remove'], 'preparing a QR code'),
 };
 
 /** @type {StoryObj<typeof ChannelCard>} */
@@ -123,7 +143,8 @@ export const WhatsAppLoggedOut = {
     },
   },
   play: shows(
-    ['*Re-pair', 'Disable', 'Edit', 'Remove team'],
+    'Re-pair',
+    ['Edit', 'Disable', 'Remove'],
     'Vespiary was logged out of WhatsApp. Scan a new QR code to link the phone again.'
   ),
 };
@@ -131,7 +152,8 @@ export const WhatsAppLoggedOut = {
 /** @type {StoryObj<typeof ChannelCard>} */
 export const WhatsAppPairedWithoutGroup = {
   play: shows(
-    ['*Pick group', 'Disconnect', 'Unlink', 'Disable', 'Edit', 'Remove team'],
+    'Pick group',
+    ['Disconnect', 'Unlink', 'Edit', 'Disable', 'Remove'],
     'Pick the group for commands and mentions.'
   ),
 };
@@ -140,15 +162,8 @@ export const WhatsAppPairedWithoutGroup = {
 export const WhatsAppReady = {
   args: { channel: { ...WHATSAPP, group: GROUP } },
   play: shows(
-    [
-      'Test message',
-      'Change group',
-      'Disconnect',
-      'Unlink',
-      'Disable',
-      'Edit',
-      'Remove team',
-    ],
+    'Test message',
+    ['Change group', 'Disconnect', 'Unlink', 'Edit', 'Disable', 'Remove'],
     null
   ),
 };
@@ -164,7 +179,8 @@ export const WhatsAppReconnecting = {
     },
   },
   play: shows(
-    ['Disconnect', 'Disable', 'Edit', 'Remove team'],
+    null,
+    ['Disconnect', 'Edit', 'Disable', 'Remove'],
     'connection lost (code 428), retrying in 4 s'
   ),
 };
@@ -180,7 +196,8 @@ export const WhatsAppInError = {
     },
   },
   play: shows(
-    ['*Reconnect', 'Unlink', 'Disable', 'Edit', 'Remove team'],
+    'Reconnect',
+    ['Unlink', 'Edit', 'Disable', 'Remove'],
     'another WhatsApp Web client replaced this session'
   ),
 };
@@ -195,7 +212,8 @@ export const WhatsAppFailedBeforePairing = {
     },
   },
   play: shows(
-    ['*Reconnect', 'Disable', 'Edit', 'Remove team'],
+    'Reconnect',
+    ['Edit', 'Disable', 'Remove'],
     'getaddrinfo EAI_AGAIN web.whatsapp.com'
   ),
 };
@@ -212,7 +230,8 @@ export const WhatsAppDisconnected = {
     },
   },
   play: shows(
-    ['*Connect', 'Disable', 'Edit', 'Remove team'],
+    'Connect',
+    ['Edit', 'Disable', 'Remove'],
     'disconnected by an admin'
   ),
 };
@@ -228,30 +247,56 @@ export const WhatsAppDisabled = {
       since: null,
     },
   },
-  play: shows(['*Enable', 'Edit', 'Remove team'], null),
+  play: shows('Enable', ['Edit', 'Remove'], null),
 };
 
 /** @type {StoryObj<typeof ChannelCard>} */
 export const TelegramReady = {
   args: { channel: TELEGRAM },
   play: shows(
-    [
-      'Test message',
-      'Change group',
-      'Disconnect',
-      'Disable',
-      'Edit',
-      'Remove ops',
-    ],
+    'Test message',
+    ['Change group', 'Disconnect', 'Edit', 'Disable', 'Remove'],
     null
   ),
+};
+
+/**
+ * The group reads by its name, its id only in the tooltip.
+ *
+ * @type {StoryObj<typeof ChannelCard>}
+ */
+export const GroupByName = {
+  args: { channel: TELEGRAM },
+  play: async ({ canvas }) => {
+    const name = await canvas.findByText('Ops');
+    await expect(canvas.queryByText(TELEGRAM.group)).toBeNull();
+    await userEvent.hover(name);
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(TELEGRAM.group);
+  },
+};
+
+/**
+ * Only a connected channel can ask for the name; until then the card says that
+ * a group is picked, not its id.
+ *
+ * @type {StoryObj<typeof ChannelCard>}
+ */
+export const GroupWithoutName = {
+  args: { channel: { ...TELEGRAM, status: 'connecting' } },
+  play: async ({ canvas }) => {
+    const group = await canvas.findByText('Picked');
+    await expect(canvas.queryByText(TELEGRAM.group)).toBeNull();
+    await userEvent.hover(group);
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(TELEGRAM.group);
+  },
 };
 
 /** @type {StoryObj<typeof ChannelCard>} */
 export const TelegramWithoutGroup = {
   args: { channel: { ...TELEGRAM, group: null } },
   play: shows(
-    ['*Pick group', 'Disconnect', 'Disable', 'Edit', 'Remove ops'],
+    'Pick group',
+    ['Disconnect', 'Edit', 'Disable', 'Remove'],
     'Pick the group for commands and mentions.'
   ),
 };
@@ -267,7 +312,8 @@ export const TelegramInError = {
     },
   },
   play: shows(
-    ['*Reconnect', 'Disable', 'Edit', 'Remove ops'],
+    'Reconnect',
+    ['Edit', 'Disable', 'Remove'],
     'getMe: 502 Bad Gateway'
   ),
 };
@@ -284,7 +330,8 @@ export const TelegramTokenRefused = {
     },
   },
   play: shows(
-    ['*Edit token', 'Reconnect', 'Disable', 'Remove ops'],
+    'Edit token',
+    ['Reconnect', 'Disable', 'Remove'],
     'invalid bot token (check it with @BotFather)'
   ),
 };
@@ -303,7 +350,8 @@ export const Disconnected = {
     },
   },
   play: shows(
-    ['*Connect', 'Disable', 'Edit', 'Remove ops'],
+    'Connect',
+    ['Edit', 'Disable', 'Remove'],
     'disconnected by an admin'
   ),
 };
@@ -321,5 +369,5 @@ export const Disabled = {
       since: null,
     },
   },
-  play: shows(['*Enable', 'Edit', 'Remove ops'], null),
+  play: shows('Enable', ['Edit', 'Remove'], null),
 };

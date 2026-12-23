@@ -224,12 +224,28 @@ export async function freshAfterLoop(deps, root, work, review) {
   return cutoff !== null && review.createdAt >= cutoff;
 }
 
-/** Withdraw an obsolete request or report that the owner decision ended the loop.
+/** Whoever refused or withdrew the question knows that the loop stops, so only
+ * an expired one is worth an alert.
+ * @param {string} state - State of a question that was not approved
+ * @returns {{reason:string,message?:string}} Why the loop stopped, and the alert about it */
+export function endedByOwner(state) {
+  if (state === 'denied') {
+    return { reason: 'The owner stopped this review series.' };
+  }
+  if (state === 'cancelled') {
+    return { reason: 'The question to the owner was withdrawn.' };
+  }
+  const reason = 'The question to the owner expired.';
+  return { reason, message: reason };
+}
+
+/** Withdraw an obsolete request or report how the owner decision ended the loop.
  * @param {import('../types.d.ts').ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
- * @param {Partial<import('./autopilot.mjs').Series>} data - Locked series */
+ * @param {Partial<import('./autopilot.mjs').Series>} data - Locked series
+ * @returns {Promise<string|undefined>} State of a question that ended without an approval */
 export async function withdrawOwnerRequest(deps, data) {
   if (!data.approvalId) {
-    return false;
+    return;
   }
   const approval = await deps.store.get(
     `SELECT id,state,expires_at FROM approvals WHERE id=?${forUpdate(deps.store)}`,
@@ -242,9 +258,9 @@ export async function withdrawOwnerRequest(deps, data) {
     Number(approval.expires_at) > deps.clock.now()
   ) {
     await deps.approvals.cancel(approval.id, { by: 'review-autopilot' });
-    return false;
+    return;
   }
-  return Boolean(approval && approval.state !== 'approved');
+  return approval?.state === 'approved' ? undefined : approval?.state;
 }
 
 /** Release the queue slot before replacing an exhausted attempt or ending its series.

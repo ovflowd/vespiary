@@ -4,7 +4,7 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { SelectField, TextField } from '../../components/fields.mjs';
 import {
-  modelNodeLabel,
+  nodeLabels,
   RUNTIME_LABELS,
 } from '../../components/model-catalogue.mjs';
 import { saveProjectModel } from '../../components/model-picker.mjs';
@@ -82,7 +82,8 @@ const Assign = ({ row, project, close }) => {
  */
 /** @param {ActionProps} props - Requested action */
 export const ModelAction = props => {
-  const { row, action, close } = props;
+  const { row, action, close, nodes } = props;
+  const nodeLabel = nodeLabels(nodes);
   return html`<${Modal} open title=${action} onClose=${close}
     ><div class="stack">
       ${row && html`<strong>${RUNTIME_LABELS[row.runtime]} · ${row.name}</strong>`}
@@ -92,7 +93,7 @@ export const ModelAction = props => {
         row.copies.map(
           ({ entry, model }) =>
             html`<div>
-              <strong>${modelNodeLabel(entry.node)}</strong>
+              <strong>${nodeLabel(entry.node)}</strong>
               <p>
                 ${model.detail} · ${bytes(model.sizeBytes)} · Pulled
                 ${ago(model.modifiedAt)} · Last used
@@ -166,6 +167,7 @@ const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
   const [runtime, setRuntime] = useState(row?.runtime ?? 'ollama');
   const [name, setName] = useState(row?.name ?? '');
   const removing = action === 'Remove from a node…';
+  const nodeLabel = nodeLabels(nodes);
   const model = name.trim();
   const targets = eligibleNodes(nodes, `${runtime}:${model}`, action);
   const { target, select } = useTarget(nodes, targets, nodeId, !row);
@@ -182,7 +184,7 @@ const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
       runtime,
       model,
     });
-    toast(`Pulling ${model} onto ${modelNodeLabel(target.node)}.`, 'ok');
+    toast(`Pulling ${model} onto ${nodeLabel(target.node)}.`, 'ok');
     close();
     await reload();
   };
@@ -207,7 +209,7 @@ const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
             label=${removing ? 'Remove from' : 'Install on'}
             value=${target.node.id}
             onChange=${select}
-            options=${nodes.filter(entry => entry === target || targets.includes(entry)).map(({ node }) => ({ value: node.id, label: modelNodeLabel(node) }))}
+            options=${nodes.filter(entry => entry === target || targets.includes(entry)).map(({ node }) => ({ value: node.id, label: nodeLabel(node) }))}
             error=${blocked ? refusal(target, runtime, model) : undefined}
           />
           <${ActionButton}

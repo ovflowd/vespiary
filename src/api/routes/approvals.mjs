@@ -30,6 +30,7 @@ import {
   decisionBody,
   answerDecision,
 } from './approval-batch.mjs';
+import { viewLanding } from './approval-view.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -128,11 +129,17 @@ export const waitQuery = z.object({
  */
 const listApprovals = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
-  const projectIds = await readScope(ctx.services, authOf(request));
-  const approvals = await ctx.services.approvals.list({
+  const auth = authOf(request);
+  const projectIds = await readScope(ctx.services, auth);
+  const listed = await ctx.services.approvals.list({
     ...query,
     projectIds,
   });
+  const approvals = [];
+  for (const approval of listed) {
+    const viewed = await viewLanding(ctx, auth, approval);
+    approvals.push(viewed);
+  }
 
   return {
     approvals: viewApprovals(approvals, query.view),
@@ -146,10 +153,12 @@ const listApprovals = async (ctx, request) => {
  * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The approval
  */
-const getApproval = (ctx, request) => {
+const getApproval = async (ctx, request) => {
   const { ref } = validate(refParams, request.params, 'params');
+  const auth = authOf(request);
+  const approval = await visibleApproval(ctx.services, auth, ref);
 
-  return visibleApproval(ctx.services, authOf(request), ref);
+  return viewLanding(ctx, auth, approval);
 };
 
 /**

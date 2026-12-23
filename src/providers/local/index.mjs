@@ -3,6 +3,7 @@ import { buildOpencodePresetInvocation } from '../opencode/invocation.mjs';
 import { copyPaneHints } from '../utils.mjs';
 import { LOCAL_CAPABILITIES } from './constants.mjs';
 import { detectLocal, runtimeSupported } from './detect.mjs';
+import { serverOf, serverProblem } from './local-fetch.mjs';
 import { localOpencodeModel, localProviderConfig } from './models.mjs';
 import { parseLocalLine } from './parser.mjs';
 import { LOCAL_RUNTIMES } from './runtimes.mjs';
@@ -15,6 +16,7 @@ import { LOCAL_RUNTIMES } from './runtimes.mjs';
  *   LocalDetectDeps,
  *   LocalRuntime,
  *   ProviderAdapter,
+ *   ProviderSettings,
  *   RoleQuery,
  *   RunKind,
  * } from '../types.d.ts'
@@ -36,7 +38,7 @@ const localBuilder = (runtime, kind) => opts => {
     model: localOpencodeModel(runtime, model),
     parser: runtime.id,
     config: localProviderConfig(runtime, {
-      url: opts.settings.url ?? runtime.defaultUrl,
+      url: serverOf(runtime, opts.settings).url,
       model,
       version: opts.detected?.version,
     }),
@@ -125,6 +127,13 @@ const createLocalAdapter = (runtime, deps = {}) => ({
    * @returns {Promise<DetectResult>} What was found
    */
   detect: opts => detectLocal(runtime, opts, deps),
+  /**
+   * Checks the server OpenCode would connect to.
+   *
+   * @param {ProviderSettings} settings - The runtime's settings
+   * @returns {Promise<string | null>} Why no run may use it now, or null
+   */
+  serverProblem: settings => serverProblem(serverOf(runtime, settings)),
   buildExec: localBuilder(runtime, 'exec'),
   buildInteractive: localBuilder(runtime, 'interactive'),
   buildHeadlessTurn: localBuilder(runtime, 'headless'),

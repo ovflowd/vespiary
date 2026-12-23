@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { ErrorNotice } from '../../components/ui.mjs';
+import { LogTable } from '../../components/log-table.mjs';
+import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
+import { useActorText } from '../../lib/actor-names.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { useNodes } from '../../lib/provider-hosts.mjs';
+import { targetId, useNames } from '../security/names.mjs';
+import { toLogRow } from './activity-rows.mjs';
 
 const groups = /** @type {Record<string,string>} */ ({
   models: 'models',
@@ -81,21 +86,37 @@ function describe(row, category, verb, pin) {
   };
 }
 
-/** @param {{rows:any[]}} props - Visible actions */
-export const Timeline = ({ rows }) =>
-  html`<div class="stack">
-    ${rows.map(
-      row =>
-        html`<details>
-          <summary>
-            ${new Date(row.at).toLocaleString()} · ${row.actor} ·
-            ${row.category} · <strong>${row.event} ${row.name}</strong> ·
-            ${row.before ?? '—'} → ${row.after ?? '—'} · ${row.node}
-          </summary>
-          <pre>${JSON.stringify(row, null, 2)}</pre>
-        </details>`
-    )}
-  </div>`;
+/** @param {{rows:any[],names?:Map<string,string>}} props - Visible actions, and names by id */
+export const Timeline = ({ rows, names = new Map() }) =>
+  html`<${LogTable}
+    caption="Installation history"
+    rows=${rows.map(row => toLogRow(row, names))}
+  />`;
+
+/**
+ * The names of what the rows are about and of the nodes they ran on.
+ * @param {any[]} rows - Audit entries
+ * @returns {Map<string,string>} Names by id
+ */
+const useActivityNames = rows => {
+  const names = useNames(rows.map(row => targetId(row)));
+  const nodes = useNodes();
+  return new Map([
+    ...names,
+    ...(nodes ?? []).map(
+      node => /** @type {[string, string]} */ ([node.id, node.name])
+    ),
+  ]);
+};
+
+/** @param {string[]} parts - Its recorded name and who did it, in words
+ * @param {import('../../components/log-table.mjs').LogRow} row - Shown action
+ * @param {string} q - Search */
+const mentions = (parts, { event, description, node }, q) =>
+  [...parts, event, description, node]
+    .join(' ')
+    .toLowerCase()
+    .includes(q.toLowerCase());
 
 /** @param {{receipts:any[],category:string,q:string,names?:string[],hub?:string}} props - Owner history */
 export const Activity = ({ receipts, category, q, names, hub }) => {
@@ -135,6 +156,8 @@ export const Activity = ({ receipts, category, q, names, hub }) => {
     observer.observe(button.current);
     return () => observer.disconnect();
   }, [cursor, error, q, category]);
+  const labels = useActivityNames(rows);
+  const nameOf = useActorText(rows.map(row => row.actor));
   const visible = mergeActivity(rows, receipts, cursor === null).filter(
     row =>
       row &&
@@ -146,17 +169,13 @@ export const Activity = ({ receipts, category, q, names, hub }) => {
       (!hub ||
         !(row.data?.hub ?? row.hub) ||
         (row.data?.hub ?? row.hub) === hub) &&
-      [row.name, row.actor, row.event, row.node]
-        .join(' ')
-        .toLowerCase()
-        .includes(q.toLowerCase())
+      mentions([row.name, nameOf(row.actor)], toLogRow(row, labels), q)
   );
   return html`<section class="stack">
-    <h2>Activity</h2>
     <${ErrorNotice} error=${error} retry=${more} />
-    <${Timeline} rows=${visible} />
-    ${cursor !== null ? html`<button ref=${button} onClick=${more}>Load older activity</button>` : null}
-    ${cursor === null && !visible.length ? 'No matching activity.' : null}
+    ${visible.length > 0 && html`<${Timeline} rows=${visible} names=${labels} />`}
+    ${cursor !== null ? html`<button type="button" class="small" ref=${button} onClick=${more}>Load older activity</button>` : null}
+    ${cursor === null && !visible.length ? html`<${Card}><${Empty} title="No matching activity" /><//>` : null}
   </section>`;
 };
 

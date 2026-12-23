@@ -446,6 +446,12 @@ resource "coder_agent" "main" {
   os   = "linux"
   auth = "azure-instance-identity"
   dir  = "/home/coder"
+  # The agent's token gives neither the owner's Git SSH key nor the tokens of Git hosts linked in Coder.
+  api_key_scope = "no_user_data"
+  # Coder's own command asks for that key first and gives up without it, before it tries one of the person's.
+  env = {
+    GIT_SSH_COMMAND = "ssh"
+  }
   lifecycle {
     precondition {
       condition     = (data.coder_parameter.slack_bot_token.value == "") == (data.coder_parameter.slack_app_token.value == "")
@@ -542,6 +548,11 @@ locals {
     }
     seed = {
       settings = {
+        providers = {
+          perplexity = {
+            enabled = contains([data.coder_parameter.orchestrator.value, data.coder_parameter.swarm.value], "perplexity")
+          }
+        }
         orchestrator = {
           provider = data.coder_parameter.orchestrator.value
           model    = data.coder_parameter.orchestrator_model.value == "" ? null : data.coder_parameter.orchestrator_model.value

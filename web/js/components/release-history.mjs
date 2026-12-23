@@ -12,6 +12,7 @@ import {
 } from '../lib/release-notes.mjs';
 import { status } from '../lib/status.mjs';
 import { hasReleaseNotes } from '../lib/updates.mjs';
+import { IconButton } from './buttons.mjs';
 import { Modal } from './dialog.mjs';
 import { ReleaseNotes } from './release-notes.mjs';
 import { SkeletonText } from './skeleton.mjs';
@@ -110,15 +111,14 @@ export const ReleaseButton = ({ item }) => {
     ? `https://github.com/${repo}/releases`
     : changelogs.get(item.id);
   const versions = [...new Set([item.installed, item.latest])].filter(Boolean);
-  return html`<button
-      class="small ghost"
-      type="button"
+  return html`<${IconButton}
+      icon="logs"
+      label=${`${item.label} release notes`}
+      tooltip="Release notes"
+      description=${null}
       aria-haspopup="dialog"
-      aria-label=${`${item.label} release notes`}
       onClick=${() => setOpen(true)}
-    >
-      Release notes
-    </button>
+    />
     <${Modal}
       open=${open}
       wide

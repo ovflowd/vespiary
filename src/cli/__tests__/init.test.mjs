@@ -9,6 +9,7 @@ import { createAuthModule } from '#api/auth/index.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createIntegrationsModule } from '#integrations/index.mjs';
+import { validateProviderRoles } from '#providers/roles.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -746,12 +747,19 @@ describe('vespiary init --join', () => {
         'gpu',
         '--account',
         'codex=env:OPENAI_KEY',
+        '--account',
+        'perplexity=env:PERPLEXITY_KEY',
         '--project',
         'web=https://example.com/web.git@main',
         '--json',
       ],
       {
-        env: { HOME: temp.dir, NODE_TOKEN: token, OPENAI_KEY: 'sk-sat' },
+        env: {
+          HOME: temp.dir,
+          NODE_TOKEN: token,
+          OPENAI_KEY: 'sk-sat',
+          PERPLEXITY_KEY: 'synthetic-provider-key',
+        },
       }
     );
     assert.equal(result.code, 0, result.stderr);
@@ -760,7 +768,8 @@ describe('vespiary init --join', () => {
     assert.deepEqual(report.seeded.settings, []);
     assert.deepEqual(report.seeded.projects, []);
     assert.deepEqual(report.seeded.people, []);
-    assert.equal(report.seeded.accounts.length, 1);
+    assert.equal(report.seeded.accounts.length, 2);
+    assert.deepEqual(report.settings, ['providers'], 'its key turns it on');
     const hint = report.next.find((/** @type {string} */ step) =>
       step.startsWith('satellites take')
     );
@@ -807,3 +816,64 @@ describe('vespiary init --join', () => {
     await assert.rejects(stat(join(temp.dir, 'o', 'config.yaml')));
   });
 });
+
+for (const role of ['orchestrator', 'swarm']) {
+  it(`opts in to Perplexity when init explicitly selects the ${role} role`, async () => {
+    const temp = await tempDir('vsp-perplexity-');
+    try {
+      const home = join(temp.dir, 'home');
+      const result = await cli(
+        [
+          'init',
+          '--home',
+          home,
+          '--accept-terms',
+          '--non-interactive',
+          '--service',
+          'none',
+          '--listen',
+          '127.0.0.1:0',
+          '--account',
+          'perplexity=env:TEST_PROVIDER_KEY',
+          `--${role}`,
+          'perplexity:anthropic/claude-sonnet-5',
+          '--json',
+        ],
+        { env: { HOME: temp.dir, TEST_PROVIDER_KEY: 'synthetic-provider-key' } }
+      );
+      assert.equal(result.code, 0, result.stderr);
+      assert.ok(result.json().settings.includes('providers'));
+    } finally {
+      await temp.cleanup();
+    }
+  });
+}
+
+for (const role of /** @type {const} */ (['orchestrator', 'swarm'])) {
+  for (const roleFirst of [true, false]) {
+    it(`seeds a Perplexity ${role} with the provider ${roleFirst ? 'last' : 'first'}`, async t => {
+      const daemon = await startTestDaemon();
+      t.after(() => daemon.stop());
+      const { settings } = daemon.services;
+      settings.registerValidator((section, _value, all) =>
+        validateProviderRoles(section, all)
+      );
+      const selection = {
+        [role]: { provider: 'perplexity', model: 'anthropic/claude-sonnet-5' },
+      };
+      const enable = { providers: { perplexity: { enabled: true } } };
+      const imported = await cli(['config', 'import', '-', '--json'], {
+        env: { VESPIARY_SOCKET: daemon.socket },
+        stdin: JSON.stringify({
+          settings: roleFirst
+            ? { ...selection, ...enable }
+            : { ...enable, ...selection },
+        }),
+      });
+      assert.equal(imported.code, 0, imported.stderr);
+      const result = await settings.getAll();
+      assert.equal(result.providers.perplexity.enabled, true);
+      assert.equal(result[role].provider, 'perplexity');
+    });
+  }
+}

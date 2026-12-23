@@ -1,6 +1,8 @@
 import { modelId } from '#config/fields.mjs';
+import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+import { FAILURE_KINDS } from './constants.mjs';
 import { ownBranch } from './job-branch.mjs';
 import { seriesMetrics } from './review/metrics.mjs';
 import { findingsVerdict, structuredVerdict } from './review/reports.mjs';
@@ -48,14 +50,30 @@ export const branchOutcome = metadata => {
  * Include memory outcomes when an executor supplied evidence.
  * @param {Row} row - Job data
  */
-const memoryOutcome = row => ({
-  ...(typeof row.memory_peak === 'string' || typeof row.memory_peak === 'number'
+const memoryOutcome = row =>
+  typeof row.memory_peak === 'string' || typeof row.memory_peak === 'number'
     ? { memoryPeak: Number(row.memory_peak) }
-    : {}),
-  ...(row.failure_kind === 'memory' && {
-    failureKind: /** @type {const} */ ('memory'),
-  }),
-});
+    : {};
+
+/**
+ * What ended the last attempt, if its node knew.
+ * @param {Row} row - Job data
+ * @returns {Pick<Job,'failureKind'>} Its kind, or nothing
+ */
+export const failureKind = ({ failure_kind: stored }) => {
+  const kind = FAILURE_KINDS.find(known => known === stored);
+  return kind ? { failureKind: kind } : {};
+};
+
+/**
+ * Older cancellations kept the recorded actor, which masking would hide.
+ * @param {string} error - Stored error
+ */
+const jobError = error =>
+  error.replace(
+    /^((?:cancelled|queue cleared) by )(token:\S.*)$/s,
+    (_, action, actor) => action + actorName(actor)
+  );
 
 /** Maps the persisted review series onto the job.
  * @param {Row} row - Job data
@@ -115,10 +133,13 @@ export const toJob = row => ({
   leaseNode: row.lease_node ?? null,
   leaseExpiresAt: num(row.lease_expires_at),
   exitCode: num(row.exit_code),
-  error: row.error ? scrubText(row.error, Infinity) : (row.error ?? null),
+  error: row.error
+    ? scrubText(jobError(row.error), Infinity)
+    : (row.error ?? null),
   resultSummary: row.result_summary ?? null,
   pid: num(row.pid),
   ...memoryOutcome(row),
+  ...failureKind(row),
   ...branchOutcome(fromJson(row.metadata, {})),
   ...reviewOutcome(row),
 });
@@ -173,6 +194,7 @@ export function completionOutcome(row, result) {
     'mergeBranch',
     'landedTip',
     'mergeReport',
+    'checkProblems',
     'replay',
     'subjectBody',
   ]) {

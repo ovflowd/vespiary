@@ -139,6 +139,7 @@ const runPass = async (ctx, deps, request) => {
     full: request.full,
     leader: ctx.isLeader(),
     satellite: ctx.config.cluster.mode === 'satellite',
+    isolated: Boolean(ctx.config.executor.agentUser),
     lastFullAt: state.lastFullAt ?? null,
     deps,
     log: ctx.log.child({ component: 'janitor' }),
@@ -300,7 +301,7 @@ export const createJanitorModule = (options = {}) => {
     },
 
     /**
-     * Cancels the scheduled passes; a running one finishes.
+     * Cancels the scheduled passes and waits for a running one.
      *
      * @returns {Promise<void>}
      */
@@ -310,6 +311,8 @@ export const createJanitorModule = (options = {}) => {
       }
 
       timers = [];
+      // Whoever started it hears how it ended.
+      await running?.catch(() => {});
     },
 
     /**

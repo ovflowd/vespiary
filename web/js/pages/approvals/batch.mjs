@@ -1,12 +1,18 @@
 import { useState } from 'preact/hooks';
 
-import { actionDescription } from '../../components/decision-card.mjs';
+import {
+  actionDescription,
+  mayChoose,
+  optionLabel,
+} from '../../components/decision-card.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { LandingChange } from '../../components/landing-change.mjs';
 import { Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { REVIEW_CHOICES } from '../../lib/approvals.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
+import { changeOf, commitsOf, isQuoted } from '../../lib/landing-change.mjs';
 import { focusMoved } from '../../lib/list-focus.mjs';
 import {
   batchDraft,
@@ -18,12 +24,82 @@ import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { signIn } from '../../lib/session.mjs';
 
 /** @import { DecisionOption } from '../../components/decision-card.mjs' */
-/** @typedef {{label:string,action:'approve'|'deny'|'cancel'|'review'|'choose',reviewChoice?:string,option?:string,type?:string}} Command */
+/** @typedef {{label:string,action:'approve'|'deny'|'cancel'|'review'|'choose',reviewChoice?:string,option?:string,type?:string,count?:number}} Command */
 /** @typedef {{ref:string, reason?:string}} Result */
 
 /** @param {any} row - Selected approval
  * @returns {DecisionOption[]} Explicit answers */
 const options = row => (row.kind === DECISION_KIND ? row.detail.options : []);
+
+/** @param {any} row - Selected approval
+ * @param {Command} command - Shared decision
+ * @returns {string|undefined} Why this person cannot take it for this row */
+const refusal = (row, { action, type }) => {
+  if (action === 'approve') {
+    return (
+      row.detail?.landing &&
+      (row.landingDenied ?? 'Choose Land tested commit for it instead')
+    );
+  }
+  return mayChoose(row.landingDenied, type) ? undefined : row.landingDenied;
+};
+
+/** @param {any[]} rows - Snapshot across pages
+ * @param {Command} command - Shared decision
+ * @returns {Command[]} The decision with the rows it covers, or nothing if there are none */
+const offer = (rows, command) => {
+  const count = rows.filter(row => !refusal(row, command)).length;
+  return count ? [{ ...command, count }] : [];
+};
+
+/** @param {any[]} rows - Snapshot across pages
+ * @returns {Command[]} Options with the same effect on every row */
+function sharedChoices(rows) {
+  /** @type {Command[]} */
+  const items = [];
+  for (const { label, action } of options(rows[0])) {
+    const type = action?.type;
+    if (
+      type !== 'reauthorize' &&
+      type !== 'accept_terms' &&
+      rows.every(row =>
+        options(row).some(o => o.label === label && o.action?.type === type)
+      )
+    ) {
+      items.push(
+        ...offer(rows, {
+          action: 'choose',
+          label: optionLabel({ label, action }, rows.some(isQuoted)),
+          option: label,
+          type,
+        })
+      );
+    }
+  }
+  return items;
+}
+
+/** Leave out what this person cannot take or has an unsent note for.
+ * @param {Command} command - Shared decision
+ * @param {any[]} selected - Pending selection
+ * @returns {{ids:string[],skipped:Result[]}} What to submit and why not the rest */
+function eligible(command, selected) {
+  const denied = selected.filter(row => refusal(row, command));
+  const rest = selected.filter(row => !denied.includes(row));
+  const { ids, skipped } = partitionApprovalBatch(
+    new Map(rest.map(row => [row.id, row.ref]))
+  );
+  return {
+    ids,
+    skipped: [
+      ...denied.map(row => ({
+        ref: row.ref,
+        reason: refusal(row, command),
+      })),
+      ...skipped,
+    ],
+  };
+}
 
 /** @param {any[]} rows - Snapshot across pages
  * @returns {Command[]} Only offer a named choice when its effect is shared. */
@@ -38,7 +114,9 @@ function commands(rows) {
   if (!isAdmin()) {
     return items;
   }
-  items.unshift({ label: 'Approve selected', action: 'approve' });
+  items.unshift(
+    ...offer(rows, { label: 'Approve selected', action: 'approve' })
+  );
   if (
     rows.every(row => ![DECISION_KIND, 'approval', 'land'].includes(row.kind))
   ) {
@@ -57,19 +135,7 @@ function commands(rows) {
     }
     items.push({ label: 'Cancel loop', action: 'deny' });
   }
-  for (const { label, action } of options(rows[0])) {
-    const type = action?.type;
-    if (
-      type !== 'reauthorize' &&
-      type !== 'accept_terms' &&
-      rows.every(row =>
-        options(row).some(o => o.label === label && o.action?.type === type)
-      )
-    ) {
-      items.push({ action: 'choose', label, option: label, type });
-    }
-  }
-  return items;
+  return [...items, ...sharedChoices(rows)];
 }
 
 /** @param {any} row - Confirmed approval
@@ -124,9 +190,9 @@ async function submit(command, rows) {
         Decisions cannot be undone. Requests that fail checks stay open.
       </p>
       ${action === 'approve' && html`<p>Each request uses its default option.</p>`}
-      ${reviewChoice === 'land' && html`<p>Accept outstanding findings on these commits and record MINOR follow-ups. The merge queue still needs a fresh approved review of each.</p>`}
+      ${reviewChoice === 'land' && html`<p>Accept outstanding findings on these commits and record the minor ones as follow-ups. The merge queue still needs a fresh approved review of each.</p>`}
       <ul>
-        ${rows.map(row => html`<li key=${row.id}><strong>${row.ref}</strong> ${effect(row, command)}</li>`)}
+        ${rows.map(row => html`<li key=${row.id}><strong>${row.ref}</strong> ${effect(row, command)} ${type === 'land' && html`<${LandingChange} change=${changeOf(row)} commits=${commitsOf(row)} />`}</li>`)}
       </ul>
       ${option && html`<${BatchNote} draft=${draft} required=${required} />`}`,
   });
@@ -160,7 +226,7 @@ export function useApprovalBatch(bulk, reload, focus) {
   /** @param {Command} command - Confirm the snapshot once, preserving local drafts. */
   async function run(command) {
     const selection = new Map(selected.map(row => [row.id, row.ref]));
-    const { ids, skipped } = partitionApprovalBatch(selection);
+    const { ids, skipped } = eligible(command, selected);
     if (!ids.length) {
       setResults(skipped);
       return;
@@ -195,6 +261,7 @@ export function useApprovalBatch(bulk, reload, focus) {
   const actions = commands(selected).map(command => ({
     label: command.label,
     icon: ['deny', 'cancel'].includes(command.action) ? 'close' : 'check',
+    count: command.count,
     /** Confirm and submit this decision. */
     run: () => run(command),
   }));

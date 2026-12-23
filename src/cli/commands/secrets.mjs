@@ -71,9 +71,7 @@ const registerChanges = (io, secrets) => {
     .description('delete a secret');
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, id) => {
-    await ctx.confirm(
-      `Delete ${id}? Settings still referring to it stop working.`
-    );
+    await ctx.confirm(`Delete ${id}? Whatever still uses it stops working.`);
 
     const client = await ctx.client();
 

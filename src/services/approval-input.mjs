@@ -12,7 +12,10 @@ export const createApprovalSchema = z.strictObject({
     .string()
     .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/)
     .refine(
-      id => !/gh[pousr]_|github_pat_|glpat-|glptt-|sk-|xox|xapp-|vsp_/i.test(id)
+      id =>
+        !/gh[pousr]_|github_pat_|glpat-|glptt-|sk-|pplx-|xox|xapp-|vsp_/i.test(
+          id
+        )
     )
     .refine(id => !/[A-Za-z0-9]{20}/.test(id))
     .nullable()

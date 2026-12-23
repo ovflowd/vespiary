@@ -39,6 +39,7 @@ import {
   mutationResult,
 } from './queue-again.mjs';
 import { enqueueActor, rerunActor } from './queue-links.mjs';
+import { nodeRoute } from './queue-node.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -505,5 +506,5 @@ const ROUTES = [
  * @returns {Promise<void>}
  */
 export const registerQueueRoutes = async (app, ctx) => {
-  mountRoutes(app, ctx, ROUTES);
+  mountRoutes(app, ctx, [...ROUTES, nodeRoute]);
 };

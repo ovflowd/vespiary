@@ -83,7 +83,7 @@ export interface KindView {
   /** What the add form says about the kind, under its picker. */
   hint: string;
   /** A note above the facts, such as what an experimental kind is. */
-  Note?: (props: { pool: any }) => Markup;
+  Note?: (props: { pool: any; node?: string }) => Markup;
   /**
    * How the card names a pool's last error. By default it says the text
    * comes from the runner, the untrusted vendor process.

@@ -3,11 +3,14 @@ import { useState } from 'preact/hooks';
 import {
   actionDescription,
   DecisionCard,
+  optionLabel,
 } from '../../components/decision-card.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
+import { LandingChange } from '../../components/landing-change.mjs';
 import { pendingReviews, reviewExisting } from '../../components/terms.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { changeOf, commitsOf, isQuoted } from '../../lib/landing-change.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { signIn } from '../../lib/session.mjs';
@@ -49,30 +52,39 @@ const CredentialDialog = ({ dialog, done }) => {
   <//>`;
 };
 
-/** @param {DecisionOption} option - Selected option
+/** @param {any} approval - The decision
+ * @param {DecisionOption} option - Selected option
  * @param {string} note - Note sent with the choice */
-const confirmNoteAndChoice = (option, note) => {
+const confirmNoteAndChoice = (approval, option, note) => {
   const { action } = option;
+  const landing = action?.type === 'land';
   const effect = actionDescription(action) || option.consequence;
+  const text = note.trim() ? `${effect}\n\nNote: ${note}` : effect;
   return confirmAction({
-    title: option.label,
-    body: note.trim() ? `${effect}\n\nNote: ${note}` : effect,
-    confirmLabel:
-      action?.type === 'land' ? 'Confirm with passkey' : 'Confirm choice',
+    title: optionLabel(option, isQuoted(approval)),
+    body: landing
+      ? html`<div class="stack">
+          <p class="data-string">${text}</p>
+          <${LandingChange}
+            change=${changeOf(approval)}
+            commits=${commitsOf(approval)}
+          />
+        </div>`
+      : text,
+    confirmLabel: landing ? 'Confirm with passkey' : 'Confirm choice',
     danger: action?.type === 'cancel',
   });
 };
 
-/** @param {DecisionOption} option - Choice activated by the owner
- * @param {string} note - Note sent with the choice
+/** @param {{approval:any,option:DecisionOption,note:string}} answer - Decision, the owner's choice and their note
  * @param {(dialog:CredentialRequest)=>void} open - Open the credential dialog */
-const confirmChoice = async (option, note, open) => {
+const confirmChoice = async ({ approval, option, note }, open) => {
   const { action } = option;
   const landing = action?.type === 'land';
   const separateDialog =
     action?.type === 'reauthorize' || action?.type === 'accept_terms';
   if (!separateDialog || note.trim()) {
-    const accepted = await confirmNoteAndChoice(option, note);
+    const accepted = await confirmNoteAndChoice(approval, option, note);
     if (!accepted) {
       return false;
     }
@@ -104,7 +116,7 @@ export const ChooseDecision = ({ approval, check, onDone }) => {
   /** @param {DecisionOption} option - Selected option
    * @param {string} note - Owner's note */
   const choose = async (option, note) => {
-    const accepted = await confirmChoice(option, note, setDialog);
+    const accepted = await confirmChoice({ approval, option, note }, setDialog);
     if (accepted) {
       await api.post(`/approvals/${encodeURIComponent(approval.ref)}/choose`, {
         option: option.label,

@@ -192,6 +192,8 @@ export const PROVIDER_OPERATIONS = [
     id: 'testAccount',
     tag: 'Providers',
     summary: "Check an account's credentials",
+    description:
+      'For Perplexity API keys, checks access to the Agent API model list without making an inference request.',
     roles: ADMIN,
     params: idParams,
     body: 'none',

@@ -6,7 +6,7 @@ import { RowActions } from '../../components/row-actions.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
 import { Badge, Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { sentenceCase } from '../../lib/format.mjs';
+import { plural, sentenceCase } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
@@ -24,6 +24,9 @@ const tones = {
   flat: 'warn',
   diverging: 'danger',
 };
+
+/** How many review loops the card shows. */
+const PREVIEWS = 5;
 
 /** @param {{item:any}} props - Work item and current loop state */
 const Chain = ({ item }) =>
@@ -50,28 +53,27 @@ export function ReviewOverview() {
   return html`<${Card}
     class="overview-reviews"
     title="Review loops"
-    actions=${html`<a class="small" href=${href('/followups')}><span>Follow-ups</span>${data.followUpCount > 0 && html`<${Badge} tone="warn">${data.followUpCount} ${data.followUpCount === 1 ? 'needs' : 'need'} you<//>`}</a>`}
+    actions=${html`<a class="card-link small" href=${href('/followups')}><span>Follow-ups</span>${data.followUpCount > 0 && html`<${Badge} tone="warn">${data.followUpCount} ${data.followUpCount === 1 ? 'needs' : 'need'} you<//>`}</a>`}
   >
-    <p class="small">
-      ${data.stuck} ${data.stuck === 1 ? 'item' : 'items'} stuck,
-      ${data.converging} converging
-    </p>
     ${
       items.length
-        ? html`<ul class="review-chains small">
-            ${items.slice(0, 5).map(item => html`<${Chain} key=${item.id} item=${item} />`)}
-          </ul>`
+        ? html`<p class="small">
+              ${plural(data.stuck, 'item')} stuck, ${data.converging} converging
+            </p>
+            <ul class="review-chains small">
+              ${items.slice(0, PREVIEWS).map(item => html`<${Chain} key=${item.id} item=${item} />`)}
+            </ul>`
         : html`<p class="muted small">No active reviews.</p>`
     }
     ${
       items.length > 0 &&
-      html`<footer class="small">
+      html`<footer class="card-more">
         <button
-          class="ghost small"
+          class="link"
           aria-haspopup="dialog"
           onClick=${() => setExpanded(true)}
         >
-          View all ${items.length}
+          ${items.length > PREVIEWS ? `View all ${items.length}` : 'Open review loops'}
         </button>
       </footer>`
     }

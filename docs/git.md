@@ -1,8 +1,10 @@
 # Git policy
 
-Choose **Settings → Git policy** for defaults. In **Projects**, edit a project and set
-its JSON overrides under **Git policy**. Omit a field to inherit it. Arrays replace
-the default list. Use `{}` to restore inheritance. The MCP tool `git_overview`
+Choose **Settings → Git policy** for defaults. In **Projects**, edit a project and change
+settings under **Git policy**, or use **Edit as JSON** there. A setting you don't change follows
+the defaults, and a changed one is marked and can be reset. A switch keeps what you set, also
+when the default changes later. The pin beside it keeps the value it has now. Arrays replace the
+default list. Use `{}` to restore all defaults. The MCP tool `git_overview`
 returns the effective policy for each project. Admin clients can use `git_policy` to read or change it and `git_cleanup` to preview or confirm cleanup.
 
 ```sh

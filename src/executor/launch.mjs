@@ -1,18 +1,21 @@
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { USAGE_SETTLEMENT_FEATURE } from '#cluster/constants.mjs';
-import { hasErrorCode, VespiaryError } from '#core/errors.mjs';
+import { hasErrorCode, unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 
 import { cleanup, failPreparation } from './cleanup.mjs';
 import { PID_WAIT, STOP_FILE, WRAPPER_LOG_FILE } from './constants.mjs';
 import { configured, installed, supportedProperties } from './controls.mjs';
 import { requestAgent } from './isolation.mjs';
+import { recordWrapper, waitForEnd } from './job-end.mjs';
 import { newTrackedJob, readPid } from './job-files.mjs';
 import { launchWrapper, systemdAvailable } from './launcher.mjs';
 import { POOL_SLICE, startIsolatedLimits } from './pool-cgroup.mjs';
 import { prepare } from './prepare.mjs';
+import { assertServer } from './provider-server.mjs';
 import { watchResources } from './resource-events.mjs';
 import { freshState, saveState } from './state.mjs';
 import { signalStop, stopJob } from './stop.mjs';
@@ -88,9 +91,10 @@ const waitForPid = async (runtime, item, pid) => {
 };
 
 /**
- * Asks the agent launcher to start the wrapper as the agent user, and checks it
- * did. Without a reply the wrapper may still have started: a stop request keeps
- * it from running next to a retry.
+ * Asks the agent launcher to start the wrapper as the agent user. The wrapper
+ * answers and waits: only once the daemon knows its user and control group and
+ * installed its limits may it run anything of the job. Without a reply it may
+ * still have started: a stop request keeps it from running next to a retry.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -101,17 +105,27 @@ const startIsolated = async (runtime, item, env) => {
   const { isolation, flags } = runtime;
   const stopFile = join(runtime.paths.job(item.id).dir, STOP_FILE);
   const { memoryCeiling, memoryEstimate } = item.state.job;
-  const hold = runtime.poolGroup?.broker && memoryCeiling && memoryEstimate;
+  const limited = runtime.poolGroup?.broker && memoryCeiling && memoryEstimate;
   /**
-   * Finish installing limits before the agent launches.
+   * Finish what must be in place before the agent launches.
    * @param {import('./types.d.ts').AgentReply} agent - Waiting wrapper
+   * @returns {Promise<string | undefined>} The key it signs its status with
    */
   const beforeStart = async agent => {
-    if (agent.uid !== flags.agentUid || !memoryCeiling || !memoryEstimate) {
-      throw new VespiaryError(
-        'E_UNAVAILABLE',
-        'invalid isolated agent memory launch'
+    if (agent.uid !== flags.agentUid) {
+      flags.ready = false;
+      throw unavailable(
+        `the agent launcher ran the job as uid ${agent.uid}, not ${flags.agentUid}`
       );
+    }
+    const recorded = await recordWrapper(runtime, item, agent);
+    if (!recorded) {
+      throw unavailable(
+        "cannot tell which processes would be the job's: the launcher did not start its wrapper in a vespiary-agent@.service unit of its own"
+      );
+    }
+    if (!limited) {
+      return item.state.statusKey;
     }
     const enforced = await startIsolatedLimits(
       runtime,
@@ -120,39 +134,26 @@ const startIsolated = async (runtime, item, env) => {
       memoryEstimate
     );
     if (!enforced || item.stopping) {
-      throw new VespiaryError(
-        'E_UNAVAILABLE',
+      throw unavailable(
         'isolated job stopped before its memory controls were installed'
       );
     }
     if (item.limits) {
       item.limits.memoryMax = memoryCeiling;
     }
+
+    return item.state.statusKey;
   };
   let reply;
   try {
     reply = await requestAgent(
       /** @type {string} */ (isolation?.socket),
-      {
-        op: 'launch',
-        jobId: item.id,
-        env,
-        ...(hold && { holdForMemory: true }),
-      },
-      hold ? { beforeStart } : undefined
+      { op: 'launch', jobId: item.id, env, holdForMemory: true },
+      { beforeStart }
     );
   } catch (error) {
     await writeFileAtomic(stopFile, 'no reply\n');
     throw error;
-  }
-
-  if (reply.uid !== flags.agentUid) {
-    flags.ready = false;
-    await writeFileAtomic(stopFile, 'wrong user\n');
-    throw new VespiaryError(
-      'E_UNAVAILABLE',
-      `the agent launcher ran the job as uid ${reply.uid}, not ${flags.agentUid}`
-    );
   }
 
   return {
@@ -241,6 +242,7 @@ const startWrapper = async (
  * job stopped before it started
  */
 const prepareAndStart = async (runtime, item) => {
+  await assertServer(runtime, item.state.job.provider);
   const prepared = await prepare(runtime, item);
   const executor = await runtime.ctx.services.settings.get('executor');
   const launcher = await chooseLauncher(runtime, executor, prepared.env);
@@ -269,9 +271,14 @@ const prepareAndStart = async (runtime, item) => {
     return null;
   }
 
+  // Preparing takes long enough for the server to change.
+  await assertServer(runtime, job.provider);
   item.state.launcher = launcher;
   item.state.phase = 'launched';
   item.state.launchedAt = runtime.ctx.clock.now();
+  if (launcher === 'isolated') {
+    item.state.statusKey = randomBytes(32).toString('hex');
+  }
   await saveState(runtime.paths, item);
   item.pid = await startWrapper(runtime, item, {
     launcher,
@@ -342,7 +349,16 @@ export const launch = async (runtime, job) => {
   try {
     prepared = await prepareAndStart(runtime, item);
   } catch (error) {
-    await failPreparation(runtime, item, error);
+    if (item.finishing) {
+      // Stopped meanwhile: the monitor already ends it.
+      return;
+    }
+
+    item.finishing = true;
+    const ended = await waitForEnd(runtime, item);
+    if (ended) {
+      await failPreparation(runtime, item, error);
+    }
 
     return;
   }

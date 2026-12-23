@@ -215,6 +215,14 @@ describe('cluster schemas', () => {
     }
   });
 
+  it('takes what ended a job, and drops a kind only a newer satellite knows', () => {
+    const body = { jobId: 'j_1', leaseToken: 'lease', error: 'gone' };
+    const known = failBody.parse({ ...body, kind: 'process' });
+    assert.equal(known.kind, 'process');
+    const later = failBody.parse({ ...body, kind: 'from-later' });
+    assert.equal(later.kind, undefined);
+  });
+
   it('refuses a field it does not know, so an older primary refuses a newer satellite', () => {
     assert.equal(leaseBody.safeParse({ fromLater: 1 }).success, false);
     assert.equal(nodeBody.safeParse({ fromLater: 1 }).success, false);

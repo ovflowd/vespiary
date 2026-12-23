@@ -45,9 +45,13 @@ export const ChannelsPanel = () => {
 
   return html`<div class="stack">
     <${SectionHeader}
-      description=${html`Connect WhatsApp, Telegram, Discord or Slack. Options for every channel, like progress level, approvals, attachments and voice notes, are in <a href=${href('/settings/messaging')}>Settings → messaging</a>.`}
+      description=${html`Connect WhatsApp, Telegram, Discord or Slack. Options for every channel, like progress level, approvals, attachments and voice notes, are in <a href=${href('/settings/messaging')}>Settings → Messaging</a>.`}
     >
-      <button type="button" class="primary" onClick=${() => setAdding(true)}>
+      <button
+        type="button"
+        class="small primary"
+        onClick=${() => setAdding(true)}
+      >
         <${Icon} name="plus" />Add channel
       </button>
     <//>

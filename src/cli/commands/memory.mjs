@@ -21,13 +21,13 @@ export const registerMemoryCommands = (io, program) => {
     .description('manage reference memories')
     .argument(
       '<action>',
-      'list, search, create, update, pin, archive, restore, history, approve, reject, delete, export, preview or import'
+      'list, search, create, update, pin, archive, restore, history, approve, reject, merge, delete, export, preview or import'
     )
     .argument('[json]', 'JSON object, @file or - for stdin', '{}')
     .argument('[path]', 'Markdown file or notes folder for preview or import')
     .addHelpText(
       'after',
-      '\nScopes: shared (Shared), project (Projects), person (Mine).\nList or search with {"scope":"project"} for all accessible projects. Add projectId to filter by one project. Creating a project memory requires projectId.\nReview suggestions with list {"status":"pending"}, then approve {"id":"mem_...","revision":"..."} with the revision from the list, or reject {"id":"mem_..."}.\nEarlier texts: history {"id":"mem_..."}, then restore {"id":"mem_...","version":1}. Without a version, restore brings an archived memory back.'
+      '\nScopes: shared (Shared), project (Projects), person (Mine).\nList or search with {"scope":"project"} for all accessible projects. Add projectId to filter by one project. Creating a project memory requires projectId.\nReview suggestions with list {"status":"pending"}, then approve {"id":"mem_...","revision":"..."} with the revision from the list, or reject {"id":"mem_..."}.\nA note that nearly repeats an earlier one has repeats in the list: merge {"id":"mem_...","revision":"...","into":{"id":"mem_...","revision":"..."}} with both revisions.\nEarlier texts: history {"id":"mem_..."}, then restore {"id":"mem_...","version":1}. Without a version, restore brings an archived memory back.'
     );
   bind(io, clientOptions(command), async (ctx, action, arg, path) => {
     const raw = await readValueArg(ctx.io, arg);

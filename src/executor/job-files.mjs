@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { link, readdir, rm, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { createHmac, randomUUID } from 'node:crypto';
+import { link, lstat, readdir, rm, unlink } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 
 import {
   isNotFound,
@@ -25,6 +25,12 @@ import { jobStatusSchema } from './schemas.mjs';
  *   TrackedJob,
  * } from './types.d.ts'
  */
+
+/**
+ * The longest status that is read. A wrapper writes at most 64 Ki characters of
+ * result, of up to six bytes each as JSON, and little else.
+ */
+const STATUS_MAX_BYTES = 1024 * 1024;
 
 /**
  * Whether a file the wrapper wrote belongs to this attempt (files of older
@@ -59,16 +65,52 @@ export const newTrackedJob = (clock, job, state) => ({
 });
 
 /**
- * This attempt's pidfile.
+ * A JSON file of the job's folder. Any job of the agent user can close it to
+ * the daemon or put something else in its place. What cannot be read counts as
+ * missing, so that this job still ends and the ones after it are checked.
+ *
+ * @template T
+ * @param {string} path - The file
+ * @param {TrackedJob} item - The job, which gets the file's name and what is
+ * wrong with it, never what it holds
+ * @returns {Promise<T | null | undefined>} Its contents, null when it is missing
+ * or not valid, undefined when it cannot be read
+ */
+const readJobFile = async (path, item) => {
+  let problem;
+  try {
+    const info = await lstat(path);
+    if (info.isFile() && info.size <= STATUS_MAX_BYTES) {
+      // Whatever is there by now: this follows no link, waits for no pipe and
+      // has a limit of its own.
+      return await readJsonFile(path);
+    }
+
+    problem = info.isFile() ? 'too long' : 'not a regular file';
+  } catch (error) {
+    if (isNotFound(error)) {
+      return null;
+    }
+
+    problem = /** @type {NodeJS.ErrnoException} */ (error).code ?? 'error';
+  }
+
+  item.unreadable = `${basename(path)} (${problem})`;
+
+  return undefined;
+};
+
+/**
+ * What this attempt's pidfile says.
  *
  * @param {Paths} paths - The daemon's paths
  * @param {TrackedJob} item - The job
  * @returns {Promise<PidInfo | null>} The pids, or null when missing or left by
  * another attempt
  */
-export const readPid = async (paths, item) => {
-  /** @type {PidInfo | null} */
-  const info = await readJsonFile(paths.job(item.id).pidfile);
+export const readPidFile = async (paths, item) => {
+  /** @type {PidInfo | null | undefined} */
+  const info = await readJobFile(paths.job(item.id).pidfile, item);
   if (!info || !Number.isInteger(info.pid)) {
     return null;
   }
@@ -77,21 +119,114 @@ export const readPid = async (paths, item) => {
 };
 
 /**
- * This attempt's status.
+ * The pids of this attempt. An isolated job can write the pidfile, so there it
+ * only adds the agent's pid to the wrapper the agent launcher named.
  *
  * @param {Paths} paths - The daemon's paths
  * @param {TrackedJob} item - The job
- * @returns {Promise<JobStatus | null>} The status, or null while it runs (or
- * for a late write by another attempt)
+ * @returns {Promise<PidInfo | null>} The pids, or null when unknown
  */
-export const readStatus = async (paths, item) => {
-  const raw = await readJsonFile(paths.job(item.id).status);
-  const parsed = jobStatusSchema.safeParse(raw);
-  if (!parsed.success) {
+export const readPid = async (paths, item) => {
+  const { launcher, wrapper } = item.state;
+  if (launcher === 'isolated' && !wrapper) {
     return null;
   }
+  const info = await readPidFile(paths, item);
 
-  return ofThisAttempt(parsed.data, item) ? parsed.data : null;
+  return wrapper
+    ? { ...info, pid: wrapper.pid, startTime: wrapper.startTime }
+    : info;
+};
+
+/**
+ * What proves that the wrapper wrote a status.
+ *
+ * @param {object} status - The status
+ * @param {string} key - The key the daemon gave this wrapper
+ * @returns {string} The digest
+ */
+const statusDigest = (status, key) =>
+  createHmac('sha256', key).update(JSON.stringify(status)).digest('hex');
+
+/**
+ * A status as the wrapper writes it: signed when the daemon gave it a key.
+ *
+ * @param {JobStatus} status - The status
+ * @param {string} [key] - The key
+ * @returns {JobStatus & { signature?: string }} What goes into the file
+ */
+export const signStatus = (status, key) =>
+  key ? { ...status, signature: statusDigest(status, key) } : status;
+
+/**
+ * Whether the job's own wrapper wrote a status. It never writes one that cannot
+ * be worked out, such as lists nested too deeply to write them out again.
+ *
+ * @param {object} status - What the file says, without the signature
+ * @param {unknown} signature - The signature in it
+ * @param {string} key - The key the daemon gave the wrapper
+ * @returns {boolean} True when it did
+ */
+const isOwnStatus = (status, signature, key) => {
+  try {
+    return signature === statusDigest(status, key);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether other work is approved, checked or merged on the word of a job.
+ *
+ * @param {ExecJob} job - The job
+ * @returns {boolean} True for reviews, triage and the merge queue's jobs
+ */
+const decides = ({ kind, createdBy }) =>
+  kind === 'review' ||
+  createdBy === 'merge-queue' ||
+  createdBy === 'review-triage';
+
+/**
+ * This attempt's status. An isolated job's counts only with the signature of
+ * its own wrapper. An older daemon gave it no key: such a job ends as it says,
+ * but proves nothing about checks, and one that decides about other work has
+ * to run again.
+ *
+ * @param {Paths} paths - The daemon's paths
+ * @param {TrackedJob} item - The job, which gets why a status does not count
+ * @returns {Promise<JobStatus | null>} The status, or null while it runs (or
+ * for a late write by another attempt, or by anything but the wrapper)
+ */
+export const readStatus = async (paths, item) => {
+  /** @type {(JobStatus & { signature?: string }) | null | undefined} */
+  const raw = await readJobFile(paths.job(item.id).status, item);
+  const { signature, ...status } = raw ?? {};
+  const { job, launcher, statusKey } = item.state;
+  const parsed = jobStatusSchema.safeParse(status);
+  item.statusProblem =
+    raw === undefined
+      ? `its ${item.unreadable} could not be read, so nothing says how it ended`
+      : undefined;
+  if (!parsed.success || !ofThisAttempt(parsed.data, item)) {
+    return null;
+  }
+  if (statusKey && !isOwnStatus(status, signature, statusKey)) {
+    item.forged = true;
+    item.statusProblem =
+      "its status.json did not come from the job's own wrapper, so it does not count";
+    return null;
+  }
+  if (launcher === 'isolated' && !statusKey) {
+    if (decides(job)) {
+      item.statusProblem =
+        'it started before Vespiary was updated, so nothing proves its result and it has to run again';
+      return null;
+    }
+    delete parsed.data.gatePassed;
+    delete parsed.data.mergeReport;
+  }
+
+  return parsed.data;
 };
 
 /**

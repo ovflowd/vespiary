@@ -132,6 +132,10 @@ export function actionFor(item) {
     : { ...pin, global: false, projects: {} };
 }
 
+/** The mark behind its name says that an entry is verified.
+ * @param {string|undefined} status - Publication status */
+const doubt = status => (status === 'verified' ? undefined : status);
+
 /** @param {any} data - Catalog
  * @param {any[]} items - Output */
 function append(data, items) {
@@ -170,7 +174,7 @@ function append(data, items) {
       meta: [
         value.publisher,
         value.version,
-        installed ? 'Installed' : value.status,
+        installed ? 'Installed' : doubt(value.status),
       ]
         .filter(Boolean)
         .join(' · '),

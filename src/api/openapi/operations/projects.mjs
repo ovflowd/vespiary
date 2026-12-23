@@ -30,7 +30,8 @@ export const PROJECTS = [
     id: 'getProject',
     tag: 'Projects',
     summary: 'Read a project',
-    description: 'By id or name.',
+    description:
+      'By id or name. `installCommand` installs its packages, or is null if the clone on this node has no `package.json`.',
     roles: READ,
     projects: 'scoped',
     params: idParams,

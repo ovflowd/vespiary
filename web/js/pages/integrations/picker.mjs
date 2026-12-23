@@ -91,7 +91,7 @@ const ConnectForm = ({ kind, channelIds, onDone, onCancel, onAdded }) => {
     return html`<${SignIn}
       account=${account}
       onClose=${onDone}
-      onDone=${onDone}
+      onDone=${onAdded}
     />`;
   }
 

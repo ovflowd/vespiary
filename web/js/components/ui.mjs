@@ -208,12 +208,26 @@ export const Loaded = ({ loading, skeleton, empty, fallback, children }) => {
   return empty ? fallback : children;
 };
 
+/** A state as the server names it, such as "ok" or "waiting for approval". */
+const STATE_WORDS = /^[a-z][a-z ]*$/;
+
 /**
- * A short label with a tone. With a `detail`, the badge is a button that shows
- * the detail in a tooltip on hover, keyboard focus or a tap, and screen readers
- * read it as the badge's description: use it for what explains the state but
- * would make a table cell tall. An `icon` takes the dot's place, so a state reads
- * without its colour.
+ * A state reads like every other label, while a tag keeps its own spelling.
+ * @param {Markup} children - A badge's text
+ * @returns {Markup} The text, capitalised when it is a bare state
+ */
+const stateLabel = children => {
+  const [text, ...rest] = toChildArray(children);
+  return typeof text === 'string' && !rest.length && STATE_WORDS.test(text)
+    ? sentenceCase(text)
+    : children;
+};
+
+/**
+ * A short label with a tone: text, never a button. A `detail` explains the
+ * state in a tooltip on hover or a tap, and screen readers read it after the
+ * label. One that warns also takes a Tab stop, so the keyboard shows why too.
+ * An `icon` takes the dot's place, so a state reads without its colour.
  *
  * @param
  * {{ tone?: Tone, plain?: boolean, icon?: string, children: Markup, detail?: Markup, title?: string }}
@@ -229,10 +243,18 @@ export const Badge = ({
   title,
 }) => {
   const names = classes('badge', tone, plain && 'plain', icon && 'iconic');
-  const content = icon ? html`<${Icon} name=${icon} />${children}` : children;
+  const label = plain ? children : stateLabel(children);
+  const content = icon ? html`<${Icon} name=${icon} />${label}` : label;
   if (detail) {
-    return html`<${Tooltip} content=${detail}>
-      <button type="button" class=${names}>${content}</button>
+    const warns = tone === 'warn' || tone === 'danger';
+    return html`<${Tooltip}
+      content=${detail}
+      description=${null}
+      focusable=${warns}
+    >
+      <span class=${`${names} explained`} tabindex=${warns ? 0 : undefined}
+        >${content}<span class="sr-only">, ${detail}</span></span
+      >
     <//>`;
   }
 
@@ -254,14 +276,8 @@ export const Badge = ({
  */
 const HintBadge = ({ names, hint, visible, children }) => {
   const [ref, clipped] = useTruncated(hint);
-  const show = !visible || clipped;
-  return html`<${Tooltip} content=${show && hint} toggleOnClick=${false}
-    ><span
-      class=${names}
-      ref=${visible ? ref : undefined}
-      tabindex=${show ? 0 : undefined}
-      >${children}</span
-    ><//
+  return html`<${Tooltip} content=${(!visible || clipped) && hint}
+    ><span class=${names} ref=${visible ? ref : undefined}>${children}</span><//
   >`;
 };
 
@@ -300,10 +316,8 @@ export const Time = ({ at, title, exact, compact }) => {
     return html`<span class="muted">unknown date</span>`;
   }
 
-  return html`<${Tooltip}
-    content=${title ?? dateTime(at)}
-    toggleOnClick=${false}
-    ><time tabindex="0" datetime=${date.toISOString()}
+  return html`<${Tooltip} content=${title ?? dateTime(at)}
+    ><time datetime=${date.toISOString()}
       >${exact ? dateTime(at) : ago(at, compact)}</time
     ><//
   >`;
@@ -347,7 +361,7 @@ export const Meter = ({ label, value, detail, max = 100 }) => {
  * @returns {Markup} The bar and the percentage
  */
 export const ShareBar = ({ label, value }) =>
-  html`<div class="share-bar">
+  html`<div class="portion-bar">
     <progress max="100" value=${value} aria-label=${label}></progress>
     <span class="muted small">${pct(value)}</span>
   </div>`;
@@ -435,12 +449,40 @@ const TableContent = ({
   </table>`;
 
 /**
+ * Lets the keyboard scroll a table that is wider than its box and has nothing
+ * else to focus. A ref callback, so the table needs no hooks.
+ *
+ * @param {HTMLElement} box - The scroll container
+ * @returns {() => void} Stops watching it
+ */
+const scrollable = box => {
+  /** Makes the box a stop of its own only while it is the only way. */
+  const sync = () => {
+    const scrolls = box.scrollWidth > box.clientWidth;
+    const reached = box.querySelector('a[href], button, input, select');
+    if (scrolls && !reached) {
+      box.tabIndex = 0;
+    } else {
+      box.removeAttribute('tabindex');
+    }
+  };
+  const observer = new ResizeObserver(sync);
+  observer.observe(box);
+  for (const table of box.querySelectorAll('table')) {
+    observer.observe(table);
+  }
+  sync();
+
+  return () => observer.disconnect();
+};
+
+/**
  * A data table with an accessible caption, inside a scroll container.
  *
  * @param
  * {{ footer?: Markup, caption: Markup, columns: (Column | null)[], busy?: boolean, paging?: import('./paging.mjs').Paging | null, detail?: boolean, card?: boolean, class?: string, children: Markup }}
  * props - Caption, column headers (null ones are skipped), `card` to sit in a
- * card of its own edge to edge, the wrapper's classes otherwise, and the rows
+ * card of its own edge to edge, the wrapper's classes, and the rows
  * @returns {Markup} The table
  */
 export const DataTable = ({
@@ -473,7 +515,10 @@ export const DataTable = ({
     detail=${detail}
     >${children}<//
   >`;
-  const table = html`<div class=${card ? 'card flush table-wrap' : wrapper}>
+  const frame = card
+    ? classes('card flush table-wrap', wrapper !== 'table-wrap' && wrapper)
+    : wrapper;
+  const table = html`<div ref=${scrollable} class=${frame}>
     ${busy ? html`<${LoadingStatus} label=${busyLabel} />` : null}
     ${footer ? html`<div class="page-scroll">${content}</div>` : content}
     ${footer}

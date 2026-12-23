@@ -35,6 +35,7 @@ it(
       '--die-with-parent',
       '--unshare-user',
       '--unshare-pid',
+      '--new-session',
       '--cap-drop',
       'ALL',
       '--ro-bind',

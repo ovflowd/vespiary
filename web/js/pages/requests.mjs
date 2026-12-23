@@ -5,10 +5,10 @@ import { openConversation } from '../components/chat/dock.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { FormActions, TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
-import { FilterBar } from '../components/list-controls.mjs';
 import { readPage, usePagination } from '../components/pagination.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { Tabs } from '../components/tabs.mjs';
+import { Toggletip } from '../components/tooltip.mjs';
 import {
   Card,
   Empty,
@@ -18,11 +18,12 @@ import {
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { chatAvailable } from '../lib/chat.mjs';
+import { plural, sentenceCase } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { composerKey, requestDraft } from '../lib/request-drafts.mjs';
 import { isAdmin, isProjectLimited, rights } from '../lib/rights.mjs';
-import { location, navigate, setQuery } from '../lib/router.mjs';
+import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
 import { status as dashboardStatus } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
@@ -34,24 +35,33 @@ export { RequestList };
 
 /** @import { Markup } from '../types.d.ts' */
 
+/** What waits for the orchestrator is the rest of `waiting`. */
 const QUEUE_TABS = [
   { id: 'waiting', label: 'Waiting' },
   { id: 'human', label: 'Needs you' },
-  { id: 'agent', label: 'Orchestrator' },
   { id: 'answered', label: 'Answered' },
   { id: 'closed', label: 'Closed' },
 ];
-const WAITING = new Set(['waiting', 'human', 'agent']);
+const WAITING = new Set(['waiting', 'human']);
 
 /** @param {{reload:()=>Promise<void>}} props - Refresh after cleanup */
 const Cleanup = ({ reload }) => {
   /** Ask the daemon to recheck the job status before closing. */
   const close = async () => {
     const { closed } = await api.post('/requests/close-obsolete', {});
-    toast(`Closed ${closed} obsolete requests.`, 'ok');
+    toast(`Closed ${plural(closed, 'obsolete request')}.`, 'ok');
     await reload();
   };
-  return html`<${ActionButton} onClick=${close}>Close all obsolete<//>`;
+  return html`<${Toggletip}
+    label="More actions"
+    icon=${html`<${Icon} name="more" />`}
+    triggerClass="icon"
+    closeOnSelect
+  >
+    <${ActionButton} class="small ghost" onClick=${close}
+      ><${Icon} name="close" />Close obsolete requests<//
+    >
+  <//>`;
 };
 
 /**
@@ -168,7 +178,8 @@ export const RequestsPage = ({ id }) => {
 
   const { list, items, anchor, footer } = useRequests(group);
   const waiting = WAITING.has(group);
-  return html`<${PageHeader}
+  return html`<div class="stack requests-page" data-open=${Boolean(id)}>
+    <${PageHeader}
       title="Requests"
       description=${
         isProjectLimited()
@@ -176,8 +187,8 @@ export const RequestsPage = ({ id }) => {
           : 'Messages to the orchestrator from people and agents, and its answers.'
       }
     >
-      ${isAdmin() && waiting && html`<${Cleanup} reload=${list.reload} />`}
       <${MessageButton} />
+      ${isAdmin() && waiting && html`<${Cleanup} reload=${list.reload} />`}
     <//>
     <${RequestBacklog} count=${dashboardStatus.value?.requests.behind} />
     <${RequestToolbar} group=${group} counts=${list.data?.groups} />
@@ -188,55 +199,32 @@ export const RequestsPage = ({ id }) => {
       items=${items}
       anchor=${anchor}
       footer=${footer}
-    />`;
+    />
+  </div>`;
 };
 
 /** @param {{group:string, counts?:Record<string,number>}} props - Active queue and totals */
 const RequestToolbar = ({ group, counts }) => {
-  const tabs = QUEUE_TABS.map(({ id: key, label }) => ({
-    id: key,
-    label: `${key === 'human' && !isAdmin() ? 'Needs an owner' : label} (${counts?.[key] ?? '–'})`,
-  }));
-  return html`
-    <div class="request-toolbar control-row">
-      <${FilterBar} label="Request filters">
-        <${Tabs}
-          label="Request queue"
-          value=${group}
-          onChange=${selectQueue}
-          tabs=${tabs}
-        />
-        ${
-          WAITING.has(group) &&
-          html`<div class="request-wait small muted">
-            Waiting for
-            <div role="group" aria-label="Waiting for">
-              ${[
-                ['waiting', 'Anyone'],
-                ['agent', 'Orchestrator'],
-                ['human', isAdmin() ? 'Me' : 'An owner'],
-              ].map(
-                ([key, label]) =>
-                  html`<button
-                    type="button"
-                    aria-pressed=${String(group === key)}
-                    onClick=${() => selectQueue(key)}
-                  >
-                    ${label} (${counts?.[key] ?? '–'})
-                  </button>`
-              )}
-            </div>
-          </div>`
-        }
-      <//>
-    </div>
-  `;
+  const tabs = QUEUE_TABS.map(({ id: key, label }) => {
+    const name = key === 'human' && !isAdmin() ? 'Needs an owner' : label;
+    return {
+      id: key,
+      label: WAITING.has(key) ? `${name} (${counts?.[key] ?? '–'})` : name,
+    };
+  });
+  return html`<div class="request-toolbar control-row">
+    <${Tabs}
+      label="Request queue"
+      value=${group}
+      onChange=${selectQueue}
+      tabs=${tabs}
+    />
+  </div>`;
 };
 
 /** @param {{group:string, counts?:Record<string,number>}} props - Active filter and queue totals */
 const EmptyRequests = ({ group, counts }) => {
   const human = isAdmin() ? 'you' : 'an owner';
-  const target = group === 'human' ? human : 'the orchestrator';
   const waiting = WAITING.has(group);
   const other = ['waiting', 'answered', 'closed'].find(key => counts?.[key]);
   return html`<${Empty}
@@ -244,9 +232,9 @@ const EmptyRequests = ({ group, counts }) => {
     title=${waiting ? 'No waiting requests' : `No ${group} requests`}
   >
     <p>
-      ${waiting ? `No requests are waiting for ${group === 'waiting' ? 'anyone' : target}.` : `There are no requests in the ${group} queue.`}
+      ${waiting ? `No request is waiting for ${group === 'waiting' ? 'anyone' : human}.` : `${sentenceCase(group)} requests are listed here.`}
     </p>
-    ${other && other !== group && html`<button type="button" onClick=${() => selectQueue(other)}>Clear filter</button>`}
+    ${other && other !== group && html`<button type="button" class="small" onClick=${() => selectQueue(other)}>Show ${other} requests</button>`}
   <//>`;
 };
 
@@ -254,15 +242,8 @@ const EmptyRequests = ({ group, counts }) => {
  * @param {ReturnType<typeof useRequests> & {group:string,id?:string}} props - Selected page and thread
  */
 const RequestPanel = ({ group, id, list, items, anchor, footer }) => {
-  const placeholder = list.loading
-    ? html`<${SkeletonCard} label="" />`
-    : html`<${Card}
-        ><${Empty} title="Pick a request"
-          >Its conversation and a reply box appear here.<//
-        ><//
-      >`;
-  const showDetail = Boolean(list.loading || id || items.length);
-  return html` <div
+  const { query } = location.value;
+  return html`<div
     role="tabpanel"
     id=${`panel-${group}`}
     aria-labelledby=${`tab-${group}`}
@@ -285,13 +266,14 @@ const RequestPanel = ({ group, id, list, items, anchor, footer }) => {
         <//><//
       >
       ${
-        showDetail &&
-        html`<div>
-          ${
-            id
-              ? html`<${RequestDetail} id=${id} onChanged=${list.reload} />`
-              : placeholder
-          }
+        id &&
+        html`<div class="stack">
+          <a
+            class="request-back"
+            href=${href(`/requests${query.size ? `?${query}` : ''}`)}
+            ><span aria-hidden="true">‹</span> Back to requests</a
+          >
+          <${RequestDetail} id=${id} onChanged=${list.reload} />
         </div>`
       }
     </div>

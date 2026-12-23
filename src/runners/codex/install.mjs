@@ -21,6 +21,7 @@ import {
   renderCodexPolkitRule,
   renderCodexResetUnit,
   renderCodexUnit,
+  renderCodexUserSliceDropIn,
 } from './units.mjs';
 
 /**
@@ -188,9 +189,13 @@ const userSteps = manifest => {
 };
 
 /**
- * The directories: each CODEX_HOME readable by its user only, each config
- * directory written by the daemon and read by its instance, and the
- * pairing output for the daemon alone.
+ * The directories: each home readable by its user only, each config
+ * directory written by the daemon and read by its instance, and the pairing
+ * and sign-in output for the daemon alone. Each is made in a directory of
+ * root's; an instance's units make the CODEX_HOME in its home as its user.
+ *
+ * The output directory is root's and made anew. The files in it are the
+ * daemon's, which reads and empties them.
  *
  * @param {CodexManifest} manifest - The install
  * @param {InstallOptions} options - The install
@@ -207,16 +212,51 @@ const dirSteps = (manifest, options) => {
     dir(join(layout.root, 'work'), 'root', 'root', 0o755),
     dir(join(layout.root, 'config'), 'root', 'root', 0o755),
     dir(layout.logsDir, 'root', daemon, 0o750),
-    dir(layout.outDir, daemon, daemon, 0o700),
+    run('the output of an install from before goes', [
+      'rm',
+      '-rf',
+      '--',
+      layout.outDir,
+    ]),
+    dir(layout.outDir, 'root', daemon, 0o750),
+    ...manifest.instances
+      .flatMap(({ n }) => [layout.pairOut(n), layout.loginOut(n)])
+      .map(path =>
+        run('systemd writes it, the daemon reads and empties it', [
+          'install',
+          '-T',
+          '-o',
+          daemon,
+          '-g',
+          daemon,
+          '-m',
+          '600',
+          '/dev/null',
+          path,
+        ])
+      ),
     ...manifest.instances.flatMap(instance => [
       dir(layout.home(instance.n), instance.user, instance.user, 0o700),
-      dir(layout.codexHome(instance.n), instance.user, instance.user, 0o700),
       dir(layout.work(instance.n), instance.user, instance.user, 0o700),
       // setgid: files the daemon writes take the instance's group.
       dir(layout.config(instance.n), daemon, instance.user, 0o2750),
     ]),
   ];
 };
+
+/**
+ * A drop-in on each instance user's slice.
+ *
+ * @param {CodexManifest} manifest - The install
+ * @returns {InstallStep[]} The steps
+ */
+const sliceSteps = manifest =>
+  manifest.instances.map(({ uid }) =>
+    file(
+      join(SYSTEMD_DIR, `user-${uid}.slice.d`, 'vespiary-codex.conf'),
+      renderCodexUserSliceDropIn()
+    )
+  );
 
 /**
  * Every step of `vespiary install runners --kind codex`, in order. Running
@@ -265,6 +305,7 @@ export const planCodexInstall = given => {
         join(SYSTEMD_DIR, `${CODEX_RESET_UNIT}@.service`),
         renderCodexResetUnit(manifest)
       ),
+      ...sliceSteps(manifest),
       file(
         CODEX_POLKIT_RULE,
         renderCodexPolkitRule(manifest, options.vespiaryUser)

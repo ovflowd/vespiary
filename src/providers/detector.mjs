@@ -59,6 +59,7 @@ const cacheKey = (settings, providers) =>
     providers.opencode?.command,
     settings.env,
     settings.url,
+    settings.serverUser,
     settings.model,
   ]);
 

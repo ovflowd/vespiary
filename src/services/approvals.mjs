@@ -1,4 +1,5 @@
 import { can, projectResource } from '#access/index.mjs';
+import { actorName } from '#core/actors.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 
 import { create } from './approval-create.mjs';
@@ -139,7 +140,7 @@ const assertMayDecide = async (deps, approval, decision) => {
 
   if (!can(decision, 'job.approve', projectResource(project))) {
     throw forbidden(
-      `${decision.by} may not decide approvals ${project ? `for ${project.name}` : 'outside their projects'}`
+      `${actorName(decision.by)} may not decide approvals ${project ? `for ${project.name}` : 'outside their projects'}`
     );
   }
 };
@@ -206,6 +207,10 @@ const approveSelected = (deps, id, batch, actor) =>
     let option;
     if (isDecision(approval)) {
       const detail = decisionDetail(approval);
+      if (detail.landing) {
+        // Its default only closes the request and lands nothing.
+        throw conflict('Choose Land tested commit for this request instead');
+      }
       const selected = detail.options.find(
         item => item.label === detail.default
       );

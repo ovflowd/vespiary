@@ -229,10 +229,6 @@ const guardUndrain = async (ctx, request) => {
     return;
   }
 
-  // The route's own admin check runs after this hook: run it first, so no
-  // one else learns of the update from the answer.
-  await requireAdmin()(request);
-
   const { id } = validate(idParams, request.params, 'params');
   await assertMayUndrain(ctx, id);
 };

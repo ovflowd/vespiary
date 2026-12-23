@@ -15,6 +15,7 @@ import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { humanize, SECTION_DESCRIPTIONS } from '../lib/settings-labels.mjs';
 import {
   searchSettings,
+  settingPaths,
   settingsIndex,
   settingsPath,
 } from '../lib/settings-search.mjs';
@@ -32,6 +33,15 @@ import { SetupAdvanced } from './setup/action.mjs';
 
 /** No search: nothing is marked. */
 const NO_MATCHES = new Set();
+
+/** @param {ReturnType<typeof useSectionTabs>} tabs - The form shown
+ * @returns {string[]} How the command line reads it and sets each of its values */
+const sectionCommands = ({ path, target }) => [
+  `vespiary config get ${path}`,
+  ...settingPaths(target.schema, path).map(
+    key => `vespiary config set ${key} <value>`
+  ),
+];
 
 /**
  * The editor of the open section, or a note when there is no such section.
@@ -72,18 +82,13 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
       label=${`Loading ${humanize(current)}`}
     />`;
   }
-  const commands = [
-    `vespiary config get ${tabs.path}`,
-    `vespiary config set ${tabs.path}.<key> <value>`,
-  ];
-
   return html`<${Card}
       title=${current === 'mergeQueue' ? 'Merge queue defaults' : humanize(current)}
-      actions=${html`<${CliCommands} commands=${commands} />`}
+      actions=${html`<${CliCommands} commands=${sectionCommands(tabs)} />`}
     >
       <p class="muted">
         ${SECTION_DESCRIPTIONS[current] ?? ''}
-        ${current === 'cluster' ? html`<a href=${href('/tunnel')}>View Tunnel</a>` : null}
+        ${current === 'cluster' ? html`${' '}<a href=${href('/tunnel')}>View Tunnel</a>` : null}
       </p>
       ${
         matches && !here && matches.sections.size > 0

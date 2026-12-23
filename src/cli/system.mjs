@@ -55,9 +55,10 @@ export const which = async (name, env) => {
  * reaches the unit at its next start, else the running binary itself.
  *
  * @param {NodeJS.ProcessEnv} env - The environment whose PATH is searched
+ * @param {string} [node] - Another binary than the running one, links resolved
  * @returns {Promise<string>} The binary
  */
-export const stableNodePath = async env => {
+export const stableNodePath = async (env, node = process.execPath) => {
   const dirs = (env.PATH ?? '').split(delimiter).filter(dir => isAbsolute(dir));
 
   for (const dir of dirs) {
@@ -70,12 +71,12 @@ export const stableNodePath = async env => {
       continue;
     }
 
-    if (real === process.execPath && candidate !== real) {
+    if (real === node && candidate !== real) {
       return candidate;
     }
   }
 
-  return process.execPath;
+  return node;
 };
 
 /**

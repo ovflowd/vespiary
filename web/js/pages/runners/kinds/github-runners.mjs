@@ -2,19 +2,20 @@ import { ActionButton } from '../../../components/buttons.mjs';
 import { Icon } from '../../../components/icons.mjs';
 import { useWindowedList } from '../../../components/paging.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
+import { RowCards } from '../../../components/row-cards.mjs';
 import { SkeletonRow } from '../../../components/skeleton.mjs';
 import {
   ACTIONS_COLUMN,
-  DataTable,
   ErrorNotice,
   StateBadge,
   Time,
 } from '../../../components/ui.mjs';
 import { api } from '../../../lib/api.mjs';
-import { bytes, DASH, duration } from '../../../lib/format.mjs';
+import { bytes, DASH, duration, sentenceCase } from '../../../lib/format.mjs';
 import { useResource } from '../../../lib/hooks.mjs';
 import { html } from '../../../lib/html.mjs';
-import { DrainButton } from '../slots.mjs';
+import { useNames } from '../../security/names.mjs';
+import { DrainButton, UnitCell } from '../slots.mjs';
 
 /** @import { Markup } from '../../../types.d.ts' */
 /** @import { UnitsProps } from '../types.d.ts' */
@@ -51,15 +52,17 @@ const ranFor = job =>
  * Where a GitHub pool's credential comes from: a git account, its own
  * secret, or none.
  *
- * @param {any} pool - The pool
- * @returns {string} The text
+ * @param {{ pool: any }} props - The pool
+ * @returns {Markup} The text
  */
-const credentialText = pool => {
-  if (pool.options.account) {
-    return `git account ${pool.options.account}`;
+const Credential = ({ pool }) => {
+  const { account } = pool.options;
+  const names = useNames([account ?? null]);
+  if (account) {
+    return `Git account ${names.get(account) ?? ''}`;
   }
 
-  return pool.hasSecret ? `set (version ${pool.secretVersion})` : 'none';
+  return pool.hasSecret ? `Set (version ${pool.secretVersion})` : 'None';
 };
 
 /**
@@ -80,12 +83,12 @@ export const githubFacts = pool => {
     ['Jobs', `${status.busy ?? 0} of ${pool.instances} runners`],
     [
       'Runner',
-      html`${status.runner?.version ?? 'not cached yet'}${
+      html`${status.runner?.version ?? 'Not cached yet'}${
         until ? html` (no jobs after <${Time} at=${until} />)` : ''
       }`,
     ],
-    ['Credential', credentialText(pool)],
-    ['Problems', (status.problems ?? []).join(', ') || 'none'],
+    ['Credential', html`<${Credential} pool=${pool} />`],
+    ['Problems', (status.problems ?? []).join(', ') || 'None'],
   ];
 };
 
@@ -97,20 +100,24 @@ export const githubFacts = pool => {
  * @returns {Markup} The table
  */
 export const GithubRunnerTable = ({ pool, run }) =>
-  html`<${DataTable}
+  html`<${RowCards}
     caption=${`Runners of ${pool.name}`}
-    columns=${['Slot', 'State', 'Runner', 'Job', 'For', 'Memory', ACTIONS_COLUMN]}
+    columns=${['Slot', 'State', 'Runner', 'Job', 'For', { label: 'Memory', class: 'wide-only' }, ACTIONS_COLUMN]}
   >
     ${(pool.slots ?? []).map((/** @type {any} */ slot) => {
       const status = slot.status ?? {};
 
       return html`<tr>
-        <td>${slot.n}</td>
-        <td><${StateBadge} state=${status.state} /></td>
-        <td><code>${status.runnerName ?? DASH}</code></td>
-        <td><${JobLink} job=${status.job} /></td>
-        <td>${ranFor(status.job)}</td>
-        <td>${status.memoryBytes ? bytes(status.memoryBytes) : DASH}</td>
+        <${UnitCell} unit="slot" n=${slot.n} />
+        <td class="row-state"><${StateBadge} state=${status.state} /></td>
+        <td data-label="Runner">
+          ${status.runnerName ? html`<code>${status.runnerName}</code>` : DASH}
+        </td>
+        <td data-label="Job"><${JobLink} job=${status.job} /></td>
+        <td data-label="For" class="nowrap">${ranFor(status.job)}</td>
+        <td data-label="Memory" class="nowrap wide-only">
+          ${status.memoryBytes ? bytes(status.memoryBytes) : DASH}
+        </td>
         <${ActionsCell}>
           <${DrainButton} slot=${slot} run=${run} />
           ${
@@ -137,7 +144,7 @@ export const JobHistory = ({ jobs }) => {
   const { items, paging } = useWindowedList(jobs, '', 20);
   return jobs.length === 0
     ? html`<p class="small">No jobs yet.</p>`
-    : html`<${DataTable}
+    : html`<${RowCards}
         paging=${paging}
         caption="Recent jobs"
         columns=${['Started', 'Slot', 'Job', 'For', 'Result']}
@@ -145,12 +152,12 @@ export const JobHistory = ({ jobs }) => {
         ${items.map(
           job =>
             html`<tr>
-              <td><${Time} at=${job.startedAt} /></td>
-              <td>${job.slot}</td>
-              <td><${JobLink} job=${job} /></td>
-              <td>${ranFor(job)}</td>
-              <td>
-                ${job.result}${job.cancelledBy ? ` (${job.cancelledBy})` : ''}
+              <td data-label="Started"><${Time} at=${job.startedAt} /></td>
+              <td data-label="Slot">${job.slot}</td>
+              <th scope="row"><${JobLink} job=${job} /></th>
+              <td data-label="For" class="nowrap">${ranFor(job)}</td>
+              <td class="row-state">
+                ${sentenceCase(job.result ?? DASH)}${job.cancelledBy ? ` (${job.cancelledBy})` : ''}
               </td>
             </tr>`
         )}

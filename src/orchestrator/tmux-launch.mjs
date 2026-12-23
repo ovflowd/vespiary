@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
+import { lstat, readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { writeJsonAtomic } from '#core/fs.mjs';
+import { isNotFound, writeJsonAtomic } from '#core/fs.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
 import { emptyPrompt } from './pane.mjs';
@@ -32,9 +33,22 @@ export const lastStart = (runtime, provider) =>
  * @returns {Promise<void>}
  */
 export const saveStart = async (runtime, provider, start) => {
-  await runtime.kvSet(`started:${runtime.nodeId}:${provider}`, start);
+  await runtime.kvSet(`started:${runtime.nodeId}:${provider}`, {
+    ...start,
+    groupWrites: false,
+  });
   await runtime.kvSet(`pane:${runtime.nodeId}`, provider);
 };
+
+/**
+ * Whether jobs can change what a session makes, as with an earlier release.
+ *
+ * @param {OrchestratorRuntime} runtime - The shared runtime
+ * @param {any} started - How the session was started
+ * @returns {boolean} True when it has to start again
+ */
+export const isOpenSession = ({ ctx }, started) =>
+  Boolean(ctx.config.executor?.agentUser) && started?.groupWrites !== false;
 
 /**
  * What runs in a pane this daemon did not start. A saved change waits for a
@@ -156,21 +170,68 @@ export const startTmuxSession = async (
     paths.run,
     `orchestrator-${randomBytes(8).toString('hex')}.env.json`
   );
-  await writeJsonAtomic(envFile, env, { mode: 0o600 });
   const dir = transcriptDir(adapter.id, env, runtime.dir);
   let cursor = null;
   if (dir) {
     cursor = await startCursor(dir);
   }
 
-  await tmux.newSession({
-    width: settings.console.defaultSize.columns,
-    height: settings.console.defaultSize.rows,
-    cwd: runtime.dir,
-    argv: [...launcher, envFile, invocation.command, ...invocation.args],
-  });
+  try {
+    await writeJsonAtomic(envFile, env, { mode: 0o600 });
+    await tmux.newSession({
+      width: settings.console.defaultSize.columns,
+      height: settings.console.defaultSize.rows,
+      cwd: runtime.dir,
+      argv: [...launcher, envFile, invocation.command, ...invocation.args],
+    });
+  } catch (error) {
+    // Nothing runs that would read and delete it.
+    await unlink(envFile).catch(() => {});
+    throw error;
+  }
 
   return cursor;
+};
+
+/**
+ * Removes the environment files, with a credential and a token in them, that
+ * a start left when the machine or the daemon died before the launcher read
+ * one: an orchestrator's or a sign-in's. Only those from before the daemon's
+ * start, so one being started keeps its file. Never throws, since the daemon
+ * has to start all the same.
+ *
+ * @param {string} runDir - The daemon's `run` folder
+ * @param {number} before - The daemon's start, in ms
+ * @returns {Promise<{ removed: number, failed: string[] }>} How many it
+ * removed, and the names of those it could not
+ */
+export const wipeLeftoverEnvFiles = async (runDir, before) => {
+  /** @type {string[]} */
+  const failed = [];
+  let removed = 0;
+  const names = await readdir(runDir).catch(() => []);
+  // `.<name>.<random>.tmp` is one that was being written.
+  for (const name of names.filter(entry =>
+    /^\.?(?:orchestrator|login)-[\da-f]+\.env\.json(?:\.[\da-f]+\.tmp)?$/.test(
+      entry
+    )
+  )) {
+    const file = join(runDir, name);
+    try {
+      const info = await lstat(file);
+      if (info.mtimeMs < before) {
+        await unlink(file);
+        removed += 1;
+      }
+    } catch (error) {
+      // The launcher deletes a file it has read.
+      if (!isNotFound(error)) {
+        failed.push(name);
+      }
+    }
+  }
+
+  return { removed, failed };
 };
 
 /** A hook refresh must not destroy an adopted Codex draft.

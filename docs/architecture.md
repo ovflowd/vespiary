@@ -15,7 +15,8 @@ orchestrator agent and starts one process per job.
   through ([mcp.md](mcp.md#oauth)): the metadata under `/.well-known/`, client registration (rate
   limited, at most 200 clients), the token and revocation endpoints, and the consent page at
   `/oauth/authorize`, which approves only for a passkey session. `/metrics` is open to requests made
-  directly from this host and needs a read token from anywhere else.
+  directly from this host, until `listen.trustProxy`, `instance.publicUrl` or `dashboard.origins`
+  says that people reach it some other way. Then, and from anywhere else, it needs a read token.
   The dashboard has no build step. At start the daemon reads its files and serves them below
   `/assets/<digest>/`, named after their content, so browsers keep them for a year. `index.html` is
   checked on every visit. It carries the import map, allowed by hash in the
@@ -149,7 +150,9 @@ For each job, the executor:
 
 Jobs are not children of the daemon, so they keep running when it stops, and it resumes watching
 them when it starts. A job that died in between finishes from its `status.json`, or fails as
-retryable without one. In a container, a restart ends the jobs and the queue gives them back.
+retryable without one. With an agent user, a job finishes only when
+[no process of its unit is left](security.md#agent-user). In a container, a restart ends the jobs and
+the queue gives them back.
 
 A project's worktrees share one repository, so one job can break the next, for example by running
 `git config` with an inherited `GIT_DIR` or by a shallow fetch. The executor snapshots the
@@ -265,7 +268,10 @@ On either screen, the guard acts the same way:
   since `accounts add --cli-login` enables it before anyone signs in. With a CLI-login account, that
   is when its login file was written after the sign-in screen appeared (`vespiary accounts login`
   finished) and the screen still shows on the next pass, so a session someone signs in to through
-  `orchestrator attach` is not restarted under them. A login written before a daemon restart needs
+  `orchestrator attach` is not restarted under them. A sign-in from the dashboard or with
+  `vespiary accounts login`, a passed account test and a new credential on the orchestrator's node
+  need no second look and no 5 minutes: the session that waits for that account restarts at once,
+  or as soon as its prompt holds no unsent text. A login written before a daemon restart needs
   `vespiary orchestrator restart` on a full sign-in screen. A session whose account was disabled or
   deleted counts as one without an account. A session on an API key or token is restarted once that
   credential is replaced. While its own account is on a usage limit or cooling down, the session

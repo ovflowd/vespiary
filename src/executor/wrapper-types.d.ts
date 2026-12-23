@@ -40,6 +40,8 @@ export type StatusReason =
 export interface JobStatus {
   gatePassed?: boolean;
   mergeReport?: string[];
+  /** Why a check could not run, or an empty text, in the same order. */
+  checkProblems?: string[];
   resourceError?: string;
   memoryPeak?: number;
   /** The launch this status belongs to. */
@@ -129,6 +131,8 @@ export interface CollectedText {
   resultText: string | null;
   /** Text since the last tool call. */
   streamText: string;
+  /** The last text event alone. */
+  lastText: string;
   /** From the agent or the wrapper, so it does not mean that the run failed. */
   lastError: string | null;
   /** The agent's last word on the run was an error event. */
@@ -141,6 +145,8 @@ export interface CollectedText {
 export interface CollectedOutput {
   sessionId: string | null;
   finalText: string;
+  /** The agent's last message, for an agent that reports each as one event. */
+  lastText: string;
   lastError: string | null;
   isError: boolean;
   usage: UsageEntry[];
@@ -178,6 +184,7 @@ export type JobFiles = ReturnType<Paths['job']>;
 /** One exec wrapper run, from the launch the daemon wrote. */
 export interface WrapperRun {
   mergeReport?: string[];
+  checkProblems?: string[];
   spec: LaunchSpec;
   files: JobFiles;
   /** What the wrapper's files get: group-readable when it runs as the agent user. */
@@ -187,6 +194,8 @@ export interface WrapperRun {
   parseOutputLine: (line: string) => ProviderEvent | null;
   /** The provider, when the launch names a known one. */
   adapter: ProviderAdapter | null;
+  /** Folders whose sockets lead out of a review's sandbox. */
+  hidden?: string[];
 }
 
 /** The agent's streams, and the collector its stdout goes to. */

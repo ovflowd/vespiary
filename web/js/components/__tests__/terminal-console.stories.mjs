@@ -212,12 +212,20 @@ export const Fallback = {
   },
 };
 
-const states = ['idle', 'working', 'needs_login', 'stale', 'stopped'];
+/** One orchestrator in each state, by its name. */
+const STATES = {
+  main: 'idle',
+  web: 'working',
+  docs: 'needs_login',
+  infra: 'stale',
+  night: 'stopped',
+};
+const names = Object.keys(STATES);
 /** @param {boolean} expanded - Render all five disclosures open */
 const cards = expanded => ({
   beforeEach: () => {
     const real = api.stream;
-    for (const id of states) {
+    for (const id of names) {
       localStorage.setItem(
         `vespiary.console.person_story.${id}`,
         expanded ? 'open' : 'closed'
@@ -236,14 +244,14 @@ const cards = expanded => ({
     };
     return () => {
       api.stream = real;
-      for (const id of states) {
+      for (const id of names) {
         localStorage.removeItem(`vespiary.console.person_story.${id}`);
       }
     };
   },
   render: () =>
     html`<div class="stack">
-      ${states.map(state => html`<${PaneSnapshot} id=${state} item=${{ state, model: 'Claude Sonnet 5.5' }} />`)}
+      ${Object.entries(STATES).map(([name, state]) => html`<${PaneSnapshot} id=${name} item=${{ state, model: 'Claude Sonnet 5.5' }} />`)}
     </div>`,
 });
 export const Collapsed = cards(false);
@@ -253,7 +261,7 @@ export const Paused = {
   ...cards(true),
   render: () =>
     html`<${PaneSnapshot}
-      id="idle"
+      id="main"
       item=${{ state: 'idle', model: 'Claude Sonnet 5.5' }}
     />`,
   play: async ({ canvasElement }) => {
@@ -271,14 +279,14 @@ export const Blocked = {
   ...cards(false),
   render: () =>
     html`<${PaneSnapshot}
-      id="stale"
+      id="infra"
       item=${{ state: 'stale', doctor: { blocked: true, blockedReason: 'draft in prompt' } }}
     />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText(/draft in prompt/)).toBeVisible();
     await expect(
-      canvas.getByText('vespiary orchestrators attach stale')
+      canvas.getByText('vespiary orchestrators attach infra')
     ).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Copy attach command' })

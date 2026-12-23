@@ -357,6 +357,12 @@ export class OrchestratorRuntime {
       return;
     }
 
+    if (next === 'starting') {
+      // What the last session waited for or failed on says nothing now.
+      this.lastError = null;
+      this.lastObservation = { ...this.lastObservation, screen: null };
+    }
+
     const previous = this.state;
     this.state = next;
     this.stateSince = this.clock.now();
@@ -508,6 +514,7 @@ export class OrchestratorRuntime {
       });
     }
 
+    await this.services.usage.noteDefaultRun(source, entries);
     await this.#countToday(entries);
   }
 

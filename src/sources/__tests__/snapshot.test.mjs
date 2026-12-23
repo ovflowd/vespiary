@@ -234,6 +234,41 @@ for (const [label, kind] of Object.entries(KINDS)) {
   });
 }
 
+describe('file remote snapshots after a job', () => {
+  it('holds what was pulled, whatever the job left in the repository', async () => {
+    await using server = await createFakeRemote();
+    await using base = await mkdtempDisposable(join(tmpdir(), 'snap-'));
+    await seed(server.dir);
+    const repoDir = join(base.path, 'repos', 'site');
+    const input = {
+      home: base.path,
+      project: 'site',
+      repoDir,
+      remote: fakeRemote({ ...KINDS.sftp.remote, root: 'site' }),
+      credentials: KINDS.sftp.credentials,
+      tools: server.tools,
+      git,
+      sync: { exclude: ['cache'] },
+      force: true,
+      clock,
+    };
+    await pullSnapshot(input);
+    const { headCommit } = await jobCommit(repoDir, base.path);
+    for (const args of [
+      ['update-ref', 'refs/heads/vespiary/source', headCommit],
+      ['read-tree', headCommit],
+      ['update-index', '--assume-unchanged', 'index.html'],
+    ]) {
+      await git.run(args, { cwd: repoDir });
+    }
+    const { commit } = await pullSnapshot(input);
+    const page = await git.run(['show', `${commit}:index.html`], {
+      cwd: repoDir,
+    });
+    assert.equal(page, '<h1>hi</h1>\n');
+  });
+});
+
 describe('file remote host keys', () => {
   it('fails, without reading anything, when the server key is not the pin', async () => {
     await using server = await createFakeRemote();

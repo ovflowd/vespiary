@@ -124,11 +124,11 @@ export const FadesOnlyWhenScrolling = {
         <${Tabs}
           label="Integrations"
           tabs=${SECTIONS}
-          value="git"
+          value=${SECTIONS[0].id}
           onChange=${() => {}}
         />
       </div>
-      <${TabPanel} id="git"><p>The Git integrations.</p><//>`,
+      <${TabPanel} id=${SECTIONS[0].id}><p>The first section.</p><//>`,
   play: async ({ canvasElement }) => {
     const [fits, scrolls] = /** @type {HTMLElement[]} */ ([
       ...canvasElement.querySelectorAll('[role="tablist"]'),

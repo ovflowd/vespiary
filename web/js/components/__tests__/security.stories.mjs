@@ -68,12 +68,12 @@ const fits = async ({ canvasElement }) => {
     await expect(row.querySelectorAll('[data-label]')).toHaveLength(
       headers.length
     );
-    if (window.innerWidth < 600) {
-      await expect(getComputedStyle(row).display).toBe('grid');
-    }
+    await expect(getComputedStyle(row).display).toMatch(
+      window.innerWidth < 600 ? /^(grid|flex)$/ : /^table-row$/
+    );
   }
   for (const box of canvasElement.querySelectorAll(
-    '.security-table, .data-cell'
+    '.people-table, .security-table, .data-cell'
   )) {
     await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
   }
@@ -91,9 +91,11 @@ export const LongData = {
     await expect(
       root.querySelector('.badge ~ .badge')
     ).toHaveAccessibleDescription(entry.data.purpose);
-    await expect(
-      root.querySelector(`a[href="#/jobs/${job}"]`)
-    ).toHaveTextContent('Build release');
+    await waitFor(() =>
+      expect(root.querySelector(`a[href="#/jobs/${job}"]`)).toHaveTextContent(
+        'Build release'
+      )
+    );
     await expect(
       root.querySelector('a[href="#/integrations/git"]')
     ).toHaveTextContent('Release bot');
@@ -115,10 +117,11 @@ export const QueueReferences = {
     const cells = root.querySelectorAll('.data-cell');
     await waitFor(() => expect(cells[1]).toHaveTextContent('Build release'));
     await waitFor(() => expect(cells[0]).toHaveTextContent('Public API'));
-    await expect(cells[0]).toHaveTextContent(job);
     await expect(cells[1]).toHaveTextContent('Public API');
-    await expect(cells[2]).toHaveTextContent(project);
-    await expect(cells[2]).toHaveTextContent(job);
+    // An id without a name stays in the details.
+    await expect(root.innerText).not.toContain(job);
+    await expect(root.innerText).not.toContain(project);
+    await expect(root).toHaveTextContent('Job enqueue');
   },
 };
 
@@ -135,6 +138,8 @@ export const LongAction = {
   },
   play: async context => {
     await fits(context);
+    // Which record it was is in the details.
+    await expect(context.canvasElement.innerText).not.toContain(account);
     for (const code of context.canvasElement.querySelectorAll('code')) {
       await expect(getComputedStyle(code).whiteSpace).toBe('nowrap');
     }
@@ -189,9 +194,7 @@ export const ArbitraryLabels = {
     for (const row of Array.from(root.querySelectorAll('tbody tr')).slice(1)) {
       await expect(row.querySelector('a')).toBeNull();
       await expect(row).not.toHaveTextContent('Build release');
-      await expect(row.querySelector('.badge')).toHaveTextContent(
-        `label=${job}`
-      );
+      await expect(row.querySelector('.badge')).toBeNull();
     }
   },
 };
@@ -206,8 +209,9 @@ export const RawEvidence = {
     );
 
     await expect(root.innerText).not.toContain(account);
+    // The details below hold the recorded id. The row has only its name.
     const accountLink = root.querySelector('a[href="#/integrations/git"]');
-    await expect(accountLink).toHaveAccessibleDescription(account);
+    await expect(accountLink).not.toHaveAccessibleDescription();
     const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
       undefined
     );
@@ -330,15 +334,18 @@ export const TokenCreators = {
   play: async ({ canvasElement: root }) => {
     await waitFor(() => expect(root).toHaveTextContent('by Ana Pereira'));
     await fits({ canvasElement: root });
+    if (window.innerWidth < 600) {
+      for (const row of root.querySelectorAll('tbody tr')) {
+        await expect(row.getBoundingClientRect().height).toBeLessThan(120);
+      }
+    }
     const cells = [...root.querySelectorAll('[data-label="Created"]')];
     await expect(cells[1]).toHaveTextContent('by the CLI');
     await expect(
       cells.map(cell => cell.textContent?.includes('Unknown'))
     ).toEqual([false, false, false, false, true, false]);
-    await expect(
-      within(root).getByRole('button', { name: 'Unknown' })
-    ).toHaveAccessibleDescription(
-      'Made before Vespiary recorded who creates tokens. Revoke it if nobody needs it.'
+    await expect(within(root).getByText('Unknown')).toHaveTextContent(
+      'Unknown, Made before Vespiary recorded who creates tokens. Revoke it if nobody needs it.'
     );
   },
 };
@@ -366,20 +373,12 @@ export const ScopedTokens = {
     await expect(rows[0]).not.toHaveTextContent('Build release');
     await expect(rows[0]).toHaveTextContent(`job ${job}`);
     await expect(rows[1]).not.toHaveTextContent(job);
-    await expect(
-      rows[1].querySelector('a')?.getAttribute('aria-description')
-    ).toContain(job);
     for (const [index, row] of rows.entries()) {
       const id = `t_01ma4x5v3pxxekvtdmf97${index}`;
 
       await expect(/** @type {HTMLElement} */ (row).innerText).not.toContain(
         id
       );
-      await expect(
-        index
-          ? row.querySelector('.token-name')?.getAttribute('aria-description')
-          : row.querySelector('.token-name + .tooltip')?.textContent
-      ).toContain(id);
       await expect(row.querySelector('.actions-cell')).toHaveAttribute(
         'data-label',
         'Actions'
@@ -457,9 +456,6 @@ export const DuplicatePeople = {
           `#/people?person=${id}`
         )
       );
-      await expect(row.querySelector('th a')).toHaveAccessibleDescription(
-        new RegExp(id)
-      );
       await expect(row.querySelector('.actions-cell')).toHaveAttribute(
         'data-label',
         'Actions'
@@ -501,7 +497,7 @@ const signOutWithDraft = action => ({
     });
     await userEvent.click(button);
     if (action === 'Sign out everywhere') {
-      const dialog = within(document.body).getByRole('dialog');
+      const dialog = within(document.body).getByRole('alertdialog');
       await userEvent.click(
         within(dialog).getByRole('button', { name: action })
       );
@@ -521,7 +517,7 @@ export const EverywhereSignOut = signOutWithDraft('Sign out everywhere');
 export const ForbiddenLookup = {
   beforeEach: () => {
     const get = spyOn(api, 'get').mockImplementation(async path => {
-      if (path === '/jobs?view=summary&limit=200') {
+      if (path.startsWith('/jobs?')) {
         throw new Error('Forbidden');
       }
       if (path === '/git/accounts') {
@@ -539,5 +535,27 @@ export const ForbiddenLookup = {
     const link = root.querySelector(`a[href="#/jobs/${job}"]`);
     await expect(link).toHaveTextContent('Job');
     await expect(link).toHaveAccessibleDescription(new RegExp(entry.actor));
+  },
+};
+
+/** The details keep the id of the passkey.
+ * @type {StoryObj<typeof AuditTable>} */
+export const PasskeyTarget = {
+  args: {
+    entries: [
+      {
+        ...entry,
+        actor: 'passkey:Laptop',
+        action: 'auth.passkey.add',
+        target: 'kQ3vN8xWm2ZbT7yLr5pHs9dGf4jCe6aU1oIiEwRtYuA',
+        data: { label: 'Phone', person: 'Jordan' },
+      },
+    ],
+  },
+  play: async ({ canvasElement: root }) => {
+    await expect(root.querySelector('[data-label="Target"]')).toHaveTextContent(
+      /^Phone$/
+    );
+    await expect(root.innerText).not.toContain('kQ3vN8');
   },
 };

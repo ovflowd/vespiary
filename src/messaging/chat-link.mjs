@@ -70,7 +70,7 @@ export const linkAccount = async (deps, inbound, code) => {
     await replyTo(
       deps,
       inbound,
-      'Usage: `/link <code>` with the code from Vespiary.'
+      'Usage: `/link <code>` with the code from Vespiary, written by you and not forwarded.'
     );
 
     return;

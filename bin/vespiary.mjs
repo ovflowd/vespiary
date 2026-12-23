@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 
+// Keeps Node's debugger closed, also where the unit starts this file without
+// the flag for it.
+process.on('SIGUSR1', () => {});
+
 /**
  * Ends the process at once. Only this entry point may, so the CLI and the
  * daemon get it passed in.

@@ -2,6 +2,7 @@ import { InvalidArgumentError } from 'commander';
 
 import { SESSION_COOKIE, SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { invalid } from '#core/errors.mjs';
+import { agoInWords } from '#core/time.mjs';
 
 import { enc, intArg } from '../arguments.mjs';
 import { LOOPBACK_URL_HOSTS } from '../constants.mjs';
@@ -25,7 +26,9 @@ export const registerMerge = (io, program) => {
   registerPolicy(io, merge);
   registerReconcile(io, merge);
   for (const action of MERGE_ACTIONS) {
-    const cmd = merge.command(action).description(`${action} merge queue`);
+    const cmd = merge
+      .command(action)
+      .description(DESCRIPTIONS[action] ?? `${action} merge queue`);
     if (action !== 'ls') {
       cmd.argument('<id>', 'job or project ID');
     }
@@ -119,7 +122,14 @@ const MERGE_ACTIONS = [
   'automatic',
   'manual',
   'fix',
+  'retry-failed',
+  'remove-failed',
 ];
+/** @type {Record<string,string>} */
+const DESCRIPTIONS = {
+  'retry-failed': 'retry every failed entry of a project queue',
+  'remove-failed': 'remove every failed entry from a project queue',
+};
 
 /** @param {Io} io - Streams
  * @param {Command} merge - Queue command */
@@ -180,19 +190,24 @@ function registerReconcile(io, merge) {
     });
   });
 }
-/** @typedef {{batchWith?:string[],attempt?:number,limit?:number,gate?:{attempts:number,limit?:number}}} Progress */
-/** @param {string} label - What repeats
- * @param {number} count - Used attempts
- * @param {number|undefined} max - Budget */
-const used = (label, count, max) =>
-  `[${label} ${count}${max ? ` of ${max}` : ''}]`;
+/** @typedef {{landingDenied?:string,batchWith?:string[],work?:import('#git/entry-work.mjs').Work,tries?:import('#git/entry-work.mjs').Tries}} Progress */
+/** @param {NonNullable<Progress['work']>} work - Job of the queue
+ * @returns {string} What it is, how far it got and which job it is */
+function job({ job: id, text, since, note }) {
+  const ms = since === undefined ? 0 : Date.now() - since;
+  const age = ms < 60_000 ? '' : agoInWords(ms);
+  const time = age && `, ${age.replace(/ ago$/, '')}`;
+  return `[${text}${time} · ${id}]${note ? ` ${note}` : ''}`;
+}
 /** @param {Progress} entry - Queue entry
- * @returns {string[]} Other members of its batch and used attempts */
-function notes({ batchWith, attempt, limit, gate }) {
+ * @returns {string[]} Other members of its batch, the job that works on it, used tries and who has to approve it */
+function notes({ batchWith, work, tries, landingDenied }) {
+  const limit = tries?.limit ? ` of ${tries.limit}` : '';
   return [
     batchWith?.length ? `[batch with ${batchWith.join(', ')}]` : '',
-    attempt ? used('attempt', attempt, limit) : '',
-    gate?.attempts ? used('check repair', gate.attempts, gate.limit) : '',
+    tries ? `[try ${tries.used}${limit}]` : '',
+    work ? job(work) : '',
+    landingDenied ?? '',
   ].filter(Boolean);
 }
 /** @param {Array<{name:string,base:string,paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string} & Progress>}>} lanes - Dashboard response */

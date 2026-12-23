@@ -135,6 +135,7 @@ export const inboundOf = ({ person, messageId, text, uploads, at }) => ({
   sender: { platformId: person.id, displayName: person.name },
   text,
   attachments: uploads.map(attachmentOf),
+  forwarded: [],
   quoted: null,
   mentionsBot: false,
   at,

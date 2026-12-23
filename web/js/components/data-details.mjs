@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { DASH, plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { humanize } from '../lib/settings-labels.mjs';
 import { CopyButton, IconButton } from './buttons.mjs';
 import { Modal } from './dialog.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
@@ -89,9 +90,10 @@ export const withoutRedacted = value => {
  * string, a number or a boolean.
  *
  * @param {unknown} data - The record's data
+ * @param {number} [limit] - The most fields to return
  * @returns {[string, string][]} Up to two keys and their values as text
  */
-export const dataSummary = data => {
+export const dataSummary = (data, limit = SUMMARY_FIELDS) => {
   if (!isRecord(data)) {
     return [];
   }
@@ -121,7 +123,7 @@ export const dataSummary = data => {
 
       return [/** @type {[string, string]} */ ([key, shown])];
     })
-    .slice(0, SUMMARY_FIELDS);
+    .slice(0, limit);
 };
 
 /**
@@ -189,10 +191,11 @@ export const DataTree = ({ data, depth = 0 }) => {
  * table keeps one line per row.
  *
  * @param
- * {{ data: unknown, title: string, name: string, facts?: Markup, summaryLabel?: (key:string,value:string)=>Markup|undefined, record?: Record<string,unknown> }}
+ * {{ data: unknown, title: string, name: string, facts?: Markup, summaryLabel?: (key:string,value:string)=>Markup|null|undefined, record?: Record<string,unknown> }}
  * props - The data, the modal's title, the button's accessible name (which
- * row it opens, such as "Details of job.cancel"), and what the modal shows
- * about the row before its data
+ * row it opens, such as "Details of Job cancel"), what the modal shows about
+ * the row before its data, and what to say instead of a field: its name when
+ * it has one, null to leave it to the modal
  * @returns {Markup} The summary and its modal
  */
 export const DataCell = ({
@@ -214,8 +217,18 @@ export const DataCell = ({
   }
 
   const shown = open ? withoutRedacted(data) : { value: data, hidden: 0 };
+  const badges = dataSummary(shown.value, Infinity)
+    .flatMap(([key, value]) => {
+      const label = summaryLabel?.(key, value);
+      return label === null
+        ? []
+        : html`<${Badge} plain title=${value}
+            >${label ?? `${humanize(key)}: ${value}`}<//
+          >`;
+    })
+    .slice(0, SUMMARY_FIELDS);
   return html`<span class="data-cell">
-    ${dataSummary(shown.value).map(([key, value]) => html`<${Badge} plain=${true} title=${value}>${key}=${summaryLabel?.(key, value) ?? value}<//>`)}
+    ${badges}
     <${IconButton} label=${name} icon="info" onClick=${() => setOpen(true)} />
     <${Modal}
       open=${open}

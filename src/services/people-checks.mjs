@@ -1,5 +1,6 @@
 import { invalid, conflict, notFound } from '#core/errors.mjs';
 
+import { landingApprovers, rememberLost } from './landing-approvers.mjs';
 import { fromJson } from './utils.mjs';
 
 /** @import { Person, ServiceDeps } from './types.d.ts' */
@@ -173,25 +174,12 @@ export const assertOwnerLeft = async (deps, person, roles) => {
 };
 
 /**
- * How many passkeys belong to owners: the ones that sign in as an admin.
- *
- * @param {ServiceDeps} deps - The store
- * @returns {Promise<number>} The owners' passkeys
- */
-const ownerPasskeys = async ({ store }) => {
-  const rows = await store.all(
-    'SELECT p.roles FROM webauthn_credentials c JOIN people p ON p.id = c.person_id'
-  );
-
-  return rows.filter(row => fromJson(row.roles, []).includes('owner')).length;
-};
-
-/**
  * Runs a change and refuses it, inside its transaction, when it leaves no
  * owner with a passkey where one had one: nobody could then manage the
  * dashboard from it. The dashboard's changes use it; the CLI's socket need
  * not, since it can always make a new invite, so a change without a `what`
- * just runs.
+ * just runs. Owners who lose their access this way count as approvers of
+ * landings for another day.
  *
  * @template T
  * @param {ServiceDeps} deps - The store
@@ -200,19 +188,17 @@ const ownerPasskeys = async ({ store }) => {
  * @returns {Promise<T>} What the change returned
  */
 export const keepingOwnerAccess = async (deps, what, change) => {
-  if (!what) {
-    return change();
-  }
-
-  const before = await ownerPasskeys(deps);
+  const before = await landingApprovers(deps);
   const result = await change();
-  const after = await ownerPasskeys(deps);
+  const after = await landingApprovers(deps);
 
-  if (before > 0 && after === 0) {
+  if (what && before.length > 0 && after.length === 0) {
     throw conflict(
       `${what} would leave no owner with a passkey, and nobody could manage the dashboard: give an owner a passkey first, or do it on the server with the CLI`
     );
   }
+
+  await rememberLost(deps, before, after);
 
   return result;
 };

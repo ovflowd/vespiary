@@ -12,6 +12,7 @@ import { triagePrompt } from '#src/review/triage.mjs';
 import { MAX_PRIORITY } from '../constants.mjs';
 import { latestReview } from '../merge-policy.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
+import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
 import { matchesReview } from './children.mjs';
 import { independentReviewer } from './convergence.mjs';
@@ -25,7 +26,7 @@ import { retireParked, save } from './state.mjs';
  * overriding the normal lease-time availability checks.
  * @param {Context} ctx - Current work
  * @param {import('./prompts.mjs').Round|undefined} prior - Original reviewer */
-async function reviewer({ deps, project, work }, prior) {
+async function reviewer({ deps, project, root, work }, prior) {
   if (!prior) {
     return;
   }
@@ -47,7 +48,7 @@ async function reviewer({ deps, project, work }, prior) {
       { swarm, providers },
       project.providerOverrides,
       spec,
-      work.nodeAffinity
+      nextNode(root, work)
     );
     const provider = providerId.parse(target.provider);
     if (accounts.some(account => account.provider === provider)) {
@@ -192,7 +193,7 @@ async function enqueueChild(ctx, kind) {
       },
       prompt,
       labels: work.labels.filter(label => !project.labels.includes(label)),
-      nodeAffinity: work.metadata.pushed ? work.nodeAffinity : work.leaseNode,
+      nodeAffinity: nextNode(ctx.root, work),
       priority: fix
         ? Math.min(MAX_PRIORITY, Math.max(1, work.priority + 1))
         : work.priority,

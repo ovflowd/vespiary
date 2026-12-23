@@ -49,6 +49,9 @@
   color: var(--text);
   text-decoration: none;
 }
+.stack-step .badge {
+  margin-inline: 0.35rem 0;
+}
 .stack-step small {
   display: block;
   color: var(--muted);
@@ -56,7 +59,7 @@
 .stack-step:not(:last-child)::after {
   content: '';
   position: absolute;
-  inset-inline-start: 1rem;
+  inset-inline-start: 1.2rem;
   top: 2rem;
   bottom: -0.5rem;
   border-left: 1px solid var(--border);
@@ -71,7 +74,12 @@
 a.stack-step:hover {
   background: var(--surface-2);
 }
-.stack-step > :nth-child(2) {
+.stack-step > :first-child {
+  flex: none;
+  width: 1rem;
+  text-align: center;
+}
+.stack-step > span:nth-child(2) {
   min-width: 0;
   flex: 1;
 }
@@ -137,7 +145,6 @@ a.stack-step:hover {
   }
 }
 .relations-body,
-.relation-actions,
 .related-job {
   display: grid;
   gap: 0.5rem;
@@ -154,32 +161,26 @@ a.stack-step:hover {
   margin-inline-end: 0;
 }
 .relation-actions {
-  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
-}
-.relation-actions > button,
-.stack-actions > button {
-  white-space: nowrap;
-}
-.stack-actions {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  flex-wrap: wrap;
 }
-.stack-actions + .job-stack {
-  margin-top: 0.5rem;
+@media (max-width: 36rem) {
+  .relation-actions {
+    flex-wrap: nowrap;
+  }
+  .relation-actions > button:not(.icon) {
+    flex: 0 1 auto;
+    padding-inline: 0.5rem;
+  }
 }
 .relations-body > .disclosure {
   padding-top: 0.5rem;
   border-top: 1px solid var(--border);
 }
-.stack-disclosure > summary {
-  padding-inline-start: 0;
-}
 .stack-disclosure > .disclosure-body {
   padding: 0;
 }
-.job-header-context,
-.job-relation-list > li {
+.job-header-context {
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -211,26 +212,119 @@ a.stack-step:hover {
   display: grid;
   gap: 0.25rem;
 }
+/* As wide as its longest line needs, within these limits. */
+dialog.job-relations {
+  width: fit-content;
+  min-width: min(26rem, calc(100vw - 2rem));
+  max-width: min(52rem, calc(100vw - 2rem));
+  scroll-padding-top: 4rem;
+}
+.job-relations > .dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 0;
+}
+/* A long list scrolls below the title. */
+.job-relations > .dialog-body > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 0.9rem 0.4rem;
+  background: var(--surface);
+}
+.job-relations h3 {
+  margin: 0 0 0.15rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
 .job-relation-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  margin: 0;
   padding: 0;
   list-style: none;
+  font-size: 0.85rem;
 }
 .job-relation-list > li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 11.5rem;
-  gap: 0.75rem;
-  padding-block: 0.35rem;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding-block: 0.25rem;
 }
-.job-relation-list > li > :last-child {
+.job-relation-state {
+  display: inline-flex;
+  margin-inline-end: 0.5rem;
+  color: var(--muted);
+}
+.job-relation-state[data-tone='ok'] {
+  color: var(--ok);
+}
+.job-relation-state[data-tone='info'] {
+  color: var(--info);
+}
+.job-relation-state[data-tone='warn'] {
+  color: var(--warn);
+}
+.job-relation-state[data-tone='danger'] {
+  color: var(--danger);
+}
+.job-relation-name,
+.job-relation-notes {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.job-relation-name > :not(.single-value) {
+  flex: none;
+}
+.job-relation-notes {
+  grid-column: 3;
+  justify-content: end;
+  margin-inline-start: 1rem;
+  white-space: nowrap;
+}
+.job-relation-notes > .badge {
+  margin-inline-end: 0;
+}
+.job-relation-time {
+  grid-column: 4;
+  margin-inline-start: 1rem;
   text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-@media (max-width: 30rem) {
-  .job-relation-list > li {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.1rem 0.75rem;
+@media (max-width: 36rem) {
+  .job-relation-list {
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
-  .job-relation-list > li > :last-child {
-    grid-column: 1 / -1;
-    text-align: start;
+  .job-relation-list > li {
+    align-items: start;
+  }
+  .job-relation-state {
+    height: 1lh;
+    align-items: center;
+  }
+  .job-relation-name {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .job-relation-name > .single-value {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .job-relation-notes {
+    grid-area: 2 / 2;
+    justify-content: start;
+    margin-inline-start: 0;
+  }
+  .job-relation-time {
+    grid-area: 1 / 3;
+    margin-inline-start: 0.75rem;
   }
 }

@@ -1,15 +1,8 @@
 import { hash } from 'node:crypto';
-import { chmod, lstat, readdir, rm } from 'node:fs/promises';
+import { chmod, lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { isNotFound } from '#core/fs.mjs';
-
-const STAGED_FILES = new Set([
-  'auth.json',
-  '.credentials.json',
-  'config.json',
-  'config.toml',
-]);
+import { removeTree } from './remove-tree.mjs';
 
 /**
  * @param {string} base - Job scratch path
@@ -22,11 +15,10 @@ export const attemptScratch = (base, attempt) =>
 /**
  * Restore owner access top down, skipping links and ordinary files.
  *
- * @param {string} path - Scratch entry
- * @param {boolean} [root] - Whether this is the attempt directory
+ * @param {string} path - Folder nobody else changes meanwhile
  * @returns {Promise<void>}
  */
-const unlock = async (path, root = false) => {
+export const unlock = async path => {
   const stat = await lstat(path);
   if (!stat.isDirectory()) {
     return;
@@ -35,22 +27,6 @@ const unlock = async (path, root = false) => {
     await chmod(path, (stat.mode & 0o777) | 0o700);
   }
   const entries = await readdir(path, { withFileTypes: true });
-  // Remove staged secrets before touching the potentially large export.
-  if (root) {
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !entry.name.startsWith('account-')) {
-        continue;
-      }
-      const account = join(path, entry.name);
-      await chmod(account, 0o700);
-      const files = await readdir(account, { withFileTypes: true });
-      for (const file of files) {
-        if (!file.isDirectory() && STAGED_FILES.has(file.name)) {
-          await rm(join(account, file.name), { force: true });
-        }
-      }
-    }
-  }
   for (const entry of entries) {
     if (entry.isDirectory()) {
       await unlock(join(path, entry.name));
@@ -77,13 +53,13 @@ export const clearReviews = async (dir, attempt) => {
         .filter(name => /^scratch(?:-[a-f0-9]{64})?$/.test(name))
         .map(name => join(dir, name));
   for (const path of paths) {
-    try {
-      await unlock(path, true);
-    } catch (error) {
-      if (!isNotFound(error)) {
-        throw error;
-      }
+    // Staged logins before the potentially large export. A review that was
+    // stopped can still have processes that put links where folders were.
+    const entries = await readdir(path).catch(() => []);
+    for (const name of entries.filter(entry => entry.startsWith('account-'))) {
+      // What has to stay is reported below, with everything else.
+      await removeTree(join(path, name)).catch(() => {});
     }
-    await rm(path, { recursive: true, force: true, maxRetries: 2 });
+    await removeTree(path);
   }
 };

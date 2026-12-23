@@ -15,6 +15,21 @@ export const LOCAL_CAPABILITIES = capabilities({
 /** How long a status call to a local runtime's server may take. */
 export const RUNTIME_PROBE_TIMEOUT_MS = 3_000;
 
+/**
+ * How long a server may take to accept a connection, for its owner to show.
+ * Less than a status call has, so that the reason gets through.
+ */
+export const ACCEPT_WAIT_MS = 2_000;
+
+/** The user Ollama's own installer and the distributions run it as. */
+export const OLLAMA_USER = 'ollama';
+
+/** `providers.<id>.serverUser` for a server whoever runs it. */
+export const ANY_SERVER_USER = '*';
+
+/** What Linux shows for every user a container's user namespace lacks. */
+export const OVERFLOW_UID = 65_534;
+
 /** At most this many models are listed, so a huge cache stays readable. */
 export const MAX_LISTED_MODELS = 200;
 

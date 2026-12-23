@@ -1,17 +1,61 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rename } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+} from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
 import { safeSource } from '#git/remote.mjs';
 
-import { GIT_TIMEOUTS } from './constants.mjs';
+import { GIT_TIMEOUTS, PERMISSION_BITS } from './constants.mjs';
+import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
+import { leaveAnswer } from './host-branches.mjs';
+import { loadLfs } from './lfs.mjs';
 import { fetchBranches, fetchObjects } from './origin-fetch.mjs';
-import { lockDown } from './repo-guard.mjs';
+import { closeClone, editConfig, lockDown } from './repo-guard.mjs';
+import { rememberClone } from './tracking-refs.mjs';
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {GitOptions,WorkspaceContext} from './types.d.ts' */
+
+/** What Vespiary itself puts next to a clone. */
+const FOLDER_ENTRY = /^(?:clone|fetch|commondir|removed)-/;
+
+/** A git that was cut off can still write for a moment. */
+const CLEAN_UP = { recursive: true, force: true, maxRetries: 5 };
+
+/**
+ * Maintenance in the jail, which ends with git: the work is not left to the
+ * background there. Other checkouts look deleted to git in the jail.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string[]} run - The command
+ * @param {GitOptions} at - The shared clone
+ * @returns {Promise<void>}
+ */
+const maintainInJail = async (context, run, at) => {
+  const settings = [
+    'gc.autoDetach=false',
+    'maintenance.autoDetach=false',
+    'gc.worktreePruneExpire=never',
+  ].flatMap(pair => ['-c', pair]);
+  try {
+    await context.probe([...settings, ...run], {
+      ...at,
+      timeoutMs: GIT_TIMEOUTS.clone,
+    });
+  } catch (error) {
+    context.log.warn({ err: error }, 'could not tidy a clone');
+  }
+};
 
 /**
  * The maintenance git starts by itself when a fetch in the clone is done.
@@ -30,6 +74,11 @@ const maintain = async (context, at) => {
   }
 
   const run = ['maintenance', 'run', '--auto', '--quiet'];
+  if (context.isolated) {
+    // Nothing waits for it, as without the jail.
+    void maintainInJail(context, run, at);
+    return;
+  }
   // Git before 2.47 refuses `--detach` and always leaves the work to the
   // background.
   const started = await context.probe([...run, '--detach'], at);
@@ -55,6 +104,110 @@ export const mkdirShared = async (context, dir) => {
 };
 
 /**
+ * Makes a project's folder for its clone. Nobody else gets into it before the
+ * clone is there.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {string} path - The folder, or the owner's link to it
+ * @returns {Promise<string>} The folder itself
+ * @throws {PermanentJobError} When something else is in its place
+ */
+const makeFolder = async (context, path) => {
+  await mkdirShared(context, dirname(path));
+  await mkdir(path, { recursive: true, mode: 0o700 });
+  const repoDir = await realpath(path);
+  const { mode } = await lstat(repoDir);
+  const closed = !context.isolated || (mode & PERMISSION_BITS) === 0o700;
+  let own = true;
+  if (!closed) {
+    // 0700 only at the end: cut off before, the folder still counts as open.
+    own = await chmodNoFollow(repoDir, 0o1700);
+  }
+  /** @type {string[]} */
+  let names = [];
+  if (own) {
+    names = await readdir(repoDir);
+  }
+  if (!own || !names.every(name => FOLDER_ENTRY.test(name))) {
+    throw new PermanentJobError(
+      `${repoDir} is not an empty folder of the daemon's user, so nothing can be cloned into it: move it away`
+    );
+  }
+
+  // What a clone or fetch left that was cut off. In a folder that was open it
+  // stays.
+  for (const name of names.filter(entry => /^(?:clone|fetch)-/.test(entry))) {
+    const left = join(repoDir, name);
+    if (closed) {
+      await rm(left, CLEAN_UP);
+    } else {
+      await rename(left, join(repoDir, `removed-${randomUUID()}`));
+    }
+  }
+
+  if (!closed) {
+    await chmodNoFollow(repoDir, 0o700);
+  }
+
+  return repoDir;
+};
+
+/**
+ * Clones a git project's source. Git leaves a clone open to the group while it
+ * works, so it does that where only the daemon gets in. The project has a clone
+ * once this one is complete and closed.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {{ source: string, repoDir: string }} clone - The project's URL and
+ * its folder
+ * @param {Record<string, string>} auth - The job's git credential
+ * @returns {Promise<void>}
+ */
+const makeClone = async (context, { source, repoDir }, auth) => {
+  const { isolated, env } = context;
+  const folder = await makeFolder(context, repoDir);
+  const dir = await mkdtemp(join(repoDir, 'clone-'));
+  const gitDir = join(dir, '.git');
+  try {
+    // Blobless and without a checkout: `loadFiles` fetches the files a job
+    // needs, the shared clone stays small.
+    const shared = isolated ? ['--config', 'core.sharedRepository=group'] : [];
+    await context.run(
+      [
+        'clone',
+        '--filter=blob:none',
+        '--no-checkout',
+        ...shared,
+        '--',
+        source,
+        dir,
+      ],
+      { env: { ...env, ...auth }, timeoutMs: GIT_TIMEOUTS.clone }
+    );
+
+    if (isolated) {
+      await lockDown(context, gitDir);
+    }
+    await rename(gitDir, join(repoDir, '.git'));
+    // While the folder is still closed to the group.
+    await rememberClone(context, repoDir);
+    await leaveAnswer(context, repoDir);
+  } finally {
+    // Must not hide why the clone failed. The next try removes what stays.
+    await rm(dir, CLEAN_UP).catch(() => {});
+  }
+
+  if (isolated) {
+    // A git that was cut off can have made its folder again, empty.
+    const names = await readdir(repoDir);
+    for (const name of names.filter(entry => entry.startsWith('clone-'))) {
+      await rmdir(join(repoDir, name)).catch(() => {});
+    }
+    await chmodNoFollow(folder, 0o750);
+  }
+};
+
+/**
  * Clones a git project's source into its shared clone, or fetches it when the
  * clone exists.
  *
@@ -68,7 +221,7 @@ export const syncClone = async (context, project, auth = {}) => {
   if (!safeSource(project.source)) {
     throw invalid('use a credential-free Git URL');
   }
-  const { isolated, env } = context;
+  const { isolated } = context;
   const repoDir = context.paths.repo(project.name);
   const commonDir = join(repoDir, '.git');
   context.gitDirs.set(repoDir, commonDir);
@@ -76,50 +229,23 @@ export const syncClone = async (context, project, auth = {}) => {
   const cloned = await pathExists(commonDir);
   if (cloned) {
     // Isolated, the clone's own directory is closed to the group before git
-    // runs in it: an agent could swap its `.git` for one it wrote.
+    // runs in it.
     if (isolated) {
-      await chmodNoFollow(repoDir, 0o750);
-      // A standalone clone has no commondir file. Git's worktree helper
-      // can follow a stray redirect even when its parent is pinned.
-      const redirect = join(commonDir, 'commondir');
-      await rename(redirect, join(repoDir, `commondir-${randomUUID()}`)).catch(
-        error => {
-          if (error.code !== 'ENOENT') {
-            throw error;
-          }
-        }
-      );
+      await closeClone(context, repoDir);
     }
 
     const at = context.at(repoDir, GIT_TIMEOUTS.fetch);
     const url = await context.probe(['remote', 'get-url', 'origin'], at);
     if (url !== null && url.trim() !== project.source) {
-      await context.run(['remote', 'set-url', 'origin', project.source], at);
+      await editConfig(context, join(commonDir, 'config'), [
+        ['--replace-all', 'remote.origin.url', project.source],
+      ]);
     }
 
     await fetchBranches(context, repoDir, auth);
     await maintain(context, at);
   } else {
-    await mkdirShared(context, dirname(repoDir));
-    // Blobless and without a checkout: `loadFiles` fetches the files a job
-    // needs, the shared clone stays small.
-    const shared = isolated ? ['--config', 'core.sharedRepository=group'] : [];
-    await context.run(
-      [
-        'clone',
-        '--filter=blob:none',
-        '--no-checkout',
-        ...shared,
-        '--',
-        project.source,
-        repoDir,
-      ],
-      { env: { ...env, ...auth }, timeoutMs: GIT_TIMEOUTS.clone }
-    );
-
-    if (isolated) {
-      await chmodNoFollow(repoDir, 0o750);
-    }
+    await makeClone(context, { source: project.source, repoDir }, auth);
   }
 
   if (isolated) {
@@ -160,11 +286,10 @@ export const loadFiles = async (context, repoDir, commits, auth) => {
     ],
     { ...at, input: commits.filter(Boolean).join('\n') }
   );
-  if (!missing) {
-    return;
+  if (missing) {
+    await fetchObjects(context, repoDir, auth, missing.replaceAll('?', ''));
   }
-
-  await fetchObjects(context, repoDir, auth, missing.replaceAll('?', ''));
+  await loadLfs(context, repoDir, commits, auth);
 };
 
 /**

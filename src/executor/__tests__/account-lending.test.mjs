@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { once } from 'node:events';
-import {
+import { rmSync, symlinkSync } from 'node:fs';
+import fs, {
   chmod,
   link,
   mkdir,
@@ -14,13 +15,15 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { readJson } from '#core/fs.mjs';
+import { createPaths } from '#core/paths.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 import { LOGIN_FILE_MAX_BYTES } from '#providers/constants.mjs';
 import { blameLogin, loginKey, parseLogin } from '#providers/login-files.mjs';
@@ -32,9 +35,9 @@ import {
   returnLogin,
   triedLogins,
 } from '../account-lending.mjs';
-import { removeCredentials } from '../cleanup.mjs';
+import { cleanup, removeCredentials } from '../cleanup.mjs';
 import { ACCOUNT_DIR } from '../constants.mjs';
-import { loadState } from '../state.mjs';
+import { loadState, saveState } from '../state.mjs';
 import { claudeLogin, codexLogin, holds, LOGINS } from './fixtures/logins.mjs';
 
 /** @import { TestContext } from 'node:test' */
@@ -114,6 +117,46 @@ const lend = async (
   const second = await start('job-2');
 
   return { runtime, daemon, own, first, second, logged, home };
+};
+
+/** Elsewhere there is no agent user, and what is in a folder is used by path. */
+const NO_PATHS = {
+  skip: process.platform !== 'linux' && 'needs paths through an open folder',
+};
+
+/** Whose login a link in a job's directory can lead to, seen from there. */
+const RESERVED = {
+  "another account's": '../../accounts/acc_2',
+  "the daemon's own": '../../.claude',
+};
+
+/**
+ * A login and settings that no job gets.
+ *
+ * @param {Awaited<ReturnType<typeof lend>>} lent - An account and its jobs
+ * @param {string} target - Where they are, from a job's directory
+ */
+const reserved = async ({ first }, target) => {
+  const account = dirname(first.path);
+  const dir = join(dirname(account), target);
+  const files = {
+    '.credentials.json': claudeLogin('reserved', { at: 5 }),
+    'config.toml': 'settings',
+  };
+  await mkdir(dir);
+  for (const [name, text] of Object.entries(files)) {
+    await writeFile(join(dir, name), text);
+  }
+
+  return {
+    /** What any job can do once the daemon deleted the first job's home. */
+    plant: () => symlinkSync(target, account),
+    assertUntouched: async () => {
+      for (const [name, text] of Object.entries(files)) {
+        await holds(join(dir, name), text);
+      }
+    },
+  };
 };
 
 /**
@@ -605,6 +648,28 @@ describe('a daemon restart while an account is lent', () => {
     await holds(lent.second.path, third);
   });
 
+  for (const [provider, { file, login }] of Object.entries(LOGINS)) {
+    it(`still takes back the ${provider} login a job renewed`, async t => {
+      const text = login('first');
+      const lent = await lend(t, { provider, file, text });
+      await saveState(lent.runtime.paths, lent.first.item);
+      const renewed = login('second', { at: 5 });
+      await writeFile(lent.first.path, renewed);
+      const restarted = lent.daemon();
+      const state = await loadState(restarted.paths, lent.first.item.id);
+      assert.ok(state);
+      const item = { ...lent.first.item, state };
+      await returnLogin(restarted, item, ENDED);
+      const own = await readJson(lent.own, null);
+      assert.deepEqual(own, JSON.parse(renewed));
+      // Restarted once more after the daemon deleted the job's copy.
+      await removeCredentials(restarted, item);
+      await returnLogin(restarted, item, ENDED);
+      const kept = await readJson(lent.own, null);
+      assert.deepEqual(kept, own);
+    });
+  }
+
   it("understands an older daemon's state, which has the hash of the file", async t => {
     const text = claudeLogin('first');
     const lent = await lend(t, { text });
@@ -623,6 +688,124 @@ describe('a daemon restart while an account is lent', () => {
     await holds(lent.own, renewed);
   });
 });
+
+describe(
+  "a link where the daemon deleted a job's account home",
+  { skip: process.platform === 'win32' && 'links need privileges' },
+  () => {
+    for (const [whose, target] of Object.entries(RESERVED)) {
+      it(`takes ${whose} login from behind it neither after a restart nor later`, async t => {
+        const text = claudeLogin('first');
+        const lent = await lend(t, { text });
+        const { plant, assertUntouched } = await reserved(lent, target);
+        await rm(dirname(lent.first.path), { recursive: true });
+        plant();
+        await returnLogin(lent.runtime, lent.first.item, ENDED);
+        await keepLoginsCurrent(lent.runtime);
+        await holds(lent.own, text);
+        await holds(lent.second.path, text);
+        await assertUntouched();
+      });
+
+      it(
+        `leaves ${whose} files alone when it appears during a pass`,
+        NO_PATHS,
+        async t => {
+          const lent = await lend(t);
+          const { plant, assertUntouched } = await reserved(lent, target);
+          const renewed = claudeLogin('orchestrator', { at: 10 });
+          await writeFile(lent.own, renewed);
+          const { clock } = lent.runtime.ctx;
+          const now = clock.now.bind(clock);
+          // Asked for right before the copies are read and written.
+          const asked = t.mock.method(clock, 'now', () => {
+            if (asked.mock.callCount() === 0) {
+              rmSync(dirname(lent.first.path), { recursive: true });
+              plant();
+            }
+            return now();
+          });
+          await keepLoginsCurrent(lent.runtime);
+          await assertUntouched();
+          await keepLoginsCurrent(lent.runtime);
+          await assertUntouched();
+          await holds(lent.second.path, renewed);
+        }
+      );
+
+      it(`deletes none of ${whose} files`, async t => {
+        const lent = await lend(t);
+        const { plant, assertUntouched } = await reserved(lent, target);
+        const { item, path } = lent.first;
+        const account = dirname(path);
+        const direct = join(dirname(account), 'mcp.json');
+        item.state.secretFiles = [join(account, 'config.toml'), direct];
+        await writeFile(direct, 'token');
+        await rm(account, { recursive: true });
+        plant();
+        await removeCredentials(lent.runtime, item);
+        await assertUntouched();
+        for (const gone of [direct, account]) {
+          await assert.rejects(stat(gone), { code: 'ENOENT' });
+        }
+      });
+    }
+
+    it(
+      'is not used when the launch of a job fails, whose end waits for no pass',
+      NO_PATHS,
+      async t => {
+        const lent = await lend(t);
+        const { plant, assertUntouched } = await reserved(
+          lent,
+          RESERVED["the daemon's own"]
+        );
+        const { item, path } = lent.first;
+        const runtime = /** @type {ExecutorRuntime} */ (
+          /** @type {unknown} */ ({
+            ...lent.runtime,
+            paths: createPaths(lent.home),
+            isolated: true,
+            release() {},
+          })
+        );
+        const renewed = claudeLogin('orchestrator', { at: 10 });
+        await writeFile(lent.own, renewed);
+        const reading = Promise.withResolvers();
+        const ended = Promise.withResolvers();
+        const { open } = fs;
+        t.mock.method(
+          fs,
+          'open',
+          async (/** @type {Parameters<typeof open>} */ ...args) => {
+            if (args[0] === lent.own) {
+              reading.resolve(undefined);
+              await ended.promise;
+            }
+
+            return open(...args);
+          }
+        );
+        syncBuiltinESMExports();
+        t.after(() => {
+          t.mock.restoreAll();
+          syncBuiltinESMExports();
+        });
+
+        const pass = keepLoginsCurrent(runtime);
+        await reading.promise;
+        item.finishing = true;
+        await cleanup(runtime, item);
+        await assert.rejects(stat(dirname(path)), { code: 'ENOENT' });
+        plant();
+        ended.resolve(undefined);
+        await pass;
+        await assertUntouched();
+        await holds(lent.own, renewed);
+      }
+    );
+  }
+);
 
 describe('triedLogins', () => {
   it("blames the account only for its own newest login's refusal", async t => {

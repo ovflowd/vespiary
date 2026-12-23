@@ -1,3 +1,4 @@
+import { actorName } from '#core/actors.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 
 import { CLEAR_EVENT_IDS, QUEUE_STATES } from '../constants.mjs';
@@ -53,7 +54,13 @@ export const cancel = async (deps, id, actor) => {
       `UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ?, lease_token = NULL,
          lease_expires_at = NULL
        WHERE id = ? AND state = ?`,
-      [now, now, actor.reason ?? `cancelled by ${actor.by}`, id, row.state]
+      [
+        now,
+        now,
+        actor.reason ?? `cancelled by ${actorName(actor.by)}`,
+        id,
+        row.state,
+      ]
     );
     await closeObsolete(deps, id);
     await tx.append('job.cancelled', jobSubject(row), {
@@ -276,7 +283,7 @@ export const clear = async (deps, filter, actor, options) => {
     for (const jobId of ids) {
       await store.run(
         "UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ? WHERE id = ? AND state = ?",
-        [now, now, `queue cleared by ${actor.by}`, jobId, state]
+        [now, now, `queue cleared by ${actorName(actor.by)}`, jobId, state]
       );
       await closeObsolete(deps, jobId);
     }

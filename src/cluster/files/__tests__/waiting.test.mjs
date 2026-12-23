@@ -473,7 +473,7 @@ describe('drops queued for a node that is asleep', () => {
       audit.some(
         (/** @type {any} */ row) =>
           row.action === 'node.files.put' &&
-          /may no longer drop files/.test(row.data.error ?? '')
+          row.data.error?.endsWith('may no longer drop files: dropper')
       )
     );
   });

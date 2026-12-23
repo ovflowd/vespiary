@@ -9,6 +9,7 @@ import {
 } from '../../lib/integration-kinds.mjs';
 import { IntegrationItem } from '../../pages/integrations/card.mjs';
 import { CardAction, CardActions } from '../card-actions.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
 import { InlineCode } from '../markdown.mjs';
 import { expectCardPadding } from './card-padding.mjs';
@@ -25,8 +26,8 @@ const Body = ({ step }) =>
   html`<p class="muted small">Used by project acme-web · checked 2 hours ago</p>
     <${CardActions}
       leading=${html`
-        ${step === 'pair' ? html`<button type="button" class="small primary">Pair</button>` : null}
-        ${step === 'setup' ? html`<a class="button small primary" href="#/integrations/files">Set up</a>` : null}
+        ${step === 'pair' ? html`<button type="button" class="small">Pair</button>` : null}
+        ${step === 'setup' ? html`<a class="button small" href="#/integrations/files">Set up</a>` : null}
       `}
     >
       <${CardAction} label="Test" icon="check" onClick=${fn()} />
@@ -58,23 +59,41 @@ export const Connected = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByText('Sign in')).toBeNull();
-    await expect(canvas.queryByText('Disconnect')).toBeNull();
-    const manage = canvas.getByRole('button', { name: 'Manage' });
+    await expect(
+      canvas.queryByRole('button', { name: 'Disconnect' })
+    ).toBeNull();
+    const manage = canvas.getByRole('button', { name: 'Manage Work' });
     for (const name of ['Test', 'Models']) {
       await expect(canvas.getByRole('button', { name }).offsetTop).toBe(
         manage.offsetTop
       );
     }
     await userEvent.click(manage);
-    const opened = await canvas.findByRole('dialog');
-    const dialog = within(opened);
-    await expect(dialog.getByText('Disconnect')).toBeVisible();
-    await userEvent.click(dialog.getByText('Sign in again'));
+    await expect(canvas.queryByRole('dialog')).toBeNull();
+    const menu = canvas.getByRole('group', { name: 'Manage Work' });
+    await expect(
+      [...menu.querySelectorAll('a, button, hr')].map(
+        entry => entry.textContent
+      )
+    ).toEqual(['Open Agents', 'Sign in again', 'Disconnect']);
+    await userEvent.click(within(menu).getByText('Sign in again'));
     await expect(onSignIn).toHaveBeenCalled();
+    await expect(menu).not.toBeVisible();
+    await expect(manage).toHaveFocus();
+
+    await userEvent.click(manage);
+    await userEvent.click(within(menu).getByText('Disconnect'));
+    const dialog = await canvas.findByRole('alertdialog', {
+      name: 'Disconnect Work?',
+    });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
   },
 };
 
 const onSignIn = fn();
+const connect = fn();
 
 /**
  * Render the live actions in the integrations grid.
@@ -89,6 +108,7 @@ const agent = status =>
       onPair=${fn()}
       reload=${fn()}
     />
+    <${ConfirmHost} />
   </div>`;
 
 /** @type {StoryObj<typeof IntegrationCard>} */
@@ -163,24 +183,37 @@ export const NeedsSetup = {
 };
 
 /**
- * A group with nothing in it yet: one box in the same grid, with Connect.
+ * Groups with nothing in them yet, one line each.
  *
  * @type {StoryObj<typeof IntegrationCard>}
  */
 export const EmptyGroup = {
   render: () =>
-    html`<div class="integration-grid">
-      <${EmptyIntegrationCard}
-        group="git"
-        text="No git accounts yet. Jobs use the daemon user’s own git credentials."
-        label="Connect a git host"
-        onConnect=${() => {}}
-      />
+    html`<div class="integration-slots">
+      ${[
+        ['agent', 'Agent accounts', 'Connect an agent provider'],
+        ['git', 'Git hosts', 'Connect a git host'],
+        ['ci', 'GitHub Actions runners', 'Connect a runner pool'],
+      ].map(
+        ([group, name, label]) =>
+          html`<${EmptyIntegrationCard}
+            group=${group}
+            name=${name}
+            label=${label}
+            onConnect=${connect}
+          />`
+      )}
     </div>`,
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole('button', { name: 'Connect a git host' })
-    ).toBeVisible();
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Connect a git host' });
+    const line = button.parentElement?.getBoundingClientRect();
+    const name = canvas.getByText('Git hosts').getBoundingClientRect();
+    await expect(button.getBoundingClientRect().left).toBeGreaterThan(
+      name.right
+    );
+    await expect(line?.height).toBeLessThan(64);
+    await userEvent.click(button);
+    await expect(connect).toHaveBeenCalled();
   },
 };
 
@@ -198,7 +231,7 @@ export const AllStates = {
             kind="telegram"
             group="chat"
             name=${`Team chat (${status})`}
-            description="Telegram · group -1000000000001"
+            description="Telegram · connected as @team_bot"
             tags=${['Chat']}
             status=${badge}
           >
@@ -279,24 +312,21 @@ export const AllGroups = {
   render: () =>
     html`<div class="integration-groups">
       ${[
-        [
-          'git',
-          'Git hosts',
-          'No git accounts yet. Jobs use the daemon user’s own git credentials.',
-        ],
-        ['file', 'File remotes', 'No file remotes yet.'],
-        ['ci', 'CI', 'No CI connections yet.'],
+        ['github', 'Git hosts', 'GitHub · github.com · token · default'],
+        ['sftp', 'File remotes', 'SFTP · deploy@files.example.com'],
+        ['telegram', 'Chat', 'Telegram'],
       ].map(
-        ([group, name, text]) =>
+        ([kind, title, description]) =>
           html`<section class="stack integration-group">
-            <h2>${name}</h2>
+            <h2>${title}</h2>
             <div class="integration-grid">
-              <${EmptyIntegrationCard}
-                group=${group}
-                text=${text}
-                label=${`Connect ${name}`}
-                onConnect=${() => {}}
-              />
+              <${IntegrationCard}
+                kind=${kind}
+                name="acme"
+                description=${description}
+                status=${INTEGRATION_STATUSES.ok}
+                ><${Body}
+              /><//>
             </div>
           </section>`
       )}
@@ -367,35 +397,27 @@ export const ResizeDuringEdit = {
   },
   play: async ({ canvas }) => {
     const card = canvas.getByRole('article');
-    for (const name of ['Models', 'Manage']) {
-      card.style.width = '22rem';
-      const trigger = await canvas.findByRole('button', { name });
-      await userEvent.click(trigger);
-      const dialog = await canvas.findByRole('dialog');
-      const editor = within(dialog);
-      if (name === 'Models') {
-        await userEvent.click(editor.getByText('Remove 1'));
-      }
-      card.style.width = name === 'Models' ? '14rem' : '11rem';
-      await waitFor(() => expect(trigger).not.toBeInTheDocument());
-      await expect(dialog).toBeVisible();
-      await expect(editor.queryByText('Remove 1')).toBeNull();
-      card.style.width = '22rem';
-      await waitFor(() =>
-        expect(card.querySelector('.card-action-menu')).toBeNull()
-      );
-      await expect(dialog).toBeVisible();
-      if (name === 'Models') {
-        await userEvent.click(editor.getByText('Save'));
-        await expect(api.patch).toHaveBeenCalledWith(
-          '/settings/providers',
-          { codex: { preferredModels: [] } },
-          { headers: { 'if-match': '"1"' } }
-        );
-      } else {
-        await userEvent.keyboard('{Escape}');
-      }
-    }
+    card.style.width = '22rem';
+    const trigger = await canvas.findByRole('button', { name: 'Models' });
+    await userEvent.click(trigger);
+    const dialog = await canvas.findByRole('dialog');
+    const editor = within(dialog);
+    await userEvent.click(editor.getByText('Remove 1'));
+    card.style.width = '14rem';
+    await waitFor(() => expect(trigger).not.toBeInTheDocument());
+    await expect(dialog).toBeVisible();
+    await expect(editor.queryByText('Remove 1')).toBeNull();
+    card.style.width = '22rem';
+    await waitFor(() =>
+      expect(canvas.queryByRole('button', { name: 'More' })).toBeNull()
+    );
+    await expect(dialog).toBeVisible();
+    await userEvent.click(editor.getByText('Save'));
+    await expect(api.patch).toHaveBeenCalledWith(
+      '/settings/providers',
+      { codex: { preferredModels: [] } },
+      { headers: { 'if-match': '"1"' } }
+    );
     card.style.removeProperty('width');
   },
 };

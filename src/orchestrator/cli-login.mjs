@@ -83,3 +83,25 @@ export const leavesLogin = async (runtime, settings) => {
   const reviewed = await services.accounts.ready(provider, account.id, false);
   return reviewed;
 };
+
+/**
+ * Whether an orchestrator that waits for a login, or runs nothing, would start
+ * on an account.
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @param {string} accountId - The account
+ * @returns {Promise<boolean>} True when a start would use it
+ */
+export const startsOn = async (runtime, accountId) => {
+  const { active, manualStop, session, state, guard } = runtime;
+  const waits =
+    !session || state === 'failed' || guard.screen?.kind === 'login';
+  if (!active || manualStop || !waits) {
+    return false;
+  }
+  const settings = await runtime.activeSettings();
+  if (!settings.enabled) {
+    return false;
+  }
+  const { account } = await resolveLogin(runtime, settings);
+  return account?.id === accountId;
+};

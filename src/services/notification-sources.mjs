@@ -12,8 +12,19 @@ import { pendingReviews } from './terms.mjs';
 
 /** @import {Services} from './types.d.ts' */
 /** @typedef {{person?:import('./types.d.ts').Person,mayReview?:boolean,projectIds:string[]|null,personId?:string,recipientId?:string,owner:string,admin:boolean}} Scope */
-/** @typedef {{key:string,kind:string,ci?:{project:string,name:string,sha:string,url?:string},title:string,detail:string,at:number,path:string,severity:string,sourceNode?:{id:string,name:string},ref?:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,state?:string,failure?:{series:string,count:number},initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
+/** @typedef {{key:string,kind:string,ci?:{project:string,name:string,sha:string,url?:string},title:string,detail:string,at:number,path:string,severity:string,sourceNode?:{id:string,name:string},ref?:string,change?:string[],digest?:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,state?:string,failure?:{series:string,count:number},initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
+
+/** Emoji that open a title, also inside bold or italic text. */
+const OPENING_EMOJI =
+  /^([*_]*)(?:(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}(?=[\uFE0F\s]))(?:\p{Emoji_Modifier}|\u200D|\uFE0E|\uFE0F)*\s*)+/u;
+
+/** The row's icon already tells the kind, which chat messages do with an emoji.
+ * One inside the title is part of what it says.
+ * @param {string} title - Job title or first line of a message */
+const plainTitle = title =>
+  title.trim().replace(OPENING_EMOJI, '$1').replaceAll(/\s+/g, ' ') || title;
+
 /**
  * Make a stable identity independent of presentation and polling time.
  * @param {string} kind - Source
@@ -33,7 +44,7 @@ export const item = (
     .digest('hex')
     .slice(0, 32),
   kind,
-  title: scrubText(title, 120),
+  title: scrubText(plainTitle(title), 120),
   detail: scrubText(detail, kind === 'activity' ? 12000 : 200),
   at,
   path,
@@ -269,6 +280,34 @@ export const storeNotices = async (s, scope, now, rows) => {
       );
     }
   }
+};
+
+/**
+ * Tells owners that an upgrade let approvals be answered in private messages.
+ * Turned off since, it is old news, also when somebody turns it on again.
+ * @param {Services} s - Live sources
+ * @param {number} now - Clock
+ * @param {Item[]} rows - Destination
+ */
+export const approvalsInDmNotice = async (s, now, rows) => {
+  const at = await s.kv.get('doctor', 'approvalsInDm');
+  if (!at || at <= now - 30 * 24 * hour) {
+    return;
+  }
+  const { approvals } = await s.settings.get('messaging');
+  if (!approvals.inDm) {
+    await s.kv.delete('doctor', 'approvalsInDm');
+    return;
+  }
+  rows.push(
+    item('doctor', 'approvalsInDm', [
+      'Approvals can now be answered in private messages',
+      'Since 0.3.0 for people who may approve, only from their own linked chat account.',
+      at,
+      '/settings/messaging/approvals',
+      'info',
+    ])
+  );
 };
 
 /**

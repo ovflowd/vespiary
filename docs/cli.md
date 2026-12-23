@@ -8,6 +8,7 @@ does, the CLI does too. `vespiary <command> --help` lists every subcommand and f
 Run `vespiary merge-queue ls` to see which job is landing, how many jobs are ahead of
 each waiting entry and why work is blocked. It also shows which entries land together and
 how many retries and repairs they used. Add `--json` for lock details and retired entries.
+With a project, `retry-failed` and `remove-failed` change every failed entry at once.
 See the [merge queue guide](merge-queue.md) for retry and approval commands.
 
 ## Local and remote
@@ -74,7 +75,11 @@ orchestrator, and a node with capacity 0 runs no jobs), or when the executor lea
 prints the reason. A logged-out CLI warns only where it fills one of those roles on this node, and
 otherwise reads "not needed on this node". On Linux it runs bubblewrap, Codex's sandbox, as the user
 jobs run as (through the agent launcher when there is an agent user), and fails when Codex fills a
-role and bubblewrap cannot create a user namespace. It warns when commits are signed but authored as
+role and bubblewrap cannot create a user namespace. With an agent user the executor leases no jobs
+where bubblewrap does not work [for the daemon's Git](security.md#git-on-the-work-of-jobs). It warns
+when the installed system units still reach a [cloud metadata service](security.md#cloud-metadata),
+and fails when they reach no nameserver ([cloud VMs](deployment/bare-metal.md#cloud-vms)). It warns
+when commits are signed but authored as
 the default `vespiary@localhost`, whose signatures no forge verifies, and adds the [git
 checks](#git): accounts whose test failed or whose token expires within 14 days, and profiles whose
 key the host does not list (a profile whose key nothing can check is `info`, not a warning). It
@@ -99,6 +104,12 @@ CLIs are as the daemon itself detects them, as its user and with its accounts
 (`GET /api/v1/providers`), whenever a daemon answers. The `environment` check says which environment
 it used and why, and each agent check's `data.source` says who detected it (`daemon` or `local`).
 
+Run the CLI as the user the daemon runs as, not as root. As root, a command that would read the data
+directory, config or socket of another user stops and prints the command that runs it as that user,
+such as `sudo -iu vespiary vespiary doctor --home /var/lib/vespiary`. Only the commands that
+[install something](#services-and-completion), `updates` and `signer setup` run as root next to such
+a daemon ([security.md](security.md#commands-run-as-root)).
+
 The rest are groups of subcommands:
 
 - `config`, settings ([configuration.md](configuration.md)): `get`, `set`, `unset`, `add`,
@@ -110,7 +121,7 @@ The rest are groups of subcommands:
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`, `fallbacks set`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `again`, `move`, `prio`,
-  `model`, `clear`. Use `vespiary queue again <id>` to run a job again. The daemon reports
+  `node`, `model`, `clear`. Use `vespiary queue again <id>` to run a job again. The daemon reports
   `resumed` for parked jobs and jobs cancelled while waiting, keeping their place. Failed jobs
   and other cancellations with attempts left go to the end of their priority with the same ID
   and attempt count (`retried`). Otherwise you get a `new` job and its ID. Successful jobs with
@@ -133,7 +144,8 @@ The rest are groups of subcommands:
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
   `add --kind question|info|blocker|approval`
-- `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`, `choose` for a [human decision](decisions.md)
+- `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`, `choose` for a [human decision](decisions.md).
+  For a landing, `show` ends with the address of the change on the Git host
 - `board`, the orchestrator's status board: `show`, `set`
 - `memory` to [search, export, import and manage notes](memories.md#cli-and-rest)
 - `notifications`, your notices and pending actions: lists them, marks them read or dismisses them
@@ -344,6 +356,7 @@ without targets to turn fallback off.
 vespiary queue add -p web --priority 10 @task.md
 vespiary queue add -p ml --gpu "Benchmark the model in a CUDA container"
 vespiary queue move j_01... top
+vespiary queue node j_01... any             # let any node take a waiting job
 
 vespiary config set swarm.maxConcurrentJobs 6
 vespiary config get messaging.approvals --json
@@ -659,18 +672,24 @@ vespiary init --config init.yaml --accept-terms
 ## Services and completion
 
 `vespiary install service` writes the systemd units for the daemon, `vespiary.service` and
-`vespiary.socket`, which keeps the API port bound while the daemon restarts, then enables and
-starts them. `--print` shows the service unit without installing anything, `--print socket` the
-socket unit. Run it again after changing `listen.host` or `listen.port`, so the socket follows.
-When neither `--home` nor the environment selects a target, the installer reads the data
-directory from the existing Vespiary unit in that scope. Keep any custom `--config` and `--user`.
+`vespiary.socket`, which keeps the API port bound while the daemon restarts, then enables and starts
+them. `--print` shows the service unit without installing anything, `--print socket` the socket
+unit. Run it again after changing `listen.host` or `listen.port`, so the socket follows. When
+neither `--home` nor the environment selects a target, the installer reads the data directory from
+the existing Vespiary unit in that scope. It also keeps the config file that unit names, unless you
+pass another `--config` or `--home`.
 
 - As a normal user, it writes a user unit. Run `loginctl enable-linger` so the daemon keeps running
   after you log out.
 - As root, or with `--systemd-system`, it writes a system unit, and `--user <name>` picks the
-  account it runs as. As root, it also writes the agent launcher.
-  [deployment/bare-metal.md](deployment/bare-metal.md#the-service) explains the system unit and the
-  agent user.
+  account it runs as. As root, it also writes the agent launcher. Without `--user`, root's install
+  keeps the account of the installed unit, else takes the owner of the data directory. It never
+  picks root: a daemon that should run as root needs `--user root`. `init` installs no service as
+  root. [deployment/bare-metal.md](deployment/bare-metal.md#the-service) explains the system unit
+  and the agent user.
+- As root, it reads only plain fields of the config, and the file must belong to root or to the
+  owner of the data directory. A `listen.port` below 1024 in a config that is not root's needs
+  `VESPIARY_LISTEN_PORT=<port>` on the command, unless the installed socket unit has it already.
 
 `vespiary install agents claude,codex@0.177.3` installs agent CLIs from their official npm
 packages, under npm's global prefix when it is writable and `~/.local` otherwise. `--method native`
@@ -679,7 +698,8 @@ npm method. The installer never runs `sudo`.
 
 For agent, runtime and runner installs, use `--home <dir>` to select the service whose owner
 reviewed the terms. Updates reuse current reviews and leave changed terms pending for the
-dashboard on first use. New connections still require their own review.
+dashboard on first use. New connections still require their own review. As root, these installs ask
+the running daemon and never open its store, so start it first.
 
 `vespiary install runtime ollama|mlx --model <name>` installs a local model runtime and pulls a
 model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install` only pulls, and

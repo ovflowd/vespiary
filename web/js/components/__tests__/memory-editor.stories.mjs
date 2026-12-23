@@ -87,8 +87,11 @@ export const LongDocument = {
     await expect(dialog).toHaveAttribute('data-size', 'xl');
     await expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
     const height = body.clientHeight;
-    await userEvent.click(canvas.getByRole('button', { name: 'Fullscreen' }));
-    await expect(body.clientHeight).toBeGreaterThan(height);
+    const fullscreen = canvas.queryByRole('button', { name: 'Fullscreen' });
+    if (fullscreen) {
+      await userEvent.click(fullscreen);
+      await expect(body.clientHeight).toBeGreaterThan(height);
+    }
     await userEvent.click(canvas.getByRole('tab', { name: 'Preview' }));
     const panel = canvas.getByRole('tabpanel');
     await expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);

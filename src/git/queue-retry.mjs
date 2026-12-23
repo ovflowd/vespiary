@@ -1,9 +1,11 @@
 import { conflict, hasErrorCode, isVespiaryError } from '#core/errors.mjs';
-import { scrubText } from '#core/scrub.mjs';
+import { errorKind } from '#executor/failure-kind.mjs';
 
 import { waitingEntry } from './edit-entry.mjs';
+import { isForPerson, login, lostText, passing } from './failure-cause.mjs';
 import { canAskAgain } from './http.mjs';
 import { digest } from './queue-policy.mjs';
+import { failureText } from './queue-summary.mjs';
 /** @import {Lane,Entry} from './merge.mjs' */
 /** @import {policyFor} from './queue-policy.mjs' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
@@ -74,16 +76,6 @@ export function requeue({ lane, entry: e }, policy, now, candidate = false) {
   });
 }
 
-const login = /gh could not refresh the login on ([^,\n]+)/i;
-// A worker reports only text. Its protection check adds the cause after a colon
-// if the host may still answer, or if the login stopped working (401).
-const network =
-  /git transport failed: network error|cannot verify branch protection for \S+: (?!HTTP 401)|did not answer|HTTP (?:429|5\d\d)|git fetch failed:.*?(?:failed to connect|hung up|timed out|returned error: 5\d\d)|ECONNRESET|ETIMEDOUT|temporarily unavailable|could not resolve host|connection timed out|connection reset|landing lease lost|base moved during reconciliation|integration checkout mismatch/is;
-
-/** @param {unknown} error - Failure
- * @returns {string} What an entry and its alert say about it */
-export const reasonOf = error => scrubText(String(error)).slice(0, 500);
-
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Failed work
  * @param {string} reason - Scrubbed error
@@ -118,10 +110,15 @@ export const transient = error => {
   if (hasErrorCode(error, 'E_UNAVAILABLE')) {
     return canAskAgain(error);
   }
-  const reason = reasonOf(error);
+  // It can quote a text that would pass for a network error.
+  if (isForPerson(error)) {
+    return false;
+  }
   return (
-    login.test(reason) ||
-    network.test(reason) ||
+    lostText(error) !== undefined ||
+    passing(failureText(error)) ||
+    // This daemon's own disk or Git, before a job was involved.
+    errorKind(error) !== undefined ||
     // For any other error it says yes, even for a bug in this code.
     (isVespiaryError(error) && canAskAgain(error))
   );
@@ -155,13 +152,14 @@ export const unchanged = (e, policy) =>
  * @param {unknown} error - Failure
  * @param {number} now - Leader time */
 export function retryTransient(lane, e, error, now) {
-  const reason = reasonOf(error);
+  const reason = failureText(error);
   if (login.test(reason)) {
     return retryLogin(lane, e, reason, now);
   }
   if (!transient(error)) {
     return false;
   }
+  const lost = lostText(error);
   const count = (e.transportRetries ?? 0) + 1;
   if (count >= 3) {
     e.cause = 'retry-limit';
@@ -175,7 +173,7 @@ export function retryTransient(lane, e, error, now) {
     cause: reason.includes('Integration checkout mismatch')
       ? 'checkout'
       : 'transport',
-    reason,
+    reason: lost ? `${lost}. Retrying.` : reason,
   });
   return true;
 }

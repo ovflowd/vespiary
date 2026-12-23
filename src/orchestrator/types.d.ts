@@ -261,6 +261,8 @@ export interface PaneObservation {
    * account, or its own account's login written since it started.
    */
   accountReady?: boolean;
+  /** Someone just signed that account in, so no earlier restart holds this one. */
+  signedIn?: boolean;
   /** The account a session that waits to sign in runs on. */
   account?: { id: string; cli: string; label: string; authKind: string };
 }

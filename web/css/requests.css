@@ -1,0 +1,40 @@
+/* Requests: a list beside the open request, or one of them on a phone. */
+.requests-page {
+  container: requests / inline-size;
+}
+.requests-page .request-toolbar {
+  min-width: 0;
+}
+/* The names and counts take the room on a phone. */
+.requests-page .request-toolbar .tabs [role='tab'] {
+  padding-inline: min(0.55rem, 1.6cqi);
+}
+.request-line a.request-link:focus-visible {
+  outline: none;
+}
+.request-back {
+  display: none;
+}
+@container requests (width < 53rem) {
+  .request-back {
+    display: block;
+    width: fit-content;
+  }
+  .requests-page .request-list {
+    max-height: none;
+    overflow: visible;
+  }
+  .requests-page .request-list h2 {
+    position: static;
+  }
+  .requests-page[data-open='true'] > :is(.request-toolbar, .notice),
+  .requests-page[data-open='true'] .grid.pair > :not(.stack),
+  .requests-page[data-open='true'] > .page-header :is(p, .control-row) {
+    display: none;
+  }
+  /* The heading still takes focus when the page opens. */
+  .requests-page[data-open='true'] > .page-header {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}

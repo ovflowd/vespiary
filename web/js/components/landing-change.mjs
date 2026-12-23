@@ -1,0 +1,63 @@
+import { html } from '../lib/html.mjs';
+import {
+  CHANGE_ADVICE,
+  COMPARE_ADVICE,
+  compareCommand,
+  FROM_ORCHESTRATOR,
+  NO_CHANGE_PAGE,
+  seeChange,
+} from '../lib/landing-change.mjs';
+
+/** @import { Commits, LandingChange as Change } from '../lib/landing-change.mjs' */
+/** @import { Markup } from '../types.d.ts' */
+
+/**
+ * The link to a change on its Git host.
+ *
+ * @param {{ change: Change }} props - The host and the page
+ * @returns {Markup} The link, which opens in a new tab
+ */
+export const ChangeLink = ({ change }) =>
+  html`<a href=${change.url} target="_blank" rel="noopener noreferrer"
+    >${seeChange(change)}</a
+  >`;
+
+/**
+ * Where whoever decides a landing can look at everything it adds: the host
+ * shows the true content, while an agent can have written the text around it.
+ *
+ * @param {{ change?: Change | null, commits?: Commits, decided?: boolean }} props - The
+ * page, null when no host shows the change, undefined when nothing lands, its
+ * two commits, and whether the decision was made
+ * @returns {Markup} The link with one line about it, or how to check the change
+ * without one
+ */
+export const LandingChange = ({ change, commits, decided = false }) => {
+  if (change === undefined || (decided && !change)) {
+    return null;
+  }
+  const command = compareCommand(commits);
+
+  return change
+    ? html`<div class="landing-change">
+        <${ChangeLink} change=${change} />
+        ${!decided && html`<p class="small muted">${CHANGE_ADVICE}</p>`}
+      </div>`
+    : html`<div class="landing-change">
+        <p>${NO_CHANGE_PAGE}</p>
+        ${command && html`<p class="small muted">${COMPARE_ADVICE} <code>${command}</code></p>`}
+      </div>`;
+};
+
+/**
+ * Words of the orchestrator about a landing, exactly as text: nothing in them
+ * becomes a link, an image or a heading.
+ *
+ * @param {{ text: string }} props - The text
+ * @returns {Markup} The text under a label that says whose it is
+ */
+export const QuotedText = ({ text }) =>
+  html`<div>
+    <p class="eyebrow">${FROM_ORCHESTRATOR}</p>
+    <p class="data-string">${text}</p>
+  </div>`;

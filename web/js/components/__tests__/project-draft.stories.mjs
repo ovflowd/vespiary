@@ -88,8 +88,11 @@ export default {
       if (url.pathname.endsWith('/settings/mergeQueue')) {
         return Response.json({ value: mergeQueueSchema.parse(undefined) });
       }
-      if (url.pathname.endsWith('/projects/p1') && config?.method === 'PATCH') {
-        const data = JSON.parse(String(config.body));
+      if (url.pathname.endsWith('/projects/p1') && config?.method !== 'PATCH') {
+        return Response.json({ ...remote, installCommand: ['npm', 'ci'] });
+      }
+      if (url.pathname.endsWith('/projects/p1')) {
+        const data = JSON.parse(String(config?.body));
         patch(data);
         remote = { ...project, ...data, revision: 2 };
         return Response.json(remote);
@@ -170,7 +173,7 @@ export const QueueOnly = {
     );
     await userEvent.selectOptions(projects, 'p1');
     const save = await canvas.findByRole('button', {
-      name: 'Save project overrides',
+      name: 'Save',
     });
     await expect.soft(save).toBeDisabled();
     const enabled = await canvas.findByRole('switch', { name: 'Enabled' });
@@ -181,7 +184,7 @@ export const QueueOnly = {
         providerOverrides: { gitPolicy: {}, mergeQueue: { enabled: true } },
       })
     );
-    await expect(save).toBeDisabled();
+    await waitFor(() => expect(save).toBeDisabled());
     await userEvent.click(canvas.getByRole('button', { name: 'Edit project' }));
     await expect(canvas.getByLabelText('Default branch')).toHaveValue(
       'main-draft'
@@ -197,7 +200,7 @@ export const MemoryOnlyPending = {
   play: async ({ canvas }) => {
     const queue = await canvas.findByRole('region', { name: 'Merge queue' });
     const override = within(queue).getByRole('button', {
-      name: 'Override Check commands',
+      name: 'Change Check commands',
     });
     await userEvent.click(override);
     await userEvent.click(canvas.getByRole('button', { name: 'npm test' }));
@@ -209,6 +212,28 @@ export const MemoryOnlyPending = {
       .filter(key => key.includes('project-draft-story'))
       .map(key => sessionStorage.getItem(key));
     expect(stored.join('')).not.toContain('draft-command-marker');
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+export const InstallStep = {
+  play: async ({ canvas }) => {
+    const queue = await canvas.findByRole('region', { name: 'Merge queue' });
+    const checks = within(queue).getByRole('group', { name: 'Check commands' });
+    const row = within(checks);
+    await userEvent.click(
+      row.getByRole('button', { name: 'Change Check commands' })
+    );
+    await userEvent.click(row.getByRole('button', { name: 'npm test' }));
+    const offer = await row.findByRole('button', { name: 'Add npm ci' });
+    await userEvent.click(offer);
+    await expect(row.getByRole('textbox', { name: 'check 1' })).toHaveValue(
+      'npm ci'
+    );
+    await expect(row.getByRole('textbox', { name: 'check 2' })).toHaveValue(
+      'npm test'
+    );
+    await expect(row.queryByRole('button', { name: 'Add npm ci' })).toBeNull();
   },
 };
 

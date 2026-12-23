@@ -185,20 +185,19 @@ it('keeps reads of the merge queue out of the audit log', async () => {
     secret: 'fake',
     isDefault: true,
   });
-  for (const [state, rows] of /** @type {const} */ ([
-    ['checking', 0],
-    ['needs decision', 0],
-    ['failed', 0],
-    ['landing', 1],
+  for (const [push, rows] of /** @type {const} */ ([
+    [undefined, 0],
+    [true, 1],
   ])) {
     const entry = /** @type {import('../merge.mjs').Entry} */ ({
       id: 'j_1',
-      state,
+      state: 'landing',
     });
     await using cleanup = new AsyncDisposableStack();
-    const { grant } = await access(ctx, project, cleanup, entry);
+    const work = { ...entry, push };
+    const { grant } = await access(ctx, project, cleanup, work);
     assert.equal(grant.transport?.kind, 'https');
     const grants = await audit.list({ action: 'git.grant' });
-    assert.equal(grants.length, rows, state);
+    assert.equal(grants.length, rows);
   }
 });

@@ -3,8 +3,8 @@ import { stripVTControlCharacters } from 'node:util';
 import { z } from 'zod';
 
 import { MINUTE_MS } from '#core/constants.mjs';
-import { scrubText } from '#core/scrub.mjs';
-import { parseJsonOrNull } from '#core/text.mjs';
+import { scrubError, scrubText } from '#core/scrub.mjs';
+import { collapseWhitespace, parseJsonOrNull } from '#core/text.mjs';
 
 import { HOST_TIMEOUT_MS } from '../constants.mjs';
 import { httpsToken } from '../credentials.mjs';
@@ -24,7 +24,12 @@ const comparison = z.object({
 export const accessHint =
   'CI needs Actions: read. Grant Actions, Checks and Contents read access to the project’s GitHub account, then refresh CI.';
 /** Waiting for a usable account or permission. */
-export class MissingAccess extends Error {}
+export class MissingAccess extends Error {
+  /** @param {string} [message] - GitHub's own words */
+  constructor(message = 'no account that can read this repository') {
+    super(message);
+  }
+}
 /** Shared account cooldown. */
 export class Limited extends Error {
   /** @param {number} until - Earliest next request */
@@ -34,10 +39,24 @@ export class Limited extends Error {
   }
 }
 
+/** Say why a read failed, for the project page and the log.
+ * @param {unknown} error - Failed read
+ * @returns {string} Scrubbed reason */
+export function reasonOf(error) {
+  if (error instanceof z.ZodError || error instanceof SyntaxError) {
+    return 'GitHub sent an unexpected answer';
+  }
+  return error instanceof Error && error.name === 'TimeoutError'
+    ? 'GitHub did not answer in time'
+    : scrubError(error, 300);
+}
+
 /** @type {Map<string,{tag:string,data:unknown}>} */
 const cache = new Map();
 
-/** @param {Response|HostHttpError['response']} response - GitHub API
+/** @typedef {Pick<Response,'status'|'headers'>&Partial<ReturnType<typeof refusal>>} Answer A status with what its body said */
+
+/** @param {Answer} response - GitHub API
  * @param {number} now - Wall time
  * @param {boolean} limited - Message indicates throttling */
 function cooldown(response, now, limited) {
@@ -135,19 +154,14 @@ export async function checkLimit(ctx, id) {
 /** Apply the same account cooldown to credential and repository requests.
  * @param {Context} ctx - Daemon
  * @param {string} id - Git account
- * @param {Response|HostHttpError['response']} response - GitHub API
+ * @param {Answer} response - GitHub API
  * @param {Error|null} failure - Original failure or null for a usable result */
 export async function checkResponse(ctx, id, response, failure) {
-  let flags;
-  if (response.status === 403) {
-    if ('rateLimitMessage' in response) {
-      flags = response;
-    } else {
-      const text = await bounded(response, 16 * 1024).catch(() => '');
-      flags = refusal(parseJsonOrNull(text));
-    }
-  }
-  const until = cooldown(response, ctx.host.now(), !!flags?.rateLimitMessage);
+  const until = cooldown(
+    response,
+    ctx.host.now(),
+    Boolean(response.rateLimitMessage)
+  );
   if (until) {
     await ctx.services.kv.set('ci.limit', id, until);
   }
@@ -158,10 +172,35 @@ export async function checkResponse(ctx, id, response, failure) {
     throw new Limited(until);
   }
   // GitHub also returns 404 for resources that have not appeared yet.
-  if (response.status === 401 || flags?.denied) {
-    throw new MissingAccess();
+  if (response.status === 401 || response.denied) {
+    throw new MissingAccess(failure.message);
   }
   throw failure;
+}
+
+/** @param {string} value - Text of the host
+ * @param {string} token - Daemon credential */
+const cleanText = (value, token) =>
+  scrubText(collapseWhitespace(stripVTControlCharacters(value)), 200, token);
+
+/** Keep GitHub's own words: without them nobody can tell an outage from a
+ * request it will never accept.
+ * @param {Response} response - Refused request
+ * @param {string} token - Daemon credential
+ * @returns {Promise<{answer:Answer,error:Error}>} Classification and reason */
+async function refused(response, token) {
+  const { status, headers } = response;
+  const text = await bounded(response, 16 * 1024).catch(() => '');
+  const body = parseJsonOrNull(text);
+  const page = text.trimStart().startsWith('<') ? '' : text;
+  const said = cleanText(
+    typeof body?.message === 'string' ? body.message : page,
+    token
+  );
+  return {
+    answer: { status, headers, ...(status === 403 && refusal(body)) },
+    error: new Error([`HTTP ${status}`, said].filter(Boolean).join(': ')),
+  };
 }
 
 /** @param {Context} ctx - Daemon
@@ -219,12 +258,12 @@ export async function connect(ctx, project) {
       res.status === 200 ||
       res.status === 304 ||
       (res.status === 302 && suffix.endsWith('/logs'));
-    await checkResponse(
-      ctx,
-      id,
-      res,
-      accepted ? null : new Error('CI unavailable')
-    );
+    if (accepted) {
+      await checkResponse(ctx, id, res, null);
+      return res;
+    }
+    const { answer, error } = await refused(res, token);
+    await checkResponse(ctx, id, answer, error);
     return res;
   }
   return readers(ctx, { id, path, token, request });
@@ -237,12 +276,7 @@ function readers(ctx, { id, path, token, request }) {
   return {
     path,
     /** @param {string} value - Display name */
-    clean: value =>
-      scrubText(
-        stripVTControlCharacters(value).replaceAll(/\s+/g, ' '),
-        200,
-        token
-      ),
+    clean: value => cleanText(value, token),
     /** @template T
      * @param {string} suffix - List endpoint
      * @param {z.ZodType<T>} schema - Allowed fields */

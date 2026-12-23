@@ -10,7 +10,8 @@
 /** Without attributes, no rule of the repository can hide or join lines. */
 export const NO_ATTRIBUTES = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
-const ABSENT = '000000';
+/** Mode of a file that a version does not have. */
+export const ABSENT = '000000';
 
 /** Comparing more lines than this in one stretch would hold up the process. */
 const MAX_LINES = 10_000;
@@ -308,7 +309,9 @@ export async function landsAsReviewed(run, landing, changed, path) {
   const reviewed = changed.reviewed.get(path);
   const target = changed.target.get(path);
   const lands = changed.landing.get(path);
-  const whole = !lossy(path) && landsWhole(reviewed, target, lands);
+  // The target could have moved such a file to a name that looks the same.
+  const unclear = lossy(path) && [...changed.target.keys()].some(lossy);
+  const whole = !unclear && landsWhole(reviewed, target, lands);
   if (whole !== undefined || !reviewed || !target) {
     return whole === true;
   }

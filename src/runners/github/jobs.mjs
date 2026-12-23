@@ -1,4 +1,4 @@
-import { readdir, rm } from 'node:fs/promises';
+import { readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { z } from 'zod';
@@ -89,18 +89,25 @@ export const eventsDir = (root, slot) =>
  */
 export const takeEvents = async (root, slot) => {
   const dir = eventsDir(root, slot);
-  let names;
+  let entries;
 
   try {
-    names = await readdir(dir);
+    entries = await readdir(dir, { withFileTypes: true });
   } catch {
     return [];
   }
 
+  // Folders stay for root's cleanup, so they must not use up a tick's share.
+  const names = entries
+    .filter(entry => !entry.isDirectory())
+    .map(entry => entry.name)
+    .toSorted()
+    .slice(0, MAX_EVENTS_PER_TICK);
+
   /** @type {HookEvent[]} */
   const events = [];
 
-  for (const name of names.toSorted().slice(0, MAX_EVENTS_PER_TICK)) {
+  for (const name of names) {
     const event = await takeEvent(join(dir, name));
 
     if (event) {
@@ -114,7 +121,8 @@ export const takeEvents = async (root, slot) => {
 /**
  * Reads and deletes one hook file. The job wrote it, so one it made
  * unreadable or undeletable (mode 000, a directory) is dropped: it must not
- * stop the pass, and root's cleanup after the job removes what is left.
+ * stop the pass, and root's cleanup after the job removes what is left. Only
+ * the entry itself goes: a link is not followed, a directory not entered.
  *
  * @param {string} path - The file
  * @returns {Promise<HookEvent | null>} The event, or null
@@ -123,7 +131,7 @@ const takeEvent = async path => {
   const text = await readEvent(path);
 
   try {
-    await rm(path, { force: true, recursive: true });
+    await unlink(path);
   } catch {
     // Left for the cleanup.
   }

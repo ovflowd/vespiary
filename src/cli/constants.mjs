@@ -1,3 +1,5 @@
+import { UNIT_METADATA_DENY } from '#core/constants.mjs';
+
 /** @import { Check, StyleFormat } from './types.d.ts' */
 
 /**
@@ -184,6 +186,9 @@ export const SOCKET_UNIT = 'vespiary.socket';
 
 export const SYSTEM_UNIT_DIR = '/etc/systemd/system';
 
+/** Where cron and `at` keep the lists of users they refuse. */
+export const ETC_DIR = '/etc';
+
 /** The user deploy/systemd/vespiary-agent@.service runs jobs as. */
 export const AGENT_USER = 'vespiary-agent';
 
@@ -262,6 +267,7 @@ const SANDBOX = Object.freeze([
   'ProtectSystem=full',
   'ProtectKernelTunables=yes',
   'ProtectKernelModules=yes',
+  UNIT_METADATA_DENY,
   'ProtectControlGroups=yes',
   'ProtectClock=yes',
   'RestrictRealtime=yes',
@@ -286,6 +292,9 @@ export const SYSTEM_HARDENING = Object.freeze([
   '',
   ...SANDBOX,
 ]);
+
+/** How long root's installers and `updates` wait for a daemon's answer. */
+export const ROOT_REQUEST_TIMEOUT_MS = 2 * 60_000;
 
 /** Where systemd keeps the users whose services outlive their sessions. */
 export const LINGER_DIR = '/var/lib/systemd/linger';
@@ -374,3 +383,10 @@ export const DISTRO_FAMILIES = /** @type {const} */ ([
 ]);
 /** How often `accounts login` asks the daemon how a sign-in is going. */
 export const LOGIN_POLL_MS = 1000;
+
+/**
+ * When removing a provider account or a chat channel keeps its credential. A
+ * key entered later for an account from before 0.3.0-rc.5 stays too.
+ */
+export const KEPT_SECRET =
+  '(kept if added with vespiary secrets add, or connected before 0.3.0-rc.5)';

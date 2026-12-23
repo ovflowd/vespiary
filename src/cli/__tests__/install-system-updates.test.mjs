@@ -8,7 +8,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { userInfo } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { SYSTEM_UPDATE_FILES } from '#updates/constants.mjs';
@@ -58,6 +58,11 @@ describe('install system-updates', () => {
 
     const found = await findNode(undefined, { PATH: bin });
     assert.deepEqual(found, { node: running, nodeLink: join(bin, 'node') });
+
+    const first = await findNode(undefined, {
+      PATH: `${dirname(running)}:${bin}`,
+    });
+    assert.deepEqual(first, found, 'also behind the folder of the binary');
 
     const other = join(dir, 'other');
     await mkdir(other);
@@ -178,7 +183,11 @@ describe('install system-updates', () => {
         '--remove',
         '--print',
       ]);
-      assert.match(text.stdout, /^remove \/etc\/polkit-1\/rules\.d\//m);
+      const [mask, rule, forget, unit] = text.stdout.split('\n');
+      assert.match(mask ?? '', /^empty .*vespiary-system-update\.service,/);
+      assert.match(rule ?? '', /^remove \/etc\/polkit-1\/rules\.d\//);
+      assert.equal(forget, 'systemctl try-restart polkit.service');
+      assert.match(unit ?? '', /^remove .*vespiary-system-update\.service$/);
       assert.match(text.stdout, /^systemctl daemon-reload$/m);
       assert.doesNotMatch(text.stdout, /removed/);
     });

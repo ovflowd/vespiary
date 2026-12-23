@@ -1,3 +1,4 @@
+import { settingName } from './setting-names.mjs';
 import {
   HINTS,
   humanize,
@@ -96,6 +97,18 @@ export const entryForm = (schema, entry) => {
 };
 
 /**
+ * The path of every value a form edits, for the command line.
+ *
+ * @param {any} schema - The form's schema
+ * @param {string} path - Its own path
+ * @returns {string[]} e.g. `swarm.maxAttempts`
+ */
+export const settingPaths = (schema, path) =>
+  Object.entries(schema?.properties ?? {}).flatMap(([key, child]) =>
+    isGroup(child) ? settingPaths(child, `${path}.${key}`) : [`${path}.${key}`]
+  );
+
+/**
  * The words a name is found by: the key and its label.
  *
  * @param {string} key - A settings key
@@ -124,7 +137,7 @@ const collect = (schema, keys, where, items) => {
     items.push({
       ...where,
       path,
-      own: `${namesOf(key)}\n${HINTS[path] ?? ''}`.toLowerCase(),
+      own: `${namesOf(key)}\n${settingName(path)}\n${HINTS[path] ?? ''}`.toLowerCase(),
       context: context.toLowerCase(),
     });
     if (isGroup(child)) {

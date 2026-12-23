@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { TEST_NODE_ID } from '#test/constants.mjs';
@@ -9,7 +9,8 @@ import { createTestServices } from '#test/services.mjs';
 
 import { runnerDoctor, runnerHostChecks } from '../doctor.mjs';
 import { installManifest, installOptions } from '../install.mjs';
-import { renderOrchestratorUnit } from '../units.mjs';
+import { runnerLayout } from '../manifest.mjs';
+import { renderOrchestratorUnit, renderResetScript } from '../units.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 
@@ -137,6 +138,42 @@ describe('runner doctor install checks', () => {
       units['unit vespiary-runner@.service']?.detail ?? '',
       /run sudo vespiary install runners again/
     );
+  });
+
+  it('names a reset script of an earlier version until it is installed again', async () => {
+    const options = installOptions({
+      instances: 1,
+      root: join(dir, 'root'),
+      vespiaryHome: join(dir, 'home'),
+    });
+    const script = runnerLayout(options).resetScript;
+
+    /** @returns {Promise<any>} The script's check */
+    const resetCheck = async () => {
+      const result = await runnerDoctor(t.services, TEST_NODE_ID, {
+        probe: async () => ({ ok: false, body: null, error: 'none' }),
+        systemdVersion: async () => 255,
+        polkitRules: async () => true,
+        systemdDir: dir,
+        polkitRule: join(dir, 'missing.rules'),
+      });
+
+      return result.checks.find(check => check.name === 'session reset');
+    };
+
+    await mkdir(dirname(script), { recursive: true });
+    await writeFile(script, '#!/bin/bash\ncp -rT -- skel "$home"\nexit 0\n');
+
+    const old = await resetCheck();
+    assert.equal(old?.status, 'warn');
+    assert.match(old?.detail, /run sudo vespiary install runners again/);
+
+    await writeFile(
+      script,
+      renderResetScript(installManifest(options), 'vespiary')
+    );
+    const current = await resetCheck();
+    assert.equal(current?.status, 'ok');
   });
 
   it('keeps a stale Claude unit a warning when no pool needs it', async () => {

@@ -27,6 +27,7 @@ export default {
         { name: 'claude-opus-5', label: 'Claude Opus Five' },
         { name: 'custom-v2', label: 'Studio Pro' },
       ],
+      defaults: { lastRuns: [{ accountId: null, model: agent.model }] },
     });
     return () => get.mockRestore();
   },
@@ -103,11 +104,14 @@ export const MixedFleet = {
 export const ProviderDefault = {
   args: { agent: { ...agent, model: null } },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText('default')).toBeVisible();
+    const label = await canvas.findByText('Default (6.3 Astra)');
+    await expect(label).toBeVisible();
     await expect(canvas.queryByRole('button')).toBeNull();
     await expect(canvas.queryByText('high')).toBeNull();
-    await userEvent.tab();
-    await expect(canvas.getByRole('tooltip')).toHaveTextContent('OpenAI Codex');
+    await userEvent.hover(label);
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
+      'OpenAI Codex chose this in its last run'
+    );
     await userEvent.keyboard('{Escape}');
     await expect(canvas.queryByRole('tooltip')).toBeNull();
   },
@@ -204,7 +208,10 @@ export const JobRows = {
       canvasElement.querySelectorAll('tbody tr'),
       row => row.getBoundingClientRect().height
     );
-    await expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1);
+    // The last row has no line under it.
+    await expect(
+      Math.max(...heights) - Math.min(...heights)
+    ).toBeLessThanOrEqual(1);
     await expect(canvas.getAllByRole('link', { name: 'app' })).toHaveLength(3);
     const text = canvas.getByText(/custom\/research/, {
       selector: '.agent-model',
@@ -258,8 +265,10 @@ export const JobRowDetails = {
       if (!line) {
         throw new Error('Missing job line');
       }
+      // A phone's list gives the title two lines, everything else has one.
+      const lines = line === title && innerWidth < 600 ? 2.5 : 1.5;
       await expect(line.getBoundingClientRect().height).toBeLessThanOrEqual(
-        1.5 * Number.parseFloat(getComputedStyle(line).lineHeight)
+        lines * Number.parseFloat(getComputedStyle(line).lineHeight)
       );
     }
     const fix = canvas.getByRole('link', { name: /^Fix$/ });
@@ -298,6 +307,7 @@ export const LiveRefresh = {
     await waitFor(() => expect(first).not.toBeInTheDocument());
     const next = canvas.getByRole('button', { name: /6.3 Astra/ });
     await expect(canvas.queryByRole('tooltip')).toBeNull();
+    await userEvent.tab({ shift: true });
     next.focus();
     await waitFor(() =>
       expect(canvas.getByRole('tooltip')).toHaveTextContent(agent.model)

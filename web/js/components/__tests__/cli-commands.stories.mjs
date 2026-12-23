@@ -25,7 +25,12 @@ export default {
 export const Default = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const button = canvas.getByRole('button', { name: 'CLI commands' });
+    const button = canvas.queryByRole('button', { name: 'CLI commands' });
+    if (!button) {
+      // A phone has no terminal to type them in.
+      await expect(matchMedia('(max-width: 600px)').matches).toBe(true);
+      return;
+    }
     const panel = /** @type {HTMLElement} */ (
       canvasElement.querySelector('.toggletip')
     );

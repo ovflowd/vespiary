@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 
 import {
   aheadOfRelease,
@@ -16,12 +16,15 @@ globalThis.window = /** @type {any} */ ({
   addEventListener() {},
   history: { replaceState() {} },
 });
+// The chart library wants a real document as soon as it loads.
+mock.module('uplot', { defaultExport: class {} });
 const { blockedActions, reachBadge, unreachable } =
   await import('../nodes/reach.mjs');
 const { AddNodeDialog, JoinCommand } = await import('../nodes/add-node.mjs');
 const { AvailableUpdates, ComponentsTable, UncheckedLine } =
   await import('../updates/node-updates.mjs');
 const { SystemSection } = await import('../updates/system-updates.mjs');
+const { NodeDialog } = await import('../nodes.mjs');
 
 /**
  * The components a tree renders, by name, with their props, depth first.
@@ -244,6 +247,37 @@ describe('system packages on the Updates page', () => {
   });
 });
 
+describe('the commands of a node', () => {
+  for (const kind of /** @type {const} */ ([
+    'housekeeping',
+    'update',
+    'files',
+    'tunnel',
+    'info',
+  ])) {
+    it(`names the node by its id, which it does not choose (${kind})`, () => {
+      for (const capabilities of [[], ['files']]) {
+        const node = { id: 'n_01aaaa', name: 'x; $(id)', capabilities };
+        const dialog = /** @type {any} */ (
+          NodeDialog({
+            dialog: { kind, node },
+            selfId: 'n_01bbbb',
+            onClose() {},
+            reload: async () => {},
+          })
+        );
+        const { commands } = dialog.props.actions.props;
+
+        assert.ok(commands.length > 0);
+        for (const command of commands) {
+          assert.match(command, / n_01aaaa( |$)/);
+          assert.ok(!command.includes(node.name));
+        }
+      }
+    });
+  }
+});
+
 describe('adding a node', () => {
   it('lets both desktop installers use the joining host unless given a name', () => {
     for (const name of ['', 'Work.Mac']) {
@@ -291,18 +325,20 @@ describe('reaching a node from the dashboard', () => {
 
   it('badges a node this dashboard cannot reach, with why as its tooltip', () => {
     assert.equal(reachBadge(satellite, 'n_self'), null);
-    const down = reachBadge(
-      { ...satellite, tunnel: { connected: false, ops: null } },
-      'n_self'
+    assert.equal(
+      reachBadge(
+        { ...satellite, tunnel: { connected: false, ops: null } },
+        'n_self'
+      ),
+      null,
+      'the card itself says that the tunnel is down'
     );
-    assert.equal(down?.text, 'tunnel down');
-    assert.match(String(down?.detail), /gpu-box is offline/);
     assert.equal(
       reachBadge(
         { ...satellite, tunnel: { connected: true, ops: [] } },
         'n_self'
       )?.text,
-      'update needed'
+      'Update needed'
     );
     const member = { ...satellite, role: 'member', tunnel: null };
     assert.equal(
@@ -312,7 +348,7 @@ describe('reaching a node from the dashboard', () => {
     );
     assert.equal(
       reachBadge({ ...member, capabilities: ['files'] }, 'n_self')?.text,
-      'own dashboard'
+      'Own dashboard'
     );
   });
 

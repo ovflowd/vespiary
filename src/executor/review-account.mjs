@@ -14,14 +14,14 @@ import { levelLogins } from './login-copies.mjs';
 /** @import { LoginCopy, WrapperRun } from './types.d.ts' */
 
 /**
- * Opens the directory a review's CLI keeps its login in. The review can write
- * around it, so on Linux its files are reached through the open directory: a
- * link put in its place would lead this process, outside the sandbox, into
- * another account's files.
+ * Opens the directory a job's CLI keeps its login in. Jobs can write around it,
+ * so on Linux its files are reached through the open directory: a link put in
+ * its place would lead this process, outside the sandbox, into another account's
+ * files.
  *
  * @param {string} target - The directory
  */
-const openTarget = async target => {
+export const openTarget = async target => {
   const opened = await openNoFollow(target, 'directory');
   if (!opened) {
     throw new Error(`${target} is not a directory`);
@@ -29,6 +29,7 @@ const openTarget = async target => {
 
   return {
     handle: opened.handle,
+    uid: opened.uid,
     path:
       process.platform === 'linux'
         ? `/proc/self/fd/${opened.handle.fd}`

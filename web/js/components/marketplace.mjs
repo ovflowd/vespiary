@@ -1,4 +1,4 @@
-import { plural } from '../lib/format.mjs';
+import { plural, sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import {
   browse,
@@ -16,9 +16,11 @@ import { Markdown } from './markdown.mjs';
 import { catalogueHref, Results, Tags } from './market-results.mjs';
 import { useRecords } from './pagination.mjs';
 import { SkeletonCard } from './skeleton.mjs';
+import { SkillFiles } from './skill-files.mjs';
 import { Tabs, TabPanel } from './tabs.mjs';
-import { Toggletip, Tooltip } from './tooltip.mjs';
+import { Toggletip } from './tooltip.mjs';
 import { Badge, Card, Empty, Loaded } from './ui.mjs';
+import { markOf, VerifiedMark } from './verified-mark.mjs';
 
 /** @import {Listing} from '../lib/marketplace.mjs' */
 /** @import {Markup} from '../types.d.ts' */
@@ -78,8 +80,7 @@ export const browseQuery = (raw, categories, filters) => {
   const query = new URLSearchParams();
   for (const [key, value] of raw) {
     if (
-      key === 'q' ||
-      key === 'node' ||
+      ['q', 'node'].includes(key) ||
       (['limit', 'page', 'rows'].includes(key) &&
         /^[1-9][0-9]{0,5}$/.test(value)) ||
       (key === 'category' && Object.hasOwn(categories, value)) ||
@@ -107,12 +108,11 @@ const showMore = limit => event => {
   });
 };
 
-/**
- * @typedef {Pick<BrowseProps,'categories'|'path'|'compact'> & {categoryLabel:string,filters:NonNullable<BrowseProps['filters']>,query:URLSearchParams,count:string}} Controls
- */
+/** @typedef {Pick<BrowseProps,'categories'|'path'|'compact'> & {categoryLabel:string,filters:NonNullable<BrowseProps['filters']>,query:URLSearchParams,count:string}} Controls */
 /** @param {Controls} props - Search and dropdown choices */
 const BrowseControls = ({ query, filters, compact, count }) => html`
   <${FilterBar}
+    active=${Object.keys(filters).filter(key => query.get(key)).length}
     summary=${html`<span class="page-count" aria-live="polite">${count}</span>`}
   >
     <${SearchField}
@@ -214,12 +214,7 @@ export const Marketplace = ({
   const results = browse(items, query);
   const page = useRecords(results, '', loading || !paginated);
   const limit = Math.max(12, Number(query.get('limit')));
-  const selection = new URLSearchParams(query);
-  selection.delete('limit');
-  selection.delete('page');
-  selection.delete('rows');
   const shown = paginated ? page.items.length : Math.min(limit, results.length);
-  const total = results.length;
   const controls = {
     categories,
     path,
@@ -227,7 +222,9 @@ export const Marketplace = ({
     categoryLabel,
     filters,
     query,
-    count: compact ? plural(total, 'model') : `${shown} of ${total} results`,
+    count: compact
+      ? plural(results.length, 'model')
+      : `${shown} of ${results.length} results`,
   };
   return html`<div class="stack">
     <${BrowseControls} ...${controls} />
@@ -245,8 +242,6 @@ export const Marketplace = ({
       fallback=${browseEmpty(Boolean(items.length), path)}
     >
       ${paginated ? page.anchor : null}<${Results}
-        key=${selection.toString()}
-        all=${results}
         items=${paginated ? page.items : results.slice(0, limit)}
         path=${path}
         query=${query}
@@ -280,17 +275,6 @@ const clearModelPanelFocus = event => {
   }
 };
 
-/** Show the exact contents without interpreting publisher markup.
- * @param {{files:Record<string,string>}} props - Files in the selected pin */
-export const SkillFiles = ({ files }) =>
-  html`${Object.entries(files).map(
-    ([name, text]) =>
-      html`<section key=${name}>
-        <h3>${name}</h3>
-        <pre>${text}</pre>
-      </section>`
-  )}`;
-
 /** @param {{item:any,action?:Markup,metadata?:Markup,children?:Markup,versions?:Markup,requirements?:Markup,permissions?:Markup,releases?:Markup,history?:Markup,review?:Markup}} props - Shared item detail and publication-specific content */
 export function MarketplaceDetail({
   item,
@@ -310,10 +294,12 @@ export function MarketplaceDetail({
     ? detailTabs
     : detailTabs.filter(row => row.id !== 'files');
   const tab = detailTab(location.value.query, tabs);
-  const readme =
-    item.files?.['README.md'] ?? item.files?.['SKILL.md'] ?? item.description;
+  const readme = item.files?.['README.md'] ?? item.files?.['SKILL.md'];
+  const overview = readme || [children].flat().some(Boolean);
   const panels = /** @type {Record<string,Markup>} */ ({
-    overview: html`${readme && html`<${Markdown} source=${readme} />`}${children}`,
+    overview: overview
+      ? html`${readme && html`<${Markdown} source=${readme} />`}${children}`
+      : html`<p>${item.description}</p>`,
     files: html`<${SkillFiles} files=${item.files} />`,
     versions,
     requirements,
@@ -321,11 +307,17 @@ export function MarketplaceDetail({
     releases: releases ?? 'No release notes published.',
     history: history ?? 'Installation history is available to owners.',
   });
-  return html`<${ItemHeader} item=${item} action=${action} />
+  return html`<${ItemHeader}
+      item=${item}
+      action=${action}
+      summary=${overview && item.description}
+    />
     <div class="market-detail">
       <div class="stack">
+        ${review}
         <${Card} class="stack" label="Item details">
           <${Tabs}
+            primary
             tabs=${tabs}
             label="Item details"
             value=${tab}
@@ -340,7 +332,6 @@ export function MarketplaceDetail({
             </div>
           <//>
         <//>
-        ${review}
       </div>
       <${About} item=${item} metadata=${metadata} />
     </div>`;
@@ -360,62 +351,24 @@ const About = ({ item, metadata }) =>
     </div><//
   >`;
 
-/** @param {{item:any,action?:Markup}} props - Identity, trust and install target */
-function ItemHeader({ item, action }) {
-  const verified =
-    item.status === 'verified' &&
-    (item.category === 'skills' || item.category === 'servers') &&
-    !item.registry;
+/** @param {{item:any,action?:Markup,summary?:string}} props - Identity, trust, install target and what the overview does not say itself */
+function ItemHeader({ item, action, summary }) {
   return html`<header class="market-hero stack">
     <div class="row between">
       <div class="row">
         <${IntegrationIcon} kind=${item.icon} group=${item.category} />
         <div>
-          <h2 class="row">
-            ${item.name}
-            ${
-              verified &&
-              html`<${Tooltip}
-                content="Vespiary verified this version’s signature and checksum against a trusted hub key. This does not guarantee safety."
-              >
-                <button
-                  type="button"
-                  class="ghost icon small"
-                  aria-label="Verified source"
-                >
-                  <svg
-                    width="24"
-                    height="24"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path
-                      fill="#1476cc"
-                      d="M12 0 14.7 2 18 1.6 19.4 4.6 22.4 6 22 9.3 24 12 22 14.7 22.4 18 19.4 19.4 18 22.4 14.7 22 12 24 9.3 22 6 22.4 4.6 19.4 1.6 18 2 14.7 0 12 2 9.3 1.6 6 4.6 4.6 6 1.6 9.3 2Z"
-                    />
-                    <path
-                      fill="none"
-                      stroke="white"
-                      stroke-width="2.4"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="m7 12 3.3 3.3L17 8.6"
-                    />
-                  </svg>
-                </button>
-              <//>`
-            }
-          </h2>
+          <h2 class="row">${item.name} <${VerifiedMark} item=${item} /></h2>
           <div class="row small">
             <span>${item.publisher ?? item.source ?? 'Vespiary'}</span>
             ${item.hubSigner && item.hubSigner !== 'unsigned' ? html`<${Badge} tone="ok">Signed hub<//>` : null}
-            ${!verified && html`<${Badge}>${item.status === 'verified' ? 'Unverified' : (item.status ?? (item.publisher ? 'Unverified' : 'Built-in catalogue'))}<//>`}
+            ${!markOf(item) && html`<${Badge}>${item.status && item.status !== 'verified' ? sentenceCase(item.status) : 'Unverified'}<//>`}
             ${[item.version, item.size].filter(Boolean).join(' · ')}
           </div>
         </div>
       </div>
-      <div class="row control-row">${action}</div>
+      ${action && html`<div class="row control-row">${action}</div>`}
     </div>
-    <p class="market-summary">${item.description}</p>
+    ${summary && html`<p class="market-summary">${summary}</p>`}
   </header> `;
 }

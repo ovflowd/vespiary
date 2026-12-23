@@ -52,6 +52,9 @@ ProtectClock=yes
 # with the agent user, so new entries keep its group, and with it no isolated job can start (EPERM on fchmod).
 RestrictRealtime=yes
 LockPersonality=yes
+# The orchestrator runs here: no cloud metadata service, which hands out the machine's credentials
+# (docs/security.md#cloud-metadata).
+IPAddressDeny=169.254.0.0/16 fe80::a9fe:a9fe/128 fd00:ec2::254/128 fd20:ce::254/128 fd00:c1::a9fe:a9fe/128 100.100.100.200/32 168.63.129.16/32
 
 [Install]
 WantedBy=multi-user.target

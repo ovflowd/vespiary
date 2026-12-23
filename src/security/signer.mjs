@@ -58,7 +58,11 @@ const sign = async (data, { keyFile, sshKeygen }) => {
     { timeout: SIGN_TIMEOUT_MS, env: minimalEnv(process.env) }
   );
 
-  return readFile(`${file}.sig`);
+  // Awaited before the folder goes: nobody handles a failure meanwhile, and
+  // Node ends the process on one that nobody handles.
+  const signature = await readFile(`${file}.sig`);
+
+  return signature;
 };
 
 /**
@@ -97,9 +101,6 @@ const serveClient = (socket, { maxBytes, sign: signData, warn }) => {
   /** @type {Buffer[]} */
   const chunks = [];
   let size = 0;
-  socket.on('error', () => {
-    socket.destroy();
-  });
   socket.on('data', chunk => {
     size += chunk.length;
 
@@ -172,6 +173,7 @@ export const serveSigner = async ({
   const signWithKey = data => sign(data, { keyFile, sshKeygen });
   let active = 0;
   const server = createServer({ allowHalfOpen: true }, socket => {
+    socket.on('error', () => socket.destroy());
     socket.setTimeout(SIGN_TIMEOUT_MS, () => socket.destroy());
 
     if (active >= MAX_CONCURRENT_SIGNS) {

@@ -1,5 +1,5 @@
 import { notFound } from '#core/errors.mjs';
-import { every } from '#core/schedule.mjs';
+import { every, stopTimers } from '#core/schedule.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import { recordApprovalMessage } from './approval-notices.mjs';
@@ -454,9 +454,7 @@ export class Hub {
       off();
     }
 
-    for (const timer of this.#timers.splice(0)) {
-      clearInterval(timer);
-    }
+    const loops = stopTimers(this.#timers.splice(0));
 
     await this.#channels.idle();
     // A progress batch may be waiting for an adapter to cancel a DM lookup.
@@ -464,6 +462,7 @@ export class Hub {
     await this.#drain.idle().catch(error => {
       this.#log.warn({ err: error }, 'messaging outbox failed during shutdown');
     });
+    await loops;
   }
 
   /**

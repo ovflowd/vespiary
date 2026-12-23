@@ -9,11 +9,12 @@ import { JobTitle, TruncatedText } from '../components/truncated-text.mjs';
 import { Badge, ErrorNotice, Time, usePrefixedId } from '../components/ui.mjs';
 import { UserLink } from '../components/user-link.mjs';
 import { api } from '../lib/api.mjs';
+import { sentenceCase } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { FindingActions, MoreActions } from './followup-actions.mjs';
-import { statusOf } from './followup-filters.mjs';
+import { classLabel, siteOf, statusOf } from './followup-filters.mjs';
 
 /** @param {any} item - A single row or the representative of a closed group */
 export function occurrences(item) {
@@ -75,13 +76,15 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
       <td colspan=${props.columnCount - 1} class="finding-group break-anywhere">
         <div class="row">
           <${Badge}>${entries.length} findings<//>
-          <strong>${first.project} · ${category}</strong><code>${site}</code>
+          <strong>${first.project} · ${classLabel(category)}</strong
+          ><code>${site}</code>
           ${filtered && html`<span>${members.filter(i => i.matches).length} matching</span>`}
         </div>
       </td>
       <${ActionsCell}>
-        ${props.admin && statusOf(first) === 'Open' && html`<${FindingActions} items=${entries} group=${first} refresh=${props.refresh} />`}
+        ${props.admin && statusOf(first) === 'Open' && html`<${FindingActions} items=${entries} group=${first} name=${site} refresh=${props.refresh} />`}
         <${DetailsButton}
+          of=${site}
           expanded=${expanded}
           controls=${id}
           onClick=${() => expand(!expanded)}
@@ -90,7 +93,7 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
     </tr>
     <tr hidden=${!expanded} id=${id}>
       <td colspan=${props.columnCount + Number(Boolean(toggle))}>
-        ${expanded && html`<strong>${category} · ${entries.length} occurrences</strong>`}
+        ${expanded && html`<strong>${classLabel(category)} · ${entries.length} occurrences</strong>`}
       </td>
     </tr>
     ${expanded && (first.selection ? html`<${Members} first=${first} row=${row} colspan=${props.columnCount + Number(Boolean(toggle))} />` : members.map(row))}`;
@@ -110,17 +113,18 @@ export function FindingRow({
   const [expanded, expand] = useState(detail);
   const id = usePrefixedId('finding-details');
   const f = item.finding;
-  const file = `${f.location.file}:${f.location.line}`;
+  const file = siteOf(item);
   const code = html`<code>${file}</code>`;
+  const open = admin && statusOf(item) === 'Open';
   return html`<tr>
       ${toggle && html`<td class="select-cell"><input type="checkbox" aria-label=${`Select ${file}`} checked=${checked} onChange=${toggle} /></td>`}
       <td>
         <${Badge}
           tone=${{ critical: 'danger', high: 'danger', medium: 'warn' }[String(f.severity)] ?? 'neutral'}
-          >${f.severity}<//
+          >${sentenceCase(f.severity)}<//
         >
       </td>
-      ${!decide && html`<td><${Badge} plain>${f.class}<//></td>`}
+      ${!decide && html`<td><${Badge} plain>${classLabel(f.class)}<//></td>`}
       <${Summary} item=${item} decide=${decide} />
       ${!decide && html`<${FindingSource} item=${item} />`}
       <td class="finding-location">
@@ -130,11 +134,12 @@ export function FindingRow({
       </td>
       ${!decide && html`<td class="finding-age"><${Time} at=${item.createdAt} /></td>`}
       <${ActionsCell}>
-        ${admin && statusOf(item) === 'Open' && html`<${FindingActions} items=${[item]} labelled=${decide} refresh=${refresh} />`}
+        ${open && html`<${FindingActions} items=${[item]} name=${file} labelled=${decide} refresh=${refresh} />`}
         ${item.issueUrl && html`<a href=${item.issueUrl}>Exported issue</a>`}
         ${item.jobId && html`<a href=${href(jobPath(item.jobId))}>Queued job</a>`}
-        <${MoreActions} item=${item} />
+        <${MoreActions} item=${item} refresh=${open ? refresh : undefined} />
         <${DetailsButton}
+          of=${file}
           expanded=${expanded}
           controls=${id}
           onClick=${() => expand(!expanded)}
@@ -175,10 +180,10 @@ function FindingDetail({ id, expanded, item, file, colspan }) {
       <div class="stack finding-detail break-anywhere">
         <strong
           >${item.project} ·
-          ${item.recurrence === undefined ? '' : `${item.recurrence} in class `}${f.class}</strong
+          ${classLabel(f.class)}${item.recurrence > 1 ? ` · ${item.recurrence} like it` : ''}</strong
         >
         <span
-          >${[file, f.location.component, f.location.symbol, f.origin, f.reachable, item.rule].filter(Boolean).join(' · ')}</span
+          >${[file, f.location.component, f.location.symbol, ...[f.origin, f.reachable, item.rule].map(text => text?.replaceAll('-', ' '))].filter(Boolean).join(' · ')}</span
         >
         <strong>Reproduction</strong
         ><${Markdown} source=${f.reproduction || 'Unavailable'} />

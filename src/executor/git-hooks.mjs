@@ -1,6 +1,8 @@
 import { realpath } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
+import { REAL_COMMITS_ENV } from '#core/constants.mjs';
+
 import { gitConfigEnv } from './git.mjs';
 
 /** @import {LaunchSpec, Supervisor} from './types.d.ts' */
@@ -75,6 +77,7 @@ const hookSandbox = async (spec, path) => {
     CI: 'true',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_TERMINAL_PROMPT: '0',
+    ...REAL_COMMITS_ENV,
     ...gitConfigEnv([
       ['safe.directory', root],
       ['credential.helper', ''],

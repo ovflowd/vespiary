@@ -4,6 +4,7 @@ import { scrubText } from '#core/scrub.mjs';
 
 import { accountHome } from './accounts.mjs';
 import {
+  accountAuthError,
   CLAUDE_OAUTH_TOKEN_PREFIX,
   KEY_CHECKS,
   KEY_CHECK_TIMEOUT_MS,
@@ -128,6 +129,11 @@ const testApiKey = async (adapter, doFetch, key) => {
       return { ok: true, detail: 'key accepted' };
     }
 
+    const detail = check.errors?.[response.status];
+    if (detail) {
+      return { ok: false, status: response.status, detail };
+    }
+
     if (response.status === 401) {
       return {
         ok: false,
@@ -159,6 +165,15 @@ const testApiKey = async (adapter, doFetch, key) => {
  */
 export const createAccountTester =
   (adapter, deps) => async (account, credential, stage) => {
+    const authError = accountAuthError(adapter.id, account.authKind);
+    if (authError) {
+      return {
+        ok: false,
+        failure: 'auth',
+        detail: authError,
+      };
+    }
+
     if (account.authKind === 'cli_login') {
       return testLogin(adapter, deps, account, stage);
     }

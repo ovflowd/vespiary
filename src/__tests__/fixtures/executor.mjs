@@ -16,6 +16,7 @@ import { waitUntil } from './wait.mjs';
 
 mockHookHost();
 
+/** @import { JobGroups } from '#executor/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
@@ -51,10 +52,13 @@ shift
 case "$1" in
   true|git) ;;
   /bin/sh)
-    test "$#" = 3
-    test "$2" = -c
-    test "$3" = ${shellQuote(setup)} ;;
-  ${shellQuote(FAKE_AGENT)}) test "$PWD" = "$TMPDIR/export" ;;
+    # Below the shell that waits for it as the first process.
+    test "$#" = 7
+    test "$6" = -c
+    test "$7" = ${shellQuote(setup)} ;;
+  */node)
+    test "$3" = --version || test "$3" = ${shellQuote(FAKE_AGENT)}
+    test "$PWD" = "$TMPDIR/export" ;;
   *) exit 1 ;;
 esac
 exec "$@"
@@ -209,6 +213,27 @@ const configureSwarm = async (services, { linesFile, options }) => {
 };
 
 /**
+ * Stands in for the kernel's control groups, which tests cannot make on every
+ * host: a job's group holds the wrapper the fake launcher started, and what
+ * `left` names.
+ *
+ * @param {(wrapper: number) => number[] | Promise<number[]>} [left] - Pids of
+ * other processes in the group of that wrapper, for a test that leaves some
+ * @returns {JobGroups} What the executor asks
+ */
+export const fakeJobGroups = (left = () => []) => ({
+  groupOf: async pid =>
+    `/sys/fs/cgroup/made-up.slice/vespiary-agent@${pid}.service`,
+  groupRuns: async group => {
+    const wrapper = Number(/@(\d+)\./.exec(group)?.[1]);
+    const others = await left(wrapper);
+
+    return [wrapper, ...others].some(isAlive);
+  },
+  unexpectedManager: async () => false,
+});
+
+/**
  * Creates services, a module context and an executor factory that launches
  * `wrapper-entry.mjs` detached, with the fake agent configured as the claude
  * command.
@@ -254,6 +279,8 @@ export const createExecutorHarness = async (options = {}) => {
         sampleSlice: async () => [null, null, null],
         // Isolated jobs would otherwise configure and sample the real agent slice.
         getSlice: async () => null,
+        jobGroups: fakeJobGroups(),
+        protectsWrappers: async () => true,
         sampleCapacityHost: () =>
           Promise.resolve({
             memory: { total: 32 * 2 ** 30, available: 24 * 2 ** 30 },
@@ -265,6 +292,7 @@ export const createExecutorHarness = async (options = {}) => {
         heartbeatMs: 200,
         monitorMs: 50,
         cancelGraceMs: 500,
+        endGraceMs: 2000,
         apiUrl: 'http://127.0.0.1:9',
         wrapperArgv: (jobId, home) => [
           process.execPath,

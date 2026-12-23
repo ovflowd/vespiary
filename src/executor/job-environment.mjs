@@ -1,5 +1,8 @@
+import { REAL_COMMITS_ENV } from '#core/constants.mjs';
+
 /**
- * Filter again after systemd has merged its user manager environment.
+ * Filter again after systemd has merged its user manager environment. Neither
+ * that nor a provider's settings can make Git show replaced commits.
  * @param {NodeJS.ProcessEnv} env - Launch or wrapper environment
  * @returns {Record<string,string>} Job variables
  */
@@ -13,5 +16,5 @@ export const jobEnvironment = env => {
       result[key] = value;
     }
   }
-  return result;
+  return { ...result, ...REAL_COMMITS_ENV };
 };

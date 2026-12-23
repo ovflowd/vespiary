@@ -28,7 +28,7 @@ export const PreferenceRow = ({
       ${description && html`<div class="muted small" id=${hint}>${description}</div>`}
     </div>
     <div class="row">
-      ${children}
+      ${children && html`<div class="row preference-extra">${children}</div>`}
       ${onToggle && html`<button type="button" class="preference-switch" role="switch" aria-label=${label} aria-describedby=${description ? hint : undefined} aria-checked=${String(checked)} onClick=${onToggle}></button>`}
     </div>
   </div>`;

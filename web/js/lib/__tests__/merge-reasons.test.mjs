@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import {
   bareReason,
+  beingFixed,
   dropReason,
   newestFirst,
   plainReason,
@@ -68,7 +69,7 @@ describe('merge queue failures in plain words', () => {
     ],
     [
       'VespiaryError: Required CI failed: build',
-      'Required CI failed. Failed: build',
+      'Required CI failed. Fix it or run it again, then retry. Failed: build',
     ],
     [
       `VespiaryError: Unsigned or unverifiable commit ${'ab12cd3'.repeat(6).slice(0, 40)}`,
@@ -80,7 +81,43 @@ describe('merge queue failures in plain words', () => {
     ],
     [
       'VespiaryError: BLOCKER: unsafe\nchange',
-      'The integration agent stopped: unsafe change',
+      'The integration agent stopped. Queue a fix, or remove it. Reason: unsafe change',
+    ],
+    [
+      'VespiaryError: Checks could not run. oxfmt is not installed in the check job. Add an install step before it',
+      'oxfmt is not installed in the check job. Add an install step before it, then retry.',
+    ],
+    [
+      'VespiaryError: The target itself fails checks 1, which this queue does not allow. Fix the target first',
+      'Check 1 already fails on the target branch. Fix it there, then retry.',
+    ],
+    [
+      'VespiaryError: The target itself fails checks 1, 3, which this queue does not allow. Fix the target first',
+      'Checks 1, 3 already fail on the target branch. Fix them there, then retry.',
+    ],
+    [
+      'VespiaryError: New failures in checks 2. The target itself fails checks 1, which this queue does not allow. Fix the target first',
+      'The target branch itself fails checks 1. Fix them there, then retry. This work also fails checks 2.',
+    ],
+    [
+      'VespiaryError: build-1 lost its connection',
+      'build-1 lost its connection. Check the node, then retry.',
+    ],
+    [
+      'VespiaryError: lease expired: node n_01maabc stopped heartbeating',
+      'A node lost its connection. Check your nodes, then retry.',
+    ],
+    [
+      'VespiaryError: Git cannot run in its sandbox: bwrap: No permissions',
+      'Git cannot run in its sandbox where the merge queue runs. Follow the alert of that node, then retry.',
+    ],
+    [
+      'Error: ENOSPC: no space left on device, mkdir /x',
+      'The disk where the merge queue runs is full. Free up space there, then retry.',
+    ],
+    [
+      'VespiaryError: git fetch failed: fatal: No space left on device',
+      'The disk where the merge queue runs is full. Free up space there, then retry.',
     ],
     ['TypeError: odd', 'odd'],
     ['Error: VespiaryError: nested', 'nested'],
@@ -158,10 +195,114 @@ it('says what an open entry does or waits for', () => {
     statusReason({ ...entry, state: 'needs decision' }),
     'Waiting for an owner to approve landing'
   );
+  const landingDenied =
+    'You wrote this work, so another person has to approve it.';
   assert.equal(
-    statusReason({ ...entry, state: 'failed', reason: 'odd' }),
-    'odd'
+    statusReason({ ...entry, state: 'needs decision', landingDenied }),
+    landingDenied
   );
+  assert.equal(
+    statusReason({ ...entry, state: 'failed', reason: 'Error: odd.' }),
+    'odd. Open its log, then retry or remove it.'
+  );
+});
+
+it('leaves out what the job behind an entry says itself', () => {
+  const work = { kind: 'checks', state: 'running', text: 'Checks running' };
+  const entry = { state: 'checking', target: 'main', work };
+  assert.equal(statusReason(entry), '');
+  assert.equal(
+    statusReason({
+      ...entry,
+      state: 'repairing',
+      gate: { stage: 'repairing', failure: 'New failures in checks 1' },
+    }),
+    'New failures in checks 1'
+  );
+});
+
+it('gives no advice beside a fix, and none beyond what a person has to do', () => {
+  const conflict = {
+    state: 'failed',
+    reason: 'Reviewed changes conflict with target in src/a.mjs, b.md',
+  };
+  /** @param {string} state - Of the fix job */
+  const fixed = state =>
+    statusReason({ ...conflict, work: { kind: 'fix', state } });
+  for (const state of ['queued', 'running', 'succeeded', 'failed']) {
+    assert.equal(
+      fixed(state),
+      'Conflicts with the target branch in src/a.mjs, b.md.'
+    );
+  }
+  assert.equal(
+    statusReason({
+      state: 'failed',
+      needsPerson: true,
+      reason: 'Install the key in the signer, then retry',
+    }),
+    'Install the key in the signer, then retry.'
+  );
+});
+
+it('adds nothing to a lost job that already says what to do', () => {
+  const reason =
+    'The process of the job on build-1 ended without a result. The node may have restarted or run out of memory. Check it, then retry';
+  assert.equal(
+    statusReason({ state: 'failed', needsPerson: true, reason }),
+    `${reason}.`
+  );
+  const cancelled = 'Somebody cancelled the job. Retry to start it again';
+  assert.equal(
+    statusReason({ state: 'failed', needsPerson: true, reason: cancelled }),
+    `${cancelled}.`
+  );
+});
+
+it('says what to do once the Git host failed too often', () => {
+  for (const reason of [
+    'git fetch failed: fatal: the remote end hung up unexpectedly',
+    'cannot verify branch protection for main: fetch failed (ETIMEDOUT)',
+    'git transport failed: connection reset by peer HTTP 502',
+    'HTTP 502 from git.example.org',
+  ]) {
+    const e = { state: 'failed', needsPerson: true, reason };
+    const advice = 'Retry when the Git host answers again.';
+    assert.equal(statusReason(e), `${reason}. ${advice}`);
+  }
+  assert.equal(
+    statusReason({
+      state: 'failed',
+      needsPerson: true,
+      reason: 'landing lease lost',
+    }),
+    'landing lease lost. Open its log, then retry or remove it.'
+  );
+  assert.equal(
+    statusReason({
+      state: 'failed',
+      needsPerson: true,
+      reason:
+        'The project needs a signature but has no signing key. Choose a Git profile that signs, or turn off “Require signature”',
+    }),
+    'The project needs a signature but has no signing key. Choose a Git profile that signs, or turn off “Require signature”.'
+  );
+});
+
+/** @param {string} kind - Job
+ * @param {string} state - Its state */
+const blocked = (kind, state) => beingFixed({ work: { kind, state } });
+
+it('offers another try only while no fix stands in its way', () => {
+  for (const state of ['queued', 'leased', 'running', 'succeeded', 'parked']) {
+    assert.equal(blocked('fix', state), true, state);
+    assert.equal(blocked('fixReview', state), true, state);
+  }
+  assert.equal(blocked('fixReview', 'failed'), true);
+  assert.equal(blocked('fix', 'failed'), false);
+  assert.equal(blocked('fix', 'cancelled'), false);
+  assert.equal(blocked('checks', 'succeeded'), false);
+  assert.equal(beingFixed({}), false);
 });
 
 it('names every way to leave the queue', () => {
@@ -173,7 +314,7 @@ it('names every way to leave the queue', () => {
     }),
     [
       'Landed: Pushed to main',
-      'Already landed: main already had this change',
+      'Already landed: Already on main',
       'Replaced: By',
       'Removed: By',
     ]
@@ -188,6 +329,10 @@ it('names every way to leave the queue', () => {
     'its review was older than 30 days'
   );
   assert.equal(dropReason('job j_x not found'), 'its job was deleted');
+  assert.equal(
+    dropReason('Failed for more than 72 hours'),
+    'it had failed for over 72 hours'
+  );
   assert.equal(dropReason('Something new'), 'Something new');
 });
 

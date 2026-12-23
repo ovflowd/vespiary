@@ -66,7 +66,7 @@ export default {
 const start = async element => {
   const canvas = within(element);
   const bell = await canvas.findByRole('button', {
-    name: 'Notifications, 2 need attention',
+    name: `Notifications, ${remaining.length} need attention`,
   });
   await userEvent.click(bell);
   const actions = await canvas.findByRole('button', { name: 'Needs action' });
@@ -81,7 +81,7 @@ const start = async element => {
       name: `Notifications, ${count} need attention`,
       hidden: true,
     });
-  await attention(2);
+  await attention(remaining.length);
   return { canvas, attention };
 };
 
@@ -234,27 +234,64 @@ export const BulkActions = {
 /** @type {StoryObj<typeof Notifications>} */
 export const DismissRollback = {
   play: async ({ canvasElement }) => {
+    const extra = Array.from({ length: 24 }, (_, i) => ({
+      ...single,
+      key: String(i),
+      title: `Notice ${i}`,
+    }));
+    remaining = [...extra.slice(0, 12), group, single, ...extra.slice(12)];
     const { canvas, attention } = await start(canvasElement);
     const pending = Promise.withResolvers();
     api.post = fn(() => pending.promise);
     const row = /** @type {HTMLElement} */ (
       canvas.getByText(group.title).closest('li')
     );
+    const list = row.closest('.inbox-scroll');
+    row.scrollIntoView({ block: 'center' });
+    const top = list?.scrollTop;
+    await expect(top).toBeGreaterThan(0);
+    const next = row.nextElementSibling?.querySelector('.inbox-row-actions a');
     await userEvent.click(within(row).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(next).toHaveFocus());
     await expect(canvas.queryByText(group.title)).toBeNull();
     await expect(api.post).toHaveBeenCalledWith('/notifications', {
       action: 'dismiss',
       key: group.key,
     });
     await refresh();
-    await attention(1);
+    await attention(25);
+    await expect(list?.scrollTop).toBe(top);
     await expect(canvas.queryByText(group.title)).toBeNull();
     pending.reject(new Error('Dismiss failed'));
     await canvas.findByText(group.title);
-    await attention(2);
+    await attention(26);
+    await expect(next).toHaveFocus();
+    await expect(list?.scrollTop).toBe(top);
     await expect(toasts.value.at(-1)).toMatchObject({
       kind: 'danger',
       text: 'Dismiss failed',
     });
+  },
+};
+
+/** @type {StoryObj<typeof Notifications>} */
+export const DismissLast = {
+  play: async ({ canvasElement }) => {
+    const { canvas, attention } = await start(canvasElement);
+    api.post = async () => {
+      remaining = remaining.slice(1);
+      return {};
+    };
+    for (const count of [1, 0]) {
+      await userEvent.click(
+        canvas.getAllByRole('button', { name: 'Dismiss' })[0]
+      );
+      await attention(count);
+    }
+    const heading = canvas.getByRole('heading', { name: /Needs attention/ });
+    await waitFor(() => expect(heading).toHaveFocus());
+    await expect(canvasElement.querySelector('.inbox-scroll')?.scrollTop).toBe(
+      0
+    );
   },
 };

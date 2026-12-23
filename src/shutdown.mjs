@@ -1,9 +1,13 @@
+import { stopTimers, withTimeout } from '#core/schedule.mjs';
+
+import { STOP_TIMEOUT_MS } from './constants.mjs';
+
 /** @import { Logger } from 'pino' */
 
 /**
- * The daemon's ordered teardown: timers are cleared first, then cleanups run
- * in reverse order of registration. A failing step is logged and the rest
- * still run; running it twice does nothing.
+ * The daemon's ordered teardown: timers are stopped first, waiting for the
+ * runs under way, then cleanups run in reverse order of registration. A
+ * failing step is logged and the rest still run; running it twice does nothing.
  */
 export class Shutdown {
   #log;
@@ -46,7 +50,7 @@ export class Shutdown {
   }
 
   /**
-   * Registers an interval to clear before any cleanup runs.
+   * Registers a timer to stop before any cleanup runs.
    *
    * @param {NodeJS.Timeout} timer - The interval
    * @returns {void}
@@ -69,9 +73,7 @@ export class Shutdown {
     this.#done = true;
     this.#log.info({ reason }, 'shutting down');
 
-    for (const timer of this.#timers) {
-      clearInterval(timer);
-    }
+    await withTimeout(stopTimers(this.#timers), STOP_TIMEOUT_MS);
 
     for (const cleanup of this.#cleanups.splice(0).toReversed()) {
       try {

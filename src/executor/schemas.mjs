@@ -10,6 +10,7 @@ import {
   SANDBOX_PROBE_STDERR_MAX,
   STATUS_ERROR_MAX,
 } from './constants.mjs';
+import { AGENT_GROUP } from './job-group.mjs';
 
 /**
  * `launch.json`: what the exec wrapper runs, written by the daemon before it
@@ -46,6 +47,16 @@ export const launchSpecSchema = z.strictObject({
       root: z.string().min(1),
       commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
       account: z.boolean(),
+      // What the reviewer may follow. The export has none of the reviewed ones.
+      instructions: z
+        .array(
+          z.strictObject({
+            mode: z.string().regex(/^1(?:00644|00755|20000)$/),
+            id: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
+            path: z.string().min(1),
+          })
+        )
+        .default([]),
     })
     .optional(),
   stdin: z.enum(['prompt', 'ignore']),
@@ -83,6 +94,7 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 export const jobStatusSchema = z.object({
   gatePassed: z.boolean().optional(),
   mergeReport: z.array(z.string().max(100)).max(64).optional(),
+  checkProblems: z.array(z.string().max(300)).max(64).optional(),
   resourceError: z.string().max(120).optional(),
   memoryPeak: z.number().int().nonnegative().optional(),
   attempt: z.string().optional(),
@@ -128,6 +140,11 @@ export const agentRequestSchema = z.discriminatedUnion('op', [
     op: z.literal('clearReviews'),
     jobId: z.string().min(1).max(128),
     attempt: z.string().optional(),
+  }),
+  // Kills what is left in the control group of one of the launcher's units.
+  z.strictObject({
+    op: z.literal('endJob'),
+    group: z.string().max(4096).regex(AGENT_GROUP),
   }),
   // `vespiary doctor`: runs bubblewrap as the agent user, in the agent unit's
   // sandbox, where Codex runs it.

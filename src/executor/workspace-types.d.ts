@@ -6,6 +6,13 @@ import type { Job, Project } from '#services/types.d.ts';
 
 export type GitConfigPair = [string, string];
 
+/** A file of a commit, as `git ls-tree` lists it. */
+export interface InstructionFile {
+  mode: string;
+  id: string;
+  path: string;
+}
+
 export interface Workspace {
   repositoryIdentity?: string | null;
   /** Where the agent runs. */
@@ -15,6 +22,8 @@ export interface Workspace {
   isGit: boolean;
   /** A clone of a remote (git project), not the operator's own folder. */
   remote: boolean;
+  /** Where the host has the project's default branch, for a clone. */
+  defaultTip?: string | null;
   /** The shared clone (git) or the repository's top level (path). */
   repoDir: string | null;
   /** Shared git dir every worktree writes objects into. */
@@ -26,6 +35,8 @@ export interface Workspace {
   reviewFiles?: string[];
   baseCommit: string | null;
   baseUpdate?: string;
+  /** What a review may follow, from a commit its author did not write. */
+  instructions?: InstructionFile[];
   pendingMerge?: string;
   integratedTree?: string;
   /** False when an earlier attempt's worktree was reused. */
@@ -101,6 +112,8 @@ export interface FinalizeResult {
   /** The tip of a landed branch that the commit could not go to. */
   landedTip?: string;
   securityAlert?: boolean;
+  /** What failed, if it was not the work. */
+  failureKind?: import('#services/types.d.ts').FailureKind;
   /** The login or the host failed before the branch was judged. */
   unanswered?: boolean;
   /** Without a commit: the unsigned recovery ref that holds the work. */
@@ -164,6 +177,40 @@ export interface GitOptions {
   timeoutMs?: number;
 }
 
+/** What a Git command sees in the jail (see `git-jail.mjs`). */
+export interface JailPlace {
+  /** Where it starts. */
+  cwd: string;
+  /** The Git folder jobs share. Its config, hooks and info are read-only. */
+  common?: string;
+  /** The command changes the config there. */
+  settings?: boolean;
+  /** The checkout. */
+  tree?: string;
+  /** An empty folder stands in for the checkout. */
+  closedTree?: boolean;
+  /** Other folders it writes to. */
+  own?: string[];
+  /** Files and folders it only reads. */
+  read?: string[];
+  /** It reaches hosts. */
+  network?: boolean;
+  /** It talks to a program outside through a socket. */
+  sockets?: boolean;
+  /** Variables that name its repository. */
+  env?: Record<string, string>;
+}
+
+/** How a login or a remote reaches a Git command in the jail. */
+export interface JailRemote {
+  env: Record<string, string>;
+  pairs: GitConfigPair[];
+  place: Partial<JailPlace>;
+  /** What a program outside said about the connection. */
+  said?(): string;
+  close?(): Promise<void>;
+}
+
 /** What the workspace modules share (see `createWorkspaceContext`). */
 export interface WorkspaceContext {
   paths: Paths;
@@ -174,6 +221,11 @@ export interface WorkspaceContext {
   gitDirs: Map<string, string>;
   /** The project's URL of each shared clone. The one in its config can be a job's. */
   sources: Map<string, string>;
+  /**
+   * The commits of the host's branches by shared clone, as `refs/remotes/origin/*`,
+   * from its answer to the last fetch. The clone's own ones can be a job's.
+   */
+  tips: Map<string, Map<string, string>>;
   run(args: string[], options: GitOptions): Promise<string>;
   probe(args: string[], options: GitOptions): Promise<string | null>;
   at(repoDir: string, timeoutMs?: number): GitOptions;

@@ -65,6 +65,10 @@ const mountTunnelHub = async (app, ctx, timings) => {
    * @returns {void}
    */
   const onUpgrade = (req, socket, head) => {
+    // Node takes its own listener off an upgraded socket, and an error nobody
+    // listens for ends the process.
+    socket.on('error', () => socket.destroy());
+
     if (req.url?.split('?', 1)[0] !== hub.path) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
 
@@ -141,7 +145,7 @@ export const createClusterModule = (options = {}) => {
       const current = worker;
 
       worker = null;
-      delivery?.stop();
+      await delivery?.stop();
       delivery = null;
       await current?.stop();
     },

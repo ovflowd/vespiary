@@ -73,6 +73,25 @@ const loginCommand = async (client, id) => {
 };
 
 /**
+ * Says that a new account waits for its provider to be turned on. Every node
+ * has this setting for itself, so a satellite's jobs would wait too.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {Client} client - The daemon
+ * @param {string} provider - The provider of the account
+ * @returns {Promise<void>}
+ */
+const warnWhenOff = async (ctx, client, provider) => {
+  const { value } = await client.get('/settings/providers');
+
+  if (value[provider]?.enabled === false) {
+    ctx.out.warn(
+      `${provider} is turned off on this node. Turn it on with: vespiary config set providers.${provider}.enabled true`
+    );
+  }
+};
+
+/**
  * Adds a provider account, then signs a CLI login in with `--login`, or
  * prints how to.
  *
@@ -109,6 +128,7 @@ const addAccount = async (ctx, provider) => {
 
   if (account.authKind !== 'cli_login') {
     ctx.out.result(account, () => ctx.out.success(added));
+    await warnWhenOff(ctx, client, provider);
 
     return;
   }

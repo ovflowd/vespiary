@@ -275,7 +275,8 @@ describe('executor restart', () => {
       'parked',
       'retryable failure on the last attempt parks the job'
     );
-    assert.match(done.error ?? '', /died without writing a status/);
+    assert.match(done.error ?? '', /ended without a result/);
+    assert.equal(done.failureKind, 'process');
   });
 
   for (const missing of [false, true]) {

@@ -1,6 +1,6 @@
 import { InvalidArgumentError } from 'commander';
 
-import { findByIdOrName } from '#core/ids.mjs';
+import { matchNode } from '#core/node-name.mjs';
 import {
   entryOfStreamEvent,
   LOG_CATEGORIES,
@@ -153,7 +153,7 @@ const followFilters = async (ctx, client) => {
 
   if (opts.node) {
     const body = await client.get('/nodes');
-    const node = findByIdOrName(body.nodes, opts.node, 'node');
+    const node = matchNode(body.nodes, opts.node);
 
     opts.node = node?.id ?? opts.node;
   }

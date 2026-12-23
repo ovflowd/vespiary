@@ -251,7 +251,7 @@
           "Status"
         ],
         "summary": "Search, export, import or manage memories",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nUse action list with search, tags, scope or jobId. Scopes are shared (Shared), project (Projects) and person (Mine). For project scope, list covers all accessible projects unless projectId is supplied. Creating a project memory requires projectId. People can request facets for counts and tags. Owners can use retrieve with projectId and a task in body to preview job context and its conservative token count. For Markdown, preview then import files with name and text into one scope for review. Export with format markdown for heading sections. Writes require ownership or admin access. Agents and orchestrators suggest memories, which a person approves or rejects. Approve needs the revision that list shows, so it covers the text that was read. A job can leave out projectId for its own project. Use history with an id for the texts edits replaced (newest first, at most 20), and restore with that id and a version to put one back. Restore without a version makes an archived memory active again. Both need write access.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nUse action list with search, tags, scope or jobId. Scopes are shared (Shared), project (Projects) and person (Mine). For project scope, list covers all accessible projects unless projectId is supplied. Creating a project memory requires projectId. People can request facets for counts and tags. Owners can use retrieve with projectId and a task in body to preview job context and its conservative token count. For Markdown, preview then import files with name and text into one scope for review. Export with format markdown for heading sections. Writes require ownership or admin access. Agents and orchestrators suggest memories, which a person approves or rejects. Approve needs the revision that list shows, so it covers the text that was read. A note that nearly repeats an earlier one in its place lists it under repeats. Merge needs the id and revision of the note and, in into, those of the earlier one. It appends the text of the note to the earlier one and archives the note. A job can leave out projectId for its own project. Use history with an id for the texts edits replaced (newest first, at most 20), and restore with that id and a version to put one back. Restore without a version makes an archived memory active again. Both need write access.",
         "requestBody": {
           "required": true,
           "content": {
@@ -273,6 +273,7 @@
                       "delete",
                       "approve",
                       "reject",
+                      "merge",
                       "pin",
                       "history",
                       "restore"
@@ -358,6 +359,25 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128
+                  },
+                  "into": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "revision": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "revision"
+                    ]
                   },
                   "facets": {
                     "type": "boolean"
@@ -962,7 +982,7 @@
           "Status"
         ],
         "summary": "Show the instance at a glance",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1750,7 +1770,7 @@
           "Queue"
         ],
         "summary": "List the queue",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names up to five jobs that wait for one node: `signedOut` when their provider is signed out there, `bound` when their work is saved only there, and `movable` when another node could run them. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.",
         "parameters": [
           {
             "name": "state",
@@ -2826,6 +2846,72 @@
         "x-vespiary-action": "queue"
       }
     },
+    "/api/v1/jobs/{id}/node": {
+      "post": {
+        "operationId": "setJobNode",
+        "tags": [
+          "Queue"
+        ],
+        "summary": "Choose the node of a waiting job",
+        "description": "Roles: `admin`.\n\nFor a queued or parked job. `null` lets any node take it. The choice stays until somebody changes it. A model the job had only because its old node prefers it is replaced. A job whose work is saved only on its node cannot leave it (409).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nodeId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "nodeId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/jobs/{id}/priority": {
       "post": {
         "operationId": "setJobPriority",
@@ -3368,7 +3454,7 @@
           "Jobs"
         ],
         "summary": "List merge queues and standing approvals",
-        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation.",
+        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays.",
         "responses": {
           "200": {
             "description": "OK",
@@ -3392,7 +3478,7 @@
           "Jobs"
         ],
         "summary": "Manage reviewed work and landing grants",
-        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
+        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3418,7 +3504,9 @@
                       "revoke",
                       "automatic",
                       "manual",
-                      "fix"
+                      "fix",
+                      "retry-failed",
+                      "remove-failed"
                     ]
                   },
                   "outcome": {
@@ -5231,7 +5319,7 @@
           "Approvals"
         ],
         "summary": "List approvals",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. `landingDenied` says why the caller cannot approve the landing that a pending decision asks for. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.",
         "parameters": [
           {
             "name": "jobId",
@@ -7536,7 +7624,7 @@
                             }
                           },
                           "enabled": {
-                            "default": true,
+                            "default": false,
                             "type": "boolean"
                           },
                           "extraArgs": {
@@ -7623,6 +7711,18 @@
                             "minimum": 1,
                             "maximum": 256
                           },
+                          "serverUser": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 64,
+                                "pattern": "^(?:\\*|[\\w.@\\\\-]+)$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "command": {
                             "default": "ollama",
                             "type": "string",
@@ -7690,6 +7790,18 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 256
+                          },
+                          "serverUser": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 64,
+                                "pattern": "^(?:\\*|[\\w.@\\\\-]+)$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "command": {
                             "default": "mlx_lm.server",
@@ -8787,6 +8899,18 @@
                         }
                       },
                       "staleDays": {
+                        "default": 30,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 3650
+                      },
+                      "failedRetentionHours": {
+                        "default": 72,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8760
+                      },
+                      "historyDays": {
                         "default": 30,
                         "type": "integer",
                         "minimum": 1,
@@ -10197,7 +10321,7 @@
           "Projects"
         ],
         "summary": "Read a project",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy id or name.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy id or name. `installCommand` installs its packages, or is null if the clone on this node has no `package.json`.",
         "parameters": [
           {
             "name": "id",
@@ -14175,7 +14299,7 @@
           "Providers"
         ],
         "summary": "Check an account's credentials",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nFor Perplexity API keys, checks access to the Agent API model list without making an inference request.",
         "parameters": [
           {
             "name": "id",
@@ -20703,7 +20827,7 @@
           "Cluster"
         ],
         "summary": "Join as a satellite",
-        "description": "Roles: `node`.\n\nRegisters the node the token belongs to, or the one it names the first time. With `nameFromHost`, the primary keeps the registered name or picks a free variant of the proposed name on first join. The first platform a token joins with stays its own, since a Mac leases local-model jobs only: a join that reports another answers 409.",
+        "description": "Roles: `node`.\n\nRegisters the node the token belongs to, or the one it names the first time. With `nameFromHost`, the primary keeps the registered name or picks a free variant of the proposed name on first join. It does the same for a name that means another node or reads like a node id, so use the name in the answer. The first platform a token joins with stays its own, since a Mac leases local-model jobs only: a join that reports another answers 409.",
         "requestBody": {
           "required": true,
           "content": {
@@ -21485,6 +21609,23 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4000
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "memory",
+                      "connection",
+                      "process",
+                      "pressure",
+                      "disk",
+                      "sandbox",
+                      "git",
+                      "start",
+                      "refused",
+                      "tasks",
+                      "timeout",
+                      "setup"
+                    ]
                   },
                   "baseMoved": {
                     "type": "boolean"
@@ -24973,7 +25114,7 @@
           "Health"
         ],
         "summary": "Read the Prometheus metrics",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, or no token at all from a client on this host. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nNeeds a read token, except over the unix socket or straight from loopback: no `listen.trustProxy`, no forwarding header and a loopback `Host`. Any process on the host, agents included, can read it then. It holds counts and resource use, no secrets. Where it is open without a token, a person limited to some projects reads it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, or no token at all from a client on this host. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nNeeds a read token, except over the unix socket or straight from loopback: no `listen.trustProxy`, no public address in `instance.publicUrl` or `dashboard.origins`, no forwarding header and a loopback `Host`. Any process on the host, agents included, can read it then. It holds counts and resource use, no secrets. Where it is open without a token, a person limited to some projects reads it too.",
         "responses": {
           "200": {
             "description": "OK",

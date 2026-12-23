@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 
-import { settleBatches } from './batch.mjs';
+import { landingRange, settleBatches } from './batch.mjs';
+import { contributors } from './contributors.mjs';
 import {
   assertIdle,
   enrollmentOptions,
@@ -11,9 +12,17 @@ import {
   needsReconciliation,
   sortEntries,
 } from './edit-entry.mjs';
+import { effortsOf } from './entry-work.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
+import { changeFailed, coversFailed } from './failed-entries.mjs';
+import { assertApprover, ownApproval } from './landing-approval.mjs';
 import { leaseKey } from './queue-lease.mjs';
-import { policyFor, commitRoot } from './queue-policy.mjs';
+import {
+  policyFor,
+  commitRoot,
+  comparison,
+  projectPage,
+} from './queue-policy.mjs';
 import { unchanged } from './queue-retry.mjs';
 import { readLane, saveLane, reviewed, sourceBranch } from './queue-state.mjs';
 import { summary } from './queue-summary.mjs';
@@ -23,11 +32,21 @@ import { restored } from './repair-origin.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
  * @typedef {{project:string,id:string,head:string,review:string,autopilot?:boolean}} Enrollment
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,settled?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string,finishedAt?:number,history?:string[],direct?:boolean,stackedOn?:string,repair?:import("./repair.mjs").Repair,range?:{bases:string[],base?:string},unverified?:string,netRange?:boolean,reworked?:boolean,deferred?:string,repairs?:string[],batch?:import("./batch.mjs").Batch,leader?:string,solo?:boolean,gate?:import("./gate-repair.mjs").Gate}} Entry
- * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,pauseReason?:string,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,people?:string[],approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,settled?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string,history?:string[],direct?:boolean,stackedOn?:string,repair?:import("./repair.mjs").Repair,range?:{bases:string[],base?:string},unverified?:string,netRange?:boolean,reworked?:boolean,deferred?:string,repairs?:string[],batch?:import("./batch.mjs").Batch,leader?:string,solo?:boolean,gate?:import("./gate-repair.mjs").Gate,comparedAt?:number,overlap?:import('./containment.mjs').Coverage,needsPerson?:boolean,failedAt?:number,leftAt?:number,finishedAt?:number}} Entry
+ * @typedef {{project:string,name:string,base:string,key:string,terms:string,paused:boolean,pauseReason?:string,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number},digest?:import('./queue-digest.mjs').Digest}} Lane
  */
 export { readLane, saveLane, reviewed };
 
+const projectActions = new Set([
+  'pause',
+  'resume',
+  'grant',
+  'revoke',
+  'automatic',
+  'manual',
+  'retry-failed',
+  'remove-failed',
+]);
 const publicActions = new Set(['add', 'up', 'down', 'priority', 'remove']);
 export const controls = z.strictObject({
   action: z.enum([
@@ -47,6 +66,8 @@ export const controls = z.strictObject({
     'automatic',
     'manual',
     'fix',
+    'retry-failed',
+    'remove-failed',
   ]),
   outcome: z.enum(['landed', 'landed-descendant', 'not-landed']).optional(),
   id: z.string().min(1).max(100),
@@ -63,6 +84,24 @@ export const controls = z.strictObject({
     .regex(/^[a-f0-9]{40}$/)
     .optional(),
 });
+/** What an owner looks at before approving, for the entries that wait for it.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Git project
+ * @param {Lane} lane - Current queue
+ * @returns {Promise<Map<string,Pick<NonNullable<import('#services/decision-types.d.ts').DecisionDetail['landing']>,'change'|'commits'>>>} Pages and commits by entry */
+async function changesOf(ctx, p, lane) {
+  const asking = lane.entries.filter(e => e.state === 'needs decision');
+  if (!asking.length) {
+    return new Map();
+  }
+  const page = await projectPage(ctx, p);
+  return new Map(
+    asking.map(e => {
+      const commits = landingRange(lane, e);
+      return [e.id, { commits, change: comparison(page, commits) }];
+    })
+  );
+}
 /** @param {ModuleContext} ctx - Daemon */
 export async function lanes(ctx) {
   const projects = await ctx.services.projects.list();
@@ -78,8 +117,12 @@ export async function lanes(ctx) {
         'merge.leases',
         leaseKey(p.source, base)
       );
+      const changes = await changesOf(ctx, p, lane);
+      const efforts = await effortsOf(ctx, lane, policy);
       out.push({
         ...lane,
+        digest: undefined,
+        terms: undefined,
         landingLock:
           lease?.until > ctx.clock.now()
             ? {
@@ -92,6 +135,8 @@ export async function lanes(ctx) {
         entries: summary(lane, ctx.clock.now()).map(e => ({
           ...e,
           unchanged: unchanged(e, policy),
+          ...changes.get(e.id),
+          ...efforts.get(e.id),
         })),
         approvalHours: policy.approvalHours,
         approvalMode: policy.approvalMode,
@@ -140,11 +185,7 @@ export function nextEntry(lane) {
 async function resolveWork(ctx, { action, id, enrollment }) {
   const { jobs } = ctx.services;
   let job = null;
-  if (
-    !['pause', 'resume', 'grant', 'revoke', 'automatic', 'manual'].includes(
-      action
-    )
-  ) {
+  if (!projectActions.has(action)) {
     job = await jobs.get(id);
     if (action === 'add' && !enrollment) {
       job = await jobs.latestRound(job);
@@ -152,18 +193,20 @@ async function resolveWork(ctx, { action, id, enrollment }) {
   }
   return job;
 }
-/** @param {Lane} lane - Project queue
- * @param {z.infer<typeof controls>} input - Command
- * @param {string} actor - Owner
- * @param {number} now - Grant start */
-function configure(lane, input, actor, now) {
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Git project
+ * @param {Lane} lane - Its queue
+ * @param {{input:z.infer<typeof controls>,actor:string}} command - Owner request */
+async function configure(ctx, p, lane, { input, actor }) {
   const { action } = input;
   if (action === 'grant') {
-    lane.grant = {
-      actor,
-      since: now,
-      until: now + (input.hours ?? 1) * 3600000,
-    };
+    const { approvalMode, approvalHours } = await policyFor(ctx, p);
+    if (approvalMode !== 'standing') {
+      throw conflict('Select standing approval in merge queue settings first');
+    }
+    const since = ctx.clock.now();
+    const hours = Math.min(input.hours ?? approvalHours, approvalHours);
+    lane.grant = { actor, since, until: since + hours * 3600000 };
   } else if (action === 'revoke') {
     delete lane.grant;
   } else if (action === 'automatic' || action === 'manual') {
@@ -221,23 +264,12 @@ export async function control(ctx, input, actor, owner) {
   }
   const lane = structuredClone(old);
   const entries = lane.entries;
+  let alone = false;
+  if (coversFailed(action)) {
+    return changeFailed(ctx, p, { old, lane }, { input, actor });
+  }
   if (!job) {
-    const policy = await policyFor(ctx, p);
-    if (action === 'grant' && policy.approvalMode !== 'standing') {
-      throw conflict('Select standing approval in merge queue settings first');
-    }
-    configure(
-      lane,
-      {
-        ...input,
-        hours: Math.min(
-          input.hours ?? policy.approvalHours,
-          policy.approvalHours
-        ),
-      },
-      actor,
-      ctx.clock.now()
-    );
+    await configure(ctx, p, lane, { input, actor });
   } else if (action === 'fix') {
     await fix(ctx, lane, job, actor);
   } else if (action === 'add') {
@@ -245,32 +277,36 @@ export async function control(ctx, input, actor, owner) {
     if (owner) {
       forgetRemoval(entries, job.id);
     }
-    addReviewed(entries, job, review, { ...input, requester: actor });
+    const named = { id: job.id, author: job.createdBy, requester: actor };
+    const people = await contributors(ctx, lane, named);
+    addReviewed(entries, job, review, { ...input, requester: actor, people });
     await rejectDuplicate(ctx, p, lane, job);
   } else {
     if (action === 'retry') {
       // The next pass would retire it while its fix is still open.
       await reviewed(ctx, p, job);
+    } else if (action === 'approve') {
+      alone = await assertApprover(ctx, lane, id, actor);
     }
     edit(entries, input, actor);
   }
   settleBatches(lane);
   sortEntries(entries);
-  await recordLand(ctx, lane, input, actor);
+  await recordLand(ctx, lane, input, { actor, alone });
   await saveLane(ctx, old, lane);
   await audit.record({
     actor,
     via: 'merge-queue',
     action: `merge.${action}`,
     target: id,
-    data: input,
+    data: { ...input, ...ownApproval(alone) },
   });
 }
 
 /** @param {Entry[]} entries - Queue
  * @param {Job} job - Reviewed work
  * @param {Job} review - Latest verdict
- * @param {z.infer<typeof controls> & {requester:string}} input - Ordering */
+ * @param {z.infer<typeof controls> & {requester:string,people:string[]}} input - Ordering, and everyone who had a part in the work */
 function addReviewed(entries, job, review, input) {
   const { id } = job;
   const { previous, depends } = enrollmentOptions(
@@ -284,11 +320,14 @@ function addReviewed(entries, job, review, input) {
   if (previous) {
     entries.splice(entries.indexOf(previous), 1);
   }
+  // Whoever asks an agent to fix failed work did not write that work.
+  const failed = entries.find(e => e.fix === id);
   entries.push({
     id,
-    author: job.createdBy,
+    author: failed?.author ?? job.createdBy,
     sourceBranch: sourceBranch(job),
     requester: input.requester,
+    people: input.people,
     reviewedAt,
     review: review.id,
     head: job.metadata.commit,
@@ -301,8 +340,8 @@ function addReviewed(entries, job, review, input) {
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Project queue
  * @param {z.infer<typeof controls>} input - Decision
- * @param {string} actor - Owner */
-async function recordLand(ctx, lane, input, actor) {
+ * @param {{actor:string,alone:boolean}} owner - Who decided, and whether nobody else could */
+async function recordLand(ctx, lane, input, { actor, alone }) {
   const { action, id } = input;
   if (action === 'approve' || action === 'grant') {
     const requester =
@@ -322,6 +361,7 @@ async function recordLand(ctx, lane, input, actor) {
       by: actor,
       via: 'merge-queue',
       roles: ['owner'],
+      onlyApprover: alone,
     });
   }
 }

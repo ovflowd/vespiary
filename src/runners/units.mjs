@@ -1,3 +1,4 @@
+import { METADATA_DENY } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 
 import {
@@ -11,6 +12,7 @@ import {
   SLOT_USER_PREFIX,
 } from './constants.mjs';
 import { orchestratorOf, runnerLayout } from './manifest.mjs';
+import { SLOT_DIRS_SHELL } from './slot-shell.mjs';
 
 /** @import { InstallOptions, RunnerManifest } from './types.d.ts' */
 
@@ -23,12 +25,7 @@ export const SLOTS_GROUP = 'vespiary-runners';
 /** The global user unit that runs each slot user's rootless dockerd. */
 export const DOCKERD_USER_UNIT = 'vespiary-dockerd.service';
 
-/**
- * Link-local addresses, including the cloud metadata services and Azure's
- * wire server: a session must not reach instance credentials.
- */
-export const METADATA_DENY =
-  'IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254 168.63.129.16';
+export { METADATA_DENY };
 
 /**
  * Lines shared by every runner unit: no privileges, a private /tmp, and none
@@ -365,7 +362,8 @@ reset_env=$(setpriv --reuid="$(id -u -- ${vespiaryUser})" --regid="$(id -g -- ${
  * crontab and MCP token, and resets the home from a root-owned skeleton.
  * One slot serves different people in turn; this is what separates them.
  * It reads the daemon's `reset.env` as the daemon, never through a link or
- * a FIFO, as root's credential scripts do.
+ * a FIFO, as root's credential scripts do, and works in the slot's own
+ * directories as the slot's user (`SLOT_DIRS_SHELL`).
  *
  * @param {RunnerManifest} manifest - The install
  * @param {string} vespiaryUser - The daemon's user
@@ -384,6 +382,7 @@ phase=\${2:?phase}
 [[ $phase =~ ^(pre|post)$ ]] || exit 2
 user=${SLOT_USER_PREFIX}$n
 uid=$(id -u -- "$user") || exit 2
+gid=$(id -g -- "$user") || exit 2
 root=${layout.root}
 home=$root/home/$n
 work=$root/work/$n
@@ -406,24 +405,26 @@ if [ "$phase" = post ]; then
   # Root's own directory for the order, should runner-credential have stopped halfway.
   rm -rf -- "$root/spool/slot-$n"
 fi
-# Root keeps the image store only through real directories the slot user owns: a symlink the session left
-# would have the deletes below follow it elsewhere.
+${SLOT_DIRS_SHELL}# The image store is kept only in real directories the slot user owns, never behind a link the session left.
 owned_dir() {
   [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u -- "$1")" = "$uid" ]
 }
+# Deletes everything in a directory but one name, and says whether nothing else is left.
+keep_only() {
+  "\${as_slot[@]}" find "$1" -mindepth 1 -maxdepth 1 ! -name "$2" -exec chmod -R u+rwX -- {} + -exec rm -rf -- {} + \
+    >/dev/null 2>&1
+  [ -z "$("\${as_slot[@]}" find "$1" -mindepth 1 -maxdepth 1 ! -name "$2" -print -quit 2>&1)" ]
+}
 if [ "$keep_images" = 1 ] && owned_dir "$home" && owned_dir "$home/.local" && owned_dir "$home/.local/share" &&
-  owned_dir "$home/.local/share/docker"; then
-  find "$home" -mindepth 1 -maxdepth 1 ! -name .local -exec rm -rf -- {} +
-  find "$home/.local" -mindepth 1 -maxdepth 1 ! -name share -exec rm -rf -- {} +
-  find "$home/.local/share" -mindepth 1 -maxdepth 1 ! -name docker -exec rm -rf -- {} +
+  owned_dir "$home/.local/share/docker" && keep_only "$home" .local && keep_only "$home/.local" share &&
+  keep_only "$home/.local/share" docker; then
+  rm -rf -- "$work"
 else
-  rm -rf -- "$home"
+  # The images are a cache: they go with whatever the slot user itself could not delete.
+  rm -rf -- "$home" "$work"
 fi
-rm -rf -- "$work"
-install -d -o "$user" -g "$user" -m 0700 "$home" "$work"
-cp -rT -- ${layout.skeleton} "$home"
-# Not into the image store: its files belong to the user's subordinate ids.
-find "$home" -path "$home/.local/share/docker" -prune -o -exec chown -h -- "$user:$user" {} +
+install -d -o "$user" -g "$user" -m 0700 -- "$home" "$work"
+fill_home ${layout.skeleton} "$home"
 systemctl start "user@$uid.service" >/dev/null 2>&1 || true
 exit 0
 `;

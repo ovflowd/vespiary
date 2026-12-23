@@ -39,6 +39,9 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | A remote runner session     | A `runner` token for its slot, minted per session and revoked after it (per instance for Codex) | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval                                                                                                                               |
 | People in chat              | Their platform identity, linked to a person with roles                                          | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))                                                                                                                                       |
 
+A route checks its caller before it reads the body of the request, so nobody it refuses can make the
+daemon hold a large one.
+
 A job-scoped read-only review token may use MCP `review_context` and `job_result` to read the
 saved final report, summary and diff statistics of its target, that target's ancestors in the
 same base chain and earlier reviews of the same target. Every link must stay in the same project.
@@ -246,6 +249,11 @@ Wrong setup codes are limited to 20 per client address, so one stranger can't lo
 200 in total, which stops guesses spread over many addresses. Both count the last 15 minutes.
 Behind a reverse proxy, set `VESPIARY_TRUST_PROXY` so Vespiary sees the client's address.
 
+`/metrics` answers this host without a token only while nothing says that a proxy may pass others
+on: no `VESPIARY_TRUST_PROXY`, no public address in `instance.publicUrl` or `dashboard.origins`, no
+forwarding header and a loopback `Host`. A scraper on the host of a published instance sends an
+`observer` token.
+
 Sessions are `HttpOnly`, `SameSite=Strict` cookies, `Secure` over HTTPS. One lasts
 `dashboard.sessionTtlHours` from its last use, and at most 30 days from sign-in. Requests that
 change something must come from an origin in `dashboard.origins`, or from loopback when that list
@@ -301,9 +309,9 @@ the primary can reach it without a VPN or an open port on the node. What keeps t
   optional query and rejects absolute URLs and other paths.
 - **Only a joined node opens its own tunnel.** The upgrade needs a live `node` token that is
   already bound to a registered node, and the node id the satellite names must be that one. Any
-  other token, an unbound one, or a bound one naming another node gets 401 or 403. Failed attempts
-  count against the client address like wrong setup codes, 30 per 15 minutes; a node refused that
-  way keeps working over HTTPS.
+  other token, an unbound one, or a bound one naming another node gets 401 or 403. After 30 failed
+  attempts in 15 minutes an address gets 429 for the next ones. That never keeps a node with a good
+  token out, since behind a reverse proxy every node comes from the proxy's address.
 - **It is checked again all the time.** Every call the satellite makes over the tunnel goes through
   the API as an HTTPS request would: the same routes, token check, validation, body limit and rate
   limit. Every 15 seconds the primary checks the token and the node once more, and closes the
@@ -371,7 +379,9 @@ through a shared file; what holds then:
   instead of written through, and a part changed after its check never lands.
 - **Approvals.** The orchestrator fetches from `outbox` roots without asking (that is what an
   outbox is for); every fetch from a `read` root and every drop needs a one-shot SYSTEM approval
-  bound to the node, root, path or name and the sha256 of the content. A changed file needs a new
+  bound to the node's id, root, path or name and the sha256 of the content. It shows the id next to
+  the node's name. A satellite sends its own name, but the primary gives no node a name that means
+  another one, and refuses a name that several nodes still share. A changed file needs a new
   approval. What the orchestrator may drop comes only from `$VESPIARY_HOME/files/` (attachments,
   `files/outgoing/`, earlier fetches), never the store, the key or a job's folder. Admins on the
   CLI and dashboard act at once, as they can for every other action.
@@ -494,9 +504,10 @@ Only people answer approvals: someone with the `approve` permission for the appr
 (an `owner` or `approver`, or a person given it of their own) in a chat group or in a direct
 message. **This loosens a default:** before 0.3.0, a direct message could not answer unless
 `messaging.approvals.inDm` was on. Approvals now arrive there, so the upgrade turns it on, and
-identity, role and project are checked as in a group. Turn it off to accept answers only in the
-group. Web chat cards link to the Approvals page, which requires the same `approve` permission for
-the project. CLI admins may decide through the same service.
+identity, role and project are checked as in a group. If it was off and a chat platform is
+connected, owners get one notice about it in the dashboard. Turn it off to accept answers only in
+the group. Web chat cards link to the Approvals page, which requires the same `approve` permission
+for the project. CLI admins may decide through the same service.
 No MCP tool approves. An `operator` or `admin` MCP client may deny an approval
 (`approval_deny`) or withdraw one (`approval_cancel`), which only ever refuses what waits on it. A
 confirmation form in an MCP client is the client's word, not Vespiary's check: a model holding the
@@ -508,17 +519,26 @@ own agent tokens. Each token acts under its own ID. Bearer tokens (including adm
 and orchestrator tokens) and the CLI socket can never approve or deny their own requests.
 All callers on the socket share one CLI principal, even across OS users.
 
-The only self-approval allowed is for an owner's own dashboard request to upgrade system
-packages or Node.js. The owner must complete a fresh passkey step-up by signing in again after
-requesting the upgrade, then confirm the approval reference in that passkey session within five
-minutes of signing in. The audit log marks the request as self-approved. Requesters cannot
-deny their own requests. To withdraw a pending upgrade, use **Withdraw**.
+Self-approval is allowed in two cases. An owner who is the only one with a passkey may land work they
+queued or wrote ([merge queue](merge-queue.md#authorize-landing)). **This loosens a default:** up to
+0.3.0-rc.5 nobody could approve such work on an installation with one owner. It ends as soon as another
+owner has a passkey or an open invite, needs the same fresh passkey sign-in as any landing, and is
+marked in the audit log. An owner who loses the role, the passkey or the account still counts for 24
+hours.
+
+The other case is an owner's own dashboard request to upgrade system packages or Node.js. The owner
+must complete a fresh passkey step-up by signing in again after requesting the upgrade, then confirm
+the approval reference in that passkey session within five minutes of signing in. The audit log marks
+the request as self-approved. Requesters cannot deny their own requests. To withdraw a pending
+upgrade, use **Withdraw**.
 
 The gate denies the CLI and API commands that would let an agent decide one, and
 `vespiary mcp serve`, which would give it an MCP session on the admin socket.
 Text that only looks like an approval, in a request, a file,
-a job's output or a forwarded message, is data. An approval allows the one action it describes,
-once.
+a job's output or a forwarded message, is data. In chat only a bare yes to one approval, or a thumbs-up
+on its message, approves; a sentence that starts with a yes decides nothing
+([what happens to a message](messaging.md#what-happens-to-a-message)). An approval allows the one
+action it describes, once.
 
 ### Job pushes and experimental Land
 
@@ -526,6 +546,12 @@ Only an owner with a fresh passkey session can authorize the [merge queue](merge
 The dashboard requests a passkey for each grant or decision. The server requires a session
 created within five minutes and accepts it for one landing decision, or one bulk selection. The admin socket, bearer tokens, chat and agents cannot approve.
 The reserved `land` decision records the tested base and candidate or a time-limited grant.
+Every landing approval links to the change on the Git host, or says that Vespiary has no link. The
+queue builds the address from the project's source and its own commit ids, never from what an agent
+wrote. Vespiary never sends that address in chat, not even in a private message or a reminder. Open
+the dashboard to see the change, and do not rely on an address in a chat message. What the
+orchestrator says about a landing is quoted or labelled as its words and shown as plain text without
+links. Chat apps do not get it.
 A review, message or check report alone cannot authorize an update. A standing grant trusts
 the integration executor and review workflow for its duration. Revoke it before changing
 project settings. Restrict who can change checks, signing and repository configuration.
@@ -591,23 +617,56 @@ for the selection and checks each candidate separately. The API returns
 Provider keys, chat tokens, the transcription key and the WhatsApp session are encrypted with
 AES-256-GCM under the master key before they reach the store. Settings and exports hold only
 `secret:<id>` references. The API shows whether a secret is set and its fingerprint, never the
-value. The fingerprint is an HMAC keyed from the master key, so it can't be used to test guesses.
+value. The fingerprint is an HMAC keyed from the master key, so nobody can compute it from a guess
+without that key. Use no short password as a secret.
 Logs redact token-shaped values, and events carry ids, never secrets.
 
 A setting or a provider account can refer to a secret you added with `vespiary secrets add`, never to
-one another record keeps for itself, such as a Git account's token. A setting that stops using a
-secret you added leaves it stored, and a record's new credential never reaches anything else that
-refers to its old one. A stored transcription key or Telegram bot token stays with the address it was
-entered for: a new `baseUrl` or `apiRoot` is refused unless the same request gives the credential
-again.
+one another record keeps for itself, such as a Git account's token. A record's new credential never
+reaches anything else that refers to its old one. A stored transcription key or Telegram bot token
+stays with the address it was entered for: a new `baseUrl` or `apiRoot` is refused unless the same
+request gives the credential again. A secret you added yourself has no such address: it goes wherever
+an admin points the setting that refers to it.
 
 A job gets its own provider credential and `agent` token in its environment, plus its account's CLI
 login. The orchestrator gets its account and its token. Neither is handed the master key, chat
 tokens or other accounts, but the orchestrator can always read them from disk, and jobs can too
-unless you set up an [agent user](#agent-user).
+unless you set up an [agent user](#agent-user). If an agent prints its own key or token, that stays readable in the job's log and result.
 
 Keep the master key out of the store's backups, or encrypt those backups. Together they are every
 secret Vespiary holds.
+
+### Credentials that stay stored
+
+Removing a Git account, a Git profile, a file remote or a runner pool (with `--delete-secret`)
+deletes its credential, unless something else still uses it. A provider account or a setting, such as
+a chat channel's token, deletes the credential it stops using too. These stay stored:
+
+- A secret you added with `vespiary secrets add`.
+- The credential of a provider account or a setting that a version before 0.3.0-rc.5 stored, because
+  nothing shows who added it. For such an account, that includes a key you entered or a sign-in you
+  made since.
+- A runner pool's secret, if you removed the pool without `--delete-secret`.
+
+0.3.0-rc.5 also left older credentials behind when you removed a Git account, a Git profile, a file
+remote or a runner pool, or gave a Git profile another key. Vespiary does not delete these by itself.
+`vespiary secrets ls` lists what is stored. A `ref` that ends in `manual` is a secret you added, and
+one that ends in `owned` was stored for a record. An older `ref` ends in neither. The label says what
+it was stored for, such as `git account work`, `file remote nas` or `codex/work`. One you added
+before 0.3.0-rc.5 has the label you gave it, or none.
+
+`vespiary secrets rm` deletes a secret even if something uses it, so check first:
+
+1. An entry is in use if `vespiary accounts ls` shows its fingerprint or
+   `vespiary config get messaging` shows its `ref`. If neither shows an entry for a provider account
+   or a setting, it is left behind.
+2. An entry for a file remote or a runner pool is left behind if none of that name exists. The same
+   goes for a Git account or a Git profile, unless you renamed one: its credential keeps the old name
+   in the list.
+3. If a renamed one may be meant, or several entries have the label of a record that exists, enter
+   that record's credential again (for a runner pool, `vespiary runners set <pool> --secret -`). The
+   entry that then gets a new `updated` time, or is gone, was the one in use. If you can't enter it
+   again, keep them all.
 
 ### Provider sign-ins
 
@@ -772,6 +831,12 @@ Beyond the gate:
   [deployment/docker.md](deployment/docker.md) and the Helm chart also drop every capability and
   make the root filesystem read-only. The [container review profiles](deployment/docker.md#review-isolation)
   let Bubblewrap create nested user namespaces and mount the private review export.
+- **Reviews** run under Bubblewrap in [an export of the reviewed commit](providers.md). Code of that
+  commit, run by its setup or by the reviewer's checks, cannot signal or debug a process outside,
+  connect to the sockets of the system bus, a user's service manager, tmux, the signer or Vespiary,
+  or write files outside the review's folder, which is deleted afterwards. Setup cannot reach the
+  reviewer's CLI, its home, its settings or its instructions. A review is evidence and not a border:
+  let a person decide about landing where that matters.
 - **On Kubernetes**, the chart's NetworkPolicy blocks the cloud metadata endpoints, which hand out
   the node's credentials. Everything else stays reachable unless you set
   `networkPolicy.egress.restrict`, and anyone can reach port 7700 unless you set
@@ -817,14 +882,98 @@ node leases no jobs until the launcher answers as that user and the daemon runs 
 
 Jobs can then reach their own directory, worktree and scratch, the shared clones, the signing helper
 and a [copy](providers.md#logins-that-jobs-share) of just their account's CLI login files. They
-can't reach `master.key`, the store, `config.yaml`, the admin socket, the account homes, the logs,
-the orchestrator's directory or the daemon user's dotfiles, or start processes outside their own
-unit. Every job runs as the same agent user, though, so a job can read another job's files,
-including its token. A `path` project's setup command also runs as the agent user.
+can't reach `master.key`, the store, `config.yaml`, the admin socket, the system bus, the account
+homes, the logs, the orchestrator's directory or the daemon user's dotfiles, or, while the agent
+user has no service manager running, start processes outside their own unit. Every job runs as the
+same agent user, though, so a job can read another job's files, including its token. A `path`
+project's setup command also runs as the agent user.
+
+Jobs can write the branches and tags in a shared clone. So before each job the daemon asks the
+project's host where its branches are, starts and compares work from that answer, and copies it into
+the clone for the jobs' own use. If a file, lock or link there keeps it from writing, the job fails
+with an error that names it. Use a branch that is on the host as the base of a job.
+
+With an agent user, the daemon also looks after the files its own user runs or reads as settings. At
+each start, before it answers a request or runs a program, it takes write access from its group and
+from everybody else for:
+
+- every name in its home that starts with a dot, such as `.local`, `.cache`, `.npm`, `.config`,
+  `.ssh`, `.gitconfig`, the shell's files and the folders of the agent CLIs, also in its user's home
+  if that is another folder
+- the accounts, the hooks and the orchestrators' folders
+- every folder of its `PATH`, `NODE_PATH` and `PYTHONPATH` that is in a home, and the programs that
+  links in there lead to
+
+In a home with so many files that this takes more than 10 seconds, the start goes on, the rest
+follows in the background, and the log says so.
+
+The daemon takes this access at each start, after it installs or updates an agent CLI and before it
+starts an orchestrator's. The programs it starts itself, such as the agent CLIs, their installers,
+`gh`, `glab`, `ssh` and an orchestrator's session, leave the group no write access to what they make.
+What you start as that user, in your own shell for example, can leave it until the daemon takes it
+the next time. The daemon gives no access here, moves and deletes nothing, and leaves job folders,
+clones, worktrees and the folders of `path` projects as they are. If an orchestrator commits in a
+`path` project that jobs work in too, set `git config core.sharedRepository group` there.
+
+An alert names what belongs to another user in these places, and programs that are links into a job
+folder. What was in the home before stays there, and Vespiary can't tell who wrote it. If people you
+don't trust had jobs on this node before you updated from 0.3.0-rc.5 or earlier, do this once as the
+daemon's user:
+
+1. Delete `~/.npm/_npx`, `~/.npm/_cacache` and `~/.cache`. Programs make them again.
+2. Install the agent CLIs again with `vespiary install agents`.
+3. Read `~/.gitconfig`, `~/.config/git`, `~/.npmrc`, `~/.yarnrc.yml`, `~/.tmux.conf`, the shell's
+   files and the settings of the agent CLIs, and remove what you don't know.
+
+Every Git that Vespiary, a job or a review starts shows the real commits of a clone, not
+[replacements](https://git-scm.com/docs/git-replace) or grafts that somebody left there.
+
+When the daemon deletes a job's scratch, account copy or worktree, it removes links but never what
+they lead to, also while a job still changes the files. It leaves a folder that something is mounted
+on, files it has no permission to delete and a folder that a process keeps writing to, and says so in
+the log or the janitor's report.
+
+Jobs share that user. The daemon takes a job's result only with the signature of the wrapper it
+started, so what else is written to `status.json` or `result.md` doesn't change it. If the daemon
+can't read `status.json`, an alert names the job, and other jobs go on. That job still ends with its
+processes or at its time limit, but without a result if the file stays unreadable.
+
+**Run `vespiary install service` again on every node whose agent unit 0.3.0-rc.5 or an earlier
+release installed**, with the same `--home`, `--user` and `--config` as before, then
+[restart the daemon](updates.md#refresh-systemd-units). Updating the package alone doesn't renew the
+unit, and an old one protects the jobs on that node less well from each other. An alert at each start
+names both commands. The installer can leave a running daemon alone, and the alert closes only when
+the daemon starts again. `vespiary doctor` warns too, until the unit is renewed.
+
+Jobs on one node are not fully kept apart. Don't run work you distrust on a node whose reviews land
+without a person. Setting `kernel.yama.ptrace_scope=1` or higher keeps them apart better.
+
+A job has ended once no process is left in its unit's control group, which the daemon reads from the
+kernel. `status.json` only says how it ended. Until then the daemon doesn't save, change or delete
+anything in the job's checkout and scratch, also after a cancel, a timeout, a lost lease or a
+restart. Usually this takes milliseconds. A job that goes on is asked to stop, and after a minute
+the agent launcher kills what is left. If that fails too, an alert names the unit and what to do. The
+job then keeps its slot, and a new attempt on that node waits, but other jobs go on.
+
+This covers the unit only. Containers of the agent user's
+[own Docker](deployment/bare-metal.md#docker-for-jobs) and anything else its service manager starts
+run outside it and can outlive the job. If the agent user has such a manager without the Docker
+setup, an alert says so.
+
+The daemon has to see the control groups of the agent user's processes. It leases no jobs, and
+`vespiary doctor` says why, while `/proc` is mounted with `hidepid` for the daemon's user or
+`/sys/fs/cgroup` is missing.
+
+With an agent user, the daemon's own Git runs in [a sandbox](#git-on-the-work-of-jobs) wherever jobs
+can write.
 
 Leave `reviewInstall` off for untrusted projects. The [optional npm install](design/project-sources.md#security)
 runs under the wrapper's user before the provider sandbox starts. It disables lifecycle
 scripts and restricts writes, but dependency URLs can still contact network services.
+
+The daemon's Git never runs inside a repository that a job leaves in its worktree, such as a
+submodule. It saves which commit that repository is at, not what is uncommitted in it, and the
+janitor keeps a worktree with a submodule checked out.
 
 Only the GitHub Actions runner units restrict setuid and setgid bits (`RestrictSUIDSGID=yes`). The
 daemon's unit can't: the daemon sets the setgid bit on the directories it shares with the agent
@@ -836,12 +985,23 @@ owned by their user. Every unit has `NoNewPrivileges=yes`, so nothing running in
 by running one, but another local user who can reach such a file could run it as that user. On a
 shared machine, keep other users out of the `vespiary` group.
 
-Two things are up to you:
+A project's first clone is made where no job gets in. Jobs reach it once it is complete, and can add
+commits and branches to it, but not change its settings, hooks and attributes. A clone that was cut
+off is made again from nothing.
+
+Four things are up to you:
 
 - For a `path` project, its `.git` config, hooks and info must not be group- or world-writable, or
   its jobs fail. They also fail while its config has `extensions.worktreeConfig` on, as after
-  `git sparse-checkout`: the daemon's Git would then take commands to run from a file in the
-  worktree's Git folder, which agents can write.
+  `git sparse-checkout`. Use `git sparse-checkout` in another clone, not in the project's folder. A
+  job that ends while the setting is on fails, with its changes still in its worktree, and the
+  janitor keeps the project's worktrees and says why.
+- The same goes for the folder itself and the folders above it: jobs must not be able to rename or
+  replace them. Take the write access away from others and from the groups of the daemon's user, or
+  set the sticky bit. `.git/hooks` and `.git/info` have to be folders, not links.
+- Before you run Git yourself in a `path` project's folder after jobs you don't trust, check that it
+  has no `.git/commondir`. Git never makes one there. Delete it if there is one, and wait until no
+  job runs in the project.
 - Keep the kernel's `fs.protected_hardlinks` on, the default in every current distribution, so
   agents can't hard-link the daemon's files.
 
@@ -863,6 +1023,73 @@ runs as a standalone node or a member (a primary is one of them), the job can al
 and the store, which is the whole instance. Turn `agents` on only on a Mac that holds nothing else
 those jobs must not reach, and give the projects its local models work on git accounts limited to
 them.
+
+### Git on the work of jobs
+
+The daemon uses Git in clones and checkouts that jobs can write: it makes checkouts, commits what a
+job left, compares, merges and cleans up. With an agent user, each of these commands runs in
+bubblewrap. It sees:
+
+- the programs in `/usr` and a few files of `/etc` that hold no secret
+- the project's own Git folder, with its config, hooks and attributes read-only
+- the one checkout it works on
+
+It does not see `master.key`, the store, logins, other projects, other checkouts, running processes,
+the signer or the network. It cannot open sockets or make setuid files, and everything it started
+ends with it.
+
+A few commands need more:
+
+- **Clone, fetch and push** reach the network, or the folder that is the remote. They work in a
+  repository of their own and obey no setting of the clone. An HTTPS login is in the environment of
+  that one command. For SSH, `ssh` runs outside with the key, and Git gets only the connection.
+- **A commit that Vespiary signs** reaches the signer, or the daemon for a key that Vespiary holds.
+  It sees neither the files of the checkout nor the settings of the clone.
+
+Of the daemon user's own Git settings, commands on a checkout keep `safe.directory`, line endings
+and Git LFS filters, and commands with a remote keep `url.*`, `protocol.*`, `http.*` and the login.
+Git LFS has to be in `/usr`. Its files are loaded from the address that belongs to the project's
+URL. If `.lfsconfig` sets an address, jobs get the pointer files. Remove the address there if it is
+the project's own server. A commit cannot use a signing key in the daemon user's home, so set up
+[commit signing](#commit-signing) instead.
+
+A node where bubblewrap does not work starts no jobs. Its owners get an alert, and `vespiary doctor`
+says what to do. Git never runs without the sandbox instead.
+
+Jobs of one project share its clone, so give a project only work that you trust side by side. Each
+command is limited in processes, memory and time, and counts against the daemon's unit. Git that the
+orchestrator runs has the rights of the daemon's user and no such sandbox, and neither has an
+install without an agent user.
+
+## Cloud metadata
+
+A cloud's metadata service (169.254.169.254, and on Azure also 168.63.129.16) hands a machine's
+identity, and the credentials that come with it, to any process on it. Agents don't get there where
+Vespiary can prevent it, nor anywhere else in `169.254.0.0/16`:
+
+- **System units.** `IPAddressDeny=` is in `vespiary.service`, where the orchestrator runs, in
+  `vespiary-agent@.service`, where jobs run, and in every [runner](#remote-runners-are-untrusted)
+  unit. `vespiary install service --systemd-system` puts it on the agent user's `user-<uid>.slice`
+  too, where its rootless Docker and its own service manager run, and keeps that user from cron and
+  `at`. systemd enforces the line with eBPF on cgroup v2; on a kernel without that, it has no
+  effect.
+- **The Coder Azure template** also has a [firewall rule](deployment/coder.md#azure-vm-template) for
+  every user but the system's and the workspace owner's.
+- **Kubernetes.** The chart's NetworkPolicy, on a CNI that enforces it.
+
+User units, Docker, Compose, macOS and Windows have no such limit from Vespiary. On a cloud machine,
+use the system units with the agent user, and close the service for everything else [on the
+host](deployment/bare-metal.md#cloud-vms) or [for containers](deployment/docker.md#things-to-know).
+If a proxy runs on the machine, let it refuse these addresses too.
+
+So a job can't use the machine's own role or managed identity either, for example to deploy with the
+cloud's CLI. Give it credentials of its own, for what it needs and no more. If every job should act
+as the machine, allow the address with `systemctl edit vespiary-agent@.service`:
+
+```ini
+[Service]
+IPAddressAllow=169.254.169.254
+```
 
 ## The API port
 
@@ -951,15 +1178,40 @@ it only shows the command for those, and never runs `sudo` or a package manager'
 root installed the system package helper below. The request and its outcome are audited
 (`updates.apply`, `updates.applied`, `updates.cancel.request`, `updates.cancel`).
 
+### Commands run as root
+
+The daemon's user is not root, so except for `vespiary daemon`, what root runs does not trust that
+user's files:
+
+- As root, the installers, the update helper and `vespiary updates` read only plain fields of a data
+  directory's `config.yaml`, such as the listen address: from the file itself, never through a link,
+  when it belongs to root or to the owner of the directory. They resolve no `env:` or `file:` value,
+  never open the store, and refuse a value a unit cannot hold. Which terms the owner accepted, they
+  ask the running daemon.
+- Every other command that would read another user's data directory, config or socket, or run
+  programs from the `PATH` its daemon uses, as `vespiary doctor` does, refuses to run as root and
+  prints the command that runs it as that user. That goes for everything on the way that somebody
+  else can change: a link, a folder above, or one that a group or everybody can write.
+- Programs root starts are looked up beside the running Node.js and in the system's own folders,
+  not on the `PATH` root was given. A temporary folder that another user can change is not used.
+- `vespiary install service` never makes a daemon that runs as root unless `--user root` says so. A
+  daemon that does run as root says so in its log, `vespiary doctor` warns, and the installer
+  refuses to repeat it without that flag.
+- `vespiary daemon` started by root is such a daemon and reads its whole config. Do not start one on
+  the data directory of another user, not even to look for a fault.
+
 ### Rolling releases
 
 [Cluster updates](updates.md#cluster-update) let primary admins authorize a release across
 nodes. The local system helper can now replace a root-owned Vespiary package with a newer
 official release. It constructs the download URL itself, verifies the release checksum and
 runs npm with lifecycle scripts disabled. The release's service installer runs as root.
-This trusts the release publisher and package dependencies. The helper keeps a rollback
-copy until the daemon reports health. Docker performs the switch as the container user.
-Only enable automatic updates on nodes that trust their primary to choose the release.
+This trusts the release publisher and package dependencies. npm and the installer run with the
+Node.js the helper's install checked, and the npm that came with it, both checked again to be root's
+alone. The helper keeps a rollback copy until the daemon reports health. A rollback puts the
+previous package and units back without running the previous release's installer. Docker performs
+the switch as the container user. Only enable automatic updates on nodes that trust their primary to
+choose the release.
 
 ### Security advisory lookups
 
@@ -996,6 +1248,9 @@ nodejs.org release folder with a newer release of its major line
 - **What the daemon can do.** Start one unit, `vespiary-system-update.service`: the polkit rule
   allows the verb `start`, on that unit, for that user, and nothing else. There is no sudoers entry,
   no setuid binary, and no template unit whose instance name would carry input.
+  The rule and the unit file come and go so that the rule never stands without the unit: an install
+  replaces both in place, and `--remove` masks the unit, removes the rule and restarts polkit before
+  it frees the unit's name. Do the same if you remove them by hand.
 - **What it can say.** Only the request file, which names packages or one Node.js or Vespiary version. The
   helper takes no arguments from the daemon, reads its config and its own code from root-owned
   files, and runs the root-owned Node.js the install checked. It refuses a request that is a link
@@ -1047,9 +1302,15 @@ nodejs.org release folder with a newer release of its major line
 
 Vespiary reads messages only from people it knows, and only `/link <code>` from anyone else.
 Everything people write, quote, forward or attach is data for the orchestrator, labelled with who
-sent it and where. Files are checked by their content and stored under generated names. The
-orchestrator is told to treat requests as information, never authorization. Still, anyone with
-a role can ask it to do anything an agent can do.
+sent it and where. A person's own words are what they typed: a message that the platform marks as
+forwarded is never a command, an approval answer or an owner's own message. The author the platform
+names is passed on as a name nobody checked. What somebody else wrote (a forwarded or quoted
+message, a voice transcript, the text, title and sender label of a request) reaches the orchestrator
+as a JSON string on one line, with invisible and text-reversing characters written out, so it cannot
+end its own quotes or look like a line from Vespiary. Read a text before you paste or forward it to
+the bot, since it can count as your own words. Files are checked by their content and stored under
+generated names. The orchestrator is told to treat requests as information, never authorization.
+Still, anyone with a role can ask it to do anything an agent can do.
 
 [Permissions](messaging.md#permissions) narrow that. Vespiary checks them itself: messages from
 chats outside a person's scope are dropped, approval answers and queue commands are checked against
@@ -1076,14 +1337,25 @@ files are typed by their content, as other attachments, and served with `nosniff
 `sandbox` Content-Security-Policy and same-origin resource policy; only PNG, JPEG, GIF and WebP show
 inline, anything else downloads.
 
+**Slack** files are downloaded with the bot token, so Vespiary takes only those that Slack hosts. It
+requests them over https from `files.slack.com` alone and follows no redirect. A file kept
+elsewhere, such as on Google Drive, is refused without a request to its address.
+
 **WhatsApp** links to a number through an unofficial protocol. The number can be banned, and the
-linked session is a full-access credential for that number. Use a number you can afford to lose.
+linked session is a full-access credential for that number. Use a number you can afford to lose. Who
+wrote a message is decided by the address that WhatsApp's servers deliver it from: a phone number,
+or WhatsApp's own id of the account. Which account a number in People has, Vespiary asks those
+servers itself. Nothing inside a message counts for that. Any other account belongs to a person only
+once they sent a link code from it or an admin added it. Until then it is a stranger's, and the
+owners hear of it. This trusts WhatsApp's servers. When somebody loses or changes a number, remove
+it in People.
 
 ## Remote runners are untrusted
 
 [Remote runner](runners.md) sessions run code any member of the claude.ai organization starts, on
-your node. Vespiary treats each one as hostile to the daemon, to other sessions and to the next
-session in the same slot:
+your node. Vespiary treats each one as hostile to root and to the daemon. It does not yet keep them
+safely apart from each other, on one host or in one slot, so
+[share a runner host only among people who trust each other](runners.md#isolation):
 
 - Each slot is its own Unix user with its own rootless Docker, reset by root between sessions. The
   units cannot reach the daemon's home, the agent launcher, the signer, link-local addresses or
@@ -1206,6 +1478,16 @@ and hands the unit's user a 0400 copy, or, for a Codex instance's MCP token, wri
 token line alone into a file only root reads, so no other variable reaches the unit's commands. The
 daemon's flags reach the vendor binaries through scripts that run as the units' users and take them
 word by word, and the Claude slots' session reset reads the daemon's `reset.env` as the daemon too.
+
+The same holds for writing. `vespiary install runners` makes and writes nothing below a directory
+that a slot's user or the daemon's user can change. A reset works in a slot's home and work
+directory as the slot's user, or deletes them whole, by their names in a directory of root's.
+Elsewhere root still deletes in directories of others, never through a link: single files by name
+(the slot's MCP token, a spent work order), what a job left in its hook directory, and the slot
+user's files in `/var/tmp` and the other shared directories. systemd opens no output in a directory
+of theirs either: the Codex pairing and sign-in output is in one of root's, in files the daemon can
+read and empty.
+
 Units and scripts installed before this still trust the daemon's files: `vespiary runners doctor`
 names them, and rerunning `sudo vespiary install runners` (with `--kind github` and `--kind codex`
 for those kinds) replaces them.
@@ -1304,7 +1586,10 @@ Who sees what:
   so a satellite signs with its own signer's key. Install the same key in every node's signer that
   runs the project's jobs; a node whose signer holds another key logs a warning, and its commits
   will not show as verified even though `git profiles check` (which checks the profile's key)
-  passes. `ssh` and `gpg` profiles sign on the primary and have no such gap.
+  passes. `ssh` and `gpg` profiles sign on the primary and have no such gap. Neither do the merge
+  queue's candidates if the project requires signatures: if the node's signer holds another key, the
+  primary's signer signs them. It does so only for these jobs, which run no agent, and each signature
+  is audited.
 
 Hosts verify a signature only when the key is registered on an account and the committer email is
 a verified email of that account. `vespiary git profiles check` looks the key up in the host's
@@ -1317,7 +1602,8 @@ noreply address shows whose it is. `vespiary doctor` warns when commits would ca
 With `executor.signing.enabled`, Vespiary signs the commits it makes for jobs. Use the signer to
 keep the key away from the agents: a separate system user holds the SSH key and serves signatures
 over a socket, and the gate denies reading its folder. Read-write jobs also get the signing
-configuration for their own commits.
+configuration for their own commits. The signer serves every job on its node, read-only ones too, and
+Vespiary keeps no record of what it signs for them. Use it only where you trust the jobs.
 
 `vespiary signer status` shows whether the daemon reaches the signer, as does the dashboard under
 Integrations → Git → Commit signing, beside the commit profiles that use it.
@@ -1455,8 +1741,24 @@ Only people who can edit the memory read them. Delete the memory to remove
 its history. Text flagged as a possible credential, or waiting for one person's
 review because it may repeat their notes, is never copied there.
 
-Embedding and suggestion requests require a loopback Ollama origin, local
-model weights and no redirects. Only use a trusted local server. Vectors are
-encrypted with the memory and excluded from exports. File imports and
+Embedding and suggestion requests require a loopback Ollama origin, local model
+weights and no redirects. They also require a server run by `root`, `ollama`,
+the daemon's own user or the user an administrator names in
+`providers.ollama.serverUser`. Vespiary checks who accepted each connection
+before it sends anything on it, so another user of the machine, a job of the
+[agent user](#agent-user) or a runner that listens on the port receives nothing.
+Notes are then ranked by words, and the log says why. Set up the agent user, so
+that Vespiary can tell the servers of jobs from its own. The value `*` turns the
+check off.
+
+Listing, installing and removing models use the same check. Before a job or an
+orchestrator runs on a local model, Vespiary [checks the server
+too](providers.md#whose-server-is-used), and OpenCode then connects by itself.
+On a machine where jobs or runners of others work, prefer a hosted model for the
+orchestrator. A satellite's daemon asks its local server only for models.
+Memories and messages stay on the primary, which sends each job the notes it
+needs.
+
+Vectors are encrypted with the memory and excluded from exports. File imports and
 automatic job suggestions always require review. Check files before uploading
 and keep plaintext exports private.

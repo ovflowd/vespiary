@@ -17,6 +17,8 @@ export const initialMetadata = input => {
   delete metadata.attemptedTargets;
   delete metadata.usageLimitUntil;
   delete metadata.baseRequeues;
+  delete metadata.keptOnNode;
+  delete metadata.nodeChosen;
   delete metadata.retries;
   delete metadata.usageLimitRequeues;
   delete metadata.fallback;

@@ -2,9 +2,10 @@ import { expect, fn, userEvent, within } from 'storybook/test';
 
 import { dateTime } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { ACCOUNT_COLUMNS } from '../../pages/accounts.mjs';
 import { AccountRow } from '../../pages/accounts/account-row.mjs';
 import { AccountStatus, SignInButton, TestButton } from '../account-status.mjs';
-import { ACTIONS_COLUMN, DataTable } from '../ui.mjs';
+import { DataTable } from '../ui.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -27,7 +28,7 @@ export default {
   title: 'Forms/AccountStatus',
   component: AccountStatus,
   subcomponents: { SignInButton, TestButton },
-  args: { account, reload: fn(), onLogin: fn() },
+  args: { account },
 };
 
 export const Enabled = {};
@@ -47,10 +48,7 @@ export const Failing = {
   args: { account: failure },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole('button', { name: 'Test Work' })
-    ).toBeVisible();
-    await userEvent.hover(canvas.getByText('failing'));
+    await userEvent.hover(canvas.getByText('Error'));
     const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
       'tooltip'
     );
@@ -64,17 +62,20 @@ export const Failing = {
 export const InTable = {
   args: { account: { ...failure, weight: 1, share: 0, lastUsedAt: null } },
   render: args =>
-    html`<${DataTable}
-      caption="Accounts"
-      columns=${['Account', 'Provider', 'Credential', 'State', 'Weight', 'Usage limits', 'Last used', ACTIONS_COLUMN]}
-    >
-      <${AccountRow} ...${args} onReplace=${fn()} />
+    html`<${DataTable} caption="Accounts" columns=${ACCOUNT_COLUMNS}>
+      <${AccountRow}
+        ...${args}
+        reload=${fn()}
+        onLogin=${fn()}
+        onReplace=${fn()}
+        onWeight=${fn()}
+      />
     <//>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const cells = canvas.getAllByRole('cell');
-    await expect(cells[2]).toHaveTextContent('failing');
-    await expect(cells[5]).toHaveTextContent(/^never$/);
+    await expect(cells[0]).toHaveTextContent('Error');
+    await expect(cells[3]).toHaveTextContent(/^never$/);
     await expect(
       canvas.getAllByRole('button', { name: 'Test Work' })
     ).toHaveLength(1);
@@ -93,7 +94,7 @@ export const Verified = {
   args: { account: login },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('ok')).toBeVisible();
+    await expect(canvas.getByText('Connected')).toBeVisible();
     await expect(canvas.queryByText('Sign in')).toBeNull();
   },
 };
@@ -111,7 +112,7 @@ export const CoolingDown = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByText('Sign in')).toBeNull();
-    await userEvent.hover(canvas.getByText('cooldown'));
+    await userEvent.hover(canvas.getByText('Limit reached'));
     const tip = await canvas.findByRole('tooltip');
     await expect(tip).toHaveTextContent(dateTime(args.account.cooldownUntil));
   },
@@ -137,7 +138,7 @@ export const OperationalFailures = {
     </div>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getAllByText('failing')).toHaveLength(5);
+    await expect(canvas.getAllByText('Error')).toHaveLength(5);
     await expect(canvas.queryByText('Sign in')).toBeNull();
   },
 };

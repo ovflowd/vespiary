@@ -1,10 +1,14 @@
 import { useContext, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
+import { choiceName } from '../lib/setting-names.mjs';
 import { mebibytes } from '../lib/settings-labels.mjs';
 import { isSecretRef } from '../lib/settings.mjs';
+import { IconButton } from './buttons.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
+import { FieldRow } from './field-row.mjs';
 import { CheckField, ChipsField, SelectField, TextField } from './fields.mjs';
+import { Icon } from './icons.mjs';
 import { MarkdownField } from './markdown-field.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -15,7 +19,7 @@ import { MarkdownField } from './markdown-field.mjs';
  * `swarm.maxConcurrentJobs`
  * @property {string} name - Last segment of the path
  * @property {Markup} label - The field's label
- * @property {Markup} hint - Explanation and the path
+ * @property {Markup} [hint] - Explanation, if the label needs one
  * @property {any} schema - JSON Schema of the value, nullability unwrapped
  * @property {boolean} nullable - Whether the value may be null
  * @property {any} value - Current value
@@ -46,9 +50,27 @@ const emptyValue = nullable => (nullable ? null : undefined);
  */
 export const ManagedField = ({ label, managed }) =>
   html`<p class="small">
-    ${label}: managed in
+    ${label}: set under
     ${managed.href ? html`<a href=${managed.href}>${managed.label}</a>` : managed.label}.
   </p>`;
+
+/**
+ * Adds a line to a list of settings: small, so it never looks like the save.
+ *
+ * @param {{ children: string, name?: string, disabled?: boolean, onClick: () => void }} props
+ * - Text, a longer accessible name and what a click does
+ * @returns {Markup} The button
+ */
+export const AddButton = ({ children, name, disabled, onClick }) =>
+  html`<button
+    type="button"
+    class="small setting-add"
+    aria-label=${name}
+    disabled=${disabled}
+    onClick=${onClick}
+  >
+    <${Icon} name="plus" />${children}
+  </button>`;
 
 /** @param {FieldProps} props - Key/value settings with multiline values */
 export const RecordField = ({ label, value, onChange, hint }) => {
@@ -72,37 +94,37 @@ export const RecordField = ({ label, value, onChange, hint }) => {
     ${hint && html`<span class="hint">${hint}</span>`}
     ${Object.entries(items).map(
       ([name, text]) =>
-        html`<div key=${name} class="stack">
+        html`<div key=${name} class="setting-item">
           <${TextField}
             label=${name}
             value=${text}
             onInput=${(/** @type {string} */ next) => onChange({ ...items, [name]: next })}
             multiline
-            rows=${2}
+            rows=${Math.min(4, text.split('\n').length)}
             mono
           />
-          <button
-            type="button"
+          <${IconButton}
+            icon="trash"
+            label=${`Remove ${name}`}
             onClick=${() => onChange(Object.fromEntries(Object.entries(items).filter(([item]) => item !== name)))}
-          >
-            Remove ${name}
-          </button>
+          />
         </div>`
     )}
-    <${TextField}
-      label="New entry"
-      placeholder="KEY=value"
-      value=${pending}
-      onInput=${edit}
-      error=${entry?.form.warn && pending ? 'You have an unfinished entry.' : null}
-    />
-    <button
-      type="button"
-      disabled=${!key || Object.hasOwn(items, key)}
-      onClick=${add}
-    >
-      Add entry
-    </button>
+    <${FieldRow}>
+      <${TextField}
+        label="New entry"
+        placeholder="KEY=value"
+        value=${pending}
+        onInput=${edit}
+        error=${entry?.form.warn && pending ? 'You have an unfinished entry.' : null}
+      />
+      <${AddButton}
+        name="Add entry"
+        disabled=${!key || Object.hasOwn(items, key)}
+        onClick=${add}
+        >Add<//
+      >
+    <//>
   </fieldset>`;
 };
 
@@ -121,7 +143,7 @@ export const BooleanField = ({ label, value, onChange, hint }) =>
   />`;
 
 /**
- * A select of the allowed values, with "(none)" for a nullable one.
+ * A select of the allowed values, with "None" for a nullable one.
  *
  * @param {FieldProps} props - The field
  * @returns {Markup} The select
@@ -133,12 +155,13 @@ export const EnumField = ({
   value,
   onChange,
   hint,
+  path,
 }) => {
   const options = [
-    ...(nullable ? [{ value: '', label: '(none)' }] : []),
+    ...(nullable ? [{ value: '', label: 'None' }] : []),
     ...schema.enum.map((/** @type {string} */ item) => ({
       value: item,
-      label: item,
+      label: choiceName(path, item),
     })),
   ];
 
@@ -239,7 +262,7 @@ export const SecretField = ({ label, value, onChange, hint }) => {
     label=${label}
     type="password"
     value=${stored ? '' : (value ?? '')}
-    placeholder=${stored ? 'stored (leave empty to keep)' : ''}
+    placeholder=${stored ? 'Saved. Leave empty to keep it.' : ''}
     onInput=${update}
     autocomplete="new-password"
     hint=${hint}
@@ -270,20 +293,21 @@ export const StringField = ({
     onInput=${(/** @type {string} */ next) => onChange(next === '' && nullable ? null : next)}
     multiline=${long}
     rows=${long ? 6 : undefined}
-    placeholder=${nullable ? '(none)' : ''}
+    placeholder=${nullable ? 'None' : ''}
     hint=${hint}
   />`;
 };
 
 /**
- * A note for settings the form cannot edit.
+ * A note for settings the form cannot edit. Their command is among the card's.
  *
  * @param {FieldProps} props - The field
- * @returns {Markup} The CLI command that edits it
+ * @returns {Markup} Where to edit it
  */
-export const UnsupportedField = ({ label, path }) =>
+export const UnsupportedField = ({ label, hint }) =>
   html`<p class="small muted">
-    ${label}: edit with <code>vespiary config set ${path} …</code>
+    ${label}: only the command line changes this. The terminal button above
+    lists the command. ${hint}
   </p>`;
 
 /**

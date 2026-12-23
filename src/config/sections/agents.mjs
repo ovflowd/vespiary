@@ -247,6 +247,15 @@ const localCommon = {
   ...providerCommon,
   model: modelId.nullable().default(null),
   maxConcurrentJobs: positiveInt.max(MAX_CONCURRENT_JOBS).default(1),
+  serverUser: z
+    .string()
+    .max(64)
+    .regex(/^(?:\*|[\w.@\\-]+)$/, 'a local user, a uid, or * for any user')
+    .refine(
+      user => !user.startsWith('vespiary-'),
+      'jobs and runners work as this user: run the model server as another one'
+    )
+    .nullish(),
 };
 
 export const providersSchema = z
@@ -317,6 +326,7 @@ export const providersSchema = z
     perplexity: z
       .strictObject({
         ...providerCommon,
+        enabled: z.boolean().default(false),
         model: modelId.default('sonar-pro'),
       })
       .prefault({}),

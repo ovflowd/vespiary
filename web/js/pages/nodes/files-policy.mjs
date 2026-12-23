@@ -5,12 +5,36 @@ import { toast, toastError } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
-const POLICY_CHOICES = /** @type {const} */ ([
-  ['outboxFetch', 'Outbox fetches', ['auto', 'ask', 'deny']],
-  ['readFetch', 'Read-root fetches', ['ask', 'deny']],
-  ['writes', 'Drops', ['ask', 'deny']],
-  ['queueWhileAsleep', 'Drops while asleep', ['queue', 'refuse']],
-]);
+const AUTO = { value: 'auto', label: 'Without asking' };
+const ASK = { value: 'ask', label: 'Ask first' };
+const DENY = { value: 'deny', label: 'Never' };
+
+/** What each field of the policy allows, in words. */
+const POLICY_CHOICES = [
+  {
+    key: 'outboxFetch',
+    label: 'Take files from the outbox',
+    options: [AUTO, ASK, DENY],
+  },
+  {
+    key: 'readFetch',
+    label: 'Read files from read-only folders',
+    options: [ASK, DENY],
+  },
+  {
+    key: 'writes',
+    label: 'Put files into the inbox',
+    options: [ASK, DENY],
+  },
+  {
+    key: 'queueWhileAsleep',
+    label: 'Files for the inbox while the node sleeps',
+    options: [
+      { value: 'queue', label: 'Keep until it wakes' },
+      { value: 'refuse', label: 'Refuse' },
+    ],
+  },
+];
 
 /**
  * A policy value as its select shows it: the queue switch is a boolean.
@@ -39,16 +63,17 @@ export const PolicyControls = ({ node, reload }) => {
   /**
    * Saves one policy field.
    *
-   * @param {string} key - The field
+   * @param {(typeof POLICY_CHOICES)[number]} field - The field
    * @param {string} value - Its new value
    * @returns {Promise<void>}
    */
-  const save = async (key, value) => {
+  const save = async ({ key, label, options }, value) => {
     try {
       await api.patch(`/nodes/${encodeURIComponent(node.id)}/files/policy`, {
         [key]: key === 'queueWhileAsleep' ? value === 'queue' : value,
       });
-      toast(`${node.name}: ${key} is ${value}.`, 'ok');
+      const chosen = options.find(option => option.value === value)?.label;
+      toast(`${node.name}. ${label}: ${chosen}.`, 'ok');
       await reload();
     } catch (error) {
       toastError(error);
@@ -63,12 +88,12 @@ export const PolicyControls = ({ node, reload }) => {
     </p>
     <div class="form-grid">
       ${POLICY_CHOICES.map(
-        ([key, label, values]) =>
+        field =>
           html`<${SelectField}
-            label=${label}
-            value=${shownPolicy(key, node.policy[key])}
-            onChange=${(/** @type {string} */ value) => void save(key, value)}
-            options=${values}
+            label=${field.label}
+            value=${shownPolicy(field.key, node.policy[field.key])}
+            onChange=${(/** @type {string} */ value) => void save(field, value)}
+            options=${field.options}
           />`
       )}
     </div>

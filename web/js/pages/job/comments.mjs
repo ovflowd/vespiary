@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { Markdown } from '../../components/markdown.mjs';
 import { ReferenceTextarea } from '../../components/reference-textarea.mjs';
 import { Card, ErrorNotice, FormError, Time } from '../../components/ui.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -90,7 +91,8 @@ export const CommentList = ({ rows }) =>
     ${rows.map(
       item =>
         html`<li key=${item.id}>
-          <strong>${item.author}</strong> · <${Time} at=${item.createdAt} />
+          <strong><${UserLink} actor=${item.author} /></strong> ·
+          <${Time} at=${item.createdAt} />
           <${Markdown} source=${item.text} />
         </li>`
     )}

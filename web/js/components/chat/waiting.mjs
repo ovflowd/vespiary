@@ -3,7 +3,6 @@ import { html } from '../../lib/html.mjs';
 import { pageAllowed } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { Icon } from '../icons.mjs';
-import { SkeletonText } from '../skeleton.mjs';
 
 /** @import { ChatWait, Markup } from '../../types.d.ts' */
 
@@ -63,11 +62,13 @@ export const ChatWaiting = ({ waiting }) => {
   const text = delayText(waiting);
 
   if (!text) {
-    return html`<li class="chat-working small muted">
-      <${SkeletonText}
-        count=${1}
-        label=${waiting.delivered ? 'Working…' : 'Sending to the orchestrator…'}
-      />
+    return html`<li class="chat-working">
+      <span class="live-indicator open" aria-hidden="true"
+        ><span class="live-dot"></span
+      ></span>
+      <span role="status"
+        >${waiting.delivered ? 'Vespiary is working…' : 'Sending to the orchestrator…'}</span
+      >
     </li>`;
   }
 

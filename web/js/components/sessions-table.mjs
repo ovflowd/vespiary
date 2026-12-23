@@ -1,4 +1,3 @@
-import { DASH } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { ActionButton, CopyButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
@@ -35,7 +34,7 @@ const SYSTEMS = /** @type {const} */ ([
  */
 const browserLabel = agent => {
   if (!agent) {
-    return DASH;
+    return 'Unknown browser';
   }
   const browser = BROWSERS.find(([pattern]) => pattern.test(agent))?.[1];
   const system = SYSTEMS.find(([pattern]) => pattern.test(agent))?.[1];
@@ -68,21 +67,34 @@ const deviceIcon = (label, transports = []) => {
 };
 
 /**
- * The same credential can appear in several sessions and on its owner's card.
+ * A passkey by the device it is on.
  *
- * @param {{ passkey: any }} props - Credential or session fallback
+ * @param {{ passkey: any, children?: Markup }} props - Credential or session
+ * fallback, and what follows its name
+ * @returns {Markup} Device icon and name
+ */
+const PasskeyName = ({ passkey, children }) => {
+  const label = passkey.label || 'Passkey';
+  return html`<div class="security-name">
+    <${Icon} name=${deviceIcon(label, passkey.transports)} />
+    <${TruncatedText} text=${label}><strong>${label}</strong><//>
+    ${children}
+  </div>`;
+};
+
+/**
+ * A passkey on its owner's card, with what tells it from the others.
+ *
+ * @param {{ passkey: any }} props - Credential
  * @returns {Markup} Device, copy control and credential dates
  */
 export const PasskeyDetails = ({ passkey }) => {
   const label = passkey.label || 'Passkey';
   return html`<div class="passkey-details">
-    <div class="security-name">
-      <${Icon} name=${deviceIcon(label, passkey.transports)} />
-      <${Tooltip} content=${passkey.id} toggleOnClick=${false}
-        ><strong tabindex="0" class="truncate">${label}</strong><//
-      >
+    <${PasskeyName} passkey=${passkey}>
       ${passkey.id && html`<${CopyButton} compact text=${passkey.id} label="Copy credential ID" name=${`Copy credential ID for ${label}`} />`}
-    </div>
+      ${passkey.current && html`<${Badge} plain tone="info">This browser<//>`}
+    <//>
     ${
       passkey.createdAt &&
       html`<div class="muted small">
@@ -108,39 +120,39 @@ const SessionRow = ({ session, passkey, onRevoke }) => {
       <div class="security-name">
         <${UserLink}
           personId=${session.person?.id}
-          detail=${session.person?.id}
           name=${name}
           actor=${session.label && `passkey:${session.label}`}
           via="web"
-          ip=${session.ip}
           location=${session.location}
-          at=${session.lastSeenAt}
         />
         ${session.current && html`<${Badge} plain tone="info">This browser<//>`}
       </div>
     </th>
     <td data-label="Passkey">
-      <${PasskeyDetails}
+      <${PasskeyName}
         passkey=${passkey ?? { id: session.credentialId, label: session.label }}
       />
     </td>
     <td data-label="Browser" class="small">
       <${Tooltip} content=${session.userAgent} toggleOnClick=${false}
-        ><div tabindex="0" class="security-name">
-          <${Icon} name="browser" />${browserLabel(session.userAgent)}
+        ><div tabindex=${session.userAgent ? 0 : undefined}>
+          ${browserLabel(session.userAgent)}
         </div><//
       >
+      ${
+        session.ip &&
+        html`<${TruncatedText} text=${session.ip}
+          ><div class="muted">${session.ip}</div><//
+        >`
+      }
     </td>
-    <td data-label="Address" class="small">
-      <${TruncatedText} text=${session.ip ?? DASH}
-        ><div>${session.ip ?? DASH}</div><//
-      >
-    </td>
-    <td data-label="Last seen" class="muted small">
+    <td data-label="Last seen" class="small">
       <${Time} at=${session.lastSeenAt} />
-    </td>
-    <td data-label="Expires" class="muted small">
-      <${Time} at=${session.expiresAt} />
+      <div class="muted">
+        ${session.expiresAt < Date.now() ? 'Expired ' : 'Expires '}<${Time}
+          at=${session.expiresAt}
+        />
+      </div>
     </td>
     ${
       onRevoke &&
@@ -148,7 +160,7 @@ const SessionRow = ({ session, passkey, onRevoke }) => {
         <${ActionButton}
           class="small icon"
           label=${session.current ? 'Sign out' : `End session for ${name} on ${session.label ?? 'this device'}`}
-          title=${`${session.current ? 'Sign out' : 'End session'} (${session.id})`}
+          title=${session.current ? 'Sign out' : 'End session'}
           onClick=${() => onRevoke(session)}
         >
           <${Icon} name="logout" />
@@ -175,9 +187,9 @@ export const SessionsTable = ({
   return html`<${DataTable}
     busy=${busy}
     footer=${footer}
-    class="card flush table-wrap security-table sessions-table"
+    class="card flush table-wrap people-table sessions-list"
     caption="Sessions"
-    columns=${['Person', 'Passkey', 'Browser', 'Address', 'Last seen', 'Expires', ...(onRevoke ? [ACTIONS_COLUMN] : [])]}
+    columns=${['Person', 'Passkey', 'Browser and address', 'Last seen', ...(onRevoke ? [ACTIONS_COLUMN] : [])]}
   >
     ${sessions.map(session => html`<${SessionRow} key=${session.id} session=${session} passkey=${credentials.get(session.credentialId)} onRevoke=${onRevoke} />`)}
   <//>`;

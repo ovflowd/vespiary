@@ -109,6 +109,69 @@ for (const driver of DRIVERS) {
       assert.equal(renamed.name, 'My.Mac');
     });
 
+    it('gives a node no name or id that means another node', async () => {
+      const { register } = t.services.nodes;
+      const node = {
+        role: /** @type {const} */ ('satellite'),
+        version: '1',
+      };
+      await register({ ...node, id: 'n_01bbbb', name: 'laptop' });
+      const mini = { ...node, id: 'n_01aaaa', name: 'mini' };
+      await register(mini);
+
+      for (const name of ['laptop', 'LAPTOP', 'ｌaptop', 'n_01bbbb', 'n_new']) {
+        const again = await register({ ...mini, name });
+        assert.equal(again.name, 'mini', name);
+      }
+      const restarted = await register(mini);
+      assert.equal(restarted.name, 'mini');
+      const renamed = await register({ ...mini, name: 'studio' });
+      assert.equal(renamed.name, 'studio');
+
+      const twin = await register({ ...node, id: 'n_01cccc', name: 'laptop' });
+      assert.equal(twin.name, 'laptop-2');
+      const twinAgain = await register({
+        ...node,
+        id: 'n_01cccc',
+        name: 'laptop',
+      });
+      assert.equal(twinAgain.name, 'laptop-2');
+
+      // Stored by a version that took any name.
+      await t.store.run("UPDATE nodes SET name = 'n_server' WHERE id = ?", [
+        'n_01bbbb',
+      ]);
+      await assert.rejects(
+        register({ ...node, id: 'n_server', name: 'server' }),
+        { code: 'E_CONFLICT', message: /n_01bbbb/ }
+      );
+      const legacy = await register({
+        ...node,
+        id: 'n_01bbbb',
+        name: 'n_server',
+      });
+      assert.equal(legacy.name, 'n_server');
+    });
+
+    it('gives two nodes that join at once different names', async () => {
+      const nodes = await Promise.all(
+        ['n1', 'n2', 'n3'].map(id =>
+          t.services.nodes.register({
+            id,
+            name: 'box',
+            role: 'satellite',
+            version: '1',
+          })
+        )
+      );
+
+      assert.deepEqual(nodes.map(node => node.name).toSorted(), [
+        'box',
+        'box-2',
+        'box-3',
+      ]);
+    });
+
     it('keeps capabilities across restarts and limits them to the platform', async () => {
       const linux = await t.services.nodes.register({
         id: 'n1',

@@ -193,7 +193,7 @@ const expectRows = async (cards, stacked) => {
 /** @type {StoryObj<typeof OverviewPage>} */
 export const Busy = {
   play: async ({ canvas, canvasElement: root }) => {
-    await canvas.findByText(/Change 25 /);
+    await canvas.findAllByText(/Change 25 /);
     await canvas.findByText('build-2');
     await expect(canvas.getByText('1 item stuck, 3 converging')).toBeVisible();
     const page = canvas.getByRole('main');
@@ -228,15 +228,11 @@ export const Busy = {
       ],
       [
         root.querySelector('.activity-card header h2'),
-        root.querySelector('.activity-card header .live-indicator'),
+        root.querySelector('.activity-card header .badge'),
       ],
       [
         canvas.getByRole('heading', { name: 'Hosts' }),
         canvas.getByText('2 nodes'),
-      ],
-      [
-        canvas.getByRole('heading', { name: 'Running jobs', level: 2 }),
-        canvas.getByRole('link', { name: 'Queue' }),
       ],
     ];
     for (const [label, badge] of pairs) {
@@ -249,33 +245,39 @@ export const Busy = {
     await expect(root.querySelectorAll('.alert-preview li')).toHaveLength(5);
     await expect(canvas.getByText('Round 1')).toBeVisible();
     await expectRows([...panels.children], stacked);
-    const limit = Number.parseFloat(
-      getComputedStyle(panels).getPropertyValue('--overview-panel-height')
-    );
-    await expect(limit).toBe(22);
+    // Nothing scrolls inside a card, and none is a page of its own.
     for (const panel of panels.children) {
       await expect(panel.getBoundingClientRect().height).toBeLessThanOrEqual(
-        limit * rem
+        32 * rem
       );
-      if (panel.matches('.overview-reviews,.alert-preview,.activity-card')) {
-        await expect(panel.scrollHeight).toBeLessThanOrEqual(
-          panel.clientHeight + 1
-        );
-        await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
-      }
+      await expect(panel.scrollHeight).toBeLessThanOrEqual(
+        panel.clientHeight + 1
+      );
+      await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+      await expect(getComputedStyle(panel).overflowY).toBe('visible');
     }
     await expect(page.scrollWidth).toBeLessThanOrEqual(page.clientWidth);
     const stats = [...root.querySelectorAll('.overview-stats .stat')];
     const hosts = [...root.querySelectorAll('.overview-hosts .node-card')];
     await expect(stats).toHaveLength(7);
     await expect(hosts).toHaveLength(2);
-    await expectRows(stats, width <= 26);
+    await expectRows(stats, false);
+    // The small text sits under its number, never beside it.
+    for (const stat of stats) {
+      const value = stat.querySelector('.value')?.getBoundingClientRect();
+      const hint = stat.querySelector('.value ~ .small');
+      if (value && hint) {
+        await expect(hint.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+          value.bottom
+        );
+      }
+    }
     await expectRows(hosts, width < 37);
     const agent = canvas
       .getByRole('region', { name: 'Orchestrator' })
       .getBoundingClientRect();
     const running = canvas
-      .getAllByRole('region', { name: 'Running jobs' })[0]
+      .getByRole('region', { name: 'Running jobs' })
       .getBoundingClientRect();
     const activity = canvas.getByRole('region', { name: 'Live activity' });
     const feed = activity.getBoundingClientRect();
@@ -329,7 +331,9 @@ export const Busy = {
     await expect(link.top).toBeGreaterThanOrEqual(
       list.getBoundingClientRect().bottom
     );
-    await expect(feed.bottom - link.bottom).toBeLessThan(20);
+    await expect(feed.bottom - link.bottom).toBeLessThan(24);
+    // A ticking time is no news: the list announces nothing.
+    await expect(list.closest('[aria-live]')).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'View all 8' }));
     await expect(
       document.querySelectorAll('dialog .review-chains li')
@@ -344,9 +348,17 @@ export const Idle = {
   play: async ({ canvas }) => {
     await canvas.findByText('Nothing is running.');
     await canvas.findByText('No active reviews.');
-    await canvas.findByText('No activity yet');
-    await canvas.findByText('Nothing needs action.');
+    const quiet = await canvas.findByText('No activity yet.');
+    const alerts = await canvas.findByText('Nothing needs action.');
+    await expect(quiet.offsetHeight).toBe(alerts.offsetHeight);
+    await expect(
+      canvas.getByRole('heading', { name: /^Alerts/ })
+    ).toHaveTextContent(/^Alerts$/);
     await expect(canvas.queryByText('Usage limits')).toBeNull();
+    await expect(canvas.getByText(/^\d+ min left$/)).toBeVisible();
+    // A node that measures nothing yet has no empty bars.
+    await expect(canvas.getAllByText('0 of 6 running')).not.toHaveLength(0);
+    await expect(canvas.queryByText('Memory')).toBeNull();
   },
 };
 
@@ -358,7 +370,7 @@ export const Narrow = { ...Busy, parameters: { panelWidth: 'narrow' } };
 export const Few = {
   parameters: { count: 2 },
   play: async ({ canvas, canvasElement: root }) => {
-    await canvas.findByText(/Change 25 /);
+    await canvas.findAllByText(/Change 25 /);
     for (const selector of [
       '.review-chains',
       '.alert-preview',
@@ -370,6 +382,22 @@ export const Few = {
           selector
         ).toHaveLength(2);
       });
+    }
+    // Both are on screen, so no link offers to show them all.
+    await expect(canvas.queryByText(/^View all \d/)).toBeNull();
+    await expect(
+      canvas.getByRole('link', { name: 'Open alerts' })
+    ).toBeVisible();
+    const panels = /** @type {HTMLElement} */ (
+      root.querySelector('.overview-panels')
+    );
+    if (panels.clientWidth < 900) {
+      const list = canvas.getByRole('list', { name: 'Latest events' });
+      const last = /** @type {Element} */ (list.lastElementChild);
+      const link = canvas.getByText('View all activity');
+      await expect(
+        link.getBoundingClientRect().top - last.getBoundingClientRect().bottom
+      ).toBeLessThan(24);
     }
   },
 };

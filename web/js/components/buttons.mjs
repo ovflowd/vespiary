@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { COPIED_MS } from '../lib/constants.mjs';
-import { classes, html } from '../lib/html.mjs';
+import { classes, html, wordsOf } from '../lib/html.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
 import { safeHref } from './markdown/urls.mjs';
@@ -34,10 +34,27 @@ const DeniedButton = ({ reason, children, class: className, label }) =>
   <//>`;
 
 /**
- * Button running an async action: disabled and aria-busy while it runs, errors
- * become a toast. With `denied`, the signed-in person may not run it: the
- * button says why in a tooltip and does nothing. Keep a dialog trigger
- * focusable while busy so the browser can restore focus on close.
+ * What a button's tooltip adds to it. An icon button needs its name there,
+ * one with words only a hint that says something else.
+ *
+ * @param {{ title?: string, label?: string, children: Markup, class?: string }} props
+ * - The hint, the accessible name, the content and the classes
+ * @returns {string | undefined} The text to show, if any
+ */
+const hintBeyond = ({ title, label, children, class: names = '' }) => {
+  if (names.split(' ').includes('icon')) {
+    return title ?? label;
+  }
+  const shown = wordsOf(children).toLowerCase();
+  return title && !shown.startsWith(title.toLowerCase()) ? title : undefined;
+};
+
+/**
+ * Button running an async action: aria-busy and without effect while it runs,
+ * errors become a toast. It is never `disabled` then: the browser would drop
+ * the focus on it, and Enter could not repeat the action. With `denied`, the
+ * signed-in person may not run it: the button says why in a tooltip and does
+ * nothing.
  *
  * @param
  * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string, opensDialog?: boolean, denied?: string | null }}
@@ -78,23 +95,21 @@ export const ActionButton = ({
     >`;
   }
 
-  const button = html`<button
-    type="button"
-    class=${className}
-    aria-label=${label}
-    disabled=${disabled || (busy && !opensDialog)}
-    aria-haspopup=${opensDialog ? 'dialog' : undefined}
-    aria-disabled=${busy && opensDialog ? 'true' : undefined}
-    aria-busy=${busy ? 'true' : undefined}
-    onClick=${busy ? undefined : run}
-  >
-    ${busy ? html`<${Spinner} />` : null}${children}
-  </button>`;
-  return title || label
-    ? html`<${Tooltip} toggleOnClick=${false} content=${title ?? label}
-        >${button}<//
-      >`
-    : button;
+  const hint = hintBeyond({ title, label, children, class: className });
+  return html`<${Tooltip} toggleOnClick=${false} content=${hint}>
+    <button
+      type="button"
+      class=${className}
+      aria-label=${label}
+      disabled=${disabled && !busy}
+      aria-haspopup=${opensDialog ? 'dialog' : undefined}
+      aria-disabled=${busy ? 'true' : undefined}
+      aria-busy=${busy ? 'true' : undefined}
+      onClick=${busy ? undefined : run}
+    >
+      ${busy ? html`<${Spinner} />` : null}${children}
+    </button>
+  <//>`;
 };
 
 /** An icon action with a matching tooltip and accessible name.

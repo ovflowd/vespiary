@@ -12,12 +12,13 @@ import { assertApprovals } from './range-approval.mjs';
  * not cover the original does not cover its repair either.
  * @param {Entry} parent - Entry whose checks failed
  * @param {number} reviewedAt - Review of the repair
- * @returns {Pick<Entry,'author'|'requester'|'reviewedAt'|'solo'|'gate'>} What the repair takes over */
+ * @returns {Pick<Entry,'author'|'requester'|'people'|'reviewedAt'|'solo'|'gate'>} What the repair takes over */
 export function inherit(parent, reviewedAt) {
   const chain = [...(parent.gate?.chain ?? []), parent.id];
   return {
     author: parent.author,
     requester: parent.requester,
+    people: parent.people,
     reviewedAt: Math.min(parent.reviewedAt, reviewedAt),
     solo: true,
     gate: { of: chain[0], chain, attempts: parent.gate?.attempts ?? 0 },

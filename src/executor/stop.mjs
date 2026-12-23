@@ -44,6 +44,7 @@ export const signalStop = (runtime, item) => {
 
   if (
     runtime.isolated ||
+    item.state.wrapper ||
     (item.pid && !Number.isSafeInteger(item.pid.startTime))
   ) {
     item.signalled = true;
@@ -53,7 +54,7 @@ export const signalStop = (runtime, item) => {
       bestEffort(
         runtime,
         { what: 'leave a stop request', jobId: item.id },
-        () => writeFileAtomic(stopFile, `${item.stopping}\n`)
+        () => writeFileAtomic(stopFile, `${item.stopping ?? 'ended'}\n`)
       )
     );
 

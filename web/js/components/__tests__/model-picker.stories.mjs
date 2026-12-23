@@ -15,7 +15,7 @@ import { AgentsStep } from '../../pages/setup/agents-step.mjs';
 import { EffortScale } from '../effort-scale.mjs';
 import { AccountForm } from '../forms/account-form.mjs';
 import { EnqueueForm } from '../forms/enqueue-form.mjs';
-import { ModelMenu } from '../model-menu.mjs';
+import { ModelControl, ModelMenu } from '../model-menu.mjs';
 import {
   ModelPicker,
   JobModelButton,
@@ -37,6 +37,7 @@ export default {
   component: ModelPicker,
   subcomponents: {
     EffortScale,
+    ModelControl,
     ModelMenu,
     ProviderChips,
     JobModelButton,
@@ -141,6 +142,65 @@ export const Listing = {
     await expect(range).toHaveAttribute('aria-valuetext', 'Low');
     await userEvent.click(canvas.getByRole('button', { name: /Reset/ }));
     await expect(range).toHaveAttribute('aria-valuetext', 'Default');
+  },
+};
+
+/**
+ * Nobody chose a model, so the picker names the one the CLI chose last, on
+ * the chosen account when it ran there.
+ *
+ * @type {StoryObj<typeof ModelPicker>}
+ */
+export const DefaultOfTheLastRun = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      models: [{ name: 'claude-opus-5-6' }, { name: 'claude-sonnet-5-6' }],
+      defaults: {
+        lastRuns: [
+          { accountId: 'ac_work', model: 'claude-opus-5-6' },
+          { accountId: 'ac_home', model: 'claude-sonnet-5-6' },
+          // An old run on the CLI's own login, which has no account either.
+          { accountId: null, model: 'claude-sonnet-4-5-20250929' },
+        ],
+      },
+    });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<div class="stack">
+      ${[null, 'ac_home'].map(
+        accountId =>
+          html`<${ModelPicker}
+            summary
+            label=${accountId ?? 'any account'}
+            provider="claude"
+            accountId=${accountId}
+            value=""
+            effort=""
+            onInput=${() => {}}
+            onEffort=${() => {}}
+          />`
+      )}
+    </div>`,
+  play: async ({ canvas }) => {
+    await canvas.findByRole('button', {
+      name: 'ac_home Provider default (Sonnet 5.6)',
+    });
+    const trigger = canvas.getByRole('button', {
+      name: 'any account Provider default (Opus 5.6)',
+    });
+    await expect(trigger).toHaveAccessibleDescription(
+      'Claude Code chose this in its last run'
+    );
+    await userEvent.click(trigger);
+    const panel = within(canvas.getByRole('dialog'));
+    await expect(
+      panel.getByRole('button', { name: 'Provider default (Opus 5.6)' })
+    ).toBeVisible();
+    await expect(
+      panel.getByText('Claude Code chose this in its last run')
+    ).toBeVisible();
   },
 };
 
@@ -1411,7 +1471,7 @@ export const FallbackEffort = {
       await userEvent.unhover(rows()[1]);
       await expect(rows()[0]).toHaveTextContent(/High/);
       await userEvent.click(add);
-      const save = canvas.getByRole('button', { name: /Save Swarm/i });
+      const save = canvas.getAllByRole('button', { name: 'Save' })[0];
       await userEvent.click(save);
       await expect(
         canvas.getByText(/claude is already in the list/)
@@ -1475,7 +1535,7 @@ export const FallbacksChangedElsewhere = {
     await expect(
       canvas.getByText(/^Fallbacks changed elsewhere/)
     ).toBeVisible();
-    const save = canvas.getByRole('button', { name: /Save Swarm/i });
+    const save = canvas.getAllByRole('button', { name: 'Save' })[0];
     await userEvent.click(save);
     await expect(api.patch).not.toHaveBeenCalled();
     await userEvent.click(theirs);
@@ -1559,7 +1619,10 @@ export const EnqueueInheritsEffort = {
   beforeEach: () => {
     const get = spyOn(api, 'get').mockImplementation(async path =>
       path === '/settings/swarm'
-        ? { version: 1, value: { provider: 'codex', effort: 'high' } }
+        ? {
+            version: 1,
+            value: { provider: 'codex', model: 'gpt-5.5', effort: 'high' },
+          }
         : { nodes: [], providers: [], ...catalogue }
     );
     return () => get.mockRestore();
@@ -1570,12 +1633,12 @@ export const EnqueueInheritsEffort = {
       name: /Job model and effort/,
     });
     await userEvent.click(trigger);
-    await canvas.findByText('Default (high)');
+    await canvas.findByText('Swarm default (high)');
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Provider default' })
+      canvas.getByRole('button', { name: 'Swarm default (GPT 5.5)' })
     );
     // A job with a model of its own does not take the swarm's effort.
-    const model = await canvas.findByRole('option', { name: /GPT 5.5/ });
+    const model = await canvas.findByRole('option', { name: /^GPT 5.5/ });
     await userEvent.click(model);
     await expect(canvas.getByText('Default', { exact: true })).toBeVisible();
   },

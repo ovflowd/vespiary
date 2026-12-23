@@ -1,4 +1,9 @@
-import { forbidden, invalid, isVespiaryError } from '#core/errors.mjs';
+import {
+  forbidden,
+  hasErrorCode,
+  invalid,
+  isVespiaryError,
+} from '#core/errors.mjs';
 
 import {
   grant,
@@ -10,6 +15,7 @@ import {
 } from './memory-access.mjs';
 import { outdated, retire } from './memory-cleanup.mjs';
 import { rankContext, memoryInput, facets } from './memory-content.mjs';
+import { withRepeats } from './memory-duplicates.mjs';
 import { similarities } from './memory-embeddings.mjs';
 import { suggestionScope } from './memory-learning.mjs';
 import { preview, markdown, fileResult } from './memory-markdown.mjs';
@@ -87,7 +93,7 @@ const change = async (deps, p, q) => {
     },
     { serializable: true }
   );
-  if (['create', 'update', 'approve', 'restore'].includes(q.action)) {
+  if (['create', 'update', 'approve', 'restore', 'merge'].includes(q.action)) {
     const items = await read(deps, p, { action: 'list', id: result.ids[0] });
     await similarities(deps, items);
   }
@@ -104,8 +110,15 @@ const list = async (deps, p, q) => {
   const start = q.offset ?? 0;
   const items = rows.slice(start, start + (q.limit ?? 25));
   await trackPersonal(deps, p, items);
+  // Only a person merges, and neither the totals nor a job's page offers it.
+  const plain = p.proposal || q.facets || q.jobId;
+  /** @type {Awaited<ReturnType<typeof withRepeats>>} */
+  let shown = items;
+  if (!plain) {
+    shown = await withRepeats(deps, p, items);
+  }
   return {
-    items,
+    items: shown,
     total: rows.length,
     ...facets(rows, q.facets, p.proposal),
     reviewCount: rows.filter(item => item.needsReview).length,
@@ -302,7 +315,15 @@ export const suggestMemories = async (deps, job, result) => {
     for (const item of items) {
       await suggest(deps, job, item);
     }
-  } catch {
-    deps.log.warn({ jobId: job.id }, 'Memory suggestions unavailable');
+  } catch (error) {
+    deps.log.warn(
+      {
+        jobId: job.id,
+        ...(hasErrorCode(error, 'E_CONFLICT') && {
+          reason: /** @type {Error} */ (error).message,
+        }),
+      },
+      'Memory suggestions unavailable'
+    );
   }
 };

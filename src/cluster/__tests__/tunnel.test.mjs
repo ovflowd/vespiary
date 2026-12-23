@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
+import { connect } from 'node:net';
 import { after, before, describe, it } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 
 import { WebSocket, WebSocketServer } from 'ws';
 
@@ -436,6 +438,40 @@ describe('node tunnel', () => {
     }
   });
 
+  it('takes no error from a client that is gone before its upgrade is refused', async t => {
+    const { hostname, port } = new URL(primary.url);
+    /** @type {string[]} */
+    const uncaught = [];
+    /**
+     * Keeps an error nobody handled, which would end the daemon.
+     *
+     * @param {Error} error - The error
+     * @returns {void}
+     */
+    const onUncaught = error => {
+      uncaught.push(error.message);
+    };
+    process.on('uncaughtExceptionMonitor', onUncaught);
+    t.after(() => process.off('uncaughtExceptionMonitor', onUncaught));
+
+    for (const path of ['/elsewhere', '//']) {
+      for (let i = 0; i < 150; i += 1) {
+        const client = connect(Number(port), hostname);
+        client.on('error', () => {});
+        await once(client, 'connect');
+        client.write(
+          `GET ${path} HTTP/1.1\r\nHost: primary\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`
+        );
+        client.resetAndDestroy();
+        await setImmediate();
+      }
+    }
+
+    const health = await primary.httpFetch('/healthz');
+    assert.equal(health.status, 200);
+    assert.deepEqual(uncaught, []);
+  });
+
   it('closes a tunnel on a bad frame, a call outside the API and a revoked token', async () => {
     const url = tunnelUrl(primary.url);
     const created = await nodeToken('strict');
@@ -695,6 +731,43 @@ describe('node tunnel', () => {
     served = null;
     const unreachable = await primaryTakesOps(upgrading);
     assert.equal(unreachable, true, 'the last answer stands');
+  });
+
+  it("lets a node in with a good token after strangers at the same proxy's address failed", async () => {
+    await using proxied = await startTestDaemon({
+      modules: [createClusterModule()],
+    });
+    const url = tunnelUrl(proxied.url);
+    const { token } = await proxied.services.tokens.create({
+      label: 'behind-proxy',
+      role: 'node',
+    });
+    await createRemoteQueueClient({ primaryUrl: proxied.url, token }).join({
+      nodeId: 'n_behindproxy',
+      name: 'n_behindproxy',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+    /** @type {unknown[]} */
+    const refused = [];
+
+    for (let i = 0; i <= 30; i += 1) {
+      const answer = await rawTunnel(url, {
+        'x-forwarded-for': `203.0.113.${i}`,
+      });
+      refused.push(answer);
+    }
+
+    assert.deepEqual(refused.at(0), { status: 401 });
+    assert.deepEqual(refused.at(-1), { status: 429 });
+    const node = await rawTunnel(url, {
+      authorization: `Bearer ${token}`,
+      'x-vespiary-node': 'n_behindproxy',
+      'x-forwarded-for': '192.0.2.10',
+    });
+    assert.ok('ws' in node, JSON.stringify(node));
+    node.ws.terminate();
   });
 
   it('keeps calls on HTTPS when the primary has no tunnel', async t => {

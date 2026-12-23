@@ -4,6 +4,7 @@ import { newId } from '#core/ids.mjs';
 import { createAuditService } from './audit.mjs';
 import { visibleRows } from './memory-access.mjs';
 import { decode, fields } from './memory-content.mjs';
+import { combine, mergeable } from './memory-duplicates.mjs';
 import { unchangedEmbedding } from './memory-embeddings.mjs';
 import { checkSuggestion } from './memory-learning.mjs';
 import { cleanRecord } from './memory-validation.mjs';
@@ -214,13 +215,63 @@ export const history = async (deps, p, q) => {
   return { versions };
 };
 
-/** Write one item in the caller's transaction.
+/** Fold a note into the one it repeats, and archive it. The card showed its text
+ * and named the other, so neither may have changed since.
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Command
  */
-export const write = async (deps, p, q) => {
+const merge = async (deps, p, q) => {
+  if (p.proposal) {
+    throw forbidden('Only people can merge memories');
+  }
+  const { action, into, revision } = q;
+  if (!into || !revision) {
+    throw invalid('Send into and the revision of both notes, as list shows it');
+  }
+  const from = await find(deps, p, q);
+  const target = await find(deps, p, { action, id: into.id });
+  if (!mergeable(target.row, from.row)) {
+    throw invalid('Expected two current memories in the same place');
+  }
+  destination(p, q, from.target);
+  const source = decode(deps, from.row);
+  const old = decode(deps, target.row);
+  checkRevision({ action, revision }, source);
+  checkRevision({ action, revision: into.revision }, old);
+  await save(
+    deps,
+    p,
+    {
+      action: 'update',
+      ...combine(old, source),
+      pinned: old.pinned || source.pinned,
+      // Nothing in the merged note may end before it would have on its own.
+      expiresAt:
+        old.expiresAt &&
+        source.expiresAt &&
+        Math.max(old.expiresAt, source.expiresAt),
+    },
+    { old, id: old.id }
+  );
+  await deps.store.run(
+    "UPDATE memories SET status='archived',pinned=0,updated_at=? WHERE id=?",
+    [deps.clock.now(), source.id]
+  );
+  return old.id;
+};
+
+/** Delete, merge or save one item.
+ * @param {Deps} deps - Services
+ * @param {Principal} p - Resolved caller
+ * @param {Input} q - Command
+ * @returns {Promise<string>} The memory it is about
+ */
+const apply = async (deps, p, q) => {
   const { action } = q;
+  if (action === 'merge') {
+    return merge(deps, p, q);
+  }
   /** @type {Partial<Awaited<ReturnType<typeof find>>>} */
   let found = {};
   if (action !== 'create' && action !== 'import') {
@@ -244,10 +295,20 @@ export const write = async (deps, p, q) => {
     }
     await save(deps, p, edit, { old, id });
   }
+  return id;
+};
+
+/** Write one item in the caller's transaction.
+ * @param {Deps} deps - Services
+ * @param {Principal} p - Resolved caller
+ * @param {Input} q - Command
+ */
+export const write = async (deps, p, q) => {
+  const id = await apply(deps, p, q);
   await createAuditService(deps).record({
     actor: p.actor,
     via: p.via,
-    action: `memory.${action}`,
+    action: `memory.${q.action}`,
     target: id,
     data: p.batch ? { batch: p.batch } : undefined,
   });

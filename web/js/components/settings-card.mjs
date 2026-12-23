@@ -1,16 +1,20 @@
+import { useRef } from 'preact/hooks';
+
 import { classes, html } from '../lib/html.mjs';
-import { CopyButton, IconButton } from './buttons.mjs';
+import { IconButton } from './buttons.mjs';
+import { CliCommands } from './cli-commands.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
 /**
  * Group project settings under a single status and reset action.
- * @param {{title:string, description:Markup, count:number, clear:()=>void, master?:Markup, clearDisabled?:boolean,dimmed?:boolean, children:Markup, footer?:Markup}} props - Card contents and actions
+ * @param {{title:string, description:Markup, commands?:string[], count:number, clear:()=>unknown, master?:Markup, clearDisabled?:boolean,dimmed?:boolean, children:Markup, footer?:Markup}} props - Card contents and actions
  * @returns {Markup} Responsive settings grid
  */
 export const SettingsCard = ({
   title,
   description,
+  commands,
   count,
   clear,
   master,
@@ -18,25 +22,32 @@ export const SettingsCard = ({
   dimmed,
   children,
   footer,
-}) =>
-  html`<section class="settings-card" aria-label=${title}>
+}) => {
+  const heading = useRef(/** @type {HTMLElement|null} */ (null));
+  /** The button leaves with the last change, so focus goes to the title. */
+  const clearAll = async () => {
+    await clear();
+    heading.current?.focus();
+  };
+  return html`<section class="settings-card" aria-label=${title}>
     <div class="settings-head">
       <div class="settings-line">
-        <h3>${title}</h3>
-        <span
-          class=${classes('settings-status', count > 0 && 'changed')}
-          aria-live="polite"
+        <h3 ref=${heading} tabindex="-1">${title}</h3>
+        <span class="settings-status" aria-live="polite"
+          >${count > 0 && `${count} changed`}</span
         >
-          ${count ? `${count} override${count === 1 ? '' : 's'}` : 'Using inherited settings'}
-        </span>
-        <button
-          type="button"
-          class="small ghost"
-          disabled=${!count || clearDisabled}
-          onClick=${clear}
-        >
-          Clear overrides
-        </button>
+        ${
+          count > 0 &&
+          html`<button
+            type="button"
+            class="small ghost"
+            disabled=${clearDisabled}
+            onClick=${clearAll}
+          >
+            Reset all
+          </button>`
+        }
+        ${commands && html`<${CliCommands} commands=${commands} />`}
       </div>
       <p class="small muted">${description}</p>
       ${master}
@@ -44,57 +55,62 @@ export const SettingsCard = ({
     <div class=${classes('settings-grid', dimmed && 'dimmed')}>${children}</div>
     ${footer}
   </section>`;
+};
 
 /**
- * Label a control and expose its exact key only through the copy tooltip.
- * @param {{label:string,path:string,help?:Markup,action?:Markup,children:Markup,errors?:string[]}} props - Setting metadata and contents
+ * One setting: its line, then what it does and, once a project changes it,
+ * its editor.
+ * @param {{label:string,line:Markup,help?:Markup,children?:Markup,errors?:string[],rowRef?:{current:HTMLElement|null}}} props - Setting and contents
  * @returns {Markup} Field group
  */
-export const SettingRow = ({ label, path, help, action, children, errors }) =>
-  html`<div class="setting-row" role="group" aria-label=${label}>
-    <div class="settings-line">
-      <strong>${label}</strong>
-      <${CopyButton} compact text=${path} label=${`Copy ${path}`} />
-      ${action}
-    </div>
-    ${help && html`<div class="muted small">${help}</div>`} ${children}
+export const SettingRow = ({ label, line, help, children, errors, rowRef }) =>
+  html`<div class="setting-row" role="group" aria-label=${label} ref=${rowRef}>
+    ${line} ${help && html`<div class="muted small">${help}</div>`} ${children}
     ${errors?.length ? html`<div role="alert" class="setting-errors">${errors.map(error => html`<div>${error}</div>`)}</div>` : null}
   </div>`;
 
 /**
- * Keep the inherited value visible after a project pins its own value.
- * @param {{label:string,source?:string,summary:Markup,local:boolean,onOverride:()=>void,onReset:()=>void,children:Markup}} props - Override state and editor
- * @returns {Markup} Inheritance controls
+ * A setting's name, what it is set to and the way to change it. Only a setting
+ * of the project's own is marked, with the value it would go back to. A
+ * switch sets its value directly, and a pin keeps the one it inherits.
+ * @param {{label:string,source?:string,summary:Markup,local:boolean,toggle?:Markup,onOverride:()=>void,onReset:()=>void}} props - Origin, value and switch
+ * @returns {Markup} The setting's first line
  */
 export const InheritedField = ({
   label,
-  source = 'global',
+  source = 'Global',
   summary,
   local,
+  toggle,
   onOverride,
   onReset,
-  children,
 }) =>
-  html`<div class="setting-inheritance">
-      <span class="setting-origin"
-        >${local ? `From ${source}` : `Inherited from ${source}`}</span
-      >
-      <span class="setting-summary">${summary}</span>
-      ${
-        local
-          ? html`<${IconButton}
-              label=${`Reset ${label} to inherited`}
-              icon="refresh"
-              onClick=${onReset}
-            />`
-          : html`<button
-              type="button"
-              class="small ghost"
-              aria-label=${`Override ${label}`}
-              onClick=${onOverride}
-            >
-              Override
-            </button>`
-      }
+  html`<div class="setting-line">
+    <div class="settings-line">
+      <strong>${label}</strong>
+      ${local && html`<span class="settings-status changed">Changed</span>`}
+      ${(local || !toggle) && html`<span class="setting-summary">${(local || source !== 'Global') && `${source}: `}${summary}</span>`}
     </div>
-    ${local && children}`;
+    <span class="setting-end">
+      ${
+        local &&
+        html`<${IconButton}
+          label=${`Reset ${label}`}
+          tooltip="Use the global default"
+          icon="undo"
+          onClick=${onReset}
+        />`
+      }
+      ${
+        !local &&
+        html`<${IconButton}
+          class="setting-change"
+          label=${toggle ? `Pin ${label}` : `Change ${label}`}
+          tooltip=${toggle ? 'Keep this value when the global default changes' : undefined}
+          icon=${toggle ? 'pin' : 'edit'}
+          onClick=${onOverride}
+        />`
+      }
+      ${toggle}
+    </span>
+  </div>`;

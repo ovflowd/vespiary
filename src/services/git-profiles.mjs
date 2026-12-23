@@ -264,7 +264,10 @@ export const updateProfile = async (deps, id, patch) => {
     }
 
     if (key && profile.secretRef) {
-      await deps.secretsService.release(refToId(profile.secretRef));
+      await deps.secretsService.release(refToId(profile.secretRef), {
+        table: 'git_profiles',
+        id: profile.id,
+      });
     }
     await changed(deps, 'profile', profile.id);
   });
@@ -316,16 +319,20 @@ export const removeProfile = async (deps, id) => {
   }
 
   await deps.tx.run(async () => {
-    const result = await deps.store.run(
-      'DELETE FROM git_profiles WHERE id = ?',
+    // Another server may have replaced the key since the profile was read.
+    const removed = await deps.store.get(
+      'DELETE FROM git_profiles WHERE id = ? RETURNING secret_ref',
       [id]
     );
-    if (!result.changes) {
+    if (!removed) {
       throw notFound(`git profile ${id} not found`);
+    }
+    if (removed.secret_ref) {
+      await deps.secretsService.release(refToId(String(removed.secret_ref)), {
+        table: 'git_profiles',
+        id: profile.id,
+      });
     }
     await changed(deps, 'profile', profile.id);
   });
-  if (profile.secretRef) {
-    await deps.secretsService.release(refToId(profile.secretRef));
-  }
 };

@@ -7,6 +7,10 @@ it('defaults to manual enrollment and parallel preparation with explicit owner a
   const settings = mergeQueueSchema.parse(undefined);
   assert.equal(settings.preparationConcurrency, 2);
   assert.equal(settings.staleDays, 30);
+  assert.equal(settings.failedRetentionHours, 72);
+  assert.equal(settings.historyDays, 30);
+  const off = mergeQueueSchema.parse({ failedRetentionHours: 0 });
+  assert.equal(off.failedRetentionHours, 0);
   assert.equal(settings.queueReviewedWork, false);
   assert.equal(settings.approvalMode, 'per-entry');
   assert.equal(settings.speculativeGroupSize, 1);
@@ -35,6 +39,9 @@ it('rejects invalid refs, commands, durations and retry limits', () => {
     { regenerate: [{ paths: ['output'], command: [] }] },
 
     { staleDays: 0 },
+    { failedRetentionHours: -1 },
+    { failedRetentionHours: 1.5 },
+    { historyDays: 0 },
     { preparationConcurrency: 0 },
     { preparationConcurrency: 17 },
     { speculativeGroupSize: 0 },

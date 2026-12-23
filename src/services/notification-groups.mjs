@@ -53,12 +53,27 @@ export const readState = (row, saved, now) => {
   return undefined;
 };
 
+/** Kinds whose plural is not theirs with an s. */
+const plurals = new Map([
+  ['activity', 'updates'],
+  ['ci', 'CI failures'],
+  ['security', 'security alerts'],
+  ['store', 'store problems'],
+]);
+
 /** @param {Item[]} rows - Visible occurrences, newest first
  * @param {number} now - Snapshot time
  * @returns Group caption with the time range only when it applies */
 const caption = (rows, now) => {
   const [row] = rows;
-  let label = row.kind === 'activity' ? 'updates' : row.kind;
+  if (row.kind === 'update') {
+    // Their time is that of the last check, not of the release.
+    return `${rows.length} updates available`;
+  }
+  let label =
+    row.activity === 'progress'
+      ? 'progress reports'
+      : (plurals.get(row.kind) ?? `${row.kind}s`);
   if (row.kind === 'alert') {
     label = `alerts · ${row.title}`;
   }

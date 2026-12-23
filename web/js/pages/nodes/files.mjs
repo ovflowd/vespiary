@@ -10,7 +10,6 @@ import { SkeletonRow } from '../../components/skeleton.mjs';
 import { Snippet } from '../../components/snippet.mjs';
 import {
   ACTIONS_COLUMN,
-  Badge,
   DataTable,
   ErrorNotice,
   Time,
@@ -27,17 +26,17 @@ import { PolicyControls } from './files-policy.mjs';
 import { dropMessage, HeldFiles, QueuedDrops } from './files-waiting.mjs';
 import { unreachable } from './reach.mjs';
 
-/** @import { Markup, Tone } from '../../types.d.ts' */
+/** @import { Markup } from '../../types.d.ts' */
 
-/** @type {Record<string, Tone>} */
-const MODE_TONES = { read: 'neutral', outbox: 'ok', inbox: 'warn' };
-
-/** What each mode lets the primary do, for the badges' titles. */
-const MODE_HINTS = {
-  read: 'List and fetch. The orchestrator asks for approval before each fetch',
-  outbox: 'Files the node leaves for Vespiary. Fetched without asking',
-  inbox:
-    'New files from Vespiary only. Every drop needs approval, and the node can hold it until someone there accepts it',
+/** What each mode of a shared folder is for.
+ * @type {Record<string, { name: string, hint: string }>} */
+const MODES = {
+  read: { name: 'Read only', hint: 'Vespiary can list and read its files.' },
+  outbox: { name: 'Outbox', hint: 'Files the node leaves for Vespiary.' },
+  inbox: {
+    name: 'Inbox',
+    hint: 'New files from Vespiary, which the node can hold until someone there accepts them.',
+  },
 };
 
 /**
@@ -194,13 +193,19 @@ const FILE_APPROVAL_KINDS = new Set(['node.files.fetch', 'node.files.put']);
 /** A node's `files.roots`, for a node that shares nothing yet. */
 const ROOTS_SNIPPET = `files:
   roots:
-    - { name: outbox, path: ~/Vespiary/Outbox, mode: outbox }
-    - { name: inbox, path: ~/Vespiary/Inbox, mode: inbox }
-    - { name: papers, path: ~/Documents/Papers, mode: read }`;
+    - name: outbox
+      path: ~/Vespiary/Outbox
+      mode: outbox
+    - name: inbox
+      path: ~/Vespiary/Inbox
+      mode: inbox
+    - name: papers
+      path: ~/Papers
+      mode: read`;
 
 /**
- * The roots a node shares: mode, file size limit and whether it is usable,
- * each to browse.
+ * The folders a node shares: what each is for, its file size limit and what
+ * is wrong with it, each to browse.
  *
  * @param {{ roots: any[], open: string | null, onOpen: (name: string | null) => void }}
  * props - The roots, the one open and how to open one
@@ -208,30 +213,31 @@ const ROOTS_SNIPPET = `files:
  */
 const RootsTable = ({ roots, open, onOpen }) =>
   html`<${DataTable}
-    caption="Shared roots"
-    columns=${['Root', 'Mode', 'Largest file', 'Status', ACTIONS_COLUMN]}
+    class="table-wrap stacked-table"
+    caption="Shared folders"
+    columns=${['Folder', 'What it is for', 'Largest file', ACTIONS_COLUMN]}
   >
     ${roots.map(
       root =>
         html`<tr>
           <th scope="row">${root.name}</th>
           <td>
-            <${Badge}
-              tone=${MODE_TONES[root.mode]}
-              detail=${MODE_HINTS[/** @type {keyof typeof MODE_HINTS} */ (root.mode)]}
-              >${root.mode}<//
-            >
+            <div>
+              ${MODES[root.mode]?.name ?? root.mode}
+              <div class="muted small">${MODES[root.mode]?.hint}</div>
+              ${root.problem ? html`<div class="error small">Unavailable: ${root.problem}</div>` : null}
+            </div>
           </td>
-          <td class="nowrap">${bytes(root.maxFileBytes)}</td>
-          <td>
-            ${root.problem ? html`<${Badge} tone="danger" detail=${root.problem}>Unavailable<//>` : 'ready'}
+          <td data-label="Largest file" class="nowrap">
+            ${bytes(root.maxFileBytes)}
           </td>
           <${ActionsCell}>
             <button
               type="button"
               class="small"
               disabled=${Boolean(root.problem)}
-              aria-pressed=${open === root.name ? 'true' : 'false'}
+              aria-expanded=${open === root.name ? 'true' : 'false'}
+              aria-label=${`${root.mode === 'inbox' ? 'Open' : 'Browse'} ${root.name}`}
               onClick=${() => onOpen(open === root.name ? null : root.name)}
             >
               ${root.mode === 'inbox' ? 'Open' : 'Browse'}
@@ -250,7 +256,6 @@ const RootsTable = ({ roots, open, onOpen }) =>
  */
 const AskedBy = ({ approval }) =>
   html`<${UserLink}
-      at=${approval.createdAt}
       actor=${approval.requestedBy}
       displayOnly=${approval.kind === 'request'}
       personId=${approval.requesterPersonId}
@@ -474,7 +479,7 @@ export const NodeFiles = ({ node, selfId, reload }) => {
 
   return html`<div class="card-flow">
     <p class="small files-enabled" role="status">
-      <${Icon} name="check" /> Files is on
+      <${Icon} name="check" /> File sharing is on
     </p>
     ${
       away

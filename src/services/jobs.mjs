@@ -10,7 +10,7 @@ import {
   PROGRESS_TEXT_MAX,
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
-import { toJob } from './job-model.mjs';
+import { failureKind, toJob } from './job-model.mjs';
 import { recordPullState, recordPush } from './job-push.mjs';
 import {
   get,
@@ -83,21 +83,28 @@ async function branchHistory({ store }, project) {
 
 /** Batch the display fields for queue polls, tolerating deleted jobs.
  * @param {ServiceDeps} deps - Job store
- * @param {string[]} ids - Work and review ids */
+ * @param {string[]} ids - Work, its reviews and the queue's own jobs */
 async function mergeLabels({ store }, ids) {
   const labels = new Map();
   for (let i = 0; i < ids.length; i += DELETE_CHUNK) {
     const chunk = ids.slice(i, i + DELETE_CHUNK);
     const rows = await store.all(
-      `SELECT id,title,parent_id,metadata FROM jobs WHERE id IN ${sqlList(chunk)}`,
+      `SELECT j.id,j.title,j.parent_id,j.state,j.started_at,j.error,j.failure_kind,j.metadata,n.name AS node
+         FROM jobs j LEFT JOIN nodes n ON n.id = j.lease_node WHERE j.id IN ${sqlList(chunk)}`,
       chunk
     );
     for (const row of rows) {
-      const verdict = fromJson(row.metadata, {}).verdict;
+      const { verdict, parkReason } = fromJson(row.metadata, {});
       labels.set(row.id, {
         title: row.title,
         parentId: row.parent_id,
         verdict: typeof verdict === 'string' ? verdict : undefined,
+        state: String(row.state),
+        startedAt: row.started_at === null ? null : Number(row.started_at),
+        error: row.error === null ? null : String(row.error),
+        ...failureKind(row),
+        node: row.node === null ? undefined : String(row.node),
+        parkReason,
       });
     }
   }

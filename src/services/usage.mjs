@@ -8,6 +8,7 @@ import { conflict, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { ACTIVE_STATES, USAGE_GROUPS } from './constants.mjs';
+import { defaultRuns, noteDefaultRun } from './default-models.mjs';
 import { findLockedJob } from './queue/rows.mjs';
 import { acceptUsage } from './usage-lease.mjs';
 import {
@@ -378,4 +379,6 @@ export const createUsageService = deps =>
     summary,
     totals,
     lastUsed,
+    defaultRuns,
+    noteDefaultRun,
   });

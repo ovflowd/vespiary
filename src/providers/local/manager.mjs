@@ -3,6 +3,7 @@ import { runCommand } from '#core/process.mjs';
 
 import { FINISHED_PULLS_KEPT, PULL_TIMEOUT_MS } from './constants.mjs';
 import { runtimeSupported } from './detect.mjs';
+import { localFetch, serverOf } from './local-fetch.mjs';
 import {
   errorText,
   pullOllama,
@@ -28,7 +29,6 @@ const MAX_RUNNING_PULLS = 2;
 /**
  * @typedef {object} ManagerState
  * @property {ModelManagerDeps} deps - What the manager was given
- * @property {typeof fetch} fetcher - The fetch implementation
  * @property {typeof runCommand} run - How commands run
  * @property {{ platform: string, arch: string }} host - This node's platform
  * @property {Map<string, ModelPull>} pulls - Running and recent pulls, by
@@ -41,16 +41,18 @@ const MAX_RUNNING_PULLS = 2;
  *
  * @param {ManagerState} state - The manager
  * @param {LocalRuntimeId} id - The runtime
- * @returns {Promise<{ settings: Record<string, any>, url: string }>} Its
- * settings and its server's origin
+ * @returns {Promise<{ settings: Record<string, any>, url: string, fetcher: typeof fetch }>} Its
+ * settings, its server's origin and how to reach it
  */
 const runtimeOf = async (state, id) => {
   const providers = await state.deps.providers();
   const settings = providers[id] ?? {};
+  const server = serverOf(LOCAL_RUNTIMES[id], settings);
 
   return {
     settings,
-    url: String(settings.url ?? LOCAL_RUNTIMES[id].defaultUrl),
+    url: server.url,
+    fetcher: state.deps.fetch ?? localFetch(server),
   };
 };
 
@@ -85,10 +87,10 @@ const follow = async (state, pull, finished) => {
   ]);
 
   try {
-    const { settings, url } = await runtimeOf(state, pull.runtime);
+    const { settings, url, fetcher } = await runtimeOf(state, pull.runtime);
 
     if (pull.runtime === 'ollama') {
-      await pullOllama(url, pull, { fetcher: state.fetcher, signal });
+      await pullOllama(url, pull, { fetcher, signal });
     } else {
       await pullMlx(settings, pull, { run: state.run, signal });
     }
@@ -115,11 +117,11 @@ const listModels = async state => {
   const runtimes = [];
 
   for (const runtime of Object.values(LOCAL_RUNTIMES)) {
-    const { url } = await runtimeOf(state, runtime.id);
+    const { url, fetcher } = await runtimeOf(state, runtime.id);
     const models = await runtimeModels(runtime, {
       url,
       supported: runtimeSupported(runtime, state.host),
-      fetcher: state.fetcher,
+      fetcher,
     });
 
     runtimes.push(models);
@@ -199,8 +201,8 @@ const removeModel = async (state, { runtime, model }) => {
     );
   }
 
-  const { url } = await runtimeOf(state, runtime);
-  const result = await removeOllama(url, model, state.fetcher);
+  const { url, fetcher } = await runtimeOf(state, runtime);
+  const result = await removeOllama(url, model, fetcher);
 
   state.deps.onChange?.(runtime);
 
@@ -219,7 +221,6 @@ export const createModelManager = deps => {
   /** @type {ManagerState} */
   const state = {
     deps,
-    fetcher: deps.fetch ?? fetch,
     run: deps.run ?? runCommand,
     host: {
       platform: deps.platform ?? process.platform,

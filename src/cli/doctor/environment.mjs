@@ -4,6 +4,7 @@ import { access, stat, statfs } from 'node:fs/promises';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { isNotFound } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
+import { oldGitProblem } from '#executor/git-version.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 
 import { GIB, LOW_DISK_GIB, MIN_NODE_VERSION } from '../constants.mjs';
@@ -73,12 +74,17 @@ const toolVersion = async (binary, args, env) => {
 };
 
 /**
- * Checks for git (required) and tmux (optional).
+ * Checks for git (required) and tmux (optional). An old git only warns: a
+ * cluster update rolls back when doctor fails, and the node still runs jobs.
  *
  * @param {NodeJS.ProcessEnv} env - The environment the tools run in
+ * @param {Pick<BootstrapConfig, 'cluster'> | null} [config] - The kind of node
  * @returns {Promise<Check[]>} One check per tool
  */
-export const toolChecks = async env => {
+export const toolChecks = async (env, config) => {
+  const { mode, capabilities } = config?.cluster ?? {};
+  const runsJobs =
+    mode !== 'satellite' || (capabilities ?? ['agents']).includes('agents');
   /** @type {Check[]} */
   const checks = [];
 
@@ -86,7 +92,13 @@ export const toolChecks = async env => {
     const version = await toolVersion(binary, args, env);
 
     if (version) {
-      checks.push({ id, label: binary, status: 'ok', detail: version });
+      const problem = id === 'git' && runsJobs ? oldGitProblem(version) : null;
+      checks.push({
+        id,
+        label: binary,
+        status: problem ? 'warn' : 'ok',
+        detail: problem ?? version,
+      });
     } else if (required) {
       checks.push({
         id,

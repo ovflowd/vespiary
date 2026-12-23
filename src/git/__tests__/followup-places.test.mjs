@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
@@ -48,7 +48,10 @@ async function fixture(clone = []) {
   /** Fetch as the next job would, and return when. */
   const fetch = async () => {
     git(repo, ['fetch', '--quiet', 'origin']);
-    await utimes(join(repo, '.git', 'FETCH_HEAD'), 100, 100);
+    const answer = join(repo, 'fetch-head');
+    await rename(join(repo, '.git', 'FETCH_HEAD'), answer);
+    await chmod(answer, 0o600);
+    await utimes(answer, 100, 100);
   };
   const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
     /** @type {unknown} */ ({ services: t.services, paths: t.paths })
@@ -121,6 +124,18 @@ it('finds what the target no longer has and never guesses', async () => {
   }
   const checked = await t.ask({ checkedAt: 200_000 });
   assert.equal(checked, undefined);
+});
+
+it('believes the host about the target, not the clone', async () => {
+  await using t = await fixture();
+  await t.fetch();
+  const other = await commit(t.repo, { 'src/save.mjs': null });
+  // Jobs write there too.
+  git(t.repo, ['update-ref', 'refs/remotes/origin/main', other]);
+  const place = await t.ask({});
+  assert.deepEqual(place, { landed: false, gone: undefined });
+  const pending = await t.ask({ onTarget: false, head: other });
+  assert.deepEqual(pending, { landed: false });
 });
 
 it('knows a commit merged by hand from one that waits', async () => {

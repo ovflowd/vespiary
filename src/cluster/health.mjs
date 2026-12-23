@@ -1,5 +1,5 @@
 import { MINUTE_MS } from '#core/constants.mjs';
-import { every } from '#core/schedule.mjs';
+import { every, stopTimers } from '#core/schedule.mjs';
 import { viewedJobCapacity } from '#executor/capacity.mjs';
 
 import {
@@ -240,12 +240,12 @@ export const createNodeMonitor = (ctx, options = {}) => {
     },
 
     /**
-     * Stops the periodic health check.
+     * Stops the periodic health check, once the one under way ended.
      *
-     * @returns {void}
+     * @returns {Promise<void>}
      */
-    stop() {
-      clearInterval(timer);
+    async stop() {
+      await stopTimers([timer]);
       timer = undefined;
     },
   };

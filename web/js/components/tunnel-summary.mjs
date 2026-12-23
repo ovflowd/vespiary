@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
-import { bytes, spacedDuration, num, DASH } from '../lib/format.mjs';
+import { bytes, spacedDuration, num, plural, DASH } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
@@ -12,7 +12,7 @@ import { PagingFooter, useWindowedList } from './paging.mjs';
 import { RecentConnections } from './recent-connections.mjs';
 import { SkeletonCard, SkeletonRow } from './skeleton.mjs';
 import { TrafficDialog } from './traffic-dialog.mjs';
-import { TunnelBadge } from './tunnel-status.mjs';
+import { ReasonBadge, TunnelBadge } from './tunnel-status.mjs';
 import {
   Badge,
   ErrorNotice,
@@ -32,6 +32,15 @@ export const TunnelSettings = () =>
   html`<a class="button" href=${href('/settings/cluster/tunnel')}
     ><${Icon} name="settings" />Tunnel settings</a
   >`;
+
+const COLUMNS = [
+  'Satellite',
+  'State',
+  'Connected since',
+  'Last reconnect',
+  'Calls',
+  'Bytes',
+];
 
 /** Fetch lifetime counters only for the rows currently rendered.
  * @param {{node:any}} props - Joined satellite
@@ -53,48 +62,58 @@ const Counters = ({ node }) => {
     </td>`;
   }
   if (!view) {
-    return html`<td colspan="2"><${SkeletonRow} count=${1} /></td>`;
+    return html`<td colspan="2"><${SkeletonRow} count=${1} label="" /></td>`;
   }
   const calls = [
     ...Object.values(view.calls),
     ...Object.values(view.requests),
   ].reduce((sum, row) => sum + row.total, 0);
-  return html`<td>${num(calls)}</td>
-    <td>${bytes(view.traffic.bytesIn + view.traffic.bytesOut)}</td>`;
+  return html`<td data-label=${COLUMNS[4]}>${num(calls)}</td>
+    <td data-label=${COLUMNS[5]}>
+      ${bytes(view.traffic.bytesIn + view.traffic.bytesOut)}
+    </td>`;
 };
 
 /** Pair the state and round trip with session times.
  * @param {{node:any}} props - Joined satellite
  * @returns {Markup} Satellite row
  */
-const Satellite = ({ node }) => {
-  return html`<tr>
-    <th scope="row" class="break-anywhere">${node.name}</th>
-    <td><${TunnelBadge} tunnel=${node} health=${node.health} /></td>
-    <td>${node.since ? html`<${Time} at=${node.since} />` : DASH}</td>
-    <td><${Time} at=${node.lastReconnect} /></td>
+const Satellite = ({ node }) =>
+  html`<tr>
+    <th scope="row" data-label=${COLUMNS[0]} class="break-anywhere">
+      ${node.name}
+    </th>
+    <td data-label=${COLUMNS[1]}>
+      <${TunnelBadge} tunnel=${node} health=${node.health} />
+    </td>
+    <td data-label=${COLUMNS[2]} data-empty=${!node.since || undefined}>
+      ${node.since ? html`<${Time} at=${node.since} />` : DASH}
+    </td>
+    <td data-label=${COLUMNS[3]} data-empty=${!node.lastReconnect || undefined}>
+      ${node.lastReconnect ? html`<${Time} at=${node.lastReconnect} />` : DASH}
+    </td>
     <${Counters} node=${node} />
   </tr>`;
-};
 
 /** Keep disconnected satellites visible for diagnosis.
- * @param {{view:any,add:Markup}} props - Hub snapshot and enrollment button
+ * @param {{view:any}} props - Hub snapshot
  * @returns {Markup} Satellite table
  */
-const Satellites = ({ view, add }) => {
+const Satellites = ({ view }) => {
   const { items, paging } = useWindowedList(view.satellites, '', 12);
   return html`<${Card} title="Satellites">
-    ${!view.connected ? html`<div class="row wrap">No satellites connected ${add}</div>` : null}
+    ${!view.connected ? html`<p>No satellites connected</p>` : null}
     ${
       items.length
         ? html`<${DataTable}
+              class="table-wrap stacked-table"
               caption="Satellite connections"
-              columns=${['Satellite', 'State / latency', 'Connected since', 'Last reconnect', 'Calls', 'Bytes']}
+              columns=${COLUMNS}
             >
               ${items.map(node => html`<${Satellite} key=${node.id} node=${node} />`)}
             <//>
             ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
-            <p class="card-footnote small muted">
+            <p class="tunnel-note small muted">
               Calls and bytes include both directions since the listener started
               tracking each node.
             </p>`
@@ -111,7 +130,7 @@ const Traffic = ({ traffic }) => {
   const [period, setPeriod] = useState('');
   const max = Math.max(1, traffic.day.bytesIn, traffic.day.bytesOut);
   const recent = Date.now() - traffic.startedAt < 3_600_000;
-  return html`<div class="card-flow">
+  return html`<div class="tunnel-traffic">
     ${(recent ? ['day'] : ['hour', 'day']).map(range => {
       const row = traffic[range];
       return html`<div class="small">
@@ -141,10 +160,8 @@ const Traffic = ({ traffic }) => {
           aria-haspopup="dialog"
           onClick=${() => setPeriod(range)}
         >
-          Calls by operation or path · ${num(row.total)} calls
-          <${Badge} tone=${row.errors ? 'warn' : 'neutral'}
-            >${num(row.errors)} errors<//
-          >
+          ${plural(row.total, 'call')} by operation
+          ${row.errors ? html`<${Badge} tone="warn">${plural(row.errors, 'error')}<//>` : null}
           <span class="sr-only">
             · ${recent ? 'since startup' : `last ${range}`}</span
           >
@@ -170,12 +187,7 @@ const Session = ({ row, name }) => {
       <strong>${name}</strong>
       ${
         live
-          ? html`<${Badge} tone="ok"
-              ><span class="row live-indicator open"
-                ><span class="live-dot" aria-hidden="true"></span>Connected
-                now</span
-              ><//
-            >`
+          ? html`<${Badge} tone="ok">Connected now<//>`
           : html`<${Badge}>Ended<//>`
       }
       <span>Connected <${Time} at=${row.connectedAt} /></span>
@@ -185,7 +197,7 @@ const Session = ({ row, name }) => {
       ${row.firstConnection ? html`<${Badge}>First connection<//>` : null}
     </div>
     <div class="row wrap muted">
-      ${!live ? html`<span>Ended <${Time} at=${row.disconnectedAt} /> · <${Badge}>${row.reason}<//></span>` : null}
+      ${!live ? html`<span>Ended <${Time} at=${row.disconnectedAt} /> · <${ReasonBadge} reason=${row.reason} /></span>` : null}
       ${row.minMs !== null ? html`<span>${row.minMs}–${row.maxMs} ms</span>` : null}
       <span>${row.remoteKind}</span>
       <span class="break-anywhere">v${row.version}</span>
@@ -237,22 +249,22 @@ const Filters = ({
     <option value="168">7 d</option>
     <option value="0">All retained</option>
   </select>
-  ${!all ? html`<a class="button ghost small" href=${href(`/tunnel?history=all&node=${encodeURIComponent(node)}`)}>View all</a>` : null}
+  ${!all ? html`<a class="card-link small" href=${href(`/tunnel?history=all&node=${encodeURIComponent(node)}`)}>View all</a>` : null}
 `;
 
 /** Keep individual sessions in the full history.
- * @param {{page:any,names:Map<string,string>,all:boolean}} props - Loaded results
+ * @param {{page:any,nodes:Map<string,any>,all:boolean}} props - Loaded results and the joined nodes
  * @returns {Markup} Session list
  */
-const Results = ({ page, names, all }) => {
+const Results = ({ page, nodes, all }) => {
   if (!page.sessions.length) {
     return html`<p class="muted small">No sessions in this range.</p>`;
   }
   if (!all) {
-    return html`<${RecentConnections} page=${page} names=${names} />`;
+    return html`<${RecentConnections} page=${page} nodes=${nodes} />`;
   }
   return html`<ol aria-label="Connection history" class="bar-list small">
-    ${page.sessions.map((/** @type {any} */ row) => html`<${Session} key=${row.id} row=${row} name=${row.nodeName ?? names.get(row.nodeId) ?? row.nodeId} />`)}
+    ${page.sessions.map((/** @type {any} */ row) => html`<${Session} key=${row.id} row=${row} name=${row.nodeName ?? nodes.get(row.nodeId)?.name ?? row.nodeId} />`)}
   </ol>`;
 };
 
@@ -294,7 +306,7 @@ export const Connections = ({
   const limit = hours === '0' ? 20 : 8;
   const history = useHistory({ node, hours, all, limit, offset });
   const page = history.data;
-  const names = new Map(nodes.map(entry => [entry.id, entry.name]));
+  const joined = new Map(nodes.map(entry => [entry.id, entry]));
   const actions = html`<${Filters}
     ...${{ all, fixed, nodes, node, hours, setNode, setHours, setOffset }}
   />`;
@@ -306,7 +318,7 @@ export const Connections = ({
     <div class="card-flow">
       <${ErrorNotice} error=${history.error} retry=${history.reload} />
       ${!page && !history.error ? html`<${SkeletonRow} count=${3} />` : null}
-      ${page ? html`<${Results} all=${all} page=${page} names=${names} />` : null}
+      ${page ? html`<${Results} all=${all} page=${page} nodes=${joined} />` : null}
       ${
         page?.more || offset
           ? html`<div class="row control-row wrap">
@@ -333,10 +345,10 @@ export const Connections = ({
 };
 
 /** Summarize the two rolling windows beside the current connections.
- * @param {{view:any,add:Markup}} props - Hub snapshot and enrollment button
+ * @param {{view:any}} props - Hub snapshot
  * @returns {Markup} Listener dashboard
  */
-const Hub = ({ view, add }) => {
+const Hub = ({ view }) => {
   const hour = view.traffic?.hour;
   return html` <div class="stats tunnel-stats">
       <${Stat}
@@ -351,7 +363,7 @@ const Hub = ({ view, add }) => {
       <${Stat}
         label="Calls · last hour"
         value=${hour ? num(hour.total) : DASH}
-        hint=${hour ? `${num(hour.errors)} errors` : ''}
+        hint=${hour ? plural(hour.errors, 'error') : ''}
       />
       <${Stat}
         label="Traffic · last hour"
@@ -364,19 +376,10 @@ const Hub = ({ view, add }) => {
         >${view.authentication}</span
       >
     </div>
-    <div class="grid equal-cards tunnel-columns">
-      <${Satellites} view=${view} add=${add} />
-      <${Card} title="Traffic"
-        >${
-          view.traffic
-            ? html`<${Traffic} traffic=${view.traffic} />
-                <p class="card-footnote small muted">
-                  Errors include timeouts.
-                </p>`
-            : html`<p>Traffic unavailable.</p>`
-        }<//
-      >
-    </div>
+    <${Satellites} view=${view} />
+    <${Card} title="Traffic"
+      >${view.traffic ? html`<${Traffic} traffic=${view.traffic} />` : html`<p>Traffic unavailable.</p>`}<//
+    >
     ${view.trackedSince ? html`<p class="small muted">Tracked since <${Time} at=${view.trackedSince} exact /></p>` : null}
     <${Connections} nodes=${view.satellites} />`;
 };
@@ -397,5 +400,5 @@ export const TunnelSummary = ({ view, onAdd, error }) => {
     ${error}
     ${loading ? html`<${SkeletonCard} shape="stat" label="Loading tunnel statistics" grid="stats tunnel-stats" /><${SkeletonRow} count=${6} />` : null}
     ${view && !hub ? html`<p>This satellite uses ${view.transport === 'https' ? 'HTTPS' : `a tunnel (${view.state})`} to reach ${view.primary}. Open Tunnel on the primary to see its listener and satellites.</p>` : null}
-    ${hub ? html`<${Hub} view=${view} add=${add} />` : null}`;
+    ${hub ? html`<${Hub} view=${view} />` : null}`;
 };

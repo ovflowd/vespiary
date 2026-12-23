@@ -364,7 +364,7 @@ describe('dashboard chat', () => {
       row,
       ...(row.history ?? []),
     ]);
-    for (const title of ['3 updates', 'Alert: job', 'ℹ️ **Release notes**']) {
+    for (const title of ['3 updates', 'Alert: job', '**Release notes**']) {
       assert.ok(activity.some((/** @type {any} */ row) => row.title === title));
     }
   });

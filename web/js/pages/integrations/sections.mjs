@@ -25,8 +25,16 @@ export const GROUP_TITLES = /** @type {Record<string, string>} */ ({
   agent: 'Agents',
   git: 'Git hosts',
   file: 'File remotes',
-  ci: 'CI',
+  ci: 'Runners',
   chat: 'Chat',
+});
+
+/** What the filters of the inventory and its history call each category. */
+export const CATEGORIES = /** @type {Record<string, string>} */ ({
+  models: 'Models',
+  ...GROUP_TITLES,
+  servers: 'MCP servers',
+  skills: 'Skills',
 });
 
 /**

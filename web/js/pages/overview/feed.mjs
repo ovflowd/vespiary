@@ -1,7 +1,9 @@
+import { actorJob } from '../../lib/actors.mjs';
 import { describeEvent } from './event-lines.mjs';
 
 /** @import { LiveEvent, TimelineEntry } from '../../types.d.ts' */
 /** @import { Line } from './event-lines.mjs' */
+/** @import { Titles } from '../../lib/job-titles.mjs' */
 
 /**
  * The events the activity feed lists. Orchestrator state changes are left
@@ -47,18 +49,42 @@ export const receiveActivity = (feed, event, limit) => {
 };
 
 /**
+ * The jobs the visible rows would otherwise name only by id: most events after
+ * the first one carry no title, and that first one may be out of the feed.
+ * @param {LiveEvent[]} events - Newest first
+ * @param {number} rows - Complete rows that fit in the card
+ * @returns {(string | null)[]} Job ids to look up
+ */
+export const unnamedJobs = (events, rows) => {
+  const lines = events.map(event => describeEvent(event));
+  const named = new Set(
+    lines.flatMap(line => (line.text && line.jobId ? [line.jobId] : []))
+  );
+  return events
+    .slice(0, rows)
+    .flatMap((event, index) => [
+      lines[index].jobId && !named.has(lines[index].jobId)
+        ? lines[index].jobId
+        : null,
+      actorJob(event.data?.by),
+    ]);
+};
+
+/**
  * Look beyond the visible rows for missing subject titles.
  * @param {LiveEvent[]} events - Newest first
  * @param {Set<number>} [fresh] - Live arrivals
  * @param {number} [rows] - Complete rows that fit in the card
+ * @param {Titles} [titles] - Job titles looked up by id
  * @returns {TimelineEntry[]} Visible entries
  */
 export const activityTimeline = (
   events,
   fresh = new Set(),
-  rows = events.length
+  rows = events.length,
+  titles = new Map()
 ) => {
-  const lines = events.map(describeEvent);
+  const lines = events.map(event => describeEvent(event, titles));
   return events.slice(0, rows).map(({ id, at }, index) => {
     const line = /** @type {Line} */ (lines[index]);
     const title =

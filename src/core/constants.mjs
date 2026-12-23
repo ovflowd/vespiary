@@ -27,6 +27,43 @@ export const UNIT_MS = Object.freeze({
 /** How an IPv4 peer of a dual-stack socket is reported: `::ffff:1.2.3.4`. */
 export const IPV4_MAPPED_PREFIX = '::ffff:';
 
+/**
+ * Where a cloud hands a machine's credentials to any process that asks: the
+ * link-local ranges, and the services outside them. The Helm chart
+ * (`networkPolicy.egress.except`) and the Coder Azure template repeat them.
+ */
+export const METADATA_ADDRESSES = Object.freeze([
+  '169.254.0.0/16',
+  'fe80::/10',
+  // AWS, Google Cloud and Oracle Cloud over IPv6.
+  'fd00:ec2::254/128',
+  'fd20:ce::254/128',
+  'fd00:c1::a9fe:a9fe/128',
+  // Alibaba Cloud, and Azure's wire server.
+  '100.100.100.200/32',
+  '168.63.129.16/32',
+]);
+
+/**
+ * What Vespiary's own system units deny. A router's nameserver and other
+ * neighbours often have a link-local IPv6 address, so of those only the one
+ * of OpenStack's metadata service.
+ */
+export const UNIT_DENIED = Object.freeze(
+  METADATA_ADDRESSES.map(range =>
+    range === 'fe80::/10' ? 'fe80::a9fe:a9fe/128' : range
+  )
+);
+
+/**
+ * The line of the units that run remote runners' sessions. Only the system
+ * manager enforces it: a user manager may not load the filter.
+ */
+export const METADATA_DENY = `IPAddressDeny=${METADATA_ADDRESSES.join(' ')}`;
+
+/** The line of the daemon's unit, where the orchestrator runs, and the jobs'. */
+export const UNIT_METADATA_DENY = `IPAddressDeny=${UNIT_DENIED.join(' ')}`;
+
 export const ERROR_STATUS = Object.freeze({
   E_INVALID: 400,
   E_INVALID_CONTINUATION: 400,
@@ -131,9 +168,10 @@ export const GCM_NONCE_BYTES = 12;
 export const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
 
 /**
- * The exit codes of a program that could not start, and of one killed by a
- * signal.
+ * The exit codes of a program that is not executable, of one that could not
+ * start, and of one killed by a signal.
  */
+export const EXIT_NOT_EXECUTABLE = 126;
 export const EXIT_CANNOT_START = 127;
 export const EXIT_SIGNALED = 128;
 export const MAX_COMMAND_OUTPUT_BYTES = 16 * 1024 * 1024;
@@ -147,6 +185,16 @@ export const MAX_GUNZIP_BYTES = 256 * 1024 * 1024;
 
 /** Nesting depth past which `redactDeep` returns values unchanged. */
 export const MAX_REDACT_DEPTH = 12;
+
+/**
+ * Git shows the real commits, not replacements for them, to every job and
+ * review of a shared clone.
+ */
+export const REAL_COMMITS_ENV = Object.freeze({
+  GIT_NO_REPLACE_OBJECTS: '1',
+  // Git warns about an empty file, not about one that cannot exist.
+  GIT_GRAFT_FILE: '/dev/null/none',
+});
 
 /** Environment variables a child process inherits: none of them secret. */
 export const PASSTHROUGH_ENV = new Set([
@@ -172,6 +220,8 @@ export const PASSTHROUGH_ENV = new Set([
   'http_proxy',
   'https_proxy',
   'no_proxy',
+  // Node.js uses a proxy only with this switch.
+  'NODE_USE_ENV_PROXY',
   'NODE_EXTRA_CA_CERTS',
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',

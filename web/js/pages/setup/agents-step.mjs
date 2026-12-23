@@ -8,6 +8,10 @@ import { ProviderStatus } from '../../components/providers.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { ErrorNotice, FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import {
+  orchestratorDefaults,
+  swarmDefaults,
+} from '../../lib/default-model.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -129,6 +133,8 @@ const OrchestratorFields = ({ draft, set }) =>
     <${ModelPicker}
       summary
       role="orchestrator"
+      defaults=${orchestratorDefaults}
+      accountId=${draft.orchestratorAccount}
       provider=${draft.orchestratorProvider}
       onProvider=${(/** @type {string} */ id) => {
         set('orchestratorProvider')(id);
@@ -165,6 +171,8 @@ const SwarmFields = ({ draft, set }) =>
     <${ModelPicker}
       summary
       role="swarm"
+      defaults=${swarmDefaults}
+      accountId=${draft.swarmAccount}
       provider=${draft.swarmProvider}
       onProvider=${(/** @type {string} */ id) => {
         set('swarmProvider')(id);

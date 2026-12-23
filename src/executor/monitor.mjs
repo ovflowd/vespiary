@@ -2,13 +2,14 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 
 import { keepLoginsCurrent } from './account-lending.mjs';
-import { NO_PID_GRACE_MS } from './constants.mjs';
+import { NO_PID_GRACE_MS, SETUP_TIMEOUT_MS } from './constants.mjs';
 import { finish } from './finish.mjs';
 import { readPid, readStatus } from './job-files.mjs';
 import { syncUsage } from './job-usage.mjs';
 import { resumeMemoryJob } from './pool-pressure.mjs';
 import { isProcessAlive } from './proc.mjs';
-import { track } from './runtime.mjs';
+import { bestEffort, track } from './runtime.mjs';
+import { alert } from './save-branch.mjs';
 import { saveState } from './state.mjs';
 import { signalStop, stopJob } from './stop.mjs';
 
@@ -93,6 +94,19 @@ const enforceTimeout = (runtime, item, now) => {
 };
 
 /**
+ * Whether the agent runs, so its timeout counts: at the latest once setup had
+ * its time, if the pid file is not to be believed or cannot be read.
+ *
+ * @param {TrackedJob} item - The job
+ * @param {number} now - The clock's time
+ * @returns {boolean} True once it does
+ */
+const agentStarted = ({ pid, state, unreadable }, now) =>
+  Boolean(pid?.agentPid) ||
+  ((state.wrapper !== undefined || unreadable !== undefined) &&
+    now - (state.launchedAt ?? now) > SETUP_TIMEOUT_MS + MINUTE_MS);
+
+/**
  * Checks a launched job: picks up the agent's pid, starts its timeout once the
  * agent runs, finishes it once it exited, and stops it once the timeout passed.
  *
@@ -115,7 +129,7 @@ const checkLaunched = async (runtime, item, now) => {
     return;
   }
 
-  if (item.state.timeoutAt === null && item.pid.agentPid) {
+  if (item.state.timeoutAt === null && agentStarted(item, now)) {
     item.state.timeoutAt = now + item.state.timeoutMin * MINUTE_MS;
     await saveState(runtime.paths, item);
   }
@@ -137,11 +151,39 @@ const checkLaunched = async (runtime, item, now) => {
   syncUsage(runtime, item, now);
   enforceTimeout(runtime, item, now);
   await continueStop(runtime, item);
+  if (item.stopping && item.state.wrapper) {
+    // What stops it must not depend on files or processes of the agent user.
+    finishEnded(runtime, item);
+  }
+};
+
+/**
+ * Tells the owner once that the daemon cannot read a file of a job, which it
+ * then does without.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<void>}
+ */
+const reportUnreadable = async (runtime, item) => {
+  if (!item.unreadable || item.unreadableReported) {
+    return;
+  }
+
+  item.unreadableReported = true;
+  const { nodeName } = runtime.ctx.config.cluster;
+  await alert(
+    runtime,
+    item.id,
+    `Job ${item.id}: Vespiary cannot read its ${item.unreadable} on ${nodeName}. A program there, such as another job, may have changed it. The job's time limit and a cancel still work, and other jobs go on. If its status.json stays unreadable, it ends without a result.`,
+    'security'
+  );
 };
 
 /**
  * Checks every running job once: lease fences, exits, timeouts and the logins
- * they share with their accounts.
+ * they share with their accounts. A job that cannot be checked does not hold up
+ * the ones after it.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {Promise<void>}
@@ -152,7 +194,11 @@ export const monitor = async runtime => {
     enforceFence(runtime, item, now);
 
     if (!item.finishing && item.state.phase === 'launched') {
-      await checkLaunched(runtime, item, now);
+      const step = { what: 'check the job', jobId: item.id };
+      await bestEffort(runtime, step, async () => {
+        await checkLaunched(runtime, item, now);
+        await reportUnreadable(runtime, item);
+      });
     }
   }
   await keepLoginsCurrent(runtime);

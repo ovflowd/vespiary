@@ -23,6 +23,8 @@ const { describeIntegration, IntegrationItem, pairsHere } =
 const { countByKind } = await import('../integrations/picker.mjs');
 
 const { listings, actionFor } = await import('../integrations/catalog.mjs');
+const { listing } = await import('../integrations/catalogue-detail.mjs');
+const { markOf } = await import('../../components/verified-mark.mjs');
 
 it('shows existing scope on another version without resubmitting it', () => {
   const skill = { name: 'guide', checksum: 'old' };
@@ -66,6 +68,28 @@ it('lists each pin once per hub and preserves other versions and hubs', () => {
       'skills_archive_guide_v1',
     ]
   );
+});
+
+it('marks what Vespiary or a hub key vouches for, and nothing else', () => {
+  const kind = { kind: 'ollama', group: 'agent', label: 'Ollama (local)' };
+  assert.equal(markOf(listing(kind, [], 0)), 'builtIn');
+  const server = { name: 'notes', version: '1', status: 'verified' };
+  const rows = new Map(
+    listings({
+      servers: { own: { server: { name: 'own', version: 'local' } } },
+      hubs: {
+        docs: { items: [server, { ...server, name: 'x', status: 'unsigned' }] },
+      },
+      registry: [server],
+    }).map(row => [`${row.hub}/${row.name}`, row])
+  );
+  assert.equal(markOf(rows.get('docs/notes')), 'verified');
+  // The mark says it.
+  assert.equal(rows.get('docs/notes').meta, '1');
+  assert.equal(rows.get('docs/x').meta, '1 · unsigned');
+  for (const id of ['docs/x', '/own', '/filesystem', 'MCP Registry/notes']) {
+    assert.equal(markOf(rows.get(id)), undefined, id);
+  }
 });
 
 describe('Integrations page sections', () => {
@@ -380,6 +404,56 @@ it('shows legacy Git sign-ins without guessing whether they created the account'
   assert.equal(row?.category, 'git');
   assert.equal(row?.event, 'sign-in');
   assert.equal(row?.name, 'git_1');
+});
+
+it('says in the history what happened to what, without ids or raw words', async () => {
+  const { toLogRow } = await import('../integrations/activity-rows.mjs');
+  const account = `ac_${'1'.repeat(22)}`;
+  const node = `n_${'1'.repeat(22)}`;
+  const names = new Map([
+    [account, 'Work'],
+    [node, 'mac'],
+  ]);
+  /** @param {any} entry - Audit entry */
+  const line = entry => {
+    const row = toLogRow(activityRow({ at: 1, data: {}, ...entry }, []), names);
+    return [row.event, row.description, row.category, row.node, row.level];
+  };
+  assert.deepEqual(line({ action: 'account.update', target: account }), [
+    'Updated',
+    'Work',
+    'Agents',
+    '',
+    'info',
+  ]);
+  assert.equal(
+    line({ action: 'account.delete', target: `ac_${'2'.repeat(22)}` })[1],
+    'An account'
+  );
+  assert.deepEqual(
+    line({
+      action: 'models.pull',
+      target: node,
+      data: { model: 'qwen3:8b', error: 'offline' },
+    }),
+    ['Download failed', 'qwen3:8b', 'Models', 'mac', 'error']
+  );
+  assert.deepEqual(
+    line({
+      action: 'login-tool.install',
+      target: `${node}:gh`,
+      data: { node, tool: 'gh', outcome: 'success' },
+    }),
+    ['Installed', 'GitHub CLI', 'Git hosts', 'mac', 'info']
+  );
+  assert.equal(
+    line({
+      action: 'mcp-server.install',
+      target: 'guide',
+      data: { kind: 'skill', before: '1', after: '2' },
+    })[1],
+    'guide · 1 → 2'
+  );
 });
 
 it('restores a saved view only on a bare route and redirects legacy links', () => {

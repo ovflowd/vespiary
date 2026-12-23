@@ -89,7 +89,7 @@ const states = (rows, up = false) => ({
       ${['Loading next page', 'End of list', 'Error'].map((title, i) => {
         const footer = html`<${PagingFooter}
           up=${up}
-          paging=${{ busy: i === 0, failed: i === 2, next: i === 1 ? null : 'cursor', message: '', load: () => {} }}
+          paging=${{ busy: i === 0, failed: i === 2, next: i === 1 ? null : 'cursor', message: '', paged: true, load: () => {} }}
         />`;
         return html`<section class="stack">
           <h2>${title}</h2>
@@ -433,17 +433,19 @@ export const ActiveQueue = {
       name: `Cancel job ${job.title}`,
     });
     cancel.focus();
-    const hint = await canvas.findByRole('tooltip', { name: 'Cancel job' });
-    await expect(hint).toBeVisible();
+    if (!menu) {
+      const hint = await canvas.findByRole('tooltip');
+      await expect(hint).toHaveTextContent('Cancel job');
+    }
     await userEvent.keyboard('{Enter}');
-    const dialog = await within(document.body).findByRole('dialog', {
+    const dialog = await within(document.body).findByRole('alertdialog', {
       name: `Cancel “${job.title}”?`,
     });
     await expect(
       within(dialog).getByRole('button', { name: 'Cancel job' })
     ).toBeVisible();
     await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Keep running' })
+      within(dialog).getByRole('button', { name: 'Keep job' })
     );
   },
 };

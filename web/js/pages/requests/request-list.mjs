@@ -1,8 +1,9 @@
+import { Ago } from '../../components/exact-time.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { RequestState } from '../../components/request-state.mjs';
-import { TruncatedText } from '../../components/truncated-text.mjs';
-import { Time } from '../../components/ui.mjs';
+import { TruncatedText, workTitle } from '../../components/truncated-text.mjs';
 import { UserLink } from '../../components/user-link.mjs';
+import { senderText } from '../../lib/actors.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -26,12 +27,14 @@ const JobRequester = ({ id, actor }) => {
     signal => api.get(`/jobs/${encodeURIComponent(id)}`, { signal }),
     [id]
   );
-  const title = job.data?.title ? `job: ${job.data.title}` : 'Job';
-  const label = actor ? `${title} · ${actor}` : title;
+  const title = job.data?.title ? workTitle(job.data.title) : 'A job';
+  // The job's own token names the same job again.
+  const sender = actor.replace(/(?:^| via )token:job .*$/s, '');
+  const label = sender ? `${title} · ${senderText(sender)}` : title;
   return html`<${TruncatedText} composite text=${label}
     >${previewLink(
       id,
-      html`<a class="request-person" href=${href(path)}>
+      html`<a class="request-person user-link" href=${href(path)}>
         <${Icon} name="robot" /><span class="truncate">${label}</span></a
       >`
     )}<//
@@ -50,8 +53,7 @@ export const Requester = ({ item }) => {
       personId=${item.personId}
       actor=${raw}
       displayOnly=${item.source === 'mcp'}
-      at=${item.createdAt}
-      name=${raw || 'Unknown'}
+      name=${raw ? undefined : 'Unknown'}
       via=${item.source}
     />
   </span>`;
@@ -116,7 +118,7 @@ export const RequestList = ({ items, selected, status }) => {
                 <div class="request-line muted small">
                   <${Requester} item=${item} />
                   <span class="truncate">${item.text}</span>
-                  <${Time} at=${item.updatedAt} />
+                  <${Ago} at=${item.updatedAt} />
                 </div>
               </li>`
           )}

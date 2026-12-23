@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
+import { readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { pathExists } from '#core/fs.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { createSourceRepo, git } from '#test/executor.mjs';
+import { useFixtureUmask } from '#test/host.mjs';
 
 import { createJanitorModule, recordPass } from '../index.mjs';
+
+/** @import { TestContext } from 'node:test' */
+/** @import { JanitorReport } from '../types.d.ts' */
 
 describe('janitor module', () => {
   /** @type {Awaited<ReturnType<typeof startTestDaemon>>} */
@@ -197,5 +205,112 @@ describe('janitor passes in the log', () => {
     });
 
     assert.deepEqual([...dry, ...idle], []);
+  });
+});
+
+/**
+ * A project folder with a sparse checkout and the idle worktrees of two
+ * finished jobs. Git runs a command of the second one if it reads the settings
+ * in its git folder.
+ * @param {TestContext} t
+ * @param {Record<string, string>} env
+ */
+const sparseFolder = async (t, env) => {
+  const source = await createSourceRepo();
+  const daemon = await startTestDaemon({
+    env,
+    modules: [
+      createJanitorModule({
+        intervalMs: 0,
+        deps: {
+          busyPaths: async () => new Set(),
+          diskUsage: async () => ({ usedPct: 50, freeBytes: 1e9 }),
+        },
+      }),
+    ],
+  });
+  t.after(async () => {
+    await daemon.stop();
+    await rm(source, { recursive: true, force: true });
+  });
+  await daemon.services.projects.create({
+    name: 'demo',
+    sourceKind: 'path',
+    source,
+  });
+  const { paths } = daemon.daemon.ctx;
+  const [clean, own] = ['j_clean', 'j_own'].map(id => {
+    const dir = paths.worktree('demo', id);
+    git(source, ['worktree', 'add', '--quiet', '-b', `vespiary/${id}`, dir]);
+
+    return dir;
+  });
+  const marker = join(paths.home, 'marker');
+  await writeFile(join(own, '.gitattributes'), '* filter=own\n');
+  await writeFile(
+    join(source, '.git', 'worktrees', 'j_own', 'config.worktree'),
+    `[filter "own"]\n\tclean = "touch '${marker}'; cat"\n`
+  );
+  const idle = new Date(Date.now() - 2 * 86_400_000);
+  for (const dir of [clean, own]) {
+    const names = await readdir(dir);
+    for (const path of [...names.map(name => join(dir, name)), dir]) {
+      await utimes(path, idle, idle);
+    }
+  }
+  git(source, ['sparse-checkout', 'set', '--cone', '.']);
+
+  /** Runs a real pass and returns why each worktree went or stayed. */
+  const notes = async () => {
+    const response = await daemon.adminFetch('/api/v1/janitor/run', {
+      method: 'POST',
+      body: { apply: true, full: true },
+    });
+    /** @type {{ report: JanitorReport }} */
+    const { report } = await response.json();
+
+    return [clean, own].map(
+      dir => report.actions.find(({ path }) => path === dir)?.note ?? ''
+    );
+  };
+
+  return { source, clean, own, marker, notes };
+};
+
+describe('janitor on a project folder with a sparse checkout', () => {
+  useFixtureUmask();
+
+  it('keeps its worktrees and says why while an agent user could set what git runs there', async t => {
+    const { source, clean, own, marker, notes } = await sparseFolder(t, {
+      VESPIARY_AGENT_USER: 'vespiary-agent',
+    });
+    const refused = await notes();
+    const ran = await pathExists(marker);
+    assert.equal(ran, false, 'git took no command from the worktree');
+    for (const note of refused) {
+      assert.match(note, /^kept: .*config has extensions\.worktreeConfig on/);
+      assert.match(note, /config --unset extensions\.worktreeConfig/);
+    }
+    for (const dir of [clean, own]) {
+      const kept = await pathExists(dir);
+      assert.ok(kept);
+    }
+
+    git(source, ['config', '--unset', 'extensions.worktreeConfig']);
+    const [removed, dirty] = await notes();
+    assert.match(removed, /clean, branch kept/);
+    assert.equal(dirty, 'kept: uncommitted changes');
+    const left = await pathExists(clean);
+    assert.equal(left, false);
+    const ranLater = await pathExists(marker);
+    assert.equal(ranLater, false);
+  });
+
+  it("cleans up as ever where jobs run as the daemon's user", async t => {
+    const { clean, notes } = await sparseFolder(t, {});
+    const [removed] = await notes();
+    assert.match(removed, /clean, branch kept/);
+    const left = await pathExists(clean);
+    assert.equal(left, false);
   });
 });

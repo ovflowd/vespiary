@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { connect, isIP } from 'node:net';
+import { BlockList, connect, isIP } from 'node:net';
 
 import { IPV4_MAPPED_PREFIX } from './constants.mjs';
 
@@ -98,4 +98,30 @@ export const socketAnswers = async path => {
   } finally {
     probe.destroy();
   }
+};
+
+/**
+ * A matcher for networks.
+ *
+ * @param {readonly string[]} ranges - Networks as `address/bits`
+ * @returns {(address: string) => boolean} Whether an IP literal, with or
+ * without a zone (`%eth0`), is in one of them
+ */
+export const inNetworks = ranges => {
+  const list = new BlockList();
+  for (const range of ranges) {
+    const [address = '', bits] = range.split('/');
+    list.addSubnet(
+      address,
+      Number(bits),
+      isIP(address) === 4 ? 'ipv4' : 'ipv6'
+    );
+  }
+
+  return address => {
+    const [plain = ''] = address.split('%');
+    const version = isIP(plain);
+
+    return version !== 0 && list.check(plain, version === 4 ? 'ipv4' : 'ipv6');
+  };
 };

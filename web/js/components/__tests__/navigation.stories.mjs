@@ -1,4 +1,4 @@
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { MergeContext } from '../../lib/queue-resource.mjs';
@@ -95,6 +95,15 @@ export const WithCounts = {
   play: async ({ canvasElement }) => {
     await expect(currentLink(canvasElement)).toHaveTextContent('Queue');
     await expect(canvasElement.querySelectorAll('.count')).toHaveLength(5);
+    for (const words of [
+      'Memory, 2 suggestions',
+      'Follow-ups, 2 to decide',
+      'Queue, 8 jobs',
+      'Requests, 3 waiting for you',
+      'Approvals, 3 waiting',
+    ]) {
+      await expect(canvasElement).toHaveTextContent(words);
+    }
     const requests = within(canvasElement).getByRole('link', {
       name: /Requests/,
     });
@@ -158,6 +167,11 @@ const checkRoutes = async canvasElement => {
   const opener = canvas.queryByRole('button', { name: 'Open navigation' });
   if (opener) {
     await userEvent.click(opener);
+    // A menu closes when its button is off the screen, as while this slides in.
+    const drawer = canvasElement.querySelector('.sidebar');
+    await waitFor(() =>
+      expect(drawer?.getBoundingClientRect().left).toBeGreaterThanOrEqual(0)
+    );
   }
   const nav = await canvas.findByRole('navigation', { name: 'Main' });
   const routes = navGroups().flatMap(([, items]) => items);
@@ -185,9 +199,9 @@ export const FullSidebarExpanded = {
     const current = currentLink(canvasElement);
     await expect(current).toHaveTextContent('Follow-ups');
     // Only what a person has to decide, not the 40 agents can take.
-    await expect(within(current).getByLabelText('2 active')).toBeVisible();
+    await expect(current).toHaveTextContent(/^Follow-ups, 2 to decide2$/);
     await userEvent.click(canvas.getByRole('button', { name: 'Account menu' }));
-    const account = canvas.getByRole('navigation', { name: 'Account' });
+    const account = await canvas.findByRole('navigation', { name: 'Account' });
     for (const link of within(account).getAllByRole('link')) {
       await expect(link.querySelector('svg.icon path')).toBeInTheDocument();
     }
@@ -202,6 +216,13 @@ export const FullSidebarCollapsed = {
     const nav = await checkRoutes(canvasElement);
     const canvas = within(canvasElement);
     const links = within(nav);
+    if (canvas.queryByRole('button', { name: 'Close navigation' })) {
+      // A phone's drawer has no compact form.
+      await expect(
+        canvas.queryByRole('button', { name: 'Collapse sidebar' })
+      ).toBeNull();
+      return;
+    }
     await userEvent.click(
       canvas.getByRole('button', { name: 'Collapse sidebar' })
     );
@@ -221,6 +242,65 @@ export const FullSidebarCollapsed = {
     await expect(tip).toHaveTextContent('Overview');
   },
 };
+
+/**
+ * The whole sidebar in a window of one size.
+ *
+ * @param {number} height - Of the window, in px
+ * @param {NonNullable<StoryObj<typeof Navigation>['play']>} play - Its check
+ * @returns {StoryObj<typeof Navigation>} The story
+ */
+const windowOf = (height, play) => ({
+  render: fullSidebar,
+  // With the node, the footer has all its lines.
+  beforeEach: () =>
+    open('/followups', {
+      ...BUSY,
+      node: {
+        name: 'node-1',
+        mode: 'standalone',
+        leader: true,
+        version: '0.3.0-rc.6',
+      },
+      chat: { enabled: true },
+    }),
+  parameters: {
+    viewport: {
+      options: {
+        window: {
+          name: `Window (1280 × ${height})`,
+          styles: { width: '1280px', height: `${height}px` },
+          type: 'desktop',
+        },
+      },
+    },
+  },
+  globals: { viewport: { value: 'window', isRotated: false } },
+  play,
+});
+
+/** Every page is in view, down to the last.
+ * @type {NonNullable<StoryObj<typeof Navigation>['play']>} */
+const allInView = async ({ canvas }) => {
+  await expect(globalThis.innerWidth).toBe(1280);
+  const nav = await canvas.findByRole('navigation', { name: 'Main' });
+  await waitFor(() =>
+    expect(nav.scrollHeight).toBeLessThanOrEqual(nav.clientHeight)
+  );
+  await expect(nav).not.toHaveAttribute('data-more');
+};
+
+export const Window900 = windowOf(900, allInView);
+export const Window960 = windowOf(960, allInView);
+
+/** Pages out of view fade out at the edge they are behind. */
+export const LowWindow = windowOf(640, async ({ canvas }) => {
+  const nav = await canvas.findByRole('navigation', { name: 'Main' });
+  await waitFor(() => expect(nav).toHaveAttribute('data-more', 'end'));
+  await expect(getComputedStyle(nav).maskImage).toMatch(/gradient/);
+  nav.scrollTop = nav.scrollHeight;
+  await waitFor(() => expect(nav).toHaveAttribute('data-more', 'start'));
+});
 
 /** Lanes with two merges waiting and one failed. */
 const MERGES = /** @type {any} */ ({
@@ -278,6 +358,48 @@ export const MobileQueueDot = {
       await expect(opener.querySelector('.merge-dot')).toBeVisible();
       await userEvent.click(opener);
       await expect(opener.querySelector('.merge-dot')).toBeNull();
+    }
+  },
+};
+
+/**
+ * On a phone the drawer behaves like a dialog: focus moves to its first page,
+ * the page behind takes none, and closing it gives focus back.
+ *
+ * @type {StoryObj<typeof Navigation>}
+ */
+export const Drawer = {
+  render: () =>
+    html`<${Shell}
+      ><h1 id="page-title" tabindex="-1">Follow-ups</h1>
+      <button type="button">Behind the drawer</button><//
+    >`,
+  beforeEach: () => open('/followups', BUSY),
+  play: async ({ canvas, canvasElement }) => {
+    const opener = canvas.queryByRole('button', { name: 'Open navigation' });
+    if (!opener) {
+      return;
+    }
+    const behind = canvas.getByRole('button', { name: 'Behind the drawer' });
+    for (const close of [
+      () => userEvent.keyboard('{Escape}'),
+      () =>
+        userEvent.click(
+          canvas.getByRole('button', { name: 'Close navigation' })
+        ),
+    ]) {
+      await userEvent.click(opener);
+      await waitFor(() =>
+        expect(canvas.getByRole('link', { name: /Overview/ })).toHaveFocus()
+      );
+      await expect(canvas.queryByRole('tooltip')).toBeNull();
+      await expect(behind.closest('[inert]')).not.toBeNull();
+      await expect(
+        canvasElement.querySelector('.sidebar .footer-who')
+      ).toBeVisible();
+      await close();
+      await waitFor(() => expect(opener).toHaveFocus());
+      await expect(behind.closest('[inert]')).toBeNull();
     }
   },
 };

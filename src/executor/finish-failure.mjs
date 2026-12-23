@@ -12,9 +12,11 @@ import { namesRefusal, refusedSignIn } from '#providers/sign-in-refusal.mjs';
 
 import { triedLogins } from './account-lending.mjs';
 import { LOGIN_RENEWED, RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
+import { exitKind } from './failure-kind.mjs';
 import { describeFailure, failureLog } from './failure.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
 import { bestEffort } from './runtime.mjs';
+import { alert } from './save-branch.mjs';
 import { settle } from './settle.mjs';
 
 /** @import { UsageLimit } from '#providers/types.d.ts' */
@@ -189,7 +191,7 @@ const refusalOf = (provider, status, { diagnosis, stderr, output, now }) => {
  * without one
  */
 const diagnose = async (runtime, item, status) => {
-  const { text: stderrTail } = await failureLog(
+  const { text: stderrTail, unreadable } = await failureLog(
     runtime.paths.job(item.id),
     status
   );
@@ -209,6 +211,7 @@ const diagnose = async (runtime, item, status) => {
 
   return {
     resource,
+    unreadable,
     context: events.size ? ` (unit event: ${[...events].join(', ')})` : '',
     output,
     now,
@@ -253,7 +256,15 @@ export const wasSignedOut = async (runtime, item, status) => {
  */
 export const fail = async (runtime, item, status) => {
   const ended = await diagnose(runtime, item, status);
-  const { resource, output, now, canRetry } = ended;
+  const { resource, output, now, canRetry, unreadable } = ended;
+  if (unreadable) {
+    await alert(
+      runtime,
+      item.id,
+      `Job ${item.id}: Vespiary cannot read its ${unreadable} on ${runtime.ctx.config.cluster.nodeName}. A program there, such as another job, may have changed it. The job counts as failed, without what that log says.`,
+      'security'
+    );
+  }
   const { limit, signedOut, modelRejected, reason } = ended.refusal;
   const oom = resource?.startsWith('ran out of memory') ?? false;
   let renewed = false;
@@ -278,6 +289,7 @@ export const fail = async (runtime, item, status) => {
     runtime.queue.fail(item.id, item.token, {
       ...usage,
       error: failure,
+      kind: exitKind(item, status, { resource, message: said }),
       modelRejected,
       retryable:
         canRetry &&

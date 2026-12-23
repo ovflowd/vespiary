@@ -1,7 +1,6 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
-import { CliCommands } from '../../components/cli-commands.mjs';
 import { Modal, useDialogSubmit } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
 import { SelectField } from '../../components/fields.mjs';
@@ -10,20 +9,22 @@ import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
+import { RowCards } from '../../components/row-cards.mjs';
 import {
   ACTIONS_COLUMN,
   Card,
-  DataTable,
   Empty,
   Loaded,
   SectionHeader,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { kindLabel } from '../projects/sources.mjs';
 import {
   accountFor,
   JobToolsBadge,
@@ -150,10 +151,10 @@ const ProjectRow = ({ row, data, onEdit }) =>
         project=${{ id: row.projectId, name: row.project, sourceKind: row.repo ? 'git' : 'path', source: row.repo ? `https://${row.repo.host}/${row.repo.path}` : '' }}
       />
     </th>
-    <td>
-      ${row.repo ? `${row.repo.host}/${row.repo.path}` : html`<span class="muted">local folder</span>`}
+    <td data-label="Repository">
+      ${row.repo ? `${row.repo.host}/${row.repo.path}` : html`<span class="muted">${sentenceCase(kindLabel(row.sourceKind ?? 'path'))}</span>`}
     </td>
-    <td>
+    <td data-label="Account">
       <${Chosen}
         items=${data.accounts}
         id=${row.accountId}
@@ -161,7 +162,7 @@ const ProjectRow = ({ row, data, onEdit }) =>
         name=${(/** @type {any} */ account) => account.label}
       />
     </td>
-    <td>
+    <td data-label="Profile">
       <${Chosen}
         items=${data.profiles}
         id=${row.profileId}
@@ -169,7 +170,7 @@ const ProjectRow = ({ row, data, onEdit }) =>
         name=${(/** @type {any} */ profile) => profile.name}
       />
     </td>
-    <td>
+    <td data-label="Tools">
       <${JobToolsBadge} tools=${row.tools} jobTools=${row.jobTools} />
     </td>
     <${ActionsCell}>
@@ -188,7 +189,7 @@ const ProjectRow = ({ row, data, onEdit }) =>
  */
 const ImportLink = () =>
   isAdmin()
-    ? html`<a class="button primary" href=${href('/projects?import=1')}
+    ? html`<a class="button small primary" href=${href('/projects?import=1')}
         ><${Icon} name="plus" />Import a project</a
       >`
     : null;
@@ -214,23 +215,18 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
     <${SectionHeader}
       description="Which account and profile each project's repository uses."
     >
-      <${CliCommands}
-        commands=${['vespiary git map ls', 'vespiary git map set web --account work --profile bot']}
-      />
       <${ImportLink} />
     <//>
     <${Loaded}
       empty=${!loading && rows.length === 0}
       fallback=${html`<${Card}
         ><${Empty} title="No projects yet"
-          ><p>
-            Import a repository on the Projects page, then pick its account and
-            profile here.
-          </p>
-          <div class="row"><${ImportLink} /></div><//
-      ><//>`}
+          >Import a repository on the Projects page, then pick its account and
+          profile here.<//
+        ><//
+      >`}
     >
-      <${DataTable}
+      <${RowCards}
         busy=${loading}
         card=${true}
         caption="Repositories"

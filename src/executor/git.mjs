@@ -1,5 +1,11 @@
+import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 import { VespiaryError } from '#core/errors.mjs';
-import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import {
+  commandFailure,
+  execFileAsync,
+  minimalEnv,
+  runCommand,
+} from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { ASKPASS_PASSWORD_ENV, WORKFLOW_PERMISSION } from '#git/constants.mjs';
 
@@ -9,7 +15,10 @@ import {
   GIT_TIMEOUTS,
   HARDENED_GIT,
 } from './constants.mjs';
+import { NoRepositoryError } from './git-jail-places.mjs';
+import { jailed, JailError } from './git-jail.mjs';
 
+/** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { GitConfigPair, GitOptions } from './types.d.ts' */
 
 /**
@@ -31,21 +40,29 @@ export const gitEnv = env => {
   return {
     .../** @type {Record<string, string>} */ (Object.fromEntries(kept)),
     GIT_TERMINAL_PROMPT: '0',
+    ...REAL_COMMITS_ENV,
   };
 };
 
 /**
  * @param {string} [root] - Trusted workspace root
- * @returns {GitConfigPair[]} Scoped ownership and hook settings for child processes
+ * @returns {GitConfigPair[]} Scoped ownership and settings for child processes
  */
-export const workspaceConfig = root =>
-  root
+export const workspaceConfig = root => {
+  /** @type {GitConfigPair[]} */
+  const owner = root
     ? [
         ['safe.directory', ''],
         ['safe.directory', root],
-        ['core.hooksPath', '/dev/null'],
       ]
-    : [['core.hooksPath', '/dev/null']];
+    : [];
+  return [
+    ...owner,
+    ['core.hooksPath', '/dev/null'],
+    // Git turns it on by itself once a repository has recorded resolutions.
+    ['rerere.enabled', 'false'],
+  ];
+};
 
 /**
  * git configuration passed through the environment (`GIT_CONFIG_COUNT`,
@@ -156,6 +173,131 @@ export class MergeConflictError extends VespiaryError {
 const succeeded = (code, options) =>
   code === 0 || (options.allowNoMatch && code === 1);
 
+/** Reasons why git was not started. They are no answer of git. @type {WeakSet<object>} */
+const notStarted = new WeakSet();
+
+/** Failures of a git that was stopped before it could answer. @type {WeakSet<object>} */
+const cutOff = new WeakSet();
+
+/**
+ * Tells a git that never started, took too long or was killed from one that
+ * refused.
+ *
+ * @param {unknown} error - Why a command failed
+ * @returns {boolean} Whether git gave no answer
+ */
+export const gaveNoAnswer = error =>
+  notStarted.has(/** @type {Error} */ (error)) ||
+  cutOff.has(/** @type {Error} */ (error));
+
+/**
+ * Puts a command into the jail if it needs to be.
+ *
+ * @param {string[]} args - git's arguments
+ * @param {GitOptions} options - Working directory, environment and timeout
+ */
+const enter = async (args, options) => {
+  try {
+    const jail = await jailed(args, options);
+    return jail;
+  } catch (error) {
+    notStarted.add(/** @type {Error} */ (error));
+    throw error;
+  }
+};
+
+/**
+ * Starts git: in the jail where jobs have a user of their own and can write to
+ * what it works on, else as it is. Every git of the daemon starts here or in
+ * `readGit`.
+ *
+ * @param {string[]} args - git's arguments
+ * @param {GitOptions} options - Working directory, environment and timeout
+ * @returns {Promise<CommandResult>} The exit code and output
+ * @throws {JailError} When the jail does not work. Git never runs without it
+ */
+export const runGit = async (args, options) => {
+  const { cwd, input, env, timeoutMs = GIT_TIMEOUTS.default } = options;
+  let jail;
+  try {
+    jail = await enter(args, options);
+  } catch (error) {
+    if (error instanceof NoRepositoryError) {
+      // What git itself says without a repository.
+      return { code: 128, stdout: '', stderr: `fatal: ${error.message}\n` };
+    }
+    throw error;
+  }
+  if (!jail) {
+    return runCommand('git', args, { cwd, input, env, timeoutMs });
+  }
+  try {
+    const result = await runCommand(jail.command, jail.args, {
+      cwd: jail.cwd,
+      env: jail.env,
+      timeoutMs: jail.timeoutMs,
+      input,
+    });
+    const answer = jail.read(result);
+    if (!jail.finish) {
+      return answer;
+    }
+    const finished = await jail.finish(answer);
+    return finished;
+  } finally {
+    await jail.close();
+  }
+};
+
+/**
+ * Reads bytes from git, which `runGit`'s text would mangle.
+ *
+ * @param {string[]} args - git's arguments
+ * @param {GitOptions & { maxBytes: number }} options - Working directory,
+ * environment, timeout and the most to read
+ * @returns {Promise<Buffer>} git's stdout
+ */
+export const readGit = async (args, options) => {
+  const jail = await enter(args, options);
+  const at = jail ?? { ...options, command: 'git', args };
+  try {
+    const { stdout } = await execFileAsync(at.command, at.args, {
+      cwd: at.cwd,
+      env: at.env,
+      encoding: 'buffer',
+      maxBuffer: options.maxBytes,
+      timeout: at.timeoutMs ?? GIT_TIMEOUTS.default,
+    });
+    return stdout;
+  } finally {
+    await jail?.close();
+  }
+};
+
+/**
+ * What a failed git tells its caller.
+ *
+ * @param {string[]} args - git's arguments
+ * @param {GitOptions} options - Its environment
+ * @param {CommandResult} result - How it ended
+ * @returns {VespiaryError} The error to throw
+ */
+const failed = (args, options, result) => {
+  const password = options.env[ASKPASS_PASSWORD_ENV];
+  const diagnostic = commandFailure(result);
+  if (args.includes('push') || args.includes('ls-remote')) {
+    return new VespiaryError(
+      'E_INTERNAL',
+      `git transport failed: ${refusal(result.stdout, result.stderr || diagnostic, password)}`
+    );
+  }
+  const command = args.find((arg, i) => arg !== '-c' && args[i - 1] !== '-c');
+  return new VespiaryError(
+    'E_INTERNAL',
+    `git ${command ?? ''} failed: ${scrubText(diagnostic, GIT_ERROR_MAX, password)}`
+  );
+};
+
 /**
  * Runs git with an argument array.
  *
@@ -165,12 +307,7 @@ const succeeded = (code, options) =>
  * @throws {VespiaryError} E_INTERNAL with git's stderr on a non-zero exit
  */
 export const git = async (args, options) => {
-  const result = await runCommand('git', args, {
-    cwd: options.cwd,
-    input: options.input,
-    env: options.env,
-    timeoutMs: options.timeoutMs ?? GIT_TIMEOUTS.default,
-  });
+  const result = await runGit(args, options);
   if (succeeded(result.code, options)) {
     return result.stdout;
   }
@@ -195,19 +332,11 @@ export const git = async (args, options) => {
     throw new MergeConflictError(tree, entries.filter(Boolean));
   }
 
-  const password = options.env[ASKPASS_PASSWORD_ENV];
-  const diagnostic = commandFailure(result);
-  if (args.includes('push') || args.includes('ls-remote')) {
-    throw new VespiaryError(
-      'E_INTERNAL',
-      `git transport failed: ${refusal(result.stdout, result.stderr || diagnostic, password)}`
-    );
+  const failure = failed(args, options, result);
+  if (result.code === null) {
+    cutOff.add(failure);
   }
-  const command = args.find((arg, i) => arg !== '-c' && args[i - 1] !== '-c');
-  throw new VespiaryError(
-    'E_INTERNAL',
-    `git ${command ?? ''} failed: ${scrubText(diagnostic, GIT_ERROR_MAX, password)}`
-  );
+  throw failure;
 };
 
 /**
@@ -217,13 +346,20 @@ export const git = async (args, options) => {
  * @param {string[]} args - git's arguments
  * @param {GitOptions} options - Working directory, environment and timeout
  * @returns {Promise<string | null>} git's stdout, or null when it failed
+ * @throws {VespiaryError} When git did not run, which is no answer
  */
 export const gitTry = async (args, options) => {
   try {
     const out = await git(args, options);
 
     return out;
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof JailError ||
+      notStarted.has(/** @type {Error} */ (error))
+    ) {
+      throw error;
+    }
     return null;
   }
 };
@@ -245,6 +381,15 @@ export const gitEnvironmentFrom = baseEnv =>
       ])
     ),
   });
+
+/**
+ * Names a commit by its id alone, never a branch or tag, where Git takes a new
+ * branch's start or what to push.
+ *
+ * @param {string} id - The commit's id
+ * @returns {string} What to hand to Git
+ */
+export const commitById = id => `${id}^{commit}`;
 
 /** @param {string} id - Job
  * @param {string} commit - Saved object

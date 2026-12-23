@@ -1,17 +1,23 @@
 import { useState } from 'preact/hooks';
 
+import { ActionMenu } from '../components/action-menu.mjs';
 import { ActionButton } from '../components/buttons.mjs';
-import { CiChip, KnownChecks, ProjectCi } from '../components/ci.mjs';
+import {
+  BranchCi,
+  KnownChecks,
+  KnownProblems,
+  ProjectCi,
+} from '../components/ci.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
+import { ActionsCell } from '../components/row-actions.mjs';
+import { RowCards } from '../components/row-cards.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import { TruncatedText } from '../components/truncated-text.mjs';
 import {
   ACTIONS_COLUMN,
-  Badge,
   Card,
-  DataTable,
   Empty,
   ErrorNotice,
   Loaded,
@@ -20,7 +26,6 @@ import {
   Time,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
-import { clusterPush, CLUSTER_PUSH_NOTE } from '../lib/branch-push.mjs';
 import { DraftScope, useClearDraft } from '../lib/draft-scope.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -30,6 +35,7 @@ import { toast } from '../lib/toast.mjs';
 import { AddButton } from './projects/add-button.mjs';
 import { EditProject } from './projects/edit-project.mjs';
 import { ImportProject } from './projects/import-dialog.mjs';
+import { OptionsCell } from './projects/options-cell.mjs';
 import {
   ProjectAccount,
   ProjectSource,
@@ -54,7 +60,7 @@ const COLUMNS = [
   'Account',
   'Branch',
   'Options',
-  'Added',
+  { label: 'Added', class: 'wide-only' },
   ACTIONS_COLUMN,
 ];
 
@@ -68,18 +74,7 @@ const COLUMNS = [
  * @returns {Markup} The buttons
  */
 const ProjectActions = ({ project, onEdit, onRemove }) =>
-  html`<div class="row-actions control-row" data-size="small">
-    ${
-      isFileProject(project)
-        ? html`<${ActionButton}
-            class="small"
-            label=${`Pull ${project.name} now`}
-            onClick=${() => pullProject(project)}
-            ><${Icon} name="download" />Pull<//
-          >`
-        : null
-    }
-    <button
+  html`<button
       type="button"
       class="small"
       onClick=${() => onEdit(project)}
@@ -87,13 +82,24 @@ const ProjectActions = ({ project, onEdit, onRemove }) =>
     >
       <${Icon} name="edit" />Edit
     </button>
-    <${ActionButton}
-      class="small icon danger"
-      label=${`Remove ${project.name}`}
-      onClick=${() => onRemove(project)}
-      ><${Icon} name="trash"
-    /><//>
-  </div>`;
+    <${ActionMenu} label=${`More actions for ${project.name}`}>
+      ${
+        isFileProject(project) &&
+        html`<${ActionButton}
+          class="small ghost"
+          label=${`Pull ${project.name} now`}
+          onClick=${() => pullProject(project)}
+          ><${Icon} name="download" />Pull now<//
+        >`
+      }
+      <${ActionButton}
+        class="small ghost danger"
+        label=${`Remove ${project.name}`}
+        opensDialog
+        onClick=${() => onRemove(project)}
+        ><${Icon} name="trash" />Remove<//
+      >
+    <//>`;
 
 /**
  * One project in the projects table, its source's icon before its name and
@@ -117,50 +123,42 @@ const ProjectRow = ({ project, icon, git, onEdit, onRemove }) =>
         >
       </div>
     </th>
-    <td class="small">
+    <td class="small" data-label="Source">
       <${ProjectSource}
         project=${project}
         icon=${icon}
         remote=${git.remotes.get(project.remoteId)}
       />
     </td>
-    <td class="small">
+    <td class="small" data-label="Account">
       <${ProjectAccount}
         row=${git.rows.get(project.id)}
         accounts=${git.accounts}
       />
     </td>
-    <td>
+    <td data-label="Branch">
+      ${project.defaultBranch ? html`<${TruncatedText} text=${project.defaultBranch}><span>${project.defaultBranch}</span><//>` : html`<span class="muted">default</span>`}
       ${
-        (project.ci || project.knownChecks) &&
-        html`<div class="row control-row" data-size="small">
-          <button
-            type="button"
-            class="small"
-            aria-label=${`CI for ${project.name}`}
-            onClick=${() => setQuery({ ci: project.id })}
-          >
-            CI
-          </button>
-          ${project.ci && html`<${CiChip} ci=${project.ci.problem ? { state: 'unknown' } : project.ci.current} />`}
-          ${project.knownChecks > 0 && html`<${Badge} tone="warn" plain>${project.knownChecks} known ${project.knownChecks === 1 ? 'problem' : 'problems'}<//>`}
+        (project.ci?.settings.observe || project.knownChecks > 0) &&
+        html`<div class="row branch-state">
+          <${BranchCi}
+            project=${project}
+            onOpen=${() => setQuery({ ci: project.id })}
+          />
+          <${KnownProblems}
+            project=${project}
+            onOpen=${() => setQuery({ problems: project.id })}
+          />
         </div>`
       }
-      ${project.defaultBranch ? html`<${TruncatedText} text=${project.defaultBranch}><span>${project.defaultBranch}</span><//>` : html`<span class="muted">default</span>`}
     </td>
-    <td>
-      <div class="row control-row">
-        ${project.pushBranches || clusterPush(project.sourceKind) ? html`<${Badge} tone="info" plain=${true}>${clusterPush(project.sourceKind) ? CLUSTER_PUSH_NOTE : 'pushes branches'}<//>` : !isFileProject(project) && html`<span class="muted small">Branches stay local. Pushing is off by default without verified write access.</span>`}
-        ${project.setupCommand ? html`<${Badge} plain=${true} detail=${html`<code>${project.setupCommand}</code>`}>setup command<//>` : null}
-        ${project.labels.map((/** @type {string} */ label) => html`<${Badge} plain=${true}>${label}<//>`)}
-      </div>
-    </td>
-    <td class="small">
+    <${OptionsCell} project=${project} />
+    <td class="small nowrap wide-only" data-label="Added">
       <${Time} at=${project.createdAt} />
     </td>
-    <td class="actions-cell">
+    <${ActionsCell}>
       ${isAdmin() ? html`<${ProjectActions} project=${project} onEdit=${onEdit} onRemove=${onRemove} />` : null}
-    </td>
+    <//>
   </tr>`;
 
 /**
@@ -343,8 +341,9 @@ const ProjectsPanel = () => {
       empty=${!projects.loading && list.length === 0}
       fallback=${selected ? html`<${Empty} title="Project unavailable" />` : html`<${Card}><${Empty} title="No projects yet">Import a git repository, a local folder, or a folder on an SFTP server or Samba share to start queueing work.<//><//>`}
     >
-      <${DataTable}
+      <${RowCards}
         busy=${projects.loading}
+        class="projects-table"
         card=${true}
         caption="Projects"
         columns=${COLUMNS}
@@ -352,7 +351,7 @@ const ProjectsPanel = () => {
         ${list.map(project => html`<${ProjectRow} project=${project} icon=${iconOf(project)} git=${git} onEdit=${setEditing} onRemove=${remove} />`)}
       <//>
     <//>
-    <${CiDialog} list=${list} />
+    <${CiDialogs} list=${list} />
     <${DraftedDialogs}
       adding=${adding}
       editing=${target}
@@ -412,19 +411,26 @@ export const ProjectsPage = () => {
     </div>`;
 };
 
-/** @param {{list:any[]}} props - Visible projects */
-function CiDialog({ list }) {
-  const selected = list.find(
-    p => (p.ci || p.knownChecks) && p.id === location.value.query.get('ci')
-  );
+/** The runs or the known problems of one project, by the page's address.
+ * @param {{list:any[]}} props - Visible projects */
+function CiDialogs({ list }) {
+  const { query } = location.value;
+  const runs = list.find(p => p.ci && p.id === query.get('ci'));
+  const failing = list.find(p => p.id === query.get('problems'));
   return html`
     <${Modal}
-      open=${Boolean(selected)}
-      title=${`CI · ${selected?.name ?? ''}`}
+      open=${Boolean(runs)}
+      title=${`CI · ${runs?.name ?? ''}`}
       onClose=${() => setQuery({ ci: null })}
     >
-      ${selected?.ci && html`<${ProjectCi} project=${selected} />`}
-      ${selected?.knownChecks > 0 && html`<${KnownChecks} project=${selected} />`}
+      ${runs && html`<${ProjectCi} project=${runs} />`}
+    <//>
+    <${Modal}
+      open=${Boolean(failing)}
+      title=${`Known problems · ${failing?.name ?? ''}`}
+      onClose=${() => setQuery({ problems: null })}
+    >
+      ${failing && html`<${KnownChecks} project=${failing} />`}
     <//>
   `;
 }

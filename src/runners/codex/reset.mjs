@@ -97,8 +97,8 @@ const resetInstance = async (deps, layout, { n, started }) => {
     await deps.files.remove(join(layout.config(n), name));
   }
 
-  await deps.files.remove(layout.loginOut(n));
-  await deps.files.remove(layout.pairOut(n));
+  await deps.files.clear(layout.loginOut(n));
+  await deps.files.clear(layout.pairOut(n));
   await deps.files.remove(join(layout.config(n), OWNER_FILE));
 
   return true;

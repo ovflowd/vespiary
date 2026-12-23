@@ -26,7 +26,7 @@ const centre = element => {
  * @param {Element} beside - Heading or pause button
  */
 export const expectLiveAlignment = async (root, beside) => {
-  const badge = root.querySelector('button.live-indicator');
+  const badge = root.querySelector('.live-badge');
   const dot = badge?.querySelector('.live-dot');
   if (!badge || !dot) {
     throw new Error('Missing live badge or dot');

@@ -39,6 +39,14 @@ export class SignInWatch {
    */
   untried = false;
 
+  /**
+   * The account someone signed in outside the session while it waited for that
+   * login, so there is no need to see that its screen outlives the new login.
+   *
+   * @type {string | null}
+   */
+  signedIn = null;
+
   /** @param {OrchestratorRuntime} runtime - The shared runtime */
   constructor(runtime) {
     this.runtime = runtime;
@@ -55,6 +63,7 @@ export class SignInWatch {
     this.#adopted = adopted;
     this.#since = 0;
     this.untried = false;
+    this.signedIn = null;
     const accounts = await this.runtime.services.accounts.list();
     const own = accounts.find(account => account.id === accountId);
     this.#key = own?.secret.fingerprint;
@@ -86,6 +95,7 @@ export class SignInWatch {
     }
     if (view.screen !== 'login') {
       this.#newLogin = null;
+      this.signedIn = null;
       return { ...observation, accountReady: false };
     }
 
@@ -109,6 +119,7 @@ export class SignInWatch {
     return {
       ...observation,
       accountReady,
+      signedIn: this.signedIn !== null,
       account: account && {
         id: account.id,
         cli: runtime.getProvider(session.provider).label,
@@ -178,7 +189,7 @@ export class SignInWatch {
     if (account?.id !== own.id) {
       return false;
     }
-    if (this.untried) {
+    if (this.untried || this.signedIn === own.id) {
       return true;
     }
     if (own.authKind !== 'cli_login') {

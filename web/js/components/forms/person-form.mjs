@@ -5,6 +5,7 @@ import {
   PERSON_ROLES,
   ROLE_ACTIONS,
 } from '../../lib/constants.mjs';
+import { sentenceCase } from '../../lib/format.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
@@ -107,7 +108,7 @@ const PermissionsField = ({ roles, permissions, onChange, form }) => {
         ? html`${PERSON_ACTIONS.map(
               action =>
                 html`<${CheckField}
-                  label=${action}
+                  label=${sentenceCase(action)}
                   checked=${permissions.actions.includes(action)}
                   onChange=${(/** @type {boolean} */ on) => patch({ actions: toggled(permissions.actions, action, on) })}
                   hint=${ACTION_HINTS[action]}
@@ -164,7 +165,7 @@ export const RolesField = ({ roles, onChange, error }) => {
     ${PERSON_ROLES.map(
       role =>
         html`<${CheckField}
-          label=${role}
+          label=${sentenceCase(role)}
           checked=${roles.includes(role)}
           onChange=${(/** @type {boolean} */ on) => toggle(role, on)}
           hint=${ROLE_HINTS[role]}
@@ -288,7 +289,7 @@ export const PersonForm = ({
   const { set } = edits;
   const form = usePersonSubmit(edits, person, onDone);
 
-  return html`<form class="form" onSubmit=${form.onSubmit}>
+  return html`<form class="form person-form" onSubmit=${form.onSubmit}>
     <${TextField}
       label="Name"
       value=${draft.name}

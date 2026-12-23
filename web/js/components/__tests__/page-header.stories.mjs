@@ -90,11 +90,10 @@ export const ControlRows = {
       const controls = row.querySelectorAll(
         ':scope > button:not(.badge), select, .filter-chip'
       );
-      const heights = Array.from(
-        controls,
-        item => item.getBoundingClientRect().height
-      );
-      await expect(getComputedStyle(row).alignItems).toBe('center');
+      // A phone folds the filters away, a desktop has no button for that.
+      const heights = Array.from(controls)
+        .filter(item => item.checkVisibility())
+        .map(item => item.getBoundingClientRect().height);
       await expect(heights.length).toBeGreaterThan(0);
       await expect(new Set(heights).size).toBe(1);
       sizes.add(heights[0]);

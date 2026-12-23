@@ -70,15 +70,16 @@ function Details({ reason, node }) {
   const parts = reason.split(/(\b(?:[jn]_[a-z0-9]{10,}|[0-9a-f]{40,64})\b)/gi);
   return html`<${Disclosure} label="Details">
     <pre>
-${parts.map((part, i) => (i % 2 ? html`<code>${node?.id === part ? node.name : part.slice(0, 9)}</code><${CopyButton} compact text=${part} label=${`Copy ${part.slice(0, 9)}`} />` : part))}</pre>
+${parts.map((part, i) => (i % 2 ? html`<code>${node?.id === part ? node.name : part.slice(0, 9)}</code>` : part))}</pre>
     <${CopyButton} text=${reason} label="Copy details" />
   <//>`;
 }
 
 /** @param {{job:any,owner:boolean,publish:boolean,reload:()=>void}} props - Loop diagnostic */
 export function ReviewProblem({ job, owner, publish, reload }) {
-  const { reason } = job.autopilot;
-  if (!reason) {
+  const { reason, status: phase } = job.autopilot;
+  // The card already says why it stopped.
+  if (!reason || phase === 'stopped') {
     return null;
   }
   if (publish) {

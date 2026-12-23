@@ -9,6 +9,7 @@ import { fileAfterLoop } from './followup-filing.mjs';
 import { policyFor } from './policy.mjs';
 import {
   activeSeries,
+  endedByOwner,
   freshAfterLoop,
   transition,
   withdrawOwnerRequest,
@@ -139,13 +140,12 @@ export async function attachReview(deps, root, work, id) {
   ) {
     return;
   }
-  const ownerStopped = await withdrawOwnerRequest(deps, data);
-  if (ownerStopped) {
+  const answer = await withdrawOwnerRequest(deps, data);
+  if (answer) {
+    const { reason, message } = endedByOwner(answer);
     delete data.pausedFrom;
-    await transition(deps, toJob(root), 'stopped', {
-      data,
-      message: 'Owner decision cancelled, expired or stale.',
-    });
+    data.reason = reason;
+    await transition(deps, toJob(root), 'stopped', { data, message });
     return;
   }
   delete data.approvedSha;

@@ -31,8 +31,10 @@ import { runGitSign } from '#git/sign-client.mjs';
 import { signForJob } from '#git/signing.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { SIGNATURE_PREFIX } from '#security/constants.mjs';
+import { ensureSigningKey } from '#security/signer-setup.mjs';
+import { serveSigner } from '#security/signer.mjs';
 import { createTestServices } from '#test/services.mjs';
-import { socketRoot } from '#test/socket.mjs';
+import { socketPath, socketRoot } from '#test/socket.mjs';
 
 /** Armored replies for the signing shim. */
 const PGP_SIGNATURE =
@@ -157,6 +159,76 @@ describe('git signing keys', () => {
     );
     const audit = await t.services.audit.list({ action: 'git.sign' });
     assert.equal(audit.length, 1);
+  });
+
+  it("lends the primary's signer only to candidates of the merge queue", async test => {
+    await using t = await createTestServices();
+    const { home } = t.paths;
+    const key = await ensureSigningKey({
+      keyDir: join(home, 'keys'),
+      comment: 'primary',
+    });
+    const socket = socketPath(home, 'run', 'sign.sock');
+    const signer = await serveSigner({ socket, keyFile: key.keyFile });
+    test.after(() => signer.close());
+    const project = await t.services.projects.create({
+      name: 'web',
+      sourceKind: 'git',
+      source: 'https://github.com/acme/web',
+    });
+    const other = await generateSshKey(tools, 'other');
+    const profile = /** @type {const} */ ({
+      userName: 'Bot',
+      userEmail: 'bot@example.com',
+      signing: 'signer',
+      signerSocket: socket,
+    });
+    const { publicKey } = key;
+    await t.services.git.createProfile({
+      ...profile,
+      name: 'bot',
+      publicKey,
+      isDefault: true,
+    });
+    /** @param {string} by - Who queues the job
+     * @param {Record<string,unknown>} metadata - What it is for */
+    const sign = async (by, metadata) => {
+      await t.services.queue.enqueue(
+        { project: 'web', title: 'x', prompt: 'y', metadata },
+        { by }
+      );
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      return signForJob(
+        { services: t.services },
+        { jobId: String(leased?.id), format: 'ssh', data: Buffer.from('x') }
+      );
+    };
+    const candidate = {
+      deterministic: true,
+      requireSignature: true,
+      mergeHead: 'a'.repeat(40),
+    };
+    const refused = /no git profile that signs/;
+    await assert.rejects(sign('test', candidate), refused);
+    for (const lacking of ['deterministic', 'requireSignature']) {
+      await assert.rejects(
+        sign('merge-queue', { ...candidate, [lacking]: undefined }),
+        refused,
+        lacking
+      );
+    }
+    const signed = await sign('merge-queue', candidate);
+    assert.match(signed.signature, /SSH SIGNATURE/);
+    const { id } = await t.services.git.createProfile({
+      ...profile,
+      name: 'other',
+      publicKey: other.publicKey,
+    });
+    await t.services.git.setMapping(project.id, { profileId: id });
+    await assert.rejects(
+      sign('merge-queue', candidate),
+      /primary's signer holds another key than the git profile other/
+    );
   });
 });
 

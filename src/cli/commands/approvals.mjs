@@ -1,3 +1,5 @@
+import { changeLines } from '#web/lib/landing-change.mjs';
+
 import { choice, enc, intArg } from '../arguments.mjs';
 import { APPROVAL_STATES } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
@@ -34,6 +36,13 @@ const APPROVAL_COLUMNS = [
   { key: 'expires', get: expiresCell },
   { key: 'summary', max: 70 },
 ];
+
+/** @param {{ref:string,landingDenied?:string}[]} rows - Listed approvals
+ * @returns {string[]} Why some of them cannot be approved from here */
+const landingLines = rows =>
+  rows.flatMap(({ ref, landingDenied }) =>
+    landingDenied ? [`${ref}: ${landingDenied}`] : []
+  );
 
 /** @param {Io} io - Streams and environment
  * @param {Command} approvals - Parent command */
@@ -95,11 +104,12 @@ export const registerApprovalCommands = (io, program) => {
       limit: ctx.opts.limit,
     });
 
-    ctx.out.result(body, data =>
+    ctx.out.result(body, data => {
       ctx.out.table(data.approvals, APPROVAL_COLUMNS, {
         empty: 'no approvals',
-      })
-    );
+      });
+      landingLines(data.approvals).forEach(line => ctx.out.line(line));
+    });
   });
 
   const show = approvals
@@ -111,7 +121,13 @@ export const registerApprovalCommands = (io, program) => {
     const client = await ctx.client();
     const approval = await client.get(`/approvals/${enc(ref)}`);
 
-    ctx.out.result(approval);
+    ctx.out.result(approval, data => {
+      ctx.out.yaml(data);
+
+      for (const line of changeLines(data)) {
+        ctx.out.line(line);
+      }
+    });
   });
 
   registerChoose(io, approvals);

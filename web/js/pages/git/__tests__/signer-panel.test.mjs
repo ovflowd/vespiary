@@ -52,10 +52,7 @@ describe('SignerState', () => {
     const link = nodes.find(node => node.type === 'a');
     assert.equal(link.props.class, 'setting-link');
     assert.equal(link.props.href, '#/settings/executor');
-    assert.match(
-      nodes.find(node => node.props.children === link)?.props.content,
-      /executor\.signing/
-    );
+    assert.doesNotMatch(JSON.stringify(nodes), /executor\.signing/);
   });
 
   it('drops the detail line when it only repeats the badge', () => {

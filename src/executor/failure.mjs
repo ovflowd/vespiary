@@ -1,3 +1,5 @@
+import { basename } from 'node:path';
+
 import { readTail } from '#core/fs.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { redactUserinfo } from '#core/url.mjs';
@@ -73,6 +75,27 @@ const describeExit = (status, tail) => {
 };
 
 /**
+ * Why there is no status that counts.
+ *
+ * @param {TrackedJob} item - The job
+ * @returns {string} The reason
+ */
+const missingStatus = ({ statusProblem }) =>
+  statusProblem ??
+  'the process of this job ended without a result (crash, out of memory or restart)';
+
+/**
+ * Whether the job ran for too long. While the daemon is down, and for checks,
+ * its wrapper enforces the limit.
+ *
+ * @param {Pick<TrackedJob, 'stopping'>} item - The job
+ * @param {JobStatus | null} status - Its status, if it left one
+ * @returns {boolean} True once either stopped it
+ */
+export const timedOut = ({ stopping }, status) =>
+  stopping === 'timeout' || status?.reason === 'timeout';
+
+/**
  * Why a job failed, for the queue and the operator.
  *
  * @param {TrackedJob} item - The job
@@ -92,12 +115,12 @@ export const describeFailure = (item, status, rawTail) => {
   if (item.stopping === 'memory-pause') {
     return 'memory pressure persisted for one minute while the job was paused';
   }
-  if (item.stopping === 'timeout') {
+  if (timedOut(item, status)) {
     return `timed out after ${item.state.timeoutMin} min (swarm.jobTimeoutMin)`;
   }
 
   if (!status) {
-    return `the agent process died without writing a status (crash, OOM or reboot)${withTail}`;
+    return `${missingStatus(item)}${withTail}`;
   }
 
   if (status.reason === 'provider-config') {
@@ -135,13 +158,27 @@ export const describeFailure = (item, status, rawTail) => {
 };
 
 /**
- * The last lines of a log, as much as a failure quotes.
+ * The last lines of a log, as much as a failure quotes. A job can close its
+ * logs to the daemon: its failure counts all the same.
  *
  * @param {string} path - The log
- * @returns {Promise<{ text: string }>} Its last lines
+ * @returns {Promise<{ text: string, unreadable?: string }>} Its last lines. For
+ * a log that cannot be read, a text that says so, its name and why
  */
-const tail = path =>
-  readTail(path, STDERR_TAIL.lines, { maxBytes: STDERR_TAIL.maxBytes });
+const tail = async path => {
+  try {
+    const { text } = await readTail(path, STDERR_TAIL.lines, {
+      maxBytes: STDERR_TAIL.maxBytes,
+    });
+
+    return { text };
+  } catch (error) {
+    const { code } = /** @type {NodeJS.ErrnoException} */ (error);
+    const unreadable = `${basename(path)} (${code})`;
+
+    return { text: `its ${unreadable} could not be read`, unreadable };
+  }
+};
 
 /**
  * The end of the log a failure quotes: the setup log when setup failed, or
@@ -151,7 +188,7 @@ const tail = path =>
  * @param {{ setup: string, stderr: string }} files - The job's files
  * @param {JobStatus | null} status - Its status, or null when the wrapper died
  * without one
- * @returns {Promise<{ text: string }>} The log's last lines
+ * @returns {ReturnType<typeof tail>} The log's last lines
  */
 export const failureLog = async (files, status) => {
   if (status?.reason === 'setup-error') {
@@ -163,7 +200,7 @@ export const failureLog = async (files, status) => {
     const last = setup.text.trimEnd().split('\n').at(-1) ?? '';
     const finished =
       last.startsWith('[vespiary] ') && !last.startsWith('[vespiary] setup: ');
-    if (last && !finished) {
+    if (setup.unreadable || (last && !finished)) {
       return setup;
     }
   }

@@ -10,17 +10,19 @@ import {
   integrateBase,
   stageResolution,
 } from './base-freshness.mjs';
-import { mergeBases } from './branches.mjs';
+import { mergeBases, resolveCommit } from './branches.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { finalizeWorkspace } from './finalize.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { loadMerge } from './merge-work.mjs';
 import {
   assertLockedDown,
+  assertStillLockedDown,
   lockDown,
   repairRepo,
   snapshotRepo,
 } from './repo-guard.mjs';
+import { TRACKING } from './tracking-refs.mjs';
 import { createWorkspaceContext } from './workspace-context.mjs';
 import {
   addWorktree,
@@ -103,11 +105,22 @@ const gitWorkspace = async (context, job, project, auth) => {
     await loadFiles(context, repoDir, commits, auth);
   }
 
+  const { defaultBranch } = project;
+  let defaultTip = null;
+  if (defaultBranch) {
+    defaultTip = await resolveCommit(
+      context,
+      repoDir,
+      `${TRACKING}${defaultBranch}`
+    );
+  }
+
   return {
     cwd: worktree,
     root: worktree,
     isGit: true,
     remote: true,
+    defaultTip,
     repoDir,
     commonDir,
     ...added,
@@ -281,6 +294,7 @@ export const createWorkspaceManager = deps => {
         if (workspace.remote) {
           await syncClone(context, project, auth);
         }
+        await assertStillLockedDown(context, workspace);
         if (job.mode === 'rw' && !isIntegration(job)) {
           await stageResolution(context, workspace, job.id);
         }
@@ -301,7 +315,9 @@ export const createWorkspaceManager = deps => {
      * @returns {ReturnType<typeof compareTarget>} The target commit it was
      * checked on, and its conflicts
      */
-    compareTarget(workspace, job, target) {
+    async compareTarget(workspace, job, target) {
+      await assertStillLockedDown(context, workspace);
+
       return compareTarget(context, workspace, job, target);
     },
 

@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import { SchemaForm } from '../../components/schema-form.mjs';
-import { TabBar, TabLabel } from '../../components/tab-bar.mjs';
-import { TabPanel } from '../../components/tabs.mjs';
+import { TabLabel } from '../../components/tab-bar.mjs';
+import { TabPanel, Tabs } from '../../components/tabs.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   hostsSuffix,
@@ -10,6 +10,7 @@ import {
   useNodes,
 } from '../../lib/provider-hosts.mjs';
 import { navigate } from '../../lib/router.mjs';
+import { settingName } from '../../lib/setting-names.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
 import {
   entryForm,
@@ -37,10 +38,11 @@ const EntryTabs = ({ section, entries, open, counts, query, nodes }) => {
   const dirty = useDraftBadges('settings');
   const tabs = entries.map(key => {
     const count = counts.get(key) ?? 0;
-    const name = `${humanize(key)}${hostsSuffix(key, nodes)}`;
+    const name = `${settingName(`${section}.${key}`)}${hostsSuffix(key, nodes)}`;
     const unsaved = dirty(section, key);
     return {
       id: `${section}-${key}`,
+      text: name,
       label:
         count || unsaved
           ? html`<${TabLabel} name=${name}>
@@ -58,7 +60,8 @@ const EntryTabs = ({ section, entries, open, counts, query, nodes }) => {
       keepFocus: true,
     });
 
-  return html`<${TabBar}
+  return html`<${Tabs}
+    primary
     label=${humanize(section)}
     tabs=${tabs}
     value=${`${section}-${open}`}

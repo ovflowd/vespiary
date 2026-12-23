@@ -240,7 +240,7 @@ describe('gate hook', () => {
       'gh pr merge 2': { state: 'denied', decidedBy: 'bob' },
       'gh pr merge 3': { state: 'expired' },
       'gh pr merge 4': { state: 'pending' },
-      'kubectl delete ns x': { state: 'approved', decidedBy: 'alice' },
+      'kubectl delete ns x': { state: 'approved', decidedBy: 'token:ops' },
     };
     /** @type {Awaited<ReturnType<typeof startFakeApi>>} */
     let api;
@@ -328,7 +328,9 @@ describe('gate hook', () => {
 
     it('applies configured extra ask patterns through the same round trip', async () => {
       const result = await run('kubectl delete ns x');
-      assert.equal(decisionOf(result.stdout).permissionDecision, 'allow');
+      const output = decisionOf(result.stdout);
+      assert.equal(output.permissionDecision, 'allow');
+      assert.match(output.permissionDecisionReason, /^Approved by ops \(ref/);
     });
 
     /** @type {[string, string, RegExp][]} */

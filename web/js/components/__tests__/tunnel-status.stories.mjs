@@ -1,4 +1,4 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import {
@@ -69,26 +69,21 @@ export default {
 export const Connected = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const badge = canvas.getByRole('button', {
-      name: /Connected · round trip 23 ms/,
-    });
-    const tip = /** @type {HTMLElement} */ (
-      document.getElementById(badge.getAttribute('aria-describedby') ?? '')
+    const badge = /** @type {HTMLElement} */ (
+      canvas.getByText('Connected').closest('.badge')
     );
-
-    await expect(tip).toHaveTextContent(
-      /Latency is the last ping's round trip/
-    );
-    await userEvent.tab();
-    await expect(badge).toHaveFocus();
-    await waitFor(() => expect(tip).toBeVisible());
+    await expect(badge).toHaveTextContent(/^Connected· round trip 23 ms, Up/);
+    await userEvent.hover(badge);
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent(/the last ping's round trip/);
   },
 };
 
 /**
  * Every state a node card shows. Down warns only for a tunnel the primary
  * saw since it started on a node that is not asleep: one never seen may poll
- * over HTTPS on purpose, and an asleep node only shares files.
+ * over HTTPS on purpose, and an asleep node only shares files. Each says so
+ * in its own words, not by its colour alone.
  *
  * @type {StoryObj<typeof TunnelBadge>}
  */
@@ -123,19 +118,11 @@ export const States = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await expect(
-      canvas.getByRole('button', { name: /^Connected$/ })
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole('button', { name: /Reconnecting/ })
-    ).toBeVisible();
-
-    const down = canvas.getAllByRole('button', { name: 'Down' });
-
-    await expect(down).toHaveLength(3);
-    await expect(down[0]).toHaveClass('warn');
-    await expect(down[1]).not.toHaveClass('warn');
-    await expect(down[2]).not.toHaveClass('warn');
+    await expect(canvas.getAllByText('Connected')).toHaveLength(2);
+    await expect(canvas.getByText('Reconnecting')).toHaveClass('warn');
+    await expect(canvas.getByText('Down')).toHaveClass('warn');
+    await expect(canvas.getByText('No tunnel')).not.toHaveClass('warn');
+    await expect(canvas.getByText('Asleep')).not.toHaveClass('warn');
   },
 };
 
@@ -157,12 +144,14 @@ export const Details = {
     await expect(
       canvas.getByText('23 ms · avg 21 ms · p95 38 ms')
     ).toBeVisible();
+    await expect(canvas.getByText('Missed pong')).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: /Missed pong/ })
+      canvas.getByRole('rowheader', { name: /^POST \/cluster\/lease/ })
     ).toBeVisible();
-    await expect(
-      canvas.getByRole('cell', { name: /^POST \/cluster\/lease/ })
-    ).toBeVisible();
+    // No word breaks in the middle.
+    for (const call of canvasElement.querySelectorAll('tbody code')) {
+      await expect(call.getClientRects()).toHaveLength(1);
+    }
   },
 };
 
@@ -263,11 +252,8 @@ export const Reasons = {
     </div>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const badge = canvas.getByRole('button', { name: 'Something new' });
-    const tip = /** @type {HTMLElement} */ (
-      document.getElementById(badge.getAttribute('aria-describedby') ?? '')
+    await expect(canvas.getByText('Something new')).toHaveTextContent(
+      /does not name/
     );
-
-    await expect(tip).toHaveTextContent(/does not name/);
   },
 };

@@ -1,6 +1,6 @@
 import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
 import { SECOND_MS } from '#core/constants.mjs';
-import { every } from '#core/schedule.mjs';
+import { every, stopTimers } from '#core/schedule.mjs';
 
 import { readCodexManifest } from './codex/manifest.mjs';
 import { MESSAGE_RETENTION_MS } from './constants.mjs';
@@ -155,13 +155,10 @@ export const createRunnersModule = (options = {}) => {
      * @returns {Promise<void>}
      */
     async stop() {
-      for (const timer of timers) {
-        clearInterval(timer);
-      }
-
-      timers = [];
       unsubscribe?.();
       unsubscribe = undefined;
+      await stopTimers(timers);
+      timers = [];
     },
 
     /**

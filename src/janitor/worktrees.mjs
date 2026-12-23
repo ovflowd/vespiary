@@ -3,6 +3,8 @@ import { basename, join } from 'node:path';
 import { HOUR_MS } from '#core/constants.mjs';
 import { lstatOrNull, pathExists } from '#core/fs.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
+import { hasJail } from '#executor/git-jail.mjs';
+import { assertLockedDown } from '#executor/repo-guard.mjs';
 
 import {
   inUse,
@@ -56,6 +58,34 @@ const projectRepositories = async ({ services, paths }, git) => {
 };
 
 /**
+ * Whether a submodule is checked out in a worktree. An agent can write the
+ * config of its repository, which names programs, so git never looks in there.
+ *
+ * @param {string} dir - The worktree
+ * @param {Parameters<CommandRunner>[1]} pinned - How to run git on it
+ * @param {CommandRunner} git - Runs git
+ * @returns {Promise<boolean>} True also when git cannot tell
+ */
+const hasSubmodule = async (dir, pinned, git) => {
+  const tree = await git(
+    [...HARDENED_GIT, 'ls-tree', '-r', '-d', '-z', 'HEAD'],
+    pinned
+  );
+  for (const entry of tree.stdout.split('\0')) {
+    if (entry.startsWith('160000 ')) {
+      const path = entry.slice(entry.indexOf('\t') + 1);
+      const repository = await lstatOrNull(join(dir, path, '.git'));
+      // A name that is not UTF-8 is not the one on disk.
+      if (repository || path.includes('\uFFFD')) {
+        return true;
+      }
+    }
+  }
+
+  return tree.code !== 0;
+};
+
+/**
  * The git dir a project's worktrees belong to: the project's repository, else a
  * clone left in repos/.
  *
@@ -78,9 +108,44 @@ const commonDirOf = async ({ paths }, projectDir, repos) => {
 };
 
 /**
- * Why a registered worktree must stay, asking git with its git dirs pinned: it
- * is not registered, locked, dirty, or its HEAD is on no branch or tag.
+ * Why git may not run on a repository's worktrees: with a separate agent user,
+ * an agent could set what it runs there.
  *
+ * @param {JanitorPass} pass - The running pass
+ * @param {string} commonDir - The repository's git dir
+ * @param {CommandRunner} git - Runs git
+ * @returns {Promise<string | null>} The reason, or null when it may
+ */
+const refusal = async ({ isolated }, commonDir, git) => {
+  if (!isolated) {
+    return null;
+  }
+
+  const context = {
+    env: {},
+    /** @param {string[]} args - git's arguments */
+    probe: async args => {
+      const { code, stdout } = await git([...HARDENED_GIT, ...args]);
+
+      return code === 0 ? stdout : null;
+    },
+  };
+
+  try {
+    await assertLockedDown(context, commonDir);
+
+    return null;
+  } catch (error) {
+    return /** @type {Error} */ (error).message;
+  }
+};
+
+/**
+ * Why a registered worktree must stay, asking git with its git dirs pinned: it
+ * is not registered, locked, dirty, its HEAD is on no branch or tag, or git may
+ * not run there.
+ *
+ * @param {JanitorPass} pass - The running pass
  * @param {object} worktree - The worktree
  * @param {string} worktree.dir - Its directory
  * @param {string} worktree.commonDir - Its repository's git dir
@@ -88,7 +153,7 @@ const commonDirOf = async ({ paths }, projectDir, repos) => {
  * @returns {Promise<string | null>} The reason to keep it, or null when it may
  * go
  */
-const keepReason = async ({ dir, commonDir }, git) => {
+const keepReason = async (pass, { dir, commonDir }, git) => {
   const gitDir = join(commonDir, 'worktrees', basename(dir));
   const registered = await isDirectory(gitDir);
   if (!registered) {
@@ -100,17 +165,30 @@ const keepReason = async ({ dir, commonDir }, git) => {
     return 'kept: locked';
   }
 
+  const refused = await refusal(pass, commonDir, git);
+  if (refused) {
+    return `kept: ${refused}`;
+  }
+
   const pinned = {
     cwd: dir,
     env: { GIT_DIR: gitDir, GIT_COMMON_DIR: commonDir, GIT_WORK_TREE: dir },
   };
-  const status = await git([...HARDENED_GIT, 'status', '--porcelain'], pinned);
+  const status = await git(
+    [...HARDENED_GIT, 'status', '--porcelain', '--ignore-submodules=dirty'],
+    pinned
+  );
   if (status.code !== 0) {
     return 'kept: git status failed';
   }
 
   if (status.stdout.trim()) {
     return 'kept: uncommitted changes';
+  }
+
+  const unchecked = await hasSubmodule(dir, pinned, git);
+  if (unchecked) {
+    return 'kept: a submodule may have uncommitted changes';
   }
 
   const refs = await git(
@@ -201,7 +279,7 @@ const cleanWorktree = async (pass, { dir, commonDir }, git) => {
     return false;
   }
 
-  const reason = await keepReason({ dir, commonDir }, git);
+  const reason = await keepReason(pass, { dir, commonDir }, git);
   if (reason) {
     keep(pass, { ...entry, note: reason });
 
@@ -228,8 +306,8 @@ const cleanWorktree = async (pass, { dir, commonDir }, git) => {
  * @returns {Promise<void>}
  */
 export const cleanWorktrees = async (pass, git) => {
-  /** @type {Set<string>} */
-  const pruned = new Set();
+  /** @type {Map<string, string[]>} */
+  const removals = new Map();
   const repos = await projectRepositories(pass, git);
   const projectDirs = await listDirs(pass.paths.worktreesDir);
   for (const projectDir of projectDirs) {
@@ -238,14 +316,21 @@ export const cleanWorktrees = async (pass, git) => {
     for (const dir of dirs) {
       const removed = await cleanWorktree(pass, { dir, commonDir }, git);
       if (removed && commonDir) {
-        pruned.add(commonDir);
+        removals.set(commonDir, [...(removals.get(commonDir) ?? []), dir]);
       }
     }
   }
 
-  for (const commonDir of pruned) {
-    await git([...HARDENED_GIT, 'worktree', 'prune'], {
-      env: { GIT_DIR: commonDir, GIT_COMMON_DIR: commonDir },
-    });
+  // In the jail git does not see the other worktrees, and would prune them too.
+  const jailed = hasJail(pass.paths);
+  for (const [commonDir, dirs] of removals) {
+    const refused = await refusal(pass, commonDir, git);
+    const env = { GIT_DIR: commonDir, GIT_COMMON_DIR: commonDir };
+    const commands = jailed
+      ? dirs.map(dir => ['remove', '--force', '--', dir])
+      : [['prune']];
+    for (const command of refused ? [] : commands) {
+      await git([...HARDENED_GIT, 'worktree', ...command], { env });
+    }
   }
 };

@@ -31,6 +31,7 @@ describe('perplexity', () => {
       'perplexity-agent/perplexity/kimi-k3'
     );
     const providers = defaultSettings().providers;
+    providers.perplexity.enabled = true;
     assert.equal(
       roleProblem('perplexity', {
         role: 'swarm',
@@ -44,6 +45,7 @@ describe('perplexity', () => {
 
   it("lets the orchestrator's own Agent API model decide, over the provider's Sonar default", () => {
     const providers = defaultSettings().providers;
+    providers.perplexity.enabled = true;
     const query = {
       role: /** @type {const} */ ('orchestrator'),
       mode: /** @type {const} */ ('headless'),
@@ -61,6 +63,7 @@ describe('perplexity', () => {
       /cannot call tools/
     );
     const all = defaultSettings();
+    all.providers.perplexity.enabled = true;
     all.orchestrator.provider = 'perplexity';
     all.orchestrator.model = 'anthropic/claude-sonnet-5';
     all.orchestrator.mode = 'headless';
@@ -69,6 +72,7 @@ describe('perplexity', () => {
 
   it('refuses roles a tool-less Sonar model cannot do', () => {
     const providers = defaultSettings().providers;
+    providers.perplexity.enabled = true;
     assert.ok(
       roleProblem('perplexity', {
         role: 'orchestrator',

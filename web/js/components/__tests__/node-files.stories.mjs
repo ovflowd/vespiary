@@ -9,7 +9,7 @@ import { SetupSteps } from '../setup-steps.mjs';
 
 const NODE = {
   id: 'satellite',
-  name: 'ANGELTHESIS',
+  name: 'office',
   role: 'satellite',
   tunnel: { connected: true },
   supported: ['files'],
@@ -20,7 +20,15 @@ const SHARE = {
     platform: 'linux',
     usedToday: 0,
     limits: { maxBytesPerDay: 10485760, inboxQuotaBytes: 1048576 },
-    roots: [{ name: 'papers', mode: 'read', maxFileBytes: 1048576 }],
+    roots: [
+      { name: 'papers', mode: 'read', maxFileBytes: 1048576 },
+      {
+        name: 'outbox',
+        mode: 'outbox',
+        maxFileBytes: 26214400,
+        problem: 'The folder does not exist.',
+      },
+    ],
   },
   policy: {
     outboxFetch: 'auto',
@@ -92,7 +100,9 @@ export const NoShares = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const dialog = canvas.getByRole('dialog');
-    await expect(canvas.getByRole('button', { name: 'Close' })).toHaveFocus();
+    await expect(
+      canvas.getByRole('heading', { name: /^Files on / })
+    ).toHaveFocus();
     await expect(dialog).toHaveTextContent('(outbox, inbox or read).');
     await expect(
       canvas.getByRole('button', { name: 'Copy config' })
@@ -111,7 +121,9 @@ export const SharesConfigured = {
     );
     const root = await canvas.findByText('papers');
     await expect(root).toBeVisible();
-    await expect(canvas.getByText('Files is on')).toBeVisible();
+    await expect(canvas.getByText('File sharing is on')).toBeVisible();
+    const wrap = /** @type {HTMLElement} */ (root.closest('.table-wrap'));
+    await expect(wrap.scrollWidth).toBeLessThanOrEqual(wrap.clientWidth);
   },
 };
 
@@ -123,7 +135,7 @@ export const Switching = {
       name: 'Switch Files on',
     });
     await userEvent.click(button);
-    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
     await expect(button).toHaveAttribute('aria-busy', 'true');
   },
 };

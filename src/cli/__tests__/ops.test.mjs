@@ -110,7 +110,8 @@ describe('node and provider views', () => {
     const claude = body.providers[0];
     assert.equal(claude.detected.installed, false);
     const perplexity = await json(['providers', 'show', 'perplexity']);
-    assert.match(perplexity.roles.orchestrator, /research|tool|orchestrat/i);
+    assert.equal(perplexity.enabled, false);
+    assert.match(perplexity.roles.orchestrator, /Perplexity is disabled/i);
     assert.equal(body.node.id, d.daemon.ctx.nodeId);
     const table = await cli(['providers'], {
       env: { VESPIARY_SOCKET: d.socket },
@@ -191,6 +192,8 @@ describe('node and provider views', () => {
       }
     );
     assert.equal(keyed.code, 0, keyed.stderr);
+    const turnOn = 'vespiary config set providers.perplexity.enabled true';
+    assert.ok(keyed.stderr.includes(turnOn), keyed.stderr);
     const refused = await cli(['accounts', 'login', 'perplexity/default'], {
       env: { VESPIARY_SOCKET: d.socket },
     });

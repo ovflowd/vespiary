@@ -10,6 +10,29 @@ export const JOB_STATES = /** @type {const} */ ([
   'parked',
 ]);
 export const ACTIVE_STATES = /** @type {const} */ (['leased', 'running']);
+/**
+ * What ended a failed job besides its own work, kept in `failure_kind`:
+ * `connection` the node went away, `process` the job's process ended without a
+ * result, `pressure` the node stayed short of memory, `disk` its disk was full,
+ * `sandbox` Git cannot run in its sandbox there, `git` a Git command got no
+ * answer, `start` the job could not be prepared and `refused` it never can.
+ * `memory`, `tasks` and `timeout` are limits of the job, and `setup` is the
+ * project's setup command.
+ */
+export const FAILURE_KINDS = /** @type {const} */ ([
+  'memory',
+  'connection',
+  'process',
+  'pressure',
+  'disk',
+  'sandbox',
+  'git',
+  'start',
+  'refused',
+  'tasks',
+  'timeout',
+  'setup',
+]);
 /** ACTIVE_STATES as an SQL list, for `state IN ${ACTIVE_STATES_SQL}`. */
 export const ACTIVE_STATES_SQL = `(${ACTIVE_STATES.map(state => `'${state}'`).join(', ')})`;
 export const FINISHED_STATES = /** @type {const} */ ([
@@ -110,6 +133,7 @@ export const MAX_SUMMARY_DETAIL = 300;
 /** Details a list needs whole: the choices, and what approving changes. */
 export const APPROVAL_SUMMARY_KEYS = new Set([
   'choices',
+  'landing',
   'name',
   'options',
   'packages',

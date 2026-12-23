@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'preact/hooks';
 import uPlot from 'uplot';
 
+import { useColours } from '../lib/colours.mjs';
+import { shortDay } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { Tooltip } from './tooltip.mjs';
 
@@ -8,6 +10,8 @@ import { Tooltip } from './tooltip.mjs';
 
 /** Narrowest a chart is drawn, in pixels. */
 const MIN_WIDTH = 120;
+
+const DAY_S = 86_400;
 
 /** Number of `--chart-N` colours the stylesheet defines. */
 const PALETTE_SIZE = 5;
@@ -24,6 +28,8 @@ const PALETTE_SIZE = 5;
  * @property {number | undefined} max - Fixed upper end of the y axis
  * @property {number | undefined} windowMs - Width of the x axis in ms, ending
  * at the last sample
+ * @property {boolean} [daily] - One sample per day, so ticks are days
+ * @property {string[]} [hidden] - Labels of lines not drawn
  */
 
 /**
@@ -64,14 +70,44 @@ const timeLabels = (chart, ticks) => {
 };
 
 /**
+ * One tick under each day's sample, or every few days where the chart is too
+ * narrow. The last day always has one.
+ *
+ * @type {uPlot.Axis.Splits}
+ */
+// oxlint-disable-next-line max-params -- uPlot's own signature
+const daySplits = (chart, _axis, _min, _max, step) => {
+  const days = /** @type {number[]} */ (chart.data[0]);
+  const last = days.at(-1) ?? 0;
+  return days.filter(day => Math.round(last - day) % step === 0);
+};
+
+/**
+ * @param {uPlot} _chart - The chart
+ * @param {number[]} ticks - Days in seconds
+ * @returns {string[]} Their dates
+ */
+const dayLabels = (_chart, ticks) => ticks.map(tick => shortDay(tick * 1000));
+
+/** @type {uPlot.Axis} */
+const DAILY = {
+  size: 32,
+  space: 56,
+  incrs: [1, 2, 7, 14, 28].map(days => days * DAY_S),
+  splits: daySplits,
+  values: dayLabels,
+};
+
+/**
  * The two axes of a full chart, in the theme's colours.
  *
  * @param {((value: number) => string) | undefined} format - Formats y-axis
  * ticks
- * @param {boolean} compact - Fit a short chart
+ * @param {{ compact: boolean, daily?: boolean }} shape - Fit a short chart, or
+ * one sample per day
  * @returns {uPlot.Axis[]} The x and y axes
  */
-const axes = (format, compact) => {
+const axes = (format, { compact, daily }) => {
   const stroke = cssColor('--muted');
   const gridColor = cssColor('--border');
   const style = {
@@ -90,7 +126,10 @@ const axes = (format, compact) => {
       { ...style, values, size: 74 },
     ];
   }
-  return [style, { ...style, values, size: 60 }];
+  return [
+    daily ? { ...style, ...DAILY } : style,
+    { ...style, values, size: 60 },
+  ];
 };
 
 /**
@@ -112,10 +151,9 @@ const trailingWindow = windowMs => (_chart, _min, last) => [
  * @param {number} width - Width in pixels
  * @returns {uPlot.Options} Options for `new uPlot`
  */
-const chartOptions = (
-  { series, height, compact, spark, format, min, max, windowMs },
-  width
-) => {
+const chartOptions = (shape, width) => {
+  const { series, height, compact, spark, format, min, max } = shape;
+  const { windowMs, hidden } = shape;
   const colors = Array.from({ length: PALETTE_SIZE }, (_, index) =>
     cssColor(`--chart-${index + 1}`)
   );
@@ -133,11 +171,12 @@ const chartOptions = (
         : { time: true },
       y: fixedRange ? { range: [min ?? 0, max ?? 100] } : {},
     },
-    axes: spark ? [{ show: false }, { show: false }] : axes(format, compact),
+    axes: spark ? [{ show: false }, { show: false }] : axes(format, shape),
     series: [
       {},
       ...series.map((item, index) => ({
         label: item.label,
+        show: !hidden?.includes(item.label),
         stroke: colors[index % colors.length],
         width: spark ? 1.5 : 2,
         points: { show: false },
@@ -191,15 +230,28 @@ const Legend = ({ series, tag, hidden, toggle }) =>
   <//>`;
 
 /**
+ * Never narrower than the minimum. CSS-sized charts follow the root font size
+ * on resize too.
+ *
+ * @param {HTMLElement} element - The host
+ * @param {number | 'auto'} height - Height in pixels, or the host's own
+ * @returns {{ width: number, height: number }} Size to draw at, in pixels
+ */
+const sizeOf = (element, height) => ({
+  width: Math.max(element.clientWidth, MIN_WIDTH),
+  height: height === 'auto' ? element.clientHeight : height,
+});
+
+/**
  * Time-series line chart on uPlot. Purely visual: `summary` is its accessible
  * name, and pages show the numbers as text or tables next to it. A `caption`
  * names what the chart shows above it; charts with several lines get a legend
- * below.
+ * below, which shows and hides them when there is a `toggle`.
  *
  * @param
- * {{ x: number[], series: Series[], summary: string, caption?: Markup, height?: number | 'auto', spark?: boolean, format?: (value: number) => string, min?: number, max?: number, windowMs?: number }}
+ * {{ x: number[], series: Series[], summary: string, caption?: Markup, height?: number | 'auto', spark?: boolean, format?: (value: number) => string, min?: number, max?: number, windowMs?: number, daily?: boolean, hidden?: string[], toggle?: (name: string) => void }}
  * props - Times in ms since the epoch, the lines, an accessible summary, a
- * visible caption, and the drawing options
+ * visible caption, the drawing options, and the lines hidden now
  * @returns {Markup} The chart figure
  */
 export const LineChart = ({
@@ -213,9 +265,13 @@ export const LineChart = ({
   min,
   max,
   windowMs,
+  daily,
+  hidden,
+  toggle,
 }) => {
   const host = useRef(/** @type {HTMLDivElement | null} */ (null));
   const chart = useRef(/** @type {uPlot | null} */ (null));
+  const colours = useColours();
 
   useEffect(() => {
     const element = host.current;
@@ -223,25 +279,20 @@ export const LineChart = ({
       return undefined;
     }
 
-    /**
-     * The width to draw at: the host's, but never narrower than the minimum.
-     */
-    const width = () => Math.max(element.clientWidth, MIN_WIDTH);
-    /** CSS-sized charts follow the root font size on resize too. */
-    const pixels = () => (height === 'auto' ? element.clientHeight : height);
-    const options = { series, spark, format, min, max, windowMs };
+    const lines = { series, hidden, spark, format, min, max, windowMs, daily };
+    const drawn = sizeOf(element, height);
     const instance = new uPlot(
       chartOptions(
-        { ...options, height: pixels(), compact: height === 'auto' },
-        width()
+        { ...lines, height: drawn.height, compact: height === 'auto' },
+        drawn.width
       ),
       chartData(x, series),
       element
     );
     chart.current = instance;
-    const observer = new ResizeObserver(() => {
-      instance.setSize({ width: width(), height: pixels() });
-    });
+    const observer = new ResizeObserver(() =>
+      instance.setSize(sizeOf(element, height))
+    );
     observer.observe(element);
 
     return () => {
@@ -249,7 +300,9 @@ export const LineChart = ({
       instance.destroy();
       chart.current = null;
     };
-  }, [`${series.length}:${spark}:${height}:${min}:${max}:${windowMs}`]);
+  }, [
+    `${series.length}:${spark}:${height}:${min}:${max}:${windowMs}:${daily}:${hidden}:${colours}`,
+  ]);
 
   useEffect(() => {
     chart.current?.setData(chartData(x, series));
@@ -263,7 +316,7 @@ export const LineChart = ({
       role="img"
       aria-label=${summary}
     ></div>
-    ${spark || series.length < 2 ? null : html`<${Legend} series=${series} tag=${caption ? 'div' : 'figcaption'} />`}
+    ${spark || series.length < 2 ? null : html`<${Legend} series=${series} tag=${caption ? 'div' : 'figcaption'} hidden=${hidden} toggle=${toggle} />`}
   </figure>`;
 };
 

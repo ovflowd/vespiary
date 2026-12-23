@@ -758,6 +758,20 @@ export const People = {
         within(canvasElement).getByRole('button', { name: 'Finish' })
       ).toBeVisible()
     );
+    const main = [...canvasElement.querySelectorAll('button.primary')];
+    await expect(main.map(button => button.textContent)).toEqual(['Finish']);
+    // A button without a frame starts where the text above it does.
+    const skip = within(canvasElement).getByRole('button', {
+      name: 'Skip setup',
+    });
+    const text = document.createRange();
+    text.selectNodeContents(skip);
+    const footer = /** @type {HTMLElement} */ (skip.closest('.setup-footer'));
+    await expect(
+      Math.abs(
+        text.getBoundingClientRect().left - footer.getBoundingClientRect().left
+      )
+    ).toBeLessThan(2);
   },
 };
 

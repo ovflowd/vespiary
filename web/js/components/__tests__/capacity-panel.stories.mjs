@@ -1,16 +1,13 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { AgentIcon } from '../agent-label.mjs';
 import {
-  AdmissionBadge,
   JobUsage,
   PoolBar,
   PoolFacts,
   PoolStatus,
-  RunningJobs,
 } from '../capacity-details.mjs';
 import { CapacityPanel } from '../capacity-panel.mjs';
-import { ListCard } from '../list-card.mjs';
 import { JobTitle, TruncatedText } from '../truncated-text.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -60,15 +57,12 @@ export default {
   title: 'Status/Capacity',
   component: CapacityPanel,
   subcomponents: {
-    AdmissionBadge,
     AgentIcon,
     JobTitle,
     JobUsage,
-    ListCard,
     PoolBar,
     PoolFacts,
     PoolStatus,
-    RunningJobs,
     TruncatedText,
   },
   args: { pool },
@@ -80,27 +74,22 @@ export default {
 /** @type {StoryObj<typeof CapacityPanel>} */
 export const Healthy = {
   play: async ({ canvas, canvasElement }) => {
-    const summary = canvas.getByText('Capacity details').closest('summary');
+    const summary = canvas.getByText('Memory by job').closest('summary');
     if (!summary) {
       throw new Error('Missing capacity details summary');
     }
-    const facts = canvas.getByText('Host free');
-    const jobs = canvas.getByRole('heading', { name: 'Running jobs · 2' });
-    await expect(jobs.compareDocumentPosition(summary)).toBe(
-      Node.DOCUMENT_POSITION_PRECEDING
-    );
+    const memory = canvas.getByRole('link', { name: 'Build UI' });
     await expect(summary.parentElement).not.toHaveAttribute('open');
-    await expect(facts).not.toBeVisible();
+    await expect(memory).not.toBeVisible();
     await expect(summary.querySelector('.badge')).toBeNull();
     await userEvent.click(summary);
-    await expect(facts).toBeVisible();
+    await expect(memory).toBeVisible();
     await waitFor(() => expect(localStorage.getItem(preference)).toBe('open'));
-    const term = facts.getBoundingClientRect();
-    const value = canvas.getByText('8.0 GiB').getBoundingClientRect();
-    const width = canvas
-      .getByRole('region', { name: 'Capacity' })
-      .getBoundingClientRect().width;
-    await expect(value.top >= term.bottom).toBe(width < 640);
+    const term = canvas.getByText('Host free').getBoundingClientRect();
+    const value = canvas
+      .getByText('8.0 GiB, 2.0 GiB kept aside')
+      .getBoundingClientRect();
+    await expect(value.left).toBeGreaterThan(term.right);
     await expect(canvas.getByText('9m 20s')).toBeVisible();
     const detail = 'Build UI · 3.0 GiB current / 4.0 GiB estimated';
     const segment = canvas.getByRole('img', { name: 'Job 1' });
@@ -149,12 +138,13 @@ export const HeldByLimit = {
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByText('Job at its limit')).toBeVisible();
-    await expect(canvas.getByText('At limit')).toBeVisible();
     await expect(
-      canvas.getByText('Job held by its memory limit', {
-        selector: 'summary .badge',
-      })
+      canvas.getByText('Waits for the job at its limit')
     ).toBeVisible();
+    await expect(canvas.queryByText('Room for')).toBeNull();
+    await expect(canvas.getByText('At limit')).not.toBeVisible();
+    await userEvent.click(canvas.getByText('Memory by job'));
+    await expect(canvas.getByText('At limit')).toBeVisible();
     await expect(canvas.queryByText('Memory pressure')).toBeNull();
   },
 };
@@ -170,32 +160,18 @@ export const Idle = {
 /** @type {StoryObj<typeof CapacityPanel>} */
 const candidate = {
   play: async ({ canvas, args }) => {
-    const label = canvas.getByText('Capacity details');
-    const summary = label.closest('summary');
-    if (!summary) {
-      throw new Error('Missing capacity details summary');
-    }
-    await expect(summary.parentElement).not.toHaveAttribute('open');
     if (args.pool?.reason === 'Insufficient memory') {
+      await expect(canvas.getByText('Waiting for memory')).toBeVisible();
       await expect(
-        within(summary).getByText('Waiting for memory')
-      ).toBeVisible();
-      await expect(summary.querySelectorAll('.badge')).toHaveLength(1);
-    }
-    await userEvent.click(label);
-    await expect(canvas.getByText('Next job estimate')).toBeVisible();
-    await expect(canvas.getByText('3.0 GiB')).toBeVisible();
-    if (args.pool?.reason === 'Insufficient memory') {
-      await expect(canvas.getAllByText('Waiting for memory')).toHaveLength(3);
-      await expect(
-        canvas.getByText(/needs 3.0 GiB, 2.1 GiB left in the pool/)
+        canvas.getByText('Needs 3.0 GiB, 2.1 GiB left in the pool')
       ).toBeVisible();
     } else {
-      await expect(canvas.queryAllByText('Waiting for memory')).toHaveLength(0);
+      await expect(canvas.queryByText('Waiting for memory')).toBeNull();
       await expect(canvas.getByText('Healthy')).toBeVisible();
-      await expect(canvas.getByText('Ready to admit')).toBeVisible();
+      await expect(
+        canvas.getByText('Can start now, needs 3.0 GiB')
+      ).toBeVisible();
     }
-    await userEvent.click(label);
   },
 };
 
@@ -239,14 +215,10 @@ export const Pressure = {
 const unenforced = enforcementHint => ({
   args: { pool: { ...pool, enforcedMax: null, enforcementHint } },
   play: async ({ canvas }) => {
-    const label = canvas.getByText('Capacity details');
-    await userEvent.click(label);
-    await expect(canvas.getByText('Not enforced')).toBeVisible();
     await expect(
-      canvas.getByText(`Slice unavailable. ${enforcementHint}`)
+      canvas.getByText(`Not enforced. ${enforcementHint}`)
     ).toBeVisible();
     await expect(canvas.queryByRole('link', { name: 'Fix' })).toBeNull();
-    await userEvent.click(label);
   },
 });
 
@@ -271,6 +243,7 @@ export const OverEstimate = {
     },
   },
   play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('Memory by job'));
     await expect(canvas.getByText('4.4')).toHaveClass('above');
   },
 };
@@ -297,6 +270,7 @@ export const LongTitles = {
     },
   },
   play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(canvas.getByText('Memory by job'));
     const list = canvas.getByRole('list');
     for (const { name, clipped } of [
       { name: /Check compatibility/, clipped: true },
@@ -316,13 +290,9 @@ export const LongTitles = {
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(
       canvasElement.clientWidth
     );
-    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
-    await expect(list.clientHeight).toBe(
-      6 * list.children[0].getBoundingClientRect().height
-    );
-    await userEvent.click(
-      canvas.getByRole('button', { name: `View all ${list.children.length}` })
-    );
+    await expect(list.children).toHaveLength(6);
+    await userEvent.click(canvas.getByRole('button', { name: 'View all 10' }));
+    await expect(list.children).toHaveLength(10);
     await expect(list.scrollHeight).toBe(list.clientHeight);
   },
 };

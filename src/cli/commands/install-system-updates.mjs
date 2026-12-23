@@ -5,9 +5,11 @@ import { forbidden, invalid, unavailable } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 import { runnerHostChecks } from '#runners/doctor.mjs';
+import { SYSTEM_UPDATE_FILES } from '#updates/constants.mjs';
 import { checkRootChain, linkSteps } from '#updates/system-helper-node.mjs';
 import {
   applySystemUpdatesInstall,
+  FORGET_RULE,
   planSystemUpdatesInstall,
   readHelperSources,
   removeSystemUpdates,
@@ -16,7 +18,7 @@ import {
 
 import { examples } from '../arguments.mjs';
 import { bind } from '../context.mjs';
-import { which } from '../system.mjs';
+import { stableNodePath } from '../system.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
@@ -159,8 +161,8 @@ export const resolveHome = async (home, owner) => {
 /**
  * The Node.js binary the helper runs on, and the same binary as found,
  * links unresolved, which the unit runs and a Node.js update switches:
- * `--node` when it is a link, else `node` on PATH when it leads to the same
- * binary, else the binary itself.
+ * `--node` when it is a link, else the first `node` on PATH that is a link to
+ * the same binary, else the binary itself.
  *
  * @param {string | undefined} given - `--node`
  * @param {NodeJS.ProcessEnv} env - The environment
@@ -174,15 +176,9 @@ export const findNode = async (given, env) => {
     return { node, nodeLink: given };
   }
 
-  const onPath = await which('node', env);
+  const nodeLink = await stableNodePath(env, node);
 
-  if (!onPath) {
-    return { node, nodeLink: node };
-  }
-
-  const real = await realpath(onPath);
-
-  return { node, nodeLink: real === node ? onPath : node };
+  return { node, nodeLink };
 };
 
 /**
@@ -196,7 +192,13 @@ export const findNode = async (given, env) => {
 const removeHelper = async ({ opts, out }, env) => {
   if (opts.print) {
     out.result({ remove: SYSTEM_UPDATE_INSTALLED_FILES }, data => {
-      for (const file of data.remove) {
+      const [rule, ...others] = data.remove;
+
+      out.line(`empty ${SYSTEM_UPDATE_FILES.unit}, which masks it`);
+      out.line(`remove ${rule}`);
+      out.line(FORGET_RULE.join(' '));
+
+      for (const file of others) {
         out.line(`remove ${file}`);
       }
 

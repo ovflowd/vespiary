@@ -89,8 +89,12 @@ export const CustomCommand = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByText(/Fix providers\.codex\.command/)
+      canvas.getByText('The program set for OpenAI Codex is not on this node.')
     ).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: 'Change it in Settings' })
+    ).toHaveAttribute('href', '#/settings/providers/codex');
+    await expect(canvas.queryByText(/providers\.codex/)).toBeNull();
     await expect(canvas.queryByRole('button', { name: /install/i })).toBeNull();
   },
 };

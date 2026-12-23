@@ -24,7 +24,7 @@ export const WebChatCard = () => {
       Receive notifications and chat with the orchestrator from this dashboard.
       Anyone in People who may ask can use it; owners and approvers can attach
       files. Turn it ${on ? 'off' : 'on'} in
-      <a href=${href('/settings/messaging')}>Settings → messaging</a>.
+      <a href=${href('/settings/messaging')}>Settings → Messaging</a>.
     </p>
     ${
       chatAvailable()

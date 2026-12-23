@@ -2,10 +2,10 @@ import { useMemo, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { buildTree, treeFiles, treeRows } from '../lib/file-tree.mjs';
-import { plural } from '../lib/format.mjs';
+import { plural, sentenceCase } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
-import { ChangeList, writeLines } from './change-list.mjs';
+import { ChangeList } from './change-list.mjs';
 import { Modal } from './dialog.mjs';
 import { DiffView } from './diff-view.mjs';
 import { Disclosure } from './disclosure.mjs';
@@ -191,7 +191,7 @@ const FilesPane = ({ write, root, skipped, selected, onSelect }) => {
         ? html`<div class="changes-skipped">
             <p class="eyebrow">Not written</p>
             <${ChangeList}
-              lines=${writeLines({ changes: [], skipped })}
+              lines=${skipped.map(({ path, reason }) => ({ path, note: sentenceCase(reason) }))}
               label="Files not written"
             />
           </div>`

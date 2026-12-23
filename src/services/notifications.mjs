@@ -8,6 +8,7 @@ import { conflict, notFound } from '#core/errors.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
 
+import { keepActors } from './logs.mjs';
 import { readState, groupNotices, feedOf } from './notification-groups.mjs';
 import { derive } from './notification-inbox.mjs';
 import { readableProjects } from './read-scope.mjs';
@@ -115,9 +116,23 @@ export const inboxOf = async (services, person, now, limit = 500) => {
   return { ...inbox, projectIds };
 };
 
-/** @param {Item} row - A currently visible digest entry */
-export const digestLine = row =>
-  [row.severity, row.title, row.detail].join(' · ');
+/** An entry on one line, so that no title can add one that reads as Vespiary's.
+ * Its own lines about the change of a landing follow. What the orchestrator
+ * wrote about one stays out, since chat apps make a link of any address.
+ * @param {Item} row - A currently visible digest entry */
+export const digestLine = ({
+  severity,
+  title,
+  detail,
+  digest = title,
+  change = [],
+}) =>
+  [
+    [severity, digest, detail]
+      .join(' · ')
+      .replaceAll(/[\s\p{Cc}\p{Z}]+/gu, ' '),
+    ...change,
+  ].join('\n');
 
 /**
  * Include only keys carried in this batch. Clip a single long item so it
@@ -189,11 +204,11 @@ export const notifications = async (s, scope, now, page) => {
       (matches(row) || row.history?.some(matches))
   );
   const end = page.cursor + page.limit;
-  return scrubRecord({
+  return {
     delivery: deliverySchema.safeParse(delivery).data,
     deliveryRevision: deliveryRevision(delivery),
     reviews: rows.flatMap(row =>
-      row.review ? [{ ...row.review, key: row.key }] : []
+      row.review ? [scrubRecord({ ...row.review, key: row.key })] : []
     ),
     activityUnread: feed.some(row => !row.actionable && !row.read),
     muted: [...muted],
@@ -201,9 +216,11 @@ export const notifications = async (s, scope, now, page) => {
     latestAt: feed[0]?.at,
     count: actions.length,
     critical: actions.filter(row => row.severity === 'critical').length,
-    items: items.slice(page.cursor, end),
     next: end < items.length ? end : null,
-  });
+    items: items
+      .slice(page.cursor, end)
+      .map(row => keepActors(scrubRecord(row), row)),
+  };
 };
 
 /**

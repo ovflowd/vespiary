@@ -1,19 +1,23 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { CiChip, ReviewedCommit } from '../../components/ci.mjs';
-import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
+import { ChangeLink } from '../../components/landing-change.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { JobTitle, TruncatedText } from '../../components/truncated-text.mjs';
 import { Badge, Time } from '../../components/ui.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import * as format from '../../lib/format.mjs';
+import { useTick } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   approval,
+  company,
   entryLink,
-  progress,
+  mostlyLanded,
   queued,
+  triesText,
+  workText,
 } from '../../lib/merge-queue.mjs';
 import {
   bareReason,
@@ -24,37 +28,17 @@ import {
 import { href, jobPath } from '../../lib/router.mjs';
 import { sourceIcon } from '../projects/sources.mjs';
 import { needsReconciliation } from './merge-actions.mjs';
+import { Grip } from './merge-grip.mjs';
 import { RepairDetails } from './repair-details.mjs';
 
 /** @import { RowProps } from './merge-table.mjs' */
 
-/** @param {RowProps} props - Drag source */
-const grip = ({ e, drag }) =>
-  html`<${Tooltip}
-    content="Drag to reorder or use Alt + ↑ / ↓ in this row"
-    toggleOnClick=${false}
-    ><span
-      tabindex="0"
-      role="img"
-      aria-label="Reorder"
-      class="merge-grip"
-      draggable="true"
-      onDragStart=${(/** @type {DragEvent} */ event) => {
-        drag.current = e.id;
-        event.dataTransfer?.setData('text/plain', e.id);
-      }}
-      onDragEnd=${() => {
-        drag.current = '';
-      }}
-      ><${Icon} name="menu" /></span
-  ><//>`;
-
 /** @param {RowProps} props - Work, relation and place in the queue */
 export function workCell(props) {
   const { e, index, project, history } = props;
-  return html`<td class="merge-work">
+  return html`<th scope="row" class="merge-work">
     <div class="merge-line">
-      ${index >= 0 && grip(props)}
+      ${index >= 0 && html`<${Grip} ...${props} />`}
       <${IntegrationIcon}
         kind=${project ? sourceIcon(project) : 'git'}
         size="small"
@@ -77,7 +61,7 @@ export function workCell(props) {
       }
     </div>
     ${e.repair && html`<${RepairDetails} repair=${e.repair} />`}
-  </td>`;
+  </th>`;
 }
 
 /** The stored message stays available where the row shows plainer words.
@@ -115,21 +99,20 @@ function details(e) {
     : null;
 }
 
-/** @param {any} e - Entry with an attempt
- * @returns {string} Attempt and time until the next one */
-function attempts(e) {
-  if (!e.attempt) {
-    return '';
-  }
-  const seconds = Math.max(0, Math.ceil((e.retryAt - Date.now()) / 1000));
-  const limit = e.limit ? ` of ${e.limit}` : '';
-  const next = e.retryAt ? ` · Next retry in ${seconds}s` : '';
-  return `Attempt ${e.attempt}${limit}${next}`;
+/** The job that works on an entry, or did so last.
+ * @param {{work:{job:string,failed?:boolean,text:string,since?:number,note?:string}}} props - Its state as stored */
+function Work({ work }) {
+  useTick();
+  return html`<div class="merge-job small" data-failed=${work.failed}>
+    <a href=${href(jobPath(work.job))}>${workText(work, Date.now())}</a>
+    ${work.note && html`<span class="muted">${work.note}</span>`}
+  </div>`;
 }
 
-/** Long reasons end after three lines and continue in a tooltip.
- * @param {{text:string}} props - Plain reason */
-function Reason({ text }) {
+/** Long reasons end after three lines and continue in a tooltip, but not what a
+ * person has to do.
+ * @param {{text:string,whole?:boolean}} props - Plain reason */
+function Reason({ text, whole }) {
   const box = useRef(/** @type {HTMLDivElement|null} */ (null));
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
@@ -145,7 +128,12 @@ function Reason({ text }) {
     return () => observer.disconnect();
   }, [text]);
   return html`<${Tooltip} content=${cut && text}
-    ><div ref=${box} class="merge-reason small" tabindex=${cut ? 0 : undefined}>
+    ><div
+      ref=${box}
+      class="merge-reason small"
+      data-whole=${whole}
+      tabindex=${cut ? 0 : undefined}
+    >
       ${text}
     </div><//
   >`;
@@ -166,14 +154,19 @@ export function statusCell({ e, active, byId }) {
   const visible = queued(e) ? 'waiting' : e.state;
   const status = blocked ? 'blocked' : visible;
   const reason = statusReason(e, byId);
-  const notes = [...progress(e), attempts(e)].filter(Boolean);
+  const tries = triesText(e, Date.now());
+  const notes = [mostlyLanded(e), company(e)].filter(Boolean);
   return html`<td class="merge-state">
-    <${Badge}
-      detail=${details(e)}
-      tone=${active ? 'info' : (tones[status] ?? 'neutral')}
-      >${format.sentenceCase(status)}<//
-    >
-    ${reason && html`<${Reason} text=${reason} />`}
+    <div class="merge-line merge-meta small muted">
+      <${Badge}
+        detail=${details(e)}
+        tone=${active ? 'info' : (tones[status] ?? 'neutral')}
+        >${format.sentenceCase(status)}<//
+      >
+      ${tries && html`<span>${tries}</span>`}
+    </div>
+    ${reason && html`<${Reason} text=${reason} whole=${Boolean(e.needsPerson || e.landingDenied)} />`}
+    ${e.work && html`<${Work} work=${e.work} />`}
     ${notes.map(note => html`<div class="small muted">${note}</div>`)}
   </td>`;
 }
@@ -195,6 +188,7 @@ export function retiredCell(props) {
   const { e, records, recorded } = props;
   const { label, tone, why } = retirement(e);
   const record = records?.get(e.id);
+  const at = record?.at ?? e.leftAt;
   const removed = e.state === 'removed';
   const by =
     removed &&
@@ -206,7 +200,7 @@ export function retiredCell(props) {
   return html`<td class="merge-state">
     <div class="merge-line merge-meta small muted">
       <${Badge} detail=${details(e)} tone=${tone}>${label}<//>
-      ${record ? html`<${Time} at=${record.at} />` : recorded && missing}
+      ${at ? html`<${Time} at=${at} />` : recorded && missing}
     </div>
     <div class="merge-line merge-meta small">
       ${(!removed || record) && html`<span class="merge-why">${why}</span>`}
@@ -220,6 +214,7 @@ export function commitCell({ e, lane, history }) {
   const landed = history && e.state.startsWith('landed') && e.candidate;
   const short = e.candidate?.slice(0, 7);
   const tone = e.verdict ? 'warn' : 'neutral';
+  const decision = approval(e, lane);
   return html`<td class="merge-commit">
     <div class="merge-line">
       ${
@@ -235,11 +230,12 @@ export function commitCell({ e, lane, history }) {
       html`<div class="merge-line small">
         <a href=${href(jobPath(e.review))}
           ><${Badge} plain tone=${e.verdict === 'APPROVED' ? 'ok' : tone}
-            >${e.verdict ? format.reviewVerdictLabel(e.verdict) : 'Review'}<//
+            >${e.verdict ? `Review: ${format.reviewVerdictLabel(e.verdict)}` : 'Review'}<//
           ></a
         >
-        <span>${approval(e, lane)}</span>
+        ${decision && html`<span>${decision}</span>`}
       </div>`
     }
+    ${e.change && html`<div class="small"><${ChangeLink} change=${e.change} /></div>`}
   </td>`;
 }

@@ -166,6 +166,19 @@ inside the container.
   fine-grained token or a deploy key per repository.
 - **No Docker inside jobs.** The image has no Docker CLI or socket. Do not mount the host's Docker
   socket: it gives every agent root on the host.
+- **On a cloud VM**, containers reach the VM's
+  [metadata service](../security.md#cloud-metadata), and with it the VM's identity. Give the VM no
+  role or managed identity, or close the service to containers on the Docker host, as root and again
+  after every boot. DNS, which some clouds answer at the same address, stays open:
+
+  ```sh
+  for address in 169.254.0.0/16 168.63.129.16 100.100.100.200; do
+    iptables -I DOCKER-USER -d "$address" -p tcp ! --dport 53 -j REJECT
+  done
+  ```
+
+  On AWS, requiring IMDSv2 with a hop limit of 1 does the same.
+
 - **Back up** the data volume (`vespiary_vespiary-data` with Compose, `vespiary-data` with
   `docker run`) only while the container is stopped, and keep a separate copy of the `master.key`
   in it. While it runs, nothing else may open or copy `vespiary.db`: run

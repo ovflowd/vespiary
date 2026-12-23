@@ -124,7 +124,8 @@ const settingsFile = (opts, name, tui) => {
  * `.claude/settings*.json` (hooks, env, permissions, `disableAllHooks`) and
  * `.mcp.json` servers would apply unasked; only user settings, Vespiary's
  * `--settings` file and its `--mcp-config` load. The project's CLAUDE.md is a
- * setting source too, so it is passed back in as system prompt text.
+ * setting source too, so it is passed back in as system prompt text. A review
+ * gets the one from before the work.
  *
  * @param {BuildOptions} opts - The job's build options
  * @returns {string[]} The isolation flags
@@ -135,10 +136,11 @@ const jobIsolationFlags = opts => [
   CLAUDE_FLAGS.strictMcpConfig,
   ...PROJECT_MEMORY_FILES.flatMap(file => {
     const path = join(opts.cwd, file);
+    const found =
+      opts.instructionFiles?.includes(file) ??
+      existsSync(join(opts.instructionCwd ?? opts.cwd, file));
 
-    return existsSync(join(opts.instructionCwd ?? opts.cwd, file))
-      ? [CLAUDE_FLAGS.appendSystemPromptFile, path]
-      : [];
+    return found ? [CLAUDE_FLAGS.appendSystemPromptFile, path] : [];
   }),
 ];
 

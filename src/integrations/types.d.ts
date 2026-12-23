@@ -82,6 +82,8 @@ export interface TestDeps {
   home: string;
   now(): number;
   fetch: typeof fetch;
+  /** Reaches a local model server, for tests; by default its owner is checked */
+  localFetch?: typeof fetch;
   git: HostDeps;
   github: GithubDeps;
   /** The chat hub, on the node that leads; null elsewhere. */

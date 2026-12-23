@@ -80,7 +80,7 @@ const UsageLimitBanner = ({ current }) => {
  * its deadline is left out: it counts as denied, and the tile's count leaves
  * it out too.
  *
- * @returns {string | undefined} e.g. `next expires in 9 minutes`, or nothing
+ * @returns {string | undefined} e.g. `9 min left`, or nothing
  * when none waits
  */
 const useNextExpiry = () => {
@@ -100,7 +100,9 @@ const useNextExpiry = () => {
   const now = Date.now();
   const [next] = byDeadline(all.filter(approval => approval.expiresAt > now));
 
-  return next ? `next expires ${ago(next.expiresAt)}` : undefined;
+  return next
+    ? `${ago(next.expiresAt, true).replace(/^in /, '')} left`
+    : undefined;
 };
 
 /**
@@ -133,12 +135,12 @@ const Stats = ({ current }) => {
       href=${href('/queue?state=failed')}
     />
     <${Stat}
-      label="Open requests"
+      label="Requests"
       value=${current.requests.open}
       href=${href('/requests')}
     />
     <${Stat}
-      label="Pending approvals"
+      label="Approvals"
       value=${current.approvals.pending}
       href=${href('/approvals')}
       hint=${current.approvals.pending > 0 ? nextExpiry : undefined}
@@ -147,11 +149,20 @@ const Stats = ({ current }) => {
       label="Tokens today"
       value=${compact(totalTokens(today))}
       href=${href('/usage')}
-      hint=${cost.label}
+      hint=${cost.label === DASH ? undefined : cost.label}
       detail=${cost.detail}
     />
   <//>`;
 };
+
+/**
+ * The way from a card to the page with all of it, at the card's end.
+ *
+ * @param {{ href: string, children: Markup }} props - Where, and its words
+ * @returns {Markup} The link
+ */
+const MoreLink = ({ href: to, children }) =>
+  html`<footer class="card-more"><a href=${to}>${children}</a></footer>`;
 
 /**
  * The orchestrator's state, provider, model and the cluster leader, with a
@@ -175,12 +186,7 @@ const OrchestratorCard = ({ current, leader }) => {
 
   const path = orchestratorPath(MAIN);
 
-  return html`<${Card}
-    focusable
-    class="overview-orchestrator"
-    title="Orchestrator"
-    actions=${pageAllowed(path) ? html`<a class="button small" href=${href(path)}>Open</a>` : null}
-  >
+  return html`<${Card} class="overview-orchestrator" title="Orchestrator">
     <${KeyValues}>
       <${Entry} term="State"><${StateBadge} state=${orchestrator.state} /><//>
       <${Entry} term="Since"><${Time} at=${orchestrator.at} /><//>
@@ -188,8 +194,12 @@ const OrchestratorCard = ({ current, leader }) => {
       <${Entry} term="Leader">${leaderName}<//>
       ${orchestrator.usageWindows?.length ? html`<${Entry} term="Usage limits"><${UsageWindows} windows=${orchestrator.usageWindows} /><//>` : null}
     <//>
+    ${pageAllowed(path) ? html`<${MoreLink} href=${href(path)}>Open the orchestrator<//>` : null}
   <//>`;
 };
+
+/** How many running jobs the card lists. */
+const JOBS_SHOWN = 5;
 
 /**
  * The jobs running now, linked.
@@ -212,29 +222,22 @@ const RunningJobs = () => {
   }
   /** @type {any[]} */
   const items = running.data?.jobs ?? [];
-  return html`<${Card}
-    class="overview-jobs"
-    title="Running jobs"
-    actions=${html`<a class="button small" href=${href(items.length > 6 ? '/queue?state=running' : '/queue')}>${items.length > 6 ? `View all ${items.length}` : 'Queue'}</a>`}
-  >
-    <div
-      class="overview-scroll"
-      role="region"
-      aria-label="Running jobs list"
-      tabindex="0"
+  return html`<${Card} class="overview-jobs" title="Running jobs">
+    <${ErrorNotice} error=${running.error} retry=${running.reload} />
+    <${Loaded}
+      empty=${!items.length}
+      fallback=${html`<p class="muted small">Nothing is running.</p>`}
     >
-      <${ErrorNotice} error=${running.error} retry=${running.reload} />
-      <${Loaded}
-        empty=${!items.length}
-        fallback=${html`<p class="muted small">Nothing is running.</p>`}
-      >
-        <${ActiveJobList}
-          jobs=${items.slice(0, 6)}
-          label="Running jobs"
-          reload=${running.reload}
-        />
-      <//>
-    </div>
+      <${ActiveJobList}
+        jobs=${items.slice(0, JOBS_SHOWN)}
+        label="Running jobs"
+        reload=${running.reload}
+      />
+    <//>
+    <${MoreLink}
+      href=${href(items.length > JOBS_SHOWN ? '/queue?state=running' : '/queue')}
+      >${items.length > JOBS_SHOWN ? `View all ${items.length}` : 'Open the queue'}<//
+    >
   <//>`;
 };
 
@@ -264,9 +267,10 @@ export const Hosts = ({ nodes, total }) => {
         fallback=${html`<${Empty} title="No nodes yet" />`}
       >
         <div class="grid overview-hosts">
-          ${list.map(node => html`<${NodeCard} node=${node} reload=${nodes.reload} />`)}
+          ${list.map(node => html`<${NodeCard} key=${node.id} brief node=${node} />`)}
         </div>
       <//>
+      ${list.length > 0 && html`<${MoreLink} href=${href('/nodes')}>View all nodes<//>`}
     </div>
   </section>`;
 };

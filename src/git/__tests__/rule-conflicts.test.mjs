@@ -98,7 +98,7 @@ it('names the files and the way on if only an agent could resolve a conflict', a
   assert.equal(entry.state, 'failed');
   assert.match(
     String(entry.reason),
-    /: Conflicts with main in code\.mjs\. Queue fix starts a job that resolves them\.$/
+    /^Conflicts with main in code\.mjs\. Queue fix starts a job that resolves them\.$/
   );
   assert.equal(reviews, 0);
   const jobs = await workers(repo);

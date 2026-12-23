@@ -7,9 +7,13 @@ import { SkeletonText } from '../../components/skeleton.mjs';
 import { TerminalConsole } from '../../components/terminal-console.mjs';
 import { Card, ErrorNotice, Badge } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
-import { providerLabel } from '../../lib/format.mjs';
+import {
+  defaultModel,
+  orchestratorDefaults,
+} from '../../lib/default-model.mjs';
 import { html } from '../../lib/html.mjs';
 import { paneLines } from '../../lib/pane-lines.mjs';
+import { useProviderModels } from '../../lib/provider-models.mjs';
 import { authState } from '../../lib/session.mjs';
 import { terminalColumns, terminalRows } from '../../lib/terminal.mjs';
 import { MAIN } from './fleet.mjs';
@@ -192,7 +196,7 @@ const stateChip = item => {
     text = 'Waiting for you';
     tone = 'warn';
   } else if (item.state === 'stale') {
-    text = 'Stale';
+    text = 'Not responding';
     tone = 'warn';
   } else if (item.busy || ['starting', 'working'].includes(item.state)) {
     text = 'Working';
@@ -244,10 +248,13 @@ const RecoveryNotice = ({ id, item }) => {
 
 /** @param {{id:string,item:any}} props - Name and status */
 const ConsoleTitle = ({ id, item }) => {
-  const model =
-    item.model ||
-    (item.provider ? `${providerLabel(item.provider)} default` : '');
-  return html`<span class="row">Orchestrator console ${stateChip(item)}</span>
+  const known = useProviderModels(item.model ? '' : (item.provider ?? ''));
+  const unset = defaultModel(item.provider, known, {
+    defaults: orchestratorDefaults(known),
+    session: item.session,
+  });
+  const model = item.model || (item.provider ? unset.label : '');
+  return html`<span class="row">Console ${stateChip(item)}</span>
     <span class="muted small console-subtitle"
       >${[id, model].filter(Boolean).join(' · ')}</span
     >`;

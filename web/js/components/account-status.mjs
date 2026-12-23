@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
-import { SECOND_MS } from '../lib/constants.mjs';
-import { dateTime } from '../lib/format.mjs';
+import { AUTH_KIND_LABELS, SECOND_MS } from '../lib/constants.mjs';
+import { dateTime, providerLabel, sentenceCase } from '../lib/format.mjs';
 import { useResource, useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
@@ -149,18 +149,31 @@ export const useAccountState = account => {
   return state;
 };
 
+/** How each state reads, in the words of an integration's card. */
+const STATE_WORDS = /** @type {Record<string, string>} */ ({
+  ok: 'Connected',
+  failing: 'Error',
+  cooldown: 'Limit reached',
+});
+
 /**
- * @typedef {object} AccountStatusProps
- * @property {boolean} [badgeOnly] - The table has a separate actions column
- * @property {any} account - An entry of GET /accounts
- * @property {(account: any) => void} onLogin - Opens the sign-in dialog
- * @property {() => void} reload - Refreshes accounts after a test
+ * What an account signs in with, on the line under its name.
+ *
+ * @param {any} account - The account
+ * @returns {string} The provider and the credential
  */
+export const accountMethod = ({ provider, authKind }) =>
+  [
+    providerLabel(provider),
+    authKind === 'cli_login'
+      ? 'CLI sign-in'
+      : (AUTH_KIND_LABELS[authKind] ?? authKind),
+  ].join(' · ');
 
 /**
  * Open a guided sign-in for this account.
  *
- * @param {Omit<AccountStatusProps, 'reload'>} props - Account and dialog opener
+ * @param {{ account: any, onLogin: (account: any) => void }} props - Account and dialog opener
  * @returns {Markup} The button
  */
 export const SignInButton = ({ account, onLogin }) =>
@@ -176,10 +189,10 @@ export const SignInButton = ({ account, onLogin }) =>
 /**
  * Check a credential and refresh its status.
  *
- * @param {Omit<AccountStatusProps, 'onLogin'> & {compact?:boolean}} props - Account and reload callback
+ * @param {{ account: any, reload: () => void }} props - Account and reload callback
  * @returns {Markup} The button
  */
-export const TestButton = ({ account, reload, compact }) => {
+export const TestButton = ({ account, reload }) => {
   /** Report the provider response before refreshing the list. */
   const test = async () => {
     const result = await api.post(
@@ -194,25 +207,25 @@ export const TestButton = ({ account, reload, compact }) => {
     reload();
   };
   return html`<${ActionButton}
-    class=${compact ? 'small icon' : 'small'}
+    class="small"
     onClick=${test}
     label=${`Test ${account.label}`}
-    >${compact ? html`<${Icon} name="check" />` : 'Test'}<//
+    >Test<//
   >`;
 };
 
 /**
- * Show the account's status with its recovery action.
+ * Show the account's status, with a failure's details.
  *
- * @param {AccountStatusProps} props - Account and callbacks
- * @returns {Markup} The badge and optional button
+ * @param {{ account: any }} props - An entry of GET /accounts
+ * @returns {Markup} The badge
  */
-export const AccountStatus = ({ account, onLogin, reload, badgeOnly }) => {
+export const AccountStatus = ({ account }) => {
   const state = useAccountState(account);
   const long = (state.detail?.length ?? 0) > 300;
   return html`<div class="row">
     <${Badge} tone=${state.tone} detail=${long ? undefined : state.detail}
-      >${state.text}<//
+      >${STATE_WORDS[state.text] ?? sentenceCase(state.text)}<//
     >
     ${
       long
@@ -229,8 +242,6 @@ export const AccountStatus = ({ account, onLogin, reload, badgeOnly }) => {
           </details>`
         : null
     }
-    ${!badgeOnly && needsSignIn(account, state) ? html`<${SignInButton} account=${account} onLogin=${onLogin} />` : null}
-    ${!badgeOnly && state.action === 'test' ? html`<${TestButton} account=${account} reload=${reload} />` : null}
   </div>`;
 };
 /** @param {{target:any,onChange:(value:any)=>void,inherit?:boolean}} props - Same-provider selection */

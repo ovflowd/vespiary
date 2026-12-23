@@ -4,6 +4,7 @@ import { git } from '#executor/git.mjs';
 import { mergeReviewed } from '#executor/landing-rule.mjs';
 
 import { opensBatch } from './batch.mjs';
+import { assertSigned } from './candidate-signature.mjs';
 import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
 import { verifyRange } from './fast-forward.mjs';
@@ -18,6 +19,7 @@ import { heldRepairs } from './queue-hygiene.mjs';
 import { trainKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { requeue } from './queue-retry.mjs';
+import { unconfirmed } from './queue-summary.mjs';
 import { inspectReplay, response } from './repair.mjs';
 import {
   assertCandidate,
@@ -25,6 +27,7 @@ import {
   includesCommit,
   landingMethod,
 } from './reviewed-range.mjs';
+import { assertJudged } from './unjudged.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
 /** @import {Policy} from './queue-retry.mjs' */
@@ -45,7 +48,7 @@ export async function integrate(ctx, p, work, source) {
     throw conflict('Missing base');
   }
   if (base === e.head && !e.stackedOn) {
-    return equivalent(e, base);
+    return equivalent(e, base, lane.base);
   }
   await git(['init', '--bare', '--quiet'], options);
   await git(['fetch', '--no-tags', '--', p.source, base, e.head], options);
@@ -77,7 +80,7 @@ export async function integrate(ctx, p, work, source) {
   await assertRange(options, e, base, method);
   if (e.leader) {
     // Finding a conflict here saves the batch a job that ends the same way.
-    await mergeReviewed(args => git(args, options), {
+    await mergeReviewed((args, input) => git(args, { ...options, input }), {
       base,
       head: e.head,
       fork: String(e.reviewedBase),
@@ -176,6 +179,7 @@ async function enqueueIntegration(ctx, work, policy, { source, answers }) {
       prompt: `Apply the reviewed range ${e.reviewedBase}..${e.head} onto ${e.base} (${mergeMethod}).`,
       metadata: {
         deterministic: true,
+        requireSignature: policy.requireSignature,
         replayChange: policy.conflicts,
         targetBranch: lane.base,
         regenerate: policy.regenerate,
@@ -205,6 +209,7 @@ export async function check(ctx, p, source, work) {
   if (['queued', 'leased', 'running'].includes(job.state)) {
     return;
   }
+  await assertJudged(ctx, job, 'integration');
   const request = { ctx, e, policy, source };
   let active;
   if (e.repair?.active) {
@@ -217,7 +222,8 @@ export async function check(ctx, p, source, work) {
       return;
     }
   }
-  const { options } = await access(ctx, p, work.cleanup, e);
+  const remote = await access(ctx, p, work.cleanup, e);
+  const { options } = remote;
   let current = e.base;
   if (!e.stackedOn) {
     current = await readBase(p.source, work.lane.base, options);
@@ -236,7 +242,7 @@ export async function check(ctx, p, source, work) {
     }
     return;
   }
-  return schedule(request, job, work, { options, p });
+  return schedule(request, job, work, { ...remote, p });
 }
 
 /** @param {import('./merge.mjs').Entry} e - Active entry
@@ -260,8 +266,8 @@ function pinCheckout(e, job, current) {
 /** @param {import('./repair.mjs').Request} request - Active entry
  * @param {import('#services/types.d.ts').Job} job - Replay
  * @param {QueueWork} work - Lease
- * @param {{options:import('#executor/types.d.ts').GitOptions,p:Project}} remote - Remote access */
-async function schedule(request, job, work, { options, p }) {
+ * @param {Awaited<ReturnType<typeof access>> & {p:Project}} remote - Remote access */
+async function schedule(request, job, work, { options, grant, p }) {
   const { ctx, source, e, policy } = request;
   const mergeMethod = landingMethod(e, policy.mergeMethod);
   const current = e.base ?? '';
@@ -281,15 +287,13 @@ async function schedule(request, job, work, { options, p }) {
       e
     );
     if (verified) {
-      equivalent(e, current);
+      equivalent(e, current, work.lane.base);
       return;
     }
     if (verified === undefined) {
       throw conflict('Reviewed head temporarily unavailable');
     }
-    throw conflict(
-      'Applying the reviewed range changes nothing, but the queue cannot confirm that the target contains it. Inspect the target'
-    );
+    throw conflict(unconfirmed);
   }
   // Conflicts between members get repaired on the real base, one at a time.
   const { replay } = job.metadata;
@@ -301,6 +305,9 @@ async function schedule(request, job, work, { options, p }) {
     return;
   }
   validateIntegration(job, e, source.metadata.mergeSource, mergeMethod);
+  if (policy.requireSignature) {
+    await assertSigned(ctx, p, { e, job }, { grant, options });
+  }
   await enqueueChecks(ctx, p, work, policy);
 }
 /** Batches run their checks once for all members, so a member only waits.

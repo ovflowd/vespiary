@@ -3,6 +3,7 @@ import { getQueue, getRemoteQueue } from '#cluster/queue.mjs';
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
+import { stripHomeWrites } from '#executor/home-writes.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 
 import {
@@ -334,6 +335,7 @@ const outcomeOf = async (ctx, { deps, pending, item }) => {
   );
 
   const outcome = await tryInstallAgent(deps, item, request.version);
+  await stripHomeWrites(ctx);
   const note = await orchestratorNote(ctx, provider);
 
   return {

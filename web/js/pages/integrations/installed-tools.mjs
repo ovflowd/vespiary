@@ -1,25 +1,20 @@
 import { Results } from '../../components/marketplace.mjs';
 import {
-  modelNodeLabel,
   PullProgress,
   RUNTIME_LABELS,
 } from '../../components/model-catalogue.mjs';
 import { Empty } from '../../components/ui.mjs';
+import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { nodeNames } from '../../lib/node-names.mjs';
 import { releaseOrder } from '../../lib/release-notes.mjs';
 import { href, location, navigate } from '../../lib/router.mjs';
 import { IntegrationsList } from './overview.mjs';
-import { GROUP_TITLES } from './sections.mjs';
+import { CATEGORIES, GROUP_TITLES } from './sections.mjs';
 
 export const path = '/integrations/marketplace';
-export const categories = {
-  models: 'Models',
-  ...GROUP_TITLES,
-  ci: 'Runners',
-  servers: 'MCP servers',
-  skills: 'Skills',
-};
-/** @param {any[]} reports - Update reports from every node */
+/** One row per program and node, as the node filter needs them.
+ * @param {any[]} reports - Update reports from every node */
 export function installedAgents(reports) {
   return reports.flatMap(node =>
     (node.report?.items ?? [])
@@ -32,24 +27,63 @@ export function installedAgents(reports) {
         icon: item.id.slice(6),
         category: 'agent',
         node: node.id,
+        place: node.name,
         status: 'ok',
         update: item.state === 'outdated',
-        description: node.name,
-        selectionScope: node.name,
-        tags: ['Agent CLI'],
-        meta:
-          item.state === 'outdated'
-            ? `${item.installed} → ${item.latest} · Update available`
-            : item.installed,
-        destination:
-          item.state === 'outdated' ? '/updates' : '/integrations/agents',
+        version: item.installed,
+        latest: item.state === 'outdated' ? item.latest : undefined,
+        tags: [],
       }))
   );
 }
 
+/**
+ * One card per program, with a line for each version and the nodes that have
+ * it, those with an update first.
+ *
+ * @param {ReturnType<typeof installedAgents>} rows - A program on a node each
+ * @returns {import('../../lib/marketplace.mjs').Listing[]} The cards
+ */
+export const programCards = rows =>
+  Object.values(Object.groupBy(rows, row => row.id)).flatMap(copies => {
+    const [first] = copies ?? [];
+    if (!copies || !first) {
+      return [];
+    }
+    const versions = Object.groupBy(copies, copy =>
+      JSON.stringify([copy.version, copy.latest])
+    );
+    const outdated = copies.some(copy => copy.latest);
+    const lines = Object.values(versions)
+      .flatMap(same => (same?.[0] ? [{ ...same[0], same }] : []))
+      .toSorted((a, b) => Number(!a.latest) - Number(!b.latest))
+      .map(({ version, latest, same }) =>
+        [
+          `${nodeNames(same.map((/** @type {any} */ copy) => copy.place))}: ${version}`,
+          latest && `update to ${latest}`,
+        ]
+          .filter(Boolean)
+          .join(', ')
+      );
+    return [
+      {
+        ...first,
+        node: undefined,
+        lines,
+        badge: outdated ? 'Update available' : undefined,
+        meta: '',
+        count: copies.length,
+        recent: 0,
+        destination: outdated ? '/updates' : '/integrations/agents',
+      },
+    ];
+  });
+
 /** GitHub pools already have full integration cards.
- * @param {any[]} pools - Configured runner pools */
-export function runnerCards(pools) {
+ * @param {any[]} pools - Configured runner pools
+ * @param {any[]} [nodes] - Nodes with their names */
+export function runnerCards(pools, nodes = []) {
+  const names = new Map(nodes.map(({ node }) => [node.id, node.name]));
   return pools
     .filter(pool => pool.kind !== 'github')
     .map(pool => ({
@@ -59,9 +93,9 @@ export function runnerCards(pools) {
       category: 'ci',
       node: pool.nodeId,
       status: pool.enabled === false ? 'disabled' : 'ok',
-      description: pool.nodeId,
-      tags: [pool.kind],
-      meta: pool.status?.state ?? pool.desired,
+      description: names.get(pool.nodeId) ?? 'Unknown node',
+      tags: [],
+      meta: sentenceCase(String(pool.status?.state ?? pool.desired ?? '')),
       destination: '/integrations/runners',
     }));
 }
@@ -93,7 +127,10 @@ function installedFilter(query) {
         row.kind,
         row.detail,
         row.description,
+        row.place,
+        row.version,
         row.meta,
+        row.lines,
         row.tags,
         row.publisher,
       ]
@@ -103,17 +140,11 @@ function installedFilter(query) {
     );
 }
 
-/** @param {URLSearchParams} query - Current inventory filters
- * @param {boolean} filtered - Whether filters restrict the inventory */
-function installedEmpty(query, filtered) {
-  if (!filtered) {
-    return html`<${Empty} title="Nothing installed yet"
-      ><a href=${href(path)}>Browse Marketplace</a><//
-    >`;
-  }
+/** @param {URLSearchParams} query - Current inventory filters */
+function installedEmpty(query) {
   const category = query.get('category');
   const target =
-    category && Object.hasOwn(categories, category)
+    category && Object.hasOwn(CATEGORIES, category)
       ? `${path}?category=${category}`
       : path;
   return html`<${Empty} title="No matching installations">
@@ -134,18 +165,76 @@ function inventory(nodes) {
         category: 'models',
         name: model.name,
         node: node.id,
+        place: node.name,
         status: 'ok',
-        tags: [runtime.runtime],
-        description: node.name,
-        selectionScope: `${node.name} · ${RUNTIME_LABELS[runtime.runtime] ?? runtime.runtime}`,
-        meta: [model.detail, model.loaded ? 'In memory' : 'Installed']
-          .filter(Boolean)
-          .join(' · '),
+        tags: [],
+        loaded: Boolean(model.loaded),
+        description: RUNTIME_LABELS[runtime.runtime] ?? runtime.runtime,
         destination: '/integrations/models',
       }))
     )
   );
 }
+
+/** One card per model, with the nodes that have it.
+ * @param {ReturnType<typeof inventory>} rows - A model on a node each */
+const modelCards = rows =>
+  Object.values(
+    Object.groupBy(rows, (/** @type {any} */ row) => `${row.icon} ${row.id}`)
+  ).flatMap(copies => {
+    const [first] = copies ?? [];
+    return first
+      ? [
+          {
+            ...first,
+            description: undefined,
+            lines: [
+              `${first.description} on ${nodeNames((copies ?? []).map(copy => copy.place))}`,
+            ],
+            meta: copies?.some(copy => copy.loaded) ? 'In memory' : '',
+          },
+        ]
+      : [];
+  });
+
+/** What a section of the page is called where the filter's word is not enough. */
+const SECTION_TITLES = /** @type {Record<string, string>} */ ({
+  ...CATEGORIES,
+  agent: 'Agent programs',
+  ci: 'Runner pools',
+});
+
+/**
+ * The cards of one section.
+ * @param {string} key - Its category
+ * @param {any[]} rows - What the filters leave
+ */
+const sectionCards = (key, rows) => {
+  if (key === 'agent') {
+    return programCards(rows);
+  }
+  return key === 'models' ? modelCards(rows) : rows;
+};
+
+/** @param {{rows:any[],query:URLSearchParams}} props - What the filters leave and the filters */
+const Sections = ({ rows, query }) =>
+  Object.entries(SECTION_TITLES).map(([key, title]) => {
+    const own = rows.filter(row => row.category === key);
+    return own.length
+      ? html`<section
+          class="stack integration-group"
+          key=${key}
+          aria-label=${title}
+        >
+          <h2>${title}</h2>
+          <${Results}
+            items=${sectionCards(key, own)}
+            path=${path}
+            query=${query}
+          />
+        </section>`
+      : null;
+  });
 
 /** @param {{nodes:any[],pins:any[],list:any,items:any[],tools?:any[],loading?:boolean,failed?:boolean}} props - Installed data */
 export function Installed({
@@ -175,31 +264,18 @@ export function Installed({
       (ready && !filtered && isEmptyGroup(group, extra, unreachable))
   );
   const empty = !connections.length && !extra.length && !transfers.length;
-  return html`<div class="stack">
-    ${unreachable.map(entry => html`<p class="muted">${modelNodeLabel(entry.node)} · ${entry.error}</p>`)}
-    ${empty && ready && !unreachable.length ? installedEmpty(query, filtered) : null}
+  return html`<div class="stack installed">
+    <${Unreachable} entries=${unreachable} />
+    ${empty && ready && filtered && !unreachable.length ? installedEmpty(query) : null}
     ${
       transfers.length
-        ? html`<section class="stack">
+        ? html`<section class="stack integration-group">
             <h2>Model transfers</h2>
             ${transfers}
           </section>`
         : null
     }
-    ${Object.entries(categories).map(([key, title]) => {
-      const rows = extra.filter(row => row.category === key);
-      return rows.length
-        ? html`<section class="stack" key=${key} aria-label=${title}>
-            <${Results}
-              key=${query.toString()}
-              title=${title}
-              items=${rows}
-              path=${path}
-              query=${query}
-            />
-          </section>`
-        : null;
-    })}
+    <${Sections} rows=${extra} query=${query} />
     <${IntegrationsList}
       groups=${groups}
       items=${connections}
@@ -226,13 +302,13 @@ function installedPins(pins) {
         ...row,
         update,
         status: row.entry.approved ? 'ok' : 'pending',
-        meta: [
-          row.version,
-          row.entry.approved ? 'Approved' : 'Pending approval',
-          update ? 'Update available' : '',
-        ]
-          .filter(Boolean)
-          .join(' · '),
+        badge: update ? 'Update available' : undefined,
+        lines: [
+          [row.version, row.entry.approved ? 'Approved' : 'Pending approval']
+            .filter(Boolean)
+            .join(' · '),
+        ],
+        meta: '',
       };
     });
 }
@@ -247,6 +323,23 @@ const unreachableNodes = (nodes, query) =>
       [null, '', entry.node.id].includes(query.get('node')) &&
       [null, '', 'models'].includes(query.get('category'))
   );
+
+/** Offline nodes share one line. Any other reason says its node's name.
+ * @param {{entries:any[]}} props - Nodes that gave no answer */
+function Unreachable({ entries }) {
+  const { offline = [], other = [] } = Object.groupBy(
+    entries,
+    ({ node, error }) =>
+      error.startsWith(`${node.name} is offline`) ? 'offline' : 'other'
+  );
+  return html`${
+    offline.length > 0 &&
+    html`<p class="muted">
+      ${`${nodeNames(offline.map(({ node }) => node.name))} ${offline.length === 1 ? 'is' : 'are'} offline.`}
+    </p>`
+  }
+  ${other.map(({ node, error }) => html`<p key=${node.id} class="muted">${node.name} · ${error}</p>`)}`;
+}
 
 /** The empty agent card says there are no local models, which takes an answer
  * from every node.
@@ -277,7 +370,7 @@ function modelTransfers(nodes, query) {
         .map(
           (/** @type {any} */ pull) =>
             html`<div>
-              <strong>${modelNodeLabel(node)}</strong>
+              <strong>${node.name}</strong>
               <${PullProgress} pull=${pull} />
             </div>`
         )

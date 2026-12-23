@@ -37,11 +37,16 @@ export const Overflow = {
     await userEvent.hover(long);
     await expect(canvas.getByRole('tooltip').textContent).toBe(title);
     await userEvent.keyboard('{Escape}');
-    long.focus();
+    await userEvent.tab();
+    await userEvent.tab();
+    await expect(long).toHaveFocus();
     await waitFor(() =>
       expect(canvas.getByRole('tooltip').textContent).toBe(title)
     );
-    canvas.getByRole('link', { name: 'Repair login' }).focus();
+    await userEvent.tab();
+    await expect(
+      canvas.getByRole('link', { name: 'Repair login' })
+    ).toHaveFocus();
     await waitFor(() =>
       expect(canvas.getByRole('tooltip').textContent).toBe(
         `Repair loginFull title: ${original}`
@@ -86,11 +91,15 @@ export const Compact = {
   },
   play: async ({ canvas }) => {
     const link = canvas.getByRole('link', { name: title });
-    await expect(link.scrollWidth).toBeGreaterThan(link.clientWidth);
-    await expect(getComputedStyle(link).textOverflow).toBe('ellipsis');
+    // A narrow list gives the title two lines before it cuts it.
+    await expect(link.scrollHeight).toBeGreaterThan(link.clientHeight);
+    await userEvent.hover(link);
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent(title);
+    await userEvent.unhover(link);
     const review = canvas.getByRole('link', { name: 'Review' });
     await expect(review).toHaveAccessibleDescription(/Source job/);
-    const priority = canvas.getByText('high');
+    const priority = canvas.getByText('High');
     await expect(priority).toHaveAccessibleDescription(/Priority 3/);
     const name = 'Show 3 more job details';
     const more = canvas.getByRole('button', { name });

@@ -1,38 +1,26 @@
-import { readFile, realpath, writeFile, lstat } from 'node:fs/promises';
-import { basename, dirname, resolve, sep } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
+import { pinFolder, readPinned, replacePinned } from './checkout-files.mjs';
 import { MergeConflictError } from './git.mjs';
 
 /** @typedef {{path:string,main:string,incoming:string,base?:string,before:string,after:string,resolution?:string}} Hunk */
 /** @typedef {{files:string[],hunks:Hunk[],intent:string,equivalent?:boolean,diff?:string,comparison?:string,generate?:boolean,applied?:string[]}} ReplayReport */
-/** @typedef {(args:string[])=>Promise<string>} Run */
+/** @typedef {(args:string[],input?:string)=>Promise<string>} Run - Git with these arguments and standard input */
 
 /** A larger file in conflict always needs somebody. */
 const MAX_CONFLICT_BYTES = 2000000;
 
 /** Reject ambiguous paths, links and lossy text decoding. Only the directories
- * above the checkout may be links.
+ * above the checkout may be links. Other processes can change the checkout
+ * meanwhile, so neither side of the edit goes by path.
  * @param {string} root - Job checkout
  * @param {string} path - Index path
  * @param {(text:string)=>Promise<string>} edit - Replacement */
 export async function rewrite(root, path, edit) {
-  const parent = await realpath(dirname(root));
-  const checkout = resolve(parent, basename(root));
-  const file = resolve(checkout, path);
-  const actual = await realpath(file);
-  const stat = await lstat(file);
-  if (
-    !file.startsWith(checkout + sep) ||
-    actual !== file ||
-    !stat.isFile() ||
-    stat.nlink !== 1 ||
-    stat.size > MAX_CONFLICT_BYTES
-  ) {
-    throw conflict('Unsafe conflict file');
-  }
-  const bytes = await readFile(file);
+  await using stack = new AsyncDisposableStack();
+  const { file, bytes, mode } = await conflictFile(stack, root, path);
   const text = new TextDecoder('utf-8', {
     fatal: true,
     ignoreBOM: true,
@@ -42,7 +30,22 @@ export async function rewrite(root, path, edit) {
   }
   const updated = await edit(text);
   if (updated !== text) {
-    await writeFile(file, updated);
+    await replacePinned(file, updated, mode);
+  }
+}
+
+/** @param {AsyncDisposableStack} stack - How long the file can be reached
+ * @param {string} root - Job checkout
+ * @param {string} path - Index path */
+async function conflictFile(stack, root, path) {
+  try {
+    const folder = await pinFolder(stack, root, dirname(path));
+    const file = join(folder, basename(path));
+    const contents = await readPinned(file, MAX_CONFLICT_BYTES);
+    return { file, ...contents };
+  } catch (error) {
+    const { message } = /** @type {Error} */ (error);
+    throw conflict(`Unsafe conflict file: ${message}`, undefined, error);
   }
 }
 
@@ -389,10 +392,12 @@ export async function renumber(run, root, base, report) {
       }
       return updated;
     });
-    await run(['add', '--', path]);
+    await run(['update-index', '--', path]);
   }
   for (const [old, id] of ids) {
     const paths = [`${dir + old}.mjs`, `${dir + id}.mjs`];
+    // Moving a submodule would write to the config its `.git` file names.
+    await rewrite(root, paths[0], async text => text);
     await run(['mv', '--', ...paths]);
     report.files.push(...paths);
   }

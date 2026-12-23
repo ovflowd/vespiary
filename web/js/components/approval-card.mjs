@@ -1,9 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import {
-  actorOf,
   approvalEffect,
-  decidedWhere,
   kindLabel,
   REVIEW_CHOICES,
   stateLabel,
@@ -14,6 +12,7 @@ import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { dateTime, sentenceCase } from '../lib/format.mjs';
 import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
+import { changeOf, commitsOf, isQuoted } from '../lib/landing-change.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { useApprovalDetail } from './approval-detail.mjs';
@@ -22,14 +21,16 @@ import { ActionButton, CopyButton } from './buttons.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
 import { DetailsButton } from './details-button.mjs';
 import { Modal } from './dialog.mjs';
+import { Ago, CopyTime } from './exact-time.mjs';
 import { Icon } from './icons.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
+import { LandingChange, QuotedText } from './landing-change.mjs';
 import { LogBox } from './log-box.mjs';
 import { ClampedMarkdown } from './markdown.mjs';
 import { Notice } from './notice.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { JobTitle, TruncatedText } from './truncated-text.mjs';
-import { Badge, StateBadge, Time, usePrefixedId } from './ui.mjs';
+import { Badge, StateBadge, usePrefixedId } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -101,8 +102,12 @@ const Asked = ({ approval, write }) => {
   const text = write ? approval.summary.split('\n')[0] : approval.summary;
 
   return html`<div class="approval-asked">
-    <p class="eyebrow">${summaryVoice(approval.kind)}</p>
-    <${ClampedMarkdown} body=${text} openRouteLinksInNewTab />
+    ${
+      isQuoted(approval)
+        ? html`<${QuotedText} text=${text} />`
+        : html`<p class="eyebrow">${summaryVoice(approval.kind)}</p>
+            <${ClampedMarkdown} body=${text} openRouteLinksInNewTab />`
+    }
     ${
       write
         ? html`<${WriteChanges}
@@ -123,8 +128,13 @@ const Asked = ({ approval, write }) => {
   </div>`;
 };
 
+/** @param {{at:number}} props - A moment
+ * @returns {Markup} The exact time, with its ISO form to copy */
+const Exact = ({ at }) =>
+  html`<span class="time-line">${dateTime(at)} <${CopyTime} at=${at} /></span>`;
+
 /**
- * Where the approval applies and its exact deadline.
+ * Where the approval applies and its exact times.
  *
  * @param {{ approval: any, facts: ApprovalFacts }} props - The approval and
  * what else is known
@@ -143,7 +153,14 @@ const Facts = ({ approval, facts }) => {
     ${projectName ? html`<${Entry} term="Project"><${ProjectLink} project=${facts.project} fallback=${projectName} /><//>` : null}
     ${jobLink ? html`<${Entry} term="Job"><span class="job-line">${jobLink} ${job ? html`<${StateBadge} state=${job.state} />` : null}</span><//>` : null}
     ${nodeName ? html`<${Entry} term="Node">${nodeName}<//>` : null}
-    <${Entry} term="Expires">${dateTime(approval.expiresAt)}<//>
+    <${Entry} term="Asked"><${Exact} at=${approval.createdAt} /><//>
+    ${
+      approval.decidedAt
+        ? html`<${Entry} term="Decided"
+            ><${Exact} at=${approval.decidedAt}
+          /><//>`
+        : html`<${Entry} term="Expires">${dateTime(approval.expiresAt)}<//>`
+    }
   <//>`;
 };
 
@@ -156,30 +173,37 @@ const Expiry = ({ approval }) => {
     left < 3600000
       ? `${Math.ceil(left / 60000)} min`
       : `${Math.round(left / 3600000)} h`;
-  return html`<${Badge}
-    tone=${expired ? 'danger' : tone}
-    title=${dateTime(approval.expiresAt)}
+  return html`<${Badge} tone=${expired ? 'danger' : tone}
     >${expired ? 'Expired' : `Expires in ${remaining}`}<//
   >`;
 };
 
+/** The answer to a review loop, or how any other approval ended.
+ * @param {{approval:any}} props - Decision record */
+const Result = ({ approval: a }) => {
+  const { choice } = a.detail ?? {};
+  const label =
+    choice === 'land'
+      ? 'Findings accepted'
+      : (REVIEW_CHOICES.get(choice) ?? (choice && sentenceCase(choice)));
+  return a.kind === 'approval' && label
+    ? html`<${Badge}>${label}<//>`
+    : html`<${ApprovalState} state=${a.state} />`;
+};
+
 /** @param {{approval:any}} props - Decision record */
-const Outcome = ({ approval: a }) => {
-  const who = actorOf(a.decidedBy);
-  const via = who.role === 'passkey' ? 'passkey' : decidedWhere(a);
-  return html`<div class="approval-line muted small">
-    <span class="approval-cut"
-      ><${UserLink}
+const Outcome = ({ approval: a }) =>
+  html`<div class="approval-meta muted small">
+    <span>
+      <${UserLink}
         personId=${a.deciderPersonId}
         actor=${a.decidedBy}
-        at=${a.decidedAt}
         via=${a.decidedVia}
-    /></span>
-    ${via && html`<span class="approval-cut">${via === 'passkey' && html`<${Icon} name="key" />`} via ${via}</span>`}
-    <${Time} at=${a.decidedAt} />
-    ${a.kind === 'approval' && a.detail?.choice ? html`<${Badge}>${a.detail.choice === 'land' ? 'Findings accepted' : (REVIEW_CHOICES.get(a.detail.choice) ?? a.detail.choice)}<//>` : html`<${ApprovalState} state=${a.state} />`}
+      />
+      ${a.decidedAt && html`<${Ago} at=${a.decidedAt} />`}
+    </span>
+    <${Result} approval=${a} />
   </div>`;
-};
 
 /** @param {ApprovalCardProps & {effect:string}} props - Available decisions */
 const Decisions = ({
@@ -245,49 +269,70 @@ const RawDetail = ({ approval }) => {
     ${open && html`<${Modal} open title=${`Raw details · ${approval.ref}`} onClose=${() => setOpen(false)} actions=${html`<${CopyButton} text=${text} label="Copy JSON" />`}><${LogBox} label="Approval JSON" text=${text} /><//>`}`;
 };
 
-/** @param {{approval:any,check?:Markup,title:string,actions:Markup,children:Markup,tone?:string,onOpen?:()=>void}} props - Request, evidence and what to do once it is opened */
+/** @param {{approval:any}} props - Any request. Only one that lands work has a change to look at */
+const Landing = ({ approval: a }) =>
+  html`<${LandingChange}
+    change=${changeOf(a)}
+    commits=${commitsOf(a)}
+    decided=${a.state !== 'pending'}
+  />`;
+
+/** Who asked, for what kind of action when the title does not say it, and when.
+ * @param {{id:string,approval:any,titled:boolean}} props - Request and where its requester shows */
+const Meta = ({ id, approval: a, titled }) =>
+  html`<div class="approval-meta muted small">
+    <span id=${id}>
+      ${
+        titled &&
+        html`<${Badge} plain
+          ><span class="truncate"><${ApprovalKind} kind=${a.kind} /></span
+        ><//>`
+      }
+      ${a.requestedBy && html`<${UserLink} personId=${a.requesterPersonId} actor=${a.requestedBy} displayOnly=${a.kind === 'request'} />`}
+    </span>
+    <span>
+      <${Ago} at=${a.createdAt} />
+      ${['pending', 'expired'].includes(a.state) && html`<${Expiry} approval=${a} />`}
+    </span>
+  </div>`;
+
+/** @param {{approval:any,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,tone?:string,onOpen?:()=>void}} props - Request, evidence, why an action is missing and what to do once it is opened */
 export function ApprovalRow({
   approval: a,
   check,
   title,
   actions,
+  reason,
   children,
   tone,
   onOpen,
 }) {
   const id = usePrefixedId('approval');
   const [expanded, setExpanded] = useState(false);
-  const pending = a.state === 'pending';
   return html`<article
     class=${classes('card', 'approval', tone && `risk-${tone}`)}
     data-row=${a.id}
-    aria-labelledby=${id}
+    aria-labelledby=${`${id} ${id}-by`}
   >
     <div class="approval-header control-row" data-size="small">
       <div class="approval-heading">
         ${check && html`<label class="approval-select">${check}</label>`}
         <div class="approval-info">
-          <div class="approval-line">
-            <h3 id=${id}>
-              <${TruncatedText} text=${title}><span>${title}</span><//>
-            </h3>
-            <code class="ref">${a.ref}</code>
-          </div>
-          <div class="approval-line muted small">
-            <${Badge}
-              ><span class="approval-cut"
-                >${title === kindLabel(a.kind) ? a.kind : html`<${ApprovalKind} kind=${a.kind} />`}</span
+          <h3 id=${id}>
+            <${TruncatedText} text=${title || kindLabel(a.kind)}
+              ><span
+                >${title || html`<${ApprovalKind} kind=${a.kind} />`}</span
               ><//
             >
-            ${a.requestedBy && html`<${UserLink} personId=${a.requesterPersonId} actor=${a.requestedBy} displayOnly=${a.kind === 'request'} at=${a.createdAt} />`}
-            <${Time} at=${a.createdAt} />
-            ${(pending || a.state === 'expired') && html`<${Expiry} approval=${a} />`}
-          </div>
+            <code class="ref">${a.ref}</code>
+          </h3>
+          <${Meta} id=${`${id}-by`} approval=${a} titled=${Boolean(title)} />
         </div>
       </div>
       ${actions}
       <${DetailsButton}
         class="approval-details"
+        of=${a.ref}
         expanded=${expanded}
         controls=${`${id}-details`}
         onClick=${() => {
@@ -295,9 +340,14 @@ export function ApprovalRow({
           onOpen?.();
         }}
       />
+      ${reason && html`<p class="approval-reason small muted">${reason}</p>`}
     </div>
+    ${a.state === 'pending' && html`<${Landing} approval=${a} />`}
     <div id=${`${id}-details`} hidden=${!expanded} class="disclosure-body">
-      <div class="stack">${children}</div>
+      <div class="stack">
+        ${a.state !== 'pending' && html`<${Landing} approval=${a} />`}
+        ${children}
+      </div>
     </div>
   </article>`;
 }
@@ -346,16 +396,6 @@ function Evidence({ approval: a }) {
   `;
 }
 
-/** @param {any} approval - Request without a loaded job title */
-function fallbackTitle(approval) {
-  return (
-    approval.jobId ||
-    (vespiaryWorded(approval.kind)
-      ? kindLabel(approval.kind)
-      : 'Approval request')
-  );
-}
-
 /**
  * @param {any} approval - Decision and its available actions
  * @returns {boolean} Whether a positive choice is available
@@ -384,7 +424,7 @@ export const ApprovalCard = ({
   const open = pending && a.expiresAt > Date.now();
   const review = a.kind === 'approval';
   const effect = approvalEffect(a, facts);
-  const title = a.title || facts.job?.title || fallbackTitle(a);
+  const title = a.title || facts.job?.title;
   return html`<${ApprovalRow}
     approval=${a}
     check=${check}

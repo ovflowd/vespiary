@@ -9,7 +9,9 @@ import {
   EXIT_SIGNALED,
   MAX_COMMAND_OUTPUT_BYTES,
   PASSTHROUGH_ENV,
+  REAL_COMMITS_ENV,
 } from './constants.mjs';
+import { ownCommand, startError } from './umask.mjs';
 import { redactUserinfo } from './url.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
@@ -92,13 +94,25 @@ const isPassedThrough = entry => {
 
 /**
  * The non-secret part of an environment: locale, paths, proxies. Credentials
- * are added per provider and account, never inherited.
+ * are added per provider and account, never inherited. Git shows every child the
+ * real commits.
  *
  * @param {NodeJS.ProcessEnv} env - The environment to filter
  * @returns {Record<string, string>} The variables a child may inherit
  */
-export const minimalEnv = env =>
-  Object.fromEntries(Object.entries(env).filter(isPassedThrough));
+export const minimalEnv = env => ({
+  ...Object.fromEntries(Object.entries(env).filter(isPassedThrough)),
+  ...REAL_COMMITS_ENV,
+});
+
+/**
+ * The environment every npm runs in, whoever starts it.
+ *
+ * @template {NodeJS.ProcessEnv} T
+ * @param {T} env - The environment npm would inherit
+ * @returns {T & { NODE_DISABLE_COMPILE_CACHE: string }} The one it gets
+ */
+export const npmEnv = env => ({ ...env, NODE_DISABLE_COMPILE_CACHE: '1' });
 
 /**
  * Runs a command without a shell and collects its output. Never throws.
@@ -117,11 +131,13 @@ export const runCommand = (command, args, options = {}) => {
 
   /** @type {string | undefined} */
   let inputCode;
+  const env = options.env ?? minimalEnv(process.env);
+  const [file, argv] = ownCommand(command, args);
   const child = execFile(
-    command,
-    args,
+    file,
+    argv,
     {
-      env: options.env ?? minimalEnv(process.env),
+      env,
       cwd: options.cwd,
       timeout: timeoutMs,
       maxBuffer: MAX_COMMAND_OUTPUT_BYTES,
@@ -129,16 +145,18 @@ export const runCommand = (command, args, options = {}) => {
       signal: options.signal,
     },
     (error, stdout, stderr) => {
+      const output = {
+        stdout: String(stdout ?? ''),
+        stderr: String(stderr ?? ''),
+        timeoutMs,
+      };
+      const program = { command, env, cwd: options.cwd };
+      const unstarted =
+        argv === args ? null : startError(error, output.stderr, program);
       resolve(
-        toResult(
-          error,
-          {
-            stdout: String(stdout ?? ''),
-            stderr: String(stderr ?? ''),
-            timeoutMs,
-          },
-          inputCode
-        )
+        unstarted
+          ? toResult(unstarted, { ...output, stderr: '' }, undefined)
+          : toResult(error, output, inputCode)
       );
     }
   );
@@ -164,11 +182,19 @@ export const commandFailure = result =>
     result.error ?? (result.stderr.trim() || `exit code ${result.code}`)
   );
 
+const execFilePromise = promisify(execFile);
+
 /**
  * `execFile` as a promise that rejects on a non-zero exit, for callers that
  * need its own options and errors rather than `runCommand`'s result.
  */
-export const execFileAsync = promisify(execFile);
+export const execFileAsync = /** @type {typeof execFilePromise} */ (
+  (
+    /** @type {string} */ command,
+    /** @type {string[]} */ args,
+    /** @type {import('node:child_process').ExecFileOptions} */ options
+  ) => execFilePromise(...ownCommand(command, args), options)
+);
 
 /**
  * Waits for a child to end and gives its status as a shell would: its exit

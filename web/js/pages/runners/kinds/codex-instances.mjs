@@ -5,20 +5,22 @@ import { DeviceSignInLayout } from '../../../components/device-sign-in-layout.mj
 import { Modal } from '../../../components/dialog.mjs';
 import { Icon } from '../../../components/icons.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
+import { RowCards } from '../../../components/row-cards.mjs';
+import { SignInResult } from '../../../components/sign-in-result.mjs';
 import { SkeletonCard } from '../../../components/skeleton.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
-  DataTable,
   ErrorNotice,
   StateBadge,
   Time,
 } from '../../../components/ui.mjs';
 import { api } from '../../../lib/api.mjs';
 import { LOGIN_POLL_MS } from '../../../lib/constants.mjs';
+import { DASH, sentenceCase } from '../../../lib/format.mjs';
 import { usePoll } from '../../../lib/hooks.mjs';
 import { html } from '../../../lib/html.mjs';
-import { DrainButton } from '../slots.mjs';
+import { DrainButton, UnitCell } from '../slots.mjs';
 
 /** @import { Markup } from '../../../types.d.ts' */
 /** @import { UnitsProps } from '../types.d.ts' */
@@ -30,17 +32,17 @@ const FINAL = new Set(['done', 'failed', 'none']);
  * What a Codex pool is, said plainly on its card: experimental, one login
  * per instance, and on another node, why sign-in and pairing are missing.
  *
- * @param {{ pool: any }} props - The pool
+ * @param {{ pool: any, node?: string }} props - The pool and its node's name
  * @returns {Markup} The note
  */
-export const CodexNote = ({ pool }) =>
+export const CodexNote = ({ pool, node }) =>
   html`<p class="muted small">
       <${Badge} tone="warn">Experimental<//> Each instance is one Codex server
       signed in to one ChatGPT account, reachable from the devices paired with
       it. Sessions aren't spread across instances. They can read the instance's
       ChatGPT login, and jobs they request wait for your approval.
     </p>
-    <${RemoteCodexNote} pool=${pool} />`;
+    <${RemoteCodexNote} pool=${pool} node=${node} />`;
 
 /**
  * Shows a pairing code once, as soon as the instance's server gives one.
@@ -106,11 +108,12 @@ const PairBody = ({ pool, slot }) => {
  * Starts an instance's ChatGPT sign-in and follows it: the link and device
  * code while it waits, then how it ended.
  *
- * @param {{ pool: any, slot: number, onDone: () => void }} props - The pool,
- * instance and what to do once signed in
+ * @param {{ pool: any, slot: number, onDone: () => void, onClose: () => void }} props - The pool,
+ * instance, what to do once signed in and the close handler
  * @returns {Markup} The dialog body
  */
-const LoginBody = ({ pool, slot, onDone }) => {
+const LoginBody = ({ pool, slot, onDone, onClose }) => {
+  const [round, setRound] = useState(0);
   const [view, setView] = useState(/** @type {any} */ (null));
   const [error, setError] = useState(/** @type {Error | null} */ (null));
 
@@ -147,10 +150,11 @@ const LoginBody = ({ pool, slot, onDone }) => {
 
   useEffect(() => {
     const controller = new AbortController();
+    setView(null);
     void load(true, controller.signal);
 
     return () => controller.abort();
-  }, [pool.name, slot]);
+  }, [pool.name, slot, round]);
 
   const running = Boolean(view) && !FINAL.has(view.state);
   usePoll(signal => load(false, signal), running ? LOGIN_POLL_MS : null, [
@@ -172,17 +176,17 @@ const LoginBody = ({ pool, slot, onDone }) => {
     return html`<${SkeletonCard} shape="form" label="Starting the sign-in…" />`;
   }
 
-  if (view.state === 'done') {
-    return html`<p>
-      Signed in. If the instance was running, restart the pool to use the new
-      login. Running turns aren't cut short.
-    </p>`;
-  }
+  if (FINAL.has(view.state)) {
+    const state = view.state === 'done' ? 'done' : 'failed';
 
-  if (view.state === 'failed' || view.state === 'none') {
-    return html`<${ErrorNotice}
-      error=${new Error(view.detail ?? 'The sign-in ended.')}
-    />`;
+    return html`<${DeviceSignInLayout}
+      ><${SignInResult}
+        session=${{ state, detail: view.detail }}
+        done=${`${pool.name}/${slot} is signed in to ChatGPT`}
+        next="If the instance was running, restart the pool to use the new login. Running turns aren't cut short."
+        onClose=${onClose}
+        onRetry=${() => setRound(round + 1)}
+    /><//>`;
   }
 
   return html`<${DeviceSignInLayout} url=${view.url} code=${view.userCode} />`;
@@ -199,7 +203,7 @@ const LoginBody = ({ pool, slot, onDone }) => {
 const CodexDialog = ({ open, onClose, onSignedIn }) =>
   html`<${Modal}
     open=${open !== null}
-    title=${open?.what === 'pair' ? `Pair a device with ${open.pool.name}/${open.slot}` : `Sign ${open?.pool.name}/${open?.slot} in to ChatGPT`}
+    title=${open?.what === 'pair' ? `Pair a device with ${open.pool.name}/${open.slot}` : `Sign in to ChatGPT for ${open?.pool.name}/${open?.slot}`}
     onClose=${onClose}
   >
     ${
@@ -213,6 +217,7 @@ const CodexDialog = ({ open, onClose, onSignedIn }) =>
             pool=${open.pool}
             slot=${open.slot}
             onDone=${onSignedIn}
+            onClose=${onClose}
           />`
         : null
     }
@@ -254,16 +259,17 @@ const SignedIn = ({ slot }) => {
  * Why sign-in and pairing are missing for a pool on another node: they run
  * as the instance's user, on its node only.
  *
- * @param {{ pool: any }} props - The pool
+ * @param {{ pool: any, node?: string }} props - The pool and its node's name
  * @returns {Markup} The note, or nothing for a pool on this node
  */
-const RemoteCodexNote = ({ pool }) =>
+const RemoteCodexNote = ({ pool, node }) =>
   pool.local
     ? null
     : html`<p class="muted small">
-        Sign-in and pairing run as the instance's user on node ${pool.nodeId},
-        so only that node's daemon can start them. Open this page on that node,
-        or run <code>vespiary runners login</code> and
+        Sign-in and pairing run as the instance's user on${' '}
+        ${node ?? 'another node'}, so only that node's daemon can start them.
+        Open this page on that node, or run
+        <code>vespiary runners login</code> and
         <code>vespiary runners pair</code> there. Nodes that host pools share
         the store, but no tunnel between them carries a sign-in or a pairing
         code.
@@ -284,18 +290,22 @@ export const CodexInstances = ({ pool, run, reload }) => {
     )
   );
 
-  return html`<${DataTable}
+  return html`<${RowCards}
       caption=${`Instances of ${pool.name}`}
-      columns=${['Instance', 'State', 'Login', 'Desired', 'Seen', ACTIONS_COLUMN]}
+      columns=${['Instance', 'State', 'Login', 'Desired', { label: 'Seen', class: 'wide-only' }, ACTIONS_COLUMN]}
     >
       ${(pool.slots ?? []).map(
         (/** @type {any} */ slot) =>
           html`<tr>
-            <td>${slot.n}</td>
-            <td><${StateBadge} state=${slot.status?.state} /></td>
-            <td><${SignedIn} slot=${slot} /></td>
-            <td>${slot.desired}</td>
-            <td><${Time} at=${slot.observedAt} /></td>
+            <${UnitCell} unit="instance" n=${slot.n} />
+            <td class="row-state">
+              <${StateBadge} state=${slot.status?.state} />
+            </td>
+            <td data-label="Login"><${SignedIn} slot=${slot} /></td>
+            <td data-label="Desired">${sentenceCase(slot.desired ?? DASH)}</td>
+            <td data-label="Seen" class="wide-only">
+              <${Time} at=${slot.observedAt} />
+            </td>
             <${ActionsCell}>
               ${
                 pool.local
@@ -311,7 +321,7 @@ export const CodexInstances = ({ pool, run, reload }) => {
                 slot.status?.state === 'running' &&
                 pool.options?.launch !== 'foreground'
                   ? html`<${ActionButton}
-                      class="small primary"
+                      class="small"
                       onClick=${() => setDialog({ pool, slot: slot.n, what: 'pair' })}
                       ><${Icon} name="qr" />Pair device<//
                     >`

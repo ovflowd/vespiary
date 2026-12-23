@@ -1,4 +1,5 @@
 import { textOfMarkdown } from '../components/markdown/parse.mjs';
+import { actorOf, actorText } from './actors.mjs';
 import { SYSTEM_APPROVAL_KINDS } from './constants.mjs';
 import { plural, platformLabel } from './format.mjs';
 
@@ -22,6 +23,10 @@ import { plural, platformLabel } from './format.mjs';
 const KIND_LABELS = /** @type {Record<string, string>} */ ({
   approval: 'Review loop decision',
   'review-cap': 'Extend review rounds',
+  'orchestrator.decision': 'Decision',
+  'mcp-server': 'Allow MCP access',
+  'unsigned-skill': 'Allow an unsigned skill',
+  land: 'Land a change',
   'source.write': 'Write back files',
   'queue.clear': 'Clear the queue',
   'runner.job': 'Run a job for a runner session',
@@ -58,6 +63,7 @@ const VIAS = /** @type {Record<string, string>} */ ({
   socket: 'the CLI',
   token: 'the API',
   mcp: 'MCP',
+  'standing-rule': 'a standing approval',
 });
 
 /**
@@ -100,6 +106,23 @@ export const kindsLabelled = text => {
 };
 
 /**
+ * The kinds a search of the history finds beside those that contain its text:
+ * Vespiary's by their words, a requester's by the ways to join them.
+ *
+ * @param {string} text - The search text
+ * @returns {string[]} The kinds
+ */
+export const kindsReading = text => {
+  const words = text.trim().toLowerCase().split(/\s+/);
+  return [
+    ...kindsLabelled(text),
+    ...(words.length > 1
+      ? ['.', '_', '-'].map(joint => words.join(joint))
+      : []),
+  ];
+};
+
+/**
  * Whether Vespiary wrote an approval's summary: a kind only it files. Any
  * other summary is the requester's own words, which Vespiary does not check.
  *
@@ -123,68 +146,6 @@ export const summaryVoice = kind => {
   return QUOTING_KINDS.has(kind)
     ? 'Vespiary’s description, quoting the requester'
     : 'Vespiary’s description';
-};
-
-/**
- * Who a token is, by its label: an orchestrator's is `orchestrator` or
- * `orchestrator:<id>`, an agent's `job <id>`, and an MCP client's that signed
- * in with OAuth `oauth:<client name> (<client id>)`.
- *
- * @param {string} label - The token's label
- * @returns {{ name: string, role: string }} e.g. `east`, `orchestrator`
- */
-const tokenActor = label => {
-  if (label === 'orchestrator') {
-    return { name: 'main', role: 'orchestrator' };
-  }
-
-  if (label.startsWith('orchestrator:')) {
-    return { name: label.slice('orchestrator:'.length), role: 'orchestrator' };
-  }
-
-  if (label.startsWith('job ')) {
-    return { name: label.slice('job '.length), role: 'agent' };
-  }
-
-  if (label.startsWith('oauth:')) {
-    const client = label.slice('oauth:'.length);
-
-    return {
-      name: /^(.+) \([^()]+\)$/s.exec(client)?.[1] ?? client,
-      role: 'MCP client',
-    };
-  }
-
-  return { name: label, role: 'token' };
-};
-
-/**
- * Who an actor is, for display. Tokens carry their label (`token:<label>`), a
- * passkey session its passkey's (`passkey:<label>`), and a person deciding in
- * chat is named as is.
- *
- * @param {string | null | undefined} actor - e.g. `token:orchestrator:east`
- * @returns {{ name: string, role: string | null }} e.g. `east`, `orchestrator`
- */
-export const actorOf = actor => {
-  if (!actor) {
-    return { name: 'nobody', role: null };
-  }
-
-  if (actor === 'vespiary') {
-    return { name: 'Vespiary', role: null };
-  }
-
-  if (actor === 'cli') {
-    return { name: 'the CLI', role: null };
-  }
-
-  const [, kind, label = ''] = /^(token|passkey):(.*)$/s.exec(actor) ?? [];
-  if (kind === 'passkey') {
-    return { name: label, role: 'passkey' };
-  }
-
-  return kind === 'token' ? tokenActor(label) : { name: actor, role: null };
 };
 
 /**
@@ -246,7 +207,7 @@ export const decisionText = approval => {
 
   const via = decidedWhere(approval);
 
-  return `${verb} by ${actorOf(approval.decidedBy).name}${via ? ` via ${via}` : ''}`;
+  return `${verb} by ${actorText(approval.decidedBy)}${via ? ` via ${via}` : ''}`;
 };
 
 /**
@@ -405,7 +366,7 @@ export const approvalEffect = (approval, context = {}) => {
       };
     default:
       return {
-        text: `Says yes to ${actorOf(approval.requestedBy).name}, which goes ahead on its own. Vespiary can’t check what that does, so ${whatToRead(approval)}.`,
+        text: `Says yes to ${actorText(approval.requestedBy)}, which goes ahead on its own. Vespiary can’t check what that does, so ${whatToRead(approval)}.`,
         tone: 'info',
       };
   }

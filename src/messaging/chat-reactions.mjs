@@ -2,7 +2,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { listensTo } from '#services/permissions.mjs';
 
 import { decide } from './chat-approvals.mjs';
-import { recordInbound, verdictText } from './chat-utils.mjs';
+import { notOpen, recordInbound, verdictText } from './chat-utils.mjs';
 import { THUMBS_DOWN, THUMBS_UP } from './constants.mjs';
 import { baseEmoji } from './intent.mjs';
 import { mayApprove, platformReactionSchema } from './model.mjs';
@@ -10,6 +10,7 @@ import { mayApprove, platformReactionSchema } from './model.mjs';
 /**
  * @import {
  *   Approval,
+ *   Person,
  *   Platform as PersonPlatform,
  * } from '#services/types.d.ts'
  */
@@ -23,14 +24,15 @@ import { mayApprove, platformReactionSchema } from './model.mjs';
 
 /**
  * Validates a reaction and keeps it only when it can answer an approval: a 👍 or
- * 👎 where reactions are allowed.
+ * 👎 where reactions are allowed and the channel takes messages.
  *
  * @param {RouterDeps} deps - Hub with the settings
+ * @param {ChannelRuntime} runtime - The channel
  * @param {unknown} raw - What the platform emitted
  * @returns {{ reaction: PlatformReaction, approve: boolean } | null} The
  * reaction and its answer, or null
  */
-const readReaction = ({ hub }, raw) => {
+const readReaction = ({ hub }, { config }, raw) => {
   const parsed = platformReactionSchema.safeParse(raw);
 
   if (!parsed.success) {
@@ -42,38 +44,41 @@ const readReaction = ({ hub }, raw) => {
   const { approvals } = hub.messagingSettings();
   const answers = emoji === THUMBS_UP || emoji === THUMBS_DOWN;
   const allowed =
-    approvals.reactions && (reaction.chatKind !== 'dm' || approvals.inDm);
+    approvals.reactions &&
+    (reaction.chatKind !== 'dm' || (config.dm && approvals.inDm));
 
   return answers && allowed ? { reaction, approve: emoji === THUMBS_UP } : null;
 };
 
 /**
- * The open approval a reacted-to message announced.
+ * Decides an approval by a reaction, or says why it did not.
  *
- * @param {RouterDeps} deps - Services, clock and logger
- * @param {ChannelRuntime} runtime - The channel
- * @param {string} messageId - The message reacted to
- * @returns {Promise<Approval | null>} The approval, or null when it is unknown
- * or no longer open
+ * @param {RouterDeps} deps - Router dependencies
+ * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and person
+ * @param {Approval} approval - The approval the message announced
+ * @param {boolean} approve - Their answer
+ * @returns {Promise<string | null>} Null when it decided, else why not, empty
+ * when the approval already ended that way
  */
-const openApprovalFor = async (
-  { services, clock, log },
-  runtime,
-  messageId
-) => {
-  const approval = await services.approvals.findByMessage(
-    runtime.id,
-    messageId
-  );
-
-  if (approval?.state === 'pending' && approval.expiresAt > clock.now()) {
-    return approval;
+const decideOrExplain = async (deps, who, approval, approve) => {
+  if (approval.state !== 'pending' || approval.expiresAt <= deps.clock.now()) {
+    return approval.state === (approve ? 'approved' : 'denied')
+      ? ''
+      : notOpen(approval);
   }
 
-  log.debug(
-    { channel: runtime.id, known: Boolean(approval) },
-    'reaction ignored'
-  );
+  try {
+    await decide(deps, who, approval, approve);
+  } catch (error) {
+    if (hasErrorCode(error, 'E_FORBIDDEN')) {
+      return `Not decided: ${/** @type {Error} */ (error).message}.`;
+    }
+    if (hasErrorCode(error, 'E_CONFLICT')) {
+      return '';
+    }
+
+    throw error;
+  }
 
   return null;
 };
@@ -88,7 +93,7 @@ const openApprovalFor = async (
  * @returns {Promise<void>}
  */
 export const handleReaction = async (deps, runtime, raw) => {
-  const read = readReaction(deps, raw);
+  const read = readReaction(deps, runtime, raw);
 
   if (!read) {
     return;
@@ -109,7 +114,10 @@ export const handleReaction = async (deps, runtime, raw) => {
     return;
   }
 
-  const approval = await openApprovalFor(deps, runtime, reaction.messageId);
+  const approval = await deps.services.approvals.findByMessage(
+    runtime.id,
+    reaction.messageId
+  );
 
   if (!approval) {
     return;
@@ -124,25 +132,26 @@ export const handleReaction = async (deps, runtime, raw) => {
     return;
   }
 
-  try {
-    await decide(deps, { runtime, person }, approval, approve);
-  } catch (error) {
-    if (
-      hasErrorCode(error, 'E_CONFLICT') ||
-      hasErrorCode(error, 'E_FORBIDDEN')
-    ) {
-      return;
-    }
-
-    throw error;
-  }
-
-  await deps.hub.notifyNow({
-    kind: approve ? 'approved' : 'rejected',
-    text: verdictText(person, approval, approve),
+  const target = {
     approvalId: approval.id,
     channel: runtime.id,
     recipientIds: [person.id],
+  };
+  const who = { runtime, person };
+  const refused = await decideOrExplain(deps, who, approval, approve);
+
+  if (refused !== null) {
+    if (refused) {
+      await deps.hub.notifyNow({ ...target, kind: 'info', text: refused });
+    }
+
+    return;
+  }
+
+  await deps.hub.notifyNow({
+    ...target,
+    kind: approve ? 'approved' : 'rejected',
+    text: verdictText(person, approval, approve),
   });
   await recordInbound(
     deps,

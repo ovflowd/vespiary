@@ -7,6 +7,7 @@ import {
   PLATFORMS,
   PROVIDER_IDS,
 } from '#config/constants.mjs';
+import { isRoot } from '#core/owners.mjs';
 import { resolveHome } from '#core/paths.mjs';
 
 import {
@@ -15,6 +16,7 @@ import {
   POSTGRES_URL,
 } from '../constants.mjs';
 import { AGENTS, AGENT_NAMES, parseAgentList } from '../installers.mjs';
+import { ROOT_INIT } from '../root.mjs';
 import { which } from '../system.mjs';
 import { parseListen, parseProjectArg } from './arguments.mjs';
 import { askCapabilities, jobAgents } from './capabilities.mjs';
@@ -427,7 +429,8 @@ const askInstallAgents = async (
 };
 
 /**
- * Offers a systemd unit when systemctl exists (a system unit only as root).
+ * Offers a systemd user unit when systemctl exists. As root there is none to
+ * offer: a daemon installed by init runs as the user who runs init.
  *
  * @param {CommandContext} ctx - The command context
  * @param {InitInput} input - Filled in place
@@ -444,10 +447,13 @@ const askService = async ({ prompt, io }, input) => {
     return;
   }
 
-  const system =
-    process.getuid?.() === 0
-      ? [{ value: 'systemd-system', label: 'systemd system service' }]
-      : [];
+  if (isRoot()) {
+    prompt.info(ROOT_INIT);
+    input.service = 'none';
+
+    return;
+  }
+
   const service = await prompt.select({
     message: 'Run Vespiary as a service?',
     options: [
@@ -456,7 +462,6 @@ const askService = async ({ prompt, io }, input) => {
         label: 'systemd user service',
         hint: 'no root needed',
       },
-      ...system,
       { value: 'none', label: 'No, I start it myself' },
     ],
     initialValue: 'systemd-user',

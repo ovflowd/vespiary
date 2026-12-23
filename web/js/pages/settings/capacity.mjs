@@ -1,11 +1,8 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
+import { SubmitButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
-import {
-  CheckField,
-  FormActions,
-  TextField,
-} from '../../components/fields.mjs';
+import { CheckField, TextField } from '../../components/fields.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, ErrorNotice, FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -22,9 +19,9 @@ import { toast } from '../../lib/toast.mjs';
  */
 const resetHistory = async () => {
   const ok = await confirmAction({
-    title: 'Reset learned memory estimates?',
-    body: 'Vespiary will use the default estimate until it records new peaks.',
-    confirmLabel: 'Reset estimates',
+    title: 'Forget how much memory jobs need?',
+    body: 'Vespiary uses its default estimate until it has seen new jobs.',
+    confirmLabel: 'Reset',
     danger: true,
   });
   if (!ok) {
@@ -39,83 +36,57 @@ const resetHistory = async () => {
 };
 
 /**
- * Edit the independent per-job ceiling without replacing other executor limits.
- * @returns {Markup} Ceiling control
- */
-const PerJobCeiling = () => {
-  const entry = useResource(() => loadSection('executor'), []);
-  const [ceiling, setCeiling] = useState('');
-  useEffect(
-    () => setCeiling(entry.data?.value.limits.memoryMax ?? ''),
-    [entry.data]
-  );
-  const form = useSubmit(async () => {
-    await patchSection(
-      'executor',
-      {
-        limits: { memoryMax: ceiling.trim() || null },
-      },
-      entry.data?.version
-    );
-    toast('Per-job ceiling saved.', 'ok');
-    await entry.reload();
-  });
-  return html`<${ErrorNotice} error=${entry.error} retry=${entry.reload} /> ${
-      entry.data
-        ? html`<form class="form" onSubmit=${form.onSubmit}>
-            <${TextField}
-              label="Per-job ceiling"
-              value=${ceiling}
-              onInput=${setCeiling}
-              hint="Use a size such as 6G. Leave blank for half the pool."
-            />
-            <${FormError} message=${form.error} />
-            <${FormActions}
-              ><button type="submit" disabled=${form.busy}>
-                Save ceiling
-              </button><//
-            >
-          </form>`
-        : null
-    }`;
-};
-
-/**
- * Rebase untouched Capacity fields as the shared Swarm version changes.
+ * Rebase untouched Capacity fields as the shared Swarm version changes. The
+ * per-job ceiling is an executor setting, so it saves on its own version.
  * @param {Resource<SettingsEntry | undefined>} entry - The shared stored entry
  */
 const useCapacitySettings = entry => {
+  const executor = useResource(() => loadSection('executor'), []);
   const [edits, setEdits] = useState(
     /** @type {Record<string, string|boolean>} */ ({})
   );
   const draft = {
     ...entry.data?.value.memory,
     maxConcurrentJobs: entry.data?.value.maxConcurrentJobs,
+    memoryMax: executor.data?.value.limits.memoryMax ?? '',
     ...edits,
   };
   const form = useSubmit(async () => {
-    await patchSection(
-      'swarm',
-      {
-        maxConcurrentJobs: Number(draft.maxConcurrentJobs),
-        memory: {
-          maxTotal: draft.maxTotal,
-          reserveForHost: draft.reserveForHost,
-          auto: draft.auto,
-          pressureAvg10: Number(draft.pressureAvg10),
-          loadPerCpu: Number(draft.loadPerCpu),
+    const { memoryMax, ...pool } = edits;
+    if (memoryMax !== undefined) {
+      await patchSection(
+        'executor',
+        { limits: { memoryMax: String(memoryMax).trim() || null } },
+        executor.data?.version
+      );
+      setEdits(pool);
+      await executor.reload();
+    }
+    if (Object.keys(pool).length > 0) {
+      await patchSection(
+        'swarm',
+        {
+          maxConcurrentJobs: Number(draft.maxConcurrentJobs),
+          memory: {
+            maxTotal: draft.maxTotal,
+            reserveForHost: draft.reserveForHost,
+            auto: draft.auto,
+            pressureAvg10: Number(draft.pressureAvg10),
+            loadPerCpu: Number(draft.loadPerCpu),
+          },
         },
-      },
-      entry.data?.version
-    );
-    toast('Capacity settings saved.', 'ok');
-    await entry.reload();
+        entry.data?.version
+      );
+      await entry.reload();
+    }
     setEdits({});
+    toast('Capacity settings saved.', 'ok');
   });
   /** @param {string} key - Field name */
   const change = key => (/** @type {string|boolean} */ value) =>
     setEdits(current => ({ ...current, [key]: value }));
-  return { draft, change, form };
+  const dirty = Object.keys(edits).length > 0;
+  return { draft, change, form, dirty, executor };
 };
 
 /**
@@ -125,20 +96,21 @@ const useCapacitySettings = entry => {
  */
 const PoolFields = ({ draft, change }) => html`
   <${TextField}
-    label="Pool maximum"
-    hint="Use a size such as 32G or a percentage such as 75%."
+    label="Memory for all jobs"
+    hint="A size such as 32G, or a share such as 75%."
     value=${String(draft.maxTotal ?? '')}
     onInput=${change('maxTotal')}
     required
   />
   <${TextField}
-    label="Host reserve"
+    label="Memory left for the host"
     value=${String(draft.reserveForHost ?? '')}
     onInput=${change('reserveForHost')}
     required
   />
   <${TextField}
-    label="Max concurrent jobs"
+    label="Most jobs at once"
+    hint="Per node. A node can override it with its own capacity."
     type="number"
     min=${0}
     value=${String(draft.maxConcurrentJobs ?? '')}
@@ -146,7 +118,8 @@ const PoolFields = ({ draft, change }) => html`
     required
   />
   <${TextField}
-    label="Memory PSI threshold (%)"
+    label="Memory pressure limit (%)"
+    hint="New jobs wait while the host spends more of its time than this waiting for memory."
     type="number"
     min=${0.1}
     max=${100}
@@ -156,7 +129,8 @@ const PoolFields = ({ draft, change }) => html`
     required
   />
   <${TextField}
-    label="Load threshold per CPU"
+    label="Load limit per CPU"
+    hint="New jobs wait while the load of the host is higher."
     type="number"
     min=${0.1}
     max=${100}
@@ -166,10 +140,16 @@ const PoolFields = ({ draft, change }) => html`
     required
   />
   <${CheckField}
-    label="Auto"
-    hint="Learn memory estimates from recent job peaks."
+    label="Learn how much memory jobs need"
+    hint="Vespiary uses the peaks of recent jobs instead of a fixed estimate."
     checked=${draft.auto === true}
     onChange=${change('auto')}
+  />
+  <${TextField}
+    label="Memory per job"
+    hint="A size such as 6G. Leave empty for half of the memory for all jobs."
+    value=${String(draft.memoryMax ?? '')}
+    onInput=${change('memoryMax')}
   />
 `;
 
@@ -179,28 +159,31 @@ const PoolFields = ({ draft, change }) => html`
  * @returns {Markup} Capacity settings card
  */
 export const CapacitySettings = ({ entry }) => {
-  const { draft, change, form } = useCapacitySettings(entry);
+  const { draft, change, form, dirty, executor } = useCapacitySettings(entry);
   if (entry.loading && !entry.data) {
     return html`<${SkeletonCard} shape="form" label="Loading capacity" />`;
   }
   return html`<${Card} title="Capacity">
     <${ErrorNotice} error=${entry.error} retry=${entry.reload} />
+    <${ErrorNotice} error=${executor.error} retry=${executor.reload} />
     ${
       entry.data
         ? html`<form class="form" onSubmit=${form.onSubmit}>
             <${PoolFields} draft=${draft} change=${change} />
             <${FormError} message=${form.error} />
-            <${FormActions}>
-              <button type="submit" class="primary" disabled=${form.busy}>
-                Save capacity
+            <div class="actions control-row">
+              <button
+                type="button"
+                class="ghost flush-start"
+                onClick=${resetHistory}
+              >
+                Reset what it learned
               </button>
-              <button type="button" onClick=${resetHistory}>
-                Reset learned estimates
-              </button>
-            <//>
+              <span class="spacer"></span>
+              <${SubmitButton} busy=${form.busy} disabled=${!dirty}>Save<//>
+            </div>
           </form>`
         : null
     }
-    <${PerJobCeiling} />
   <//>`;
 };

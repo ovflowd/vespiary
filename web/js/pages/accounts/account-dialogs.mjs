@@ -43,6 +43,7 @@ export const ReplaceSecret = ({ account, onDone, onCancel }) => {
       value=${secret}
       onInput=${setSecret}
       required=${true}
+      hint=${account.secret?.fingerprint && `The SHA-256 of the stored one starts with ${account.secret.fingerprint}.`}
       autocomplete="new-password"
       mono=${true}
     />

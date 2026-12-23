@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { access, mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { it } from 'node:test';
+
+import { VERSION } from '#core/version.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+
+import { KV_NAMESPACE } from '../constants.mjs';
+import { runRelease } from '../rollout-node.mjs';
+import { requestPath } from '../system-updates.mjs';
+
+it('updates a node whose Git is too old for the merge queue', async t => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-release-'));
+  const tools = {
+    git: 'echo "git version 2.39.5"',
+    claude: 'echo "2.1.352 (Claude Code)"',
+    codex: 'echo "codex-cli 0.150.0"',
+  };
+  for (const [name, line] of Object.entries(tools)) {
+    const script = `#!/bin/sh\n${line}\n`;
+    await writeFile(join(dir.path, name), script, { mode: 0o755 });
+  }
+  const { env } = process;
+  t.after(() => {
+    process.env = env;
+  });
+  const PATH = `${dir.path}:${dirname(process.execPath)}:/usr/bin:/bin`;
+  const clean = { HOME: dir.path, OPENAI_API_KEY: 'test', PATH };
+  process.env = clean;
+  await using node = await startTestDaemon({ env: clean });
+  const { ctx } = node.daemon;
+  const id = crypto.randomUUID();
+  await ctx.services.kv.set(KV_NAMESPACE, 'dispatched', id);
+  const path = requestPath(node.home);
+  await mkdir(dirname(path), { recursive: true });
+  const task = { id, from: '0.0.1', version: VERSION };
+  const report = await runRelease(ctx, task);
+  assert.equal(report.state, 'checking', report.detail);
+  assert.equal(report.detail, undefined);
+  // The watchdog keeps the new version when it finds this file.
+  await access(`${path}.${id}.ok`);
+});

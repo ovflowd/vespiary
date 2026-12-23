@@ -48,6 +48,18 @@ export const LEVELS = [
 ];
 
 /**
+ * What the details show of an entry: its fields as they were written.
+ * @param {LogEntry} entry - The record
+ * @returns {Record<string, unknown>} Its fields, without the empty ones
+ */
+const recordOf = ({ type, actor, subject, nodeId, data }) =>
+  Object.fromEntries(
+    Object.entries({ type, actor, subject, node: nodeId, data }).filter(
+      ([, value]) => value !== null && value !== undefined
+    )
+  );
+
+/**
  * A log entry as the table shows it.
  * @param {LogEntry} entry - The record
  * @param {Map<string,string>} names - Display names
@@ -62,13 +74,12 @@ export const toRow = (entry, names) => {
       id: entry.id,
       at: entry.at,
       category: entry.category,
-      type: entry.type,
       level: entry.level,
       node: '',
       event,
       description: event,
       parts: [event],
-      tooltip: event,
+      record: recordOf(entry),
     };
   }
 };
@@ -86,17 +97,9 @@ const formatRow = (entry, names) => {
   const description = parts
     .map(part => (typeof part === 'string' ? part : part.text))
     .join('');
-  const details = [
-    entry.actor?.name,
-    entry.actor?.via,
-    entry.subject?.id,
-    entry.nodeId,
-    fields(entry.data),
-  ].filter(Boolean);
   return {
     id: entry.id,
     category: CATEGORY_LABELS[entry.category] ?? entry.category,
-    type: entry.type,
     level: entry.level,
     node: entry.nodeId
       ? (label(names, dataId('nodeId', entry.nodeId)) ?? 'Unknown node')
@@ -106,7 +109,7 @@ const formatRow = (entry, names) => {
     event: formatted?.label ?? words(entry.type),
     description,
     parts,
-    tooltip: [description, ...details].join('\n'),
+    record: recordOf(entry),
     href: formatted?.href,
   };
 };

@@ -119,7 +119,7 @@ export async function answerDecision(
 ) {
   const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
   const landing = await checkLandingChoice(ctx, pending, answer.option, actor);
-  if (landing) {
+  if (landing?.lands) {
     const confirm = confirmLanding ?? (() => consumePasskey(ctx, auth));
     await confirm();
   }
@@ -130,7 +130,8 @@ export async function answerDecision(
       by: actor,
       via: auth.via,
       principal: auth.personId ?? auth.principal ?? auth.actor,
-      passkeyConfirmed: landing,
+      passkeyConfirmed: landing?.lands === true,
+      onlyApprover: landing?.alone,
       ...deciderOf(auth),
     });
   return approval;

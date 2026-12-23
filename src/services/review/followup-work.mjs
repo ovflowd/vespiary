@@ -31,23 +31,27 @@ export function settledWork(ids, works) {
   );
 }
 
-/** Read the merge queues once: a landing the queue found on the target by
- * itself has no audit record, and only the queue knows what was taken out.
+/** Read the merge queues once: a landing that an earlier release found on the
+ * target by itself has no audit record, and only the queue knows what was taken
+ * out. `leftAt` can be the time of the update, so it does not tell when.
  * @param {ServiceDeps} deps - Services */
 async function queued({ store }) {
   const rows = await store.all(
     "SELECT value FROM kv WHERE namespace='merge.queue'"
   );
-  const landed = new Set();
+  /** @type {Map<string,number>} */
+  const landed = new Map();
   const live = new Set();
   const removed = new Set();
   const projects = new Set();
   for (const row of rows) {
     const lane = fromJson(row.value, {});
     projects.add(lane.project);
-    for (const { id, state, gate } of lane.entries ?? []) {
+    for (const e of lane.entries ?? []) {
+      const { id, state, gate } = e;
       if (['landed', 'landed-equivalent'].includes(state)) {
-        landed.add(id).add(gate?.of);
+        const at = e.finishedAt ?? e.reviewedAt ?? 0;
+        landed.set(id, at).set(gate?.of ?? id, at);
       } else if (state === 'removed') {
         removed.add(id);
       } else if (!['retired', 'superseded'].includes(state)) {
@@ -56,6 +60,35 @@ async function queued({ store }) {
     }
   }
   return { landed, live, removed, projects };
+}
+
+/** The queue drops old entries, and the audit log does not know what it only
+ * found on the target in earlier releases.
+ * @param {ServiceDeps} deps - Services
+ * @param {string[]} ids - Jobs
+ * @param {Map<string,number>} landed - What the queue still has
+ * @returns {Promise<Map<string,number>>} When each of them landed, if it did */
+async function withAudit({ store }, ids, landed) {
+  const rows = await store.all(
+    `SELECT target, MAX(at) AS at FROM audit
+     WHERE action IN ('merge.landed','merge.landed-equivalent') AND target IN ${sqlList(ids)}
+     GROUP BY target`,
+    ids
+  );
+  return new Map([
+    ...landed,
+    ...rows.map(
+      row => /** @type {const} */ ([String(row.target), Number(row.at)])
+    ),
+  ]);
+}
+
+/** @param {ServiceDeps} deps - Services
+ * @param {string[]} ids - Jobs
+ * @returns {Promise<Map<string,number>>} When the merge queue landed them */
+export async function landedAt(deps, ids) {
+  const { landed } = await queued(deps);
+  return withAudit(deps, ids, landed);
 }
 
 /** Find work a person had reviewed outside its loop. It can land although the
@@ -124,7 +157,7 @@ export async function workStates(deps, roots) {
   }
   const list = sqlList(roots);
   const rows = await deps.store.all(
-    `SELECT id, project_id, review_root, title, state, review_status, base_ref, metadata, updated_at FROM jobs
+    `SELECT id, project_id, review_root, title, state, review_status, review_data, base_ref, metadata, updated_at FROM jobs
      WHERE kind='agent' AND (id IN ${list} OR review_root IN ${list})`,
     [...roots, ...roots]
   );
@@ -132,14 +165,10 @@ export async function workStates(deps, roots) {
     return works;
   }
   const ids = rows.map(row => String(row.id));
-  const audited = await deps.store.all(
-    `SELECT target FROM audit WHERE action='merge.landed' AND target IN ${sqlList(ids)}`,
-    ids
-  );
   const lanes = await queued(deps);
   const approved = await approvedOutside(deps, ids);
   const queue = { ...lanes, approved };
-  const landed = new Set([...queue.landed, ...audited.map(row => row.target)]);
+  const landed = await withAudit(deps, ids, lanes.landed);
   const groups = Map.groupBy(rows, row => row.review_root ?? row.id);
   for (const [id, members] of groups) {
     const root = members.find(row => row.id === id);
@@ -154,6 +183,7 @@ export async function workStates(deps, roots) {
     const done = members.some(
       row =>
         landed.has(row.id) ||
+        fromJson(row.review_data, {}).landed === true ||
         fromJson(row.metadata, {}).pullRequest?.state === 'merged'
     );
     const pending = reason ? 'ended' : 'active';

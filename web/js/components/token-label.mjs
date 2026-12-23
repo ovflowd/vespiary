@@ -1,4 +1,4 @@
-import { actorOf } from '../lib/approvals.mjs';
+import { actorOf } from '../lib/actors.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { JobTitle, TruncatedText } from './truncated-text.mjs';
@@ -23,10 +23,10 @@ const isClient = (scope, label) =>
 /**
  * Identifies a token by its job or client, keeping distinct custom labels.
  *
- * @param {{ token: { id?: string, label: string, scope: string | null, job?: { id: string, title: string, state?: string } } }} props - Listed token
+ * @param {{ token: { label: string, scope: string | null, job?: { id: string, title: string, state?: string } } }} props - Listed token
  * @returns {Markup} The label and any extra scope or purpose
  */
-export const TokenLabel = ({ token: { id, label, scope, job } }) => {
+export const TokenLabel = ({ token: { label, scope, job } }) => {
   const jobLabel = scope?.startsWith('job:') ? scope.replace(':', ' ') : null;
   const commit = jobLabel !== null && label === `${jobLabel} commit`;
   if (job) {
@@ -35,7 +35,6 @@ export const TokenLabel = ({ token: { id, label, scope, job } }) => {
     return html`<div class="job-line">
         <${JobTitle}
           class="token-name"
-          description=${[job.id, id].filter(Boolean).join(' · ')}
           job=${job}
           href=${href(jobPath(job.id))}
         />
@@ -43,7 +42,7 @@ export const TokenLabel = ({ token: { id, label, scope, job } }) => {
       </div>
       ${
         commit || ![jobLabel, job.title, scope].includes(label)
-          ? html`<${TruncatedText} detail=${id} text=${purpose}
+          ? html`<${TruncatedText} text=${purpose}
               ><div class="muted small truncate">${purpose}</div><//
             >`
           : null
@@ -54,15 +53,20 @@ export const TokenLabel = ({ token: { id, label, scope, job } }) => {
     const client = actorOf(`token:${label}`);
 
     return html`<div class="row">
-      <${TruncatedText} detail=${id} text=${client.name}
+      <${TruncatedText} text=${client.name}
         ><span class="token-name truncate">${client.name}</span><//
       >
       <${Badge} plain=${true} title=${scope}>${client.role}<//>
     </div>`;
   }
 
-  const extra = scope && !commit && ![scope, jobLabel].includes(label);
-  return html`<${TruncatedText} detail=${id} text=${label}
+  // Which runner an id belongs to is what the label says.
+  const extra =
+    scope &&
+    !commit &&
+    !scope.startsWith('runner:') &&
+    ![scope, jobLabel].includes(label);
+  return html`<${TruncatedText} text=${label}
       ><div class="token-name truncate">${label}</div><//
     >
     ${extra ? html`<div class="token-name truncate muted small">${scope}</div>` : null}`;

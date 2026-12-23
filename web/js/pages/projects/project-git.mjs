@@ -127,8 +127,8 @@ export const ProjectSource = ({ project, icon, remote }) => {
   return html`<span class="with-icon">
     <${IntegrationIcon} kind=${icon} size="small" />
     <span
-      ><code>${server}${project.source}</code>
-      <span class="muted small">${kindLabel(icon)}</span></span
+      ><code>${server}${project.source}</code>${' '}
+      <span class="muted small nowrap">${kindLabel(icon)}</span></span
     >
   </span>`;
 };

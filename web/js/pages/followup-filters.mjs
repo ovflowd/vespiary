@@ -1,3 +1,28 @@
+import { sentenceCase } from '../lib/format.mjs';
+
+/** What each class of defect is called. The reviewers' contract names them.
+ * @type {Record<string,string>} */
+const CLASSES = {
+  'access-control': 'Security',
+  'draft-loss': 'Lost draft',
+  'stale-write': 'Overwritten change',
+  'lease-retry-race': 'Retry race',
+  'upgrade-break': 'Upgrade',
+  'crash-wedge': 'Crash or hang',
+  'ux-polish': 'Polish',
+  'test-gap': 'Missing test',
+};
+
+/** @param {string} name - Stored class
+ * @returns {string} e.g. `Lost draft` */
+export const classLabel = name =>
+  CLASSES[name] ?? sentenceCase(name.replaceAll('-', ' '));
+
+/** @param {any} item - Registry entry
+ * @returns {string} Where the defect is, which names its buttons */
+export const siteOf = ({ finding: { location } }) =>
+  `${location.file}:${location.line}`;
+
 export const statuses = ['Open', 'Job queued', 'Exported', 'Dismissed'];
 /** The daemon closes most of these by itself.
  * @param {string} status - Stored state */

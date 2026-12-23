@@ -1,11 +1,16 @@
 import { join } from 'node:path';
 
+import { z } from 'zod';
+
+import { MAX_COMMAND_OUTPUT_BYTES } from '#core/constants.mjs';
 import { conflict, VespiaryError } from '#core/errors.mjs';
-import { lstatOrNull, readJson, writeFileAtomic } from '#core/fs.mjs';
+import { lstatOrNull, readTextFile } from '#core/fs.mjs';
 
 import { mergeBases } from './branches.mjs';
 import { loadFiles } from './clone.mjs';
 import { MergeConflictError } from './git.mjs';
+import { stageAll, stageConflicts } from './stage-files.mjs';
+import { writeWorktreeFile } from './worktree-files.mjs';
 
 /** @import {GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
 
@@ -26,6 +31,60 @@ export const identity = [
 ];
 /** A full commit or tree id. */
 export const objectId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+
+const id = z.string().regex(objectId);
+const mergeState = z.object({
+  tree: id,
+  base: id,
+  ours: z.union([z.literal('HEAD'), id]),
+  // Records of the index: mode, object, stage, tab and path.
+  entries: z.array(z.string().regex(/^[0-7]{6} [a-f0-9]{40,64} [1-3]\t/)),
+  checkedOut: z.boolean(),
+  complete: z.boolean(),
+});
+
+/** @typedef {z.infer<typeof mergeState>} MergeState */
+
+/** Twice the longest answer of git, for the quotes of JSON. */
+const SAVED_MAX_BYTES = 2 * MAX_COMMAND_OUTPUT_BYTES;
+
+/** Read what the daemon saved in the Git directory of a worktree. Only the
+ * exact form counts, and the error never quotes the file.
+ * @template T
+ * @param {string} file - Path
+ * @param {z.ZodType<T>} schema - What the daemon writes there
+ * @param {string} what - Its name in the error
+ * @returns {Promise<T|null>} Null if there is no such file */
+async function readSaved(file, schema, what) {
+  const text = await readTextFile(file, { maxBytes: SAVED_MAX_BYTES });
+  if (text === null) {
+    return null;
+  }
+  /** @type {unknown} */
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    value = null;
+  }
+  const saved = schema.safeParse(value);
+  if (!saved.success) {
+    throw conflict(
+      `${what} saved in ${file} is not valid. Remove that file, then retry the job.`
+    );
+  }
+  return saved.data;
+}
+
+/** Where the merge the daemon began is saved. */
+export const MERGE_FILE = 'vespiary-merge.json';
+const IGNORED_FILE = 'vespiary-ignored.json';
+
+/** The merge the daemon began in a checkout.
+ * @param {string} gitDir - Private Git directory
+ * @returns {Promise<MergeState|null>} Null if there was none */
+export const readMerge = gitDir =>
+  readSaved(join(gitDir, MERGE_FILE), mergeState, 'The merge');
 
 /** Load the files a merge of two commits reads, which gets no credential.
  * @param {WorkspaceContext} context - Git runner
@@ -70,9 +129,12 @@ async function protectedPaths(gitDir) {
   if (!gitDir) {
     return new Set(/** @type {string[]} */ ([]));
   }
-  /** @type {string[]} */
-  const paths = await readJson(join(gitDir, 'vespiary-ignored.json'), []);
-  return new Set(paths);
+  const paths = await readSaved(
+    join(gitDir, IGNORED_FILE),
+    z.array(z.string()),
+    'The list of ignored files'
+  );
+  return new Set(paths ?? []);
 }
 
 /** Only an explicit addition may promote previously ignored work.
@@ -81,6 +143,9 @@ async function protectedPaths(gitDir) {
  * @param {string|null} gitDir - Private Git directory */
 export async function addWork(context, options, gitDir) {
   const paths = await protectedPaths(gitDir);
+  if (context.isolated) {
+    return stageAll(context, options, paths);
+  }
   if (!paths.size) {
     return context.run(['add', '-A'], options);
   }
@@ -130,10 +195,7 @@ export async function protectIgnored(context, options, tree, gitDir) {
     return;
   }
   if (gitDir && ignored) {
-    await writeFileAtomic(
-      join(gitDir, 'vespiary-ignored.json'),
-      JSON.stringify([...paths])
-    );
+    await writeWorktreeFile(gitDir, IGNORED_FILE, JSON.stringify([...paths]));
   }
   const incoming = await context.run(
     tree.includes('..')
@@ -222,16 +284,20 @@ export async function stageWork(context, options, gitDir, { jobId, pending }) {
         );
       }
     }
-    await context.run(
-      [
-        '--literal-pathspecs',
-        'add',
-        '-A',
-        '--pathspec-from-file=-',
-        '--pathspec-file-nul',
-      ],
-      { ...options, input: unmerged }
-    );
+    if (context.isolated) {
+      await stageConflicts(context, options);
+    } else {
+      await context.run(
+        [
+          '--literal-pathspecs',
+          'add',
+          '-A',
+          '--pathspec-from-file=-',
+          '--pathspec-file-nul',
+        ],
+        { ...options, input: unmerged }
+      );
+    }
   }
   const tree = await context.run(['write-tree'], options);
   const index = tree.trim();
@@ -253,10 +319,9 @@ export async function stageWork(context, options, gitDir, { jobId, pending }) {
  * @param {string} pending - Incoming parent
  */
 async function checkMarkers(context, options, gitDir, pending) {
-  /** @type {{base:string,tree:string,entries:string[]}|null} */
   let state = null;
   if (gitDir) {
-    state = await readJson(join(gitDir, 'vespiary-merge.json'), null);
+    state = await readMerge(gitDir);
   }
   let entries = state?.entries ?? [];
   if (state?.base !== pending) {

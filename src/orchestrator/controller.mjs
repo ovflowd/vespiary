@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
+import { actorName } from '#core/actors.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 import { localUrl } from '#core/net.mjs';
 import { every } from '#core/schedule.mjs';
@@ -408,7 +409,7 @@ export class Orchestrator {
       this.runtime.session = null;
       await this.tmuxDriver.starts.reset('Orchestrator started by hand');
       await takeRoute(this.runtime, route);
-      await this.launch(`${actor.by} started it`);
+      await this.launch(`${actorName(actor.by)} started it`);
     });
 
     return this.status();
@@ -426,7 +427,7 @@ export class Orchestrator {
     await this.runtime.serial(async () => {
       await this.stopCurrent();
       await this.runtime.setState('stopped', {
-        reason: `stopped by ${actor.by}`,
+        reason: `stopped by ${actorName(actor.by)}`,
       });
     });
 
@@ -451,7 +452,7 @@ export class Orchestrator {
       await runtime.logRestart('manual', actor.by);
       runtime.guard = { ...runtime.guard, lastRestartAt: runtime.clock.now() };
 
-      await this.launch(`${actor.by} restarted it`);
+      await this.launch(`${actorName(actor.by)} restarted it`);
     });
 
     return this.status();

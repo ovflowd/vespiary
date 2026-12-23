@@ -858,6 +858,7 @@ describe('CLI parity with the dashboard', () => {
       ]);
       assert.equal(nodeTarget.effort, 'medium');
       await run(['queue', 'prio', second.id, '5'], { check: true });
+      await run(['queue', 'node', second.id, 'any'], { check: true });
       await run(['queue', 'park', second.id], { check: true });
       await run(['queue', 'resume', second.id], { check: true });
       await run(['queue', 'cancel', second.id], { check: true });

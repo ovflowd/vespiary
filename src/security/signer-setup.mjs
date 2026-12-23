@@ -1,8 +1,13 @@
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
-import { isAccessible, writeFileAtomic } from '#core/fs.mjs';
+import {
+  lstatOrNull,
+  openNoFollow,
+  readTextFile,
+  writeFileAtomic,
+} from '#core/fs.mjs';
 import { execFileAsync, minimalEnv } from '#core/process.mjs';
 import {
   CLI_ENTRY,
@@ -11,35 +16,56 @@ import {
   systemdQuote,
 } from '#core/shell.mjs';
 
-import { ACCOUNT_NAME, SIGNER_DEFAULTS } from './constants.mjs';
+import {
+  ACCOUNT_NAME,
+  MAX_PUBLIC_KEY_BYTES,
+  SIGNER_DEFAULTS,
+} from './constants.mjs';
 
 /** @import { SigningKey } from './types.d.ts' */
 
+/** What a public key line says beyond a comment: the type and the key. */
+const PUBLIC_KEY = /^((?:ssh|ecdsa|sk)-[\w@.-]+ [A-Za-z0-9+/]+=*)(?:\s|$)/;
+
 /**
  * The public half of a key: `key.pub` when it is there, else derived from the
- * key and written next to it.
+ * key and written next to it. A comment is dropped, since whoever may write
+ * the folder chooses its text.
  *
  * @param {string} keyFile - The private key
  * @param {string} sshKeygen - The ssh-keygen binary
- * @returns {Promise<string>} The public key line
+ * @returns {Promise<string>} The key's type and the key
  */
 const readPublicKey = async (keyFile, sshKeygen) => {
-  try {
-    return await readFile(`${keyFile}.pub`, 'utf8');
-  } catch {
+  const path = `${keyFile}.pub`;
+  const saved = await readTextFile(path, { maxBytes: MAX_PUBLIC_KEY_BYTES });
+  let text = saved;
+
+  if (saved === null) {
     const { stdout } = await execFileAsync(sshKeygen, ['-y', '-f', keyFile], {
       env: minimalEnv(process.env),
     });
-    await writeFile(`${keyFile}.pub`, stdout, { mode: 0o644 });
 
-    return stdout;
+    text = stdout;
   }
+
+  const publicKey = PUBLIC_KEY.exec(text ?? '')?.[1];
+
+  if (!publicKey) {
+    throw invalid(`${path} holds no SSH public key`);
+  }
+
+  if (saved === null) {
+    await writeFileAtomic(path, `${publicKey}\n`, { mode: 0o644 });
+  }
+
+  return publicKey;
 };
 
 /**
- * Creates the signing key if missing (run as the signer user or root) and
- * returns the public key. OpenSSH 8.2 needs `key.pub` next to the key for
- * `-Y sign`, so it is (re)derived when absent.
+ * Creates the signing key if missing (run as the signer user, or as root while
+ * the folder is root's) and returns the public key. OpenSSH 8.2 needs
+ * `key.pub` next to the key for `-Y sign`, so it is (re)derived when absent.
  *
  * @param {{ keyDir?: string, comment?: string, sshKeygen?: string }} [options]
  * - Where the key lives, its comment, and the ssh-keygen binary
@@ -51,7 +77,7 @@ export const ensureSigningKey = async (options = {}) => {
   const sshKeygen = options.sshKeygen ?? 'ssh-keygen';
   const keyFile = join(keyDir, 'key');
   await mkdir(keyDir, { recursive: true, mode: 0o700 });
-  const found = await isAccessible(keyFile);
+  const found = await lstatOrNull(keyFile);
   if (!found) {
     const comment = options.comment ?? 'vespiary commit signing';
     await execFileAsync(
@@ -61,10 +87,21 @@ export const ensureSigningKey = async (options = {}) => {
     );
   }
 
-  await chmod(keyFile, 0o600);
+  const opened = await openNoFollow(keyFile, 'file');
+
+  if (!opened) {
+    throw invalid(`${keyFile} is a link or not a regular file`);
+  }
+
+  {
+    await using handle = opened.handle;
+
+    await handle.chmod(0o600);
+  }
+
   const publicKey = await readPublicKey(keyFile, sshKeygen);
 
-  return { keyFile, publicKey: publicKey.trim(), created: !found };
+  return { keyFile, publicKey, created: !found };
 };
 
 /**

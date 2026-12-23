@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { accountProviderId } from '#config/fields.mjs';
+import { accountAuthError } from '#providers/constants.mjs';
 
 import {
   ACCOUNT_LABEL_MAX,
@@ -23,6 +24,12 @@ export const createSchema = z
     enabled: z.boolean().default(true),
     weight: weight.default(1),
     limits: limits.default({}),
+  })
+  .superRefine((input, ctx) => {
+    const message = accountAuthError(input.provider, input.authKind);
+    if (message) {
+      ctx.addIssue({ code: 'custom', path: ['authKind'], message });
+    }
   })
   .refine(input => input.authKind === 'cli_login' || Boolean(input.secret), {
     message: 'api_key and oauth_token accounts need a secret',

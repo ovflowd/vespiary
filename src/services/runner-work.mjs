@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { actorName } from '#core/actors.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
 
@@ -153,7 +154,7 @@ export const holdJob = (deps, input, actor, hold) =>
         summary: hold.spawn
           ? `Allow ${hold.spawn} to spawn ${queued.id} "${queued.title}" (${queued.mode}, ${queued.provider}, ${queued.projectId})? Review the queued prompt before approving.`
           : `Run job ${queued.id} "${queued.title}" (project ${queued.projectId}, ${queued.provider}, ${queued.mode}). ` +
-            `Queued by ${actor.by} while a remote runner session had a request open, so it may act on that ` +
+            `Queued by ${actorName(actor.by)} while a remote runner session had a request open, so it may act on that ` +
             "session's words.",
         detail: { jobId: queued.id, requestIds: hold.requestIds },
         requestedBy: actor.by,

@@ -94,7 +94,7 @@ const ITEMS = [
  */
 const row = fields => ({
   id: 'n_1',
-  name: 'angelthesis',
+  name: 'build-1',
   self: true,
   role: 'primary',
   request: null,
@@ -106,6 +106,18 @@ const row = fields => ({
   },
   ...fields,
 });
+
+/**
+ * Nothing on the card hides behind a scroll to the side.
+ *
+ * @param {HTMLElement} canvas - The story
+ * @returns {Promise<void>}
+ */
+const expectNoSidewaysScroll = async canvas => {
+  for (const box of canvas.querySelectorAll('.row-cards, .table-wrap')) {
+    await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+  }
+};
 
 /** @type {Meta<typeof NodeUpdatesCard>} */
 export default {
@@ -129,9 +141,9 @@ export default {
 };
 
 /**
- * One header line per node, dense rows with the versions on one line, and
- * a short badge for whatever Vespiary does not update itself. A node with
- * nothing to update is one slim line after it.
+ * One header line per node, a row per component with the new version under the
+ * installed one, and a short badge for whatever Vespiary does not update
+ * itself. A node with nothing to update is one slim line after it.
  *
  * @type {StoryObj<typeof NodeUpdatesCard>}
  */
@@ -159,7 +171,7 @@ export const Compact = {
       canvas.getByText('Last update done').parentElement
     );
     await expect(notice.innerText.replaceAll(/\s+/g, ' ')).toBe(
-      'Last update done (yesterday): agent:claude 2.1.352 → 2.1.353'
+      'Last update done (yesterday): Claude Code 2.1.352 → 2.1.353'
     );
     await expect(notice.scrollWidth).toBe(notice.clientWidth);
     if (window.innerWidth >= 768) {
@@ -172,45 +184,35 @@ export const Compact = {
     }
 
     const claude = within(canvas.getByRole('row', { name: /Claude Code/ }));
-    const info = claude.getByRole('button', {
-      name: 'Claude Code update details',
-    });
-    const versions = [
-      claude.getByText('2.1.0'),
-      claude.getByText('Update available'),
-      info,
-      claude.getByText('→ 2.1.251'),
-    ].map(element => element.getBoundingClientRect());
-    const gap = versions[1].left - versions[0].right;
-    await expect(gap).toBeGreaterThan(0);
-    for (const [index, box] of versions.slice(1).entries()) {
-      const previous = versions[index];
-      await expect(box.left - previous.right).toBeCloseTo(gap, 1);
-      await expect(box.top + box.height / 2).toBeCloseTo(
-        previous.top + previous.height / 2,
-        1
-      );
-    }
-    await expect(getComputedStyle(info).borderTopWidth).toBe('0px');
+    await expect(claude.getByText('2.1.0')).toBeVisible();
+    await expect(claude.getByText('→ 2.1.251')).toBeVisible();
+    await expect(claude.getByText('Update available')).toBeVisible();
+    // Vespiary updates it, so nothing explains how to.
+    await expect(
+      claude.queryByRole('button', { name: 'Claude Code update details' })
+    ).toBeNull();
 
-    const update = claude
-      .getByRole('button', { name: 'Update' })
-      .getBoundingClientRect();
-    const release = claude
-      .getByRole('button', { name: 'Claude Code release notes' })
-      .getBoundingClientRect();
-    const manual = canvas
-      .getByRole('button', { name: 'How to update Node.js' })
-      .getBoundingClientRect();
-    await expect(manual.left).toBeCloseTo(update.left, 1);
-    await expect(release.top + release.height / 2).toBeCloseTo(
-      update.top + update.height / 2,
+    const update = claude.getByRole('button', { name: 'Update' });
+    await expect(update).not.toHaveClass('primary');
+    const manual = canvas.getByRole('button', {
+      name: 'How to update Node.js',
+    });
+    const notes = claude.getByRole('button', {
+      name: 'Claude Code release notes',
+    });
+    const [updated, steps, notesBox] = [update, manual, notes].map(element =>
+      element.getBoundingClientRect()
+    );
+    await expect(steps.right).toBeCloseTo(updated.right, 1);
+    await expect(steps.height).toBe(updated.height);
+    await expect(notesBox.top + notesBox.height / 2).toBeCloseTo(
+      updated.top + updated.height / 2,
       1
     );
 
     await expect(canvas.getByText('This node')).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: 'Check angelthesis now' })
+      canvas.getByRole('button', { name: 'Check build-1 now' })
     ).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'How to update git' })
@@ -219,9 +221,7 @@ export const Compact = {
       canvas.getByRole('button', { name: 'How to update Node.js' })
     ).toBeVisible();
     await expect(canvas.getByText('Restart pending')).toBeVisible();
-    await expect(
-      canvas.getByRole('button', { name: 'Could not check' })
-    ).toBeVisible();
+    await expect(canvas.getByText('Could not check')).toBeVisible();
     await expect(
       canvas.getByRole('region', { name: 'node-2: up to date' })
     ).toBeVisible();
@@ -233,11 +233,14 @@ export const Compact = {
     );
     await waitFor(() => expect(cell).toBeVisible());
     const table = /** @type {HTMLElement} */ (
-      canvasElement.querySelector('.updates-table table')
+      canvasElement.querySelector('.row-cards')
     );
     await expect(cell.getBoundingClientRect().width).toBeGreaterThan(
       table.getBoundingClientRect().width * 0.9
     );
+    const severity = within(cell).getByText('High');
+    await expect(severity.getBoundingClientRect().width).toBeLessThan(80);
+    await expectNoSidewaysScroll(canvasElement);
   },
 };
 
@@ -407,10 +410,9 @@ export const InstallMethods = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const cells = canvasElement.querySelectorAll(
-      '.updates-table tbody tr > td:last-child'
-    );
+    const cells = canvasElement.querySelectorAll('.update-row > td:last-child');
     await expect(cells).toHaveLength(13);
+    await expectNoSidewaysScroll(canvasElement);
     for (const cell of cells) {
       await expect(cell.querySelector('button,a')).toBeVisible();
     }
@@ -520,7 +522,7 @@ export const NarrowComponentPanel = {
     </div>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const rows = [...canvasElement.querySelectorAll('.component-update-row')];
+    const rows = [...canvasElement.querySelectorAll('.update-row')];
     await expect(rows).toHaveLength(9);
     for (const componentRow of rows) {
       const inline = componentRow.cloneNode(true);
@@ -532,9 +534,6 @@ export const NarrowComponentPanel = {
         .forEach(node => node.remove());
       await expect(inline.textContent).not.toMatch(
         /owns |requires root|package manager:|unpacked straight|Before restarting/
-      );
-      await expect(getComputedStyle(componentRow.children[1]).whiteSpace).toBe(
-        'nowrap'
       );
     }
     await expect(canvas.getAllByText('Needs root')).toHaveLength(2);
@@ -549,41 +548,38 @@ export const NarrowComponentPanel = {
     ]) {
       await expect(canvas.getByText(status)).toBeVisible();
     }
-    const git = canvas.getByRole('button', { name: 'git update details' });
-    await expect(git).toHaveAccessibleDescription(
-      /apt manages git.*Latest in your package manager/
-    );
-    git.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    await userEvent.hover(git);
+    await expectNoSidewaysScroll(canvasElement);
+    // What asks for a step says it once, under "How to update".
     await expect(
-      canvas.getByRole('group', { name: 'git update details' })
+      canvas.queryByRole('button', { name: 'git update details' })
+    ).toBeNull();
+    const curl = canvas.getByRole('button', { name: 'curl update details' });
+    await expect(curl).toHaveAccessibleDescription(
+      /apt manages curl.*Latest in your package manager/
+    );
+    await userEvent.hover(curl);
+    await expect(
+      canvas.getByRole('group', { name: 'curl update details' })
     ).toBeVisible();
     await userEvent.keyboard('{Escape}');
     await expect(
-      canvas.queryByRole('group', { name: 'git update details' })
+      canvas.queryByRole('group', { name: 'curl update details' })
     ).toBeNull();
 
     // Entering from the previous control exercises the keyboard focus path.
-    const wrap = /** @type {HTMLElement} */ (
-      canvasElement.querySelector('.table-wrap')
-    );
-    wrap.scrollLeft = 0;
     /** @type {HTMLElement} */ (
-      canvas.getByRole('button', { name: 'Claude Code release notes' })
+      canvas.getByRole('button', { name: 'git release notes' })
     ).focus();
     await userEvent.tab();
-    await expect(git).toHaveFocus();
-    const group = canvas.getByRole('group', { name: 'git update details' });
-    await expect(group).toBeVisible();
-    await userEvent.tab();
+    await expect(curl).toHaveFocus();
     await expect(
-      within(group).getByRole('button', { name: 'Copy command' })
-    ).toHaveFocus();
+      canvas.getByRole('group', { name: 'curl update details' })
+    ).toBeVisible();
     await userEvent.keyboard('{Escape}');
-    await expect(git).toHaveFocus();
-    await userEvent.pointer({ keys: '[TouchA]', target: git });
+    await expect(curl).toHaveFocus();
+    await userEvent.pointer({ keys: '[TouchA]', target: curl });
     await expect(
-      canvas.getByRole('group', { name: 'git update details' })
+      canvas.getByRole('group', { name: 'curl update details' })
     ).toBeVisible();
 
     await userEvent.click(

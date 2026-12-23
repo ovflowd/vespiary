@@ -9,13 +9,33 @@ import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
+const ownWork = 'You queued this work, so another person has to approve it.';
+
 /**
  * The kind and detail of one approval for a story.
  *
  * @param {Record<string, any>} parameters - Story parameters
  * @param {number} i - Position in the list
  */
-const approvalShape = ({ review, questions, upgrades }, i) => {
+const approvalShape = ({ review, questions, upgrades, landings }, i) => {
+  if (landings) {
+    return {
+      kind: 'orchestrator.decision',
+      ...(i < landings && { landingDenied: ownWork }),
+      detail: {
+        context: 'Land the tested commit.',
+        options: [
+          {
+            label: 'Land tested commit',
+            consequence: 'Authorize this tested candidate only.',
+            action: { type: 'land', workItem: `j_${i}`, sha: 'a'.repeat(40) },
+          },
+          { label: 'Keep parked', consequence: 'Decide later.' },
+        ],
+        landing: { key: `${i}`, base: 'main', change: null, quoted: false },
+      },
+    };
+  }
   if (upgrades) {
     return {
       kind: 'updates.system',
@@ -191,6 +211,13 @@ export const CardSpacing = {
       { name: 'Select deploy A100' }
     );
     await expect(first).toBeVisible();
+    // Nothing between the choice and the decision takes a Tab stop.
+    first.focus();
+    await userEvent.tab();
+    await expect(
+      canvas.getByRole('button', { name: 'Approve A100' })
+    ).toHaveFocus();
+    await expect(canvasElement.querySelector('.paging-footer')).toBeNull();
     await expect(cards[0].scrollWidth).toBeLessThanOrEqual(
       cards[0].clientWidth + 1
     );
@@ -217,7 +244,9 @@ export const CancelLoop = {
     const card = canvas.getByRole('article');
     await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
     await userEvent.click(cancel);
-    const dialog = await canvas.findByRole('dialog', { name: 'Deny A100?' });
+    const dialog = await canvas.findByRole('dialog', {
+      name: 'Deny A100?',
+    });
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Cancel' })
     );
@@ -279,7 +308,7 @@ export const RejectSelected = {
     await userEvent.click(
       canvas.getByRole('menuitem', { name: /Reject selected/ })
     );
-    const dialog = await canvas.findByRole('dialog');
+    const dialog = await canvas.findByRole('alertdialog');
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Confirm' })
     );
@@ -294,17 +323,13 @@ export const RejectSelected = {
 export const SharedOption = {
   parameters: { pendingCount: 2, questions: true },
   play: async ({ canvas }) => {
-    const first = await canvas.findByLabelText(
-      /Select orchestrator.decision A100/
-    );
+    const first = await canvas.findByLabelText(/Select Decision A100/);
     await userEvent.click(first);
-    await userEvent.click(
-      canvas.getByLabelText(/Select orchestrator.decision A101/)
-    );
+    await userEvent.click(canvas.getByLabelText(/Select Decision A101/));
     await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
     await expect(canvas.queryByRole('menuitem', { name: /Only/ })).toBeNull();
     await userEvent.click(canvas.getByRole('menuitem', { name: /Ask/ }));
-    const dialog = await canvas.findByRole('dialog');
+    const dialog = await canvas.findByRole('alertdialog');
     const note = within(dialog).getByLabelText('Note (required)');
     await expect(note).toBeRequired();
     await userEvent.type(note, 'When?');
@@ -313,9 +338,7 @@ export const SharedOption = {
     );
     await canvas.findByText(/Skipped — Already decided/);
     await waitFor(() =>
-      expect(
-        canvas.queryByLabelText(/Select orchestrator.decision A100/)
-      ).toBeNull()
+      expect(canvas.queryByLabelText(/Select Decision A100/)).toBeNull()
     );
   },
 };
@@ -326,7 +349,7 @@ export const KeepsNoteAfterFailure = {
   play: async ({ canvas }) => {
     for (const ref of ['A100', 'A101']) {
       const box = await canvas.findByLabelText(
-        new RegExp(`Select orchestrator.decision ${ref}`)
+        new RegExp(`Select Decision ${ref}`)
       );
       await userEvent.click(box);
     }
@@ -334,15 +357,54 @@ export const KeepsNoteAfterFailure = {
     const ask = async () => {
       await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
       await userEvent.click(canvas.getByRole('menuitem', { name: /Ask/ }));
-      const dialog = await canvas.findByRole('dialog');
+      const dialog = await canvas.findByRole('alertdialog');
       return within(dialog);
     };
     const first = await ask();
     await userEvent.type(first.getByLabelText('Note (required)'), 'When?');
     await userEvent.click(first.getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(canvas.queryByRole('alertdialog')).toBeNull());
     const retry = await ask();
     await expect(retry.getByLabelText('Note (required)')).toHaveValue('When?');
     await userEvent.click(retry.getByRole('button', { name: 'Cancel' }));
   },
 };
+
+/** @param {number} own - How many of two landings are this person's own work
+ * @param {(canvas:any)=>Promise<void>} check - With both selected
+ * @returns {StoryObj<typeof PendingView>} Both landings selected */
+const landings = (own, check) => ({
+  parameters: { pendingCount: 2, landings: own },
+  play: async ({ canvas }) => {
+    for (const ref of ['A100', 'A101']) {
+      const box = await canvas.findByLabelText(
+        new RegExp(`Select Decision ${ref}`)
+      );
+      await userEvent.click(box);
+    }
+    await check(canvas);
+  },
+});
+
+export const LandOthersOnly = landings(1, async canvas => {
+  await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+  await expect(
+    canvas.queryByRole('menuitem', { name: /Approve selected/ })
+  ).toBeNull();
+  await userEvent.click(
+    canvas.getByRole('menuitem', { name: 'Land tested commit 1' })
+  );
+  const dialog = await canvas.findByRole('alertdialog', {
+    name: 'Land tested commit (1)?',
+  });
+  await expect(within(dialog).queryByText('A100')).toBeNull();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+});
+
+export const LandOwnWorkOnly = landings(2, async canvas => {
+  await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+  await expect(
+    canvas.queryByRole('menuitem', { name: /Approve|Land|Keep/ })
+  ).toBeNull();
+  await expect(canvas.getAllByText(ownWork)).toHaveLength(2);
+});

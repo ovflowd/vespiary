@@ -3,7 +3,9 @@ import { useResource } from './hooks.mjs';
 import { loadSection } from './settings.mjs';
 
 /** @typedef {{name:string,disabledEfforts?:Record<string,string>,defaultEffort?:string,label?:string,description?:string,disabledReason?:string,efforts?:string[],context?:number|null}} Choice */
-/** @typedef {{provider?:string,defaultEffort?:string,models:Choice[],efforts:string[],preferredModels?:string[]}} Catalogue */
+/** @typedef {{model?:string|null,swarm?:{model?:string|null,effort?:string|null}|null,lastRuns?:{accountId:string|null,model:string}[]}} KnownDefaults */
+/** @typedef {{provider?:string,defaultEffort?:string,models:Choice[],efforts:string[],preferredModels?:string[],defaults?:KnownDefaults}} Catalogue */
+/** @import { DefaultsOf } from './default-model.mjs' */
 
 const LATEST_COUNT = 5;
 
@@ -120,6 +122,7 @@ const combine = (info, cluster, node, id) => {
     provider: id,
     defaultEffort: info.defaultEffort,
     preferredModels: info.preferredModels,
+    defaults: info.defaults,
     efforts: info.efforts ?? [],
     models: [...models.values()],
   };
@@ -155,7 +158,7 @@ const fallbackLevels = (list, value) => {
  * @param {Catalogue|undefined} list - Discovered capabilities
  * @param {string} value - Selected id
  * @param {string} level - Current effort
- * @returns {{name:string,levels:string[],disabled:Record<string,string>,defaultLevel:string,chosen:boolean,index:number}} Visible choices, the default empty when nothing says which it is
+ * @returns {{levels:string[],disabled:Record<string,string>,defaultLevel:string,chosen:boolean,index:number}} Visible choices, the default empty when nothing says which it is
  */
 export const display = (list, value, level) => {
   const selected = list?.models.find(m => m.name === value);
@@ -173,42 +176,12 @@ export const display = (list, value, level) => {
     defaultLevel,
     chosen: Boolean(known),
     index: Math.max(0, levels.indexOf(known || first('medium', available[0]))),
-    name: selected?.label || value || 'Provider default',
   };
 };
 
 /**
- * The effort a job gets when it names neither model nor effort, as the queue
- * resolves it. Unknown when that depends on the node that takes the job.
- * @param {any} swarm - Swarm settings, if loaded
- * @param {any} overrides - The project's agent defaults
- * @param {Record<string,string>} job - Provider, model and pinned node
- * @returns {string|undefined} The level, or nothing when none is configured
- */
-export const inheritedEffort = (swarm, overrides, job) => {
-  if (!swarm || job.model) {
-    return undefined;
-  }
-  const provider = job.provider || swarm.provider;
-  const project = overrides?.[provider]?.effort;
-  const base = provider === swarm.provider ? swarm.effort : undefined;
-  /** @type {string[]} */
-  const efforts = (swarm.nodeModels ?? [])
-    .filter(
-      (/** @type {any} */ row) =>
-        row.provider === provider &&
-        (!job.nodeAffinity || row.nodeId === job.nodeAffinity)
-    )
-    .map((/** @type {any} */ row) => row.effort ?? base);
-  if (project || job.nodeAffinity) {
-    return project ?? efforts[0] ?? base;
-  }
-  return efforts.every(effort => effort === base) ? base : undefined;
-};
-
-/**
- * @param {{open:boolean,catalogue?:Catalogue,provider:string,node:string,refresh:number,value:string,level:string,defaultEffort?:string}} state - Picker state
- * @returns {ReturnType<typeof display> & {list?:Catalogue,loading:boolean}} Available controls
+ * @param {{open:boolean,catalogue?:Catalogue,provider:string,node:string,refresh:number,value:string,level:string,defaults?:DefaultsOf,known:Catalogue|null}} state - Picker state and what other labels know of the provider
+ * @returns {ReturnType<typeof display> & {list?:Catalogue,loading:boolean,given:ReturnType<DefaultsOf>}} Available controls and what the settings give
  */
 export const useListing = ({
   open,
@@ -218,7 +191,8 @@ export const useListing = ({
   refresh,
   value,
   level,
-  defaultEffort,
+  defaults,
+  known,
 }) => {
   const { data, loading } = useResource(async () => {
     if (!open || catalogue) {
@@ -230,9 +204,12 @@ export const useListing = ({
   const current = data && data.provider === provider && data.node === node;
   const discovered = current ? data.result : undefined;
   const listed = catalogue ? { provider, ...catalogue } : discovered;
+  const given = defaults?.(listed ?? known) ?? {};
+  const defaultEffort = given.effort?.value;
   const list = listed && defaultEffort ? { ...listed, defaultEffort } : listed;
   return {
     list,
+    given,
     loading: !catalogue && loading,
     ...display(list, value, level),
   };
@@ -255,9 +232,6 @@ const families = new Map([
  * @returns {string} Display name
  */
 export const prettyModelName = (provider, id) => {
-  if (!id) {
-    return provider ? 'Provider default' : 'Swarm default';
-  }
   const name =
     provider === 'claude' && /^(opus|sonnet|haiku|fable)\b/i.test(id)
       ? `claude-${id}`

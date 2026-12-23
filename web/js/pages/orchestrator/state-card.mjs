@@ -2,6 +2,7 @@ import { AgentLabel } from '../../components/agent-label.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { StartFailure } from '../../components/terms.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import {
   Badge,
   Card,
@@ -11,13 +12,15 @@ import {
 } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import {
+  ago,
   compact,
   DASH,
-  duration,
+  dateTime,
   plural,
   providerLabel,
   usd,
 } from '../../lib/format.mjs';
+import { useTick } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { status } from '../../lib/status.mjs';
 
@@ -31,8 +34,27 @@ const SCREEN_HINTS = Object.freeze({
     'Its CLI waits on first-run setup (theme, security notes, folder trust or API key confirmation): finish it through vespiary orchestrator attach, or restart it.',
 });
 
+/** How it runs, by the mode's name in the settings.
+ * @type {Record<string, string>} */
+const MODES = {
+  tmux: 'In a terminal session (tmux)',
+  headless: 'Without a terminal (headless)',
+};
+
 /**
- * The state of the orchestrator and what it is doing.
+ * How long a state has lasted.
+ *
+ * @param {number} since - When it began
+ * @returns {string} e.g. `for 3 min`, or `just now`
+ */
+const lasted = since => {
+  const past = ago(since, true);
+
+  return past.endsWith(' ago') ? `for ${past.slice(0, -4)}` : 'just now';
+};
+
+/**
+ * The state of the orchestrator, for how long, and what it is doing.
  *
  * @param {{ data: any }} props - GET /orchestrator/status
  * @returns {Markup} The badges
@@ -40,6 +62,7 @@ const SCREEN_HINTS = Object.freeze({
 const StateBadges = ({ data }) =>
   html`<div class="row">
     <${StateBadge} state=${data.state} />
+    ${data.since ? html`<${Tooltip} content=${dateTime(data.since)}><span>${lasted(data.since)}</span><//>` : null}
     ${data.busy && data.state !== 'working' ? html`<${Badge} tone="info" plain=${true}>Working<//>` : null}
     ${data.usageLimited ? html`<${Badge} tone="warn" plain=${true}>Paused on a usage limit<//>` : null}
     ${data.dialog ? html`<${Badge} tone="warn" plain=${true}>Waiting on a dialog<//>` : null}
@@ -64,14 +87,9 @@ const nodeOf = data => {
  * Its tokens today, with their cost when the provider reports one.
  *
  * @param {any} data - GET /orchestrator/status
- * @returns {string} e.g. `4.4M · $18.42`, or a dash before its first turn
+ * @returns {string} e.g. `4.4M · $18.42`
  */
-const tokensToday = data => {
-  const usage = data.usageToday;
-  if (!usage) {
-    return DASH;
-  }
-
+const tokensToday = ({ usageToday: usage }) => {
   const tokens = compact(usage.inputTokens + usage.outputTokens);
 
   return usage.costUsd ? `${tokens} · ${usd(usage.costUsd)}` : tokens;
@@ -133,29 +151,25 @@ const StandsIn = ({ data: { provider, failover } }) => {
  * @param {{ data: any }} props - GET /orchestrator/status
  * @returns {Markup} The list
  */
-const StateFacts = ({ data }) =>
-  html`<${KeyValues}>
-    <${Entry} term="State"><${StateBadges} data=${data} /><//>
-    ${data.since ? html`<${Entry} term="Since"><${Time} at=${data.since} /><//>` : null}
+const StateFacts = ({ data }) => {
+  useTick();
+  return html`<${KeyValues}>
+    <${Entry} term="Now"><${StateBadges} data=${data} /><//>
     <${Entry} term="Agent"
-      >${data.provider ? html`<${AgentLabel} agent=${data} />` : DASH}${data.modelChange ? ` · ${data.modelChange}` : ''}<//
+      >${data.provider ? html`<${AgentLabel} agent=${{ ...data, accountId: data.session?.accountId }} />` : DASH}${data.modelChange ? ` · ${data.modelChange}` : ''}<//
     >
     <${StandsIn} data=${data} />
     <${Entry} term="Mode"
-      >${data.mode ?? DASH}${data.modeChange ? ` · ${data.modeChange}` : ''}<//
+      >${MODES[data.mode] ?? data.mode ?? DASH}${data.modeChange ? ` · ${data.modeChange}` : ''}<//
     >
-    <${Entry} term="Usage limits"
-      ><${UsageWindows} windows=${data.usageWindows}
-    /><//>
-    <${Entry} term="Holds"
-      >${plural(data.claims ?? 0, 'request or finished job', 'requests and finished jobs')}<//
-    >
-    <${Entry} term="Tokens today">${tokensToday(data)}<//>
+    ${data.usageWindows?.length ? html`<${Entry} term="Usage limits"><${UsageWindows} windows=${data.usageWindows} /><//>` : null}
+    ${data.claims ? html`<${Entry} term="Working on">${plural(data.claims, 'request or finished job', 'requests and finished jobs')}<//>` : null}
+    ${data.usageToday ? html`<${Entry} term="Tokens today">${tokensToday(data)}<//>` : null}
     <${Entry} term="Node">${nodeOf(data)}<//>
-    ${typeof data.idleSec === 'number' ? html`<${Entry} term="Idle">${duration(data.idleSec * 1000)}<//>` : null}
     ${data.doctor ? html`<${Entry} term="Doctor">${data.doctor.phase}${data.doctor.blocked ? ` · ${data.doctor.blockedReason ?? 'waiting for a safe prompt'}` : ''}${data.doctor.lastStatusAt ? html` · last status <${Time} at=${data.doctor.lastStatusAt} />` : null}<//>` : null}
     <${StateHistory} data=${data} />
   <//>`;
+};
 
 /**
  * The orchestrator's state card, with its controls in the header.

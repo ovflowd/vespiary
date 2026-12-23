@@ -1,6 +1,7 @@
 import { DASH, dateTime } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { Tooltip } from './tooltip.mjs';
+import { stateOf, TunnelBadge } from './tunnel-status.mjs';
 import { Badge, DataTable, Time } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -35,23 +36,36 @@ const Uptime = ({ uptime, from, to }) => {
         }
         const title = `${dateTime(from + i * step)} – ${dateTime(from + (i + 1) * step)} · ${state} (${Math.round(value * 100)}%)`;
         return html`<${Tooltip} content=${title}
-          ><span
-            data-state=${state}
-            role="img"
-            aria-label=${title}
-            tabindex="0"
-          ></span
+          ><span data-state=${state} role="img" aria-label=${title}></span
         ><//>`;
       })} </span
     >${percent}%
   </span>`;
 };
 
+/**
+ * How the node of a session is connected now, in the words of the page's
+ * other tables. One that is no longer joined left for good.
+ * @param {{row:any,node?:any}} props - Its latest session, and the node while joined
+ * @returns {Markup} The badge
+ */
+const Status = ({ row, node }) => {
+  if (row.disconnectedAt === null) {
+    return html`<${Badge} tone="ok">Connected<//>`;
+  }
+  return node
+    ? html`<${TunnelBadge}
+        tunnel=${stateOf(node) === 'connected' ? { state: 'down', version: row.version } : node}
+        health=${node.health}
+      />`
+    : html`<${Badge}>Left the cluster<//>`;
+};
+
 /** Pair each latest session with the entire range's coverage.
- * @param {{page:any,names:Map<string,string>}} props - Node summary page
+ * @param {{page:any,nodes:Map<string,any>}} props - Node summary page and the joined nodes
  * @returns {Markup} Responsive table
  */
-export const RecentConnections = ({ page, names }) => {
+export const RecentConnections = ({ page, nodes }) => {
   const activity = new Map(
     page.activity.map((/** @type {any} */ item) => [item.nodeId, item])
   );
@@ -63,23 +77,25 @@ export const RecentConnections = ({ page, names }) => {
     ${page.sessions.map((/** @type {any} */ row) => {
       const live = row.disconnectedAt === null;
       const item = activity.get(row.nodeId);
+      const node = nodes.get(row.nodeId);
       return html`<tr key=${row.nodeId}>
         <th scope="row" data-label=${columns[0]}>
-          ${names.get(row.nodeId) ?? row.nodeName ?? row.nodeId}
+          ${node?.name ?? row.nodeName ?? row.nodeId}
         </th>
         <td data-label=${columns[1]}>
-          <${Badge} tone=${live ? 'ok' : 'neutral'}
-            >${live ? 'Connected' : 'Disconnected'}<//
-          >
+          <${Status} row=${row} node=${node} />
           ${item?.reconnects >= 3 ? html`<${Badge} tone="warn">${item.reconnects} reconnects<//>` : null}
         </td>
-        <td data-label=${columns[2]}>
+        <td data-label=${columns[2]} data-empty=${!item || undefined}>
           ${item ? html`<${Uptime} uptime=${item.uptime} from=${page.from} to=${page.to} />` : DASH}
         </td>
-        <td data-label=${columns[3]}>
+        <td data-label=${columns[3]} data-empty=${!live || undefined}>
           ${live ? html`<${Time} at=${row.connectedAt} compact />` : DASH}
         </td>
-        <td data-label=${columns[4]}>
+        <td
+          data-label=${columns[4]}
+          data-empty=${row.minMs === null || undefined}
+        >
           ${row.minMs === null ? DASH : `${row.minMs}–${row.maxMs} ms`}
         </td>
         <td data-label=${columns[5]}>${row.remoteKind}</td>

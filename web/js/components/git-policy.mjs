@@ -16,7 +16,7 @@ import { SettingsCard } from './settings-card.mjs';
 /** @typedef {{value:string,onInput:(text:string)=>void,schema:any,draftForm?:DraftForm}} PolicyEditor */
 
 const gitGroups = {
-  Delivery: ['delivery', 'rules', 'fallback'],
+  Delivery: ['delivery', 'fallback'],
   'Branch cleanup': ['deleteMerged', 'ownershipMaxAgeMinutes', 'retentionDays'],
   'Pull requests': [
     'base',
@@ -25,7 +25,6 @@ const gitGroups = {
     'labels',
     'reviewers',
     'assignees',
-    'requiredReviewers',
     'autoMerge',
   ].map(name => `pullRequest.${name}`),
   Landing: [
@@ -39,8 +38,13 @@ const gitGroups = {
     'requeueOnMovedBase',
     'maxRetries',
   ].map(name => `landing.${name}`),
+  'Special cases': ['rules', 'pullRequest.requiredReviewers'],
   Hooks: ['repoPrePush', 'prePush', 'preMerge', 'postMerge'],
 };
+const gitColumns = [
+  ['Delivery', 'Landing'],
+  ['Pull requests', 'Branch cleanup'],
+];
 const policyPaths = Object.values(gitGroups).flat();
 const applyPrefix = 'apply:';
 
@@ -157,7 +161,7 @@ const Cleanup = ({ project }) => {
 /** @param {{value:string,issues:Issue[],discard?:()=>void,apply?:()=>void,input:(text:string)=>void}} props - Advanced editor */
 const Advanced = ({ value, issues, input, discard, apply }) =>
   html` <details class="settings-foot">
-    <summary>Advanced · Edit as JSON</summary>
+    <summary>Edit as JSON</summary>
     <${TextField}
       label="Git policy overrides"
       multiline
@@ -271,7 +275,8 @@ export const GitPolicy = ({ project, defaults, onInvalid, ...editor }) => {
       count=${overrideCount(patch)}
       clearDisabled=${raw !== null}
       clear=${() => replacePolicy({}, '{}')}
-      description=${html`Choose how to deliver work and clean up branches. Unchanged fields follow <a href="#/settings/gitPolicy">global defaults</a>.`}
+      commands=${[`vespiary projects policy ${project}`, `vespiary projects policy ${project} --set '{"deleteMerged":false}'`]}
+      description=${html`How to deliver work and clean up branches. What you don’t change follows the <a href="#/settings/gitPolicy">global defaults</a>.`}
       footer=${html`<${Advanced}
           value=${raw ?? value}
           discard=${raw === null ? undefined : () => setRaw(null)}
@@ -282,6 +287,7 @@ export const GitPolicy = ({ project, defaults, onInvalid, ...editor }) => {
     >
       <${PolicyGroups}
         groups=${gitGroups}
+        columns=${gitColumns}
         section="gitPolicy"
         schema=${schema}
         defaults=${defaults}

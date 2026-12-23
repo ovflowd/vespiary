@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-import { connect } from './client.mjs';
+import { connect, Limited, MissingAccess, reasonOf } from './client.mjs';
 
-/** @import {Context,Run,Failure,Result,State,CiHost} from './types.d.ts' */
+/** @import {Context,Gap,Run,Failure,Result,State,CiHost} from './types.d.ts' */
 /** @typedef {Awaited<ReturnType<typeof connect>>} Client */
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
@@ -43,7 +43,32 @@ const checks = z.object({
 const jobs = z.object({ jobs: z.array(job), total_count: z.int().optional() });
 const repository = z.object({ default_branch: branch });
 const head = z.object({ commit: z.object({ sha }) });
-const success = new Set(['neutral', 'skipped', 'success']);
+const idle = new Set(['neutral', 'skipped']);
+const success = new Set([...idle, 'success']);
+
+/** One failed read, with what it was for. */
+export class Unread extends Error {
+  /** @param {string} what - Part of the result
+   * @param {unknown} cause - Why it is missing */
+  constructor(what, cause) {
+    super(`${what}: ${reasonOf(cause).replace(/[\s.]+$/, '')}.`, { cause });
+    this.denied = cause instanceof MissingAccess;
+  }
+}
+
+/** A rate limit pauses the whole account, so it is no matter of one part.
+ * @template T
+ * @param {string} what - Part of the result
+ * @param {() => Promise<T>} read - Request
+ * @returns {Promise<T>} Its answer */
+async function part(what, read) {
+  try {
+    const answer = await read();
+    return answer;
+  } catch (error) {
+    throw error instanceof Limited ? error : new Unread(what, error);
+  }
+}
 
 /** @param {z.infer<typeof run>} item - Check or workflow
  * @returns {State} Normalized state */
@@ -108,13 +133,31 @@ function normalize(client, item, kind) {
         ? (item.completed_at ?? item.updated_at)
         : null,
     failures: [],
+    ...(idle.has(item.conclusion ?? '') && { skipped: true }),
   };
 }
 
-/** @param {string} commit - Exact SHA
+/** What is still true when a part of the result is missing. */
+const certain = new Set(['running', 'queued', 'failing']);
+/** @param {Unread[]} missing - Parts GitHub did not give
+ * @returns {Gap|undefined} What to tell people */
+function gapOf(missing) {
+  if (!missing.length) {
+    return;
+  }
+  const reasons = missing.map(error => error.message).join(' ');
+  return {
+    denied: missing.every(error => error.denied),
+    text: `Could not read all of CI from GitHub. ${reasons}`,
+  };
+}
+
+/** Never infer a pass from a partial response.
+ * @param {string} commit - Exact SHA
  * @param {Run[]} runs - Selected checks and workflows
+ * @param {Unread[]} [missing] - Parts GitHub did not give
  * @returns {Result} Aggregate */
-export function aggregate(commit, runs) {
+export function aggregate(commit, runs, missing = []) {
   const order = ['running', 'queued', 'failing', 'cancelled', 'passing'];
   const primary = order
     .map(state => runs.find(r => r.state === state))
@@ -122,17 +165,20 @@ export function aggregate(commit, runs) {
   const names = runs
     .filter(r => r.state === 'failing')
     .flatMap(r => (r.failures.length ? r.failures.map(j => j.name) : [r.name]));
+  const state = primary?.state ?? 'none';
+  const gap = gapOf(missing);
   return {
     sha: commit,
-    state: primary?.state ?? 'none',
+    state: gap && !certain.has(state) ? 'unknown' : state,
     url: primary?.url,
     failures: [...new Set(names)],
     runs,
+    ...(gap && { gap }),
   };
 }
 
 /**
- * Never infer a pass from a partial response.
+ * Refuse a list GitHub did not give in full.
  * @template {{total_count?:number}} T
  * @template U
  * @param {Client} client - Project
@@ -151,25 +197,64 @@ async function pages(client, endpoint, schema, items) {
       return rows;
     }
   }
-  throw new Error('Incomplete CI response');
+  throw new Error('more than ten pages');
 }
 
 /** @param {Client} client - GitHub
- * @param {string} commit - Observed head
- * @param {string[]} names - Exact workflow names */
-async function result(client, commit, names) {
-  const actions = await pages(
+ * @param {string} commit - Observed head */
+const workflowRuns = (client, commit) =>
+  pages(
     client,
     `/actions/runs?head_sha=${commit}&per_page=100`,
     workflows,
     page => page.workflow_runs
   );
-  const checkPage = await pages(
+
+/** @param {Client} client - GitHub
+ * @param {string} commit - Observed head */
+const checkRuns = (client, commit) =>
+  pages(
     client,
     `/commits/${commit}/check-runs?per_page=100`,
     checks,
     page => page.check_runs
   );
+
+/** Read each part on its own, so one that fails leaves the others.
+ * @param {Client} client - GitHub
+ * @param {string} commit - Observed head
+ * @param {string[]} names - Exact workflow names */
+async function result(client, commit, names) {
+  /** @type {Unread[]} */
+  const missing = [];
+  /** @template T
+   * @param {string} what - Part of the result
+   * @param {() => Promise<T[]>} read - Request
+   * @returns {Promise<T[]>} Its rows, or none */
+  const attempt = async (what, read) => {
+    let rows;
+    try {
+      rows = await part(what, read);
+    } catch (error) {
+      if (!(error instanceof Unread)) {
+        throw error;
+      }
+      missing.push(error);
+    }
+    return rows ?? [];
+  };
+  const actions = await attempt('Workflow runs', () =>
+    workflowRuns(client, commit)
+  );
+  // A check name alone cannot establish membership of an opted-in workflow.
+  /** @type {z.infer<typeof run>[]} */
+  let checkPage = [];
+  if (!names.length) {
+    checkPage = await attempt('Check runs', () => checkRuns(client, commit));
+  }
+  if (missing.length === (names.length ? 1 : 2)) {
+    throw missing[0];
+  }
   const runs = [];
   for (const item of actions) {
     if (
@@ -180,39 +265,38 @@ async function result(client, commit, names) {
     }
     const r = normalize(client, item, 'workflow');
     if (r.state === 'failing') {
-      r.failures = await failures(client, r.id);
+      r.failures = await attempt(`Jobs of ${r.name}`, () =>
+        failures(client, r.id)
+      );
     }
     runs.push(r);
   }
-  // A check name alone cannot establish membership of an opted-in workflow.
-  if (!names.length) {
-    for (const item of checkPage) {
-      if (item.head_sha === commit) {
-        runs.push(normalize(client, item, 'check'));
-      }
+  for (const item of checkPage) {
+    if (item.head_sha === commit) {
+      runs.push(normalize(client, item, 'check'));
     }
   }
-  return aggregate(commit, runs);
+  return aggregate(commit, runs, missing);
 }
 
 /** @param {Context} ctx - Daemon
  * @param {import('#services/types.d.ts').Project} project - Saved remote
  * @returns {Promise<CiHost>} Read-only CI adapter */
 export async function github(ctx, project) {
-  const client = await connect(ctx, project);
+  const client = await part('Git account', () => connect(ctx, project));
   return {
     /** @param {string|null} configured - Project default */
     async head(configured) {
       let name = configured;
       if (!name) {
-        const repo = await client.get('', repository);
+        const repo = await part('Repository', () => client.get('', repository));
         name = repo.default_branch;
       }
-      const response = await client.get(
-        `/branches/${encodeURIComponent(name)}`,
-        head
+      const path = `/branches/${encodeURIComponent(name)}`;
+      const { commit } = await part(`Branch ${name}`, () =>
+        client.get(path, head)
       );
-      return { branch: name, sha: response.commit.sha };
+      return { branch: name, sha: commit.sha };
     },
     /** @param commit - Pinned SHA
      * @param names - Workflow selection */
@@ -220,10 +304,8 @@ export async function github(ctx, project) {
     /** @param name - Resolved default branch
      * @param names - Workflow selection */
     async history(name, names) {
-      const page = await client.get(
-        `/actions/runs?branch=${encodeURIComponent(name)}&per_page=100`,
-        workflows
-      );
+      const path = `/actions/runs?branch=${encodeURIComponent(name)}&per_page=100`;
+      const page = await part('Recent runs', () => client.get(path, workflows));
       return page.workflow_runs
         .filter(item => !names.length || names.includes(item.name))
         .slice(0, 10)

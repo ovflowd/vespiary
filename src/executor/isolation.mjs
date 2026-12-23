@@ -12,15 +12,14 @@ import { StringDecoder } from 'node:string_decoder';
 
 import { unavailable } from '#core/errors.mjs';
 import { createPaths } from '#core/paths.mjs';
-import { runCommand } from '#core/process.mjs';
 
 import {
   AGENT_LINE_MAX_BYTES,
   AGENT_REQUEST_TIMEOUT_MS,
-  COMMAND_PROBE_TIMEOUT_MS,
   LAUNCHER_ENV,
 } from './constants.mjs';
 import { probeGpu } from './gpu.mjs';
+import { killGroup } from './job-group.mjs';
 import { processStartTime } from './proc.mjs';
 import { clearReviews } from './review-scratch.mjs';
 import { probeSandbox } from './sandbox-probe.mjs';
@@ -65,8 +64,9 @@ const readLine = async socket => {
  *
  * @param {string} socketPath - The agent launcher's socket
  * @param {AgentRequest} request - What to ask
- * @param {{ timeoutMs?: number, beforeStart?: (reply: AgentReply) => Promise<void> }} [options] - How long to wait for the reply,
- * longer for a probe that runs a container
+ * @param {{ timeoutMs?: number, beforeStart?: (reply: AgentReply) => Promise<string | void> }} [options] - How long to wait for the reply,
+ * longer for a probe that runs a container, and what comes before the start: it
+ * may answer with the key the wrapper signs its status with
  * @returns {Promise<AgentReply>} Who the launcher runs as, and the wrapper's
  * pid
  */
@@ -83,8 +83,8 @@ export const requestAgent = async (socketPath, request, options = {}) => {
 
     const reply = agentReplySchema.parse(JSON.parse(line));
     if (options.beforeStart) {
-      await options.beforeStart(reply);
-      socket.end('start\n');
+      const key = await options.beforeStart(reply);
+      socket.end(key ? `start ${key}\n` : 'start\n');
       await once(socket, 'finish');
     }
     return reply;
@@ -158,6 +158,8 @@ export const launcherEnv = (requestEnv, unitEnv) => {
  * @param {Socket} socket - Launcher connection
  * @param {AgentRequest} request - Requested operation
  * @param {AgentReply} reply - Wrapper identity
+ * @returns {Promise<string | null>} The key for its status, empty when the
+ * daemon sent none, or null when it must not start
  */
 const grantLaunch = async (socket, request, reply) => {
   if (request.op === 'launch' && request.holdForMemory) {
@@ -165,14 +167,14 @@ const grantLaunch = async (socket, request, reply) => {
     socket.write(`${JSON.stringify(reply)}\n`);
     const answer = await readLine(socket);
     socket.end();
-    if (answer !== 'start') {
-      return false;
-    }
+    const [word, key = ''] = answer.split(' ');
+
+    return word === 'start' ? key : null;
   } else {
     await sendReply(socket, reply);
   }
 
-  return true;
+  return '';
 };
 
 /**
@@ -205,6 +207,9 @@ export const serveAgentRequest = async options => {
       request.attempt
     );
   }
+  if (request.op === 'endJob') {
+    await killGroup(request.group);
+  }
   if (request.op === 'sandbox') {
     sandbox = await probeSandbox(env);
   }
@@ -222,11 +227,11 @@ export const serveAgentRequest = async options => {
     ...(sandbox ? { sandbox } : {}),
     ...(gpu ? { gpu } : {}),
   };
-  const start = await grantLaunch(socket, request, reply);
+  const statusKey = await grantLaunch(socket, request, reply);
   if (request.op !== 'launch') {
     return 0;
   }
-  if (!start) {
+  if (statusKey === null) {
     return 1;
   }
 
@@ -234,20 +239,6 @@ export const serveAgentRequest = async options => {
     jobId: request.jobId,
     home,
     env: launcherEnv(request.env, env),
+    statusKey,
   });
-};
-
-/**
- * The uid of a user name.
- *
- * @param {string} user - The user name
- * @returns {Promise<number | null>} The uid, or null when there is no such user
- */
-export const userId = async user => {
-  const result = await runCommand('id', ['-u', '--', user], {
-    timeoutMs: COMMAND_PROBE_TIMEOUT_MS,
-  });
-  const uid = Number(result.stdout.trim());
-
-  return result.code === 0 && Number.isInteger(uid) ? uid : null;
 };

@@ -5,19 +5,19 @@ import { protectedRefMatcher } from '#services/job-branch.mjs';
 import { activeSeries } from '#services/review/state.mjs';
 
 import { fetchTips, jobName, targetTip } from './branch-archive.mjs';
+import { finishedWork, landingOf } from './finished-work.mjs';
 import { digest } from './queue-policy.mjs';
 import { group } from './queue-summary.mjs';
 import { includesCommit } from './reviewed-range.mjs';
+import { branchName, jobBranch, targetStep } from './work-target.mjs';
 
 /** @import {Project, Services} from '#services/types.d.ts' */
 /** @import {GitOptions} from '#executor/types.d.ts' */
-/** @import {Lane,Entry} from './merge.mjs' */
+/** @import {Landing} from './finished-work.mjs' */
+/** @import {Lane} from './merge.mjs' */
 /** @typedef {{name:string,protected:boolean,commit:{sha:string}}} Branch */
 /** @typedef {import('#config/types.d.ts').Settings['gitPolicy']} Policy */
 export const batchSize = 20;
-const revision = /^[a-f\d]{40,64}$/i;
-/** Also the branch of a later round. */
-const jobBranch = /^vespiary\/(j_[a-z\d]{22})/;
 /** When cleanup first found the work of a branch on its target. */
 export const SIGHTINGS = 'git.landed';
 
@@ -25,15 +25,9 @@ export const SIGHTINGS = 'git.landed';
 /** @typedef {Awaited<ReturnType<typeof dependencies>>} Snapshot */
 /** @typedef {{project:Project,policy:Policy,rules:string[],pulls:Set<string>,base:string,now:number,skip:string|null}} Settings */
 /** @typedef {{options:GitOptions,url:string}} Remote */
-/** @typedef {{base:string,entry:Entry,repaired:Entry[]}} Landing - A target, the entry that landed there, and those it repaired */
 /** @typedef {{branch:Branch,job:Job,target:string}} Finished - A branch nothing else needs, and the branch its work is for */
 /** @typedef {{reason:string,at?:number}} Proof - Why the target has the work, and when it got there if the queue landed it */
 /** @typedef {Record<string,{sha:string,target:string,at:number}>} Sightings - By branch */
-
-/** @param {string} ref - Branch, however it is written
- * @returns {string} Its name */
-const branchName = ref =>
-  ref.replace(/^(?:refs\/(?:heads\/|remotes\/origin\/)|origin\/)/, '');
 
 /** @param {Job} job - Unfinished work
  * @returns {unknown[]} Every job, branch and commit it may still need */
@@ -61,21 +55,19 @@ function inputs(job) {
 }
 
 /** @param {Services} services - Primary
- * @param {string} projectId - Include lanes from earlier policies
+ * @param {Project} project - Include queues of its other targets and remotes
  * @param {(key:unknown,reason:string)=>void} hold - Register blockers
  * @returns {Promise<Landing[]>} What the queue landed */
-async function queues(services, projectId, hold) {
-  /** @type {Landing[]} */
-  const landings = [];
+async function queues(services, project, hold) {
+  const landings = await finishedWork(services, project);
   const keys = await services.kv.keys('merge.queue');
   for (const key of keys) {
     /** @type {Lane} */
     const lane = await services.kv.get('merge.queue', key);
-    if (lane?.project !== projectId) {
+    if (lane?.project !== project.id) {
       continue;
     }
-    const { base } = lane;
-    hold(base, 'queue base');
+    hold(lane.base, 'queue base');
     for (const e of lane.entries) {
       if (e.inFlight || group(e) !== 'Retired') {
         // The queue withdraws a check repair once the branch of any work it
@@ -92,18 +84,18 @@ async function queues(services, projectId, hold) {
           ],
           `merge queue: ${e.state}`
         );
-      } else if (['landed', 'landed-equivalent'].includes(e.state)) {
-        const repaired = lane.entries.filter(row =>
-          e.gate?.chain?.includes(row.id)
-        );
-        landings.push({ base, entry: e, repaired });
+        continue;
+      }
+      const landing = landingOf(lane, e);
+      if (landing) {
+        landings.push(landing);
       }
     }
   }
   return landings;
 }
 
-/** Include parked jobs and queues pinned under earlier policy settings.
+/** Include parked jobs and every queue of the project.
  * @param {Services} services - Primary
  * @param {Project} project - Current project
  * @param {string} restoreKey - Its repository */
@@ -143,7 +135,7 @@ export async function dependencies(services, project, restoreKey) {
   for (const approval of approvals) {
     hold([approval.jobId, approval.detail], 'pending approval');
   }
-  const landings = await queues(services, project.id, hold);
+  const landings = await queues(services, project, hold);
   return { jobs, held, landings, seen };
 }
 
@@ -241,7 +233,7 @@ async function recorded(options, tips, { landings, jobs }) {
     if (!there) {
       continue;
     }
-    const at = entry.finishedAt ?? entry.reviewedAt;
+    const at = entry.leftAt ?? entry.finishedAt ?? entry.reviewedAt;
     for (const row of [entry, ...repaired]) {
       const owner = jobs.get(row.id);
       if (owner) {
@@ -270,7 +262,7 @@ async function recorded(options, tips, { landings, jobs }) {
  * @param {string} tip - Target
  * @param {string} sha - Branch
  * @returns {Promise<string|undefined>} Why nothing would be lost */
-async function onTarget(options, tip, sha) {
+export async function onTarget(options, tip, sha) {
   const missing = await git(
     ['rev-list', '--boundary', '--reverse', sha, `^${tip}`, '--'],
     options
@@ -324,8 +316,7 @@ function resultsOf({ cwd }, target, tip) {
   return known.reasons;
 }
 
-/** The branch a job's work is for. A repair, a rerun or a job on top of another
- * can name a commit or a job branch instead, so the work it came from tells.
+/** The branch a job's work is for.
  * @param {Job} job - Owner of a branch
  * @param {Snapshot['jobs']} jobs - Project history
  * @param {string} base - Default branch
@@ -336,13 +327,11 @@ function targetOf(job, jobs, base) {
   let next = job;
   while (next && !seen.has(next)) {
     seen.add(next);
-    const { targetBranch, rerunOf } = next.metadata;
-    const ref = branchName(String(targetBranch ?? next.baseRef ?? ''));
-    const below = jobBranch.exec(ref)?.[1];
-    if (ref && !below && !revision.test(ref)) {
-      return ref;
+    const { target, from = '' } = targetStep(next);
+    if (target) {
+      return target;
     }
-    next = jobs.get(below ?? next.parentId ?? String(rerunOf));
+    next = jobs.get(from);
   }
   return base;
 }

@@ -106,6 +106,21 @@ const sumByModel = entries => {
 };
 
 /**
+ * The model that did the work of a run. The helpers of a CLI report models of
+ * their own but write less, and an error it writes itself has no output.
+ *
+ * @param {Pick<UsageEntry, 'model' | 'outputTokens'>[]} entries - Its usage
+ * @returns {string | null} Null when no model wrote anything
+ */
+export const mainModel = entries => {
+  const [main] = entries
+    .filter(entry => entry.model && entry.outputTokens > 0)
+    .toSorted((a, b) => b.outputTokens - a.outputTokens);
+
+  return main?.model ?? null;
+};
+
+/**
  * Whether a model's cumulative figures went down, which means the CLI
  * restarted the session's totals.
  *

@@ -1,10 +1,9 @@
 import { useState } from 'preact/hooks';
 
-import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, Empty, Loaded } from '../../components/ui.mjs';
+import { Card, Empty, Loaded, SectionHeader } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
@@ -33,7 +32,7 @@ const testAccount = async account => {
   try {
     const check = await runAccountTest(account.id);
     toast(
-      `${account.label}: ${check.status}: ${check.detail}`,
+      `${account.label}: ${check.detail}`,
       TOAST_TONES[check.status] ?? 'info'
     );
   } catch (error) {
@@ -95,14 +94,15 @@ export const AccountsPanel = ({ data, loading, reload }) => {
   const remove = account => removeAndReload(account, reload);
 
   return html`<div class="stack">
-    <div class="row end">
-      <${CliCommands}
-        commands=${['vespiary git accounts add work --host github.com --from-gh']}
-      />
-      <button type="button" class="primary" onClick=${() => setDialog('add')}>
+    <${SectionHeader} description="How Vespiary signs in to each git host.">
+      <button
+        type="button"
+        class="small primary"
+        onClick=${() => setDialog('add')}
+      >
         <${Icon} name="plus" />Add account
       </button>
-    </div>
+    <//>
     <${Loaded}
       loading=${loading}
       skeleton=${html`<${SkeletonCard} grid="grid wide" label="Loading Git accounts" />`}

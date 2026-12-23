@@ -1,10 +1,12 @@
 import { mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
+import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 
 import { SETUP_TIMEOUT_MS } from './constants.mjs';
 import { checkInstallTree } from './review-install.mjs';
+import { clearInstructions, fitsInto } from './review-instructions.mjs';
 import { sandboxedCommand } from './sandbox-probe.mjs';
 
 /** @import { Job } from '#services/types.d.ts' */
@@ -45,14 +47,69 @@ export const exportReview = async ({ spec, files, env }) => {
     throw new Error('unsafe review export directory');
   }
   await materialize(review.root, review.commit, scratch, env.PATH ?? '');
-  const actual = await realpath(spec.cwd);
-  const canonical = await realpath(root);
-  if (actual !== join(canonical, relative(root, spec.cwd))) {
-    throw new Error('unsafe review export directory');
-  }
+  await assertDirectory(root, spec.cwd);
   if (spec.setup?.reviewInstall) {
     await checkInstallTree(root, spec.cwd);
   }
+};
+
+/**
+ * @param {string} root - The export
+ * @param {string} cwd - Project folder in it
+ */
+const assertDirectory = async (root, cwd) => {
+  const actual = await realpath(cwd);
+  const canonical = await realpath(root);
+  if (actual !== join(canonical, relative(root, cwd))) {
+    throw new Error('unsafe review export directory');
+  }
+};
+
+/**
+ * Puts the export in order once setup is over, before the CLI reads it: every
+ * file of the reviewed commit as the commit has it, whatever setup did to it,
+ * and the instructions the reviewer may follow in place of the reviewed ones.
+ * What setup added stays.
+ *
+ * @param {WrapperRun} run - Current attempt
+ */
+export const settleExport = async ({ spec, files, env }) => {
+  const { review } = spec;
+  if (!review) {
+    return;
+  }
+  const { scratch } = files;
+  const root = join(scratch, 'export');
+  const { git, repo } = await privateIndex(
+    review.root,
+    review.commit,
+    scratch,
+    env.PATH ?? ''
+  );
+  const local = ['-C', repo];
+  if (spec.setup) {
+    const tree = [`--git-dir=${join(repo, '.git')}`, `--work-tree=${root}`];
+    await git([...local, 'read-tree', review.commit]);
+    // Compares contents, so that untouched files keep their times.
+    await git(['-C', root, ...tree, 'update-index', '-q', '--refresh']);
+    await git(['-C', root, ...tree, 'checkout-index', '-f', '-a']);
+    await git([...local, 'read-tree', '--empty']);
+  }
+  await assertDirectory(root, spec.cwd);
+  await clearInstructions(root, spec.cwd);
+  const lines = [];
+  for (const { mode, id, path } of review.instructions) {
+    const fits = await fitsInto(root, path);
+    if (fits) {
+      lines.push(`${mode} ${id}\t${path}\0`);
+    }
+  }
+  if (lines.length) {
+    const input = lines.join('');
+    await git([...local, 'update-index', '-z', '--index-info'], input);
+    await git([...local, 'checkout-index', '-f', '-a', `--prefix=${root}/`]);
+  }
+  await rm(repo, { recursive: true });
 };
 
 /**
@@ -64,11 +121,12 @@ export const exportReview = async ({ spec, files, env }) => {
  * @param {string} commit - Full object id
  * @param {string} scratch - Fresh private directory containing export/
  * @param {string} path - Executable search path
+ * @returns The repository and Git for it
  */
-export const materialize = async (source, commit, scratch, path) => {
+const privateIndex = async (source, commit, scratch, path) => {
   const repo = join(scratch, 'index');
   const git = exportGit(scratch, path);
-  const objects = await git(
+  const objects = await git([
     '-c',
     `safe.directory=${source}`,
     '-C',
@@ -76,14 +134,14 @@ export const materialize = async (source, commit, scratch, path) => {
     'rev-parse',
     '--path-format=absolute',
     '--git-path',
-    'objects'
-  );
-  await git(
+    'objects',
+  ]);
+  await git([
     'init',
     '--template=',
     `--object-format=${commit.length === 64 ? 'sha256' : 'sha1'}`,
-    repo
-  );
+    repo,
+  ]);
   const meta = join(repo, '.git');
   await mkdir(join(meta, 'info'), { recursive: true });
   await writeFile(
@@ -94,16 +152,35 @@ export const materialize = async (source, commit, scratch, path) => {
     join(meta, 'objects', 'info', 'alternates'),
     `${JSON.stringify(objects)}\n`
   );
+
+  return { git, repo };
+};
+
+/**
+ * Writes the files of a commit into the export.
+ *
+ * @param {string} source - Detached checkout
+ * @param {string} commit - Full object id
+ * @param {string} scratch - Fresh private directory containing export/
+ * @param {string} path - Executable search path
+ */
+export const materialize = async (source, commit, scratch, path) => {
+  const { git, repo } = await privateIndex(source, commit, scratch, path);
   const local = ['-C', repo];
-  const tree = await git(...local, 'rev-parse', '--verify', `${commit}^{tree}`);
-  await git(...local, 'read-tree', tree);
-  await git(
+  const tree = await git([
+    ...local,
+    'rev-parse',
+    '--verify',
+    `${commit}^{tree}`,
+  ]);
+  await git([...local, 'read-tree', tree]);
+  await git([
     ...local,
     'checkout-index',
     '-a',
-    `--prefix=${join(scratch, 'export')}/`
-  );
-  const checked = await git(...local, 'write-tree');
+    `--prefix=${join(scratch, 'export')}/`,
+  ]);
+  const checked = await git([...local, 'write-tree']);
   if (checked !== tree) {
     throw new Error('review export tree mismatch');
   }
@@ -113,7 +190,7 @@ export const materialize = async (source, commit, scratch, path) => {
 /**
  * @param {string} scratch - Writable directory
  * @param {string} path - Executable search path
- * @returns {(...args:string[])=>Promise<string>} Isolated Git runner
+ * @returns {(args:string[],input?:string)=>Promise<string>} Isolated Git runner
  */
 const exportGit = (scratch, path) => {
   const env = {
@@ -122,13 +199,16 @@ const exportGit = (scratch, path) => {
     TMPDIR: scratch,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_ATTR_NOSYSTEM: '1',
+    ...REAL_COMMITS_ENV,
   };
-  /** @param {string[]} args - Git command */
-  return async (...args) => {
+  /** @param {string[]} args - Git command
+   * @param {string} [input] - Its stdin */
+  return async (args, input) => {
     const git = { command: 'git', args: ['--no-replace-objects', ...args] };
     const boxed = await sandboxedCommand([scratch], git, env);
     const result = await runCommand(boxed.command, boxed.args, {
       env,
+      input,
       timeoutMs: SETUP_TIMEOUT_MS,
     });
     if (result.code !== 0) {

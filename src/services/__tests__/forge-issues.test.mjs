@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { createLogger } from '#core/logger.mjs';
 import { backfill } from '#store/migrations/071_issue_endpoints.mjs';
@@ -72,6 +74,55 @@ it('revalidates with ETag using a server-side grant and drops stale data on deni
   const blocked = await adapter.read('issue', '12');
   assert.equal(blocked, null);
   assert.deepEqual(seen, [null, '"issue-v1"', '"issue-v1"']);
+});
+
+it("hands the caller a GitHub App's failed read once its token is revoked", async () => {
+  await using fixture = await createTestServices();
+  const { services, clock, paths } = fixture;
+  await services.git.createAccount({
+    label: 'GitHub App',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'github-app',
+    appId: '123',
+    isDefault: true,
+    secret: generateKeyPairSync('rsa', { modulusLength: 2048 })
+      .privateKey.export({ type: 'pkcs8', format: 'pem' })
+      .toString(),
+  });
+  const project = await services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://github.com/acme/demo.git',
+  });
+  let revoked = false;
+  const factory = forgeProviders(
+    { services, paths, clock, log: createLogger({ level: 'silent' }) },
+    async (url, options) => {
+      const { pathname } = new URL(String(url));
+
+      if (pathname === '/repos/acme/demo/installation') {
+        return Response.json({ id: 7 });
+      }
+
+      if (pathname === '/app/installations/7/access_tokens') {
+        return Response.json({ token: 'ghs_installationToken' });
+      }
+
+      if (options?.method === 'DELETE') {
+        await delay(20);
+        revoked = true;
+
+        return new Response(null, { status: 204 });
+      }
+
+      return Response.json({ message: 'Gone' }, { status: 410 });
+    }
+  );
+  const adapter = await factory(project);
+  assert.ok(adapter);
+  await assert.rejects(adapter.read('issue', '12'), /HTTP 410: Gone/);
+  assert.equal(revoked, true);
 });
 
 it('excludes private and system GitLab notes in both response shapes', async () => {

@@ -1,5 +1,12 @@
 import { readLimited } from './download.mjs';
-import { contextOf, isDmJid, textOf, unwrap, userOf } from './whatsapp-jid.mjs';
+import {
+  contextOf,
+  isDmJid,
+  lidOf,
+  textOf,
+  unwrap,
+  userOf,
+} from './whatsapp-jid.mjs';
 
 /** @import { proto, WAMessage } from '@whiskeysockets/baileys' */
 /** @import { Logger } from 'pino' */
@@ -18,8 +25,10 @@ import { contextOf, isDmJid, textOf, unwrap, userOf } from './whatsapp-jid.mjs';
  * @property {string | null} group - The channel's group
  * @property {() => { user: string, lid: string }} self - The bot's phone number
  * and LID
- * @property {(candidates: (string | null | undefined)[]) => Promise<string>}
- * phoneOf - Resolves a sender's phone
+ * @property {(jid: string | null | undefined) => Promise<string>} identify -
+ * Says who an address belongs to
+ * @property {() => boolean} isChecked - Whether WhatsApp was asked about the
+ * numbers in People, so that an unknown LID is none of them
  * @property {(messageId: string) => boolean} isSent - Whether the bot sent a
  * message
  * @property {(msg: WAMessage) => Promise<AsyncIterable<Uint8Array>>} download
@@ -27,8 +36,30 @@ import { contextOf, isDmJid, textOf, unwrap, userOf } from './whatsapp-jid.mjs';
  * @property {Logger} log - Logger
  */
 
+/**
+ * A sender as the hub gets them. `lid` is the address they wrote from, when its
+ * phone number is known. `unchecked` says that WhatsApp was not asked yet
+ * whether an unknown LID belongs to somebody in People.
+ *
+ * @typedef {Sender & { lid?: string, unchecked?: true }} WhatsAppSender
+ */
 /** @typedef {{ event: 'message', payload: PlatformMessage } | { event: 'reaction', payload: PlatformReaction }} InboundEvent */
 /** @typedef {{ mimetype?: string | null, fileLength?: number | Long | null, fileName?: string | null }} MediaInfo */
+
+/**
+ * What WhatsApp sets on a message that was forwarded, or shared from a channel,
+ * a business or an AI chat.
+ */
+const FORWARD_MARKS = /** @type {const} */ ([
+  'isForwarded',
+  'forwardingScore',
+  'forwardOrigin',
+  'forwardReachScore',
+  'forwardedNewsletterMessageInfo',
+  'businessMessageForwardInfo',
+  'forwardedAiBotMessageInfo',
+  'botMessageSharingInfo',
+]);
 
 /**
  * A message's media as an attachment.
@@ -121,6 +152,24 @@ const mentionAndText = (body, context, self) => {
 };
 
 /**
+ * Who wrote a message that the sender only forwarded. WhatsApp names no
+ * person, only a channel or an AI.
+ *
+ * @param {proto.IContextInfo | null} info - The message's context
+ * @returns {{ from: string | null } | null} The author, or null for the
+ * sender's own message
+ */
+const passedOn = info =>
+  info && FORWARD_MARKS.some(mark => info[mark])
+    ? {
+        from:
+          info.forwardedNewsletterMessageInfo?.newsletterName ??
+          info.forwardedAiBotMessageInfo?.botName ??
+          null,
+      }
+    : null;
+
+/**
  * Normalizes a message's content.
  *
  * @param {InboundContext} context - Bot and media download
@@ -141,14 +190,18 @@ const messageOf = (context, msg, sender) => {
   const info = contextOf(body);
   const quotedId = info?.stanzaId ? String(info.stanzaId) : null;
   const self = context.self();
+  const { text, mentionsBot } = mentionAndText(body, info, self);
+  const author = passedOn(info);
 
   return {
     chatKind: isDmJid(remote) ? 'dm' : 'group',
     chatId: remote,
     messageId: String(key.id ?? `${Date.now()}`),
     sender,
-    ...mentionAndText(body, info, self),
+    text: author ? '' : text,
+    mentionsBot,
     attachments: attachmentsOf(context, msg, body),
+    forwarded: author ? [{ ...author, text }] : [],
     quoted:
       info && quotedId
         ? {
@@ -188,9 +241,41 @@ const reactionOf = (msg, reaction, sender) => {
 };
 
 /**
+ * Who a message is from. Only the address it came from says that, as WhatsApp's
+ * servers write it.
+ *
+ * @param {WAMessage} msg - The message
+ * @param {InboundContext} context - Bot, sender resolution and logger
+ * @param {boolean} isDm - Whether it came in a private chat
+ * @returns {Promise<WhatsAppSender | null>} The sender, or null when it names
+ * nobody but the bot
+ */
+const senderOf = async (msg, context, isDm) => {
+  const own = isDm ? msg.key?.remoteJid : msg.key?.participant;
+  const platformId = await context.identify(own);
+
+  if (!platformId || isSelf(context.self(), platformId)) {
+    context.log.info(
+      { chat: isDm ? 'dm' : 'group' },
+      'whatsapp message that names no sender ignored'
+    );
+
+    return null;
+  }
+
+  const lid = lidOf(own);
+  const isNamed = platformId !== lid;
+
+  return {
+    platformId,
+    displayName: msg.pushName ?? null,
+    ...(lid && isNamed && { lid }),
+    ...(!isNamed && !context.isChecked() && { unchecked: true }),
+  };
+};
+
+/**
  * Normalizes an inbound message from a person in the group or a private chat.
- * Senders whose phone number nothing knows are ignored: a LID is not a phone
- * number.
  *
  * @param {WAMessage} msg - The message
  * @param {InboundContext} context - Group, bot, sender resolution and media
@@ -212,20 +297,12 @@ export const normalizeInbound = async (msg, context) => {
     return null;
   }
 
-  const phone = await context.phoneOf(
-    isDm ? [key.remoteJidAlt, remote] : [key.participantAlt, key.participant]
-  );
+  const sender = await senderOf(msg, context, isDm);
 
-  if (!phone) {
-    context.log.info(
-      { chat: isDm ? 'dm' : 'group' },
-      'whatsapp sender without a known phone number ignored'
-    );
-
+  if (!sender) {
     return null;
   }
 
-  const sender = { platformId: phone, displayName: msg.pushName ?? null };
   const reaction = msg.message?.reactionMessage;
 
   if (reaction) {

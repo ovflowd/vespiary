@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { createTestServices } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
+
+import { createHub } from '../../hub.mjs';
 import { createPlatform } from '../slack.mjs';
 import {
   EventEmitter,
   memoryKv,
   platformOptions,
   record,
+  silentLog,
   tick,
 } from './fixtures/fakes.mjs';
 
@@ -165,6 +171,48 @@ async function setup(options, kv = memoryKv()) {
   return { fake, platform, seen, kv };
 }
 
+/**
+ * Counts what is downloaded, and answers with a short text.
+ *
+ * @param {import('node:test').TestContext} t
+ */
+function mockDownloads(t) {
+  /** @type {{ url: string, authorization: string | null }[]} */
+  const requests = [];
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {
+      requests.push({
+        url,
+        authorization: new Headers(init.headers).get('authorization'),
+      });
+      return new Response('data');
+    }
+  );
+  return requests;
+}
+
+/**
+ * Shares one file in a DM and returns it as the platform emits it.
+ *
+ * @param {Awaited<ReturnType<typeof setup>>} slack
+ * @param {Record<string, unknown>} file
+ */
+async function shareFile({ fake, seen }, file) {
+  await fake.app().handlers.message({
+    event: {
+      channel: 'D1',
+      channel_type: 'im',
+      user: 'U1',
+      ts: '5',
+      subtype: 'file_share',
+      files: [{ name: 'a.txt', mimetype: 'text/plain', ...file }],
+    },
+  });
+  return seen.messages.at(-1).attachments[0];
+}
+
 describe('slack platform', () => {
   it('starts in Socket Mode and reports the account', async () => {
     const { fake, platform, seen } = await setup();
@@ -308,35 +356,80 @@ describe('slack platform', () => {
     assert.equal(dm.chatKind, 'dm');
   });
 
-  it('downloads files with the bot token', async t => {
-    const { fake, seen } = await setup();
-    /** @type {any[]} */
-    const requests = [];
-    t.mock.method(
-      globalThis,
-      'fetch',
-      async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {
-        requests.push({ url, headers: init.headers });
-        return new Response('data');
-      }
-    );
-    await fake.app().handlers.message?.({
-      event: {
-        channel: CHANNEL,
-        user: 'U1',
-        ts: '5',
-        subtype: 'file_share',
-        files: [
-          {
-            mimetype: 'image/png',
-            url_private_download: 'https://files.slack.com/a.png',
-          },
-        ],
-      },
+  for (const [name, file] of Object.entries({
+    'its download address': {
+      url_private: 'https://files.slack.com/view/a.txt',
+      url_private_download: 'https://files.slack.com/a.txt',
+    },
+    'its only address': { url_private: 'https://files.slack.com/a.txt' },
+    'an address in upper case': {
+      url_private_download: 'HTTPS://FILES.SLACK.COM/a.txt',
+    },
+    'a download address on Slack beside another one': {
+      url_private: 'https://files.example/a.txt',
+      url_private_download: 'https://files.slack.com/a.txt',
+    },
+  })) {
+    it(`downloads a file with the bot token from ${name}`, async t => {
+      const slack = await setup();
+      const requests = mockDownloads(t);
+      const attachment = await shareFile(slack, file);
+      const data = await attachment.download(100);
+      assert.deepEqual(data, Buffer.from('data'));
+      assert.deepEqual(requests, [
+        {
+          url: 'https://files.slack.com/a.txt',
+          authorization: 'Bearer xoxb-1',
+        },
+      ]);
     });
-    const data = await seen.messages[0].attachments[0].download(100);
-    assert.deepEqual(data, Buffer.from('data'));
-    assert.deepEqual(requests[0].headers, { authorization: 'Bearer xoxb-1' });
+  }
+
+  for (const [name, file] of Object.entries({
+    'another host': { url_private: 'https://files.example/a.txt' },
+    'plain http': { url_private: 'http://files.slack.com/a.txt' },
+    'a host that starts like Slack': {
+      url_private: 'https://files.slack.com.example/a.txt',
+    },
+    'a host that ends like Slack': {
+      url_private: 'https://files.notslack.com/a.txt',
+    },
+    'another host of Slack': { url_private: 'https://team.slack.com/a.txt' },
+    'a subdomain of the file host': {
+      url_private: 'https://a.files.slack.com/a.txt',
+    },
+    'a host behind a user name': {
+      url_private: 'https://files.slack.com@files.example/a.txt',
+    },
+    'a user name': { url_private: 'https://me@files.slack.com/a.txt' },
+    'another port': { url_private: 'https://files.slack.com:8443/a.txt' },
+    'a download address elsewhere': {
+      url_private: 'https://files.slack.com/a.txt',
+      url_private_download: 'https://files.example/a.txt',
+    },
+    'an address on Slack that an app gave it': {
+      is_external: true,
+      url_private: 'https://files.slack.com/a.txt',
+    },
+  })) {
+    it(`requests nothing for a file with ${name}`, async t => {
+      const slack = await setup();
+      const requests = mockDownloads(t);
+      const attachment = await shareFile(slack, file);
+      await assert.rejects(attachment.download(100), {
+        code: 'E_INVALID',
+        message: 'stored outside Slack; upload the file itself instead',
+      });
+      assert.deepEqual(requests, []);
+    });
+  }
+
+  it('requests nothing for a file without an address', async t => {
+    const slack = await setup();
+    const requests = mockDownloads(t);
+    const attachment = await shareFile(slack, {});
+    await assert.rejects(attachment.download(100), { code: 'E_UNAVAILABLE' });
+    assert.deepEqual(requests, []);
   });
 
   it('maps thumbs reactions and ignores other emoji', async () => {
@@ -457,5 +550,98 @@ describe('slack platform', () => {
       seen.messages.map(message => message.quoted?.fromBot),
       [true, true]
     );
+  });
+});
+
+describe('slack channel', () => {
+  it('tells the sender why a file stored elsewhere is not taken, and forwards the message', async t => {
+    const requests = mockDownloads(t);
+    const fake = fakeBolt();
+    const { services, events, paths, nodeId, clock, cleanup } =
+      await createTestServices();
+    await services.people.create({
+      name: 'Bob',
+      roles: ['approver'],
+      identities: { slack: ['U1'] },
+    });
+    await services.settings.update('messaging', {
+      channels: [
+        {
+          id: 'sl',
+          platform: 'slack',
+          group: CHANNEL,
+          secrets: { botToken: 'xoxb-1', appToken: 'xapp-1' },
+        },
+      ],
+    });
+    await services.kv.set('integration.terms', 'slack:sl', {
+      version: TERMS.slack.version,
+    });
+    const hub = createHub(
+      {
+        config: /** @type {any} */ ({}),
+        services,
+        events,
+        log: silentLog,
+        paths,
+        nodeId,
+        isLeader: () => true,
+        leaderEpoch: () => 1,
+        verifyLeader: async () => true,
+        url: () => null,
+        secrets: /** @type {any} */ ({}),
+        clock,
+      },
+      {
+        factories: {
+          slack: options => createPlatform({ ...options, lib: fake.lib }),
+        },
+      }
+    );
+    t.after(async () => {
+      await hub.stop();
+      await cleanup();
+    });
+    await hub.start();
+    await waitUntil(
+      () => hub.runtime('sl')?.platform?.status().status === 'connected'
+    );
+    await fake.app().handlers.message({
+      event: {
+        channel: 'D1',
+        channel_type: 'im',
+        user: 'U1',
+        text: 'see this',
+        ts: '1765000000.000200',
+        subtype: 'file_share',
+        files: [
+          {
+            name: 'plan.txt',
+            mimetype: 'text/plain',
+            mode: 'external',
+            is_external: true,
+            url_private: 'https://files.example/plan.txt',
+          },
+        ],
+      },
+    });
+    await waitUntil(async () => {
+      const open = await services.requests.countOpen();
+      return open === 1;
+    });
+    const [request] = await services.requests.listOpen();
+    assert.equal(
+      request?.text,
+      '[attachment refused: stored outside Slack; upload the file itself instead] see this'
+    );
+    assert.deepEqual(
+      fake.calls
+        .filter(([method]) => method === 'chat.postMessage')
+        .map(([, args]) => args.text),
+      [
+        'Could not take that attachment: stored outside Slack; upload the file itself instead.',
+      ]
+    );
+    assert.deepEqual(requests, []);
   });
 });

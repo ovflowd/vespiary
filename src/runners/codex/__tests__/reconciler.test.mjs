@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   appendFile,
   mkdir,
@@ -32,6 +32,7 @@ import {
 } from '../access.mjs';
 import { LOGIN_CODE_TTL_MS } from '../constants.mjs';
 import { codexInstallManifest } from '../install.mjs';
+import { settleLogin } from '../login-state.mjs';
 import {
   codexLayout,
   codexLoginUnit,
@@ -269,7 +270,8 @@ describe('codex runner reconciler', () => {
     let seen = await statusOf(pool.id);
 
     assert.equal(seen.slot.signedIn, true);
-    assert.equal(existsSync(layout.loginOut(1)), false, 'code deleted');
+    // The file is systemd's to write and stays, without the code.
+    assert.equal(readFileSync(layout.loginOut(1), 'utf8'), '', 'code gone');
 
     await t.services.runners.setDesired(pool.id, { desired: 'running' });
     await r.tick();
@@ -294,12 +296,44 @@ describe('codex runner reconciler', () => {
     assert.equal(paired.code, 'ABCD-EFGH');
     assert.ok(paired.expiresAt > Date.now());
     assert.doesNotMatch(JSON.stringify(paired), /qr-payload/);
-    assert.equal(existsSync(layout.pairOut(1)), false, 'code not kept');
+    assert.equal(readFileSync(layout.pairOut(1), 'utf8'), '', 'code not kept');
 
     const view = await loginView(deps, target, { now: t.clock.now() });
 
     assert.equal(view.state, 'done');
   });
+
+  it('empties the output of a sign-in only once Codex no longer writes to it', async () => {
+    const path = layout.loginOut(1);
+    const settle = (/** @type {string} */ activeState) =>
+      settleLogin(
+        deps,
+        /** @type {any} */ ({
+          slot: { n: 1, status: {} },
+          layout,
+          unit: { activeState },
+          now: t.clock.now(),
+        })
+      );
+
+    await writeFile(path, 'Successfully logged in\n');
+    const running = await settle('active');
+    assert.equal(running.signedIn, true);
+    assert.notEqual(readFileSync(path, 'utf8'), '');
+
+    await settle('inactive');
+    assert.equal(readFileSync(path, 'utf8'), '');
+  });
+
+  it(
+    "deletes root's output of an install from before, which the daemon cannot empty",
+    { skip: process.getuid?.() === 0 },
+    async () => {
+      await writeFile(layout.pairOut(1), 'code', { mode: 0o400 });
+      await deps.files.clear(layout.pairOut(1));
+      assert.equal(existsSync(layout.pairOut(1)), false);
+    }
+  );
 
   it('never restarts a running instance for a new sign-in, and says it needs one', async () => {
     await enable();

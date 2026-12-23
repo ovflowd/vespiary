@@ -16,6 +16,7 @@ import {
 } from './branch-archive.mjs';
 import { SIGHTINGS, classify, dependencies } from './branch-plan.mjs';
 import { Limited } from './ci/client.mjs';
+import { forgetFinished } from './finished-work.mjs';
 import { cleanupDestination, githubRepository } from './github-repository.mjs';
 import { resolveProject } from './grant.mjs';
 import { effectivePolicy } from './policy.mjs';
@@ -248,6 +249,7 @@ async function run(session, input) {
     config
   );
   await services.kv.set(SIGHTINGS, restoreKey, seen);
+  await forgetFinished(services, project, names);
   const groups = { remove: grouped(remove), keep: grouped(keep) };
   const confirm = digest(
     JSON.stringify([project.id, project.source, config.base, actor, remove])

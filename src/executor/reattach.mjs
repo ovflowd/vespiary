@@ -8,7 +8,13 @@ import { gateHookArgv } from '#security/gate.mjs';
 import { openToolGate } from './catalog.mjs';
 import { cleanup, failPreparation, removeReview } from './cleanup.mjs';
 import { finish } from './finish.mjs';
-import { newTrackedJob, readPid, readStatus } from './job-files.mjs';
+import { recordWrapper } from './job-end.mjs';
+import {
+  newTrackedJob,
+  readPid,
+  readPidFile,
+  readStatus,
+} from './job-files.mjs';
 import { releaseMemoryPause } from './pool-pressure.mjs';
 import { isProcessAlive } from './proc.mjs';
 import { watchResources } from './resource-events.mjs';
@@ -21,9 +27,34 @@ import { stopJob } from './stop.mjs';
  *   ExecJob,
  *   ExecutorRuntime,
  *   JobState,
+ *   PidInfo,
  *   TrackedJob,
  * } from './types.d.ts'
  */
+
+/**
+ * The pids of a job launched by an earlier run of the daemon. An older daemon
+ * did not record the control group of an isolated one. Its pid file names the
+ * wrapper, whose group the kernel then has. A process outside the launcher's
+ * units is no wrapper, whatever the file says. A job of this version without a
+ * group never got the word to start, so nothing of it runs.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<PidInfo | null>} The pids, or null when unknown
+ */
+const knownPid = async (runtime, item) => {
+  const { launcher, statusKey, wrapper } = item.state;
+  if (launcher === 'isolated' && !statusKey && !wrapper) {
+    const named = await readPidFile(runtime.paths, item);
+    if (named) {
+      await recordWrapper(runtime, item, named);
+    }
+  }
+  const pid = await readPid(runtime.paths, item);
+
+  return pid;
+};
 
 /**
  * Stops what is left of an attempt this node no longer holds a lease for, and
@@ -43,7 +74,7 @@ const stopStale = async (runtime, state) => {
     return;
   }
 
-  item.pid = await readPid(runtime.paths, item);
+  item.pid = await knownPid(runtime, item);
   stopJob(runtime, item, 'lost');
 };
 
@@ -168,13 +199,14 @@ const adopt = async (runtime, job) => {
     await failPreparation(
       runtime,
       item,
-      new Error('the daemon stopped while the job was being prepared')
+      new Error('the daemon stopped while the job was being prepared'),
+      'process'
     );
 
     return;
   }
 
-  item.pid = await readPid(runtime.paths, item);
+  item.pid = await knownPid(runtime, item);
   const status = await readStatus(runtime.paths, item);
   let alive = false;
   if (item.pid) {

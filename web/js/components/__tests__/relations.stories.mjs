@@ -103,10 +103,13 @@ export const Compact = {
     await userEvent.unhover(link);
     const follow = canvas.getByRole('button', { name: 'Create follow-up job' });
     const split = canvas.getByRole('button', { name: 'Split into sub-jobs' });
-    await expect(follow.offsetWidth).toBe(split.offsetWidth);
+    await expect(follow.getBoundingClientRect().top).toBe(
+      split.getBoundingClientRect().top
+    );
+    // The same form as a follow-up job, so no second button for it.
     await expect(
-      canvas.getByRole('button', { name: /Add to stack/ })
-    ).toBeVisible();
+      canvas.queryByRole('button', { name: /Add to stack/ })
+    ).toBeNull();
     await expect(
       canvas.queryByRole('button', { name: 'Stack actions' })
     ).toBeNull();
@@ -120,7 +123,7 @@ export const StackControls = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const card = within(canvas.getByRole('region', { name: 'Relations' }));
-    const add = card.getByRole('button', { name: /Add to stack/ });
+    const add = card.getByRole('button', { name: 'Create follow-up job' });
     const overflow = card.getByRole('button', { name: 'Stack actions' });
     await expect(add).toBeVisible();
     await expect(overflow).toBeVisible();
@@ -129,9 +132,6 @@ export const StackControls = {
     await expect(overflowBounds.top).toBeCloseTo(addBounds.top, 0);
     await expect(overflowBounds.left).toBeGreaterThan(addBounds.right);
     await userEvent.click(card.getByText('Stack', { exact: true }));
-    await expect(
-      card.getAllByRole('button', { name: /Add to stack/ })
-    ).toHaveLength(1);
     await expect(
       card.getAllByRole('button', { name: 'Stack actions' })
     ).toHaveLength(1);
@@ -147,7 +147,7 @@ export const StackControls = {
     const remove = card.getByRole('button', { name: 'Remove from stack' });
     await expect(remove).toHaveClass('danger');
     await userEvent.click(remove);
-    const confirm = await canvas.findByRole('dialog', {
+    const confirm = await canvas.findByRole('alertdialog', {
       name: 'Remove from stack?',
     });
     await userEvent.click(
@@ -281,19 +281,19 @@ export const FilteredActions = {
     await userEvent.selectOptions(state, 'failed');
     await userEvent.click(canvas.getByRole('button', menu));
     await expect(
-      canvas.getByRole('button', { name: 'Retry failed children' })
+      canvas.getByRole('button', { name: 'Retry failed sub-jobs' })
     ).toBeVisible();
     await expect(
-      canvas.queryByRole('button', { name: 'Cancel queued children' })
+      canvas.queryByRole('button', { name: 'Cancel queued sub-jobs' })
     ).toBeNull();
     await userEvent.keyboard('{Escape}');
     await userEvent.selectOptions(state, 'queued');
     await userEvent.click(canvas.getByRole('button', menu));
     await expect(
-      canvas.getByRole('button', { name: 'Cancel queued children' })
+      canvas.getByRole('button', { name: 'Cancel queued sub-jobs' })
     ).toBeVisible();
     await expect(
-      canvas.queryByRole('button', { name: 'Retry failed children' })
+      canvas.queryByRole('button', { name: 'Retry failed sub-jobs' })
     ).toBeNull();
     await userEvent.keyboard('{Escape}');
     await userEvent.selectOptions(
@@ -330,7 +330,7 @@ export const PartlyFailedRetry = {
         canvas.getByRole('button', { name: 'Sub-job actions' })
       );
       await userEvent.click(
-        canvas.getByRole('button', { name: 'Retry failed children' })
+        canvas.getByRole('button', { name: 'Retry failed sub-jobs' })
       );
       const confirm = await body.findByRole('button', { name: 'Retry jobs' });
       await userEvent.click(confirm);
@@ -361,9 +361,9 @@ export const CancelQueuedChild = {
           canvas.getByRole('button', { name: 'Sub-job actions' })
         );
         await userEvent.click(
-          canvas.getByRole('button', { name: 'Cancel queued children' })
+          canvas.getByRole('button', { name: 'Cancel queued sub-jobs' })
         );
-        const dialog = await canvas.findByRole('dialog', {
+        const dialog = await canvas.findByRole('alertdialog', {
           name: 'Cancel 1 sub-job?',
         });
         return within(dialog);

@@ -54,7 +54,7 @@ for (const outcome of [
     const first = outcome === 'spawn error' ? 'rm "$0"' : 'true';
     const check = `set -e
     test -z "$VESPIARY_TOKEN"
-    test "$GIT_CONFIG_COUNT" = 3
+    test "$GIT_CONFIG_COUNT" = 4
     test "$GIT_CONFIG_VALUE_2" = /dev/null
     GIT_TEST_ASSUME_DIFFERENT_OWNER=1 git status --porcelain
     echo checked >> attempts

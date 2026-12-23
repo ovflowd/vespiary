@@ -4,9 +4,18 @@ import {
 } from '#services/constants.mjs';
 
 import { PermanentJobError } from './errors.mjs';
+import { TRACKING } from './tracking-refs.mjs';
 
 /** @import { Job } from '#services/types.d.ts' */
 /** @import { GitOptions, WorkspaceContext } from './types.d.ts' */
+/**
+ * @typedef {object} BaseOptions
+ * @property {string | null} baseRef - The job's base ref, or null for the default
+ * branch
+ * @property {boolean} remote - A clone, whose host has the branches
+ * @property {string | null} [start] - Where the work is recorded to start. Given,
+ * it stands in for what the host lacks: jobs can write every name in a clone
+ */
 
 /**
  * Refs on the path of `branch`: git keeps refs as files, so `a/b` cannot exist
@@ -24,7 +33,8 @@ const branchParents = branch => {
 };
 
 /**
- * The commit a ref or revision names.
+ * The commit a ref or revision names. A branch of the host is where the host said
+ * at the last `syncClone`: jobs can write the clone's own `origin/*`.
  *
  * @param {WorkspaceContext} context - The workspace context
  * @param {string} repoDir - The repository
@@ -32,8 +42,15 @@ const branchParents = branch => {
  * @returns {Promise<string | null>} The commit, or null when it names none
  */
 export const resolveCommit = async (context, repoDir, candidate) => {
+  const named = candidate.startsWith(TRACKING)
+    ? context.tips.get(repoDir)?.get(candidate)
+    : candidate;
+  if (!named) {
+    return null;
+  }
+
   const out = await context.probe(
-    ['rev-parse', '--verify', '--quiet', `${candidate}^{commit}`],
+    ['rev-parse', '--verify', '--quiet', `${named}^{commit}`],
     context.at(repoDir)
   );
 
@@ -83,19 +100,17 @@ export const mergeBases = async (context, options, commits) => {
 /**
  * Where to look for the job's base, most specific first.
  *
- * @param {string | null} baseRef - The job's base ref, or null for the default
- * branch
- * @param {boolean} remote - A clone of a remote, whose branches are `origin/*`
+ * @param {BaseOptions} options - What the job names
  * @returns {string[]} Refs to try
  */
-const baseCandidates = (baseRef, remote) => {
-  if (baseRef) {
-    return remote
-      ? [`refs/remotes/origin/${baseRef}`, baseRef]
-      : [`refs/heads/${baseRef}`, baseRef];
+const baseCandidates = ({ baseRef, remote, start }) => {
+  if (!remote) {
+    return baseRef ? [`refs/heads/${baseRef}`, baseRef] : ['HEAD'];
   }
 
-  return remote ? ['refs/remotes/origin/HEAD', 'HEAD'] : ['HEAD'];
+  const own = start === undefined ? baseRef : start;
+
+  return [`${TRACKING}${baseRef ?? 'HEAD'}`, ...(own ? [own] : [])];
 };
 
 /**
@@ -103,21 +118,25 @@ const baseCandidates = (baseRef, remote) => {
  *
  * @param {WorkspaceContext} context - The workspace context
  * @param {string} repoDir - The repository
- * @param {{ baseRef: string | null, remote: boolean }} options - The job's base
- * ref, and whether it is a clone
+ * @param {BaseOptions} options - What the job names
  * @returns {Promise<string>} The base commit
  * @throws {PermanentJobError} When the base ref does not exist
  */
-export const resolveBase = async (context, repoDir, { baseRef, remote }) => {
-  for (const candidate of baseCandidates(baseRef, remote)) {
+export const resolveBase = async (context, repoDir, options) => {
+  const { baseRef, remote } = options;
+  for (const candidate of baseCandidates(options)) {
     const commit = await resolveCommit(context, repoDir, candidate);
     if (commit) {
       return commit;
     }
   }
 
+  const hint =
+    remote && !baseRef
+      ? ': the host names no default branch. Set one for the project'
+      : '';
   throw new PermanentJobError(
-    `base ref ${baseRef ?? 'HEAD'} not found in ${repoDir}`
+    `base ref ${baseRef ?? 'HEAD'} not found in ${repoDir}${hint}`
   );
 };
 

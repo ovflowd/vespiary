@@ -26,8 +26,8 @@ export const PriorityBadge = ({ priority }) => {
   return html`<${Badge}
     tone=${priority > 0 ? 'warn' : 'neutral'}
     plain=${true}
-    detail=${`Priority ${priority}. Higher runs first.`}
-    >${priority > 0 ? 'high' : 'low'}<//
+    detail=${`Priority ${priority}. Larger numbers run first.`}
+    >${priority > 0 ? 'High' : 'Low'}<//
   >`;
 };
 
@@ -87,7 +87,7 @@ export const PriorityDialog = ({ job, reload, showRef }) => {
       value=${value}
       onInput=${draft.set('priority')}
       required=${true}
-      hint="Higher runs first (-1000 to 1000). The job goes to the end of its new priority."
+      hint="Larger numbers run first (-1000 to 1000). The job goes to the end of its new priority."
       error=${
         valid || value.trim() === ''
           ? null

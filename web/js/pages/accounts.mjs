@@ -5,10 +5,10 @@ import { AccountForm } from '../components/forms/account-form.mjs';
 import { Icon } from '../components/icons.mjs';
 import { useRecords } from '../components/pagination.mjs';
 import { ProviderStatus } from '../components/providers.mjs';
+import { RowCards } from '../components/row-cards.mjs';
 import {
   ACTIONS_COLUMN,
   Card,
-  DataTable,
   Empty,
   ErrorNotice,
   Loaded,
@@ -28,12 +28,10 @@ import { SignIn } from './accounts/sign-in.mjs';
 
 export const ACCOUNT_COLUMNS = [
   'Account',
-  'Provider',
-  'Credential',
   'State',
-  { label: 'Weight', class: 'num' },
+  'Weight',
   'Usage limits',
-  'Last used',
+  { label: 'Last used', class: 'wide-only' },
   ACTIONS_COLUMN,
 ];
 
@@ -105,7 +103,7 @@ const AccountDialogs = ({
     <//>
     <${Modal}
       open=${Boolean(loggingIn)}
-      title=${`Sign ${loggingIn?.label ?? ''} in`}
+      title=${`Sign in to ${loggingIn?.label ?? ''}`}
       onClose=${close}
       focusTitle=${true}
     >
@@ -149,7 +147,7 @@ export const AccountsPanel = () => {
     >
       <button
         type="button"
-        class="primary"
+        class="small primary"
         onClick=${() => setDialog({ adding: true })}
       >
         <${Icon} name="plus" />Add account
@@ -160,7 +158,7 @@ export const AccountsPanel = () => {
       empty=${!accounts.loading && sorted.length === 0}
       fallback=${html`<${Card}><${Empty} title="No accounts yet">Add an API key or an OAuth token, or sign in on the node.<//><//>`}
     >
-      ${anchor}<${DataTable}
+      ${anchor}<${RowCards}
         busy=${accounts.loading}
         card=${true}
         footer=${footer}

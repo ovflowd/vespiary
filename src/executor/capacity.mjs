@@ -173,9 +173,8 @@ const jobCapacitySource = capacity => {
 };
 
 /**
- * A node's job limit and its source, as the CLI, MCP and the dashboard show
- * it. The dashboard cannot import this module, so `web/js/lib/node-stats.mjs`
- * repeats it and a test there holds the two to the same text.
+ * A node's job limit and its source, as the CLI and MCP show it. The
+ * dashboard says it in words (`jobLimitText` in `web/js/lib/node-stats.mjs`).
  *
  * @param {JobCapacity} capacity - The capacity
  * @returns {string} Such as `2 (cluster.capacity)`, `0 (swarm.maxConcurrentJobs,

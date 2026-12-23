@@ -478,7 +478,7 @@ it('tests the rest again after a member leaves', async () => {
   await control(
     ctx,
     { action: 'approve', id: a.id, expected: a.base, candidate: a.candidate },
-    'operator',
+    'person:operator',
     true
   );
   await processProject(ctx, p);
@@ -516,7 +516,7 @@ it('lands a batch only after every member is approved', async () => {
     await control(
       ctx,
       { action: 'approve', id: e.id, expected: e.base, candidate: e.candidate },
-      'operator',
+      'person:operator',
       true
     );
     await processProject(ctx, p);
@@ -655,16 +655,60 @@ it('asks the remote again if it was unreachable after a restart', async () => {
     "#!/bin/sh\necho 'fatal: Could not resolve host' >&2\nexit 128\n";
   await writeFile(join(bin, 'git'), script, { mode: 0o755 });
   ctx.env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
-  await assert.rejects(processProject(ctx, p), /network|resolve host/i);
+  await processProject(ctx, p);
   const waiting = await readLane(ctx, p);
-  assert.deepEqual(waiting, lane);
+  assert.deepEqual(
+    waiting.entries.map(e => [e.state, e.inFlight, e.retryAt]),
+    [
+      ['landing', 'earlier process', ctx.clock.now() + 15000],
+      ['landing', undefined, undefined],
+    ]
+  );
+  assert.match(String(waiting.entries[0].reason), /network|resolve host/i);
   ctx.env = undefined;
+  await processProject(ctx, p);
+  const early = await readLane(ctx, p);
+  assert.deepEqual(early, waiting, 'not before the pause ends');
+  t.clock.advance(15000);
   await processProject(ctx, p);
   const next = await readLane(ctx, p);
   assert.deepEqual(
-    next.entries.map(e => e.state),
-    ['landed', 'landed']
+    next.entries.map(e => [e.state, e.retryAt, e.attempt]),
+    [
+      ['landed', undefined, undefined],
+      ['landed', undefined, undefined],
+    ]
   );
+});
+
+it('asks for a person once the remote stays unreachable after a restart', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, policy);
+  const { ctx, p } = repo;
+  const ids = await submitAll(repo, ['a']);
+  await settle(repo, landing(repo, ids));
+  const old = await readLane(ctx, p);
+  const lane = structuredClone(old);
+  lane.entries[0].inFlight = 'earlier process';
+  await saveLane(ctx, old, lane);
+  let asked = 0;
+  t.services.git.getMapping = async () => {
+    asked++;
+    throw unavailable('api.github.com did not answer');
+  };
+  for (let minute = 0; minute < 60; minute++) {
+    await processProject(ctx, p);
+    t.clock.advance(60000);
+  }
+  assert.equal(asked, 11);
+  const next = await readLane(ctx, p);
+  assert.equal(next.paused, true);
+  assert.equal(next.entries[0].state, 'unknown: verify');
+  assert.equal(next.entries[0].inFlight, undefined);
+  const alerts = t
+    .eventsOf('alert')
+    .filter(({ data }) => data.alertTitle === 'Merge unknown: verify');
+  assert.equal(alerts.length, 1);
 });
 
 it('asks a person if only they can let the queue check a landing', async () => {
@@ -681,9 +725,9 @@ it('asks a person if only they can let the queue check a landing', async () => {
   t.services.git.getMapping = async () => {
     throw error;
   };
-  await assert.rejects(processProject(ctx, p), /did not answer/);
+  await processProject(ctx, p);
   let next = await readLane(ctx, p);
-  assert.deepEqual(next, lane);
+  assert.equal(next.entries[0].state, 'landing');
   for (const lasting of [
     unavailable('the OAuth login expired, sign in again'),
     unavailable('git.test did not answer', invalid('blocked')),

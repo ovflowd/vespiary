@@ -10,7 +10,9 @@ Use a GitHub.com repository and map its [Git account](cli.md#git), or use the ho
 Give the account read access to Actions, Checks and Contents on the repository. A GitHub App
 installation must have those permissions. An SSH key alone can reach Git but cannot read CI.
 If you see **CI needs Actions: read**, update the account and choose **Refresh CI** in Projects.
-The daemon stops retrying a denied observation until you refresh or publish new work.
+The daemon stops retrying a denied observation until you refresh, publish new work or restart it.
+A token that cannot read Checks still works with a list of **Workflows to watch**, since that
+needs only Actions.
 
 Open **Projects → Edit** as an administrator. **Observe CI** defaults on for GitHub projects.
 Leave **Workflows to watch** empty to include all workflows and checks. To narrow the result,
@@ -22,7 +24,8 @@ branch, even when its name differs from `main`.
 
 Open a job or Queue history. The chip follows the commit Vespiary pushed, even if the branch
 moves. Select a linked chip to open GitHub. Focus or hover over it for failed job names.
-In Projects, select **CI** by the branch to see its current result and the last ten runs.
+In Projects, the badge under the branch has its state, and its tooltip the reason and the time of
+the last read. Select it to see the current result and the last ten runs.
 The daemon uses the configured default branch, or GitHub's default if the field is empty.
 
 Vespiary schedules a read after publication and after a confirmed merge queue landing.
@@ -34,6 +37,12 @@ failing and cancelled results stop run polling. **CI none** means GitHub returne
 runs. An empty result also stops polling for a job commit. For a new default branch tip, the
 daemon keeps reading for about ten minutes in case GitHub registers a workflow late.
 Use **Refresh CI** after a rerun or a later registration.
+
+If GitHub does not answer, the tooltip and the dialog say which request failed and what GitHub
+said, and the daemon writes the same to its log. It tries again after five minutes, then less
+often, up to once an hour. After three failures in a row the text no longer promises that it goes
+away by itself. When only one part is missing, such as the check runs, the rest is kept: a failure
+that was read stays a failure, but **CI unknown** replaces a pass until everything was read.
 
 ## Respond to a failure
 
@@ -58,8 +67,11 @@ the job can read the prompt. No GitHub credential or signed download link goes t
 A reviewer can see a check fail that the reviewed change did not cause, for example a test that
 is red on the target too. Vespiary records it once per project and check, with a count and the
 newest report, instead of filing a follow-up each time. **Projects** shows the number of known
-problems beside **CI**, for any project, and lists them in the CI dialog. Open one to queue a fix
-with an agent or to dismiss it. One that nobody reports for 30 days closes by itself.
+problems under the branch, for any project. Select it for the list, and open one to queue a fix
+with an agent or to dismiss it. One closes by itself once all of CI passes on the default branch in
+runs that started after its last report, or when nobody reports it for 30 days. A pass does not
+count when you chose **Workflows to watch**, since the failing check can be in another workflow, or
+when every run was skipped. A new report opens it again.
 
 ## Use the CLI
 

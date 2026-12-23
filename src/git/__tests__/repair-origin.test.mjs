@@ -244,7 +244,12 @@ for (const cause of ['the policy', 'the grant']) {
     const entries = await entriesOf(repo);
     const { candidate, base } = entries.get(id) ?? {};
     const decision = { id, candidate, expected: base };
-    await control(ctx, { action: 'approve', ...decision }, 'operator', true);
+    await control(
+      ctx,
+      { action: 'approve', ...decision },
+      'person:operator',
+      true
+    );
     await settle(repo);
     const files = await filesAt(repo, 'main');
     assert.deepEqual(files, ['bad', 'fix', 'more', 'target']);

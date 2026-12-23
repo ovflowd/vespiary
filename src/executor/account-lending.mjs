@@ -1,8 +1,8 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { isVespiaryError } from '#core/errors.mjs';
 import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
 import { accountCredential, accountHome } from '#providers/accounts.mjs';
 import { LOGIN_FILE_MAX_BYTES } from '#providers/constants.mjs';
@@ -17,8 +17,10 @@ import { getProvider } from '#providers/registry.mjs';
 
 import { ACCOUNT_DIR, LOGIN_RENEWED, STOP_POLL_MS } from './constants.mjs';
 import { AccountHoldError, PermanentJobError } from './errors.mjs';
-import { chmodNoFollow } from './files.mjs';
+import { claimFolder } from './files.mjs';
 import { levelLogins } from './login-copies.mjs';
+import { removeTree } from './remove-tree.mjs';
+import { openTarget } from './review-account.mjs';
 import { parentReview } from './review-export.mjs';
 import { bestEffort } from './runtime.mjs';
 import { saveState } from './state.mjs';
@@ -59,13 +61,10 @@ const lendAccount = async (runtime, item, { credential, adapter }) => {
   await bestEffort(
     runtime,
     { what: "clear the job's account home", jobId: item.id },
-    () => rm(home, { recursive: true, force: true })
+    () => removeTree(home)
   );
   await mkdir(home, { recursive: true, mode: 0o700 });
-  const owned = await chmodNoFollow(home, 0o2770);
-  if (!owned) {
-    throw conflict(`${home} is not a directory of the daemon's`);
-  }
+  await claimFolder(home, 0o2770);
 
   /** @type {Required<Omit<LentLogin, 'replaced' | 'renewed'>>} */
   const lent = { accountId: credential.id, files: {}, owners: {} };
@@ -160,8 +159,11 @@ const borrowers = runtime =>
   runtime.tracked
     .values()
     .filter(
-      ({ state, pid, finishing }) =>
-        state.lentLogin && state.phase === 'launched' && pid && !finishing
+      ({ state, pid, finishing, ending }) =>
+        state.lentLogin &&
+        state.phase === 'launched' &&
+        pid &&
+        (!finishing || ending)
     )
     .toArray();
 
@@ -203,6 +205,33 @@ const recordCopy = async (runtime, { item, lent, name }, copy) => {
 };
 
 /**
+ * Holds open the account homes the daemon made for jobs. It deletes one once the
+ * agent ended, maybe while logins are leveled, and any job can then put a link
+ * at its name.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob[]} items - The jobs
+ * @param {AsyncDisposableStack} stack - How long the homes stay open
+ * @returns {Promise<Map<TrackedJob, string>>} Where to reach each until then,
+ * less those that are not the daemon's own directory any more
+ */
+const holdHomes = async (runtime, items, stack) => {
+  const uid = process.getuid?.();
+  const homes = new Map();
+  for (const item of items) {
+    const home = await openTarget(lentHome(runtime, item.id)).catch(() => null);
+    if (home) {
+      stack.use(home.handle);
+      if (uid === undefined || home.uid === uid) {
+        homes.set(item, home.path);
+      }
+    }
+  }
+
+  return homes;
+};
+
+/**
  * Levels the login files of an account with the copies its running jobs hold.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
@@ -219,17 +248,22 @@ const levelAccount = async (runtime, { accountId, adapter, ended }) => {
 
   const home = accountHome(runtime.paths.home, accountId);
   await loginLocks.run(home, async () => {
-    const items = borrowers(runtime).concat(ended ?? []);
+    const items = borrowers(runtime)
+      .concat(ended ?? [])
+      .filter(({ state }) => state.lentLogin?.accountId === accountId);
+    await using stack = new AsyncDisposableStack();
+    const homes = await holdHomes(runtime, items, stack);
     for (const name of adapter.loginFiles) {
       const jobs = items.flatMap(item => {
         const lent = item.state.lentLogin;
-        const key = lent?.accountId === accountId && lent.files[name];
-        if (!lent || !key) {
+        const key = lent?.files[name];
+        const dir = homes.get(item);
+        if (!lent || !key || !dir) {
           return [];
         }
         /** @type {LoginCopy} */
         const copy = {
-          path: join(lentHome(runtime, item.id), name),
+          path: join(dir, name),
           mode: LENT_LOGIN_MODE,
           lent: {
             key,

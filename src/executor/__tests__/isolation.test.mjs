@@ -13,8 +13,11 @@ import { WAIT_TIMEOUT_MS } from '#test/constants.mjs';
 import {
   createExecutorHarness as harness,
   createSourceRepo,
+  git,
   isAlive,
+  waitForState,
 } from '#test/executor.mjs';
+import { useTestJail } from '#test/git-jail.mjs';
 import { skipUnless, useFixtureUmask } from '#test/host.mjs';
 import { socketPath } from '#test/socket.mjs';
 import { runSqlitePeer } from '#test/sqlite-peer.mjs';
@@ -22,6 +25,7 @@ import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { STOP_FILE } from '../constants.mjs';
+import { dropJail, useJail } from '../git-jail.mjs';
 import { stateFile } from '../state.mjs';
 import { claudeLogin } from './fixtures/logins.mjs';
 
@@ -30,7 +34,14 @@ import { claudeLogin } from './fixtures/logins.mjs';
 const createExecutorHarness = async () => {
   const h = await harness();
   await h.services.settings.update('swarm', { memory: { pressureAvg10: 100 } });
-  return h;
+  await useTestJail(h.paths);
+  return {
+    ...h,
+    async cleanup() {
+      dropJail(h.paths);
+      await h.cleanup();
+    },
+  };
 };
 
 const LAUNCHER_ENTRY = new URL(
@@ -148,6 +159,8 @@ describe('isolated executor (executor.agentUser)', () => {
         ],
       ],
     });
+    const old = h.paths.repo('old');
+    await mkdir(old, { recursive: true, mode: 0o770 });
     const job = await enqueueJob(h, {});
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
@@ -160,6 +173,8 @@ describe('isolated executor (executor.agentUser)', () => {
     await executor.start();
     const done = await waitForJob(h, job.id);
     assert.equal(done.metadata.launcher, 'isolated');
+    const { mode } = await stat(old);
+    assert.equal(mode & 0o7777, 0o1700, 'no job gets into an unfinished clone');
     assert.equal(done.metadata.gatePassed, true);
     const jobDir = await stat(h.paths.job(job.id).dir);
     assert.equal(
@@ -410,6 +425,54 @@ describe('isolated executor (executor.agentUser)', () => {
     );
   });
 
+  it('fails a job and keeps its work when its project folder got a sparse checkout meanwhile', async t => {
+    const h = await createExecutorHarness();
+    const socket = socketPath(h.paths.home, 'launch.sock');
+    const server = await startAgentLauncher(socket, h.paths.home);
+    const pause = join(h.paths.home, 'pause');
+    await writeFile(pause, '');
+    const job = await enqueueJob(h, { FAKE_AGENT_PAUSE_FILE: pause });
+    const umask = process.umask(0o007);
+    const executor = h.executor({ isolation: { socket, uid } });
+    t.after(async () => {
+      await executor.stop();
+      server.close();
+      process.umask(umask);
+      await h.cleanup();
+    });
+    await executor.start();
+    await waitForJob(h, job.id, 'running');
+
+    // Git runs a command of the job if it reads the settings in its git folder.
+    const { source } = await h.services.projects.get('demo');
+    const worktree = h.paths.worktree('demo', job.id);
+    const gitDir = join(source, '.git', 'worktrees', job.id);
+    const marker = join(h.paths.home, 'marker');
+    await writeFile(join(worktree, 'work.txt'), 'work\n');
+    await writeFile(join(worktree, '.gitattributes'), '* filter=own\n');
+    await writeFile(
+      join(gitDir, 'config.worktree'),
+      `[filter "own"]\n\tclean = "touch '${marker}'; cat"\n`
+    );
+    // With a merge under way, the end of a job stages before it commits.
+    const head = git(worktree, ['rev-parse', 'HEAD']);
+    await writeFile(join(gitDir, 'MERGE_HEAD'), `${head}\n`);
+    git(source, ['sparse-checkout', 'set', '--cone', '.']);
+    await rm(pause);
+
+    const done = await waitForState(h.services, job.id, [
+      'failed',
+      'succeeded',
+    ]);
+    const ran = await pathExists(marker);
+    assert.equal(ran, false, 'git took no command from the worktree');
+    assert.equal(done.state, 'failed');
+    assert.match(done.error ?? '', /extensions\.worktreeConfig on/);
+    assert.ok(done.error?.includes(`stay in ${worktree}.`), done.error ?? '');
+    const work = await readFile(join(worktree, 'work.txt'), 'utf8');
+    assert.equal(work, 'work\n');
+  });
+
   it('leases nothing while the agent launcher runs as another user than configured', async t => {
     const h = await createExecutorHarness();
     const socket = socketPath(h.paths.home, 'launch.sock');
@@ -434,6 +497,63 @@ describe('isolated executor (executor.agentUser)', () => {
     await executor.poke();
     const after = await h.services.jobs.get(job.id);
     assert.equal(after.state, 'queued');
+  });
+
+  it('leases nothing and tells the owner once while Git cannot run in its sandbox', async t => {
+    const h = await createExecutorHarness();
+    const socket = socketPath(h.paths.home, 'launch.sock');
+    const server = await startAgentLauncher(socket, h.paths.home);
+    const job = await enqueueJob(h, {});
+    const refused = join(h.paths.home, 'refused');
+    await writeFile(
+      refused,
+      '#!/bin/sh\necho "bwrap: setting up uid map: Permission denied" >&2\nexit 1\n',
+      { mode: 0o700 }
+    );
+    useJail(h.paths, refused);
+    const umask = process.umask(0o007);
+    const executor = h.executor({ isolation: { socket, uid } });
+    t.after(async () => {
+      await executor.stop();
+      server.close();
+      process.umask(umask);
+      await h.cleanup();
+    });
+    /** @returns {Promise<any[]>} What was raised about it, the oldest first */
+    const alerts = async () => {
+      const events = await h.services.eventsLog.list({ types: ['alert'] });
+      return events
+        .map(event => event.data)
+        .filter(data => String(data.kind).startsWith('executor.git_sandbox'));
+    };
+    await executor.start();
+    for (let i = 0; i < 5; i++) {
+      await executor.poke();
+    }
+    const status = await executor.status();
+    assert.equal(status.ready, false);
+    assert.match(
+      String(status.notReady),
+      /Permission denied; on Ubuntu 24\.04 and later run as root: .*apparmor/
+    );
+    const waiting = await h.services.jobs.get(job.id);
+    assert.equal(waiting.state, 'queued');
+    const raised = await alerts();
+    assert.equal(raised.length, 1);
+    assert.match(raised[0].text, /^No jobs start on /);
+
+    dropJail(h.paths);
+    await useTestJail(h.paths);
+    await waitUntil(async () => {
+      await executor.poke();
+      const { ready } = await executor.status();
+      return ready;
+    });
+    const all = await alerts();
+    assert.deepEqual(
+      all.map(data => data.kind),
+      ['executor.git_sandbox', 'executor.git_sandbox_works']
+    );
   });
 
   it(

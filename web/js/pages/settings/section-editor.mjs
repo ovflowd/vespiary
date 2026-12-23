@@ -1,9 +1,11 @@
+import { SubmitButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
-import { FormActions, FormLock } from '../../components/fields.mjs';
+import { FormLock } from '../../components/fields.mjs';
 import { swarmPatch } from '../../components/schema-form.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { ErrorNotice, FormError, Time } from '../../components/ui.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
@@ -160,20 +162,15 @@ const saveSection = async (section, patch, version) => {
  * @returns {Markup} The action row
  */
 const SectionActions = ({ section, dirty, busy, onReset, onDiscard }) =>
-  html`<${FormActions}>
-    ${NO_RESET.has(section) ? null : html`<button type="button" class="ghost" onClick=${onReset}>Reset to defaults</button>`}
-    <button type="button" onClick=${onDiscard} disabled=${!dirty}>
-      Discard changes
-    </button>
-    <button
-      type="submit"
-      class="primary"
-      disabled=${busy || !dirty}
-      aria-busy=${busy ? 'true' : undefined}
-    >
-      Save ${humanize(section)}
-    </button>
-  <//>`;
+  html`<div class="actions control-row">
+    ${!NO_RESET.has(section) && html`<button type="button" class="ghost flush-start" onClick=${onReset}>Reset to defaults</button><span class="spacer"></span>`}
+    <div class="row control-row">
+      <button type="button" onClick=${onDiscard} disabled=${!dirty}>
+        Discard
+      </button>
+      <${SubmitButton} busy=${busy} disabled=${!dirty}>Save<//>
+    </div>
+  </div>`;
 
 /**
  * Counts notification channels in the draft, including the built-in chat
@@ -272,7 +269,7 @@ export const SectionEditor = ({ section, tabs, matches, entry }) => {
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${FormLock} busy=${form.busy}>
-      ${entry.data?.updatedBy ? html`<p class="muted small">Changed by ${entry.data.updatedBy}, <${Time} at=${entry.data.updatedAt} /></p>` : null}
+      ${entry.data?.updatedBy ? html`<p class="muted small">Changed by <${UserLink} actor=${entry.data.updatedBy} />, <${Time} at=${entry.data.updatedAt} /></p>` : null}
       ${section === 'messaging' ? notificationReach(/** @type {any} */ (draft.values)) : null}
       ${section === 'orchestrator' ? html`<p class="muted">Each orchestrator’s model selection takes effect on restart.</p>` : null}
       <${SectionFields} ...${{ section, tabs, draft, matches }} />

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { chmod, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -62,7 +62,7 @@ describe('describeFailure', () => {
     );
     assert.equal(
       describeFailure(item(), null, stderr),
-      'the agent process died without writing a status (crash, OOM or reboot): two\nthree\nfour\nfive\nsix'
+      'the process of this job ended without a result (crash, out of memory or restart): two\nthree\nfour\nfive\nsix'
     );
   });
 
@@ -112,9 +112,10 @@ describe('describeFailure', () => {
 /**
  * @param {string | null} setup - The setup log, or null for none
  * @param {JobStatus | null} jobStatus
+ * @param {'setup' | 'stderr'} [closed] - The log the job closed to the daemon
  * @returns {Promise<string>}
  */
-const quoted = async (setup, jobStatus) => {
+const quoted = async (setup, jobStatus, closed) => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-failure-'));
   const files = {
     setup: join(dir.path, 'setup.log'),
@@ -123,6 +124,9 @@ const quoted = async (setup, jobStatus) => {
   await writeFile(files.stderr, 'agent said\n');
   if (setup !== null) {
     await writeFile(files.setup, setup);
+  }
+  if (closed) {
+    await chmod(files[closed], 0);
   }
   const { text } = await failureLog(files, jobStatus);
 
@@ -157,5 +161,24 @@ describe('failureLog', () => {
   it('quotes stderr when no setup ran', async () => {
     const text = await quoted(null, null);
     assert.equal(text, 'agent said\n');
+  });
+
+  it('says so when it cannot read the log', async t => {
+    if (process.getuid?.() === 0) {
+      t.skip('root reads every file');
+      return;
+    }
+    for (const [closed, jobStatus] of /** @type {const} */ ([
+      ['setup', status({ reason: 'setup-error' })],
+      ['setup', null],
+      ['stderr', status({})],
+    ])) {
+      const text = await quoted(
+        '[vespiary] setup: npm ci\n',
+        jobStatus,
+        closed
+      );
+      assert.equal(text, `its ${closed}.log (EACCES) could not be read`);
+    }
   });
 });

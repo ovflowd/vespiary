@@ -138,13 +138,7 @@ const Channels = ({ editor, settings }) => {
         >
           ${unavailable && html`<${ActionButton} class="small" onClick=${refresh}>Check connection<//>`}
           ${!ready && !unavailable && html`<a href=${href(`/profile/notifications?connect=${platform}`)} aria-label=${`Connect ${name}`}>Connect</a>`}
-          <${ActionButton}
-            class="small"
-            label=${`Send test to ${name}`}
-            onClick=${test}
-            disabled=${!ready}
-            >Send test<//
-          >
+          ${ready && html`<${ActionButton} class="small" label=${`Send test to ${name}`} onClick=${test}>Send test<//>`}
         <//>
         ${!ready && !unavailable && location.value.query.get('connect') === platform && html`<${Connect} platform=${platform} name=${name} refresh=${refresh} />`}`;
     })}

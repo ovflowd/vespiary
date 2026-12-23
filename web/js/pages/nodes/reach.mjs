@@ -60,7 +60,8 @@ export const blockedActions = (node, selfId) => ({
 
 /**
  * The badge a node's header shows when one of its actions cannot open from
- * this dashboard (see `blockedActions`), with why in its tooltip.
+ * this dashboard (see `blockedActions`), with why in its tooltip. A tunnel
+ * that is down is the node's own state, which its card says.
  *
  * @param {any} node - A /cluster/status entry
  * @param {string | undefined} selfId - The node serving the dashboard
@@ -75,14 +76,14 @@ export const reachBadge = (node, selfId) => {
   }
 
   if (node.role !== 'satellite') {
-    return { text: 'own dashboard', tone: 'neutral', detail };
+    return { text: 'Own dashboard', tone: 'neutral', detail };
   }
 
   if (node.tunnel && !node.tunnel.connected) {
-    return { text: 'tunnel down', tone: 'warn', detail };
+    return null;
   }
 
   return node.tunnel
-    ? { text: 'update needed', tone: 'warn', detail }
-    : { text: 'not reachable here', tone: 'neutral', detail };
+    ? { text: 'Update needed', tone: 'warn', detail }
+    : { text: 'Not reachable here', tone: 'neutral', detail };
 };

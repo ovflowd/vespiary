@@ -254,7 +254,7 @@ const registerChanges = (io, runners) => {
 
   githubFlags(add);
   examples(add, [
-    'vespiary runners add claude --node n_abc --instances 4 --secret @/root/environment-secret',
+    'vespiary runners add claude --node n_abc --instances 4 --secret @environment-secret',
     'vespiary runners add codex --node n_abc --instances 1   # experimental: runners.codex.enabled',
     'vespiary runners add github --node n_abc --scope org:acme --group ci --labels gpu --count 2 --app-id 123 --app-key @app.pem',
     'vespiary runners add github --node n_abc --scope repo:acme/api --count 1 --github-token env:GITHUB_RUNNER_TOKEN',

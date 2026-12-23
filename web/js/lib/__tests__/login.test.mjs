@@ -22,7 +22,7 @@ describe('sign-in helpers', () => {
     assert.equal(loginEnded({ state: 'waiting_for_code' }), false);
     assert.equal(loginEnded({ state: 'expired' }), true);
     assert.deepEqual(loginStatus({ state: 'done' }), {
-      text: 'Signed in.',
+      text: 'Signed in',
       tone: 'ok',
     });
     assert.equal(loginStatus({ state: 'failed' }).tone, 'danger');

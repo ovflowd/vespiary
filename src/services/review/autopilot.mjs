@@ -11,6 +11,7 @@ import { childRoot } from './children.mjs';
 import { attachReview, dismiss } from './completion.mjs';
 import { decide, verifyFix } from './decision.mjs';
 import { latestPinnedReview, queueReview } from './dispatch.mjs';
+import { endFinishedLoops } from './loop-upkeep.mjs';
 import { reviewMetrics } from './metrics.mjs';
 import { resolveOwner } from './owner.mjs';
 import { policyFor } from './policy.mjs';
@@ -23,6 +24,7 @@ import {
 } from './publication.mjs';
 import {
   activeSeries,
+  endedByOwner,
   manualCutoff,
   retireParked,
   save,
@@ -37,7 +39,7 @@ import { sha } from './verdict.mjs';
 /** @import {ServiceDeps,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
 /** @typedef {ServiceDeps & {accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
-/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean},limit?:number,round?:number}} Series */
+/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,landed?:boolean,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean},limit?:number,round?:number}} Series */
 /** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series}} Context */
 /** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
@@ -99,12 +101,9 @@ async function checkReview(ctx, job) {
   if (latest && latest.id !== job.id) {
     return queueReview(ctx);
   }
+  // Whoever cancelled it knows.
   if (job.state === 'cancelled') {
-    return save(
-      ctx,
-      'review cancelled',
-      'Review cancelled. Resume it to continue.'
-    );
+    return save(ctx, 'review cancelled');
   }
   await decide(ctx, job);
 }
@@ -113,7 +112,8 @@ async function checkReview(ctx, job) {
  * @param {Context} ctx - Locked series */
 async function stopSeries(ctx) {
   await withdrawOwnerRequest(ctx.deps, ctx.data);
-  return save(ctx, 'stopped', 'The owner stopped this review series.');
+  ctx.data.reason = endedByOwner('denied').reason;
+  return save(ctx, 'stopped');
 }
 
 /** Attach a newer pinned review that finished while the series was waiting.
@@ -322,6 +322,8 @@ export const createReviewService = deps => ({
   /** @param {string} node - Local executor node
    * @param {(id:string)=>Promise<Job>} push - Verified daemon publication */
   recoverPushes: (node, push) => recoverPushes(deps, node, push),
+  /** @param {import('./loop-upkeep.mjs').Inspect} inspect - Reads the target branches */
+  endFinished: inspect => endFinishedLoops(deps, inspect),
   /** @param {string} id - Series root */
   manualCutoff: id => manualCutoff(deps, id),
   /** @param {string} project - Project id
@@ -374,6 +376,9 @@ function failedFix({ work, root }) {
 
 /** @param {Context} ctx - Locked work */
 function recoverFix(ctx) {
+  if (ctx.work.state === 'cancelled') {
+    return save(ctx, 'review cancelled');
+  }
   if (ctx.work.error?.startsWith('blocked: gate failing')) {
     return save(ctx, 'blocked', ctx.work.error);
   }
@@ -382,8 +387,7 @@ function recoverFix(ctx) {
   if (
     !finished &&
     ctx.policy.convergence === 'converge' &&
-    ctx.work.id !== ctx.root.id &&
-    ctx.work.state !== 'cancelled'
+    ctx.work.id !== ctx.root.id
   ) {
     return retryFix(ctx);
   }

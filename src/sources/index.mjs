@@ -1,4 +1,4 @@
-import { every } from '#core/schedule.mjs';
+import { every, stopTimers } from '#core/schedule.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 
 import { WRITE_SWEEP_MS } from './constants.mjs';
@@ -137,15 +137,15 @@ export const createSourcesModule = (options = {}) => {
     },
 
     /**
-     * Stops the sweep and the listener. A write being applied finishes.
+     * Stops the listener and the sweep. A write being applied finishes.
      *
      * @returns {Promise<void>}
      */
     async stop() {
-      clearInterval(timer);
-      timer = undefined;
       unsubscribe?.();
       unsubscribe = undefined;
+      await stopTimers([timer]);
+      timer = undefined;
     },
 
     /**

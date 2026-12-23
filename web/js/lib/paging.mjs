@@ -114,3 +114,14 @@ export const recoverPage = async (
     }
   }
 };
+
+/**
+ * Whether a list has, or had, more than its first page. One that was complete
+ * from the start needs no footer that says so.
+ *
+ * @param {{ items: any[], paging: { next: string|null, failed: boolean } }} list - Loaded list
+ * @param {number} size - How many rows its first page holds
+ * @returns {boolean} Whether to show where it ends
+ */
+export const morePages = ({ items, paging }, size) =>
+  Boolean(paging.next || paging.failed) || items.length > size;

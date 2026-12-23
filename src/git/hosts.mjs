@@ -82,7 +82,7 @@ export const installationBase = account => {
   }[account.hostType];
   const base =
     suffix && api?.endsWith(suffix)
-      ? new URL(api.slice(0, -suffix.length))
+      ? URL.parse(api.slice(0, -suffix.length))
       : null;
   return (
     account.connection?.baseUrl ??
@@ -111,6 +111,22 @@ export const matchesAccountHost = (host, repo, method) => {
 };
 
 /**
+ * Reads an installation URL. An account can name a host that is no address,
+ * such as `10.0.0.256`.
+ * @param {string} base - Installation URL
+ * @returns {{host:string,prefix:string}|null} The host and the folder it serves, or null for no address
+ */
+const installationOf = base => {
+  try {
+    const { host, pathname } = new URL(base);
+    const prefix = decodeURIComponent(pathname).replaceAll(/^\/+|\/+$/g, '');
+    return { host, prefix };
+  } catch {
+    return null;
+  }
+};
+
+/**
  * Resolve a repository against the installation before accessing its credential.
  * @param {string} base - Installation URL
  * @param {RepositoryTarget} repo - Remote
@@ -118,10 +134,13 @@ export const matchesAccountHost = (host, repo, method) => {
  * @returns {string|null} Provider-relative repository path
  */
 export const relativeRepository = (base, repo, method) => {
-  const url = new URL(base);
-  const prefix = decodeURIComponent(url.pathname).replaceAll(/^\/+|\/+$/g, '');
+  const installation = installationOf(base);
+  if (!installation) {
+    return null;
+  }
+  const { host, prefix } = installation;
   if (
-    !matchesAccountHost(url.host, repo, method) ||
+    !matchesAccountHost(host, repo, method) ||
     (prefix &&
       (!repo.path.startsWith(`${prefix}/`) ||
         repo.path

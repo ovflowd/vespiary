@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { humanize } from '../lib/settings-labels.mjs';
@@ -97,8 +97,25 @@ const AREAS = {
   General: ['instance', 'dashboard', 'messaging'],
   Agents: ['orchestrator', 'swarm', 'providers', 'executor', 'runners'],
   Git: ['gitPolicy', 'mergeQueue'],
-  Access: ['security', 'requests'],
+  Access: ['security', 'requests', 'standingApprovals'],
   Maintenance: ['janitor', 'updates', 'cluster'],
+};
+
+/**
+ * The menu scrolls by itself on a low screen, and has to show the open section.
+ *
+ * @param {string} section - The open section
+ * @returns {void}
+ */
+const revealSection = section => {
+  const tab = document.querySelector(`#tab-settings-${section}`);
+  const menu = tab?.closest('.settings-sidebar');
+  if (tab && menu) {
+    const { top, bottom } = tab.getBoundingClientRect();
+    const box = menu.getBoundingClientRect();
+    menu.scrollTop +=
+      Math.min(0, top - box.top) + Math.max(0, bottom - box.bottom);
+  }
 };
 
 /**
@@ -111,6 +128,7 @@ const AREAS = {
  * @returns {Markup} The navigation, or a note when nothing matches
  */
 export const SettingsNav = ({ names, current, matches, onChange }) => {
+  useLayoutEffect(() => revealSection(current), [current]);
   const dirty = useDraftBadges('settings');
   const shown = names.filter(
     name => name === current || !matches || matches.sections.has(name)

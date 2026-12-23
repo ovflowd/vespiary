@@ -90,7 +90,7 @@ const CLUSTER = [
     id: 'joinCluster',
     summary: 'Join as a satellite',
     description:
-      'Registers the node the token belongs to, or the one it names the first time. With `nameFromHost`, the primary keeps the registered name or picks a free variant of the proposed name on first join. The first platform a token joins with stays its own, since a Mac leases local-model jobs only: a join that reports another answers 409.',
+      'Registers the node the token belongs to, or the one it names the first time. With `nameFromHost`, the primary keeps the registered name or picks a free variant of the proposed name on first join. It does the same for a name that means another node or reads like a node id, so use the name in the answer. The first platform a token joins with stays its own, since a Mac leases local-model jobs only: a join that reports another answers 409.',
     body: joinBody,
   }),
   protocol('node', {

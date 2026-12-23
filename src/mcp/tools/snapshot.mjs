@@ -1,5 +1,6 @@
 import { clusterView } from '#cluster/health.mjs';
 import { startOfUtcDay } from '#core/clock.mjs';
+import { quoteData } from '#core/text.mjs';
 import { ago } from '#core/time.mjs';
 import { KV } from '#orchestrator/constants.mjs';
 import { doctorSummary } from '#orchestrator/doctor-policy.mjs';
@@ -312,7 +313,7 @@ export const renderSnapshot = (snapshot, names) => {
       'Pending approvals',
       snapshot.approvals.map(
         approval =>
-          `- ${approval.ref} (${approval.kind}): ${clip(approval.summary, 200)}`
+          `- ${approval.ref} (${quoteData(approval.kind)}): ${quoteData(clip(approval.summary, 200))}`
       )
     ),
     '',

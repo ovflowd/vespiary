@@ -4,7 +4,8 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
-import { runCommand } from '#core/process.mjs';
+import { isRoot, othersOnTheWay } from '#core/owners.mjs';
+import { npmEnv, runCommand } from '#core/process.mjs';
 
 import { INSTALL_TIMEOUT_MS } from './constants.mjs';
 import { versionOf, which } from './system.mjs';
@@ -158,13 +159,15 @@ const writable = async paths => {
 
 /**
  * npm's global prefix when this user can write it, else `~/.local` (no sudo,
- * ever).
+ * ever). Root can write any, but uses none that another user can change.
  *
  * @param {NodeJS.ProcessEnv} env - The environment npm runs in
  * @returns {Promise<string>} The install prefix
  */
 export const userNpmPrefix = async env => {
-  const result = await runCommand('npm', ['prefix', '--global'], { env });
+  const result = await runCommand('npm', ['prefix', '--global'], {
+    env: npmEnv(env),
+  });
   const prefix = result.code === 0 ? result.stdout.trim() : '';
   const fallback = join(env.HOME || homedir(), '.local');
 
@@ -177,7 +180,13 @@ export const userNpmPrefix = async env => {
     prefix,
   ]);
 
-  return canWrite ? prefix : fallback;
+  if (!canWrite || !isRoot()) {
+    return canWrite ? prefix : fallback;
+  }
+
+  const theirs = await othersOnTheWay(prefix);
+
+  return theirs ? fallback : prefix;
 };
 
 /**
@@ -401,7 +410,10 @@ const installedVersion = async (binary, env) => {
  * @returns {Promise<InstallResult>} The outcome
  */
 const runStep = async (step, baseEnv) => {
-  const env = { ...baseEnv, PATH: `${step.binDir}:${baseEnv.PATH ?? ''}` };
+  const env = npmEnv({
+    ...baseEnv,
+    PATH: `${step.binDir}:${baseEnv.PATH ?? ''}`,
+  });
   const outcome = await runInstall(step, env);
   const binary = await which(AGENTS[step.agent].binary, env);
   const version = await installedVersion(binary, env);

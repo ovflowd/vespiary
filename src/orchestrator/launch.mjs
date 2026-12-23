@@ -9,9 +9,16 @@ import { spawn } from 'node:child_process';
 import { readFile, unlink } from 'node:fs/promises';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
-import { exitStatus } from '#core/process.mjs';
+import { exitStatus, npmEnv } from '#core/process.mjs';
 
 export const LAUNCHER_PATH = import.meta.filename;
+
+/**
+ * With an agent user, a tmux server that the daemon of an earlier release
+ * started has a umask that lets the group write, which jobs are in. What a
+ * session installs is for them to read and run only.
+ */
+const GROUP_WRITE = 0o020;
 
 /** The signals the pane may send, passed on to the command. */
 const FORWARDED_SIGNALS = /** @type {const} */ ([
@@ -45,7 +52,7 @@ const takeEnv = async envFile => {
  * @returns {Promise<number>} Its exit code
  */
 const run = (command, args, env) => {
-  const child = spawn(command, args, { stdio: 'inherit', env });
+  const child = spawn(command, args, { stdio: 'inherit', env: npmEnv(env) });
 
   for (const signal of FORWARDED_SIGNALS) {
     process.on(signal, () => {
@@ -84,6 +91,7 @@ export const launch = async argv => {
     return 2;
   }
 
+  process.umask(process.umask() | GROUP_WRITE);
   const env = await takeEnv(envFile);
 
   return run(command, args, env);

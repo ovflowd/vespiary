@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { mainModel } from '#providers/usage.mjs';
 import { MAX_BASE_REQUEUES } from '#services/constants.mjs';
 
 import { returnLogin } from './account-lending.mjs';
@@ -10,6 +11,7 @@ import { cleanup, removeCredentials } from './cleanup.mjs';
 import { STALE_BASE, SUMMARY_CHARS } from './constants.mjs';
 import { fail, wasSignedOut } from './finish-failure.mjs';
 import { integrationBase, isIntegration } from './integration-job.mjs';
+import { reportForged, waitForEnd } from './job-end.mjs';
 import { readStatus } from './job-files.mjs';
 import { saveUsage } from './job-usage.mjs';
 import { named } from './landing-rule.mjs';
@@ -239,7 +241,7 @@ async function checkTarget(runtime, item) {
  * @param {JobStatus} status - Wrapper result
  * @param {Record<string,unknown>} metadata - Completion evidence */
 function recordMetadata(item, status, metadata) {
-  item.state.model = status.usage.at(-1)?.model ?? item.state.model;
+  item.state.model = mainModel(status.usage) ?? item.state.model;
   metadata.model = item.state.model;
   if (item.state.job.kind === 'review') {
     metadata.reviewFiles = item.state.workspace?.reviewFiles ?? null;
@@ -254,6 +256,7 @@ function recordMetadata(item, status, metadata) {
     .update(item.state.job.project?.source ?? '')
     .digest('hex');
   metadata.mergeReport = status.mergeReport;
+  metadata.checkProblems = status.checkProblems;
   metadata.gatePassed = status.gatePassed ?? false;
 }
 
@@ -374,9 +377,10 @@ const succeeded = (item, status) =>
   item.stopping === null;
 
 /**
- * The agent has exited (status.json written, or the process is gone): record,
- * repair, commit, push, settle. A job whose result could not be recorded before
- * the daemon stopped stays on disk for the next start.
+ * The agent has exited (status.json written, or the process is gone), or an
+ * isolated job was stopped: once nothing of it runs any more, record, repair,
+ * commit, push, settle. A job whose result could not be recorded before the
+ * daemon stopped stays on disk for the next start.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -388,11 +392,19 @@ export const finish = async (runtime, item) => {
   }
 
   item.finishing = true;
+  const ended = await waitForEnd(runtime, item);
+  if (!ended) {
+    runtime.release(item);
+
+    return;
+  }
+
   /** @type {Record<string, unknown>} */
   const metadata = {};
   let recorded = true;
   try {
     const status = await readStatus(runtime.paths, item);
+    await reportForged(runtime, item);
     // Keep the wrapper status and lease if even the retry store fails.
     recorded = !status?.usage.length || item.state.usageRecorded;
     await afterExit(runtime, item, status);
@@ -470,7 +482,10 @@ function generatorFailure(item, status) {
   if (failed !== -1) {
     const command = scrubText(checks[failed]?.join(' ') ?? '');
     const code = report[failed].split('-', 1)[0];
-    return { error: `Regeneration failed: ${command} (exit code ${code})` };
+    const problem = status.checkProblems?.[failed];
+    return {
+      error: `Regeneration failed: ${problem || `${command} (exit code ${code})`}`,
+    };
   }
   if (!report.length || report.length !== checks.length) {
     return { error: 'Regeneration failed: missing command results' };

@@ -35,7 +35,7 @@ export const checkSelfDecision = (approval, row, decision) => {
       'Sign in again with a passkey after requesting the upgrade and confirm its reference within five minutes.'
     );
   }
-  if (selfDecision && !ownUpgrade && !clarifiesRequest(approval, decision)) {
+  if (selfDecision && !ownUpgrade && !answersOwn(approval, decision)) {
     throw forbidden('requesters cannot decide their own approvals');
   }
 
@@ -56,6 +56,32 @@ function checkReviewDecision(approval, decision) {
   ) {
     throw invalid('Review choices apply only to review loop approvals');
   }
+}
+
+/** @param {Approval} approval - Pending approval
+ * @param {ApprovalDecision} decision - Authenticated response */
+const answersOwn = (approval, decision) =>
+  clarifiesRequest(approval, decision) || settlesOwnLanding(approval, decision);
+
+/** Whoever queued work decides about its landing only if the merge queue found
+ * that nobody else can.
+ * @param {Approval} approval - Pending approval
+ * @param {ApprovalDecision} decision - Authenticated response */
+function settlesOwnLanding(approval, decision) {
+  if (decision.onlyApprover !== true) {
+    return false;
+  }
+  if (approval.kind === 'land') {
+    return true;
+  }
+  if (!isDecision(approval) || !decisionDetail(approval).landing) {
+    return false;
+  }
+  const { action } =
+    decisionDetail(approval).options.find(
+      option => option.label === decision.option
+    ) ?? {};
+  return action?.type !== 'land' || decision.passkeyConfirmed === true;
 }
 
 /** @param {Approval} approval - Pending approval

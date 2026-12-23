@@ -362,6 +362,7 @@ async function generate({ ctx, policy, source, e }, job, r) {
       prompt: 'Regenerate conflicted outputs',
       metadata: {
         deterministic: true,
+        requireSignature: policy.requireSignature,
         replayChange: true,
         mergeHead: e.head,
         reviewedBase: e.reviewedBase,

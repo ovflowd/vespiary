@@ -11,7 +11,7 @@ export const levelName = level =>
   level ? level[0].toUpperCase() + level.slice(1) : 'Default';
 
 /**
- * @typedef {{levels:string[],disabled:Record<string,string>,index:number,defaultLevel:string,chosen:boolean,explicit:boolean,busy:boolean,preview:(level:string)=>void,commit:(level:string)=>void}} ScaleProps
+ * @typedef {{levels:string[],disabled:Record<string,string>,index:number,defaultLevel:string,defaultSource?:string,chosen:boolean,explicit:boolean,busy:boolean,preview:(level:string)=>void,commit:(level:string)=>void}} ScaleProps
  */
 
 /**
@@ -74,6 +74,7 @@ export const EffortScale = props => {
     levels,
     index,
     defaultLevel,
+    defaultSource,
     chosen,
     explicit,
     busy,
@@ -84,7 +85,7 @@ export const EffortScale = props => {
   return html`<div class="model-effort">
     <div class="model-default">
       <span class="effort-chip"
-        >Default${defaultLevel && ` (${defaultLevel})`}</span
+        >${defaultSource ? `${defaultSource} default` : 'Default'}${defaultLevel && ` (${defaultLevel})`}</span
       >
       ${explicit && html`<button type="button" class="small" disabled=${busy} onClick=${() => commit('')}>Use default</button>`}
     </div>

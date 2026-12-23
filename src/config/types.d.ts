@@ -78,9 +78,31 @@ export interface LoadBootstrapOptions {
   home?: string;
 }
 
+/** How root's installers read the config of a data directory that is another user's. */
+export interface PlainConfigOptions {
+  env: NodeJS.ProcessEnv;
+  configFile?: string;
+  home?: string;
+  /** Who may own the config file: root, and the owner of the data directory. */
+  owners: number[];
+}
+
+/** What a unit or an installer needs of the config: no secret, no reference. */
+export interface PlainConfig extends Pick<
+  BootstrapConfig,
+  'home' | 'configFile' | 'configFileFound' | 'listen' | 'socket' | 'seed'
+> {
+  /** Who owns the config file, null when there is none. */
+  owner: number | null;
+  /** The `home` the file itself names, whatever `home` is. */
+  fileHome: string | null;
+  labels: string[];
+  agentUser: string | null;
+}
+
 /** What `applySeed` uses of the services, so the CLI's REST facade can implement exactly this. */
 export interface SeedServices {
-  settings: Pick<Services['settings'], 'isWritten' | 'update'>;
+  settings: Pick<Services['settings'], 'get' | 'isWritten' | 'updateMany'>;
   projects: Pick<Services['projects'], 'find' | 'create' | 'update'>;
   people: Pick<Services['people'], 'list' | 'create' | 'update'>;
   accounts: Pick<Services['accounts'], 'list' | 'create' | 'update'>;

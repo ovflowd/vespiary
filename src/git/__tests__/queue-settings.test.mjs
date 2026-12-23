@@ -1,0 +1,431 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { createTestServices } from '#test/services.mjs';
+
+import { checkLandingChoice } from '../landing-decision.mjs';
+import { control, lanes, readLane, saveLane } from '../merge.mjs';
+import { processProject, tick } from '../processor.mjs';
+import { digest, laneFor } from '../queue-policy.mjs';
+import { entriesOf, lab, settle, subjects, submitAll } from './queue-lab.mjs';
+
+/** @import {Lab} from './queue-lab.mjs' */
+/** @import {Entry,Lane} from '../merge.mjs' */
+
+const old = [['npm', 'test']];
+const stricter = [['npm', 'run', 'gate']];
+const perEntry = { checks: old, approvalMode: 'per-entry' };
+
+/** @param {Lab} repo - Fixture
+ * @param {object} policy - Queue settings to change */
+async function configure({ p, t }, policy) {
+  const { land } = /** @type {{land:object}} */ (p.providerOverrides);
+  const project = await t.services.projects.update(p.id, {
+    providerOverrides: { ...p.providerOverrides, land: { ...land, ...policy } },
+  });
+  Object.assign(p, project);
+}
+
+/** @param {Lab} repo - Fixture
+ * @param {(entries:Entry[])=>void} change - Direct edit of the record */
+async function patch({ ctx, p }, change) {
+  const lane = await readLane(ctx, p);
+  const next = structuredClone(lane);
+  change(next.entries);
+  await saveLane(ctx, lane, next);
+}
+
+/** @param {Lab} repo - Fixture
+ * @param {string} id - Job
+ * @returns {Promise<Entry>} Its entry */
+async function entryOf(repo, id) {
+  const entries = await entriesOf(repo);
+  const entry = entries.get(id);
+  assert.ok(entry, 'the queue lost the entry');
+  return entry;
+}
+
+/** @param {Lab} repo - Fixture
+ * @param {string} id - Checked entry */
+async function approve(repo, id) {
+  const { base, candidate } = await entryOf(repo, id);
+  await control(
+    repo.ctx,
+    { action: 'approve', id, expected: base, candidate },
+    'person:owner',
+    true
+  );
+}
+
+/** @param {Lab} repo - Fixture
+ * @param {string} id - Entry
+ * @param {string} state - What to wait for */
+const reach = (repo, id, state) =>
+  settle(repo, async () => {
+    const entry = await entryOf(repo, id);
+    return entry.state === state;
+  });
+
+it('keeps every entry and the history when the settings change', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { checks: old });
+  const { ctx, p } = repo;
+  const ids = await submitAll(repo, ['landed', 'bad', 'open']);
+  await reach(repo, ids.landed, 'landed');
+  await patch(repo, entries => {
+    const bad = entries.find(e => e.id === ids.bad);
+    assert.ok(bad);
+    Object.assign(bad, { state: 'failed', reason: 'New failures in checks 1' });
+  });
+  await control(ctx, { action: 'pause', id: p.id }, 'operator', true);
+  for (const change of [
+    { checks: stricter },
+    { mergeMethod: 'rebase' },
+    { approvalMode: 'per-entry' },
+    { approvalHours: 2 },
+    { waitForRequiredCI: true },
+    { pauseOnRedBase: true },
+    { allowBaselineFailures: false },
+    { requireSignature: true },
+  ]) {
+    await configure(repo, change);
+    const [lane] = await lanes(ctx);
+    const states = Object.fromEntries(lane.entries.map(e => [e.id, e.state]));
+    assert.deepEqual(
+      states,
+      { [ids.landed]: 'landed', [ids.bad]: 'failed', [ids.open]: 'waiting' },
+      JSON.stringify(change)
+    );
+    assert.equal(lane.paused, true);
+  }
+  const keys = await t.services.kv.keys('merge.queue');
+  assert.equal(keys.length, 1);
+});
+
+it('never lands an approval or a check result from before the change', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, perEntry);
+  const { ctx, p, jobs, serve } = repo;
+  const ids = await submitAll(repo, ['one']);
+  await reach(repo, ids.one, 'needs decision');
+  const { decisionRef, candidate } = await entryOf(repo, ids.one);
+  assert.ok(decisionRef && candidate);
+  const card = await t.services.approvals.get(decisionRef);
+  await approve(repo, ids.one);
+  const before = await entryOf(repo, ids.one);
+  assert.equal(before.state, 'approved');
+
+  await configure(repo, { checks: stricter });
+  const choice = 'Land tested commit';
+  await assert.rejects(checkLandingChoice(ctx, card, choice, 'person:owner'), {
+    message: 'Tested candidate changed',
+  });
+  const { state, approved } = await entryOf(repo, ids.one);
+  assert.deepEqual(
+    { state, approved },
+    { state: 'waiting', approved: undefined }
+  );
+  await settle(repo, async () => {
+    const entry = await entryOf(repo, ids.one);
+    return entry.state === 'needs decision';
+  });
+  const entry = await entryOf(repo, ids.one);
+  assert.match(String(entry.history), /queue settings changed/);
+  for (const id of entry.checks ?? []) {
+    const job = await jobs.get(id);
+    assert.deepEqual(job.metadata.checks, stricter);
+  }
+  await processProject(ctx, p);
+  await serve();
+  const unchanged = await subjects(repo);
+  assert.deepEqual(unchanged, ['base', 'target']);
+  await approve(repo, ids.one);
+  await reach(repo, ids.one, 'landed');
+});
+
+it('stops the workers of the old settings and ends a standing grant', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { checks: old });
+  const { ctx, p, jobs, serve } = repo;
+  const ids = await submitAll(repo, ['one']);
+  await processProject(ctx, p);
+  await serve();
+  await processProject(ctx, p);
+  const { state, checks = [] } = await entryOf(repo, ids.one);
+  assert.equal(state, 'checking');
+  assert.equal(checks.length, 2);
+  await control(ctx, { action: 'pause', id: p.id }, 'operator', true);
+  await configure(repo, { checks: stricter });
+  await processProject(ctx, p);
+  for (const id of checks) {
+    const job = await jobs.get(id);
+    assert.equal(job.state, 'cancelled');
+  }
+  const lane = await readLane(ctx, p);
+  assert.equal(lane.grant, undefined);
+  await control(ctx, { action: 'resume', id: p.id }, 'operator', true);
+  await reach(repo, ids.one, 'needs decision');
+});
+
+for (const batchSize of [1, 3]) {
+  it(`lets nothing through when the settings change right before the push (batches of ${batchSize})`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, { checks: old, batchSize, batchWaitSeconds: 0 });
+    const { ctx, p, hooks } = repo;
+    const ids = await submitAll(repo, ['one', 'two']);
+    let changed = false;
+    hooks.authorize = async () => {
+      if (!changed) {
+        changed = true;
+        const { land } = /** @type {{land:object}} */ (p.providerOverrides);
+        await t.services.projects.update(p.id, {
+          providerOverrides: {
+            ...p.providerOverrides,
+            land: { ...land, checks: stricter },
+          },
+        });
+      }
+    };
+    await settle(repo, async () => changed);
+    const unchanged = await subjects(repo);
+    assert.deepEqual(unchanged, ['base', 'target']);
+    const project = await t.services.projects.get(p.id);
+    Object.assign(p, project);
+    for (const id of Object.values(ids)) {
+      const entry = await entryOf(repo, id);
+      assert.equal(entry.state, 'waiting', entry.reason);
+      assert.equal(entry.solo, undefined);
+      assert.equal(entry.inFlight, undefined);
+    }
+    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+    // The grant covers only work reviewed after it.
+    const first = await entryOf(repo, ids.one);
+    assert.equal(first.approved, undefined);
+  });
+}
+
+it('settles a push that was under way when the settings changed', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { checks: old, mergeMethod: 'squash' });
+  const { ctx, p, run } = repo;
+  const ids = await submitAll(repo, ['one', 'two']);
+  await reach(repo, ids.one, 'landing');
+  const { candidate } = await entryOf(repo, ids.one);
+  assert.ok(candidate);
+  // The process stops between the push and the saved outcome.
+  await patch(repo, entries => {
+    const entry = entries.find(e => e.id === ids.one);
+    assert.ok(entry);
+    entry.inFlight = 'lost';
+  });
+  await run('update-ref', 'refs/heads/main', candidate);
+  await configure(repo, { checks: stricter, mergeMethod: 'rebase' });
+  const held = await entryOf(repo, ids.one);
+  assert.equal(held.state, 'landing');
+  await processProject(ctx, p);
+  const landed = await entryOf(repo, ids.one);
+  assert.equal(landed.state, 'landed', landed.reason);
+  const waiting = await entryOf(repo, ids.two);
+  assert.equal(waiting.state, 'waiting');
+});
+
+/** Store the queue like releases up to 0.3.0-rc.5, with the settings in the key.
+ * @param {Lab} repo - Fixture
+ * @returns {Promise<string>} That key */
+async function downgrade({ ctx, p, t }) {
+  const { kv } = t.services;
+  const { key, terms } = await laneFor(ctx, p);
+  const { terms: _terms, ...lane } = await kv.get('merge.queue', key);
+  await kv.delete('merge.queue', key);
+  await kv.set('merge.queue', terms, { ...lane, key: terms });
+  return terms;
+}
+
+it('brings back the queues that earlier releases left behind', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { checks: old });
+  const { ctx, p } = repo;
+  const { kv } = t.services;
+  const ids = await submitAll(repo, [
+    'landed',
+    'open',
+    'failed',
+    'both',
+    'again',
+  ]);
+  await reach(repo, ids.landed, 'landed');
+  await reach(repo, ids.open, 'checking');
+  const { checks = [] } = await entryOf(repo, ids.open);
+  await patch(repo, entries => {
+    for (const e of entries) {
+      if ([ids.failed, ids.both, ids.again].includes(e.id)) {
+        Object.assign(e, { state: 'failed', reason: 'Conflicts with main' });
+      }
+    }
+  });
+  const failures = { kind: 'merge.failure', jobId: ids.both };
+  const raised = await t.services.eventsLog.hasFreshAlert(failures);
+  assert.equal(raised, true);
+  await downgrade(repo);
+
+  await configure(repo, { checks: stricter });
+  await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+  await control(ctx, { action: 'add', id: ids.both }, 'owner', true);
+  await control(ctx, { action: 'remove', id: ids.both }, 'owner', true);
+  await control(ctx, { action: 'add', id: ids.again }, 'owner', true);
+  await control(ctx, { action: 'pause', id: p.id }, 'operator', true);
+  const { grant } = await readLane(ctx, p);
+  await downgrade(repo);
+  // Work for another remote of this project must stay out.
+  const foreign = 'f'.repeat(64);
+  const other = await t.services.queue.enqueue(
+    { project: p.id, title: 'other', prompt: 'x' },
+    { by: 'test' }
+  );
+  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    JSON.stringify({ mergeSource: digest('https://example.org/other.git') }),
+    other.id,
+  ]);
+  const { entries } = await readLane(ctx, p);
+  assert.deepEqual(entries, []);
+  await kv.set('merge.queue', foreign, {
+    project: p.id,
+    name: 'demo',
+    base: 'main',
+    key: foreign,
+    paused: false,
+    entries: [{ ...checks, id: other.id, state: 'waiting', depends: [] }],
+  });
+
+  const [empty] = await lanes(ctx);
+  assert.equal(empty.entries.length, 0);
+  await tick(ctx);
+  const seen = await entriesOf(repo);
+  assert.equal(seen.size, 5);
+  assert.equal(seen.get(ids.landed)?.state, 'landed');
+  assert.equal(seen.get(ids.open)?.state, 'waiting');
+  assert.equal(seen.get(ids.failed)?.state, 'failed');
+  assert.equal(seen.get(ids.both)?.state, 'removed');
+  assert.equal(seen.get(ids.again)?.state, 'waiting');
+  // Its alert is still open and closes with the entry.
+  assert.equal(seen.get(ids.again)?.alerted, 'conflict');
+  const asking = await t.services.eventsLog.hasFreshAlert(failures);
+  assert.equal(asking, false);
+  for (const id of checks) {
+    const job = await repo.jobs.get(id);
+    assert.equal(job.state, 'cancelled');
+  }
+  /** @type {Lane} */
+  const lane = await readLane(ctx, p);
+  assert.equal(lane.paused, true);
+  assert.deepEqual(lane.grant, grant);
+  const keys = await kv.keys('merge.queue');
+  assert.deepEqual(keys, [foreign, lane.key].toSorted());
+  await tick(ctx);
+  const again = await entriesOf(repo);
+  assert.equal(again.size, 5);
+});
+
+for (const batch of [false, true]) {
+  it(`trusts a later landing over an uncertain push in a queue left behind (${batch ? 'batch' : 'single'})`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, {
+      checks: old,
+      batchSize: batch ? 2 : 1,
+      batchWaitSeconds: 0,
+    });
+    const { ctx, p } = repo;
+    const ids = await submitAll(repo, ['one', 'two']);
+    await reach(repo, ids.one, 'landing');
+    const { batch: together } = await entryOf(repo, ids.one);
+    assert.equal(together?.ids.length, batch ? 2 : undefined);
+    const before = await readLane(ctx, p);
+    const uncertain = structuredClone(before);
+    for (const e of uncertain.entries) {
+      if (batch || e.id === ids.one) {
+        Object.assign(e, { state: 'unknown: verify', reason: 'Unknown' });
+      }
+    }
+    await saveLane(ctx, before, { ...uncertain, paused: true });
+    await downgrade(repo);
+
+    await configure(repo, { checks: stricter, batchSize: 1 });
+    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+    await control(ctx, { action: 'add', id: ids.one }, 'owner', true);
+    await reach(repo, ids.one, 'landed');
+    await downgrade(repo);
+
+    await tick(ctx);
+    const landed = await entryOf(repo, ids.one);
+    assert.equal(landed.state, 'landed', landed.reason);
+    const { paused } = await readLane(ctx, p);
+    assert.equal(paused, false);
+    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+    await settle(repo, async () => {
+      const two = await entryOf(repo, ids.two);
+      return ['landed', 'needs decision'].includes(two.state);
+    });
+    const two = await entryOf(repo, ids.two);
+    assert.ok(['landed', 'needs decision'].includes(two.state), two.reason);
+  });
+}
+
+it('keeps an uncertain push that is newer than the landing', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { checks: old });
+  const { ctx } = repo;
+  const ids = await submitAll(repo, ['one']);
+  await reach(repo, ids.one, 'landed');
+  const terms = await downgrade(repo);
+  await configure(repo, { checks: stricter });
+  const { kv } = t.services;
+  const lane = await kv.get('merge.queue', terms);
+  const { terms: key } = await laneFor(ctx, repo.p);
+  await kv.set('merge.queue', key, {
+    ...lane,
+    key,
+    entries: lane.entries.map((/** @type {Entry} */ e) => ({
+      ...e,
+      state: 'unknown: verify',
+    })),
+  });
+  await tick(ctx);
+  const { state } = await entryOf(repo, ids.one);
+  assert.equal(state, 'unknown: verify');
+});
+
+it('keeps a grant given while a pass still ran under the old settings', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { checks: old });
+  const { ctx, p } = repo;
+  await submitAll(repo, ['one']);
+  await control(ctx, { action: 'revoke', id: p.id }, 'operator', true);
+  const read = await readLane(ctx, p);
+  await configure(repo, { checks: stricter });
+  await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+  const next = structuredClone(read);
+  next.entries[0].reason = 'Written by the older pass';
+  await assert.rejects(saveLane(ctx, read, next), { message: 'Queue changed' });
+  const { grant } = await readLane(ctx, p);
+  assert.equal(grant?.actor, 'operator');
+});
+
+it('keeps an open decision when only the update moved the queue', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, perEntry);
+  const { ctx } = repo;
+  const ids = await submitAll(repo, ['one']);
+  await reach(repo, ids.one, 'needs decision');
+  await downgrade(repo);
+  await tick(ctx);
+  const { decisionRef, state } = await entryOf(repo, ids.one);
+  assert.equal(state, 'needs decision');
+  const card = await t.services.approvals.get(String(decisionRef));
+  const valid = await checkLandingChoice(
+    ctx,
+    card,
+    'Land tested commit',
+    'person:owner'
+  );
+  assert.deepEqual(valid, { lands: true, alone: false });
+});

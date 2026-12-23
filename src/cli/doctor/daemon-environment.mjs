@@ -15,6 +15,9 @@
 
 const CHECK = { id: 'environment', label: 'environment' };
 
+const ROOT_DAEMON =
+  " (everybody who may use the daemon, its orchestrator and its jobs has root's rights: give it an account of its own, docs/deployment/bare-metal.md#a-daemon-that-runs-as-root)";
+
 /**
  * This shell's config with what the daemon resolved from its own environment
  * on top, such as the agent user its unit sets.
@@ -44,9 +47,9 @@ const withDaemon = (config, daemon) => ({
  */
 const daemonCheck = daemon => ({
   ...CHECK,
-  status: 'ok',
+  status: daemon.user === 'root' ? 'warn' : 'ok',
   detail:
-    `the daemon's, read over its unix socket: user ${daemon.user ?? 'unknown'}, ` +
+    `the daemon's, read over its unix socket: user ${daemon.user ?? 'unknown'}${daemon.user === 'root' ? ROOT_DAEMON : ''}, ` +
     `agent user ${daemon.executor.agentUser ?? 'none'}, PATH ${daemon.path ?? 'unset'}`,
   data: { source: 'daemon', ...daemon },
 });

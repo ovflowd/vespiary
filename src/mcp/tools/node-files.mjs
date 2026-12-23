@@ -5,6 +5,7 @@ import { MAX_LS_DEPTH } from '#cluster/files/constants.mjs';
 import { createNodeFiles, fetchAccess } from '#cluster/files/primary.mjs';
 import { requesterOf } from '#cluster/files/requester.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { nodeLabel } from '#core/node-name.mjs';
 import {
   NODE_FILES_FETCH_KIND,
   NODE_FILES_PUT_KIND,
@@ -235,7 +236,7 @@ const nodeFetchTool = defineTool({
 
     const approval = await approvalFor(call, {
       kind: NODE_FILES_FETCH_KIND,
-      summary: `Fetch ${args.root}:${clip(info.path, 200)} (${formatBytes(info.size)}, sha256 ${info.sha256?.slice(0, 12)}…) from node ${node.name} to the primary`,
+      summary: `Fetch ${args.root}:${clip(info.path, 200)} (${formatBytes(info.size)}, sha256 ${info.sha256?.slice(0, 12)}…) from node ${nodeLabel(node)} to the primary`,
       detail: {
         node: node.id,
         root: args.root,
@@ -349,7 +350,7 @@ const nodePutTool = defineTool({
 
     const approval = await approvalFor(call, {
       kind: NODE_FILES_PUT_KIND,
-      summary: `Drop ${JSON.stringify(clip(name, 200))} (${formatBytes(staged.size)}, sha256 ${staged.sha256.slice(0, 12)}…) into ${node.name}:${args.root} as a new file`,
+      summary: `Drop ${JSON.stringify(clip(name, 200))} (${formatBytes(staged.size)}, sha256 ${staged.sha256.slice(0, 12)}…) into ${args.root} of node ${nodeLabel(node)} as a new file`,
       detail: {
         node: node.id,
         root: args.root,

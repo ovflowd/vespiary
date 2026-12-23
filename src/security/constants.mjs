@@ -104,5 +104,8 @@ export const SIGNER_SOCKET_MODE = 0o660;
 /** The namespace every signature is made in: a client cannot pick another. */
 export const SIGN_NAMESPACE = 'git';
 
+/** The most read of a public key file. */
+export const MAX_PUBLIC_KEY_BYTES = 16 * 1024;
+
 /** Plain system account names, the only ones a rendered unit accepts. */
 export const ACCOUNT_NAME = /^[a-z_][a-z0-9_-]*$/;

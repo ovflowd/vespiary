@@ -214,8 +214,11 @@ export const controlJob = async (runtime, item, [verb, ...properties]) => {
   if (!verb) {
     return false;
   }
-  if (item.state.launcher === 'isolated' && item.pid) {
-    const dir = await jobGroup(item.pid.pid);
+  if (item.state.launcher === 'isolated') {
+    let dir = item.state.wrapper?.group ?? null;
+    if (!dir && item.pid) {
+      dir = await jobGroup(item.pid.pid);
+    }
     if (!dir || dirname(dir) !== SYSTEM_POOL) {
       return false;
     }

@@ -13,6 +13,7 @@ import {
   changeSetting,
   commandArgs,
   commandText,
+  missingInstall,
   policyIssues,
 } from '../policy-draft.mjs';
 
@@ -120,4 +121,25 @@ it('accepts sparse defaults and enforces the same bounds as project policies', (
       mergeQueueSchema.safeParse(draft).success
     );
   }
+});
+
+it('offers an install step only if nothing else installs the packages', () => {
+  const project = { installCommand: ['npm', 'ci'], setupCommand: null };
+  const lint = [['npm', 'run', 'lint']];
+  assert.deepEqual(missingInstall(project, lint), ['npm', 'ci']);
+  assert.deepEqual(missingInstall(project, [['yarn', 'lint']]), ['npm', 'ci']);
+  for (const install of [
+    ['npm', 'ci'],
+    ['npm', 'install', '--ignore-scripts'],
+    ['pnpm', 'i'],
+    ['yarn'],
+    ['sh', '-c', 'npm ci && npm run build'],
+  ]) {
+    assert.equal(missingInstall(project, [install, ...lint]), undefined);
+  }
+  const setup = { ...project, setupCommand: 'make deps' };
+  assert.equal(missingInstall(setup, lint), undefined);
+  assert.equal(missingInstall(project, []), undefined);
+  assert.equal(missingInstall({ installCommand: null }, lint), undefined);
+  assert.equal(missingInstall(undefined, lint), undefined);
 });

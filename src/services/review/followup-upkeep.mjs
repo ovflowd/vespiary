@@ -3,6 +3,7 @@ import { isVespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
 import { createAuditService } from '../audit.mjs';
+import { passing } from '../ci.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { assignments, fromJson } from '../utils.mjs';
 import {
@@ -27,7 +28,8 @@ import { policyFor } from './policy.mjs';
 /** @typedef {{id:string,projectId:string,file:string,symbol:string,head:string,base:string|null,onTarget:boolean,checkedAt:number,seenAt:number}} Site */
 /** @typedef {(sites:Site[])=>Promise<Map<string,Place>>} Inspect */
 /** @typedef {Record<string,SqlValue>} Change Columns to update */
-/** @typedef {{work:Work|undefined,place:Place|undefined,now:number}} Facts What became of the work that reported a record, and what the target says */
+/** @typedef {{branch:string,sha:string,since:number}} Green A default branch whose CI passes */
+/** @typedef {{work:Work|undefined,place:Place|undefined,green?:Green,now:number}} Facts What became of the work that reported a record, and what the target says */
 
 /** Records judged at a time, so an old list never holds up the daemon. */
 const BATCH = 50;
@@ -157,6 +159,19 @@ const expired = (row, now) =>
   now - Number(row.seen_at) >= EXPIRE_MS &&
   (isCheck(row) || mayExpire(findingOf(row)));
 
+/** A reviewer saw the check fail before all of CI passed on the branch. A new
+ * report opens the record again, so a check CI does not run is not lost.
+ * @param {Row} row - Record nobody works on
+ * @param {Facts} facts - What is known
+ * @returns {string|undefined} Why it is no problem any more */
+const passesNow = (row, { work, green }) =>
+  green &&
+  isCheck(row) &&
+  (work?.base ?? green.branch) === green.branch &&
+  Number(row.seen_at) < green.since
+    ? `CI passes on ${green.branch} at ${green.sha.slice(0, 7)}`
+    : undefined;
+
 /** @param {Facts} facts - What is known */
 const hasLanded = ({ work, place }) =>
   work?.state === 'landed' || Boolean(place?.landed);
@@ -177,8 +192,9 @@ function judge(row, facts) {
   if (over) {
     return { ...close(over, now), unlanded: Number(!landed) };
   }
-  if (expired(row, now)) {
-    return close('Nobody reported it again for 30 days', now);
+  const passes = passesNow(row, facts);
+  if (passes || expired(row, now)) {
+    return close(passes ?? 'Nobody reported it again for 30 days', now);
   }
   return {
     ...(there && !row.landed && { landed: 1 }),
@@ -277,6 +293,9 @@ async function sweep(deps, inspect) {
   ]);
   const reports = await readAnswers(deps, taken, works);
   const places = await inspect(free.map(row => siteOf(row, works)));
+  const greens = await passing(deps, [
+    ...new Set(free.filter(isCheck).map(row => String(row.project_id))),
+  ]);
   /** @param {Row} row - Record
    * @returns {Change} What changes */
   const decide = row => {
@@ -286,7 +305,9 @@ async function sweep(deps, inspect) {
       return settle(row, work, reports.get(row.job_id), now);
     }
     const work = settledWork(reportersOf(row), works);
-    const facts = { work, place: places.get(String(row.id)), now };
+    const place = places.get(String(row.id));
+    const green = greens.get(String(row.project_id));
+    const facts = { work, place, green, now };
     return row.dismissed_at === null ? judge(row, facts) : revisit(row, facts);
   };
   await tx.run(async () => {

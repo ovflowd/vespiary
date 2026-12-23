@@ -6,12 +6,14 @@ import { describe, it } from 'node:test';
 import { createLogger } from '#core/logger.mjs';
 import { createSourceGit } from '#sources/git.mjs';
 import { settleWrites } from '#sources/write-back.mjs';
-import { createExecutorHarness, waitForState } from '#test/executor.mjs';
+import { createExecutorHarness, git, waitForState } from '#test/executor.mjs';
 import {
   createFakeRemote,
   FAKE_HOST_KEY,
   FAKE_PRIVATE_KEY,
 } from '#test/remote.mjs';
+
+import { LAUNCH_FILE } from '../constants.mjs';
 
 describe('executor with a file project', () => {
   it('runs a job on a snapshot and writes it back only once approved', async t => {
@@ -104,6 +106,67 @@ describe('executor with a file project', () => {
     assert.equal(index, 'v2\n');
     const added = await readFile(join(server.dir, 'www', 'added.txt'), 'utf8');
     assert.equal(added, 'new\n');
+  });
+
+  it('hands a reviewer the instructions of the last pull, not those of the work', async t => {
+    const h = await createExecutorHarness();
+    const server = await createFakeRemote();
+    const executor = h.executor({ sourceTools: server.tools });
+    t.after(async () => {
+      await executor.stop();
+      await server[Symbol.asyncDispose]();
+      await h.cleanup();
+    });
+    await mkdir(join(server.dir, 'www'));
+    await writeFile(join(server.dir, 'www', 'AGENTS.md'), 'ours\n');
+    await h.services.fileRemotes.create({
+      name: 'web',
+      kind: 'sftp',
+      host: 'files.example',
+      user: 'deploy',
+      privateKey: FAKE_PRIVATE_KEY,
+    });
+    const [type = '', key = ''] = FAKE_HOST_KEY.split(' ');
+    await h.services.fileRemotes.pin('web', {
+      key: { type, key, fingerprint: 'SHA256:test' },
+      by: 'test',
+    });
+    await h.services.projects.create({
+      name: 'site',
+      sourceKind: 'sftp',
+      remote: 'web',
+      source: 'www',
+      setupCommand: 'echo theirs > AGENTS.md',
+    });
+    const input = {
+      project: 'site',
+      title: 'Edit',
+      prompt: 'p',
+      provider: /** @type {const} */ ('claude'),
+    };
+    const ended = ['succeeded', 'failed', 'parked'];
+    const work = await h.services.queue.enqueue(input, { by: 'test' });
+    await executor.start();
+    const done = await waitForState(h.services, work.id, ended);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+
+    // The branch of the snapshots has moved.
+    const repo = h.paths.repo('site');
+    const ours = git(repo, ['rev-parse', 'vespiary/source:AGENTS.md']);
+    const commit = String(done.metadata.commit);
+    git(repo, ['update-ref', 'refs/heads/vespiary/source', commit]);
+    const review = await h.services.queue.enqueue(
+      { ...input, kind: 'review', mode: 'ro', parentId: work.id },
+      { by: 'test' }
+    );
+    await waitForState(h.services, review.id, ended);
+    const launch = await readFile(
+      join(h.paths.job(review.id).dir, LAUNCH_FILE),
+      'utf8'
+    );
+    assert.deepEqual(JSON.parse(launch).review.instructions, [
+      { mode: '100644', id: ours, path: 'AGENTS.md' },
+    ]);
   });
 
   it('keeps file projects away from satellites', async () => {

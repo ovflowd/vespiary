@@ -31,6 +31,19 @@ const subjectOf = (text, title) =>
     ? `${title}\n${text}`
     : text;
 
+/**
+ * Text that others wrote can come as a JSON string (`quoteData`), whose escapes
+ * hide where a word starts, so it is read with and without them.
+ *
+ * @param {string} text - The subject
+ * @returns {string} The subject, and once more without escapes if it has any
+ */
+const withoutEscapes = text => {
+  const plain = text.replaceAll(/\\(?:[bfnrt]|u[\da-f]{4})/gi, ' ');
+
+  return plain === text ? text : `${text}\n${plain}`;
+};
+
 /** Decide who may handle a new request.
  * @param {string} kind - Request kind
  * @param {string} text - Body
@@ -38,7 +51,7 @@ const subjectOf = (text, title) =>
  * @returns {'agent'|'human'} Queue
  */
 export const initialWaitingOn = (kind, text, title) => {
-  const subject = subjectOf(text, title);
+  const subject = withoutEscapes(subjectOf(text, title));
   if (
     kind === 'approval' ||
     (protectedSubject.test(subject) &&

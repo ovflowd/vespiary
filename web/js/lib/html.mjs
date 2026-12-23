@@ -117,4 +117,25 @@ export const html = (strings, ...values) =>
 export const classes = (...names) =>
   names.filter(Boolean).join(' ') || undefined;
 
+/**
+ * The words of some markup, as far as they are written in it: a component's
+ * own output is not rendered here.
+ *
+ * @param {import('../types.d.ts').Markup} markup - Text, elements or lists of them
+ * @returns {string} The text, trimmed and with single spaces
+ */
+export const wordsOf = markup => {
+  /** @type {(node: any) => string} */
+  const read = node => {
+    if (Array.isArray(node)) {
+      return node.map(read).join('');
+    }
+    if (typeof node === 'string' || typeof node === 'number') {
+      return String(node);
+    }
+    return node && typeof node === 'object' ? read(node.props?.children) : '';
+  };
+  return read(markup).replaceAll(/\s+/g, ' ').trim();
+};
+
 export { render };

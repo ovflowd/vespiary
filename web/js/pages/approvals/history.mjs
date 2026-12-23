@@ -18,25 +18,20 @@ import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import {
   approvalPath,
-  kindsLabelled,
+  kindsReading,
   stateLabel,
 } from '../../lib/approvals.mjs';
 import { DECIDED_APPROVAL_STATES } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { morePages } from '../../lib/paging.mjs';
 import { href, location, setQuery } from '../../lib/router.mjs';
 import { HistoryExport, historySummary } from './history-export.mjs';
+import { PAGE } from './use-pending.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
-const COLUMNS = [
-  'Decision',
-  'Approval',
-  'Summary',
-  'Asked by',
-  'Decided by',
-  'Decided',
-];
+const COLUMNS = ['Decision', 'Approval', 'Asked by', 'Decided by', 'Decided'];
 
 /** The decision filter's choices. */
 const DECISION_OPTIONS = [
@@ -54,46 +49,42 @@ const DECISION_OPTIONS = [
  * @param {{ approval: any }} props - The approval
  * @returns {Markup} The row
  */
-const HistoryRow = ({ approval }) => {
-  return html`<tr>
+const HistoryRow = ({ approval }) =>
+  html`<tr>
     <td><${ApprovalState} state=${approval.state} /></td>
     <th scope="row">
       <a href=${href(approvalPath(approval.ref))}
-        ><${ApprovalKind} kind=${approval.kind} /></a
-      >${' '}<code class="small">${approval.ref}</code>
+        >${historySummary(approval)}</a
+      >
+      <span class="muted small"
+        ><span><${ApprovalKind} kind=${approval.kind} /></span>
+        <code class="nowrap">${approval.ref}</code></span
+      >
     </th>
-    <td class="small">${historySummary(approval)}</td>
     <td>
       <${UserLink}
-        at=${approval.createdAt}
-        copyName
         actor=${approval.requestedBy}
         displayOnly=${approval.kind === 'request'}
         personId=${approval.requesterPersonId}
       />
     </td>
-    <td>
-      ${
-        approval.state === 'expired'
-          ? html`<span class="muted">nobody</span>`
-          : html`<${UserLink}
-              at=${approval.decidedAt}
-              copyName
-              actor=${approval.decidedBy}
-              personId=${approval.deciderPersonId}
-              via=${approval.decidedVia}
-            />`
-      }
-    </td>
-    <td class="nowrap">
-      <${Time} at=${approval.decidedAt} />
-      ${approval.decidedVia === 'standing-rule' && html`<div class="small">Approved by standing rule</div>`}
-    </td>
+    <td><${Decider} approval=${approval} /></td>
+    <td class="nowrap"><${Time} at=${approval.decidedAt} /></td>
   </tr>`;
-};
 
-/** How many decided approvals a page of the history holds. */
-const PAGE = 50;
+/** @param {{ approval: any }} props - The approval
+ * @returns {Markup} The person who decided it, and whether by a rule of theirs */
+const Decider = ({ approval }) => {
+  if (approval.state === 'expired') {
+    return html`<span class="muted">nobody</span>`;
+  }
+  return html`<${UserLink}
+      actor=${approval.decidedBy}
+      personId=${approval.deciderPersonId}
+      via=${approval.decidedVia}
+    />
+    ${approval.decidedVia === 'standing-rule' && html`<span class="muted small">by standing approval</span>`}`;
+};
 
 /**
  * Asks for a page of decided approvals, newest first.
@@ -112,7 +103,7 @@ const fetchPage = async ({ state, search, before }, signal) => {
   });
   if (search) {
     params.set('q', search);
-    const kinds = kindsLabelled(search);
+    const kinds = kindsReading(search);
     if (kinds.length > 0) {
       params.set('kinds', kinds.join(','));
     }
@@ -195,7 +186,7 @@ export const HistoryView = ({ state }) => {
         label="Search"
         value=${search}
         onChange=${(/** @type {string} */ q) => setQuery({ q })}
-        placeholder="Ref, kind, summary or person"
+        placeholder="Request or person"
         maxLength=${200}
       />
       <${HistoryExport}
@@ -214,8 +205,9 @@ export const HistoryView = ({ state }) => {
     >
       <${DataTable}
         busy=${history.loading}
-        paging=${history.loading ? null : paging}
-        card=${true}
+        paging=${!history.loading && morePages(history, PAGE) ? paging : null}
+        card=${history.loading}
+        class="card flush table-wrap approval-history"
         caption="Decided approvals, newest first"
         columns=${COLUMNS}
       >

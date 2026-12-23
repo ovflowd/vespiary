@@ -1,6 +1,6 @@
 import { swarmSchema } from '#config/sections/agents.mjs';
 import { executorSchema } from '#config/sections/system.mjs';
-import { systemdQuote } from '#core/shell.mjs';
+import { systemdEscape } from '#core/shell.mjs';
 import { POOL_SLICE, SYSTEM_POOL } from '#executor/pool-cgroup.mjs';
 
 export const MEMORY_SOCKET_UNIT = 'vespiary-memory.socket';
@@ -79,7 +79,7 @@ export const renderCapacityUnits = user => ({
     '',
     '[Service]',
     'Type=exec',
-    `ExecStart=/bin/bash -c ${systemdQuote(controller.trim()).replaceAll('\n', '\\n')}`,
+    `ExecStart=/bin/bash -c "${systemdEscape(controller.trim()).replaceAll('\n', '\\n')}"`,
     'StandardInput=socket',
     'StandardOutput=socket',
     'StandardError=journal',

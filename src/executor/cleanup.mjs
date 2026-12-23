@@ -1,15 +1,18 @@
 import { rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { collectCalls } from './catalog.mjs';
 import { ACCOUNT_DIR } from './constants.mjs';
 import { AccountHoldError, PermanentJobError } from './errors.mjs';
+import { errorKind } from './failure-kind.mjs';
 import { requestAgent } from './isolation.mjs';
+import { removeTree } from './remove-tree.mjs';
 import { parentReview } from './review-export.mjs';
 import { clearReviews } from './review-scratch.mjs';
 import { bestEffort } from './runtime.mjs';
 import { stateDir, stateFile } from './state.mjs';
 
+/** @import { FailureKind } from '#services/types.d.ts' */
 /** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
 /**
@@ -52,14 +55,19 @@ export const removeReview = async (runtime, jobId, attempt) => {
 };
 
 /**
- * Remove credentials after login refresh, retrying during final cleanup.
+ * Remove credentials after login refresh, retrying during final cleanup. A file
+ * in a directory of the job's goes with that directory: by now a job can have put
+ * a link at its name.
  * @param {ExecutorRuntime} runtime - The executor
  * @param {TrackedJob} item - Finished agent
  */
 export const removeCredentials = async (runtime, item) => {
   const jobId = item.id;
   const files = runtime.paths.job(jobId);
-  for (const file of item.state.secretFiles) {
+  const direct = item.state.secretFiles.filter(
+    file => dirname(file) === files.dir
+  );
+  for (const file of direct) {
     await bestEffort(
       runtime,
       { what: 'remove a credentials file', jobId },
@@ -71,7 +79,7 @@ export const removeCredentials = async (runtime, item) => {
     await bestEffort(
       runtime,
       { what: "remove the job's account home", jobId },
-      () => rm(join(files.dir, ACCOUNT_DIR), { recursive: true, force: true })
+      () => removeTree(join(files.dir, ACCOUNT_DIR))
     );
   }
 };
@@ -97,7 +105,7 @@ export const cleanup = async (runtime, item) => {
   await bestEffort(
     runtime,
     { what: 'remove the scratch directory', jobId },
-    () => rm(files.scratch, { recursive: true, force: true })
+    () => removeTree(files.scratch)
   );
   await bestEffort(
     runtime,
@@ -126,9 +134,10 @@ export const cleanup = async (runtime, item) => {
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
  * @param {unknown} error - What went wrong
+ * @param {FailureKind} [kind] - What ended it, if the error does not tell
  * @returns {Promise<void>}
  */
-export const failPreparation = async (runtime, item, error) => {
+export const failPreparation = async (runtime, item, error, kind) => {
   const permanent = error instanceof PermanentJobError;
   const message = /** @type {Error} */ (error)?.message ?? String(error);
   runtime.log.warn(
@@ -139,6 +148,7 @@ export const failPreparation = async (runtime, item, error) => {
   try {
     await runtime.queue.fail(item.id, item.token, {
       error: message,
+      kind: kind ?? errorKind(error) ?? (permanent ? 'refused' : 'start'),
       retryable: !permanent,
       ...(error instanceof AccountHoldError && {
         usageLimited: { availableAt: runtime.ctx.clock.now() },

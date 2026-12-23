@@ -150,13 +150,13 @@ describe('codex runner units', () => {
     assert.match(rule, /subject\.user !== "vespiary"/);
   });
 
-  it('plans users, private homes and a daemon-only output directory', () => {
+  it("plans users, private homes and an output directory of root's", () => {
     const plan = planCodexInstall({ instances: 1 });
     const dirs = plan.steps.flatMap(step =>
       step.kind === 'dir' ? [step] : []
     );
     const home = dirs.find(
-      step => step.path === '/var/lib/vespiary-codex/home/1/.codex'
+      step => step.path === '/var/lib/vespiary-codex/home/1'
     );
     const out = dirs.find(step => step.path === '/var/lib/vespiary-codex/out');
     const config = dirs.find(
@@ -164,7 +164,19 @@ describe('codex runner units', () => {
     );
 
     assert.deepEqual([home?.owner, home?.mode], ['vespiary-codex-1', 0o700]);
-    assert.deepEqual([out?.owner, out?.mode], ['vespiary', 0o700]);
+    // Only root may change the directory; the files in it are the daemon's.
+    assert.deepEqual(
+      [out?.owner, out?.group, out?.mode],
+      ['root', 'vespiary', 0o750]
+    );
+    // Made anew on every install.
+    const cleared = plan.steps.findIndex(
+      step =>
+        step.kind === 'run' && step.argv.join(' ') === `rm -rf -- ${out?.path}`
+    );
+    assert.ok(
+      cleared !== -1 && cleared < plan.steps.indexOf(/** @type {any} */ (out))
+    );
     assert.deepEqual(
       [config?.owner, config?.group, config?.mode],
       ['vespiary', 'vespiary-codex-1', 0o2750]

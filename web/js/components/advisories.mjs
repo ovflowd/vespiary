@@ -4,6 +4,7 @@ import {
   fixableAdvisories,
   onlyDetailsMissing,
 } from '../lib/advisories.mjs';
+import { sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
 import { Badge } from './ui.mjs';
@@ -75,7 +76,7 @@ const AdvisoryEntry = ({ advisory }) => {
         ? html`<${Badge}
             tone=${SEVERITY_TONES[advisory.severity] ?? 'neutral'}
             plain
-            >${advisory.severity}${score}<//
+            >${sentenceCase(advisory.severity)}${score}<//
           >`
         : html`<span></span>`
     }

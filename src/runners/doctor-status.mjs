@@ -59,3 +59,29 @@ export const withStatus = item => ({
   ...item,
   status: item.status ?? (item.ok ? 'ok' : 'fail'),
 });
+
+/**
+ * Whether a script root runs for the units is there and current, told by
+ * the line a current one carries.
+ *
+ * @param {string} name - What is checked
+ * @param {string | null} text - What is installed, or null when nothing
+ * @param {{ mark: string, old: string, again: string }} expected - The line
+ * a current one carries, what one without it lacks, and the command that
+ * installs it
+ * @returns {DoctorCheck} The check
+ */
+export const markedCheck = (name, text, { mark, old, again }) => {
+  if (text === null) {
+    return { name, ok: false, detail: `missing: run sudo ${again} again` };
+  }
+
+  return text.includes(mark)
+    ? { name, ok: true, detail: 'current' }
+    : {
+        name,
+        ok: false,
+        detail: `${old}: run sudo ${again} again`,
+        stale: true,
+      };
+};

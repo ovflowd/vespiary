@@ -14,6 +14,7 @@
 
 import { HOUR_MS } from '#core/constants.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
+import { runGit } from '#executor/git.mjs';
 import { expireArchives } from '#git/branch-archive.mjs';
 
 import {
@@ -34,7 +35,7 @@ import { cleanWorktrees } from './worktrees.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Settings } from '#config/types.d.ts' */
-/** @import { Paths } from '#core/types.d.ts' */
+/** @import { CommandResult, Paths } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /**
  * @import {
@@ -52,6 +53,28 @@ import { cleanWorktrees } from './worktrees.mjs';
 /** @typedef {Settings['janitor']} JanitorSettings */
 
 /**
+ * Starts a program. Git has a starter of its own, and one that could not start
+ * is a failed command here, so what it was asked about is kept.
+ *
+ * @param {string} command - The program
+ * @param {string[]} args - Its arguments
+ * @param {Parameters<typeof runGit>[1]} options - Where and how it runs
+ * @returns {Promise<CommandResult>} The result
+ */
+const start = async (command, args, options) => {
+  if (command !== 'git') {
+    return runCommand(command, args, options);
+  }
+  try {
+    const result = await runGit(args, options);
+    return result;
+  } catch (error) {
+    const { message } = /** @type {Error} */ (error);
+    return { code: null, stdout: '', stderr: '', error: message };
+  }
+};
+
+/**
  * A command runner with a minimal, C-locale environment (the janitor parses
  * git's and docker's output). A command that could not run reports why on
  * stderr.
@@ -63,7 +86,7 @@ import { cleanWorktrees } from './worktrees.mjs';
 export const createCommandRunner =
   (command, env) =>
   async (args, options = {}) => {
-    const result = await runCommand(command, args, {
+    const result = await start(command, args, {
       cwd: options.cwd,
       timeoutMs: options.timeoutMs ?? COMMAND_TIMEOUT_MS,
       env: {
@@ -264,6 +287,7 @@ const buildReport = ({
  * audit) only on the leader
  * @param {boolean} [options.satellite] - This node's store is not the one its
  * jobs live in, so a job it does not know was not deleted
+ * @param {boolean} [options.isolated] - Jobs run as a separate agent user
  * @param {number | null} [options.lastFullAt] - When the last full pass ran
  * @param {JanitorDeps} options.deps - The system the janitor works on
  * @param {Logger} [options.log] - The logger
@@ -278,6 +302,7 @@ export const runJanitor = async ({
   full = false,
   leader,
   satellite = false,
+  isolated = false,
   lastFullAt = null,
   deps,
   log,
@@ -294,7 +319,7 @@ export const runJanitor = async ({
   if (due) {
     const busy = await deps.busyPaths();
     const pass = createPass(
-      { services, paths, now, apply, level, busy, satellite },
+      { services, paths, now, apply, level, busy, satellite, isolated },
       {
         settings,
         actions,

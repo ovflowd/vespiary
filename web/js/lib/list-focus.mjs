@@ -1,3 +1,115 @@
+import { useEffect } from 'preact/hooks';
+
+import { pointerPressed } from './last-input.mjs';
+
+const CONTROLS = 'a[href], button, input, select, textarea';
+const ROWS = 'tr, li, [data-row], .card';
+
+/**
+ * @param {Element | null | undefined} target - A control
+ * @returns {target is HTMLElement} Whether it can take focus now
+ */
+const canFocus = target =>
+  target instanceof HTMLElement &&
+  target.getClientRects().length > 0 &&
+  !target.matches(':disabled,[aria-disabled=true]') &&
+  !target.closest('[inert]');
+
+/** @param {Element} row - A row or card
+ * @returns {Element[]} Its controls in order */
+const controlsIn = row => Array.from(row.querySelectorAll(CONTROLS));
+
+/**
+ * Where a control stands before a refresh moves or removes it: its place in
+ * each row around it, and the rows beside those.
+ *
+ * @param {HTMLElement} control - The control
+ * @returns {{ row: Element, place: number, beside: Element[] }[]} From the
+ * innermost row out
+ */
+const placesOf = control => {
+  const places = [];
+  for (
+    let row = control.closest(ROWS);
+    row;
+    row = row.parentElement?.closest(ROWS) ?? null
+  ) {
+    const siblings = Array.from(row.parentElement?.children ?? []);
+    const index = siblings.indexOf(row);
+    places.push({
+      row,
+      place: controlsIn(row).indexOf(control),
+      beside: [
+        ...siblings.slice(index + 1),
+        ...siblings.slice(0, index).toReversed(),
+      ],
+    });
+  }
+  return places;
+};
+
+/**
+ * The control that takes over from one that is gone: the one at its place in
+ * its own row, else in the next row, else in the one before.
+ *
+ * @param {ReturnType<typeof placesOf>} places - Where it was
+ * @returns {Element | undefined} The control
+ */
+const successor = places => {
+  for (const { row, place, beside } of places) {
+    const rows = row.isConnected ? [row] : beside.filter(at => at.isConnected);
+    for (const next of rows) {
+      const controls = controlsIn(next);
+      const found = [
+        controls[place],
+        ...controls.slice(0, place).toReversed(),
+        ...controls.slice(place + 1),
+      ].find(canFocus);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Keeps the keyboard's place when a refresh moves, replaces or removes the
+ * control that has focus: the browser would send it to the top of the page. A
+ * press elsewhere and another window taking over do give focus up.
+ *
+ * @returns {void}
+ */
+export const useKeepFocus = () => {
+  useEffect(() => {
+    /** @param {FocusEvent} event - Focus leaving a control for nothing */
+    const lost = event => {
+      const control = /** @type {HTMLElement} */ (event.target);
+      if (
+        event.relatedTarget ||
+        pointerPressed() ||
+        !control.matches(CONTROLS)
+      ) {
+        return;
+      }
+      const places = placesOf(control);
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (!document.hasFocus() || (active && active !== document.body)) {
+          return;
+        }
+        const next = control.isConnected ? control : successor(places);
+        if (canFocus(next)) {
+          next.focus({ preventScroll: true });
+        }
+      });
+    };
+    document.addEventListener('focusout', lost);
+
+    return () => document.removeEventListener('focusout', lost);
+  }, []);
+};
+
 /**
  * A slow refresh must not take the cursor from a field the person moved to
  * meanwhile. Focus that stayed in the changed row has not moved.
@@ -20,8 +132,9 @@ export const focusMoved = row => {
  * @param {string} rows - Selector for keyed rows
  * @param {string} id - Row being changed
  * @param {string} action - Controls within each row
+ * @param {HTMLElement|null} [heading] - Local heading for an embedded list
  */
-export const afterRow = (rows, id, action) => {
+export const afterRow = (rows, id, action, heading) => {
   const list = Array.from(document.querySelectorAll(rows));
   const index = list.findIndex(row => row.getAttribute('data-row') === id);
   const neighbors = [
@@ -35,17 +148,14 @@ export const afterRow = (rows, id, action) => {
     }
     for (const row of neighbors) {
       for (const target of row.querySelectorAll(action)) {
-        if (
-          target instanceof HTMLElement &&
-          target.getClientRects().length &&
-          !target.matches(':disabled,[aria-disabled=true]') &&
-          !target.closest('[inert]')
-        ) {
+        if (canFocus(target)) {
           target.focus({ preventScroll: true });
           return;
         }
       }
     }
-    document.getElementById('page-title')?.focus({ preventScroll: true });
+    (heading ?? document.getElementById('page-title'))?.focus({
+      preventScroll: true,
+    });
   };
 };

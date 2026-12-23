@@ -1,7 +1,9 @@
 import type { Account, AccountTestResult } from '#services/types.d.ts';
 
+import type { LocalModel } from './local/types.d.ts';
 import type { LoginSpec } from './login-types.d.ts';
 
+export type { LocalModel } from './local/types.d.ts';
 export type * from './login-types.d.ts';
 
 /** What an adapter can do; `capabilitiesFor` narrows it for a configuration. */
@@ -138,16 +140,6 @@ export interface DetectResult {
   local?: LocalRuntimeStatus;
 }
 
-/** A model a local runtime has on disk. */
-export interface LocalModel {
-  /** The name a run asks for, such as `qwen3-coder:30b` */
-  name: string;
-  /** Bytes on disk, when the runtime says */
-  size?: number;
-  /** Parameter count and quantization, such as `30.5B Q4_K_M` */
-  detail?: string;
-}
-
 /** What a local model runtime looks like from this node. */
 export interface LocalRuntimeStatus {
   runtime: LocalRuntimeId;
@@ -156,8 +148,10 @@ export interface LocalRuntimeStatus {
   supported: boolean;
   /** Its CLI is on PATH, or its server answers */
   installed: boolean;
-  /** Its server answers at `url` */
+  /** Its server answers at `url`, and Vespiary uses it */
   running: boolean;
+  /** Why the server that answers at `url` is not used */
+  refused?: string;
   version?: string;
   models: LocalModel[];
   /** The configured model is among `models` (null without one) */
@@ -244,6 +238,8 @@ export interface BuildOptions {
   checkCommands?: string[];
   /** Checkout to inspect before a review export exists. */
   instructionCwd?: string;
+  /** The instructions a review may follow, below `cwd`. Never read from the reviewed commit. */
+  instructionFiles?: string[];
   account?: AccountCredential | null;
   detected?: DetectResult | null;
   /**
@@ -433,6 +429,11 @@ export interface ProviderAdapter {
   /** Null when the role is fine, else why it is refused */
   checkRole: (query: RoleQuery) => string | null;
   detect: (opts: DetectOptions) => Promise<DetectResult>;
+  /**
+   * Local models: why no run may start or go on now, as the CLI connects to
+   * the model server by itself; null when it may
+   */
+  serverProblem?: (settings: ProviderSettings) => Promise<string | null>;
   buildExec: InvocationBuilder;
   /**
    * Whether a read-write job's agent can run `git commit` under these
@@ -503,14 +504,10 @@ export interface OpencodeRun {
 }
 
 /** A provider that runs on OpenCode under its own model naming. */
-export interface OpencodePreset {
-  kind: RunKind;
-  /** `provider/model` */
-  model: string | null;
-  parser: string;
-  /** Merged over the inline config, such as a local model provider */
-  config?: Record<string, any>;
-}
+export type OpencodePreset = Pick<
+  OpencodeRun,
+  'kind' | 'model' | 'parser' | 'config'
+>;
 
 export interface OpencodeConfigInput {
   version?: string;

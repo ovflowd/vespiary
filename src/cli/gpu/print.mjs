@@ -59,6 +59,8 @@ export const printGpu = ({ out }, { plan, results }) => {
   }
 
   if (plan.steps.length > 0 && results.every(item => item.status === 'ran')) {
-    out.line('  next: vespiary doctor runs a GPU container as the agent user');
+    out.line(
+      "  next: vespiary doctor, run as the daemon's user, runs a GPU container as the agent user"
+    );
   }
 };

@@ -205,11 +205,11 @@ export function stale(snapshot, problem) {
   return { ...rest, last, problem };
 }
 
-/** Scope before loading any incident details.
- * @param {ServiceDeps} deps - Database
- * @param {string[]|null} ids - Readable projects
- * @param {boolean} notify - Apply notification setting */
-async function red({ store }, ids, notify) {
+/** Current default branch observations of a scope, without those a changed
+ * project or a failed read made worthless.
+ * @param {Pick<ServiceDeps,'store'>} deps - Database
+ * @param {readonly string[]|null} ids - Projects */
+async function observed({ store }, ids) {
   const [where, ...params] = inProjects('p.id', ids) || ['1 = 1'];
   const rows = await store.all(
     `SELECT p.id,p.name,p.source,p.default_branch,p.provider_overrides,c.snapshot
@@ -218,31 +218,57 @@ async function red({ store }, ids, notify) {
     params
   );
   return rows.flatMap(r => {
-    const s = /** @type {Snapshot} */ (JSON.parse(r.snapshot));
-    if (
-      !s.red ||
-      s.problem ||
-      s.current?.state !== 'failing' ||
-      s.current.sha !== s.red.sha
-    ) {
-      return [];
-    }
+    const snapshot = /** @type {Snapshot} */ (JSON.parse(r.snapshot));
     const p = {
       sourceKind: 'git',
       source: r.source,
       defaultBranch: r.default_branch,
       providerOverrides: fromJson(r.provider_overrides, {}),
     };
-    const config = settingsFor(p);
-    if (
-      !config?.observe ||
-      (notify && !config.notify) ||
-      s.config !== fingerprint(p)
-    ) {
-      return [];
-    }
-    return [{ ...s.red, project: r.id, name: r.name, branch: s.branch }];
+    const settings = settingsFor(p);
+    return settings?.observe &&
+      !snapshot.problem &&
+      snapshot.config === fingerprint(p)
+      ? [{ id: r.id, name: r.name, settings, snapshot }]
+      : [];
   });
+}
+
+/** Scope before loading any incident details.
+ * @param {ServiceDeps} deps - Database
+ * @param {string[]|null} ids - Readable projects
+ * @param {boolean} notify - Apply notification setting */
+async function red(deps, ids, notify) {
+  const mains = await observed(deps, ids);
+  return mains.flatMap(({ id, name, settings, snapshot: s }) =>
+    s.red &&
+    s.current?.state === 'failing' &&
+    s.current.sha === s.red.sha &&
+    (!notify || settings.notify)
+      ? [{ ...s.red, project: id, name, branch: s.branch }]
+      : []
+  );
+}
+
+/** Default branches whose CI passes, and since when that is known: every run
+ * of the commit started then or later. A choice of workflows says nothing about
+ * the others, and neither does a commit for which every run was skipped.
+ * @param {Pick<ServiceDeps,'store'>} deps - Database
+ * @param {string[]} ids - Projects
+ * @returns {Promise<Map<string,{branch:string,sha:string,since:number}>>} By project */
+export async function passing(deps, ids) {
+  const mains = await observed(deps, ids);
+  return new Map(
+    mains.flatMap(({ id, settings, snapshot: { branch, current } }) => {
+      const runs = current?.runs ?? [];
+      const starts = runs.map(run => run.start ?? 0);
+      const whole =
+        !settings.workflows.length && runs.some(run => !run.skipped);
+      return branch && current?.state === 'passing' && whole
+        ? [[id, { branch, sha: current.sha, since: Math.min(...starts) }]]
+        : [];
+    })
+  );
 }
 
 /** @param {ServiceDeps} deps - Store */
@@ -328,6 +354,14 @@ export function withCi(project, mains) {
     : ci;
   return {
     ...project,
-    ci: { settings, current, last, history, problem, branch },
+    ci: {
+      settings,
+      current,
+      last,
+      history,
+      problem,
+      branch,
+      observedAt: ci.observedAt,
+    },
   };
 }

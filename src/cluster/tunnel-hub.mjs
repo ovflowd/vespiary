@@ -4,7 +4,7 @@ import { performance } from 'node:perf_hooks';
 import { WebSocketServer } from 'ws';
 
 import { createFailureThrottle } from '#api/auth/throttle.mjs';
-import { conflict, isVespiaryError, unavailable } from '#core/errors.mjs';
+import { conflict, unavailable } from '#core/errors.mjs';
 
 import {
   TUNNEL_MAX_IN_FLIGHT,
@@ -13,7 +13,7 @@ import {
   TUNNEL_PRIMARY_FRAME_MAX,
 } from './constants.mjs';
 import {
-  authenticateTunnel,
+  loginTunnel,
   refuseUpgrade,
   tunnelStillValid,
 } from './tunnel-auth.mjs';
@@ -419,8 +419,7 @@ const scheduleTick = async state => {
 };
 
 /**
- * Upgrades a connection once its node token checks out. Failed logins are
- * throttled per address; a node refused that way falls back to HTTPS.
+ * Upgrades a connection once its node token checks out.
  *
  * @param {HubState} state - The hub
  * @param {{ wss: WebSocketServer, throttle: ReturnType<typeof createFailureThrottle> }}
@@ -430,22 +429,17 @@ const scheduleTick = async state => {
  * @returns {Promise<void>}
  */
 const upgrade = async (state, { wss, throttle }, { req, socket, head }) => {
-  const ip = req.socket.remoteAddress ?? '';
-
   socket.on('error', () => socket.destroy());
 
   try {
-    throttle.check(ip);
-
-    const peer = await authenticateTunnel(state.ctx, req);
+    const peer = await loginTunnel(state.ctx, throttle, req);
 
     wss.handleUpgrade(req, socket, head, ws => attach(state, ws, peer));
   } catch (error) {
-    if (isVespiaryError(error) && error.code !== 'E_RATE_LIMITED') {
-      throttle.fail(ip);
-    }
-
-    state.log.debug({ err: error, ip }, 'tunnel refused');
+    state.log.debug(
+      { err: error, ip: req.socket.remoteAddress },
+      'tunnel refused'
+    );
     refuseUpgrade(socket, error);
   }
 };

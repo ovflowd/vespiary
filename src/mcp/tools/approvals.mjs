@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { jobFor } from '#api/auth/guard.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { quoteData } from '#core/text.mjs';
 import { listView, viewApprovals } from '#services/list-view.mjs';
 import { idCursor } from '#services/utils.mjs';
 
@@ -19,7 +20,7 @@ const approvalRef = z.string().min(1).max(100);
  * @returns {string} Its ref, state, kind, summary and requester
  */
 const approvalLine = approval =>
-  `${approval.ref} [${approval.state}] (${approval.kind}) ${clip(approval.summary, 300)} — requested by ${approval.requestedBy}`;
+  `${approval.ref} [${approval.state}] (${quoteData(approval.kind)}) ${quoteData(clip(approval.summary, 300))}, requested by ${approval.requestedBy}`;
 
 export const approvalTools = [
   defineTool({

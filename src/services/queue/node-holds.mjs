@@ -1,4 +1,5 @@
 import { satelliteReadiness } from '#cluster/lease-terms.mjs';
+import { getProvider } from '#providers/registry.mjs';
 
 import { LEASE_OFFERS } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
@@ -18,7 +19,8 @@ import { schedulingMetadata } from './metadata.mjs';
 const NO_PIN = 'no node has a usable account for this pin';
 
 /** @param {string} provider - Provider that needs a model */
-const noModel = provider => `no online node has a model for ${provider}`;
+const noModel = provider =>
+  `no online node has a model for ${getProvider(provider).label}`;
 
 /**
  * Keep what a node last offered, so a job it refuses can say why. Written
@@ -69,9 +71,13 @@ export const offerReader = deps => {
 /**
  * @param {Row} row - Queued job
  * @param {LeaseOffer} offer - What the node cannot run
- * @param {Account[]} accounts - This installation's accounts
+ * @param {NodePolicy} policy - This installation's accounts, and the only node
  */
-const unavailableReason = (row, { unavailable, remote }, accounts) => {
+const unavailableReason = (
+  row,
+  { unavailable, remote },
+  { accounts, only }
+) => {
   const reason = unavailable[row.provider];
   if (!reason) {
     return null;
@@ -79,6 +85,8 @@ const unavailableReason = (row, { unavailable, remote }, accounts) => {
   if (row.account_id && !/^is (?:disabled|unavailable)$/.test(reason)) {
     return NO_PIN;
   }
+  const { label } = getProvider(row.provider);
+  const where = only ? ` on ${only}` : '';
   const own = accounts.filter(account => account.provider === row.provider);
   if (
     !remote &&
@@ -86,9 +94,9 @@ const unavailableReason = (row, { unavailable, remote }, accounts) => {
     own.length &&
     own.every(account => !account.enabled)
   ) {
-    return `every managed ${row.provider} account is disabled and its CLI is signed out`;
+    return `every managed ${label} account is disabled and its CLI is signed out${where}`;
   }
-  return `${row.provider} ${reason}`;
+  return `${label} ${reason}${where}`;
 };
 
 /**
@@ -97,6 +105,8 @@ const unavailableReason = (row, { unavailable, remote }, accounts) => {
  * @property {Account[]} accounts - This installation's accounts
  * @property {string[]} fallbacks - Provider order
  * @property {number} now - Snapshot time
+ * @property {string} [only] - Name of the node a job has to wait for although
+ * there are others
  */
 
 /**
@@ -108,7 +118,7 @@ const unavailableReason = (row, { unavailable, remote }, accounts) => {
  * @returns {Promise<string|null>} Why this node leaves the job queued
  */
 const refusal = async (deps, row, nodeId, policy) => {
-  const { offerOf, accounts, fallbacks, now } = policy;
+  const { offerOf, fallbacks, now } = policy;
   const offer = await offerOf(nodeId);
   if (!offer) {
     return null;
@@ -125,7 +135,7 @@ const refusal = async (deps, row, nodeId, policy) => {
     const waits = await lacksModel(deps, row);
     return waits
       ? noModel(row.provider)
-      : unavailableReason(row, offer, accounts);
+      : unavailableReason(row, offer, policy);
   }
   if (!offer.remote || (decision && 'park' in decision)) {
     return null;
@@ -140,7 +150,7 @@ const refusal = async (deps, row, nodeId, policy) => {
     return null;
   }
   return held.size
-    ? `${provider} account terms need review on its node`
+    ? `${getProvider(provider).label} account terms need review on its node`
     : NO_PIN;
 };
 

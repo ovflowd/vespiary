@@ -195,10 +195,10 @@ above 1 for a satellite. Give each extra satellite its own release and token.
 - A NetworkPolicy lets only `networkPolicy.ingressFrom` reach port 7700. Empty, the default, allows
   anyone, so any ingress controller works out of the box.
 - Egress is open, because agents need their providers, git hosts and package registries, except to
-  `networkPolicy.egress.except`: the link-local ranges where cloud metadata endpoints
-  (169.254.169.254 on AWS, GCP and Azure) hand the node's credentials to any pod that asks. To
-  allow only DNS and the peers in `egress.to`, set `networkPolicy.egress.restrict`, and keep the
-  metadata ranges out of `egress.to`.
+  `networkPolicy.egress.except`: the addresses where cloud metadata endpoints (169.254.169.254 on
+  AWS, GCP and Azure, their IPv6 addresses, Azure's wire server) hand the node's credentials to any
+  pod that asks. To allow only DNS and the peers in `egress.to`, set
+  `networkPolicy.egress.restrict`, and keep these addresses out of `egress.to`.
 - On a CNI that does not enforce NetworkPolicy, block the metadata endpoint at the node (IMDSv2
   with a hop limit of 1, GKE Workload Identity).
 

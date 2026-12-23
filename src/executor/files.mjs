@@ -9,6 +9,7 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { conflict } from '#core/errors.mjs';
 import { openNoFollow } from '#core/fs.mjs';
 
 import {
@@ -26,6 +27,9 @@ import {
 const ownUid = () =>
   typeof process.getuid === 'function' ? process.getuid() : null;
 
+/** What open says for something that this process may not open. */
+const DENIED = new Set(['EACCES', 'EPERM']);
+
 /**
  * Changes the mode of a regular file or directory, without following a
  * symlink, when this process owns it.
@@ -35,10 +39,18 @@ const ownUid = () =>
  * @param {(mode: number) => number} nextMode - The new mode, from the
  * current one
  * @returns {Promise<'changed' | 'foreign' | 'missing'>} Whether it has the
- * mode now, is owned by someone else, or is not `kind`
+ * mode now, is owned by someone else or a socket, or is not `kind`
  */
 const chmodOwned = async (path, kind, nextMode) => {
-  const opened = await openNoFollow(path, kind);
+  let opened;
+  try {
+    opened = await openNoFollow(path, kind);
+  } catch (error) {
+    if (/** @type {any} */ (error).code === 'ENXIO') {
+      return 'foreign';
+    }
+    throw error;
+  }
 
   if (!opened) {
     return 'missing';
@@ -82,18 +94,57 @@ const sharedFileMode = mode =>
  * following a symlink.
  *
  * @param {string} path - The file or directory
- * @param {number} mode - The new mode
+ * @param {number | ((mode: number) => number)} mode - The new mode, or what
+ * makes it from the current one
  * @returns {Promise<boolean>} False when the path is missing, a symlink, or
  * owned by someone else
  */
 export const chmodNoFollow = async (path, mode) => {
-  let result = await chmodOwned(path, 'directory', () => mode);
+  const nextMode = typeof mode === 'number' ? () => mode : mode;
+  let result = await chmodOwned(path, 'directory', nextMode);
 
   if (result === 'missing') {
-    result = await chmodOwned(path, 'file', () => mode);
+    result = await chmodOwned(path, 'file', nextMode);
   }
 
   return result === 'changed';
+};
+
+/**
+ * Sets the mode of a folder the daemon just made where jobs can write: one of
+ * them may have been quicker.
+ *
+ * @param {string} path - The folder
+ * @param {number} mode - Its mode
+ * @returns {Promise<void>}
+ * @throws {VespiaryError} E_CONFLICT when it is a link or somebody else's
+ */
+export const claimFolder = async (path, mode) => {
+  const owned = await chmodNoFollow(path, mode);
+  if (!owned) {
+    throw conflict(`${path} is not a directory of the daemon's`);
+  }
+};
+
+/**
+ * Like `chmodNoFollow`, where something this process may not open is left alone
+ * or refused by the caller.
+ *
+ * @param {string} path - The file or directory
+ * @param {number | ((mode: number) => number)} mode - As for `chmodNoFollow`
+ * @returns {Promise<boolean>} False also when it cannot be opened
+ */
+export const chmodIfAllowed = async (path, mode) => {
+  try {
+    const changed = await chmodNoFollow(path, mode);
+
+    return changed;
+  } catch (error) {
+    if (DENIED.has(/** @type {any} */ (error).code)) {
+      return false;
+    }
+    throw error;
+  }
 };
 
 /**
@@ -139,4 +190,44 @@ export const shareTree = async root => {
       }
     }
   }
+};
+
+/**
+ * Like `shareTree`, for a file or a tree that another user's process may
+ * already be in. A directory stays closed until everything in it is shared, so
+ * nobody can put a link in the place of what is handled. Someone else's
+ * directory is not entered, and what cannot be opened is left alone.
+ *
+ * @param {string} path - The file, or the top of the tree
+ * @returns {Promise<void>}
+ */
+export const shareClosed = async path => {
+  let shared = 0;
+  let result;
+  try {
+    result = await chmodOwned(path, 'directory', mode => {
+      shared = sharedDirMode(mode);
+      return 0o700;
+    });
+  } catch (error) {
+    if (DENIED.has(/** @type {any} */ (error).code)) {
+      return;
+    }
+    throw error;
+  }
+
+  if (result === 'missing') {
+    await shareFile(path);
+  }
+
+  if (result !== 'changed') {
+    return;
+  }
+
+  const names = await readdir(path);
+  for (const name of names) {
+    await shareClosed(join(path, name));
+  }
+
+  await chmodNoFollow(path, shared);
 };

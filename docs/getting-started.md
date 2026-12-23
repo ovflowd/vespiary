@@ -7,9 +7,11 @@ For a container or Kubernetes, see [deployment/docker.md](deployment/docker.md) 
 
 ## What you need
 
-- Linux (x64 or arm64) with Node.js 24.12 or later, git and tmux
-- Bubblewrap (`bwrap`) for read-only reviews of completed Git jobs. Ubuntu 24.04 and later also
-  need an [AppArmor profile](deployment/bare-metal.md#codexs-sandbox-on-ubuntu) for it
+- Linux (x64 or arm64) with Node.js 24.12 or later, Git 2.43 or later and tmux. Ubuntu 22.04 and
+  Debian 12 come with an [older Git](deployment/bare-metal.md#git-version)
+- Bubblewrap (`bwrap`) for read-only reviews of completed Git jobs, and for every job on an install
+  with an [agent user](security.md#agent-user). Ubuntu 24.04 and later also need an [AppArmor
+  profile](deployment/bare-metal.md#codexs-sandbox-on-ubuntu) for it
 - At least one agent CLI and an account for it ([providers.md](providers.md) lists what each
   provider needs)
 - Push access to the repository, if the agents should push branches
@@ -47,16 +49,16 @@ work=$(mktemp -d) &&
     gh attestation verify "$tarball" --repo ovflowd/vespiary \
       --signer-workflow ovflowd/vespiary/.github/workflows/release.yml \
       --source-ref "refs/tags/v$version"; } &&
-  npm install --global "./$tarball"
+  NODE_DISABLE_COMPILE_CACHE=1 npm install --global "./$tarball"
 ```
 
 [`scripts/install.sh`](../scripts/install.sh) does the same for the latest release
 (`--version 0.1.0` for another) and then runs `vespiary init`, which is step 3 here:
 `curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh | sh`.
 
-For a package update, run `sh install.sh --no-init`. To reapply setup as well, use
-`sh install.sh -- --home /var/lib/vespiary` with your service’s data directory. The installer
-reuses current owner acknowledgements there. Updates continue when terms change. The next
+For a package update, run `sh install.sh --no-init`. To reapply setup as well, run
+`vespiary init --home /var/lib/vespiary` with your service’s data directory, as the user the service
+runs as. It reuses current owner acknowledgements there. Updates continue when terms change. The next
 attempt to use the affected integration puts **Review terms** in dashboard notifications for
 an owner. No installer rerun is needed.
 
@@ -66,6 +68,7 @@ would only link to:
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary
+export NODE_DISABLE_COMPILE_CACHE=1
 npm pack --ignore-scripts
 npm install --global ./vespiary-*.tgz
 ```

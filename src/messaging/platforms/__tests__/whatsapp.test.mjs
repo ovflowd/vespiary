@@ -51,18 +51,22 @@ const closed = statusCode => ({
 /**
  * A Baileys surface whose sockets are scripted by the test; auth helpers are
  * the real ones.
- * @param {{ participants?: any[], lids?: Record<string, string> }} [options]
- * `lids`: Baileys' LID → phone JID store
+ * @param {{ participants?: any[], lids?: Record<string, string>, accounts?: Record<string, string> }} [options]
+ * `lids`: Baileys' LID → phone JID store; `accounts`: phone → LID, as WhatsApp's
+ * servers answer
  */
 function fakeBaileys(options = {}) {
   /** @type {any[]} */
   const sockets = [];
+  /** @type {string[][]} The numbers of each question */
+  const asked = [];
   /** @param {any} config */
   const makeWASocket = config => {
     const ev = new EventEmitter();
     const sock = {
       config,
       ev,
+      ws: new EventEmitter(),
       user: /** @type {any} */ (undefined),
       ended: false,
       sent: /** @type {any[]} */ ([]),
@@ -80,6 +84,17 @@ function fakeBaileys(options = {}) {
         sock.sent.push({ jid, content, opts });
         return {
           key: { id: `OUT${sock.sent.length}`, remoteJid: jid, fromMe: true },
+        };
+      },
+      /** @param {baileys.USyncQuery} query */
+      executeUSyncQuery: async ({ users }) => {
+        asked.push(users.map(({ id }) => String(id).split('@')[0]));
+        return {
+          list: users.map(({ id }) => ({
+            id,
+            lid: options.accounts?.[String(id).split('@')[0]],
+          })),
+          sideList: [],
         };
       },
       groupMetadata: async () => ({
@@ -144,6 +159,7 @@ function fakeBaileys(options = {}) {
   };
   return {
     sockets,
+    asked,
     lib: {
       ...baileys,
       makeWASocket,
@@ -158,12 +174,14 @@ function fakeBaileys(options = {}) {
 
 /**
  * @param {{ linked?: boolean, group?: string | null, participants?: any[], lids?: Record<string, string>,
- *   timing?: Partial<typeof TIMING> }} [options]
+ *   accounts?: Record<string, string>, timing?: Partial<typeof TIMING> }} [options]
+ * `accounts`: the phone numbers in People with the LIDs WhatsApp has for them
  */
 async function setup(options = {}) {
   const fake = fakeBaileys({
     participants: options.participants,
     lids: options.lids,
+    accounts: options.accounts,
   });
   fake.lib.timing = { ...TIMING, ...options.timing };
   const kv = memoryKv();
@@ -178,11 +196,55 @@ async function setup(options = {}) {
         platform: 'whatsapp',
         group: options.group === undefined ? GROUP : options.group,
       },
-      { kv, lib: fake.lib }
+      {
+        kv,
+        lib: fake.lib,
+        identities: async () => Object.keys(options.accounts ?? {}),
+      }
     )
   );
   const seen = record(platform);
-  return { fake, kv, platform, seen, sock: () => fake.sockets.at(-1) };
+  const sock = () => fake.sockets.at(-1);
+  /** Connects, and waits until WhatsApp answered for the numbers in People. */
+  const online = async () => {
+    sock().open();
+    await waitUntil(() => platform.status().status === 'connected');
+    // Without a question a test goes on, to fail by what it checks.
+    await waitUntil(() => !options.accounts || fake.asked.length > 0, {
+      timeoutMs: 1000,
+    }).catch(() => {});
+    await tick();
+  };
+  return { fake, kv, platform, seen, sock, online };
+}
+
+/**
+ * Gives the adapter the library's own sockets, connected to a local server that
+ * never answers instead of to WhatsApp.
+ * @param {import('node:test').TestContext} t
+ * @param {ReturnType<typeof fakeBaileys>} fake
+ */
+async function useLibrarySockets(t, fake) {
+  const silent = createServer().listen(0, '127.0.0.1');
+  t.after(() => silent.close());
+  await once(silent, 'listening');
+  const { port } = /** @type {import('node:net').AddressInfo} */ (
+    silent.address()
+  );
+  /** @type {ReturnType<typeof baileys.makeWASocket>[]} */
+  const sockets = [];
+  Object.assign(fake.lib, {
+    /** @param {baileys.UserFacingSocketConfig} config */
+    makeWASocket: config => {
+      const socket = baileys.makeWASocket({
+        ...config,
+        waWebSocketUrl: `ws://127.0.0.1:${port}`,
+      });
+      sockets.push(socket);
+      return socket;
+    },
+  });
+  return sockets;
 }
 
 describe('whatsapp auth state', () => {
@@ -215,6 +277,39 @@ describe('whatsapp auth state', () => {
     assert.deepEqual(left, []);
   });
 
+  it('forgets the pairs of LID and number from earlier versions once, and stays linked with its encryption sessions', async () => {
+    const kv = memoryKv();
+    const earlier = await useKvAuthState(kv, baileys);
+    earlier.state.creds.me = { id: `${BOT}@s.whatsapp.net` };
+    await earlier.saveCreds();
+    await earlier.state.keys.set({
+      session: { '98765432101234_1.0': Buffer.from('session') },
+      'sender-key': { [`${GROUP}::98765432101234_1::0`]: Buffer.from('key') },
+      'device-list': { [ALICE]: ['0'] },
+    });
+    await kv.delete('wa:lid-pairs-cleared');
+    const kept = new Map(kv.data);
+    const pairs = {
+      'lid-mapping': {
+        [ALICE]: '98765432101234',
+        '98765432101234_reverse': ALICE,
+      },
+    };
+    await earlier.state.keys.set(pairs);
+    assert.equal(kv.data.size, kept.size + 2);
+
+    const upgraded = await useKvAuthState(kv, baileys);
+    assert.equal(upgraded.isLinked(), true);
+    const left = new Map(kv.data);
+    left.delete('wa:lid-pairs-cleared');
+    assert.deepEqual(left, kept);
+
+    await upgraded.state.keys.set(pairs);
+    const restarted = await useKvAuthState(kv, baileys);
+    const stored = await restarted.state.keys.get('lid-mapping', [ALICE]);
+    assert.deepEqual(stored, { [ALICE]: '98765432101234' });
+  });
+
   it('stores everything as strings, so the kv store can encrypt it', async () => {
     const kv = memoryKv();
     const auth = await useKvAuthState(kv, baileys);
@@ -226,6 +321,21 @@ describe('whatsapp auth state', () => {
 });
 
 describe('whatsapp platform', () => {
+  it('does not start when it cannot go over the stanzas before Baileys', async () => {
+    const { fake, platform } = await setup({ linked: true });
+    const { makeWASocket } = fake.lib;
+    Object.assign(fake.lib, {
+      /** @param {any} config */
+      makeWASocket: config => {
+        const { ws, ...socket } = makeWASocket(config);
+        assert.ok(ws);
+        return socket;
+      },
+    });
+    await assert.rejects(platform.start(), TypeError);
+    await platform.stop();
+  });
+
   it('offers a QR code for an unlinked session and connects once it is scanned', async () => {
     const { platform, seen, sock } = await setup();
     await platform.start();
@@ -392,54 +502,214 @@ describe('whatsapp platform', () => {
     );
   });
 
-  it("resolves LID-only senders through Baileys' LID store, and never passes a LID off as a phone", async () => {
-    const lidOnly = '55544433322211@lid';
-    const unknown = '77788899900011@lid';
-    const { platform, seen, sock } = await setup({
-      linked: true,
-      participants: [{ id: lidOnly }, { id: unknown }],
-      lids: { [lidOnly]: `${ALICE}:0@s.whatsapp.net` },
-    });
+  it('shows a new QR when the phone took the pairing code but the link failed', async () => {
+    const { platform, fake, sock } = await setup();
     await platform.start();
-    sock().open();
-    await waitUntil(() => platform.status().status === 'connected');
+    sock().ev.emit('connection.update', { qr: '2@qr' });
+    await platform.pairing?.({ phone: '+1 555 000 0000' });
+    // Baileys sets this once the phone answers, before the account arrives.
+    sock().config.auth.creds.registered = true;
+    sock().ev.emit('connection.update', closed(408));
+    await waitUntil(() => fake.sockets.length === 2);
+    sock().ev.emit('connection.update', { qr: '2@qr-again' });
+    await waitUntil(() => platform.status().status === 'needs_pairing');
+    assert.equal(platform.status().linked, false);
+    assert.equal(platform.pairingState?.().qr, '2@qr-again');
+    await platform.stop();
+  });
+
+  it('names a sender by the address they wrote from, whatever else the message and the lists say', async () => {
+    const lidOnly = '55544433322211@lid';
+    const { platform, seen, sock, online } = await setup({
+      linked: true,
+      participants: [
+        { id: lidOnly, phoneNumber: `${ALICE}@s.whatsapp.net` },
+        { id: `${ALICE}@s.whatsapp.net` },
+      ],
+      lids: { [lidOnly]: `${ALICE}:0@s.whatsapp.net` },
+      accounts: { [ALICE]: ALICE_LID },
+    });
+    const alice = `${ALICE}@s.whatsapp.net`;
+    const contextInfo = {
+      stanzaId: 'OUT1',
+      participant: ALICE_LID,
+      remoteJid: alice,
+      mentionedJid: [alice, ALICE_LID],
+    };
+    await platform.start();
+    await online();
+    /** @param {string} text */
+    const claiming = text => ({ extendedTextMessage: { text, contextInfo } });
     sock().ev.emit('messages.upsert', {
       type: 'notify',
       messages: [
         {
-          key: { id: 'L1', remoteJid: GROUP, participant: lidOnly },
+          key: {
+            id: 'L1',
+            remoteJid: GROUP,
+            participant: lidOnly,
+            participantAlt: alice,
+          },
+          message: claiming('in the group'),
+        },
+        {
+          key: { id: 'L2', remoteJid: GROUP, participant: lidOnly },
+          message: {
+            reactionMessage: {
+              text: '\u{1F44D}',
+              key: { id: 'OUT1', remoteJid: GROUP, participant: alice },
+            },
+          },
+        },
+        {
+          key: {
+            id: 'L3',
+            remoteJid: lidOnly.replace('@', ':7@'),
+            remoteJidAlt: alice,
+            participant: alice,
+          },
+          message: claiming('privately'),
+        },
+        {
+          key: {
+            id: 'L4',
+            remoteJid: '15555550199@s.whatsapp.net',
+            remoteJidAlt: ALICE_LID,
+          },
+          message: claiming('from a number'),
+        },
+        {
+          key: { id: 'L5', remoteJid: ALICE_LID },
           message: { conversation: 'from alice' },
-        },
-        {
-          key: { id: 'L2', remoteJid: GROUP, participant: unknown },
-          message: { conversation: 'from nobody' },
-        },
-        {
-          key: { id: 'L3', remoteJid: GROUP, participant: lidOnly },
-          message: { conversation: 'again' },
         },
       ],
     });
-    await waitUntil(() => seen.messages.length === 2);
+    await waitUntil(() => seen.messages.length === 4);
     assert.deepEqual(
-      seen.messages.map(message => [message.sender.platformId, message.text]),
+      [...seen.messages, ...seen.reactions].map(({ sender }) => sender),
       [
-        [ALICE, 'from alice'],
-        [ALICE, 'again'],
+        { platformId: lidOnly, displayName: null },
+        { platformId: lidOnly, displayName: null },
+        { platformId: '15555550199', displayName: null },
+        { platformId: ALICE, displayName: null, lid: ALICE_LID },
+        { platformId: lidOnly, displayName: null },
       ]
     );
-    const members = await platform.listMembers();
-    assert.deepEqual(members, [
-      { platformId: ALICE, displayName: null, admin: false },
-    ]);
-    await platform.sendDm({ to: ALICE, text: 'psst' });
-    assert.equal(sock().sent.at(-1).jid, `${ALICE}@s.whatsapp.net`);
     await platform.stop();
   });
 
-  it('normalizes group messages: LID senders, mentions, quotes and voice notes', async () => {
-    const { platform, seen, sock } = await setup({
+  it('writes to a LID and mentions it, never the phone number with its digits', async () => {
+    const lidOnly = '15555550123@lid';
+    const { platform, sock } = await setup({
       linked: true,
+      participants: [{ id: lidOnly }],
+    });
+    await platform.start();
+    sock().open();
+    await platform.sendDm({ to: lidOnly, text: 'psst' });
+    await platform.sendGroup({
+      text: 'hello',
+      mentions: [{ platformId: lidOnly, name: 'Alice' }],
+    });
+    const [dm, group] = sock().sent;
+    assert.equal(dm.jid, lidOnly);
+    assert.equal(group.content.text, 'hello\n@15555550123');
+    assert.deepEqual(group.content.mentions, [lidOnly]);
+    await assert.rejects(platform.sendDm({ to: '15555550123', text: 'x' }), {
+      code: 'E_FORBIDDEN',
+    });
+    await platform.stop();
+  });
+
+  for (const group of [GROUP, null]) {
+    it(`answers in the chat of a LID that WhatsApp has for the number ${group ? 'of a group member' : 'without a group'}`, async test => {
+      const { platform, seen, sock, online } = await setup({
+        linked: true,
+        group,
+        participants: [{ id: ALICE_LID }],
+        lids: { [ALICE_LID]: '15555550199@s.whatsapp.net' },
+        accounts: { [ALICE]: ALICE_LID },
+      });
+      test.after(() => platform.stop());
+      await platform.start();
+      await online();
+      // Before Alice wrote anything, as after a restart.
+      await platform.sendDm({ to: ALICE, text: 'a notice' });
+      assert.equal(sock().sent[0].jid, `${ALICE}@s.whatsapp.net`);
+
+      sock().ev.emit('messages.upsert', {
+        type: 'notify',
+        messages: [
+          {
+            key: { id: 'D1', remoteJid: ALICE_LID },
+            message: { conversation: 'hi' },
+          },
+        ],
+      });
+      await waitUntil(() => seen.messages.length === 1);
+      const [{ sender, chatId }] = seen.messages;
+      assert.equal(sender.platformId, ALICE);
+      await platform.sendDm({ to: ALICE, chatId, text: 'hello' });
+      assert.equal(sock().sent[1].jid, ALICE_LID);
+      await platform.sendDm({ to: ALICE_LID, chatId, text: 'by the LID' });
+      assert.equal(sock().sent[2].jid, ALICE_LID);
+    });
+  }
+
+  for (const group of [GROUP, null]) {
+    it(`does not take a contact for the bot after the bot's phone wrote to them, ${group ? 'in a group channel' : 'without a group'}`, async test => {
+      const { platform, seen, sock, online } = await setup({
+        linked: true,
+        group,
+        participants: [{ id: ALICE_LID }],
+        lids: { [ALICE_LID]: `${BOT}@s.whatsapp.net` },
+        accounts: { [BOT]: '11111111111111@lid', 15555550101: '1@lid' },
+      });
+      test.after(() => platform.stop());
+      await platform.start();
+      await online();
+      sock().ev.emit('messages.upsert', {
+        type: 'notify',
+        messages: [
+          {
+            key: {
+              id: 'O1',
+              remoteJid: ALICE_LID,
+              remoteJidAlt: `${BOT}@s.whatsapp.net`,
+              fromMe: true,
+            },
+            message: { conversation: "from the bot's phone" },
+          },
+          {
+            key: { id: 'O2', remoteJid: ALICE_LID },
+            message: { conversation: 'the answer' },
+          },
+        ],
+      });
+      await waitUntil(() => seen.messages.length === 1);
+      const [{ sender, chatId, text }] = seen.messages;
+      assert.deepEqual([text, sender.platformId], ['the answer', ALICE_LID]);
+
+      for (const to of [BOT, '15555550101']) {
+        for (const chat of [chatId, null]) {
+          const dm = platform.sendDm({ to, chatId: chat, text: 'private' });
+          if (group) {
+            await assert.rejects(dm, { code: 'E_FORBIDDEN' });
+          } else {
+            await dm;
+            assert.equal(sock().sent.at(-1).jid, `${to}@s.whatsapp.net`);
+          }
+        }
+      }
+      await platform.sendDm({ to: ALICE_LID, chatId, text: 'to the contact' });
+      assert.equal(sock().sent.at(-1).jid, ALICE_LID);
+    });
+  }
+
+  it('normalizes group messages: LID senders, mentions, quotes and voice notes', async () => {
+    const { platform, seen, sock, online } = await setup({
+      linked: true,
+      accounts: { [ALICE]: ALICE_LID },
       participants: [
         {
           id: ALICE_LID,
@@ -450,8 +720,7 @@ describe('whatsapp platform', () => {
       ],
     });
     await platform.start();
-    sock().open();
-    await waitUntil(() => platform.status().status === 'connected');
+    await online();
     const sent = await platform.sendGroup({ text: 'question?' });
     sock().ev.emit('messages.upsert', {
       type: 'notify',
@@ -528,25 +797,7 @@ describe('whatsapp platform', () => {
     const { Type } = proto.Message.ProtocolMessage;
     const participant = `${ALICE}@s.whatsapp.net`;
     const { fake, platform, seen } = await setup({ linked: true });
-    const silent = createServer().listen(0, '127.0.0.1');
-    t.after(() => silent.close());
-    await once(silent, 'listening');
-    const { port } = /** @type {import('node:net').AddressInfo} */ (
-      silent.address()
-    );
-    /** @type {ReturnType<typeof baileys.makeWASocket>[]} */
-    const sockets = [];
-    Object.assign(fake.lib, {
-      /** @param {baileys.UserFacingSocketConfig} config */
-      makeWASocket: config => {
-        const socket = baileys.makeWASocket({
-          ...config,
-          waWebSocketUrl: `ws://127.0.0.1:${port}`,
-        });
-        sockets.push(socket);
-        return socket;
-      },
-    });
+    const sockets = await useLibrarySockets(t, fake);
     await platform.start();
     t.after(() => platform.stop());
 
@@ -589,6 +840,56 @@ describe('whatsapp platform', () => {
     assert.deepEqual(
       seen.messages.map(message => message.text),
       ['from alice', 'sent again']
+    );
+  });
+
+  it('does not believe the phone number an incoming call claims for its caller', async t => {
+    const { fake, kv, platform, seen } = await setup({
+      linked: true,
+      group: null,
+    });
+    const sockets = await useLibrarySockets(t, fake);
+    await platform.start();
+    t.after(() => platform.stop());
+    const [{ ev, ws, upsertMessage }] = sockets;
+    const called = new Promise(resolve => {
+      ev.on('call', resolve);
+    });
+
+    ws.emit('CB:call', {
+      tag: 'call',
+      attrs: { id: 'C1', from: ALICE_LID },
+      content: [
+        {
+          tag: 'offer',
+          attrs: {
+            'call-id': 'CALL1',
+            'call-creator': ALICE_LID,
+            caller_pn: `${ALICE}@s.whatsapp.net`,
+          },
+        },
+      ],
+    });
+    await called;
+    const keys = await kv.keys();
+    assert.deepEqual(
+      keys.filter(key => key.startsWith('wa:key:lid-mapping:')),
+      []
+    );
+
+    for (const [remoteJid, conversation] of [
+      [ALICE_LID, 'from the caller'],
+      ['15555550101@s.whatsapp.net', 'from bob'],
+    ]) {
+      await upsertMessage(
+        { key: { id: conversation, remoteJid }, message: { conversation } },
+        'notify'
+      );
+    }
+    await waitUntil(() => seen.messages.at(-1)?.text === 'from bob');
+    assert.deepEqual(
+      seen.messages.map(message => message.sender.platformId),
+      [ALICE_LID, '15555550101']
     );
   });
 
@@ -674,15 +975,17 @@ describe('whatsapp platform', () => {
 
   for (const [chatId, expected] of [
     [`${ALICE}:3@s.whatsapp.net`, `${ALICE}:3@s.whatsapp.net`],
-    [ALICE_LID, ALICE_LID],
+    [ALICE_LID, `${ALICE}@s.whatsapp.net`],
+    [GROUP, `${ALICE}@s.whatsapp.net`],
     ['15555550199@s.whatsapp.net', `${ALICE}@s.whatsapp.net`],
     ['98765432109999@lid', `${ALICE}@s.whatsapp.net`],
     ['98765432108888@lid', `${ALICE}@s.whatsapp.net`],
   ]) {
-    it(`only reuses a stored WhatsApp DM address for the linked number: ${chatId}`, async test => {
-      const { platform, sock } = await setup({
+    it(`only reuses a stored WhatsApp DM address that names the linked number: ${chatId}`, async test => {
+      const { platform, sock, online } = await setup({
         linked: true,
         group: null,
+        accounts: { [ALICE]: '98765432107777@lid' },
         lids: {
           [ALICE_LID]: `${ALICE}@s.whatsapp.net`,
           '98765432109999@lid': '15555550199@s.whatsapp.net',
@@ -690,7 +993,7 @@ describe('whatsapp platform', () => {
       });
       test.after(() => platform.stop());
       await platform.start();
-      sock().open();
+      await online();
       await platform.sendDm({ to: ALICE, chatId, text: 'Private reply' });
       assert.equal(sock().sent[0].jid, expected);
     });

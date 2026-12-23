@@ -5,7 +5,6 @@ import { describeChanges } from '#sources/summary.mjs';
 import { approvalHeading } from '#sources/write-back.mjs';
 
 import {
-  actorOf,
   approvalEffect,
   approvalPath,
   byDeadline,
@@ -96,38 +95,6 @@ describe('approval kinds', () => {
 });
 
 describe('who asked and who decided', () => {
-  it('reads orchestrators, agents, tokens, passkeys and people', () => {
-    assert.deepEqual(actorOf('token:orchestrator'), {
-      name: 'main',
-      role: 'orchestrator',
-    });
-    assert.deepEqual(actorOf('token:orchestrator:east'), {
-      name: 'east',
-      role: 'orchestrator',
-    });
-    assert.deepEqual(actorOf('token:job j_1'), { name: 'j_1', role: 'agent' });
-    assert.deepEqual(actorOf('token:alex-laptop'), {
-      name: 'alex-laptop',
-      role: 'token',
-    });
-    assert.deepEqual(actorOf('passkey:Demo laptop'), {
-      name: 'Demo laptop',
-      role: 'passkey',
-    });
-    assert.deepEqual(actorOf('token:oauth:Claude Desktop (oc_01demo)'), {
-      name: 'Claude Desktop',
-      role: 'MCP client',
-    });
-    assert.deepEqual(actorOf('token:oauth:My (old) client (oc_02demo)'), {
-      name: 'My (old) client',
-      role: 'MCP client',
-    });
-    assert.deepEqual(actorOf('vespiary'), { name: 'Vespiary', role: null });
-    assert.deepEqual(actorOf('cli'), { name: 'the CLI', role: null });
-    assert.deepEqual(actorOf('Robin'), { name: 'Robin', role: null });
-    assert.deepEqual(actorOf(null), { name: 'nobody', role: null });
-  });
-
   it('names where a decision came from', () => {
     assert.equal(viaLabel('web'), 'the dashboard');
     assert.equal(viaLabel('socket'), 'the CLI');
@@ -191,7 +158,7 @@ describe('who asked and who decided', () => {
           decidedVia: 'mcp',
         })
       ),
-      'Denied by Claude Desktop via MCP'
+      'Denied by the MCP client “Claude Desktop” via MCP'
     );
     assert.equal(
       decisionText(approval({ state: 'expired' })),
@@ -323,7 +290,10 @@ describe('what approving does', () => {
   it('says Vespiary cannot check what a kind of its own does not cover', () => {
     const effect = approvalEffect(approval({}));
     assert.equal(effect.tone, 'info');
-    assert.match(effect.text, /^Says yes to east, which goes ahead/);
+    assert.match(
+      effect.text,
+      /^Says yes to orchestrator east, which goes ahead/
+    );
     assert.match(effect.text, /judge it by the summary\.$/);
     assert.match(
       approvalEffect(approval({ detail: { command: 'make deploy' } })).text,

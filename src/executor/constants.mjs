@@ -36,6 +36,30 @@ export const NO_PID_GRACE_MS = 60_000;
 export const PID_WAIT = Object.freeze({ tries: 200, intervalMs: 50 });
 
 /**
+ * How long an isolated job's processes may take to end by themselves before
+ * they are killed: the wrapper's own grace, its last work as the agent user
+ * and the 30 s systemd gives what is left in the unit. Later tries come as far
+ * apart.
+ */
+export const END_GRACE_MS = MINUTE_MS;
+
+/** How soon, and at most how rarely, a job that ends is looked at again. */
+export const END_POLL = Object.freeze({ firstMs: 5, maxMs: 500 });
+
+/** What a wrapper that wrote its status needs to exit, before it is told to. */
+export const EXIT_SLACK_MS = 2000;
+
+/** What killed processes may take to be gone, before the owner is told. */
+export const KILLED_SLACK_MS = 3000;
+
+/** How the agent launcher kills a control group: 5 s in all. */
+export const KILL_ROUNDS = 500;
+export const KILL_ROUND_MS = 10;
+
+/** Where the owner changes the agent launcher's unit. */
+export const AGENT_DROP_INS = '/etc/systemd/system/vespiary-agent@.service.d';
+
+/**
  * How often the processes a dead wrapper left are checked while they get their
  * grace.
  */
@@ -189,13 +213,25 @@ export const GIT_AUTH_ENV = [
 
 /**
  * git options for commands the daemon runs where an agent can write: no hooks,
- * no fsmonitor command.
+ * no fsmonitor command, no replaced commits, no recorded conflict resolutions.
  */
 export const HARDENED_GIT = [
   '-c',
   'core.hooksPath=/dev/null',
+  // For submodules, the user of the daemon can have set the opposite.
+  '-c',
+  'submodule.recurse=false',
+  '-c',
+  'diff.submodule=short',
+  // New files always count, whatever the index says.
+  '-c',
+  'core.untrackedCache=false',
   '-c',
   'core.fsmonitor=false',
+  '-c',
+  'core.useReplaceRefs=false',
+  '-c',
+  'rerere.enabled=false',
 ];
 
 /**
@@ -207,6 +243,15 @@ export const HARDENED_GIT = [
  */
 export const PROTECTED_CONFIG =
   /^(user|core|remotes?|commit|url|protocol|http|include|includeif|credential)\./;
+
+/**
+ * Environment for reading a clone without the network. Git before 2.45 does
+ * not know the second variable, and downloads what a partial clone left out.
+ */
+export const OFFLINE_GIT = Object.freeze({
+  GIT_ALLOW_PROTOCOL: 'none',
+  GIT_NO_LAZY_FETCH: '1',
+});
 
 export const DEFAULT_GIT_EMAIL = 'vespiary@localhost';
 export const GIT_ERROR_MAX = 2000;

@@ -170,13 +170,13 @@ const enact = async (
  * @param {ApprovalsDeps} deps - Store and clock
  * @param {Approval} approval - Decision
  * @param {{option:string,note?:string}|null} answer - Human selection or expiry default
- * @param {{by:string,via:string,mayChangeAccount?:boolean,principal?:string,reviewSeriesId?:string|null}} actor - Decider and source of the answer
+ * @param {{by:string,via:string,mayChangeAccount?:boolean,principal?:string,onlyApprover?:boolean,reviewSeriesId?:string|null}} actor - Decider and source of the answer
  */
 export const applyChoice = async (
   deps,
   approval,
   answer,
-  { by, via, principal, reviewSeriesId, mayChangeAccount = false }
+  { by, via, principal, onlyApprover, reviewSeriesId, mayChangeAccount = false }
 ) => {
   const detail = decisionDetail(approval);
   const action = detail.options.find(
@@ -205,6 +205,8 @@ export const applyChoice = async (
       note: answer?.note,
       action,
       workRef: detail.work_ref,
+      ...(onlyApprover &&
+        action?.type === 'land' && { selfApproved: true, onlyApprover }),
     },
   });
 };

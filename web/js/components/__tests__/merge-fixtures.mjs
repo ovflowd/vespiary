@@ -16,6 +16,13 @@ export const longTitle =
   );
 export const longReport = `VespiaryError: BLOCKER: ${'both changes edit the same lines of src/features/project-picker/keyboard-navigation.mjs. '.repeat(8)}`;
 
+/** Where an owner looks at everything a landing adds. */
+export const landingChange = {
+  host: 'GitHub',
+  url: `https://github.com/example/dashboard/compare/${sha}...${landed}`,
+};
+export const landingCommits = { base: sha, head: landed };
+
 /** @param {string} id - Reviewed job
  * @param {string} state - Stored state
  * @param {object} [extra] - Other fields

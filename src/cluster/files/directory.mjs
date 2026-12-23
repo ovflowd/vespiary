@@ -25,7 +25,9 @@ export const requireAnchoredWalk = () => {
 // Node does not expose Linux O_PATH. Search permission suffices for
 // ancestors whose contents the daemon may not enumerate.
 const pathOnly = 0x200000;
-const flags = constants.O_DIRECTORY | constants.O_NOFOLLOW | pathOnly;
+/** Opens a Linux folder, never a link to one, as the base for lookups. */
+export const FOLDER_FLAGS =
+  constants.O_DIRECTORY | constants.O_NOFOLLOW | pathOnly;
 
 /**
  * Rejects a replacement even if it is another ordinary directory.
@@ -84,7 +86,7 @@ export const pinChild = async (stack, path, expected) => {
     });
     return path;
   }
-  const opened = await open(path, flags);
+  const opened = await open(path, FOLDER_FLAGS);
   const handle = stack.use(opened);
   const info = await handle.stat();
   compare(before, info);

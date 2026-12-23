@@ -15,6 +15,7 @@ import { describe, it } from 'node:test';
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
+import { useFixtureUmask } from '#test/host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { integrateBase } from '../base-freshness.mjs';
@@ -1453,3 +1454,59 @@ for (const attrs of ['', '-diff', 'conflict-marker-size=11']) {
     assert.equal(git(root, ['show', 'HEAD:heading.md']), heading.trim());
   });
 }
+
+describe('the end of a job in a project folder', () => {
+  useFixtureUmask();
+
+  it('runs no git in the checkout while an agent user could set what it runs', async t => {
+    const { source, deps } = await setup(t);
+    const manager = createWorkspaceManager({ ...deps, isolated: true });
+    const repo = project(source);
+    const task = job('j_sparse', { title: 'work', metadata: {} });
+    const workspace = await manager.prepare(task, repo);
+    const { root } = workspace;
+    await writeFile(join(root, 'work.txt'), 'work\n');
+    const target = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['sparse-checkout', 'set', '--cone', '.']);
+
+    const reason = /extensions\.worktreeConfig on/;
+    await assert.rejects(
+      async () => manager.refreshBase?.(workspace, task, repo, {}),
+      reason
+    );
+    await assert.rejects(
+      manager.compareTarget(workspace, task, target),
+      reason
+    );
+    const input = { ...completion, workspace, job: task };
+    const refused = await manager.finalize(input);
+    assert.match(refused.error ?? '', reason);
+    assert.ok(refused.error?.includes(`stay in ${root}.`), refused.error ?? '');
+    assert.equal(refused.commit, null);
+    assert.equal(refused.kept, undefined);
+
+    git(source, ['config', '--unset', 'extensions.worktreeConfig']);
+    assert.equal(git(root, ['status', '--porcelain']), '?? work.txt');
+    const stale = await manager.refreshBase?.(workspace, task, repo, {});
+    assert.equal(stale, null);
+    const saved = await manager.finalize(input);
+    assert.equal(saved.error, null);
+    assert.equal(git(root, ['show', 'HEAD:work.txt']), 'work');
+  });
+
+  it('tells a job without a branch only the reason, since it has nothing to save', async t => {
+    const { source, deps } = await setup(t);
+    const manager = createWorkspaceManager({ ...deps, isolated: true });
+    const review = job('j_review', { mode: 'ro', kind: 'review' });
+    const workspace = await manager.prepare(review, project(source));
+    git(source, ['sparse-checkout', 'set', '--cone', '.']);
+
+    const refused = await manager.finalize({
+      ...completion,
+      workspace,
+      job: review,
+    });
+    assert.match(refused.error ?? '', /extensions\.worktreeConfig on/);
+    assert.doesNotMatch(refused.error ?? '', /not committed|retry the job/);
+  });
+});

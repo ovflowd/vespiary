@@ -8,6 +8,10 @@ import { runCommand } from '#core/process.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 
 export const LABEL = 'org.vespiary.satellite';
+/** Why a login service is not installed here. */
+export const USER_INSTALL =
+  'Install from the logged-in user account on the target platform';
+
 /** Name scoped to this login. */
 export const taskName = () => `Vespiary-${userInfo().username}`;
 
@@ -116,9 +120,7 @@ export const desktopService = async ({ windows, home, print, start }) => {
     process.platform !== (windows ? 'win32' : 'darwin') ||
     process.getuid?.() === 0
   ) {
-    throw invalid(
-      'Install from the logged-in user account on the target platform'
-    );
+    throw invalid(USER_INSTALL);
   }
   if (windows) {
     return registerTask(definition, start);

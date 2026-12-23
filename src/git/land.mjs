@@ -10,12 +10,15 @@ import {
 import { assertJobBranch } from '#services/job-branch.mjs';
 
 import { landingTip, landingUnits } from './batch.mjs';
+import { ownPart } from './contributors.mjs';
 import { fastForward } from './fast-forward.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
 import { hostDeps } from './host-deps.mjs';
+import { assertStands } from './landing-approval.mjs';
 import { assertLease, leaseKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { readLane, reviewed } from './queue-state.mjs';
+import { SettingsChanged, settingsChanged } from './queue-terms.mjs';
 import { assertApprovals, replaced } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
@@ -74,10 +77,7 @@ export function approver(lane, entry, now, policy) {
     return;
   }
   const covered = parts.every(
-    ({ author, requester, reviewedAt }) =>
-      grant.actor !== author &&
-      grant.actor !== requester &&
-      grant.since <= reviewedAt
+    part => !ownPart(part, grant.actor) && grant.since <= part.reviewedAt
   );
   return covered ? grant.actor : undefined;
 }
@@ -129,6 +129,9 @@ async function authorize(ctx, project, lane, { entry, options }) {
   const policy = await policyFor(ctx, fresh);
   await assertLease(ctx, leaseKey(project.source, lane.base), entry.inFlight);
   const leader = await ctx.verifyLeader();
+  if (state.terms !== lane.terms) {
+    throw new SettingsChanged();
+  }
   const saved = state.entries.find(e => e.id === entry.id);
   if (
     !leader ||
@@ -151,6 +154,14 @@ async function authorize(ctx, project, lane, { entry, options }) {
       }
       throw error;
     }
+  }
+  // Reading the remote takes a while.
+  const changed = await settingsChanged(ctx, lane);
+  if (changed) {
+    throw new SettingsChanged();
+  }
+  for (const item of landingUnits(lane, entry)) {
+    await assertStands(ctx, lane, item);
   }
 }
 /** The reviewed work branch: the job's own, else the name the executor chose.
@@ -181,7 +192,7 @@ export async function reviewedTip(source, job, options) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
  * @param {AsyncDisposableStack} cleanup - Temporary credentials
- * @param {Entry} entry - Work
+ * @param {Entry & {push?:boolean}} entry - Work, and whether it is about to be pushed. Only that belongs in the audit log
  */
 export async function access(ctx, project, cleanup, entry) {
   const { services, log } = ctx;
@@ -206,7 +217,7 @@ export async function access(ctx, project, cleanup, entry) {
     projectId: project.id,
     purpose: 'push',
     mode: 'rw',
-    record: entry.state === 'landing',
+    record: Boolean(entry.push),
   });
   const transport = await prepareTransport(ctx.paths.home, grant.transport);
   defer(transport.dispose);
@@ -224,7 +235,10 @@ export async function access(ctx, project, cleanup, entry) {
  * @param {QueueWork} work - Current entry and resources held until persistence
  */
 export async function remote(ctx, project, { lane, entry, cleanup }) {
-  const { grant, options } = await access(ctx, project, cleanup, entry);
+  const { grant, options } = await access(ctx, project, cleanup, {
+    ...entry,
+    push: entry.state === 'landing',
+  });
   const { source } = project;
   /** Read the advertised base with the same grant. */
   const current = () => readBase(source, lane.base, options);

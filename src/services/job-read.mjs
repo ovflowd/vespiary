@@ -249,9 +249,26 @@ export const readFile = async (deps, id, kind, options = {}) => {
 };
 
 /**
- * The job's result.md: the file when this node ran the job (never through a
- * symlink the agent planted), else the copy the store keeps once it
- * succeeded.
+ * The result.md of a job that has not succeeded. A review shows none, since
+ * only a recorded result counts.
+ *
+ * @param {JobsDeps} deps - The paths
+ * @param {Job} job - The job
+ * @returns {Promise<string | null>} The text, or null when there is none
+ */
+const unrecordedResult = async ({ paths }, { id, kind, state }) => {
+  if (state === 'succeeded') {
+    return null;
+  }
+
+  const text = await readTextFile(paths.job(id).result);
+
+  return text && kind === 'review' ? 'This review has no valid result.' : text;
+};
+
+/**
+ * The job's result.md: what the store kept once it succeeded, else the file
+ * when this node ran the job (never through a symlink the agent planted).
  *
  * @param {JobsDeps} deps - The store and paths
  * @param {string} id - The job id
@@ -270,8 +287,7 @@ export const readResult = async (deps, id, aggregate = false) => {
     .filter(Boolean)
     .join('');
 
-  const text = await readTextFile(deps.paths.job(id).result);
-
+  const text = await unrecordedResult(deps, job);
   const suffix = aggregate ? childResults(job) : '';
   if (text !== null && (text || !suffix)) {
     return note + text + suffix;

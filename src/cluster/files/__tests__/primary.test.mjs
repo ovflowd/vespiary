@@ -5,12 +5,15 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
+import { VERSION } from '#core/version.mjs';
 import { nodeFileTools } from '#mcp/tools/node-files.mjs';
 import { approve, startTestDaemon } from '#test/daemon.mjs';
+import { createTestServices } from '#test/services.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createClusterModule } from '../../index.mjs';
+import { createRemoteQueueClient } from '../../remote-queue.mjs';
 import { getTunnelHub } from '../../tunnel-hub.mjs';
 import { FILE_LIMITS } from '../constants.mjs';
 import { supportsAnchoredWalk } from '../directory.mjs';
@@ -588,5 +591,138 @@ describe('node files over the tunnel', () => {
     );
 
     assert.match(audit, /"op":"put"/);
+  });
+
+  it('drops a file on the node a human approved, whatever another node calls itself', async () => {
+    await using dir = await tempDirectory('vsp-name-');
+    await using primary = await startTestDaemon({
+      modules: [createClusterModule()],
+    });
+    /**
+     * Joins the primary as a satellite that shares files.
+     *
+     * @param {string} nodeId - Sorts before a new daemon's id
+     */
+    const joiner = async nodeId => {
+      const { token } = await primary.services.tokens.create({
+        label: nodeId,
+        role: 'node',
+      });
+      const client = createRemoteQueueClient({
+        primaryUrl: primary.url,
+        token,
+      });
+
+      return (/** @type {string} */ name) =>
+        client.join({
+          nodeId,
+          name,
+          version: VERSION,
+          platform: 'linux',
+          capabilities: ['files'],
+        });
+    };
+    const rejoin = await joiner('n_00other');
+    await rejoin('mini');
+    const created = await primary.services.tokens.create({
+      label: 'laptop',
+      role: 'node',
+    });
+    const shared = await sharedFolders(dir.path);
+    await using satellite = await startTestDaemon({
+      env: {
+        VESPIARY_CLUSTER_MODE: 'satellite',
+        VESPIARY_PRIMARY_URL: primary.url,
+        VESPIARY_NODE_TOKEN: created.token,
+        VESPIARY_NODE_NAME: 'laptop',
+      },
+      files: shared,
+      modules: [
+        createClusterModule({ satellite: { intervalMs: 50, retryMinMs: 50 } }),
+      ],
+    });
+    const { nodeId } = satellite.daemon.ctx;
+    const hub = getTunnelHub(primary.daemon.ctx);
+    await waitUntil(() => Boolean(hub?.connected(nodeId)), {
+      what: 'the tunnel',
+    });
+    await primary.services.nodes.setCapabilities(
+      nodeId,
+      { enable: ['files'], disable: [] },
+      { by: 'test' }
+    );
+    await waitUntil(
+      async () => {
+        const self = await satellite.services.nodes.get(nodeId);
+
+        return self.capabilities.includes('files');
+      },
+      { what: 'the satellite to mirror files' }
+    );
+
+    for (const name of ['laptop', 'LAPTOP', nodeId]) {
+      const { node } = await rejoin(name);
+      assert.equal(node.name, 'mini', name);
+    }
+    const joins = await primary.services.audit.list({ action: 'cluster.join' });
+    const newest = joins.find(row => row.target === 'n_00other');
+    assert.deepEqual(
+      { name: newest?.data.name, asked: newest?.data.askedName },
+      { name: 'mini', asked: nodeId }
+    );
+
+    const outgoing = join(primary.daemon.ctx.paths.files, 'outgoing');
+    await mkdir(outgoing, { recursive: true });
+    await writeFile(join(outgoing, 'contract.txt'), 'the contract');
+    const args = {
+      node: 'laptop',
+      root: 'inbox',
+      source: 'outgoing/contract.txt',
+    };
+    const asked = await run(primary, 'node_put', args);
+    const pending = await primary.services.approvals.get(asked.ref);
+
+    assert.equal(pending.detail.node, nodeId);
+    assert.ok(
+      pending.summary.includes(`"laptop" (${nodeId})`),
+      pending.summary
+    );
+    await approve(primary, asked.ref);
+
+    if (supportsAnchoredWalk()) {
+      const put = { ...args, approval_ref: asked.ref };
+      await expectRun(primary, 'node_put', put, { status: 'dropped' });
+      const landed = await readFile(
+        join(dir.path, 'Inbox', 'contract.txt'),
+        'utf8'
+      );
+      assert.equal(landed, 'the contract');
+    }
+  });
+
+  it('asks for the id when stored nodes share a name', async () => {
+    await using t = await createTestServices();
+    for (const id of ['n_01aaaa', 'n_01bbbb']) {
+      await t.services.nodes.register({
+        id,
+        name: id.slice(-4),
+        role: 'satellite',
+        version: '0.2.0',
+        platform: 'darwin',
+        capabilities: ['files'],
+      });
+    }
+    // As a version left them that took any name.
+    await t.store.run("UPDATE nodes SET name = 'laptop'");
+    const files = createNodeFiles(
+      /** @type {any} */ ({ services: t.services })
+    );
+
+    await assert.rejects(files.sharingNode('laptop'), {
+      code: 'E_INVALID',
+      message: /n_01aaaa or n_01bbbb/,
+    });
+    const exact = await files.sharingNode('n_01bbbb');
+    assert.equal(exact.id, 'n_01bbbb');
   });
 });

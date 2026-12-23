@@ -1,11 +1,11 @@
 import { ProjectLink } from '../../components/project-link.mjs';
-import { Tooltip } from '../../components/tooltip.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useJobTitles } from '../../lib/job-titles.mjs';
 import { usePeople } from '../../lib/people.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
@@ -21,12 +21,6 @@ const SOURCES = [
     'r_',
     signal => api.get('/requests?limit=200', { signal }),
     'requests',
-    'title',
-  ],
-  [
-    'j_',
-    signal => api.get('/jobs?view=summary&limit=200', { signal }),
-    'jobs',
     'title',
   ],
   ['ga_', signal => api.get('/git/accounts', { signal }), 'accounts', 'label'],
@@ -69,6 +63,11 @@ const TARGETS = new Map([
   ['person', 'pe'],
   ['project', 'p'],
   ['token', 't'],
+  ['ci', 'j'],
+  ['followup', 'j'],
+  ['issue', 'j'],
+  ['merge', 'j'],
+  ['review', 'j'],
   ['git.account', 'ga'],
   ['git.grant', 'ga'],
   ['git.mapping', 'p'],
@@ -176,6 +175,7 @@ export const dataId = (key, value, action) => {
  */
 export const useNames = ids => {
   const people = usePeople(ids.some(id => id?.startsWith('pe_')));
+  const titles = useJobTitles(ids);
   const sources = SOURCES.filter(([prefix]) =>
     ids.some(id => id?.startsWith(prefix))
   );
@@ -199,7 +199,7 @@ export const useNames = ids => {
     },
     [sources.map(source => source[0]).join()]
   );
-  const result = Object.assign(new Map(names.data), {
+  const result = Object.assign(new Map([...(names.data ?? []), ...titles]), {
     projects: names.data?.projects,
   });
   for (const id of ids) {
@@ -219,6 +219,32 @@ const KINDS = new Map([
   ['t', 'Token'],
   ['r', 'Request'],
 ]);
+
+/** Any of Vespiary's own ids. */
+export const RAW_ID = /^[a-z]{1,3}_[0-9a-z]{10,}$/;
+
+/** Kinds that only a target without a name shows.
+ * @type {Map<string,string>} */
+const UNNAMED = new Map([
+  ...KINDS,
+  ['ac', 'Account'],
+  ['ap', 'Approval'],
+  ['gp', 'Git profile'],
+  ['n', 'Node'],
+  ['rn', 'Runner pool'],
+]);
+
+/**
+ * An id says nothing in a row, so it reads as the kind of record it is.
+ *
+ * @param {string} value - Recorded text
+ * @param {boolean} [evidence] - Whether to keep it as recorded
+ * @returns {string} The text, the kind behind an id, or a dash
+ */
+const plainText = (value, evidence) =>
+  !evidence && RAW_ID.test(value)
+    ? (UNNAMED.get(value.slice(0, value.indexOf('_'))) ?? DASH)
+    : value;
 
 /**
  * Fall back to the record kind when its name is unavailable.
@@ -261,14 +287,15 @@ export const Reference = ({ value, id, names, evidence, via }) => {
   if (!value) {
     return DASH;
   }
+  const text = plainText(value, evidence);
   if (!id || !ID.test(id)) {
-    return value;
+    return text;
   }
   const name = referenceName(id, names);
   const path = referencePath(id);
 
   /** @type {Markup} */
-  let label = name ?? value;
+  let label = name ?? text;
   if (id.startsWith('pe_')) {
     label = html`<${UserLink}
       personId=${id}
@@ -280,12 +307,9 @@ export const Reference = ({ value, id, names, evidence, via }) => {
     label = html`<${JobTitle}
       job=${{ id, title: label }}
       href=${href(jobPath(id))}
-      description=${value}
     />`;
   } else if (path) {
-    label = html`<${Tooltip} content=${value} toggleOnClick=${false}
-      ><a href=${href(path)}>${label}</a><//
-    >`;
+    label = html`<a href=${href(path)}>${label}</a>`;
   } else if (id.startsWith('p_')) {
     label = html`<${ProjectLink}
       project=${names.projects?.get(id)}

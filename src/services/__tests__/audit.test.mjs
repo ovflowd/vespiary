@@ -104,6 +104,34 @@ for (const driver of DRIVERS) {
       assert.equal(filtered.length, 1);
     });
 
+    it('finds an action by its code and by the words shown for it', async () => {
+      const { audit } = t.services;
+      for (const action of [
+        'job.run-again',
+        'job.rerun',
+        'request.auto_answer',
+        'login',
+      ]) {
+        await audit.record({ actor: 'cli', via: 'socket', action });
+      }
+      for (const [text, code] of [
+        ['Job run again', 'job.run-again'],
+        ['job.run-again', 'job.run-again'],
+        ['request auto answer', 'request.auto_answer'],
+        ['Login', 'login'],
+      ]) {
+        for (const query of [{ action: text }, { search: text }]) {
+          const found = await audit.list(query);
+          assert.deepEqual(
+            found.map(entry => entry.action),
+            [code]
+          );
+        }
+      }
+      const none = await audit.list({ action: 'run again' });
+      assert.deepEqual(none, []);
+    });
+
     it('bounds a poll at its last commit and resumes after retention', async () => {
       const { audit } = t.services;
       const entry = { actor: 'cli', via: 'socket', action: 'token.create' };

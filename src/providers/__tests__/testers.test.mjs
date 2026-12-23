@@ -8,6 +8,7 @@ import { accountHome } from '../accounts.mjs';
 import { createClaudeAdapter } from '../claude/index.mjs';
 import { createCodexAdapter } from '../codex/index.mjs';
 import { createGrokAdapter } from '../grok/index.mjs';
+import { createPerplexityAdapter } from '../perplexity/index.mjs';
 import { createAccountTester } from '../testers.mjs';
 
 /** @import { Account } from '#services/types.d.ts' */
@@ -39,6 +40,13 @@ const fakeFetch = status => {
 
 describe('account testers', () => {
   const deps = { home: '/v', providers: async () => ({}) };
+
+  it('explains how to replace unsupported legacy Perplexity logins', async () => {
+    const test = createAccountTester(createPerplexityAdapter(), deps);
+    const unsupported = await test(account({ authKind: 'cli_login' }), null);
+    assert.equal(unsupported.ok, false);
+    assert.match(unsupported.detail ?? '', /requires a project API key/);
+  });
 
   it('checks an Anthropic key against the models endpoint', async () => {
     const { fn, calls } = fakeFetch(200);

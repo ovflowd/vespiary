@@ -5,8 +5,9 @@ import { dirname, join } from 'node:path';
 
 import { isNotFound } from '#core/fs.mjs';
 import { formatHost } from '#core/net.mjs';
-import { CLI_ENTRY, systemdQuote } from '#core/shell.mjs';
+import { CLI_ENTRY, systemdQuote, unitText } from '#core/shell.mjs';
 import { DEFAULT_AGENT_SOCKET } from '#executor/constants.mjs';
+import { NO_DEBUG_SIGNAL } from '#executor/debug-signal.mjs';
 import { unitLimits } from '#executor/limits.mjs';
 
 import { renderCapacityUnits } from './capacity-units.mjs';
@@ -45,7 +46,7 @@ import {
  * @returns {string} The unit line
  */
 const environmentLine = (name, value) => {
-  const escaped = `${name}=${value}`
+  const escaped = unitText(`${name}=${value}`)
     .replaceAll('\\', '\\\\')
     .replaceAll('"', '\\"')
     .replaceAll('%', '%%');
@@ -78,10 +79,16 @@ export const defaultServicePath = (userHome, nodePath) =>
  * @param {{ nodePath?: string, entry?: string }} options - The Node binary and
  * the CLI entry, defaulting to this process's
  * @param {string[]} args - The CLI arguments
+ * @param {string[]} [nodeArgs] - Options of Node itself
  * @returns {string} The quoted command line
  */
-const execLine = (options, args) =>
-  [options.nodePath ?? process.execPath, options.entry ?? CLI_ENTRY, ...args]
+const execLine = (options, args, nodeArgs = []) =>
+  [
+    options.nodePath ?? process.execPath,
+    ...nodeArgs,
+    options.entry ?? CLI_ENTRY,
+    ...args,
+  ]
     .map(systemdQuote)
     .join(' ');
 
@@ -123,7 +130,7 @@ export const socketListenStream = ({ host, port }) => {
     return null;
   }
 
-  return `${formatHost(address)}:${port}`;
+  return `${formatHost(address)}:${port}`.replaceAll('%', '%%');
 };
 
 /**
@@ -270,7 +277,10 @@ const agentServiceLines = options => [
       defaultServicePath(options.userHome, options.nodePath ?? process.execPath)
   ),
   environmentLine('NODE_ENV', 'production'),
-  `ExecStart=${execLine(options, ['exec-wrapper', '--socket'])}`,
+  // Jobs share a user. Node's option and the limit help keep the memory of a
+  // job's wrapper from other jobs.
+  `ExecStart=${execLine(options, ['exec-wrapper', '--socket'], [NO_DEBUG_SIGNAL])}`,
+  'LimitCORE=0',
   'StandardInput=socket',
   'StandardOutput=journal',
   'StandardError=journal',
@@ -283,7 +293,7 @@ const agentServiceLines = options => [
     pathsLine('InaccessiblePaths', options.home, names)
   ),
   pathsLine('InaccessiblePaths', options.userHome, AGENT_HIDDEN_DOTFILES),
-  'InaccessiblePaths=-/run/vespiary-agent',
+  'InaccessiblePaths=-/run/vespiary-agent -/run/dbus',
   pathsLine('ReadOnlyPaths', options.userHome, AGENT_READ_ONLY),
   '',
 ];
@@ -321,24 +331,71 @@ export const unitPath = (scope, env, name = UNIT_NAME) => {
   return join(configHome, 'systemd', 'user', name);
 };
 
-/** Recover the data directory from a unit written by environmentLine.
- * @param {'system'|'user'} scope - Unit scope
+/**
+ * @param {string} unit - Unit file
+ * @param {string} name - A variable that holds an absolute path
+ * @returns {string | undefined} The path, or undefined when the unit has none
+ */
+const unitVariable = (unit, name) => {
+  const found =
+    new RegExp(`^Environment="${name}=(/.*)"$`, 'm').exec(unit) ??
+    new RegExp(`^Environment=${name}=(/\\S*)$`, 'm').exec(unit);
+
+  return found?.[1].replaceAll(/\\(["\\])/g, '$1').replaceAll('%%', '%');
+};
+
+/**
+ * What the installed daemon unit says of its data directory, config file and
+ * account, as environmentLine writes them.
+ *
+ * @param {ServiceScope} scope - Unit scope
+ * @param {NodeJS.ProcessEnv} env - Installer environment
+ * @returns {Promise<{ home?: string, config?: string, user?: string } | null>}
+ * What it names, or null when there is no unit
+ */
+export const installedUnit = async (scope, env) => {
+  try {
+    const unit = await readFile(unitPath(scope, env), 'utf8');
+
+    return {
+      home: unitVariable(unit, 'VESPIARY_HOME'),
+      config: unitVariable(unit, 'VESPIARY_CONFIG'),
+      user: /^User=(\S+)$/m.exec(unit)?.[1],
+    };
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
+    }
+
+    return null;
+  }
+};
+
+/** Recover the data directory from the installed unit.
+ * @param {ServiceScope} scope - Unit scope
  * @param {NodeJS.ProcessEnv} env - Installer environment
  */
 export const installedHome = async (scope, env) => {
   if (env.VESPIARY_HOME || env.VESPIARY_CONFIG) {
     return undefined;
   }
-  try {
-    const unit = await readFile(unitPath(scope, env), 'utf8');
-    const match =
-      /^Environment="VESPIARY_HOME=(\/.*)"$/m.exec(unit) ??
-      /^Environment=VESPIARY_HOME=(\/\S*)$/m.exec(unit);
-    return match?.[1].replaceAll(/\\(["\\])/g, '$1').replaceAll('%%', '%');
-  } catch (error) {
-    if (!isNotFound(error)) {
-      throw error;
-    }
-    return undefined;
-  }
+  const unit = await installedUnit(scope, env);
+  return unit?.home;
+};
+
+/**
+ * The config file an installed unit names, which a repeated install has to keep:
+ * without it the daemon would start with the config of its data directory, or
+ * with the defaults.
+ *
+ * @param {ServiceScope} scope - Unit scope
+ * @param {NodeJS.ProcessEnv} env - Installer environment
+ * @param {string} [home] - The data directory named, if any
+ * @returns {Promise<string | undefined>} The file, unless another data directory
+ * is named
+ */
+export const installedConfig = async (scope, env, home) => {
+  const unit = await installedUnit(scope, env);
+
+  return !home || home === unit?.home ? unit?.config : undefined;
 };

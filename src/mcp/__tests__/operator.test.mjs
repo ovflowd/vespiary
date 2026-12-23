@@ -114,7 +114,7 @@ describe('MCP for people: the operator role and its tools', () => {
     assert.equal(approval.kind, 'mcp.confirm');
     assert.match(
       approval.summary,
-      /Delete 1 finished job\(s\) from the history: .*asked over MCP by token=\[redacted\]$/
+      /Delete 1 finished job\(s\) from the history: .*asked over MCP by operator \(operator, from a client calling itself "node"\)$/
     );
     assert.equal(approval.requestedBy, 'token:operator');
     const kept = await d.services.jobs.get(job.id);
@@ -236,7 +236,7 @@ describe('MCP for people: the operator role and its tools', () => {
     assert.equal(denied.data.approval.state, 'denied');
     assert.equal(denied.data.approval.decidedBy, 'token:operator');
     assert.equal(denied.data.approval.decidedVia, 'mcp');
-    assert.match(denied.text, / — requested by token:orchestrator$/);
+    assert.match(denied.text, /, requested by token:orchestrator$/);
 
     const own = await ok(operator, 'queue_clear', {});
     const self = await call(operator, 'approval_deny', { ref: own.data.ref });

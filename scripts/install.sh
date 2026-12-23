@@ -16,9 +16,10 @@ usage() {
   cat <<'USAGE'
 Usage: install.sh [options] [-- <vespiary init options>]
 
-For a package update, use --no-init. To reapply setup, pass the service home
-after -- (for example, -- --home /var/lib/vespiary). Current owner reviews
-are reused. Changed terms appear in the dashboard on the next use.
+For a package update, use --no-init. To reapply setup, run vespiary init as
+the user the service runs as, with the service home (for example, --home
+/var/lib/vespiary). Current owner reviews are reused. Changed terms appear in
+the dashboard on the next use.
 
 Options:
   --version <version>   install this release (default: latest)
@@ -72,6 +73,7 @@ download() {
 
 # Everything runs from main, called on the last line, so a download cut short runs nothing.
 main() {
+  export NODE_DISABLE_COMPILE_CACHE=1
   version=latest
   package=
   work=

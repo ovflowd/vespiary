@@ -51,7 +51,7 @@ export function enrollmentOptions(entries, id, review, requested) {
 
 /** @param {Entry[]} entries - In queue order
  * @param {z.infer<typeof controls>} input - Requested edit
- * @param {string} actor - Caller */
+ * @param {string} actor - Caller, whose right to approve was checked */
 export function edit(entries, input, actor) {
   const { action, id } = input;
   const index = entries.findIndex(e => e.id === id);
@@ -73,8 +73,6 @@ export function edit(entries, input, actor) {
   } else if (
     action === 'approve' &&
     entry.state === 'needs decision' &&
-    entry.author !== actor &&
-    entry.requester !== actor &&
     input.expected &&
     input.expected === entry.base &&
     input.candidate &&
@@ -158,6 +156,7 @@ export function waitingEntry(entry) {
     account: entry.account,
     author: entry.author,
     requester: entry.requester,
+    people: entry.people,
     reviewedAt: entry.reviewedAt,
     review: entry.review,
     head: entry.head,

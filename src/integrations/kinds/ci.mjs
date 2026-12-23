@@ -66,12 +66,14 @@ const poolStatus = (pool, last) => {
  * Lists the GitHub Actions runner pools. Nothing else depends on a pool; it
  * depends on its git account, which lists the pool as its user.
  *
- * @param {Services} services - Runner pools
+ * @param {Services} services - Runner pools and the names of their nodes
  * @param {ListContext} context - The last tests
  * @returns {ReturnType<IntegrationAdapter['list']>} The integrations
  */
 const list = async (services, { tests }) => {
   const pools = await services.runners.listPools();
+  const nodes = await services.nodes.list();
+  const names = new Map(nodes.map(({ id, name }) => [id, name]));
 
   return pools
     .filter(pool => pool.kind === 'github')
@@ -80,6 +82,7 @@ const list = async (services, { tests }) => {
       const stamp = stampOf([pool.updatedAt]);
       const last = currentTest(tests, `ci:${pool.id}`, stamp);
       const { status, detail } = poolStatus(pool, last);
+      const node = names.get(pool.nodeId);
       const scope =
         typeof pool.options.scope === 'string' ? pool.options.scope : null;
 
@@ -92,7 +95,7 @@ const list = async (services, { tests }) => {
         status,
         detail: joinDetail([
           scope,
-          `${pool.instances} runner(s) on ${pool.nodeId}`,
+          `${pool.instances} ${pool.instances === 1 ? 'runner' : 'runners'}${node ? ` on ${node}` : ''}`,
           pool.status.state,
           detail,
         ]),

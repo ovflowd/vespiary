@@ -222,6 +222,7 @@ class MemoryControls {
       messageId: this.nextId('in'),
       sender: { platformId: from, displayName: name ?? null },
       text: '',
+      forwarded: [],
       quoted: null,
       mentionsBot: false,
       at: Date.now(),

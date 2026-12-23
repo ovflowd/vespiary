@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { MINUTE_MS, SECOND_MS } from '#core/constants.mjs';
 import { pathExists, readJson, writeJsonAtomic } from '#core/fs.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
+import { commitAlone } from '#executor/workspace-context.mjs';
 
 import {
   RAW_ATTRIBUTES,
@@ -159,6 +160,8 @@ const replaceWorkingTree = async (repoDir, tree) => {
  */
 const commitSnapshot = async (git, repoDir, pull) => {
   const at = { cwd: repoDir };
+  // A new index, so that the snapshot holds exactly what was pulled.
+  await rm(join(repoDir, '.git', 'index'), { force: true });
   await git.run(['symbolic-ref', 'HEAD', `refs/heads/${SOURCE_BRANCH}`], at);
   // The snapshot holds what the remote holds: neither a `.gitignore` from the
   // remote nor the daemon user's global excludes may leave a file out.
@@ -167,11 +170,14 @@ const commitSnapshot = async (git, repoDir, pull) => {
     at
   );
   const head = await git.probe(['rev-parse', '--verify', 'HEAD'], at);
-  const status = await git.run(['status', '--porcelain'], at);
+  const status = await git.run(
+    ['status', '--porcelain', '--ignore-submodules=dirty'],
+    at
+  );
   const changed = head === null || status.trim() !== '';
 
   if (changed) {
-    await git.run(
+    await commitAlone(
       [
         ...commitConfig(),
         'commit',
@@ -184,7 +190,8 @@ const commitSnapshot = async (git, repoDir, pull) => {
           `Vespiary-Bytes: ${pull.bytes}\n` +
           `Vespiary-Skipped: ${pull.skipped}`,
       ],
-      at
+      { ...at, env: {} },
+      git.run
     );
   }
 

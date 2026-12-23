@@ -10,7 +10,7 @@ import { shellJoin, shellQuote } from '#core/shell.mjs';
 import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
 
 import { accountHome } from './accounts.mjs';
-import { catalogue, discoverModels } from './catalogue.mjs';
+import { catalogue, discoverModels, modelDefaults } from './catalogue.mjs';
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
 import { localModelName } from './local/models.mjs';
 import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
@@ -219,6 +219,7 @@ const modelsRoute = async (ctx, detector, request) => {
   const settings =
     all.providers[/** @type {keyof Settings['providers']} */ (id)];
   const { preferredModels } = settings;
+  const defaults = await modelDefaults(ctx, all, id);
   if (!(id in LOCAL_RUNTIMES)) {
     const known = new Set(preferredModels);
     if ('model' in settings && settings.model) {
@@ -237,6 +238,7 @@ const modelsRoute = async (ctx, detector, request) => {
     return {
       provider: id,
       preferredModels,
+      defaults,
       efforts: effortLevels(id),
       models: catalogue(id, [...known], listing.models, listing.complete),
     };
@@ -245,7 +247,11 @@ const modelsRoute = async (ctx, detector, request) => {
     force: refresh && authOf(request).role === 'admin',
   });
 
-  return { ...localModels(adapter, all, detected), preferredModels };
+  return {
+    ...localModels(adapter, all, detected),
+    preferredModels,
+    defaults,
+  };
 };
 
 /**

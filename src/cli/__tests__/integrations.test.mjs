@@ -184,6 +184,8 @@ describe('vespiary integrations', () => {
       userEmail: 'bot@example.com',
       accountId: accounts[0]?.id,
     });
+    const asked = await run(['integrations', 'rm', 'git:work'], { code: 1 });
+    assert.match(asked.stderr, /\(github\/work\) and its credential\?/);
     const refused = await run(['integrations', 'rm', 'git:work', '--yes'], {
       code: 1,
     });
@@ -312,7 +314,9 @@ describe('vespiary integrations', () => {
     });
     assert.match(
       asked.stderr,
-      new RegExp(`Remove agent:${codex.id} \\(codex/default\\)`)
+      new RegExp(
+        `Remove agent:${codex.id} \\(codex/default\\) and its credential \\(kept if`
+      )
     );
     const wrong = await run(
       ['integrations', 'login', 'agent:codex/default', '--scope', 'repo'],

@@ -170,15 +170,18 @@ export const DiffView = ({ write, file, load }) => {
   return html`<section class="diff-view" aria-label=${`Diff of ${file.path}`}>
     <header class="diff-head">
       <${StatusMark} status=${file.status} />
-      <code class="diff-path">${file.path}</code>
-      ${
-        file.oldPath
-          ? html`<span class="muted small"
-              >from <code>${file.oldPath}</code></span
-            >`
-          : null
-      }
+      <div class="diff-file">
+        <code class="diff-path">${file.path}</code>
+        ${
+          file.oldPath
+            ? html`<div class="muted small">
+                from <code>${file.oldPath}</code>
+              </div>`
+            : null
+        }
+      </div>
       <${CopyButton}
+        compact
         text=${file.path}
         label="Copy path"
         name=${`Copy path ${file.path}`}

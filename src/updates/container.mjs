@@ -35,6 +35,17 @@ const installed = async (home, pointer) => {
 };
 
 /**
+ * Tells the container's log what the daemon cannot hear of.
+ *
+ * @param {string} what - What failed
+ * @param {unknown} error - Why
+ * @returns {void}
+ */
+const warn = (what, error) => {
+  process.stderr.write(`vespiary: ${what}: ${String(error)}\n`);
+};
+
+/**
  * Supervises a daemon in the official image without access to a Docker socket.
  * The volume pointer changes only after the new daemon passes health checks.
  */
@@ -86,6 +97,11 @@ export const supervise = async () => {
     switching = true;
     try {
       active = await switchRelease({ active, request, pointer, home, restart });
+    } catch (error) {
+      // The container and its jobs end with this process, so it goes on while a
+      // daemon runs. Without one nothing keeps it, and it ends with this code.
+      process.exitCode = 1;
+      warn('cannot apply the update', error);
     } finally {
       switching = false;
     }
@@ -145,8 +161,9 @@ const switchRelease = async ({ active, request, pointer, home, restart }) => {
       error: String(error).slice(0, 500),
     };
   }
+  // A result that cannot be saved must not hide which release runs now.
   await writeFileAtomic(`${request}.result`, JSON.stringify(result), {
     mode: 0o600,
-  });
+  }).catch(error => warn('cannot save the result of the update', error));
   return root;
 };

@@ -3,6 +3,8 @@
 const CREDS = 'wa:creds';
 const LINKED = 'wa:linked';
 const KEY_PREFIX = 'wa:key:';
+const LID_PAIRS_PREFIX = `${KEY_PREFIX}lid-mapping:`;
+const LID_PAIRS_CLEARED = 'wa:lid-pairs-cleared';
 
 /**
  * @typedef {object} BaileysAuthLib
@@ -164,9 +166,10 @@ export class KvAuthState {
   }
 
   /**
-   * Whether WhatsApp knows this device. QR-linked sessions set `me` but may
-   * keep `registered` false; requesting a phone-number code sets `me` and
-   * `pairingCode` before anything is linked, so `me` alone does not count then.
+   * Whether WhatsApp knows this device. With a phone-number code, `me`,
+   * `pairingCode` and `registered` are all set before anything is linked. Only
+   * the finished link sets `account`; without it Baileys registers a new device
+   * on the next connection.
    *
    * @returns {boolean} True for a linked session
    */
@@ -174,7 +177,7 @@ export class KvAuthState {
     const { creds } = this.state;
 
     return Boolean(
-      creds.registered || this.#linked || (creds.me && !creds.pairingCode)
+      this.#linked || (creds.me && (creds.account || !creds.pairingCode))
     );
   }
 
@@ -202,12 +205,41 @@ export class KvAuthState {
     const keys = await this.#kv.keys();
 
     for (const key of keys) {
-      if (key === CREDS || key === LINKED || key.startsWith(KEY_PREFIX)) {
+      if (
+        [CREDS, LINKED, LID_PAIRS_CLEARED].includes(key) ||
+        key.startsWith(KEY_PREFIX)
+      ) {
         await this.#kv.delete(key);
       }
     }
   }
 }
+
+/**
+ * Deletes, once, the pairs of LID and phone number that earlier versions kept.
+ * Baileys only needs them to find the encryption session of a number: it asks
+ * WhatsApp again for a pair it lacks, and the sessions stay.
+ *
+ * @param {ScopedKv} kv - The channel's kv store
+ * @returns {Promise<void>}
+ */
+const clearLidPairs = async kv => {
+  const cleared = await kv.get(LID_PAIRS_CLEARED);
+
+  if (cleared) {
+    return;
+  }
+
+  const keys = await kv.keys();
+
+  for (const key of keys) {
+    if (key.startsWith(LID_PAIRS_PREFIX)) {
+      await kv.delete(key);
+    }
+  }
+
+  await kv.set(LID_PAIRS_CLEARED, 'yes');
+};
 
 /**
  * Loads the WhatsApp session of a channel, or fresh credentials.
@@ -218,6 +250,8 @@ export class KvAuthState {
  * @returns {Promise<KvAuthState>} The auth state
  */
 export const useKvAuthState = async (kv, lib) => {
+  await clearLidPairs(kv);
+
   const keys = new KvKeyStore(kv, lib);
   const stored = await keys.read(CREDS);
   const linked = await kv.get(LINKED);

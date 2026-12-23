@@ -1,13 +1,14 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
+import { NodeReadings } from '../../components/node-card.mjs';
 import { SkeletonRow } from '../../components/skeleton.mjs';
-import { TunnelBadge } from '../../components/tunnel-status.mjs';
 import { ErrorNotice, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { DASH } from '../../lib/format.mjs';
+import { sentenceCase } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { jobLimitText } from '../../lib/node-stats.mjs';
 import { href } from '../../lib/router.mjs';
 import {
   AvailableUpdates,
@@ -17,6 +18,10 @@ import {
 } from '../updates/node-updates.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+
+/** What people call the systems Node.js names.
+ * @type {Record<string, string>} */
+const PLATFORMS = { linux: 'Linux', darwin: 'macOS', win32: 'Windows' };
 
 /** How often an open dialog reloads, to follow a pending update. */
 const REFRESH_MS = 5000;
@@ -91,8 +96,8 @@ export const NodeUpdatesPanel = ({ node }) => {
 };
 
 /**
- * Who a node is: its id, role, platform, version, what it does and since
- * when it runs.
+ * Who a node is: its id, role, platform, version, what it does, since when
+ * it runs and what it reports.
  *
  * @param {{ node: any }} props - The node (a /cluster/status entry)
  * @returns {Markup} The key-value list
@@ -100,24 +105,18 @@ export const NodeUpdatesPanel = ({ node }) => {
 const NodeFacts = ({ node }) =>
   html`<${KeyValues} small=${true}>
     <${Entry} term="Id"><code>${node.id}</code><//>
-    <${Entry} term="Role">${node.role}${node.leader ? ', leader' : ''}<//>
+    <${Entry} term="Role"
+      >${sentenceCase(node.role)}${node.leader ? ', leader' : ''}<//
+    >
     <${Entry} term="Vespiary">${node.version}<//>
-    <${Entry} term="Platform">${node.platform ?? DASH}<//>
-    <${Entry} term="Address">${node.address ?? DASH}<//>
+    ${node.platform ? html`<${Entry} term="Platform">${PLATFORMS[node.platform] ?? node.platform}<//>` : null}
+    ${node.address ? html`<${Entry} term="Address">${node.address}<//>` : null}
     <${Entry} term="Capabilities"
-      >${node.capabilities?.length ? node.capabilities.join(', ') : 'none'}<//
+      >${sentenceCase(node.capabilities?.join(', ') || 'none')}<//
     >
-    <${Entry} term="Labels"
-      >${node.labels?.length ? node.labels.join(', ') : DASH}<//
-    >
-    <${Entry} term="Started"><${Time} at=${node.startedAt} /><//>
-    ${
-      node.tunnel
-        ? html`<${Entry} term="Tunnel"
-            ><${TunnelBadge} tunnel=${node.tunnel} health=${node.health}
-          /><//>`
-        : null
-    }
+    <${Entry} term="Jobs at once">${jobLimitText(node)}<//>
+    ${node.startedAt ? html`<${Entry} term="Started"><${Time} at=${node.startedAt} /><//>` : null}
+    <${NodeReadings} node=${node} />
   <//>`;
 
 /**

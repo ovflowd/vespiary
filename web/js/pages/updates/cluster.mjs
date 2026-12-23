@@ -4,8 +4,11 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
 import { Badge, Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { sentenceCase } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+
+/** @import { Tone } from '../../types.d.ts' */
 
 /**
  * Shows the frozen plan while it runs and allows a fresh dry run afterwards.
@@ -52,40 +55,52 @@ export const ClusterUpdate = () => {
 
 /** @typedef {{id:string,name:string,from:string,state:string,channel:string,steps:string[],detail?:string}} NodeStep */
 
+/** Rollouts still under way. */
+const BUSY = new Set(['running', 'paused', 'cancelling']);
+
+/** States of a node that runs the target version. */
+const DONE = new Set(['current', 'healthy']);
+
+/** States of a node that needs a look, also when it runs the version. */
+const TROUBLED = new Set(['failed', 'timeout', 'blocked', 'rolled-back']);
+
+/** @type {Record<string, string>} */
+const PROGRESS = {
+  running: 'Updating',
+  paused: 'Paused',
+  cancelling: 'Stopping',
+  cancelled: 'Cancelled',
+  failed: 'Failed',
+};
+
 /**
  * @param {{plan:{version:string,status:string,nodes:NodeStep[]},status:any,preview:boolean,setPreview:(value:boolean)=>void,change:(action:string,node?:string)=>Promise<void>}} props - Loaded rollout
  */
 export const ClusterCard = ({ plan, status, preview, setPreview, change }) => {
-  const busy = ['running', 'paused', 'cancelling'].includes(plan.status);
-  const done = plan.nodes.filter(row =>
-    ['healthy', 'current'].includes(row.state)
-  ).length;
-  const actions = html`
-    ${
-      busy
-        ? plan.status !== 'cancelling' &&
-          html` <${ActionButton}
-              onClick=${() => change(plan.status === 'paused' ? 'resume' : 'pause')}
-              >${plan.status === 'paused' ? 'Resume' : 'Pause'}<//
-            >
-            <${ActionButton} onClick=${() => change('cancel')}>Cancel<//>`
-        : html` <${ActionButton} onClick=${() => setPreview(!preview)}
-              >${preview ? 'Close preview' : 'Dry-run preview'}<//
-            >
-            ${plan.status === 'preview' && html`<${ActionButton} onClick=${() => change('start')}>Update all<//>`}`
-    }
-  `;
+  const busy = BUSY.has(plan.status);
+  const due = plan.nodes.filter(
+    row =>
+      !DONE.has(row.state) &&
+      (busy || TROUBLED.has(row.state) || row.from !== plan.version)
+  );
+  if (due.length === 0 && plan.status !== 'failed') {
+    return html`<${UpToDate} plan=${plan} error=${status.error} />`;
+  }
+
+  const done = plan.nodes.length - due.length;
+  const progress = [
+    PROGRESS[plan.status],
+    `${done} of ${plan.nodes.length} nodes up to date`,
+  ].filter(Boolean);
   return html`<${Card}
     class="cluster-update"
-    actions=${actions}
-    title=${html`Cluster update
-      <span class="small">Vespiary ${plan.version} · ${plan.status}</span>
-      <span class="small muted">${done} of ${plan.nodes.length} ready</span>`}
+    title=${html`Update the cluster to Vespiary ${plan.version}
+      <span class="small muted">${progress.join(' · ')}</span>`}
+    actions=${html`<${RolloutActions} ...${{ plan, due, busy, preview, setPreview, change }} />`}
   >
     <${ErrorNotice} error=${status.error} retry=${status.reload} />
     <p class="muted small">
-      Primary first, then one satellite at a time. A single satellite gets the
-      running primary version.
+      The primary updates first, then one satellite at a time.
     </p>
     <ul class="cluster-nodes" aria-label="Cluster nodes">
       ${plan.nodes.map(
@@ -95,13 +110,55 @@ export const ClusterCard = ({ plan, status, preview, setPreview, change }) => {
             row=${row}
             version=${plan.version}
             change=${change}
-            selectable=${plan.status === 'preview'}
+            selectable=${plan.status === 'preview' && due.length > 1 && due.includes(row)}
+            busy=${busy}
             stopped=${['cancelled', 'failed', 'complete'].includes(plan.status)}
           />`
       )}
     </ul>
-    <${PlannedSteps} nodes=${plan.nodes} />
+    <${PlannedSteps} nodes=${due} />
   <//>`;
+};
+
+/**
+ * One slim line once every node runs the version, as for a node with nothing
+ * to update. A single node says it in its own card.
+ *
+ * @param {{plan:{version:string,nodes:NodeStep[]},error?:Error|null}} props - Rollout and a failed read
+ */
+const UpToDate = ({ plan, error }) =>
+  html`<${ErrorNotice} error=${error} /> ${
+      plan.nodes.length > 1 &&
+      html`<section class="card slim-row" aria-label="Vespiary: up to date">
+        <span class="row"
+          ><strong>Vespiary</strong> <${Badge} tone="ok">Up to date<//></span
+        >
+        <span class="muted small">${plan.version} on every node</span>
+      </section>`
+    }`;
+
+/**
+ * Controls of a rollout under way, or what starts the next one.
+ * @param {{plan:{status:string},due:NodeStep[],busy:boolean,preview:boolean,setPreview:(value:boolean)=>void,change:(action:string)=>Promise<void>}} props - Rollout and its changes
+ */
+const RolloutActions = ({ plan, due, busy, preview, setPreview, change }) => {
+  if (busy) {
+    const paused = plan.status === 'paused';
+    return (
+      plan.status !== 'cancelling' &&
+      html`<${ActionButton} onClick=${() => change(paused ? 'resume' : 'pause')}
+          >${paused ? 'Resume' : 'Pause'}<//
+        >
+        <${ActionButton} onClick=${() => change('cancel')}>Cancel<//>`
+    );
+  }
+  if (plan.status !== 'preview') {
+    return html`<${ActionButton} onClick=${() => setPreview(true)}
+      >Plan again<//
+    >`;
+  }
+  return html`${preview && html`<${ActionButton} onClick=${() => setPreview(false)}>Close plan<//>`}
+  ${due.some(canStart) && html`<${ActionButton} onClick=${() => change('start')}>Update all<//>`}`;
 };
 
 /** @param {{nodes:NodeStep[]}} props - Steps in rollout order */
@@ -123,71 +180,73 @@ const PlannedSteps = ({ nodes }) => {
   );
 };
 
-/** @type {Record<string, string>} */
-const channels = {
+/** Why a node cannot install a release by itself. */
+const NO_INSTALLER = /** @type {Record<string, string>} */ ({
   unavailable:
-    'No supported installer detected. On systemd, run sudo vespiary install system-updates on this node. For Docker, use the supervised Vespiary image.',
+    'Nothing here can install a release. On systemd, run sudo vespiary install system-updates on this node. For Docker, use the supervised Vespiary image.',
   unknown:
-    'The satellite has not reported its update channel. Wait for the next sync, then check its connection and rollout support.',
-  docker: 'The Docker supervisor installs releases.',
-  systemd: 'The system update helper installs releases.',
-  coder: 'The Coder workspace template controls the version.',
-};
+    'The satellite has not said yet how it installs releases. Wait for its next report, then check its connection.',
+});
 
-/** @type {Record<string, [import('../../types.d.ts').Tone, string]>} */
-const states = {
-  current: ['ok', 'Already running the target version.'],
-  healthy: ['ok', 'Passed the post-update checks.'],
-  waiting: ['neutral', 'Waiting for its turn in the rollout.'],
-  template: ['warn', 'Update the Coder workspace template and rebuild.'],
-  offline: [
+/** @param {NodeStep} row - A node to update */
+const canStart = row =>
+  row.state === 'waiting' && !Object.hasOwn(NO_INSTALLER, row.channel);
+
+/** @type {Record<string, [Tone, string, string?]>} */
+const STATES = {
+  current: ['ok', 'Up to date'],
+  healthy: ['ok', 'Updated'],
+  waiting: ['neutral', 'Waiting'],
+  template: [
     'warn',
-    'Not connected, so it is skipped. Update it once it is back.',
+    'Update in Coder',
+    'Update the Coder workspace template and rebuild.',
   ],
-  draining: ['info', 'Waiting for jobs and runners to finish.'],
-  installing: ['info', 'Installing the release and restarting the daemon.'],
-  checking: ['info', 'Verifying the version, doctor checks and transport.'],
-  blocked: ['warn', 'Resolve the blocker and preview again.'],
-  failed: ['danger', 'The update failed. Check the node logs.'],
-  timeout: ['danger', 'The node did not drain in time.'],
-  'rolled-back': ['warn', 'The previous version was restored.'],
-  cancelled: ['neutral', 'The rollout was cancelled.'],
+  offline: ['warn', 'Offline', 'Skipped. Update it once it is back.'],
+  draining: ['info', 'Finishing jobs'],
+  installing: ['info', 'Installing'],
+  checking: ['info', 'Checking'],
+  blocked: ['warn', 'Blocked', 'Resolve the blocker and plan again.'],
+  failed: ['danger', 'Failed', 'Check the logs of the node.'],
+  timeout: ['danger', 'Timed out', 'Its jobs did not finish in time.'],
+  'rolled-back': ['warn', 'Rolled back', 'It runs its previous version again.'],
+  cancelled: ['neutral', 'Cancelled'],
 };
 
 /**
- * @param {{row:NodeStep,version:string,selectable:boolean,stopped:boolean,change:(action:string,node:string)=>Promise<void>}} props - Node progress
+ * How a node stands in the rollout, and what helps when it cannot go on.
+ * @param {NodeStep} row - The node
+ * @param {{version:string,busy:boolean,stopped:boolean}} rollout - Target and stage
+ * @returns {[Tone, string, string?]} Tone, words and advice
  */
-const ClusterRow = ({ row, version, selectable, stopped, change }) => {
-  const missing = ['unknown', 'unavailable'].includes(row.channel);
-  const [tone, reason] = states[row.state] ?? ['neutral', row.state];
-  let detail = row.detail || reason;
-  const skipped = stopped && row.state === 'waiting';
-  if (skipped) {
-    detail = row.detail || 'The rollout ended before this node started.';
-  } else if (row.state === 'waiting') {
-    if (row.from === version) {
-      detail =
-        'Already at the target version. Waiting for primary health checks only.';
-    } else if (missing) {
-      detail = channels[row.channel];
-    }
+const nodeState = (row, { version, busy, stopped }) => {
+  if (row.state !== 'waiting') {
+    return STATES[row.state] ?? ['neutral', sentenceCase(row.state)];
   }
+  if (row.from === version && !busy) {
+    return STATES.current;
+  }
+  if (row.from !== version && Object.hasOwn(NO_INSTALLER, row.channel)) {
+    return ['warn', 'Needs setup', NO_INSTALLER[row.channel]];
+  }
+  if (stopped) {
+    return ['neutral', 'Not started'];
+  }
+  return busy ? STATES.waiting : ['warn', 'Update available'];
+};
+
+/**
+ * @param {{row:NodeStep,version:string,selectable:boolean,busy:boolean,stopped:boolean,change:(action:string,node:string)=>Promise<void>}} props - Node progress
+ */
+const ClusterRow = ({ row, version, selectable, busy, stopped, change }) => {
+  const [tone, label, advice] = nodeState(row, { version, busy, stopped });
   return html`<li>
     <strong>${row.name}</strong>
-    <span class="version">${row.from}</span>
-    <div class="row control-row wrap">
-      <${Badge}
-        tone=${missing && row.from !== version ? 'warn' : 'neutral'}
-        detail=${channels[row.channel]}
-        >${row.channel}<//
-      >
-      <${Badge} tone=${tone} detail=${detail}
-        >${skipped ? 'not started' : row.state}<//
-      >
-    </div>
+    <span class="version">${row.state === 'healthy' ? version : row.from}</span>
+    <div class="row"><${Badge} tone=${tone}>${label}<//></div>
     ${
       selectable &&
-      row.state === 'waiting' &&
+      canStart(row) &&
       html`<${ActionButton}
         class="small"
         label=${`Update ${row.name}`}
@@ -196,5 +255,6 @@ const ClusterRow = ({ row, version, selectable, stopped, change }) => {
       >`
     }
     ${row.detail && html`<span role="alert" class="small">${row.detail}</span>`}
+    ${!row.detail && advice && html`<span class="muted small cluster-advice">${advice}</span>`}
   </li>`;
 };

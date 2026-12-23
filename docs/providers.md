@@ -21,13 +21,27 @@ and a destructive command.
 
 Read-only reviews of a parent Git job require Linux bubblewrap. Run `vespiary doctor`
 to check namespace support. Providers run in a writable export of the parent commit.
-The checkout and host files outside scratch are mounted read-only. Codex uses
-`workspace-write` with scratch as its only extra writable root. Claude receives
-`CLAUDE.md` and `.claude/CLAUDE.md` from the export when present. Node logins keep
-their existing home on non-isolated nodes. Managed accounts use a private
+The checkout and host files outside scratch are mounted read-only, and processes
+outside the sandbox cannot be signaled from it. Managed accounts use a private
 [copy of their login files](#logins-that-jobs-share) in scratch. Temporary files and
 the npm cache stay in scratch. See [review dependencies](design/project-sources.md)
 for the opt-in install.
+
+The project's setup command runs first, with a home of its own. It can write only there
+and in the export. When all of its processes have ended, the reviewer's CLI starts with an
+empty home and empty configuration folders. Checks that need what setup installed in its
+home find it under `$VESPIARY_SETUP_HOME`.
+
+A reviewed commit does not instruct its own reviewer. Vespiary takes `CLAUDE.md`, `AGENTS.md`
+and the other files and folders that agent CLIs load by themselves (`.claude`, `.codex`,
+`.opencode`, `.mcp.json`, `.github/copilot-instructions.md` and the like) out of the export
+and puts the texts of the default branch there (instructions, rules and skills), from the commit
+where the work left it. Settings, hooks, MCP servers and plugins stay out, as they can start
+programs of the reviewed commit. Without such a commit the reviewer gets none, nor in a project
+that has no default branch set (`vespiary projects set <name> branch main`). A project on a
+file server gets those of its last pull. A file that the instructions refer to is the reviewed
+one. The checkout keeps the reviewed versions, so the reviewer can still read them as files
+under review.
 
 Pick a provider per role, and a model with `provider:model`:
 
@@ -57,6 +71,11 @@ Claude Code accepts `--effort` with `low`, `medium`, `high`, `xhigh` or `max` on
 supported models. Codex accepts `low`, `medium` or `high` through
 `-c model_reasoning_effort="high"`. **Provider default** leaves the flag unset when
 no preference applies. Other providers have no effort control.
+
+An empty choice names what it stands for. **Swarm default**, **Project default** or **Node default**
+shows the model or effort those settings give. **Provider default** shows the model in the
+provider's settings, else the one its CLI reported in its last run without a chosen model, on the
+chosen account if it ran there.
 
 ## Accounts
 
@@ -347,7 +366,7 @@ pointing `--url` at it or running the command there.
 | Grok        | `device` (`grok login --device-auth`)                                | Open the link and enter the code                                 |
 | Copilot     | `device` (`copilot login --device-code`)                             | Open the link and enter the code                                 |
 | OpenCode    | None: its login is an interactive provider picker, per OS user       | Run `opencode auth login` on the node (`accounts login --print`) |
-| Perplexity  | None: API keys only                                                  | Add an API key account                                           |
+| Perplexity  | None: API keys only                                                  | [Create and test a project key](providers-perplexity.md)         |
 
 Codex's device code login must be turned on in your ChatGPT security settings, or by a workspace
 admin, or the sign-in fails with a message saying so. Claude Code's and Codex's flows were checked
@@ -534,8 +553,8 @@ checked with that CLI against a local mock server.
 
 ## Perplexity
 
-Perplexity runs through OpenCode, so install OpenCode. What a job can do depends on the model,
-because Perplexity has two APIs:
+Perplexity runs through OpenCode. Enable it and [create and test an API key](providers-perplexity.md)
+before running a job. What a job can do depends on the model:
 
 - **Sonar** models (`sonar`, `sonar-pro`, `sonar-reasoning-pro`, `sonar-deep-research`; the default
   is `sonar-pro`) answer from web search and **cannot call tools**: no file edits, commands or MCP
@@ -547,7 +566,6 @@ because Perplexity has two APIs:
   `perplexity/sonar*` goes to the Agent API.
 
 ```sh
-vespiary accounts add perplexity --api-key -
 vespiary queue add -p web --provider perplexity --mode ro "Summarize the breaking changes in ..."
 vespiary config set providers.perplexity.model anthropic/claude-sonnet-5   # Agent API
 ```
@@ -681,6 +699,65 @@ with `settings.baseURL`, and MLX as an OpenAI-compatible provider) was checked a
 `@opencode/cli` 2.6.1 binary and covered by tests with fake servers. A run against a real Ollama
 (at its default URL and a custom one) and a real `mlx_lm.server` on Apple silicon, with tool calls
 and Vespiary's MCP server, has not been done yet: report what you find.
+
+### Whose server is used
+
+Any local user can listen on a free port, so Vespiary looks at who runs the server at
+`providers.<id>.url` before it uses one on this machine. It uses a server run by:
+
+- `root`, which includes a container whose port Docker publishes ([one
+  exception](#roots-servers-while-smc-is-loaded))
+- `ollama`, the user of Ollama's own service
+- the user the daemon runs as
+- the user you name in `providers.<id>.serverUser`
+
+An Ollama installed as a service needs no setting. If you start the server as yourself while the
+daemon runs as `vespiary`, name yourself:
+
+```sh
+vespiary config set providers.ollama.serverUser anna
+```
+
+Each satellite has its own settings, so run this on the machine with the server. Until then the
+provider shows **Server not used** with the reason, `vespiary doctor` warns, the node takes no jobs
+for it, and memories are ranked by words. Never name the user your jobs or runners work as. Vespiary
+refuses the [agent user](security.md#agent-user) there.
+
+Linux tells the owner of every connection. On macOS a daemon that is not root sees only its own
+user's servers, and on Windows it sees none. The same is true on Linux of a server outside this
+system, such as one on Windows under WSL. For those, `*` accepts whoever listens there. Set it only
+if every local user may read the prompts and memories. A server on another machine is one you chose
+by its URL, so its user is not checked.
+
+Vespiary reads `http://localhost` as `http://127.0.0.1`, for OpenCode too, because `localhost` can
+mean two addresses. For a server that listens only on IPv6, write `http://[::1]:11434`. Any other
+name can have two addresses as well, so for a server on the same machine write the address and not
+the name.
+
+OpenCode connects to the server by itself, so Vespiary looks before it prepares a job, once more
+right before it starts the job, and before each orchestrator start, headless turn and message typed
+for the orchestrator. If nothing answers, or the server is not one Vespiary uses, the job goes back
+to the queue and the orchestrator waits.
+
+#### Root's servers while SMC is loaded
+
+SMC is a protocol for special network cards. While the Linux kernel has its `smc` module loaded, its
+list of connections does not reliably tell root's servers from others. Vespiary then does not use a
+server that seems to be root's, such as a container's published port, and says so. The servers of
+`ollama`, the daemon's user and a user you name are not affected. If nothing on the machine uses
+SMC, keep the module out and unload it. If it does not unload, restart the machine:
+
+```sh
+echo "install smc /bin/false" | sudo tee /etc/modprobe.d/no-smc.conf
+sudo modprobe -r smc
+```
+
+#### Going back to an older version
+
+Before you go back to a version older than 0.3.0-rc.6, remove the settings with
+`vespiary config unset providers.ollama.serverUser` and
+`vespiary config unset providers.mlx.serverUser`. An older version does not know them and uses the
+defaults for all providers instead.
 
 ## Versions
 

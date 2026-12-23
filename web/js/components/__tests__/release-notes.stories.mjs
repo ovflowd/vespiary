@@ -113,6 +113,10 @@ export const UpdateWithNotes = {
     await expect(note.tagName).toBe('STRONG');
     await expect(canvas.queryByText('1.4.0')).toBeNull();
     await expect(canvas.queryByText('Current')).toBeNull();
+    const opened = await canvas.findByRole('dialog');
+    const dialog = within(opened);
+    await expect(dialog.getAllByRole('heading')[0]).toHaveFocus();
+    await userEvent.tab();
     await expect(canvas.getByRole('button', { name: 'Close' })).toHaveFocus();
     await userEvent.tab();
     await expect(

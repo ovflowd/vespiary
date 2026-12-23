@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { isVespiaryError } from '#core/errors.mjs';
+import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { VERSION } from '#core/version.mjs';
 import { ownJobCapacity } from '#executor/capacity.mjs';
 
@@ -32,13 +33,15 @@ import { tunnelTimings } from './tunnel-settings.mjs';
 const FORGOTTEN = new Set(['E_NOT_FOUND', 'E_FORBIDDEN']);
 
 /**
- * Registers this node on the primary.
+ * Registers this node on the primary and takes the name it gets there, which
+ * differs from the configured one when that means another node.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RemoteQueueClient} client - The primary's client
+ * @param {Logger} log - The satellite's logger
  * @returns {Promise<string>} The primary's instance name
  */
-const joinPrimary = async (ctx, client) => {
+const joinPrimary = async (ctx, client, log) => {
   const { cluster } = ctx.config;
   // Older primaries reject unknown fields in the join body.
   if (cluster.nameFromHost && client.supports(NODE_NAME_FEATURE) === null) {
@@ -61,10 +64,17 @@ const joinPrimary = async (ctx, client) => {
     ...details,
   });
 
-  if (cluster.nameFromHost && result.node.name !== cluster.nodeName) {
+  // The name is for people: an answer without one must not keep the node out.
+  const given = result.node?.name;
+
+  if (given && given !== cluster.nodeName) {
+    if (!cluster.nameFromHost && !sameNodeName(given, cluster.nodeName)) {
+      log.warn({ asked: cluster.nodeName, name: given }, NAME_NOT_GIVEN);
+    }
+
     const local = await ctx.services.nodes.register({
       id: ctx.nodeId,
-      name: result.node.name,
+      name: given,
       role: 'satellite',
       ...details,
     });
@@ -231,7 +241,7 @@ export const createSatelliteAgent = (ctx, options) => {
   const round = async () => {
     try {
       if (!joined) {
-        const instance = await joinPrimary(ctx, client);
+        const instance = await joinPrimary(ctx, client, log);
 
         joined = true;
         log.info({ primary: client.baseUrl, instance }, 'joined the primary');

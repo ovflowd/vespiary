@@ -449,13 +449,20 @@ export const removeAccount = async (deps, idOrLabel, options) => {
   }
 
   await deps.tx.run(async () => {
-    await deps.store.run('DELETE FROM git_accounts WHERE id = ?', [account.id]);
+    // Another server may have changed the credential since the row was read.
+    const removed = await deps.store.get(
+      'DELETE FROM git_accounts WHERE id = ? RETURNING secret_ref',
+      [account.id]
+    );
+    if (removed?.secret_ref) {
+      await deps.secretsService.release(refToId(String(removed.secret_ref)), {
+        table: 'git_accounts',
+        id: account.id,
+      });
+    }
     await forgetIntegration(deps, account.id);
     await changed(deps, 'account', account.id);
   });
-  if (account.secretRef) {
-    await deps.secretsService.release(refToId(account.secretRef));
-  }
 };
 
 /**

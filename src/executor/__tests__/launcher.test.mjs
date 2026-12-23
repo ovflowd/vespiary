@@ -107,7 +107,9 @@ describe('job git configuration', () => {
           code: 'ENOENT',
         });
       }
-      assert.equal(env.GIT_CONFIG_COUNT, '8');
+      assert.equal(env.GIT_CONFIG_COUNT, '9');
+      assert.equal(env.GIT_CONFIG_KEY_8, 'rerere.enabled');
+      assert.equal(env.GIT_CONFIG_VALUE_8, 'false');
       assert.equal(env.GIT_CONFIG_KEY_7, 'core.hooksPath');
       assert.equal(env.GIT_CONFIG_VALUE_7, '/dev/null');
       assert.equal(env.GIT_CONFIG_VALUE_0, 'false');

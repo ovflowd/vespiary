@@ -74,4 +74,48 @@ describe('metrics module', () => {
     assert.deepEqual(body.processes.jobs, []);
     assert.ok(Array.isArray(body.usage.day));
   });
+
+  it('asks for a token on loopback too once the instance has a public address', async () => {
+    await using daemon = await startTestDaemon({
+      modules: [
+        createMetricsModule({
+          collect: async () => HOST,
+          orchestratorPid: async () => null,
+        }),
+      ],
+    });
+    const { settings, tokens } = daemon.services;
+    /**
+     * The status `/metrics` answers this host with.
+     *
+     * @param {string} [token] - A read token
+     * @returns {Promise<number>} The status
+     */
+    const scrape = async token => {
+      const response = await daemon.httpFetch('/metrics', { token });
+      await response.body?.cancel();
+
+      return response.status;
+    };
+    /** @type {['instance' | 'dashboard', Record<string, unknown>, number][]} */
+    const cases = [
+      ['dashboard', { origins: ['http://localhost:7700'] }, 200],
+      ['dashboard', { origins: ['https://hive.example'] }, 401],
+      ['dashboard', { origins: [] }, 200],
+      ['instance', { publicUrl: 'http://127.0.0.1:7700' }, 200],
+      ['instance', { publicUrl: 'https://hive.example/base' }, 401],
+    ];
+
+    for (const [section, patch, status] of cases) {
+      await settings.update(section, patch);
+      const answer = await scrape();
+      assert.equal(answer, status, JSON.stringify(patch));
+    }
+
+    const { token } = await tokens.create({ label: 'prom', role: 'observer' });
+    const withToken = await scrape(token);
+    assert.equal(withToken, 200);
+    const overSocket = await daemon.adminFetch('/metrics');
+    assert.equal(overSocket.status, 200);
+  });
 });

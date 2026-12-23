@@ -212,11 +212,17 @@ const Preview = ({ group, names, wake }) => {
     <${TruncatedText} text=${label} detail=${subject || undefined}
       ><a href=${href('/alerts')}>${label}</a><//
     >
-    ${job && html`<a href=${href(jobPath(job))} aria-label=${subject ? `${kind}: ${subject}` : undefined}><${Badge}>${kind}<//></a>`}
-    <span class="muted"><${Time} at=${event.at} /></span>
+    <span class="alert-meta small muted"
+      >${job && html`<a class="truncate" href=${href(jobPath(job))}>${subject || kind}</a> · `}<${Time}
+        at=${event.at}
+        compact
+    /></span>
     <${Action} group=${group} bulk=${bulk} wake=${wake} />
   </li>`;
 };
+
+/** How many alerts the Overview shows. */
+const PREVIEWS = 5;
 
 /** What an empty list says, by filter.
  * @type {Map<string,string>} */
@@ -310,6 +316,24 @@ function useDismissal(rows, dismiss) {
   };
 }
 
+/** The card's name and how many alerts wait for somebody.
+ * @param {{groups:AlertGroup[]}} props - Every alert */
+const Title = ({ groups }) => {
+  const waiting = groups.filter(needsAction).length;
+  return html`<span>Alerts</span
+    >${waiting > 0 && html`<${Badge}>${waiting}<//>`}`;
+};
+
+/** The way from the Overview to the page of alerts.
+ * @param {{groups:AlertGroup[],visible:AlertGroup[]}} props - Every alert and those the filter shows */
+const MoreAlerts = ({ groups, visible }) => {
+  const open = groups.filter(g => !g.resolved).length;
+  const all = open > Math.min(visible.length, PREVIEWS);
+  return html`<footer class="card-more">
+    <a href=${href('/alerts')}>${all ? `View all ${open}` : 'Open alerts'}</a>
+  </footer>`;
+};
+
 /** @param {{events:LiveEvent[],names:Names,full?:boolean,dismiss?:(ids:number[])=>Promise<void>}} props - Scoped events, display names and what an owner may do */
 export const Alerts = ({ events, names, full = false, dismiss }) => {
   const [filter, setFilter] = useState(full ? 'All' : 'Needs action');
@@ -329,20 +353,20 @@ export const Alerts = ({ events, names, full = false, dismiss }) => {
   );
   return html`<${Card}
     class=${full ? 'alerts filter-header' : 'alerts alert-preview'}
-    title=${html`<span>Alerts</span><${Badge}>${groups.filter(needsAction).length}<//>`}
+    title=${html`<${Title} groups=${groups} />`}
     actions=${full && html`<${FilterChips} label="Filter alerts" chips=${['All', 'Needs action', 'Info', 'History'].map(value => ({ value, label: value }))} value=${filter} onChange=${setFilter} />`}
   >
     ${full ? html`<label>Search alerts<input type="search" value=${query} onInput=${(/** @type {any} */ e) => search(e.currentTarget.value)} /></label>` : null}
     ${bar}${
       visible.length
         ? html`<ul class=${history ? 'alert-list history' : 'alert-list'}>
-            ${full ? visible.map(group => html`<${Row} check=${check?.(group)} key=${group.key} group=${group} names=${names} wake=${wake} />`) : visible.slice(0, 5).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} wake=${wake} />`)}
+            ${full ? visible.map(group => html`<${Row} check=${check?.(group)} key=${group.key} group=${group} names=${names} wake=${wake} />`) : visible.slice(0, PREVIEWS).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} wake=${wake} />`)}
           </ul>`
-        : html`<p class="muted">
+        : html`<p class=${full ? 'muted' : 'muted small'}>
             ${(!query && empty.get(filter)) || 'No alerts match this filter.'}
           </p>`
     }
-    ${full ? null : html`<footer class="small"><a href=${href('/alerts')}>View all ${groups.filter(g => !g.resolved).length}</a></footer>`}
+    ${full ? null : html`<${MoreAlerts} groups=${groups} visible=${visible} />`}
     ${dialog}
   <//>`;
 };

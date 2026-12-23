@@ -8,16 +8,18 @@ import { validateProviderRoles } from '../roles.mjs';
 describe('settings validation', () => {
   it('rejects an orchestrator provider that cannot orchestrate', () => {
     const all = defaultSettings();
+    all.providers.perplexity.enabled = true;
     all.orchestrator.provider = 'perplexity';
     all.orchestrator.model = 'sonar-pro';
     assert.match(
       validateProviderRoles('orchestrator', all) ?? '',
-      /^orchestrator: /
+      /^orchestrator: .*cannot call tools/
     );
   });
 
   it('rejects an extra orchestrator whose provider cannot orchestrate', () => {
     const all = defaultSettings();
+    all.providers.perplexity.enabled = true;
     all.orchestrator.instances = [
       {
         id: 'night',
@@ -30,7 +32,7 @@ describe('settings validation', () => {
     ];
     assert.match(
       validateProviderRoles('orchestrator', all) ?? '',
-      /^orchestrator\.instances\[night\]: /
+      /^orchestrator\.instances\[night\]: .*cannot call tools/
     );
     all.orchestrator.instances[0] = {
       ...all.orchestrator.instances[0],

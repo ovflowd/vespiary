@@ -17,6 +17,28 @@ export const truncate = (text, limit) =>
   text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 
 /**
+ * What JSON leaves as it is but a reader may take for a line break, not see, or
+ * see in another order: control, separator, bidi and invisible characters.
+ */
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
+
+/**
+ * Text somebody else wrote as a JSON string on one line, for a prompt or an
+ * answer that an agent reads. The text can neither end its quotes nor pass for
+ * a line around them, and `JSON.parse` gives it back unchanged.
+ *
+ * @param {string | object} value - The text, or a record that holds some
+ * @returns {string} One line of JSON
+ */
+export const quoteData = value =>
+  JSON.stringify(value).replaceAll(UNSEEN, char =>
+    Array.from(
+      { length: char.length },
+      (_, index) => `\\u${char.charCodeAt(index).toString(16).padStart(4, '0')}`
+    ).join('')
+  );
+
+/**
  * Names by id, for showing references to projects, people or accounts.
  *
  * @param {Array<{ id: string, name: string }>} items - Entities with a name

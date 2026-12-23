@@ -2,22 +2,26 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { delayText } from '../../components/chat/waiting.mjs';
-import { ApiError } from '../api.mjs';
+import { api, ApiError } from '../api.mjs';
 import {
+  chatError,
   chatLoadError,
+  chatLoading,
+  chatMessages,
   chatPaste,
   clampWidth,
   dayLabel,
+  loadChat,
   matchCommands,
   mergeMessages,
   MIN_WIDTH,
   plainText,
   rateLimitText,
   sameDay,
-  sentence,
   shortcutLabel,
 } from '../chat.mjs';
 import { unreadOf } from '../conversation.mjs';
+import { sentence } from '../format.mjs';
 
 /** @import { ChatMessage } from '../../types.d.ts' */
 
@@ -180,6 +184,36 @@ describe('chat copy', () => {
     assert.match(String(chatLoadError(follower)?.message), /cluster leader/);
     assert.equal(chatLoadError(other), other);
     assert.equal(chatLoadError(null), null);
+  });
+
+  it('keeps loading, without an error, while the node still starts', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const starting = new ApiError(503, 'E_UNAVAILABLE', 'starting', {
+      retryAfterSec: 2,
+    });
+    let asked = 0;
+    t.mock.method(api, 'get', async () => {
+      asked += 1;
+      if (asked < 3) {
+        throw starting;
+      }
+      return { messages: [message(1)], readId: 1, unread: 0 };
+    });
+    const loaded = loadChat();
+    for (let wait = 0; wait < 2; wait += 1) {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(chatLoading.value, true);
+      assert.equal(chatError.value, null);
+      t.mock.timers.tick(2000);
+    }
+    await loaded;
+    assert.equal(asked, 3);
+    assert.equal(chatLoading.value, false);
+    assert.equal(chatError.value, null);
+    assert.deepEqual(
+      chatMessages.value.map(item => item.id),
+      [1]
+    );
   });
 
   it('says the shortcut as the keyboard does', () => {

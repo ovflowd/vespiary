@@ -1,8 +1,8 @@
-import { appendFile, chmod, mkdir, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { invalid, unavailable } from '#core/errors.mjs';
-import { readTextFile } from '#core/fs.mjs';
+import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 
 import { renderRunnerCredential, renderRunnerRun } from './claude/scripts.mjs';
@@ -21,6 +21,7 @@ import {
   SUBID_START,
 } from './constants.mjs';
 import { orchestratorOf, runnerLayout } from './manifest.mjs';
+import { requireOwnDir } from './own-dir.mjs';
 import {
   DOCKERD_USER_UNIT,
   renderDockerdUserUnit,
@@ -239,8 +240,9 @@ const userSteps = manifest => {
 };
 
 /**
- * The directories, with owners that keep the secret, the work orders and
- * each slot's MCP token apart.
+ * The directories, with owners that keep the work orders and each slot's
+ * MCP token apart. Each is made in a directory of root's. The daemon makes
+ * its own below its home.
  *
  * @param {RunnerManifest} manifest - The install
  * @param {InstallOptions} options - The install
@@ -265,10 +267,6 @@ const dirSteps = (manifest, options) => {
     dir(layout.orchestratorDir, daemon, orch, 0o2750),
     ...manifest.slots.map(slot =>
       dir(layout.slotConfig(slot.n), daemon, slot.user, 0o2750)
-    ),
-    dir(layout.secretsDir, daemon, daemon, 0o700),
-    ...manifest.kinds.map(kind =>
-      dir(join(layout.secretsDir, kind), daemon, daemon, 0o700)
     ),
   ];
 };
@@ -396,7 +394,7 @@ export const planRunnerInstall = (given, existing = null) => {
 const IDEMPOTENT = new Set(['useradd', 'groupadd', 'usermod']);
 
 /**
- * Runs an install plan as root.
+ * Runs an install plan as root, in directories that only root can change.
  *
  * @param {InstallStep[]} steps - The plan
  * @param {{ env: NodeJS.ProcessEnv, onStep?: (step: InstallStep) => void }}
@@ -419,9 +417,19 @@ export const runRunnerInstall = async (steps, options) => {
       continue;
     }
 
+    if (step.kind !== 'run') {
+      // Also one of root's that is there already is checked.
+      await requireOwnDir(
+        step.kind === 'dir' && step.owner === 'root'
+          ? step.path
+          : dirname(step.path)
+      );
+    }
+
     if (step.kind === 'write') {
       await mkdir(dirname(step.path), { recursive: true, mode: 0o755 });
-      await writeFile(step.path, step.content, { mode: step.mode });
+      // By a rename: a reset that runs now goes on reading the old script.
+      await writeFileAtomic(step.path, step.content, { mode: step.mode });
       await chmod(step.path, step.mode);
       continue;
     }

@@ -59,6 +59,8 @@ write_files:
       Wants=network-online.target
       [Service]
       User=coder
+      # Off, since nothing here needs it.
+      Environment=CODER_AGENT_DEBUG_ADDRESS=
       ExecStart=/opt/coder/init
       Restart=always
       RestartSec=10
@@ -68,6 +70,39 @@ write_files:
       SyslogIdentifier=coder-agent
       [Install]
       WantedBy=multi-user.target
+  # The VM's identity signs the Coder agent in, so only the system's own users (up to coder's 1000) reach these
+  # addresses: not vespiary, not vespiary-agent, not the subordinate ids of its containers. By uid, so the rule also
+  # covers what runs outside the units. DNS goes through systemd-resolved.
+  - path: /etc/vespiary/metadata.nft
+    permissions: "0644"
+    content: |
+      table inet vespiary_metadata
+      delete table inet vespiary_metadata
+      table inet vespiary_metadata {
+        chain output {
+          type filter hook output priority filter; policy accept;
+          meta skuid > 1000 ip daddr { 169.254.0.0/16, 100.100.100.200, 168.63.129.16 } reject
+          meta skuid > 1000 ip6 daddr { fe80::/10, fd00:ec2::254, fd20:ce::254, fd00:c1::a9fe:a9fe } reject
+        }
+      }
+  # Before the network and any user session, as nftables.service. No job starts without it.
+  - path: /etc/systemd/system/vespiary-metadata.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Keep Vespiary and its jobs from the cloud metadata service
+      Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/security.md#cloud-metadata
+      DefaultDependencies=no
+      Wants=network-pre.target
+      Before=network-pre.target shutdown.target vespiary.service vespiary-agent.socket
+      Conflicts=shutdown.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/vespiary/metadata.nft
+      [Install]
+      WantedBy=sysinit.target
+      RequiredBy=vespiary-agent.socket
   - path: /etc/vespiary/bootstrap.yaml
     permissions: "0644"
     encoding: b64
@@ -108,6 +143,7 @@ write_files:
       ProtectSystem=full
       ProtectKernelTunables=yes
       ProtectKernelModules=yes
+      IPAddressDeny=169.254.0.0/16 fe80::a9fe:a9fe/128 fd00:ec2::254/128 fd20:ce::254/128 fd00:c1::a9fe:a9fe/128 100.100.100.200/32 168.63.129.16/32
       ProtectControlGroups=yes
       ProtectClock=yes
       # No RestrictSUIDSGID=yes: the daemon sets the setgid bit on what it shares with
@@ -213,7 +249,8 @@ write_files:
       Environment=VESPIARY_HOME=/home/vespiary
       Environment=PATH=/home/vespiary/.local/bin:/home/vespiary/.opencode/bin:/usr/local/bin:/usr/bin:/bin
       Environment=NODE_ENV=production
-      ExecStart=/usr/local/bin/vespiary exec-wrapper --socket
+      ExecStart=/usr/bin/env node --disable-sigusr1 /usr/local/bin/vespiary exec-wrapper --socket
+      LimitCORE=0
       StandardInput=socket
       StandardOutput=journal
       StandardError=journal
@@ -225,6 +262,7 @@ write_files:
       ProtectSystem=full
       ProtectKernelTunables=yes
       ProtectKernelModules=yes
+      IPAddressDeny=169.254.0.0/16 fe80::a9fe:a9fe/128 fd00:ec2::254/128 fd20:ce::254/128 fd00:c1::a9fe:a9fe/128 100.100.100.200/32 168.63.129.16/32
       ProtectControlGroups=yes
       ProtectClock=yes
       RestrictRealtime=yes
@@ -232,7 +270,7 @@ write_files:
       InaccessiblePaths=-/home/vespiary/master.key -/home/vespiary/vespiary.db -/home/vespiary/vespiary.db-wal -/home/vespiary/vespiary.db-shm
       InaccessiblePaths=-/home/vespiary/config.yaml -/home/vespiary/run -/home/vespiary/executor -/home/vespiary/files -/home/vespiary/logs -/home/vespiary/orchestrator -/home/vespiary/accounts
       InaccessiblePaths=-/home/vespiary/.claude -/home/vespiary/.claude.json -/home/vespiary/.codex -/home/vespiary/.grok -/home/vespiary/.copilot -/home/vespiary/.config -/home/vespiary/.gitconfig -/home/vespiary/.git-credentials -/home/vespiary/.ssh -/home/vespiary/.gnupg -/home/vespiary/.npmrc -/home/vespiary/.bashrc -/home/vespiary/.profile
-      InaccessiblePaths=-/run/vespiary-agent
+      InaccessiblePaths=-/run/vespiary-agent -/run/dbus
       ReadOnlyPaths=-/home/vespiary/.local -/home/vespiary/.opencode
   # deploy/apparmor/bwrap: Ubuntu 24.04 lets only programs with an AppArmor profile create user namespaces, and
   # bubblewrap, Codex's sandbox, needs them.
@@ -261,7 +299,7 @@ write_files:
 runcmd:
   # bubblewrap is Codex's sandbox; xz-utils unpacks Node.js, and Node.js 26 needs libatomic1.
   - DEBIAN_FRONTEND=noninteractive apt-get update
-  - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git libatomic1 openssh-client tmux xz-utils
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git libatomic1 nftables openssh-client tmux xz-utils
   # Loads the bwrap profile where the kernel restricts user namespaces through AppArmor; elsewhere it is not needed.
   - |
     if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && command -v apparmor_parser >/dev/null 2>&1; then
@@ -288,6 +326,7 @@ runcmd:
   # names the version, so latest gets both files from one release. main is packed from a clone instead.
   - |
     set -eu
+    export NODE_DISABLE_COMPILE_CACHE=1
     version='${vespiary_version}'
     releases=https://github.com/ovflowd/vespiary/releases
     work=$(mktemp -d)
@@ -326,6 +365,8 @@ runcmd:
       /usr/local/bin/vespiary install gpu --user vespiary-agent --docker rootful || echo "vespiary install gpu failed"
       modprobe nvidia || true
     fi
+  # Go on without the rule: the daemon starts, and the dashboard can say why no job does.
+  - systemctl enable --now vespiary-metadata || set +e
   # Standalone installers need the owner socket for their terms challenges.
   - systemctl daemon-reload
   - systemctl enable --now vespiary-agents.slice vespiary-agent.socket vespiary-memory.socket
@@ -344,6 +385,6 @@ runcmd:
     if [ "${runner_instances}" -gt 0 ]; then
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends polkitd uidmap
       [ -n "${accept_terms}" ] || exit 1
-      npm install --global --prefix /opt/vespiary-runner-cli --no-fund --no-audit '@anthropic-ai/claude-code@${runner_version}'
+      NODE_DISABLE_COMPILE_CACHE=1 npm install --global --prefix /opt/vespiary-runner-cli --no-fund --no-audit '@anthropic-ai/claude-code@${runner_version}'
       VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary install runners ${accept_terms} --instances "${runner_instances}" --root /home/vespiary-runners --vespiary-home /home/vespiary --binary /opt/vespiary-runner-cli/bin/claude
     fi

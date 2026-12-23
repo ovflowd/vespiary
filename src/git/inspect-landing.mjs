@@ -3,6 +3,7 @@ import { git } from '#executor/git.mjs';
 
 import { landingTip, landingUnits } from './batch.mjs';
 import { access, fetchHistory, readBase } from './land.mjs';
+import { answered, askLater } from './landing-pause.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { transient } from './queue-retry.mjs';
 import { assertParts, candidateOf, includesCommit } from './reviewed-range.mjs';
@@ -79,9 +80,17 @@ export async function inspectCandidate(ctx, project, lane, entry) {
  * @returns {Promise<string|undefined>} Why the batch does not count as landed */
 async function incomplete(ctx, project, options, { lane, entry }) {
   const { mergeMethod } = await policyFor(ctx, project);
-  const parts = landingUnits(lane, entry).map(item =>
-    candidateOf(item, mergeMethod)
-  );
+  const parts = [];
+  for (const item of landingUnits(lane, entry)) {
+    // The settings can have changed since the integration.
+    const job = await ctx.services.jobs
+      .get(item.integration ?? '')
+      .catch(() => null);
+    const method = job?.metadata.mergeMethod;
+    parts.push(
+      candidateOf(item, typeof method === 'string' ? method : mergeMethod)
+    );
+  }
   const push = {
     expected: entry.base ?? '',
     head: landingTip(lane, entry).candidate ?? '',
@@ -102,7 +111,7 @@ async function incomplete(ctx, project, options, { lane, entry }) {
  * @param {Project} project - Pinned remote
  * @param {Lane} lane - Protected branch
  * @param {Entry} entry - Landing with a marker from an earlier process
- * @returns {Promise<string|undefined>} Remote tip that contains it. An unreachable remote rejects, so the next pass asks again. */
+ * @returns {Promise<string|null|undefined>} Remote tip that contains it, or null to ask an unreachable remote again after a pause */
 export async function confirmLanding(ctx, project, lane, entry) {
   try {
     const doubtful = { ...entry, state: 'unknown: verify', prove: true };
@@ -112,13 +121,19 @@ export async function confirmLanding(ctx, project, lane, entry) {
       lane,
       doubtful
     );
+    answered(entry);
     return outcome === 'not-landed' ? undefined : tip;
   } catch (error) {
     // Only the text tells an outage from an expired sign-in, which needs a
     // person and so the alert.
-    if (transient(error) && transient(String(error))) {
-      throw error;
+    if (
+      transient(error) &&
+      transient(String(error)) &&
+      askLater(entry, error, ctx.clock.now())
+    ) {
+      return null;
     }
+    answered(entry);
     ctx.log.warn({ err: error, job: entry.id }, 'Cannot confirm a landing');
   }
 }

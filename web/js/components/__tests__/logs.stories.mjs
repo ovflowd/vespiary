@@ -68,6 +68,40 @@ const entries = [
     at: Date.now() - 4 * MINUTE,
     data: { result: 'passed', checks: 4 },
   },
+  {
+    id: 'e1',
+    source: 'event',
+    type: 'job.requeued',
+    category: 'jobs',
+    level: 'info',
+    subject: { kind: 'job', id: first },
+    nodeId: 'n_0000000000000000000001',
+    at: Date.now() - 5 * MINUTE,
+    data: { by: `token:job ${second}`, reason: 'resume' },
+  },
+  {
+    id: 'a0',
+    source: 'audit',
+    type: 'review.transition',
+    category: 'admin',
+    level: 'notice',
+    subject: { kind: 'target', id: second },
+    nodeId: null,
+    at: Date.now() - 6 * MINUTE,
+    actor: { name: 'review-autopilot', via: 'daemon' },
+    data: {},
+  },
+  {
+    id: 'e0',
+    source: 'event',
+    type: 'board.updated',
+    category: 'orchestrator',
+    level: 'info',
+    subject: null,
+    nodeId: 'n_0000000000000000000001',
+    at: Date.now() - 7 * MINUTE,
+    data: { by: 'token=[redacted]', length: 20 },
+  },
 ];
 
 const responses = new Map([
@@ -76,10 +110,7 @@ const responses = new Map([
     'projects',
     { projects: [{ id: 'p_0000000000000000000001', name: 'Dashboard' }] },
   ],
-  [
-    'nodes',
-    { nodes: [{ id: 'n_0000000000000000000001', name: 'ANGELTHESIS' }] },
-  ],
+  ['nodes', { nodes: [{ id: 'n_0000000000000000000001', name: 'office' }] }],
   [
     'jobs',
     {
@@ -119,7 +150,13 @@ export const Mixed = {
       canvasElement,
       canvas.getByRole('heading', { name: 'Logs' })
     );
-    const docs = await canvas.findByRole('link', { name: 'Update docs' });
+    // The severity it starts with leaves out only debug entries: no filter.
+    await expect(
+      canvasElement.querySelector('.filters-toggle')
+    ).toHaveTextContent(/^Filters$/);
+    const [docs] = await canvas.findAllByRole('link', {
+      name: 'Update docs',
+    });
     await expect(docs).toHaveAttribute('href', `#/jobs/${second}`);
     await expect(docs.parentElement).toHaveTextContent(
       'Repair login, Update docs'
@@ -130,11 +167,26 @@ export const Mixed = {
       )
     );
     await expect(canvasElement).toHaveTextContent(
-      'Repair login leased on ANGELTHESIS (attempt 1/3)'
+      'Repair login leased on office (attempt 1/3)'
     );
     await expect(canvasElement).toHaveTextContent(
       'Token “release” queued Repair login'
     );
     await expect(canvas.getByText('Plugin check')).not.toHaveAttribute('href');
+    for (const text of [
+      'Repair login · Resumed by Update docs',
+      'review-autopilot updated the review loop for Update docs',
+      'Board updated by a token',
+    ]) {
+      await expect(canvasElement).toHaveTextContent(text);
+    }
+    await expect(canvasElement.innerText).not.toMatch(
+      /redacted|unavailable|Untitled/
+    );
+    const list = /** @type {HTMLElement} */ (docs.closest('.table-wrap'));
+    await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    // The description links to the job already.
+    await expect(canvas.queryByRole('link', { name: 'Job leased' })).toBeNull();
+    await expect(canvasElement).not.toHaveTextContent(/job\.leased|n_0000/);
   },
 };

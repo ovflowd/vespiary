@@ -63,6 +63,10 @@ const agentKinds = () =>
       LOCAL_PROVIDER_IDS
     ).includes(adapter.id);
     const key = `providers.${adapter.id}.model`;
+    const flags =
+      adapter.id === 'perplexity'
+        ? '--api-key -'
+        : '--api-key - | --oauth-token - | --cli-login --login';
 
     return {
       kind: adapter.id,
@@ -70,7 +74,7 @@ const agentKinds = () =>
       label: adapter.label,
       add: local
         ? `vespiary config set ${key} <model>`
-        : `vespiary accounts add ${adapter.id} --api-key - | --oauth-token - | --cli-login --login`,
+        : `vespiary accounts add ${adapter.id} ${flags}`,
       argv: local ? ['config', 'set', key] : ['accounts', 'add', adapter.id],
       defaults: {},
       signIn: !local && adapter.login !== null,

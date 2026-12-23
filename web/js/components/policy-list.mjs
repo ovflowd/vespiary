@@ -1,12 +1,14 @@
-import { useContext, useRef, useState } from 'preact/hooks';
+import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
+import { sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { commandArgs, commandText } from '../lib/policy-draft.mjs';
+import { choiceName } from '../lib/setting-names.mjs';
 import { humanize } from '../lib/settings-labels.mjs';
 import { IconButton } from './buttons.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { ChipsField, SelectField, TextField } from './fields.mjs';
-import { Icon } from './icons.mjs';
+import { AddButton } from './schema-fields.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {{label:string, value:any, onChange:(next:any)=>void}} Editor */
@@ -95,7 +97,7 @@ const Member = ({ name, label, schema, value, onChange, optional }) => {
   if (schema.enum) {
     const choices = schema.enum.map((/** @type {string} */ key) => ({
       value: key,
-      label: humanize(key.replaceAll('-', ' ')),
+      label: choiceName(name, key),
     }));
     return html`<${SelectField}
       label=${label}
@@ -131,7 +133,7 @@ const Member = ({ name, label, schema, value, onChange, optional }) => {
 const RecordEditor = ({ label, schema, value, onChange, actions }) => {
   const scope = useContext(DraftFieldScope);
   return html`<fieldset class="policy-item">
-    <legend>${label}</legend>
+    <legend>${sentenceCase(label)}</legend>
     ${Object.entries(schema.properties).map(([name, child]) => {
       const optional =
         !schema.required?.includes(name) && child.default === undefined;
@@ -244,18 +246,40 @@ export const PolicyList = ({ name, schema, value, onChange, label }) => {
   />`;
 };
 
+/** Move focus from a removed row to the next one, or to the Add button.
+ * @param {number} count - Rows shown */
+const useRemovedFocus = count => {
+  const list = useRef(/** @type {HTMLElement|null} */ (null));
+  const removed = useRef(-1);
+  useLayoutEffect(() => {
+    if (removed.current < 0) {
+      return;
+    }
+    const rows = list.current?.children ?? [];
+    const next = rows[removed.current]?.querySelector('input, select, button');
+    removed.current = -1;
+    /** @type {HTMLElement|null|undefined} */ (next)?.focus();
+  }, [count]);
+  /** @param {number} index - Row about to go. The Add button follows the last */
+  const focusRow = index => {
+    removed.current = index;
+  };
+  return { list, focusRow };
+};
+
 /** @param {Omit<Editor, 'label'> & {name:string,schema:any}} props - Ordered policy records */
 const PolicyRows = ({ name, schema, value, onChange }) => {
   const scope = useContext(DraftFieldScope);
   const [kind, empty] = entries[name] ?? ['hook', { command: [] }];
   const full = value.length >= schema.maxItems;
   const { keys, remember } = useRowKeys(scope, value.length);
+  const { list, focusRow } = useRemovedFocus(value.length);
   /** @param {any} item - Newly added policy row */
   const add = item => {
     remember([...keys, `row-${++nextRowId}`]);
     onChange([...value, item]);
   };
-  return html`<div class="policy-list">
+  return html`<div class="policy-list" ref=${list}>
     ${value.map((/** @type {any} */ item, /** @type {number} */ index) => {
       const title = `${kind} ${index + 1}`;
       const key = keys[index];
@@ -267,6 +291,7 @@ const PolicyRows = ({ name, schema, value, onChange }) => {
       };
       /** Remove the row and its unfinished entries together. */
       const remove = () => {
+        focusRow(index);
         remember(keys.toSpliced(index, 1));
         row?.form.clearPending(row.path);
         onChange(value.toSpliced(index, 1));
@@ -307,14 +332,7 @@ const PolicyRows = ({ name, schema, value, onChange }) => {
 /** @param {{kind:string,full:boolean,empty:any,add:(item:any)=>void}} props - New list entries */
 const AddItem = ({ kind, full, empty, add }) => html`
   <div class="settings-line">
-    <button
-      class="small ghost"
-      type="button"
-      disabled=${full}
-      onClick=${() => add(empty)}
-    >
-      <${Icon} name="plus" />Add ${kind}
-    </button>
+    <${AddButton} disabled=${full} onClick=${() => add(empty)}>Add ${kind}<//>
     ${
       kind === 'check' &&
       html`<span class="small muted">Script examples</span> ${examples.map(

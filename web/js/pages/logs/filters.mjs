@@ -26,6 +26,9 @@ const RANGES = [
   { value: '30d', label: 'Last 30 days' },
 ];
 
+/** The severity the page starts with, which only leaves out debug entries. */
+const DEFAULT_LEVEL = 'info';
+
 /**
  * The filters in the page's query string.
  *
@@ -36,7 +39,7 @@ export const filtersOf = query => ({
   category: query.get('category') ?? '',
   level: LEVELS.includes(query.get('level') ?? '')
     ? /** @type {string} */ (query.get('level'))
-    : 'info',
+    : DEFAULT_LEVEL,
   q: query.get('q') ?? '',
   project: query.get('project') ?? '',
   node: query.get('node') ?? '',
@@ -102,7 +105,7 @@ const LEVEL_OPTIONS = LEVELS.map(level => {
 });
 
 /**
- * The filters above the log: category chips, then severity, search, project,
+ * The filters above the log: category chips, then search, severity, project,
  * node and time range.
  *
  * @param {{ filters: LogFilters, nodes: any[], projects: any[] }} props - The
@@ -114,7 +117,7 @@ export const LogFiltersBar = ({ filters, nodes, projects }) => {
     name => name !== 'admin' || isAdmin()
   );
 
-  return html`<div class="stack">
+  return html`<div class="stack log-filters">
     <${FilterChips}
       label="Category"
       value=${filters.category}
@@ -127,14 +130,17 @@ export const LogFiltersBar = ({ filters, nodes, projects }) => {
         })),
       ]}
     />
-    <${FilterBar} label="Log filters">
+    <${FilterBar}
+      label="Log filters"
+      active=${[filters.level !== DEFAULT_LEVEL, filters.project, filters.node, filters.since].filter(Boolean).length}
+    >
+      <${SearchField} value=${filters.q} />
       <${SelectField}
         label="Severity"
         value=${filters.level}
         onChange=${(/** @type {string} */ level) => setQuery({ level })}
         options=${LEVEL_OPTIONS}
       />
-      <${SearchField} value=${filters.q} />
       <${SelectField}
         label="Project"
         value=${filters.project}

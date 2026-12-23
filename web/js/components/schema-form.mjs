@@ -2,12 +2,13 @@ import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
+import { settingName } from '../lib/setting-names.mjs';
 import {
   HINTS,
-  humanize,
   isByteCount,
   MANAGED_ELSEWHERE,
 } from '../lib/settings-labels.mjs';
+import { IconButton } from './buttons.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { FieldRow } from './field-row.mjs';
 import { Fieldset, TextField } from './fields.mjs';
@@ -15,6 +16,7 @@ import { TargetFields } from './model-picker.mjs';
 import { modelSetting } from './model-settings.mjs';
 import { ProviderFallback } from './provider-fallback.mjs';
 import {
+  AddButton,
   BooleanField,
   BytesField,
   EnumField,
@@ -83,15 +85,6 @@ const unwrapNullable = schema => {
 
   return { schema, nullable: false };
 };
-
-/**
- * The hint of a setting: its explanation, if any, and its path.
- *
- * @param {string} path - Dotted settings path
- * @returns {Markup} The hint
- */
-const hintFor = path =>
-  html`${HINTS[path] ? html`${HINTS[path]} ` : null}<code>${path}</code>`;
 
 /**
  * The component that edits a value of this schema.
@@ -194,20 +187,24 @@ const Fallbacks = ({ value, onChange }) => {
   return html`<${Fieldset} legend="Fallbacks">
     ${rows.map(
       (target, index) =>
-        html`<${TargetFields}
-            target=${target}
-            onChange=${(/** @type {FallbackRow} */ next) => edit(rows.with(index, next))}
+        html`<div class="setting-item">
+          <div>
+            <${TargetFields}
+              target=${target}
+              onChange=${(/** @type {FallbackRow} */ next) => edit(rows.with(index, next))}
+            />
+          </div>
+          <${IconButton}
+            icon="trash"
+            label=${`Remove fallback ${index + 1}`}
+            onClick=${() => edit(rows.toSpliced(index, 1))}
           />
-          <button type="button" onClick=${() => edit(rows.toSpliced(index, 1))}>
-            Remove fallback ${index + 1}
-          </button>`
+        </div>`
     )}
-    <button
-      type="button"
+    <${AddButton}
       onClick=${() => edit([...rows, { provider: 'claude', effort: null }])}
+      >Add fallback<//
     >
-      Add fallback
-    </button>
   <//>`;
 };
 
@@ -299,6 +296,17 @@ const ObjectField = ({ path, label, schema, value, onChange }) =>
   <//>`;
 
 /**
+ * @param {string} [text] - A hint with commands between backticks
+ * @returns {Markup | undefined} The hint with its commands as code
+ */
+const withCode = text =>
+  text?.includes('`')
+    ? text
+        .split('`')
+        .map((part, index) => (index % 2 ? html`<code>${part}</code>` : part))
+    : text;
+
+/**
  * The editor of one setting, chosen by its schema.
  *
  * @param
@@ -309,7 +317,7 @@ const ObjectField = ({ path, label, schema, value, onChange }) =>
 const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
   const context = useContext(SchemaDraft);
   const fieldPath = context ? path.slice(context.root.length + 1) : path;
-  const label = humanize(name);
+  const label = settingName(path);
   const managed = MANAGED_ELSEWHERE[path];
   if (managed) {
     return html`<${Matched} path=${path}
@@ -318,6 +326,9 @@ const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
   }
 
   const { schema, nullable } = unwrapNullable(raw);
+  if (schema.minimum !== undefined && schema.minimum === schema.maximum) {
+    return null;
+  }
   const Field = fieldFor(schema, name, value);
 
   const entry = context && { form: context.form, path: fieldPath };
@@ -327,7 +338,7 @@ const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
         path=${path}
         name=${name}
         label=${label}
-        hint=${hintFor(path)}
+        hint=${withCode(HINTS[path])}
         schema=${schema}
         nullable=${nullable}
         value=${value}
@@ -380,25 +391,17 @@ function Commands({ value = [], onChange, hint }) {
                 required=${true}
                 onInput=${(/** @type {string} */ next) => replace(args.with(j, next))}
               />
-              ${j > 0 && html`<button type="button" onClick=${() => replace(args.toSpliced(j, 1))}>Remove argument</button>`}
+              <${IconButton}
+                icon="trash"
+                label=${j ? `Remove argument ${j}` : `Remove check ${i + 1}`}
+                onClick=${() => (j ? replace(args.toSpliced(j, 1)) : onChange(value.toSpliced(i, 1)))}
+              />
             <//>`
         )}
-        <div class="actions control-row">
-          <button type="button" onClick=${() => replace([...args, ''])}>
-            Add argument
-          </button>
-          <button
-            type="button"
-            onClick=${() => onChange(value.toSpliced(i, 1))}
-          >
-            Remove check
-          </button>
-        </div>
+        <${AddButton} onClick=${() => replace([...args, ''])}>Add argument<//>
       </div>`;
     })}
-    <button type="button" onClick=${() => onChange([...value, ['']])}>
-      Add check
-    </button><//
+    <${AddButton} onClick=${() => onChange([...value, ['']])}>Add check<//><//
   >`;
 }
 

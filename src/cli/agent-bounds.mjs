@@ -1,0 +1,161 @@
+import { appendFile, chmod, mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+
+import { UNIT_METADATA_DENY } from '#core/constants.mjs';
+import { pathExists, readTextFile, writeFileAtomic } from '#core/fs.mjs';
+import { runCommand } from '#core/process.mjs';
+
+import { AGENT_USER, ETC_DIR, SYSTEM_UNIT_DIR } from './constants.mjs';
+
+/** @import { ServiceOptions } from './types.d.ts' */
+
+const CRON_DENY = join(ETC_DIR, 'cron.deny');
+const AT_DENY = join(ETC_DIR, 'at.deny');
+
+/**
+ * Whether adding a name to cron's list changes nothing for anybody else.
+ * Without a list cron is open to every user on some distributions and to root
+ * alone on others. It is asked as `nobody`, whose processes the agent user
+ * cannot tamper with.
+ *
+ * @param {NodeJS.ProcessEnv} env - The environment the commands run in
+ * @returns {Promise<boolean>} True when there is a list, or cron is open
+ */
+const takesCronList = async env => {
+  const exists = await pathExists(CRON_DENY);
+  if (exists) {
+    return true;
+  }
+
+  const asked = await runCommand(
+    'setpriv',
+    [
+      '--reuid=nobody',
+      '--regid=65534',
+      '--clear-groups',
+      '--',
+      'crontab',
+      '-l',
+    ],
+    { env }
+  );
+
+  return asked.code === 0 || /no crontab for/i.test(asked.stderr);
+};
+
+/**
+ * Adds the agent user to a list of users, once.
+ *
+ * @param {string} file - The list, one name a line
+ * @returns {Promise<void>}
+ */
+const listAgentUser = async file => {
+  const current = await readTextFile(file);
+  const text = current ?? '';
+  if (text.split('\n').includes(AGENT_USER)) {
+    return;
+  }
+
+  const start = text === '' || text.endsWith('\n') ? '' : '\n';
+  await appendFile(file, `${start}${AGENT_USER}\n`);
+  if (current === null) {
+    // `crontab` ignores a list its user cannot read.
+    await chmod(file, 0o644);
+  }
+};
+
+/**
+ * Keeps the agent user from cron and `at`, so that the limits of its slice
+ * cover all it starts. `at` without a list is root's alone, and a new one
+ * would open it to everybody else, so none is made.
+ *
+ * @param {NodeJS.ProcessEnv} env - The environment the commands run in
+ * @returns {Promise<string[]>} Hints for the admin
+ */
+const denyScheduledJobs = async env => {
+  const cron = await takesCronList(env);
+  if (cron) {
+    await listAgentUser(CRON_DENY);
+  }
+
+  const at = await pathExists(AT_DENY);
+  if (at) {
+    await listAgentUser(AT_DENY);
+  }
+
+  const old = await runCommand('crontab', ['-l', '-u', AGENT_USER], { env });
+
+  return old.code === 0
+    ? [
+        `${AGENT_USER} has a crontab, which Vespiary never makes: look at it with crontab -l -u ${AGENT_USER}, remove it with crontab -r -u ${AGENT_USER}`,
+      ]
+    : [];
+};
+
+/**
+ * Puts the metadata line on the agent user's slice, where its own service
+ * manager and rootless Docker run. systemd applies it to what starts there
+ * from then on.
+ *
+ * @param {string} uid - The agent user's uid
+ * @param {NodeJS.ProcessEnv} env - The environment systemctl runs in
+ * @returns {Promise<string[]>} A hint about what already runs there
+ */
+const closeSlice = async (uid, env) => {
+  const file = join(SYSTEM_UNIT_DIR, `user-${uid}.slice.d`, 'vespiary.conf');
+  const text = `[Slice]\n${UNIT_METADATA_DENY}\n`;
+  const previous = await readTextFile(file);
+  if (previous === text) {
+    return [];
+  }
+
+  await mkdir(dirname(file), { recursive: true, mode: 0o755 });
+  await writeFileAtomic(file, text, { mode: 0o644 });
+
+  const manager = `user@${uid}.service`;
+  const running = await runCommand('systemctl', ['is-active', manager], {
+    env,
+  });
+
+  return running.code === 0
+    ? [
+        `on a cloud machine, what ${AGENT_USER} already runs, such as its rootless Docker and containers, reaches the metadata service until systemctl restart ${manager}, which restarts them`,
+      ]
+    : [];
+};
+
+/**
+ * Bounds what the agent user starts outside a job's unit: its own service
+ * manager and rootless Docker through its slice, and cron and `at`. Needs
+ * root, and does nothing until the user exists.
+ *
+ * @param {Pick<ServiceOptions, 'scope' | 'env'>} options - The install
+ * @returns {Promise<string[]>} Hints for the admin
+ */
+export const boundAgentUser = async ({ scope, env }) => {
+  if (scope !== 'system') {
+    return [];
+  }
+
+  const account = await runCommand('getent', ['passwd', AGENT_USER], { env });
+  const uid = account.code === 0 ? account.stdout.split(':')[2] : undefined;
+  if (!uid) {
+    return [];
+  }
+
+  const hints = await closeSlice(uid, env);
+
+  try {
+    const scheduled = await denyScheduledJobs(env);
+
+    return [...hints, ...scheduled];
+  } catch (error) {
+    // The units still go in: without them jobs reach more, not less.
+    const reason = error instanceof Error ? error.message : String(error);
+
+    return [
+      ...hints,
+      `could not keep ${AGENT_USER} from cron and at: ${reason}`,
+    ];
+  }
+};

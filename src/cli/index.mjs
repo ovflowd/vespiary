@@ -8,6 +8,7 @@ import { escapeControls, escapeLines } from './format.mjs';
 import { processIo } from './io.mjs';
 import { createOutput } from './output.mjs';
 import { CliExit } from './prompts.mjs';
+import { guardRoot } from './root.mjs';
 
 /** @import { Io, Output } from './types.d.ts' */
 
@@ -117,6 +118,15 @@ export const main = async (args, io = processIo()) => {
   const program = buildProgram(io);
   const json = args.includes('--json');
   const out = createOutput(io, { json });
+  let guarded = false;
+
+  // Once: a command that runs another one of the program hands it its client.
+  program.hook('preAction', async (_, command) => {
+    if (!guarded) {
+      guarded = true;
+      await guardRoot(command, { args, io });
+    }
+  });
 
   try {
     await program.parseAsync(args, { from: 'user' });

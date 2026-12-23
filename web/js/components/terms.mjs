@@ -235,7 +235,6 @@ export const TermsStatus = ({ item, reload }) => {
     return html`<p class="small muted">
       Terms accepted by
       <${UserLink}
-        at=${at}
         personId=${personId}
         name=${person}
         via=${!personId && person === 'cli' ? 'socket' : 'web'}
@@ -248,7 +247,7 @@ export const TermsStatus = ({ item, reload }) => {
         <${Icon} name="alert" /><strong>Terms review needed</strong>
         <${ActionButton}
           opensDialog=${true}
-          class="small primary"
+          class="small"
           onClick=${() => reviewExisting([item], reload)}
           >Review terms<//
         >

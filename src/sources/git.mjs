@@ -1,5 +1,5 @@
-import { execFileAsync, minimalEnv } from '#core/process.mjs';
-import { git, gitEnv, gitTry } from '#executor/git.mjs';
+import { minimalEnv } from '#core/process.mjs';
+import { git, gitEnv, gitTry, readGit } from '#executor/git.mjs';
 
 import { MAX_BLOB_BYTES, SOURCE_GIT_TIMEOUT_MS } from './constants.mjs';
 
@@ -53,16 +53,12 @@ export const createSourceGit = (env = minimalEnv(process.env)) => {
      * @param {string} id - The blob id
      * @returns {Promise<Buffer>} The content
      */
-    async blob(cwd, id) {
-      const { stdout } = await execFileAsync('git', ['cat-file', 'blob', id], {
+    blob: (cwd, id) =>
+      readGit(['cat-file', 'blob', id], {
         cwd,
         env: bound,
-        encoding: 'buffer',
-        maxBuffer: MAX_BLOB_BYTES,
-        timeout: SOURCE_GIT_TIMEOUT_MS,
-      });
-
-      return stdout;
-    },
+        maxBytes: MAX_BLOB_BYTES,
+        timeoutMs: SOURCE_GIT_TIMEOUT_MS,
+      }),
   };
 };

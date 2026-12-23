@@ -3,17 +3,19 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { kindLabel } from '../../lib/approvals.mjs';
 import { useBulk } from '../../lib/bulk.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
+import { morePages } from '../../lib/paging.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { useApprovalBatch } from './batch.mjs';
 import { decideApproval } from './decide.mjs';
 import { ChooseDecision } from './decision-actions.mjs';
 import { useApprovalFacts } from './facts.mjs';
-import { usePending } from './use-pending.mjs';
+import { PAGE, usePending } from './use-pending.mjs';
 
 /** @import { Decision } from '../../components/approval-card.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
@@ -92,7 +94,7 @@ export const PendingView = () => {
     'approvals',
     pending.pages,
     i => i.id,
-    i => `${i.kind} ${i.ref}`
+    i => `${kindLabel(i.kind)} ${i.ref}`
   );
   const batch = useApprovalBatch(bulk, pending.reload, focusPageTitle);
   const factsOf = useApprovalFacts(
@@ -151,6 +153,6 @@ export const PendingView = () => {
             />`
         )}
       </div>
-      <${PagingFooter} grid="grid wide approvals" paging=${pending.paging} />
+      ${morePages(pending, PAGE) && html`<${PagingFooter} grid="grid wide approvals" paging=${pending.paging} />`}
     <//>`;
 };

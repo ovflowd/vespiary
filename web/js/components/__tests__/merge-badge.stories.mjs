@@ -58,6 +58,8 @@ const entries = [
   stackedOn: /** @type {string|undefined} */ (undefined),
   batchWith: /** @type {string[]} */ ([]),
   gate: /** @type {object|undefined} */ (undefined),
+  tries: /** @type {object|undefined} */ (undefined),
+  work: /** @type {object|undefined} */ (undefined),
   repair:
     i === 0
       ? {
@@ -129,13 +131,15 @@ export const Several = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Landing · worker')).toBeVisible();
     await expect(canvas.getByText('Behind 1 other entry')).toBeVisible();
-    const verdicts = canvas.getAllByText('Approved', { selector: '.badge' });
+    const verdicts = canvas.getAllByText('Review: Approved', {
+      selector: '.badge',
+    });
     for (const badge of verdicts) {
       await expect(getComputedStyle(badge).textTransform).not.toBe('uppercase');
     }
     const [title] = canvas.getAllByText('Refresh dashboard navigation');
     const card = title.closest('.merge-lane');
-    const cell = title.closest('td');
+    const cell = title.closest('th');
     if (!(card instanceof HTMLElement) || !cell) {
       throw new Error('Missing work cell');
     }
@@ -144,12 +148,22 @@ export const Several = {
     if (!heading || !badge) {
       throw new Error('Missing merge queue header');
     }
-    await expectHeaderAlignment(heading, badge);
+    const narrow = matchMedia('(width < 720px)').matches;
+    if (narrow) {
+      // The state goes below a name that needs the line for itself.
+      const pause = canvas.getByRole('button', { name: 'Pause' });
+      const gear = canvas.getByRole('link', { name: 'Merge queue settings' });
+      const edge = card.getBoundingClientRect().right;
+      await expect(pause.getBoundingClientRect().top).toBeLessThan(
+        heading.getBoundingClientRect().bottom
+      );
+      await expect(edge - gear.getBoundingClientRect().right).toBeLessThan(24);
+    } else {
+      await expectHeaderAlignment(heading, badge);
+    }
     const original = card.style.width;
     try {
-      const widths = matchMedia('(width < 720px)').matches
-        ? [320, 390]
-        : [720, 820, 940];
+      const widths = narrow ? [320, 390] : [720, 820, 940];
       for (const width of widths) {
         card.style.width = `${width}px`;
         const rect = title.getBoundingClientRect();
@@ -168,10 +182,8 @@ export const Paused = {
   render: () =>
     panel({ ...lane, paused: true, pauseReason: 'Base checks failed' }),
   play: async ({ canvasElement }) => {
-    const [badge] = within(canvasElement).getAllByRole('button', {
-      name: /^Paused/,
-    });
-    await expect(badge).toHaveAccessibleDescription('Base checks failed');
+    const badge = within(canvasElement).getByText('Paused');
+    await expect(badge).toHaveTextContent('Paused, Base checks failed');
   },
 };
 /** @type {import('@storybook/preact-vite').StoryObj} */
@@ -216,11 +228,14 @@ export const Batch = {
 export const CheckRepair = {
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    await expect(view.getByText('Check repair 1 of 2')).toBeVisible();
+    await expect(view.getByText('Try 1 of 2')).toBeVisible();
+    await expect(
+      view.getByRole('link', { name: 'Repair review running, 4 min' })
+    ).toHaveAttribute('href', expect.stringContaining('j_repair_review'));
     await expect(
       view.getByText('Repairing', { selector: '.badge' })
     ).toBeVisible();
-    await expect(view.getByText('Reviewing the check repair')).toBeVisible();
+    await expect(view.getByText('New failures in checks 1')).toBeVisible();
     await userEvent.click(
       view.getByRole('button', { name: /^Actions for Add a branch/ })
     );
@@ -236,11 +251,20 @@ export const CheckRepair = {
           ...entries[1],
           parentId: undefined,
           state: 'repairing',
-          status: 'In progress · reviewing check repair 1 of 2',
+          status: 'In progress · reviewing a check repair',
+          tries: { used: 1, limit: 2 },
+          work: {
+            kind: 'repairReview',
+            job: 'j_repair_review',
+            state: 'running',
+            text: 'Repair review running',
+            since: Date.now() - 270000,
+          },
           gate: {
             stage: 'reviewing',
             attempts: 1,
             limit: 2,
+            failure: 'New failures in checks 1',
             job: 'j_repair',
             review: 'j_repair_review',
           },
@@ -306,7 +330,7 @@ export const Selection = {
     await userEvent.click(
       canvas.getByLabelText('Select all entries on this page')
     );
-    await expect(canvas.getByText('6 selected')).toBeVisible();
+    await expect(canvas.getByText('5 selected')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
     await expect(
       canvas.getByRole('menuitem', {
@@ -319,7 +343,7 @@ export const Selection = {
         canvas.queryByRole('menuitem', { name: /Raise priority/ })
       ).toBeNull()
     );
-    await userEvent.click(canvas.getByRole('button', { name: /Retired/ }));
+    await userEvent.click(canvas.getByRole('button', { name: /History/ }));
     await canvas.findByRole('table', { name: /History for Dashboard/ });
     const commit = await canvas.findByRole('link', { name: '26dab48' });
     await expect(commit).toBeVisible();
@@ -339,12 +363,12 @@ export const FilterOnMount = {
     canvas.getByRole('button', { name: 'Open queue' }).click();
     // Rendering takes a microtask, while effects wait for the next frame.
     await Promise.resolve();
-    canvas.getByRole('button', { name: /Retired/ }).click();
+    canvas.getByRole('button', { name: /History/ }).click();
     // An effect left over from mounting must not restore the default filter.
     const commits = await canvas.findAllByText('26dab48');
     await expect(commits.length).toBeGreaterThan(0);
     await expect(
-      canvas.getByRole('button', { name: /Retired/ })
+      canvas.getByRole('button', { name: /History/ })
     ).toHaveAttribute('aria-pressed', 'true');
   },
 };
@@ -402,14 +426,10 @@ export const ConcurrentPolicies = {
         await userEvent.selectOptions(select, 'demo');
       }
       const [first, second] = canvas.getAllByRole('button', {
-        name: 'Save project overrides',
+        name: 'Save',
       });
-      const [override] = await canvas.findAllByRole('button', {
-        name: /Override Wait for required/i,
-      });
-      await userEvent.click(override);
-      const [ci] = canvas.getAllByRole('switch', {
-        name: /Wait for required/i,
+      const [ci] = await canvas.findAllByRole('switch', {
+        name: /Wait for the Git host/,
       });
       await userEvent.click(ci);
       await userEvent.click(first);
@@ -417,10 +437,10 @@ export const ConcurrentPolicies = {
         canvas.getByRole('button', { name: 'Close first editor' })
       );
       await userEvent.click(
-        canvas.getByRole('button', { name: 'Override Maximum retries' })
+        canvas.getByRole('button', { name: 'Change Most retries' })
       );
       const retries = canvas.getByRole('spinbutton', {
-        name: 'Maximum retries',
+        name: 'Most retries',
       });
       await userEvent.clear(retries);
       await userEvent.type(retries, '4');
@@ -475,8 +495,10 @@ export const RemoveInPlace = {
     row.scrollIntoView({ block: 'center' });
     const top = window.scrollY;
     await expect(top).toBeGreaterThan(0);
-    await userEvent.click(within(row).getByRole('button', { name: 'Remove' }));
-    const dialog = await canvas.findByRole('dialog');
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'Remove Entry 17' })
+    );
+    const dialog = await canvas.findByRole('alertdialog');
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Remove' })
     );

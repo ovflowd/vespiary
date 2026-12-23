@@ -15,7 +15,8 @@ import {
 } from './constants.mjs';
 
 /** @import { ExecFileOptions } from 'node:child_process' */
-/** @import { VoiceSettings } from './types.d.ts' */
+/** @import { MessagingSettings } from './types.d.ts' */
+/** @typedef {MessagingSettings['voice']} VoiceSettings */
 
 /** @typedef {(file: string, args: string[], options: ExecFileOptions) => Promise<{ stdout: string | Buffer, stderr: string | Buffer }>} ExecFileFn */
 
@@ -166,7 +167,11 @@ const viaWhisperCpp = async (exec, config, path) => {
     { timeout: VOICE_WHISPER_TIMEOUT_MS, env: childEnv() }
   );
 
-  return readFile(`${output}.txt`, 'utf8');
+  // Awaited before the folder goes: nobody handles a failure meanwhile, and
+  // Node ends the process on one that nobody handles.
+  const transcript = await readFile(`${output}.txt`, 'utf8');
+
+  return transcript;
 };
 
 /**

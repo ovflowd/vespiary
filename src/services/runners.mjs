@@ -23,6 +23,7 @@ import {
 import { refToId } from './secrets.mjs';
 import {
   bindOperations,
+  forUpdate,
   fromFlag,
   fromJson,
   num,
@@ -101,11 +102,12 @@ const changed = async ({ tx }, poolId, data) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The pool id or name
+ * @param {string} [lock] - What `forUpdate` appends inside a transaction
  * @returns {Promise<Row>} The row
  */
-const poolRow = async ({ store }, idOrName) => {
+const poolRow = async ({ store }, idOrName, lock = '') => {
   const row = await store.get(
-    'SELECT * FROM runner_pools WHERE id = ? OR name = ?',
+    `SELECT * FROM runner_pools WHERE id = ? OR name = ?${lock}`,
     [idOrName, idOrName]
   );
 
@@ -214,22 +216,10 @@ const addPool = async (deps, input) => {
 
   const node = await poolNode(deps, data);
 
-  const name = data.name ?? `${data.kind}-${node.name}`.slice(0, 63);
+  // People copy commands with the pool's name, and a node chooses its own.
+  const plainNode = node.name.replaceAll(/[^\w.-]+/g, '-');
+  const name = data.name ?? `${data.kind}-${plainNode}`.slice(0, 63);
   const id = newId(ID_PREFIX.runnerPool);
-  let secretRef = null;
-
-  if (data.secret) {
-    const secret = await deps.secretsService.create(
-      {
-        kind: 'runner-environment',
-        label: `runner pool ${name}`,
-        value: data.secret,
-      },
-      'owned'
-    );
-
-    secretRef = secret.ref;
-  }
 
   await tx.run(async () => {
     const taken = await store.get(
@@ -241,6 +231,21 @@ const addPool = async (deps, input) => {
       throw conflict(
         `a runner pool named ${name}, or of kind ${data.kind} on this node, exists`
       );
+    }
+
+    let secretRef = null;
+
+    if (data.secret) {
+      const secret = await deps.secretsService.create(
+        {
+          kind: 'runner-environment',
+          label: `runner pool ${name}`,
+          value: data.secret,
+        },
+        'owned'
+      );
+
+      secretRef = secret.ref;
     }
 
     const now = clock.now();
@@ -379,7 +384,7 @@ const setSecret = async (deps, idOrName, value) => {
   runnerKind(pool.kind).checkSecret?.(value);
 
   await deps.tx.run(async () => {
-    const row = await poolRow(deps, pool.id);
+    const row = await poolRow(deps, pool.id, forUpdate(deps.store));
     const ref = await deps.secretsService.replace(row.secret_ref ?? null, {
       user: { table: 'runner_pools', id: pool.id },
       kind: 'runner-environment',
@@ -422,7 +427,6 @@ const revealSecret = async (deps, poolId) => {
  */
 const removePool = async (deps, idOrName, options = {}) => {
   const pool = await getPool(deps, idOrName);
-  const row = await poolRow(deps, pool.id);
   const busy = pool.status.busy ?? 0;
   const idle = ['stopped', 'not-installed', 'drained', 'unknown'];
 
@@ -453,13 +457,21 @@ const removePool = async (deps, idOrName, options = {}) => {
     await deps.store.run('DELETE FROM runner_messages WHERE pool_id = ?', [
       pool.id,
     ]);
-    await deps.store.run('DELETE FROM runner_pools WHERE id = ?', [pool.id]);
+    // Another server may have changed the credential since the row was read.
+    const removed = await deps.store.get(
+      'DELETE FROM runner_pools WHERE id = ? RETURNING secret_ref',
+      [pool.id]
+    );
+
+    if (options.deleteSecret && removed?.secret_ref) {
+      await deps.secretsService.release(refToId(String(removed.secret_ref)), {
+        table: 'runner_pools',
+        id: pool.id,
+      });
+    }
+
     await changed(deps, pool.id, { change: 'removed' });
   });
-
-  if (options.deleteSecret && row.secret_ref) {
-    await deps.secretsService.release(refToId(String(row.secret_ref)));
-  }
 
   return { tokenScopes: slots.map(slot => `runner:${pool.id}/${slot.n}`) };
 };

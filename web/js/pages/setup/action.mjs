@@ -41,7 +41,7 @@ export const WizardAction = ({ action }) => {
     }
   };
   return html`<${ActionButton}
-    class=${action === 'finish' ? 'primary' : 'ghost small'}
+    class=${{ finish: 'primary', skip: 'ghost flush-start', restart: 'small' }[action]}
     opensDialog=${action !== 'finish'}
     onClick=${run}
     >${label}<//

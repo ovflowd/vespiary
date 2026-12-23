@@ -1,17 +1,21 @@
 import { createRef } from 'preact';
+import { useContext } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { ACTIVE_STATES } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { InMenu } from '../lib/menu.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
 import { RepeatAccount } from './account-status.mjs';
 import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
+import { cancelJob, deleteJob } from './job-end.mjs';
 import { PriorityDialog } from './job-priority.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
 import { SplitButton } from './split-button.mjs';
+import { Toggletip } from './tooltip.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -44,64 +48,11 @@ const CANCELLABLE = new Set([...WAITING, ...ACTIVE_STATES]);
 const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
 
 /**
- * Cancels a job after a confirmation that says whether a running agent is
- * stopped.
- *
- * @param {any} job - The job
- * @returns {Promise<boolean>} False when the user backed out
- */
-const cancelJob = async job => {
-  const cascade = job.children?.some(
-    (/** @type {any} */ child) => child.state === 'queued'
-  );
-  const effect = `${
-    cascade ? 'Also cancel queued sub-jobs. ' : ''
-  }Vespiary stops any running work and keeps the job’s branch if it exists.`;
-  const ok = await confirmAction({
-    title: `Cancel “${job.title}”?`,
-    body:
-      job.state === 'queued'
-        ? `This removes the job from the queue. ${effect}`
-        : effect,
-    dismissLabel: 'Keep running',
-    confirmLabel: 'Cancel job',
-    danger: true,
-  });
-  if (ok) {
-    await api.post(
-      `/jobs/${encodeURIComponent(job.id)}/cancel`,
-      cascade ? { cascade: true } : {}
-    );
-  }
-
-  return ok;
-};
-
-/**
- * Deletes a finished job from the history after a confirmation.
- *
- * @param {any} job - The job
- * @returns {Promise<boolean>} False when the user backed out
- */
-const deleteJob = async job => {
-  const ok = await confirmAction({
-    title: `Delete “${job.title}”?`,
-    body: 'This deletes the job, its logs and its result. Its token usage still counts in the usage totals.',
-    confirmLabel: 'Delete job',
-    danger: true,
-  });
-  if (ok) {
-    await api.del(`/jobs/${encodeURIComponent(job.id)}`);
-  }
-
-  return ok;
-};
-
-/**
  * @typedef {object} JobActionsProps
  * @property {boolean} [labelled] - Show button text and keep actions visible on phones
  * @property {any} job - The job
  * @property {() => void} reload - What to do after a change
+ * @property {() => () => void} [beforeRemoval] - Capture queue focus before confirmation
  * @property {(job: any) => void} [onRerun] - What to do with the new job of a
  * rerun, instead of a reload
  * @property {() => void} [onDeleted] - What to do once the job is deleted,
@@ -174,63 +125,83 @@ const act = (send, done, reload) => async () => {
   reload();
 };
 
+/** @typedef {JobActionsProps & {denied: string | null}} QueuedProps */
+
 /**
- * Controls that disappear as soon as the job leaves the queue.
- * @param {JobActionsProps & {denied: string | null}} props - Job and editor trigger
- * @returns {Markup} Move and park buttons
+ * Moves a queued job: a strip of arrows in a row, entries in a menu.
+ * @param {QueuedProps} props - Job and whether it may be moved
+ * @returns {Markup} The four moves
  */
-const QueuedActions = ({ job, reload, labelled, denied }) => {
+const Moves = ({ job, reload, denied }) => {
+  const menu = useContext(InMenu);
   const id = encodeURIComponent(job.id);
-  return html`<div
-      class="job-moves control-row"
-      data-size="small"
-      role="group"
-      aria-label="Reorder"
-    >
-      ${labelled ? html`<span aria-hidden="true">Move</span>` : null}
-      ${MOVES.map(
-        ([to, label]) =>
-          html`<${RowAction}
-            icon=${to}
-            label=${`${label}: ${job.title}`}
-            title=${`${label}. ${MOVE_NOTE}`}
-            denied=${denied}
-            onClick=${act(() => api.post(`/jobs/${id}/move`, { to }), `Moved ${to}.`, reload)}
-          />`
-      )}
-    </div>
-    <${RowAction}
-      labelled=${labelled}
-      denied=${denied}
-      label=${`Park ${job.title}`}
-      onClick=${act(() => api.post(`/jobs/${id}/park`, {}), 'Job parked.', reload)}
-      icon="pause"
-      title="Park"
-    />`;
+  const moves = MOVES.map(
+    ([to, label]) =>
+      html`<${RowAction}
+        key=${to}
+        icon=${to}
+        label=${`${label}: ${job.title}`}
+        title=${`${label}. ${MOVE_NOTE}`}
+        text=${label}
+        denied=${denied}
+        onClick=${act(() => api.post(`/jobs/${id}/move`, { to }), `Moved ${to}.`, reload)}
+      />`
+  );
+  return menu
+    ? moves
+    : html`<div
+        class="job-moves control-row"
+        data-size="small"
+        role="group"
+        aria-label="Reorder"
+      >
+        ${moves}
+      </div>`;
 };
 
-/** Renders the default rerun action with the option to pin its base commit.
- * @param {string} label - Accessible name of the rerun action
- * @param {JobActionsProps['labelled']} labelled - Whether to show the action text
- * @param {(sameCommit: boolean) => Promise<void>} run - Reruns the job
+/** @param {QueuedProps} props - Job and whether it may be parked */
+const Park = ({ job, reload, labelled, denied }) =>
+  html`<${RowAction}
+    labelled=${labelled}
+    denied=${denied}
+    label=${`Park ${job.title}`}
+    onClick=${act(() => api.post(`/jobs/${encodeURIComponent(job.id)}/park`, {}), 'Job parked.', reload)}
+    icon="pause"
+    title="Park"
+  />`;
+
+/** The default rerun action with the option to pin its base commit, which are
+ * two entries in a menu.
+ * @param {{label: string, labelled: JobActionsProps['labelled'], run: (sameCommit: boolean) => Promise<void>}} props
+ * - Accessible name, whether to show the text and what reruns the job
  */
-const rerunSplitButton = (label, labelled, run) =>
-  html`<${SplitButton}
+const RerunChoice = ({ label, labelled, run }) => {
+  const sameCommit = html`<${RowAction}
+    labelled
+    label="Run again on the same commit"
+    title="Run again on the same commit"
+    icon="rerun"
+    onClick=${() => run(true)}
+  />`;
+  if (useContext(InMenu)) {
+    return html`<${RowAction}
+        label=${label}
+        title="Run again"
+        icon="rerun"
+        onClick=${() => run(false)}
+      />${sameCommit}`;
+  }
+  return html`<${SplitButton}
     small
     iconOnly=${!labelled}
     label=${label}
     menuLabel="Base options"
     title="Run again"
     onClick=${() => run(false)}
-    menu=${html`<${RowAction}
-      labelled
-      label="Run again on the same commit"
-      title="Run again on the same commit"
-      icon="rerun"
-      onClick=${() => run(true)}
-    />`}
+    menu=${sameCommit}
     ><${Icon} name="rerun" />${labelled ? 'Run again' : null}<//
   >`;
+};
 
 /**
  * Words for the toast after a rerun.
@@ -268,9 +239,6 @@ const againDenied = (job, project) => {
   if (isHeld(job) && !isAdmin()) {
     return 'Waiting for runner approval.';
   }
-  if (job.state !== 'parked' && !FINISHED.has(job.state)) {
-    return `Job is already ${job.state}.`;
-  }
   // Without an attempt left this asks for a copy, which the server refuses.
   return job.createdBy === 'review-triage' &&
     ['succeeded', 'failed'].includes(job.state) &&
@@ -279,10 +247,15 @@ const againDenied = (job, project) => {
     : null;
 };
 
-/** Render the same control in tables, notices and job details.
+/** Render the same control in tables, notices and job details. A job that
+ * waits or runs has none: there is nothing to run again yet.
  * @param {JobActionsProps} props - Job and refresh callbacks
+ * @returns {Markup} The action
  */
 export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
+  if (job.state !== 'parked' && !FINISHED.has(job.state)) {
+    return null;
+  }
   const held = isHeld(job);
   const denied = againDenied(job, project);
   /** @param {boolean} sameCommit - Pin the original base */
@@ -319,7 +292,11 @@ export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
     job.metadata.baseCommit !== job.baseRef;
   const label = `Run again: ${job.title}`;
   if (menu) {
-    return rerunSplitButton(label, labelled, run);
+    return html`<${RerunChoice}
+      label=${label}
+      labelled=${labelled}
+      run=${run}
+    />`;
   }
   return html`<${RowAction}
     labelled=${labelled}
@@ -344,9 +321,74 @@ export const RelatedRunAgain = ({ id }) => {
 };
 
 /**
+ * Ends a job: cancels one that waits or runs, deletes a finished one.
+ *
+ * @param {QueuedProps} props - The job, what to do after, and whether the
+ * person may
+ * @returns {Markup} The button, last in its row or menu
+ */
+const endJob = ({
+  job,
+  reload,
+  onDeleted,
+  beforeRemoval,
+  labelled,
+  denied,
+}) => {
+  /** Cancels the job, unless the user backs out. */
+  const cancel = async () => {
+    const focus = beforeRemoval?.();
+    const cancelled = await cancelJob(job);
+    if (cancelled) {
+      toast('Job cancelled.', 'ok');
+      await reload();
+      focus?.();
+    }
+  };
+  /** Deletes the job, unless the user backs out. */
+  const remove = async () => {
+    const focus = beforeRemoval?.();
+    const deleted = await deleteJob(job);
+    if (deleted) {
+      toast('Job deleted.', 'ok');
+      await (onDeleted ?? reload)();
+      focus?.();
+    }
+  };
+  if (FINISHED.has(job.state)) {
+    return isAdmin()
+      ? html`<${RowAction}
+          labelled=${labelled}
+          danger
+          opensDialog
+          label=${`Delete ${job.title}`}
+          onClick=${remove}
+          icon="trash"
+          title="Delete"
+        />`
+      : null;
+  }
+  if (!CANCELLABLE.has(job.state)) {
+    return null;
+  }
+  const text = CANCEL_LABELS[job.state] ?? 'Cancel';
+  return html`<${RowAction}
+    labelled=${labelled}
+    denied=${denied}
+    danger
+    opensDialog
+    label=${labelled ? text : `Cancel job ${job.title}`}
+    title=${labelled ? text : 'Cancel job'}
+    onClick=${cancel}
+    icon="cancel"
+  />`;
+};
+
+/**
  * Queue controls for one job; which ones show depends on its state. Those
  * the signed-in person may not take say why; deleting, an owner's, shows to
- * owners only.
+ * owners only. With words the rare ones sit in a menu; in a list all of them
+ * move into one where the page is narrow.
  *
  * @param {JobActionsProps} props - The job, what to do after a change, and
  * its project's name
@@ -357,51 +399,29 @@ export const JobActions = ({
   reload,
   onRerun,
   onDeleted,
+  beforeRemoval,
   project,
   labelled,
 }) => {
-  const id = encodeURIComponent(job.id);
   const denied = deniedReason('queue', { id: job.projectId, name: project });
-  /** Cancels the job, unless the user backs out. */
-  const cancel = async () => {
-    const cancelled = await cancelJob(job);
-    if (cancelled) {
-      toast('Job cancelled.', 'ok');
-      reload();
-    }
-  };
-  /** Deletes the job, unless the user backs out. */
-  const remove = async () => {
-    const deleted = await deleteJob(job);
-    if (deleted) {
-      toast('Job deleted.', 'ok');
-      (onDeleted ?? reload)();
-    }
-  };
   /** @type {import('preact').RefObject<(() => void) | null>} */
   const priority = createRef();
   const queued = job.state === 'queued';
-  const finished = FINISHED.has(job.state);
+  const waiting = WAITING.has(job.state);
+  const several = !labelled && (waiting || FINISHED.has(job.state));
+  const menu = several ? `Actions for ${job.title}` : undefined;
+  const action = { job, reload, labelled, denied };
+  const rare = html`${queued && html`<${Moves} ...${action} />`}
+  ${waiting && html`<${RowAction} opensDialog denied=${denied} icon="flag" title="Priority" label=${`Priority of ${job.title}`} onClick=${() => priority.current?.()} />`}`;
 
-  const overflow =
-    !labelled && !ACTIVE_STATES.includes(job.state)
-      ? `Actions for ${job.title}`
-      : undefined;
-  const cancelText = CANCEL_LABELS[job.state] ?? 'Cancel';
-  const [cancelLabel, cancelTitle] = labelled
-    ? [cancelText, cancelText]
-    : [`Cancel job ${job.title}`, 'Cancel job'];
-  const action = { labelled, denied };
-
-  return html`<${RowActions} overflow=${overflow} key=${id}>
+  return html`<${RowActions} overflow=${menu} key=${job.id}>
       ${runAgainAction({ job, project, reload, onRerun, labelled })}
       <${PushBranch} job=${job} reload=${reload} labelled=${labelled} />
-      ${WAITING.has(job.state) ? html`<${RowAction} ...${action} labelled=${false} opensDialog icon="flag" title="Priority" label=${`Priority of ${job.title}`} onClick=${() => priority.current?.()} />` : null}
-      ${queued ? html`<${QueuedActions} ...${action} job=${job} reload=${reload} />` : null}
-      ${finished && isAdmin() ? html`<${RowAction} labelled=${labelled} danger opensDialog label=${`Delete ${job.title}`} onClick=${remove} icon="trash" title="Delete" />` : null}
-      ${CANCELLABLE.has(job.state) ? html`<${RowAction} ...${action} danger opensDialog label=${cancelLabel} onClick=${cancel} icon="cancel" title=${cancelTitle} />` : null}
+      ${!labelled && rare} ${queued && html`<${Park} ...${action} />`}
+      ${endJob({ ...action, onDeleted, beforeRemoval })}
+      ${labelled && waiting && html`<${Toggletip} label="More actions" icon=${html`<${Icon} name="more" />`} closeOnSelect>${rare}<//>`}
     <//>
-    ${WAITING.has(job.state) ? html`<${PriorityDialog} key=${`priority-${job.id}`} job=${job} reload=${reload} showRef=${priority} />` : null}`;
+    ${waiting ? html`<${PriorityDialog} key=${`priority-${job.id}`} job=${job} reload=${reload} showRef=${priority} />` : null}`;
 };
 
 /** @param {{title:string,row:import('./notifications.mjs').Entry,project?:import('./project-link.mjs').Project,change:import('./notifications.mjs').Change}} props - Job notice */

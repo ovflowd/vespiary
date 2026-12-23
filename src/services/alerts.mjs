@@ -16,8 +16,13 @@ const titles = new Map([
 
 /** Titles for alerts whose text can be too long to be one. */
 const summaries = new Map([
+  ['agent_unit', 'The agent unit is from an earlier release'],
   ['branch.conflict', 'Branch conflicts with its target'],
   ['branch.unsaved', 'Branch not pushed'],
+  ['executor.git_sandbox', 'No jobs start: the Git sandbox does not work'],
+  ['executor.git_sandbox_works', 'The Git sandbox works again'],
+  ['git_version', 'Git is missing or too old'],
+  ['home', "Access of jobs to the daemon's files"],
   ['hooks', 'Security hooks need repair'],
   ['integration.host_key_changed', 'Host key of a file remote changed'],
   ['master_key', 'The master key does not open every stored secret'],
@@ -58,6 +63,7 @@ const recoveries = new Map([
   ['queue.recovered', 'queue.stalled'],
   ['runner.recovered', 'runner.down'],
   ['updates.security.resolved', 'updates.security'],
+  ['executor.git_sandbox_works', 'executor.git_sandbox'],
 ]);
 
 /** Alerts about one lasting condition, whatever their text says this time. */

@@ -114,6 +114,8 @@ const setup = (options = {}) => {
   const updates = [];
   /** @type {string[]} */
   const finished = [];
+  /** @type {string[]} */
+  const signedIn = [];
   /** @type {Map<string, Account>} */
   const accounts = new Map();
   const logins = createLoginSessions({
@@ -144,6 +146,7 @@ const setup = (options = {}) => {
     providers,
     terminals: options.terminals ?? startPipeTerminal,
     onFinished: provider => finished.push(provider),
+    onSignedIn: id => signedIn.push(id),
     pollMs: 20,
     timeoutMs: options.timeoutMs ?? 20_000,
     retainMs: 60_000,
@@ -177,7 +180,7 @@ const setup = (options = {}) => {
     return logins.get(id, OWNER);
   };
 
-  return { logins, audits, updates, finished, start, until };
+  return { logins, audits, updates, finished, signedIn, start, until };
 };
 
 describe('guided sign-in', () => {
@@ -202,6 +205,7 @@ describe('guided sign-in', () => {
     assert.equal(done.url, null);
     assert.equal(done.userCode, null);
     assert.deepEqual(t.finished, ['codex']);
+    assert.deepEqual(t.signedIn, [account.id]);
     assert.deepEqual(
       t.audits.map(entry => [entry.action, entry.target, entry.data]),
       [
@@ -448,6 +452,7 @@ describe('guided sign-in', () => {
     const started = await t.start(account);
     const done = await t.until(started.id, ['done', 'failed']);
     assert.equal(done.state, 'failed');
+    assert.deepEqual(t.signedIn, []);
     assert.match(done.detail ?? '', /not logged in/);
   });
 

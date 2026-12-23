@@ -2,9 +2,16 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { FINISHED_STATES } from '../lib/constants.mjs';
+import {
+  defaultModel,
+  orchestratorDefaults,
+  queueDefaults,
+  swarmDefaults,
+} from '../lib/default-model.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { jobRole } from '../lib/provider-hosts.mjs';
+import { useProviderModels } from '../lib/provider-models.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { AccountChoice } from './account-status.mjs';
@@ -152,15 +159,20 @@ const jobRestriction = job => {
 /** @param {any} job - Configured or reported model
  */
 const useJobLabel = job => {
-  const reported = FINISHED_STATES.includes(job.state) && job.metadata?.model;
-  const model = reported || job.model || '';
-  const name = useModelName(job.provider, model) || 'Provider default';
+  const finished = FINISHED_STATES.includes(job.state);
+  const model = (finished && job.metadata?.model) || job.model || '';
+  // A queued job has every default of the settings, so only the CLI's is left.
+  // What a finished one ran on is its own to report.
+  const known = useProviderModels(model || finished ? '' : job.provider);
+  const unset = defaultModel(job.provider, known, { accountId: job.accountId });
+  const name = useModelName(job.provider, model) || unset.short;
   const label = [name, job.effort].filter(Boolean).join(' ');
   const detail = [
     job.provider,
     model,
     job.accountId,
     job.metadata?.fallback?.reason,
+    !model && !finished && unset.hint,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -185,14 +197,9 @@ export const JobModelButton = ({ job: source, reload }) => {
   const reason = jobRestriction(job);
   if (reason) {
     return html`<${Tooltip} content=${`${reason} · ${detail}`}
-      ><button
-        type="button"
-        class="agent-label"
-        aria-disabled="true"
-        aria-label=${`${label} · ${reason}`}
-      >
-        ${content}
-      </button><//
+      ><span class="agent-label"
+        ><span class="sr-only">Model </span>${content}</span
+      ><//
     >`;
   }
   return html`<${ModelPicker}
@@ -209,6 +216,8 @@ export const JobModelButton = ({ job: source, reload }) => {
     labels=${project ? defaults.data?.labels : job.labels}
     value=${target.model ?? ''}
     effort=${target.effort}
+    defaults=${queueDefaults}
+    accountId=${job.accountId}
     apply=${editor.apply}
     pending=${project && !defaults.data}
     onOpen=${reset}
@@ -230,6 +239,13 @@ export const JobModelButton = ({ job: source, reload }) => {
   <//>`;
 };
 
+/** What the settings of a role take from other settings when left empty.
+ * @type {Partial<Record<ProviderRole, import('../lib/default-model.mjs').DefaultsOf>>} */
+const ROLE_DEFAULTS = {
+  orchestrator: orchestratorDefaults,
+  swarm: swarmDefaults,
+};
+
 /**
  * Edit a single provider target, clearing incompatible choices together.
  * @param {{target:any,onChange:(next:any)=>void,node?:string,role?:ProviderRole}} props - Target and edit handler
@@ -243,6 +259,8 @@ export const TargetFields = ({ target, onChange, node, role }) =>
       provider=${target.provider}
       value=${target.model ?? ''}
       effort=${target.effort}
+      defaults=${(role && ROLE_DEFAULTS[role]) || queueDefaults}
+      accountId=${target.account}
       onProvider=${(/** @type {string} */ provider) => onChange({ ...target, provider, model: null, effort: null, ...(role && { account: null, accountFailover: false }) })}
       apply=${(/** @type {Selection} */ next) => onChange({ ...target, ...next })}
     />${role && html`<${AccountChoice} target=${target} onChange=${onChange} />`}`;
@@ -266,6 +284,7 @@ export const ModelPreferences = ({ values, onChange, node, labels }) => {
       node=${node}
       value=${target?.model ?? ''}
       effort=${target?.effort}
+      defaults=${queueDefaults}
       apply=${(/** @type {Selection} */ next) => onChange({ ...values, [provider]: { ...target, ...next } })}
     />
   </fieldset>`;
@@ -307,13 +326,14 @@ export const NodeModels = ({ node, initial }) => {
     update(result);
   };
   return html`<${ModelPicker}
-    label="Models"
+    label=${`Models on ${node.name}`}
     detail="Models"
     triggerClass="small icon ghost card-action-icon"
-    triggerContent=${html`<${Icon} name="sparkles" /><span class="card-action-label">Models</span>`}
+    triggerContent=${html`<${Icon} name="sparkles" /><span class="card-action-label">Models on ${node.name}</span>`}
     provider=${provider}
     value=${target?.model ?? ''}
     effort=${target?.effort}
+    defaults=${queueDefaults}
     node=${node.id}
     onProvider=${select}
     apply=${save}

@@ -41,10 +41,19 @@ branches free to advance.
 - **Cancel loop** or `vespiary jobs cancel-autopilot JOB_ID` also cancels the active child
   and withdraws a pending decision. The older `stop-autopilot` command withdraws the
   decision and lets children finish.
-- **Settings → Swarm → Review → Paused** or `vespiary config set swarm.review.paused true`
+- **Cancel** on the job of a review or fix holds the loop without an alert. Resume that job to
+  continue.
+- **Settings → Swarm → Review → Pause all reviews** or `vespiary config set swarm.review.paused true`
   pauses every project, including explicitly enabled ones. Work completed during the
   pause waits for resume. Turning project review off prevents new loops and suspends the
   next step of existing ones.
+
+A loop that waits for someone ends by itself, with its alerts and open decision, once its work is
+on the target branch or another job took it over with **Run again** or a further fix. This also
+covers work somebody landed outside the merge queue, as long as this node's clone shows that the
+whole change is there. If later commits changed the same lines, cancel the loop yourself. Work whose
+only known target is its own branch also stays until you do. Findings stay open if somebody asked for
+another review after the work was approved or landed.
 
 ## What happens between rounds
 
@@ -119,6 +128,7 @@ automatically. Owners have 24 hours to choose.
   MINOR list on the original work item. This does not land the work: the merge queue still
   needs a fresh approved review, which **Request a fresh review** on the job page starts.
   Merge checks, signature requirements and landing approvals still apply.
-- **Cancel loop** (`vespiary approvals deny REF`) stops the series. Expiry also stops it.
+- **Cancel loop** (`vespiary approvals deny REF`) stops the series without an alert. Expiry also
+  stops it and leaves one.
 
 Reaching the limit never authorizes landing. A plain approval only requests another round.

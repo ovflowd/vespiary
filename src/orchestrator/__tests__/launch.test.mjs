@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdtemp,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -51,6 +58,65 @@ describe('orchestrator launcher', () => {
   });
   after(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('takes write access for the group from what the command makes', async t => {
+    if (process.platform === 'win32') {
+      t.skip('umask');
+      return;
+    }
+    const own = process.umask();
+    t.after(() => process.umask(own));
+    /** @type {string[]} */
+    const seen = [];
+    for (const umask of [0o007, 0o002, 0o077]) {
+      process.umask(umask);
+      const envFile = join(dir, `umask-${umask}.json`);
+      await writeFile(envFile, '{}');
+      const result = await runLauncher([
+        envFile,
+        process.execPath,
+        '-e',
+        `process.stdout.write(process.umask().toString(8) + ' ' + Object.entries(process.env).join())`,
+      ]);
+      seen.push(result.stdout);
+    }
+
+    assert.deepEqual(
+      seen,
+      ['27', '22', '77'].map(umask => `${umask} NODE_DISABLE_COMPILE_CACHE,1`)
+    );
+  });
+
+  it('lets jobs go on writing in a shared clone where the command used Git', async t => {
+    if (process.platform === 'win32') {
+      t.skip('umask');
+      return;
+    }
+    const own = process.umask(0o007);
+    t.after(() => process.umask(own));
+    const repo = join(dir, 'clone');
+    const git = ['-C', repo, '-c', 'user.name=a', '-c', 'user.email=a@b.c'];
+    await execFileAsync('git', ['init', '--quiet', '--shared=group', repo]);
+    const envFile = join(dir, 'git.json');
+    await writeFile(envFile, JSON.stringify({ PATH: process.env.PATH }));
+    const result = await runLauncher([
+      envFile,
+      'git',
+      ...git,
+      'commit',
+      '--quiet',
+      '--allow-empty',
+      '--message=one',
+    ]);
+    assert.equal(result.code, 0, result.stderr);
+    const names = await readdir(join(repo, '.git/objects'));
+    const folders = names.filter(name => name.length === 2);
+    assert.notEqual(folders.length, 0);
+    for (const name of [...folders.map(id => `objects/${id}`), 'refs/heads']) {
+      const { mode } = await stat(join(repo, '.git', name));
+      assert.equal(mode & 0o020, 0o020, name);
+    }
   });
 
   it("runs the command with exactly the env file's environment, deletes the file and passes the exit code", async () => {

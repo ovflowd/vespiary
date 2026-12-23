@@ -4,6 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { location } from '../../lib/router.mjs';
 import { AuditPanel } from '../../pages/security/audit-panel.mjs';
 import { expectLiveAlignment } from './live-alignment.mjs';
+import { openFilters } from './open-filters.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -65,14 +66,20 @@ export const Live = {
   play: async ({ canvasElement: root }) => {
     const canvas = within(root);
     await canvas.findByText('Live');
-    const pause = canvas.getByText('Pause');
-    await expectLiveAlignment(root, pause);
-    await expect(canvas.getByText('Live').getBoundingClientRect().height).toBe(
-      pause.getBoundingClientRect().height
-    );
+    // One control says that it is live and pauses it, as small as a badge.
+    const live = canvas.getByRole('button', { name: 'Pause live updates' });
+    await expectLiveAlignment(root, live);
+    await expect(live.getBoundingClientRect().height).toBeLessThan(28);
     await expect(url).toBe(`/audit/stream?${filters}&after=au_2`);
+    await openFilters(root);
     const bar = canvas.getByRole('search');
-    const controls = [...bar.querySelectorAll('input,button')];
+    // The search shows at all times, so only the other four count.
+    await expect(bar.querySelector('.filters-toggle')).toHaveTextContent(
+      /^Filters 4$/
+    );
+    const controls = [
+      ...bar.querySelectorAll('input,button:not(.filters-toggle)'),
+    ];
     await expect(controls).toHaveLength(7);
     const height =
       Number.parseFloat(getComputedStyle(document.documentElement).fontSize) *
@@ -96,7 +103,6 @@ export const Live = {
       await expect(style.borderRadius).toBe(search.borderRadius);
       await expect(style.backgroundColor).toBe(search.backgroundColor);
     }
-    await expect(getComputedStyle(bar).alignItems).toBe('center');
     await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
     window.scrollTo({ top: 0 });
     send('au_3');
@@ -109,12 +115,12 @@ export const Live = {
     await waitFor(() =>
       expect(root.querySelector('tbody tr')).toHaveTextContent('test-au_1')
     );
-    await userEvent.click(canvas.getByText('Pause'));
+    await userEvent.click(live);
     send('au_4');
     send('au_5');
     await canvas.findByText('2 new entries');
     await expect(root).not.toHaveTextContent('test-au_4');
-    await userEvent.click(canvas.getByText('Resume'));
+    await userEvent.click(live);
     await waitFor(() =>
       expect(root.querySelector('tbody tr')).toHaveTextContent('test-au_5')
     );

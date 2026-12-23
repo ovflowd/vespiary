@@ -1,12 +1,14 @@
 import { conflict } from '#core/errors.mjs';
-import { scrubText } from '#core/scrub.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 import { isContained } from '#executor/landing-rule.mjs';
 
+import { coverage } from './containment.mjs';
 import { access, fetchHistory } from './land.mjs';
+import { noteAnswer, noteOutage, resting } from './landing-pause.mjs';
 import { live, prune, retire, supersede, withdraw } from './queue-hygiene.mjs';
+import { retireFailed, tidy } from './queue-retention.mjs';
 import { sourceBranch } from './queue-state.mjs';
-import { group } from './queue-summary.mjs';
+import { failureText, group } from './queue-summary.mjs';
 import { contiguous, replaced } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
 import { includesCommit } from './reviewed-range.mjs';
@@ -14,14 +16,21 @@ import { includesCommit } from './reviewed-range.mjs';
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
 
+/** Comparing takes several Git processes per entry, and the lane saves only
+ * after the pass. The rest follows on the next ticks. */
+const BATCH = 10;
+
 /** @param {Entry} e - Reviewed work
- * @param {string} tip - Verified containing commit */
-export function equivalent(e, tip) {
+ * @param {string} tip - Verified containing commit
+ * @param {string} base - Target branch */
+export function equivalent(e, tip, base) {
   delete e.retryAt;
+  delete e.approved;
+  delete e.overlap;
   e.state = 'landed-equivalent';
   e.observedBase = tip;
   e.candidate = tip;
-  e.reason = 'Target already contains the reviewed change';
+  e.reason = `Already on ${base}`;
 }
 
 /** @param {Job} job - Completed integration
@@ -53,6 +62,7 @@ export const completeReport = 'INTEGRATED\nEQUIVALENCE: COMPLETE';
  */
 export async function contains(options, { source, tip }, entry) {
   const { head, reviewedBase } = entry;
+  delete entry.overlap;
   if (tip === head) {
     return true;
   }
@@ -75,20 +85,21 @@ export async function contains(options, { source, tip }, entry) {
   if (!valid) {
     return false;
   }
-  const trees = await git(
-    ['rev-parse', `${reviewedBase}^{tree}`, `${head}^{tree}`],
-    options
-  );
-  const [before, after] = trees.trim().split('\n');
-  if (before === after) {
+  const covered = await coverage(options, { base: reviewedBase, head, tip });
+  if (covered?.files === 0) {
     return false;
   }
   // Integration reports what is in doubt.
-  return isContained(args => git(args, options), {
-    base: tip,
-    head,
-    fork: reviewedBase,
-  }).catch(() => false);
+  const range = { base: tip, head, fork: reviewedBase };
+  const found = await isContained(
+    (args, input) => git(args, { ...options, input }),
+    range
+  ).catch(() => false);
+  const { files = 0, contained = 0 } = covered ?? {};
+  if (!found && contained < files && contained * 2 > files) {
+    entry.overlap = covered;
+  }
+  return found;
 }
 
 /** Derive ranges from jobs and trust a combined range only with the
@@ -151,6 +162,19 @@ async function prove(options, source, entry, bases) {
   delete entry.unverified;
 }
 
+/** @param {string} output - Of git ls-remote
+ * @returns {Map<string,string>} Commits by ref */
+const advertised = output =>
+  new Map(
+    output
+      .trim()
+      .split('\n')
+      .map(line => {
+        const [sha, ref] = line.split('\t');
+        return [ref, sha];
+      })
+  );
+
 /** Overlapping paths could cancel a change from an earlier review.
  * @param {import('#executor/types.d.ts').GitOptions} options - Local history
  * @param {string} head - Newest commit
@@ -178,61 +202,98 @@ async function combine(options, head, ranges) {
   return end;
 }
 
-/** Share one target fetch across all waiting entries. Unavailable history
+/** The next entry is about to use workers, so it always comes first. The rest
+ * take turns, because a busy target moves before a long queue is through.
+ * @param {Entry[]} entries - Work not compared with this tip */
+function batch(entries) {
+  const next = entries.find(e => e.state !== 'failed');
+  const turns = entries
+    .filter(e => e !== next)
+    .toSorted((a, b) => (a.comparedAt ?? 0) - (b.comparedAt ?? 0));
+  return [...(next ? [next] : []), ...turns].slice(0, BATCH);
+}
+
+/** One unreadable change must not hold up the others.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {import('#executor/types.d.ts').GitOptions} options - Private repo
+ * @param {{source:string,tip:string,base:string}} target - Protected branch
+ * @param {Entry} entry - Reviewed work */
+async function compare(ctx, options, target, entry) {
+  entry.comparedAt = ctx.clock.now();
+  try {
+    const found = await contains(options, target, entry);
+    if (found !== undefined) {
+      entry.inspected = target.tip;
+    }
+    if (found) {
+      equivalent(entry, target.tip, target.base);
+    }
+  } catch (error) {
+    ctx.log.warn({ err: error, job: entry.id }, 'Could not compare work');
+  }
+}
+
+/** Share one target fetch across a batch of entries. Unavailable history
  * leaves work eligible for normal integration and credential retries.
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} lane - Current queue
- * @param {Entry[]} entries - Work to inspect */
+ * @param {Entry[]} entries - Work to inspect
+ * @returns {Promise<{refs:Map<string,string>,settled:(e:Entry)=>boolean}|undefined>} Remote branches and the entries whose comparison is done */
 async function inspect(ctx, p, lane, entries) {
   const unproven = await boundaries(ctx, p, lane, entries);
+  if (resting(ctx, lane, unproven.keys())) {
+    return;
+  }
   await using cleanup = new AsyncDisposableStack();
   try {
     const { options } = await access(ctx, p, cleanup, entries[0]);
     const output = await git(['ls-remote', '--heads', '--', p.source], options);
-    const refs = new Map(
-      output
-        .trim()
-        .split('\n')
-        .map(line => {
-          const [sha, ref] = line.split('\t');
-          return [ref, sha];
-        })
-    );
+    const refs = advertised(output);
     const tip = refs.get(`refs/heads/${lane.base}`);
     if (!tip || !/^[a-f0-9]{40}$/.test(tip)) {
       return;
     }
+    if (entries.every(e => e.inspected === tip)) {
+      noteAnswer(lane);
+    }
     const pending = entries.filter(e => e.inspected !== tip);
+    const compared = new Set(batch(pending));
+    /** @param {Entry} e - Work that may retire for another reason */
+    const settled = e => e.inspected === tip;
     if (!pending.length) {
-      return refs;
+      return { refs, settled };
     }
     await git(['init', '--bare', '--quiet'], options);
     await fetchHistory(options, p.source, lane.base, tip);
+    noteAnswer(lane);
     for (const entry of pending) {
       const bases = unproven.get(entry);
       if (bases) {
         try {
           await prove(options, p.source, entry, bases);
         } catch (error) {
-          entry.unverified = scrubText(String(error));
+          entry.unverified = failureText(error);
+          entry.comparedAt = ctx.clock.now();
           continue;
         }
       }
-      const found = await contains(options, { source: p.source, tip }, entry);
-      if (found !== undefined) {
-        entry.inspected = tip;
+      if (!compared.has(entry)) {
+        continue;
       }
-      if (found) {
-        equivalent(entry, tip);
-      }
+      await compare(
+        ctx,
+        options,
+        { source: p.source, tip, base: lane.base },
+        entry
+      );
     }
-    return refs;
+    return { refs, settled };
   } catch (error) {
-    ctx.log.warn({ err: error }, 'Could not inspect merge history');
+    noteOutage(ctx, lane, error);
     for (const entry of unproven.keys()) {
       if (entry.unverified) {
-        entry.unverified = scrubText(String(error));
+        entry.unverified = failureText(error);
       }
     }
   }
@@ -270,8 +331,8 @@ export async function rejectDuplicate(ctx, p, lane, job) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Lane} lane - Leased queue
- * @param {number} staleDays - Maximum approval age */
-export async function sweep(ctx, p, lane, staleDays) {
+ * @param {{staleDays:number,failedRetentionHours:number,historyDays:number}} policy - Maximum ages */
+export async function sweep(ctx, p, lane, policy) {
   if (
     lane.entries.some(
       e =>
@@ -283,20 +344,26 @@ export async function sweep(ctx, p, lane, staleDays) {
   }
   await prune(ctx, p, lane);
   const entries = lane.entries.filter(live);
-  if (!entries.length) {
-    return;
-  }
-  const refs = await inspect(ctx, p, lane, entries);
-  for (const e of entries.filter(live)) {
-    if (ctx.clock.now() - e.reviewedAt > staleDays * 86400000) {
-      retire(e, `Review older than ${staleDays} days`);
-      continue;
+  if (entries.length) {
+    const seen = await inspect(ctx, p, lane, entries);
+    /** Work that may be on the target must not leave as deleted or failed.
+     * @param {Entry} e - Live work */
+    const settled = e => seen?.settled(e);
+    for (const e of entries.filter(live)) {
+      // An expired approval must not wait for its turn.
+      if (ctx.clock.now() - e.reviewedAt > policy.staleDays * 86400000) {
+        retire(e, `Review older than ${policy.staleDays} days`);
+        continue;
+      }
+      const reason = seen && settled(e) && movedBranch(seen.refs, lane, e);
+      if (reason) {
+        await withdraw(ctx, p, { lane, entry: e }, reason);
+      }
     }
-    const reason = refs && movedBranch(refs, lane, e);
-    if (reason) {
-      await withdraw(ctx, p, { lane, entry: e }, reason);
-    }
+    const rest = entries.filter(e => live(e) && settled(e));
+    await retireFailed(ctx, lane, rest, policy.failedRetentionHours);
   }
+  await tidy(ctx, p, lane, policy);
 }
 
 /** @param {Map<string,string>} refs - Branches of the remote

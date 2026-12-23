@@ -16,6 +16,7 @@ import { forUpdate, sqlList, toJson } from '../utils.mjs';
 import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
 import { reviewHold } from './holds.mjs';
+import { freeNodes } from './job-node.mjs';
 import { estimateMemory } from './memory.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { recordOffer } from './node-holds.mjs';
@@ -492,6 +493,7 @@ const leaseInTx = async (deps, request) => {
 export const lease = (deps, request) =>
   deps.tx.run(async () => {
     await parkBlocked(deps);
+    await freeNodes(deps);
     const job = await leaseInTx(deps, request);
     return withPreviousReview(deps, job);
   });

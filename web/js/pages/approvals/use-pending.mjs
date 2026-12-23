@@ -1,6 +1,9 @@
 import { useCursorList } from '../../components/paging.mjs';
 import { api } from '../../lib/api.mjs';
 
+/** How many approvals one request loads. */
+export const PAGE = 50;
+
 /**
  * Starts with the most urgent approvals, breaking tied deadlines by id.
  * @param {string} [jobId] - Limit the notice to one job
@@ -15,7 +18,7 @@ export const usePending = (jobId = '') =>
         params.set('jobId', jobId);
       }
       const page = await api.get(
-        `/approvals?view=summary&state=pending&limit=50&${params}`,
+        `/approvals?view=summary&state=pending&limit=${PAGE}&${params}`,
         { signal }
       );
       const items = page.approvals;
@@ -23,7 +26,7 @@ export const usePending = (jobId = '') =>
       return {
         items,
         next:
-          items.length === 50
+          items.length === PAGE
             ? String(
                 new URLSearchParams({
                   fromExpiry: String(last.expiresAt),

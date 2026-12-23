@@ -450,7 +450,7 @@ describe('Coder template for Docker', async () => {
     );
     assert.match(
       script,
-      /nohup env \$\{join\(" ", \[for name in keys\(local\.credentials\) : "-u \$\{name\}"\]\)\} sh -c/
+      /nohup env -u CODER_AGENT_TOKEN -u GIT_ASKPASS -u GIT_SSH_COMMAND \$\{join\(" ", \[for name in keys\(local\.credentials\) : "-u \$\{name\}"\]\)\} sh -c/
     );
   });
 });
@@ -654,6 +654,10 @@ describe('Coder templates', () => {
   for (const dir of TEMPLATES) {
     it(`${dir} offers every provider that can orchestrate or run jobs, with a model`, async () => {
       const main = await readText(`${dir}/main.tf`);
+      assert.match(
+        main,
+        /providers = \{\s+perplexity = \{\s+enabled = contains\(\[data\.coder_parameter\.orchestrator\.value, data\.coder_parameter\.swarm\.value\], "perplexity"\)/
+      );
       for (const role of ['orchestrator', 'swarm']) {
         const parameter = block(main, 'data "coder_parameter"', role);
         const values = [...parameter.matchAll(/value = "([a-z]+)"/g)]

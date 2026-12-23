@@ -315,7 +315,10 @@ async function resumeSeries(deps, root, id) {
   const paused = root.review_status === 'paused';
   const status = paused ? series.pausedFrom : root.review_status;
   let next;
-  if (status === 'fix failed' && series.workId === id) {
+  if (
+    ['fix failed', 'review cancelled'].includes(status) &&
+    series.workId === id
+  ) {
     next = 'fixing';
   } else if (
     series.reviewId === id &&

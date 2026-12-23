@@ -43,7 +43,7 @@ export default {
 export const Closed = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const button = canvas.getByRole('button', { name: 'Details' });
+    const button = canvas.getByRole('button', { name: /^Details of/ });
     const panel = document.getElementById(
       button.getAttribute('aria-controls') ?? ''
     );
@@ -57,7 +57,7 @@ export const Closed = {
     await expect(canvas.getByText(short)).not.toHaveAttribute(
       'aria-describedby'
     );
-    canvas.getByRole('button', { name: 'More actions' }).focus();
+    canvas.getByRole('button', { name: /^More actions/ }).focus();
     await userEvent.tab();
     await expect(button).toHaveFocus();
     await userEvent.keyboard('{Enter}');
@@ -75,7 +75,7 @@ export const Open = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByRole('button', { name: 'Details' })
+      canvas.getByRole('button', { name: /^Details of/ })
     ).toHaveAttribute('aria-expanded', 'true');
     await expect(canvas.getByText('Open the review report.')).toBeVisible();
   },
@@ -93,7 +93,7 @@ export const LongFinding = {
     await userEvent.hover(summary);
     const tooltip = await canvas.findByRole('tooltip');
     await expect(tooltip).toHaveTextContent(long.trim());
-    await userEvent.click(canvas.getByRole('button', { name: 'Details' }));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details of/ }));
     await expect(canvas.getByText('Open the review report.')).toBeVisible();
   },
 };

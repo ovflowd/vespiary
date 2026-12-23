@@ -1,7 +1,12 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
+import { unavailable } from '#core/errors.mjs';
 import { withTimeout } from '#core/schedule.mjs';
 
-/** @import { WASocket } from '@whiskeysockets/baileys' */
+import { isLidJid, isPhoneJid, jidOf, lidOf, userOf } from './whatsapp-jid.mjs';
+
+/** @import { BinaryNode, WASocket } from '@whiskeysockets/baileys' */
 /** @import { Logger } from 'pino' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { KvAuthState } from './whatsapp-auth.mjs' */
 
 /**
@@ -24,6 +29,12 @@ export const DEFAULT_TIMING = Object.freeze({
   backoffMaxMs: 60_000,
   versionTimeoutMs: 10_000,
   memberCacheMs: 5 * 60_000,
+  numberCheckMs: 10_000,
+  numberAskMs: 10_000,
+  numberRetryMs: MINUTE_MS,
+  numberMissingMs: HOUR_MS,
+  numberRefreshMs: DAY_MS,
+  numberKeepMs: 2 * DAY_MS,
 });
 
 /**
@@ -76,10 +87,104 @@ export const latestVersion = async (lib, timeoutMs) => {
   return result?.version;
 };
 
+/** Chats whose messages name their sender in `participant`, not in `from`. */
+const SHARED_CHAT = /@(?:g\.us|broadcast)$/;
+
+/** Attributes that give somebody's phone number or LID. */
+const NUMBER_OR_LID = /_(?:pn|lid)$/;
+
+/**
+ * Leaves on a stanza only what WhatsApp's servers say about its sender: the
+ * sender's own address, and beside a LID the phone number, or beside a number
+ * the LID.
+ *
+ * @param {BinaryNode} stanza - The stanza, changed in place
+ * @returns {void}
+ */
+const keepSender = ({ attrs }) => {
+  const shared = SHARED_CHAT.test(attrs.from ?? '');
+  const own = (shared ? attrs.participant : attrs.from) ?? '';
+  const byLid = own.endsWith('lid');
+  const beside = `${shared ? 'participant' : 'sender'}_${byLid ? 'pn' : 'lid'}`;
+  const isOther = byLid ? isPhoneJid : isLidJid;
+
+  for (const [name, value] of Object.entries(attrs)) {
+    if (NUMBER_OR_LID.test(name) && !(name === beside && isOther(value))) {
+      delete attrs[name];
+    }
+  }
+
+  delete attrs.addressing_mode;
+
+  if (!shared) {
+    delete attrs.participant;
+  }
+};
+
+/**
+ * The pairs of phone number and LID in an answer, which may carry them either
+ * way round. Only a number that was asked for counts, and only with one LID
+ * that no other number has.
+ *
+ * @param {string[]} phones - The numbers asked for, digits only
+ * @param {Record<string, unknown>[]} list - The answer
+ * @returns {Map<string, string>} Phone digits by LID
+ */
+const pairsOf = (phones, list) => {
+  const asked = new Set(phones);
+  const pairs = list
+    .map(({ id, lid }) => /** @type {string[]} */ ([id, lid]))
+    .map(jids => ({
+      phone: userOf(jids.find(isPhoneJid)),
+      lid: lidOf(jids.find(isLidJid)),
+    }))
+    .filter(({ phone, lid }) => lid && asked.has(phone));
+
+  return new Map(
+    pairs
+      .filter(({ phone, lid }) =>
+        pairs.every(other => (other.phone === phone) === (other.lid === lid))
+      )
+      .map(({ phone, lid }) => [lid, phone])
+  );
+};
+
+/**
+ * Asks WhatsApp's servers which LIDs phone numbers have, and no list kept
+ * here.
+ *
+ * @param {WASocket} socket - The connected socket
+ * @param {string[]} phones - Phone digits
+ * @param {number} timeoutMs - Longest wait
+ * @returns {Promise<Map<string, string>>} Phone digits by LID, without the
+ * numbers that have none
+ * @throws {VespiaryError} E_UNAVAILABLE when no answer comes in time
+ */
+export const askLids = async (socket, phones, timeoutMs) => {
+  if (phones.length === 0) {
+    return new Map();
+  }
+
+  const { USyncQuery, USyncUser } = await importBaileys();
+  const query = new USyncQuery().withContext('background').withLIDProtocol();
+
+  for (const phone of phones) {
+    query.withUser(new USyncUser().withId(jidOf(phone)));
+  }
+
+  const answer = await withTimeout(socket.executeUSyncQuery(query), timeoutMs);
+
+  if (!answer) {
+    throw unavailable('WhatsApp gave no answer in time');
+  }
+
+  return pairsOf(phones, answer.list);
+};
+
 /**
  * Drops messages that the phone hands over later, because the phone chooses
  * their sender. Only the `requestId` key marks one: the phone also chooses its
- * value, and Baileys' event buffer drops it before any listener runs.
+ * value, and Baileys' event buffer drops an empty one before any listener runs.
  *
  * @param {WASocket['ev']} ev - The socket's events
  * @param {Logger} logger - Logger
@@ -134,6 +239,10 @@ export const makeSocket = (lib, { auth, version, logger }) => {
     getMessage: async () => undefined,
   });
 
+  // Both lead to the handler that reads the sender off a stanza. Baileys
+  // listens already, so this goes in front.
+  socket.ws.prependListener('CB:message', keepSender);
+  socket.ws.prependListener('CB:status', keepSender);
   dropPhoneMessages(socket.ev, logger);
 
   return socket;

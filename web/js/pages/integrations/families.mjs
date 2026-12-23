@@ -76,6 +76,7 @@ export const modelListing = (model, nodes, node) => {
   return {
     id: model.name,
     name: model.family,
+    mark: 'listed',
     category: model.runtime,
     icon: model.runtime,
     description: model.description ?? '',

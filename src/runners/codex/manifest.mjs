@@ -80,7 +80,10 @@ export const codexLayout = ({ root }) => ({
   binDir: join(root, 'bin'),
   binary: join(root, 'bin', 'codex'),
   logsDir: join(root, 'logs'),
-  /** Pairing and sign-in output, readable by the daemon only. */
+  /**
+   * Pairing and sign-in output, in a directory of root's. The daemon reads
+   * and empties the files in it.
+   */
   outDir: join(root, 'out'),
   /**
    * An instance user's home; its CODEX_HOME is `.codex` inside.

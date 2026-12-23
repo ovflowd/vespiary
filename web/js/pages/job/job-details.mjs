@@ -11,8 +11,16 @@ import { Timeline } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { Card } from '../../components/ui.mjs';
 import { UserLink } from '../../components/user-link.mjs';
+import { actorText } from '../../lib/actors.mjs';
 import { api } from '../../lib/api.mjs';
-import { bytes, DASH, dateTime, duration } from '../../lib/format.mjs';
+import {
+  bytes,
+  DASH,
+  dateTime,
+  duration,
+  providerLabel,
+  sentenceCase,
+} from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
@@ -46,6 +54,15 @@ const useItem = (id, load) => {
  * @returns {Promise<any>} The project
  */
 const loadProject = (id, signal) => api.get(`/projects/${id}`, { signal });
+
+/**
+ * Reads an account.
+ *
+ * @param {string} id - The encoded id
+ * @param {AbortSignal} signal - Cancels the request
+ * @returns {Promise<any>} The account
+ */
+const loadAccount = (id, signal) => api.get(`/accounts/${id}`, { signal });
 
 /**
  * Reads a node.
@@ -158,7 +175,9 @@ export const TargetNote = ({ metadata = {} }) => {
 const WhereItRuns = ({ job, nodeName }) =>
   html`<${JobResources} job=${job} />
     ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}
-    <${Entry} term="Mode">${job.mode === 'ro' ? 'read-only' : 'read-write'}<//>
+    <${Entry} term="Mode"
+      >${job.mode === 'ro' ? 'Read-only' : 'Read and write'}<//
+    >
     <${Delivery} pull=${job.metadata?.pullRequest} />
     <${Entry} term="Branch">
       ${
@@ -191,22 +210,29 @@ const WhereItRuns = ({ job, nodeName }) =>
     <//>`;
 
 /**
- * What a job is and where it runs, with the names of its project and node
- * as given.
+ * What a job is and where it runs, with the names of its project, node and
+ * accounts as given.
  *
  * @param
- * {{ job: any, reload?:()=>void, project?: import('../../components/project-link.mjs').Project, nodeName?: string | null }}
- * props - The job, and the names of its project and node when known
+ * {{ job: any, reload?:()=>void, project?: import('../../components/project-link.mjs').Project, nodeName?: string | null, accounts?: any[] }}
+ * props - The job, the names of its project and node, and the accounts, when
+ * known
  * @returns {Markup} The card
  */
-export const JobDetailsCard = ({ job, reload, project, nodeName = null }) =>
+export const JobDetailsCard = ({
+  job,
+  reload,
+  project,
+  nodeName = null,
+  accounts,
+}) =>
   html`<${Card} title="Details">
     <${KeyValues}>
       <${Entry} term="Project"
         ><${ProjectLink} project=${project} fallback=${job.projectId}
       /><//>
       <${Entry} term="Kind">
-        ${job.kind}${job.parentId ? html` of <a href=${href(jobPath(job.parentId))}>${job.parentId}</a><${RelatedRunAgain} key=${job.parentId} id=${job.parentId} />` : null}
+        ${sentenceCase(job.kind)}${job.parentId ? html` of <a href=${href(jobPath(job.parentId))}>${job.parentId}</a><${RelatedRunAgain} key=${job.parentId} id=${job.parentId} />` : null}
       <//>
       ${
         job.metadata?.rerunOf
@@ -219,7 +245,7 @@ export const JobDetailsCard = ({ job, reload, project, nodeName = null }) =>
             /><//>`
           : null
       }
-      <${JobAccount} job=${job} reload=${reload} />
+      <${JobAccount} job=${job} accounts=${accounts} reload=${reload} />
       <${Entry} term="Model"
         ><${JobModelButton} key=${job.id} job=${job} reload=${reload}
       /><//>
@@ -234,7 +260,8 @@ export const JobDetailsCard = ({ job, reload, project, nodeName = null }) =>
   <//>`;
 
 /**
- * What a job is and where it runs, loading the names of its project and node.
+ * What a job is and where it runs, loading the names of its project, node and
+ * accounts.
  *
  * @param {{ job: any, reload?:()=>void }} props - The job
  * @returns {Markup} The card
@@ -245,12 +272,16 @@ export const JobDetails = ({ job, reload }) => {
     job.leaseNode ?? job.nodeAffinity ?? null,
     loadNode
   )?.name;
+  const usedId = job.metadata?.usedAccountId ?? null;
+  const pinned = useItem(job.accountId ?? null, loadAccount);
+  const used = useItem(usedId === job.accountId ? null : usedId, loadAccount);
 
   return html`<${JobDetailsCard}
     job=${job}
     reload=${reload}
     project=${project}
     nodeName=${nodeName}
+    accounts=${[pinned, used].filter(Boolean)}
   />`;
 };
 
@@ -283,10 +314,9 @@ export const jobTimeline = (job, now = Date.now()) => {
       at: job.createdAt,
       kind: 'queued',
       label: 'Created',
-      text: `By ${job.createdBy}`,
+      text: `By ${actorText(job.createdBy)}`,
       content: html`By
         <${UserLink}
-          at=${job.createdAt}
           actor=${job.createdBy}
           personId=${job.requesterPersonId}
         />`,
@@ -357,10 +387,23 @@ export const JobTimeline = ({ job }) => {
   <//> `;
 };
 
-/** @param {{job:any,reload?:()=>void}} props - Policy and last attempt */
-const JobAccount = ({ job, reload }) => html`
+/**
+ * An account by its name and provider, or by its id once it is gone.
+ *
+ * @param {string} id - The account
+ * @param {any[]} [accounts] - Those that were found
+ * @returns {string} e.g. `team · Claude Code`
+ */
+const accountName = (id, accounts) => {
+  const account = accounts?.find(item => item.id === id);
+
+  return account ? `${account.label} · ${providerLabel(account.provider)}` : id;
+};
+
+/** @param {{job:any,accounts?:any[],reload?:()=>void}} props - Policy and last attempt */
+const JobAccount = ({ job, accounts, reload }) => html`
   <${Entry} term="Account"
-    >${job.accountId ?? 'Automatic'}${job.metadata?.accountFailover ? ' (failover allowed)' : ''}
+    >${job.accountId ? accountName(job.accountId, accounts) : 'Automatic'}${job.metadata?.accountFailover ? ' (failover allowed)' : ''}
     ${
       job.accountHold &&
       html`<p class="error">
@@ -382,5 +425,5 @@ const JobAccount = ({ job, reload }) => html`
       >`
     }
   <//>
-  ${job.metadata?.usedAccountId && html`<${Entry} term="Account used">${job.metadata.usedAccountId}<//>`}
+  ${job.metadata?.usedAccountId && html`<${Entry} term="Account used">${accountName(job.metadata.usedAccountId, accounts)}<//>`}
 `;

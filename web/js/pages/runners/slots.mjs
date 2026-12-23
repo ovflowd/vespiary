@@ -1,12 +1,9 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
-import {
-  ACTIONS_COLUMN,
-  DataTable,
-  StateBadge,
-  Time,
-} from '../../components/ui.mjs';
+import { RowCards } from '../../components/row-cards.mjs';
+import { ACTIONS_COLUMN, StateBadge, Time } from '../../components/ui.mjs';
+import { DASH, sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -20,6 +17,17 @@ import { html } from '../../lib/html.mjs';
  */
 export const capitalized = word =>
   `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`;
+
+/**
+ * A slot's number, with what it is where no column title says so.
+ *
+ * @param {{ unit: string, n: number }} props - e.g. `slot`, and its number
+ * @returns {Markup} The first cell of its row
+ */
+export const UnitCell = ({ unit, n }) =>
+  html`<th scope="row">
+    <span class="card-only">${capitalized(unit)} </span>${n}
+  </th>`;
 
 /**
  * A slot's drain or enable button: drain while it takes work, enable
@@ -48,7 +56,7 @@ export const DrainButton = ({ slot, run }) =>
  * @returns {Markup} The table
  */
 export const SlotTable = ({ pool, kind, run }) =>
-  html`<${DataTable}
+  html`<${RowCards}
     caption=${`${capitalized(kind.unit)}s of ${pool.name}`}
     columns=${[
       capitalized(kind.unit),
@@ -62,11 +70,15 @@ export const SlotTable = ({ pool, kind, run }) =>
     ${(pool.slots ?? []).map(
       (/** @type {any} */ slot) =>
         html`<tr>
-          <td>${slot.n}</td>
-          <td><${StateBadge} state=${slot.status?.state} /></td>
-          <td>${slot.desired}</td>
-          <td><code>${slot.status?.runnerId ?? ''}</code></td>
-          <td><${Time} at=${slot.observedAt} /></td>
+          <${UnitCell} unit=${kind.unit} n=${slot.n} />
+          <td class="row-state">
+            <${StateBadge} state=${slot.status?.state} />
+          </td>
+          <td data-label="Desired">${sentenceCase(slot.desired ?? DASH)}</td>
+          <td data-label="Runner">
+            ${slot.status?.runnerId ? html`<code>${slot.status.runnerId}</code>` : DASH}
+          </td>
+          <td data-label="Seen"><${Time} at=${slot.observedAt} /></td>
           ${
             kind.unknown
               ? null

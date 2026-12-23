@@ -1,3 +1,4 @@
+import { nameMasked } from '#core/actors.mjs';
 import { MAX_REDACT_DEPTH } from '#core/constants.mjs';
 import { redactDeep } from '#core/logger.mjs';
 import {
@@ -5,6 +6,7 @@ import {
   MAX_LOG_TEXT,
   scrubText as scrubDiagnostic,
 } from '#core/scrub.mjs';
+import { senderText } from '#web/lib/actors.mjs';
 import { redactText } from '#web/lib/redact.mjs';
 
 import {
@@ -65,15 +67,22 @@ const AUDIT_LEVELS = /** @type {Record<string, number>} */ ({
 });
 
 /**
+ * An actor's prefix and label, after the name a caller may have given itself.
+ * An MCP client's label can hold a "via" too, so it is read whole.
+ */
+const ACTOR = /^(?:(?!token:oauth:)(.*?)( via ))?((?:token|passkey):)(\S.*)$/s;
+
+/**
  * Scrubs the label separately to preserve token and passkey actor prefixes.
  *
- * @param {string} actor - Audit identity
+ * @param {string} actor - Audit identity, e.g. `CI via token:ops`
  * @returns {string} The identity with its label scrubbed
  */
 export const scrubActor = actor => {
-  const prefix = /^(?:token|passkey):/.exec(actor)?.[0] ?? '';
+  const [, given = '', via = '', prefix = '', label = actor] =
+    ACTOR.exec(actor) ?? [];
 
-  return prefix + scrubText(actor.slice(prefix.length), Infinity);
+  return scrubText(given, Infinity) + via + prefix + scrubText(label, Infinity);
 };
 
 /**
@@ -87,7 +96,7 @@ export const scrubActor = actor => {
  */
 const bound = (value, depth = 0, clip = true) => {
   if (typeof value === 'string') {
-    return scrubText(value, clip ? MAX_LOG_TEXT : Infinity);
+    return nameMasked(scrubText(value, clip ? MAX_LOG_TEXT : Infinity));
   }
 
   if (value === null || typeof value !== 'object') {
@@ -112,6 +121,31 @@ const bound = (value, depth = 0, clip = true) => {
   );
 };
 
+/** The fields in which Vespiary records who did or asked for something. */
+const ACTOR_FIELDS = ['by', 'actor', 'requestedBy'];
+
+/**
+ * Puts the actors back into a masked copy: `token:<label>` names a token,
+ * while the same characters in free text could be the token itself. Only
+ * Vespiary fills these fields, so what a caller nests deeper stays masked.
+ *
+ * @template {Record<string, unknown>} T
+ * @param {T} clean - The masked copy, changed in place
+ * @param {Record<string, unknown>} data - The original
+ * @returns {T} The copy
+ */
+export const keepActors = (clean, data) => {
+  for (const field of ACTOR_FIELDS) {
+    const actor = data[field];
+
+    if (typeof actor === 'string') {
+      Object.assign(clean, { [field]: scrubActor(actor) });
+    }
+  }
+
+  return clean;
+};
+
 /**
  * Data safe to keep in the log: secrets under credential-like keys masked,
  * credentials in URLs removed, strings and lists clipped.
@@ -120,7 +154,10 @@ const bound = (value, depth = 0, clip = true) => {
  * @returns {Record<string, unknown>} The safe copy
  */
 export const safeLogData = data =>
-  /** @type {Record<string, unknown>} */ (bound(redactDeep(data)));
+  keepActors(
+    /** @type {Record<string, unknown>} */ (bound(redactDeep(data))),
+    data
+  );
 
 /**
  * Scrubs existing events without truncating lists used for project filtering.
@@ -129,7 +166,23 @@ export const safeLogData = data =>
  * @returns {Record<string, unknown>} Safe fields
  */
 export const publicEventData = data =>
-  /** @type {Record<string, unknown>} */ (bound(redactDeep(data), 0, false));
+  keepActors(
+    /** @type {Record<string, unknown>} */ (bound(redactDeep(data), 0, false)),
+    data
+  );
+
+/**
+ * Words who sent a request. Older rows still hold the recorded actor, which
+ * masking would hide.
+ *
+ * @param {string} type - Event name
+ * @param {Record<string, unknown>} data - Event payload
+ * @returns {Record<string, unknown>} The payload with its sender in words
+ */
+const nameSender = (type, data) =>
+  type === 'request.posted' && typeof data.from === 'string'
+    ? { ...data, from: scrubText(senderText(data.from), Infinity) }
+    : data;
 
 /**
  * Protects free text on the event bus and when replaying old rows.
@@ -147,7 +200,7 @@ export const deliveryData = (type, data) =>
     'job.parked',
   ].includes(type)
     ? publicEventData(data)
-    : data;
+    : nameSender(type, data);
 
 /**
  * Records an event written for the log alone (a tunnel going down, a janitor
@@ -331,7 +384,7 @@ const fromEvent = row => {
       ? { kind: row.subject_kind, id: row.subject_id ?? '' }
       : null,
     actor: null,
-    data: publicEventData(fromJson(row.data, {})),
+    data: publicEventData(nameSender(row.type, fromJson(row.data, {}))),
   };
 };
 

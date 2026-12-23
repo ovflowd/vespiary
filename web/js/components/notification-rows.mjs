@@ -5,6 +5,7 @@ import { inboxOpen as open } from '../lib/chat.mjs';
 import { ago } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { afterRow } from '../lib/list-focus.mjs';
 import { href } from '../lib/router.mjs';
 import { needsSignIn } from './account-status.mjs';
 import { ActionButton, IconButton } from './buttons.mjs';
@@ -34,6 +35,7 @@ const labels = new Map([
   ['update', 'View updates'],
   ['node', 'View nodes'],
   ['ci', 'View CI failure'],
+  ['doctor', 'Open settings'],
 ]);
 
 /**
@@ -94,41 +96,54 @@ export const Row = ({ row, project, change, check }) => {
     }
     open.value = false;
   };
+  const quiet = !row.actionable;
+  /** The optimistic feed removes this row before the write completes. */
+  const dismiss = () => {
+    const focus = afterRow(
+      '.inbox-row',
+      row.key,
+      '.inbox-row-actions a, .inbox-row-actions button',
+      document.querySelector('.inbox-attention h3')
+    );
+    change('dismiss', row.key);
+    // Run before a delayed opening frame can focus the panel close button.
+    queueMicrotask(focus);
+  };
   const actions = html`<div
     class="inbox-row-actions control-row"
     data-size="small"
   >
-    <${Destination} ...${{ row, visit, expanded, expand }} />
+    ${!quiet && html`<${Destination} ...${{ row, visit, expanded, expand }} />`}
     ${
       !check &&
       !row.review &&
       html`
         <${More} ...${{ row, project, change, expanded, expand }} />
-        <${IconButton}
-          icon="close"
-          label="Dismiss"
-          onClick=${() => change('dismiss', row.key)}
-        />
+        <${IconButton} icon="close" label="Dismiss" onClick=${dismiss} />
       `
     }
   </div>`;
   return html`<li
     class="inbox-row"
+    data-row=${row.key}
     data-kind=${row.kind}
     data-read=${String(row.read)}
     data-tone=${row.severity}
+    data-quiet=${quiet || undefined}
   >
     ${
       check ||
-      html`<span class="inbox-symbol" data-tone=${row.severity}
+      html`<span
+        class="inbox-symbol"
+        data-tone=${quiet ? undefined : row.severity}
         ><${Icon} name=${icons[row.kind] ?? 'bell'}
       /></span>`
     }
     <${RowCopy}
       ...${{ row, project, visit, expanded }}
-      actions=${row.actionable ? actions : null}
+      actions=${quiet ? null : actions}
     />
-    ${!row.actionable && actions}
+    ${quiet && actions}
     <${History} row=${row} expanded=${expanded} visit=${visit} />
   </li>`;
 };
@@ -138,7 +153,7 @@ export const Row = ({ row, project, change, check }) => {
 const Destination = ({ row, visit, expanded, expand }) => {
   if (alertSummary(row)) {
     return html`<button
-      class="small primary"
+      class="small"
       aria-expanded=${expanded}
       onClick=${() => expand(!expanded)}
     >
@@ -148,14 +163,14 @@ const Destination = ({ row, visit, expanded, expand }) => {
   if (row.review) {
     return html`<${ActionButton}
       opensDialog
-      class="small primary"
+      class="small"
       onClick=${() => reviewExisting([/** @type {any} */ (row.review)])}
       >Review terms<//
     >`;
   }
   return (
     row.path &&
-    html`<a class="button small primary" href=${href(row.path)} onClick=${visit}
+    html`<a class="button small" href=${href(row.path)} onClick=${visit}
       >${actionLabel(row)}</a
     >`
   );
@@ -209,24 +224,42 @@ const More = ({ row, project, change, expanded, expand }) => {
   <//>`;
 };
 
+/**
+ * News needs no button: its title is the link.
+ * @param {Entry} row - Notification
+ * @param {()=>void} visit - Marks it read and closes the panel
+ * @returns {{label:string,title:import('preact').VNode<any>}} Plain and shown title
+ */
+const headingOf = (row, visit) => {
+  const text = row.kind === 'job' ? workTitle(row.title) : row.title;
+  if (!row.actionable && row.path) {
+    return {
+      label: textOfMarkdown(text),
+      title: html`<a class="inbox-title" href=${href(row.path)} onClick=${visit}
+        >${inlineMarkdown(text, true)}</a
+      >`,
+    };
+  }
+  const grouped = alertSummary(row);
+  return {
+    label: grouped ?? textOfMarkdown(text),
+    title: html`<strong class="inbox-title" tabindex="0"
+      >${grouped ?? inlineMarkdown(text)}</strong
+    >`,
+  };
+};
+
 /** @param {{row:Entry,project?:import('./project-link.mjs').Project,visit:()=>void,expanded:boolean,actions:Markup}} props - Notification context
  * @returns {Markup} Readable title, timestamp and detail */
 function RowCopy({ row, project, visit, expanded, actions }) {
   const grouped = alertSummary(row);
-  const title = row.kind === 'job' ? workTitle(row.title) : row.title;
-  const heading = grouped
-    ? { label: grouped, content: grouped }
-    : { label: textOfMarkdown(title), content: inlineMarkdown(title) };
+  const { label, title } = headingOf(row, visit);
   return html`<div class="inbox-copy">
     <span class="sr-only"
       >${row.read ? 'Read' : 'Unread'}, ${row.severity}, ${row.kind}.
     </span>
-    <${Tooltip}
-      content=${heading.label}
-      description=${false}
-      toggleOnClick=${false}
-    >
-      <strong class="inbox-title" tabindex="0">${heading.content}</strong>
+    <${Tooltip} content=${label} description=${false} toggleOnClick=${false}>
+      ${title}
     <//>
     <div class="inbox-meta">
       <${Time} at=${row.at} title=${new Date(row.at).toLocaleString()} />
@@ -234,7 +267,7 @@ function RowCopy({ row, project, visit, expanded, actions }) {
     ${
       !grouped &&
       html`<p data-expanded=${String(expanded)}>
-        ${inlineMarkdown(row.detail, false)}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} at=${row.at} actor=${row.requestedBy} />` : null}
+        ${inlineMarkdown(row.detail, false)}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} actor=${row.requestedBy} />` : null}
       </p>`
     }
     <div class="inbox-row-footer">

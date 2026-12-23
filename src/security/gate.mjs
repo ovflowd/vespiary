@@ -1,6 +1,7 @@
 import { dirname } from 'node:path';
 import { text } from 'node:stream/consumers';
 
+import { actorName } from '#core/actors.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { scrubApproval } from '#services/approval-input.mjs';
 
@@ -51,6 +52,15 @@ export const hookOutput = (decision, reason) =>
   });
 
 /**
+ * Who decided an approval, in words.
+ *
+ * @param {ApprovalOutcome} approval - The approval's outcome
+ * @returns {string} e.g. `alice`
+ */
+const decider = ({ decidedBy }) =>
+  decidedBy ? actorName(decidedBy) : 'a human';
+
+/**
  * Why an approval did not allow the call, in words.
  *
  * @param {ApprovalOutcome} approval - The approval's outcome
@@ -59,7 +69,7 @@ export const hookOutput = (decision, reason) =>
  */
 const notApprovedBecause = (approval, timeoutSec) => {
   const minutes = Math.round(timeoutSec / 60);
-  const by = approval.decidedBy ?? 'a human';
+  const by = decider(approval);
   /** @type {Record<string, string>} */
   const outcome = {
     denied: `denied by ${by} (ref ${approval.ref})`,
@@ -153,7 +163,7 @@ const askForApproval = async ({ verdict, call, config, scope, server }) => {
   if (approval.approved) {
     return {
       decision: 'allow',
-      reason: `Approved by ${approval.decidedBy ?? 'a human'} (ref ${approval.ref}): ${verdict.why}.`,
+      reason: `Approved by ${decider(approval)} (ref ${approval.ref}): ${verdict.why}.`,
       verdict,
       approval,
     };

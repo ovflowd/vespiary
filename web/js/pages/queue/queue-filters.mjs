@@ -44,7 +44,10 @@ export const QueueFilters = ({
   searchRef,
   children,
 }) =>
-  html`<${FilterBar} summary=${children}>
+  html`<${FilterBar}
+    active=${[project, state, relation].filter(Boolean).length}
+    summary=${children}
+  >
     <${SelectField}
       label="Project"
       value=${project}

@@ -41,8 +41,21 @@ export const SIGNED_OUT = {
 };
 
 /**
+ * What the pairing or sign-in unit printed, or null when nothing. The file
+ * stays, as its directory is root's, so an empty one counts as none.
+ *
+ * @param {string} path - The output file
+ * @returns {Promise<string | null>} The output
+ */
+export const readOutput = async path => {
+  const text = await readTextFile(path);
+
+  return text || null;
+};
+
+/**
  * What the last sign-in of an instance came to. A finished one's output is
- * deleted, so its device code is on disk only while it can be used.
+ * emptied, so its device code is on disk only while it can be used.
  *
  * @param {ReconcilerDeps} deps - The files
  * @param {{ slot: RunnerSlot, layout: ReturnType<typeof codexLayout>, unit: UnitState,
@@ -57,17 +70,21 @@ export const settleLogin = async (deps, { slot, layout, unit, now }) => {
     justSignedIn: false,
   };
   const path = layout.loginOut(slot.n);
-  const text = await readTextFile(path);
+  const text = await readOutput(path);
 
   if (text === null) {
     return previous;
   }
 
   const output = readLoginOutput(CODEX_DEVICE_FLOW, text);
+  const alive = ALIVE.has(unit.activeState);
+
+  // Not while Codex may still write: it would go on at its old offset.
+  if (!alive) {
+    await deps.files.clear(path);
+  }
 
   if (output.succeeded) {
-    await deps.files.remove(path);
-
     return {
       signedIn: true,
       signedInAt: now,
@@ -76,11 +93,9 @@ export const settleLogin = async (deps, { slot, layout, unit, now }) => {
     };
   }
 
-  if (ALIVE.has(unit.activeState)) {
+  if (alive) {
     return previous;
   }
-
-  await deps.files.remove(path);
 
   return {
     ...previous,

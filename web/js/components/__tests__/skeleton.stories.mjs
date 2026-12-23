@@ -30,9 +30,8 @@ export const Requests = {
   /** @param {{canvasElement:HTMLElement}} context - Rendered placeholders */
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole('status')).toHaveTextContent(
-      'Loading requests'
-    );
+    const status = await canvas.findByRole('status');
+    await expect(status).toHaveTextContent('Loading requests');
     await expect(canvasElement.querySelectorAll('.sk-item')).toHaveLength(6);
     await expect(canvasElement.querySelector('.card')).toBeNull();
     await expect(canvasElement.querySelector('.sk-card')).toHaveAttribute(
@@ -46,6 +45,41 @@ export const List = {
 };
 export const Statistics = {
   args: { grid: 'stats overview-stats', shape: 'stat', count: 7 },
+};
+
+/**
+ * A page of placeholders says once that it loads, not once for each.
+ */
+export const SeveralAtOnce = {
+  render: () =>
+    html`<${SkeletonCard} label="Loading tunnel" />
+      <${SkeletonRow} />
+      <${SkeletonRow} />`,
+  /** @param {{canvasElement:HTMLElement}} context - Rendered placeholders */
+  play: async ({ canvasElement }) => {
+    const statuses = await within(canvasElement).findAllByRole('status');
+    await expect(statuses).toHaveLength(1);
+    await expect(statuses[0]).toHaveTextContent('Loading tunnel');
+  },
+};
+
+/** A page that opens while another still loads says so itself. */
+const NextPage = () => {
+  const [page, setPage] = useState('queue');
+  return html`<button type="button" onClick=${() => setPage('requests')}>
+      Requests
+    </button>
+    <${SkeletonCard} key=${page} label=${`Loading ${page}`} />`;
+};
+export const PageAfterPage = {
+  render: () => html`<${NextPage} />`,
+  /** @param {{canvas:any}} context - Rendered placeholders */
+  play: async ({ canvas }) => {
+    await canvas.findByText('Loading queue');
+    canvas.getByRole('button', { name: 'Requests' }).click();
+    await canvas.findByText('Loading requests');
+    await expect(canvas.getAllByRole('status')).toHaveLength(1);
+  },
 };
 export const Settings = { args: { shape: 'form' } };
 export const MergeQueue = { args: { shape: 'table' } };

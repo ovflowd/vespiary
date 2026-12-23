@@ -1,6 +1,15 @@
 import { MAX_COMMAND_ARGS } from './constants.mjs';
 
-/** @import { ApprovalAnswer, Command } from './types.d.ts' */
+/** @import { Command } from './types.d.ts' */
+/**
+ * @typedef {object} ApprovalAnswer
+ * @property {'yes' | 'no' | null} intent - What it starts with
+ * @property {string[]} candidates - Refs typed in it, in their order
+ * @property {boolean} bare - Whether it says nothing else: the word and at most
+ * one ref
+ * @property {boolean} near - Whether other words stand between a mention and a
+ * yes or no: no answer, but it may have been meant as one
+ */
 /**
  * Reading what a chat message means: approval answers, refs and commands.
  */
@@ -16,9 +25,14 @@ const INTENT_WORD = `(?:${YES_WORDS}|${NO_WORDS})${END}`;
 const YES = new RegExp(`^\\s*(?:${YES_WORDS})${END}`, 'iu');
 const NO = new RegExp(`^\\s*(?:${NO_WORDS})${END}`, 'iu');
 const LEADING_INTENT = new RegExp(`^\\s*${INTENT_WORD}`, 'iu');
-const LEADING_PHONE_MENTIONS = /^\s*(?:@\d{5,}[\s,:]*)+/;
-const LEADING_NAME_MENTION = new RegExp(
-  `^\\s*@[^\\s@]+(?:\\s+[^\\s@]+){0,3}?[\\s,:]+(?=${INTENT_WORD})`,
+/**
+ * Mentions with up to three more words before a yes or no. It can ask somebody
+ * else ("@Bob approve"), hold the rest of a name ("@Alice Example yes") or turn
+ * the answer round ("@Bob please don't approve"), which nothing here can tell
+ * apart.
+ */
+const MENTIONS_AND_WORDS = new RegExp(
+  `^\\s*(?:@[^\\s@,:]+[\\s,:]+)+(?:[^\\s@,:]+[\\s,:]+){0,3}?(?=${INTENT_WORD})`,
   'iu'
 );
 /**
@@ -27,29 +41,22 @@ const LEADING_NAME_MENTION = new RegExp(
  */
 const REF_TOKEN =
   /(?<![\p{L}\p{N}])([A-HJKMNP-TV-Z2-9]{4}|[A-HJKMNP-TV-Z2-9]{6})(?![\p{L}\p{N}])/giu;
+/**
+ * What may stand around a ref without saying anything: marks and the emphasis
+ * of a copied `ref`.
+ */
+const FILLER = '[\\s,:.!`*_\\p{Pd}]*';
 const BARE_ANSWER = new RegExp(
-  `^\\s*${INTENT_WORD}[\\s,:.!-]*[A-HJKMNP-TV-Z2-9]{4,6}[\\s.!]*$`,
+  `^${FILLER}(?:(?:[A-HJKMNP-TV-Z2-9]{4}|[A-HJKMNP-TV-Z2-9]{6})${FILLER})?$`,
   'iu'
 );
 const COMMAND = /^\s*\/([a-z][a-z0-9_-]{0,31})(?:@[\w.]+)?(?:\s+([\s\S]*))?$/i;
 const EMOJI_MODIFIERS = /[\u{1F3FB}-\u{1F3FF}]|️/gu;
 
 /**
- * Drops LEADING @-mentions so "@15555550100 yes K7Q2" and "@Alice Example yes
- * K7Q2" read as "yes K7Q2". A typed name is at most four words and must be
- * followed by the yes/no word. Only the start is touched: the sender's role and
- * the pending ref still decide everything.
- *
- * @param {string} text - Message text
- * @returns {string} The text without its leading mentions
- */
-export const stripMentions = text =>
-  text.replace(LEADING_PHONE_MENTIONS, '').replace(LEADING_NAME_MENTION, '');
-
-/**
  * Reads the yes or no a message starts with.
  *
- * @param {string} text - Message text, mentions already stripped
+ * @param {string} text - Message text
  * @returns {'yes' | 'no' | null} The answer, or null when it starts with
  * neither
  */
@@ -77,30 +84,41 @@ const refTokens = text =>
   );
 
 /**
- * Reads an approval answer. Only refs the person typed count: a quoted message
- * answers an approval through its recorded binding, never through ref-looking
- * words in its text, since anyone (a member, the orchestrator) can write those.
+ * Reads an approval answer, and whether it is nothing but one: "yes K7Q2" is,
+ * "yes K7Q2, but not AB23" and "ok, what does K7Q2 do?" are not. Only refs the
+ * person typed count: a quoted message answers an approval through its recorded
+ * binding, never through ref-looking words in its text, since anyone (a member,
+ * the orchestrator) can write those. The platforms drop a mention of the bot in
+ * front; behind any other mention there is no answer.
  *
- * @param {string} text - The reply, mentions not yet stripped
+ * @param {string} text - The reply
  * @returns {ApprovalAnswer} The intent and the refs it may be about
  */
 export const parseApprovalAnswer = text => {
-  const clean = stripMentions(text);
-  const intent = intentOf(clean);
-  const rest = intent ? clean.replace(LEADING_INTENT, '') : clean;
+  const intent = intentOf(text);
+  const rest = intent ? text.replace(LEADING_INTENT, '') : text;
 
-  return { intent, candidates: [...new Set(refTokens(rest).toReversed())] };
+  return {
+    intent,
+    candidates: [...new Set(refTokens(rest))],
+    bare: intent !== null && BARE_ANSWER.test(rest),
+    near: intent === null && MENTIONS_AND_WORDS.test(text),
+  };
 };
 
 /**
- * Tells whether the message is nothing but an answer: "yes K7Q2", "no, K7Q2".
- * Used to tell a stale-ref answer (worth an explanation) from ordinary text
- * that happens to start with "ok".
+ * Tells whether the message is nothing but an answer to a ref: "yes K7Q2",
+ * "no, K7Q2". Used to tell a stale-ref answer (worth an explanation) from
+ * ordinary text that happens to start with "ok".
  *
  * @param {string} text - Message text
  * @returns {boolean} True for a bare yes/no plus ref
  */
-export const isBareAnswer = text => BARE_ANSWER.test(stripMentions(text));
+export const isBareAnswer = text => {
+  const { bare, candidates } = parseApprovalAnswer(text);
+
+  return bare && candidates.length > 0;
+};
 
 /**
  * Parses a slash command: "/prio j_abc up" →
@@ -111,7 +129,7 @@ export const isBareAnswer = text => BARE_ANSWER.test(stripMentions(text));
  * @returns {Command | null} The command, or null when the text is not one
  */
 export const parseCommand = text => {
-  const match = COMMAND.exec(stripMentions(text));
+  const match = COMMAND.exec(text);
 
   if (!match?.[1]) {
     return null;

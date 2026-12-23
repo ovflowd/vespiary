@@ -33,6 +33,8 @@ export interface LeaseRequest {
 }
 
 export interface JobFailure {
+  /** What ended the job, if it was not its own work. */
+  kind?: FailureKind;
   /** The satellite wrapper whose final usage may still be in flight. */
   attempt?: string;
   memory?: JobResult['memory'];

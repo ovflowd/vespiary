@@ -25,6 +25,7 @@ const applyEvent = (collected, event) => {
 
   if (event.type === 'text') {
     collected.streamText += event.text ?? '';
+    collected.lastText = event.text ?? '';
   } else if (event.type === 'tool') {
     collected.streamText = '';
   } else if (event.type === 'result') {
@@ -47,6 +48,7 @@ const newTurn = () => ({
   sessionId: null,
   resultText: null,
   streamText: '',
+  lastText: '',
   lastError: null,
   errored: false,
   isError: false,
@@ -131,6 +133,7 @@ export const createOutputCollector = parseOutputLine => {
       return {
         sessionId: collected.sessionId,
         finalText: (collected.resultText ?? collected.streamText).trim(),
+        lastText: collected.lastText.trim(),
         lastError: collected.lastError,
         isError: collected.isError || collected.errored,
         usage: usage.result(),

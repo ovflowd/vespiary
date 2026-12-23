@@ -77,7 +77,8 @@ executor's own final commit does the same: locally with a short-lived job token,
 with the job's agent token, so satellites sign with the primary's keys and never hold them. Only a
 leased or running read-write job can sign. Each signature is audited. `signer` profiles keep using
 a signer socket on the node itself, so every node that runs the project's jobs needs the same key
-in its signer; a node whose signer answers with another key logs a warning.
+in its signer; a node whose signer answers with another key logs a warning. The primary's signer
+signs the merge queue's candidates for such a node if the project requires signatures.
 
 ## Checks
 

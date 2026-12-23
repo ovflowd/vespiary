@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { HOUR_MS } from '#core/constants.mjs';
+import { overlap } from '#test/overlap.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -205,6 +206,47 @@ const OWNERS = {
 };
 
 /**
+ * A signing profile with its private key.
+ *
+ * @param {string} secret - The key
+ */
+const signer = secret => ({
+  name: 'signer',
+  userName: 'Me',
+  userEmail: 'me@example.com',
+  signing: /** @type {const} */ ('ssh'),
+  publicKey: 'ssh-ed25519 AAAA',
+  secret,
+});
+
+/** Every kind of record that keeps a credential. */
+const ALL_OWNERS = Object.entries({
+  ...OWNERS,
+  /** @type {Owner} */
+  'a Git profile': {
+    column: 'git_profiles.secret_ref',
+    create: async ({ services }) => {
+      const { id } = await services.git.createProfile(signer('old'));
+
+      return id;
+    },
+    replace: ({ services }, id, secret) =>
+      services.git.updateProfile(id, { replacement: signer(secret) }),
+    read: async ({ services }, id) => {
+      const { secretRef } = await services.git.getProfile(id);
+
+      return services.secrets.resolve(secretRef);
+    },
+    remove: ({ services }, id) => services.git.removeProfile(id),
+  },
+});
+
+/** The records that never use a secret a person added. */
+const PRIVATE_OWNERS = ALL_OWNERS.filter(
+  ([name]) => name !== 'a provider account'
+);
+
+/**
  * The reference a record holds.
  *
  * @param {TestServices} t - The services
@@ -220,6 +262,37 @@ const refOf = async ({ store }, { column }, id) => {
   );
 
   return `secret:${String(row?.held).replace('secret:', '')}`;
+};
+
+/**
+ * Gives a record's secret an id from before 0.3.0, which does not say who made
+ * it, and seals its value again for that id.
+ *
+ * @param {TestServices} t - The services
+ * @param {string} column - Where the record names its secret
+ * @param {string} id - The record
+ * @returns {Promise<string>} `secret:<id>`
+ */
+const makeLegacy = async (t, column, id) => {
+  const [table, field] = column.split('.');
+  const row = await t.store.get(
+    `SELECT ${field} AS held FROM ${table} WHERE id = ?`,
+    [id]
+  );
+  const held = String(row?.held);
+  const before = held.replace('secret:', '');
+  const legacy = before.slice(0, -'owned'.length);
+  const value = await t.services.secrets.reveal(before);
+
+  await t.store.run(`UPDATE ${table} SET ${field} = NULL WHERE id = ?`, [id]);
+  await t.store.run('UPDATE secrets SET id = ? WHERE id = ?', [legacy, before]);
+  await t.services.secrets.update(legacy, value);
+  await t.store.run(`UPDATE ${table} SET ${field} = ? WHERE id = ?`, [
+    held.replace(before, legacy),
+    id,
+  ]);
+
+  return `secret:${legacy}`;
 };
 
 for (const driver of DRIVERS) {
@@ -286,30 +359,13 @@ for (const driver of DRIVERS) {
         const { accounts, secrets } = t.services;
         const owner = OWNERS['a provider account'];
         const id = await owner.create(t);
-        const original = await refOf(t, owner, id);
-        const legacy = original.slice('secret:'.length, -'owned'.length);
-        const ref = `secret:${legacy}`;
-
-        // Recreate the old id and reseal the value with that id as AAD.
-        await t.store.run('UPDATE accounts SET secret_id = NULL WHERE id = ?', [
-          id,
-        ]);
-        await t.store.run(
-          'UPDATE secrets SET id = ?, kind = ?, label = ? WHERE id = ?',
-          [
-            legacy,
-            manual ? 'runner-environment' : 'account.api_key',
-            manual ? 'my key' : 'codex/work',
-            original.slice('secret:'.length),
-          ]
-        );
-        await secrets.update(legacy, 'old');
-        await t.store.run('UPDATE accounts SET secret_id = ? WHERE id = ?', [
-          legacy,
-          id,
-        ]);
+        const ref = await makeLegacy(t, owner.column, id);
 
         if (manual) {
+          await t.store.run('UPDATE secrets SET kind = ?, label = ?', [
+            'runner-environment',
+            'my key',
+          ]);
           await secrets.assertUnowned(ref);
         } else {
           await assert.rejects(secrets.assertUnowned(ref), {
@@ -458,6 +514,65 @@ for (const driver of DRIVERS) {
       await assert.rejects(secrets.resolve(ref), { code: 'E_NOT_FOUND' });
     });
 
+    for (const secret of [null, 'new']) {
+      it(`${secret ? 'enters' : 'clears'} keys that no longer decrypt one by one`, async () => {
+        await using t = await createTestServices({ driver });
+        const { secrets, settings } = t.services;
+        /** @param {string | null} apiKey - The voice key */
+        const setVoice = apiKey =>
+          settings.update('messaging', { voice: { openai: { apiKey } } });
+        /** @param {string | null} botToken - The channel's token */
+        const setToken = botToken =>
+          settings.update('messaging', {
+            channels: [
+              { id: 'tg', platform: 'telegram', secrets: { botToken } },
+            ],
+          });
+        await setVoice('old');
+        await setToken('old');
+        await t.store.run('UPDATE secrets SET ciphertext = nonce');
+        await setVoice(secret);
+        const key = await voiceKey(t);
+        assert.equal(key, secret);
+        if (secret) {
+          await setToken(secret);
+        } else {
+          await settings.update('messaging', { channels: [] });
+        }
+        const left = await secrets.list();
+        assert.equal(left.length, secret ? 2 : 0);
+      });
+    }
+
+    it('switches an account to an added secret, and back to a key of its own', async () => {
+      await using t = await createTestServices({ driver });
+      const { accounts, secrets } = t.services;
+      const owner = OWNERS['a provider account'];
+      const id = await owner.create(t);
+      const first = await refOf(t, owner, id);
+      const added = await secrets.create({ value: 'sk-added' });
+
+      await accounts.update(id, { secret: added.ref });
+      const shared = await accounts.credential(id);
+      assert.equal(shared, 'sk-added');
+      await assert.rejects(secrets.resolve(first), { code: 'E_NOT_FOUND' });
+
+      await accounts.update(id, { secret: 'sk-own' });
+      const own = await accounts.credential(id);
+      const kept = await secrets.resolve(added.ref);
+      assert.equal(own, 'sk-own');
+      assert.equal(kept, 'sk-added');
+
+      const git = OWNERS['a Git account'];
+      const gitId = await git.create(t);
+      const token = await refOf(t, git, gitId);
+      await assert.rejects(accounts.update(id, { secret: token }), {
+        code: 'E_INVALID',
+      });
+      const unchanged = await accounts.credential(id);
+      assert.equal(unchanged, 'sk-own');
+    });
+
     it('keeps every credential when a settings write fails', async () => {
       await using t = await createTestServices({ driver });
       const { secrets, settings } = t.services;
@@ -524,6 +639,28 @@ for (const driver of DRIVERS) {
         assert.match(String(borrowed), /old/);
       });
 
+      it(`keeps the credential of ${name} when an account that borrowed it gets another`, async () => {
+        await using t = await createTestServices({ driver });
+        const { accounts } = t.services;
+        const id = await owner.create(t);
+        const ref = await refOf(t, owner, id);
+        const borrower = await accounts.create({
+          provider: 'codex',
+          label: 'borrower',
+          authKind: 'api_key',
+          secret: 'mine',
+        });
+        await t.store.run('UPDATE accounts SET secret_id = ? WHERE id = ?', [
+          ref.replace('secret:', ''),
+          borrower.id,
+        ]);
+        await accounts.update(borrower.id, { secret: 'new' });
+        const kept = await owner.read(t, id);
+        const next = await accounts.credential(borrower.id);
+        assert.equal(kept, 'old');
+        assert.equal(next, 'new');
+      });
+
       it(`changes the credential of ${name} in place when nothing shares it`, async () => {
         await using t = await createTestServices({ driver });
         const id = await owner.create(t);
@@ -533,6 +670,136 @@ for (const driver of DRIVERS) {
         assert.equal(next, ref);
       });
     }
+
+    for (const [name, owner] of PRIVATE_OWNERS) {
+      it(`deletes only the credential from before 0.3.0 of ${name} that is removed`, async () => {
+        await using t = await createTestServices({ driver });
+        const { secrets } = t.services;
+        const id = await owner.create(t);
+        const ref = await makeLegacy(t, owner.column, id);
+        const { kind, label } = await secrets.get(ref.replace('secret:', ''));
+        const added = await secrets.create({ kind, label, value: 'mine' });
+        await owner.remove(t, id);
+        const left = await secrets.list();
+        assert.deepEqual(
+          left.map(secret => secret.ref),
+          [added.ref]
+        );
+      });
+
+      it(`keeps the credential from before 0.3.0 of ${name} that is removed while a setting uses it`, async () => {
+        await using t = await createTestServices({ driver });
+        const id = await owner.create(t);
+        const ref = await makeLegacy(t, owner.column, id);
+        await borrow(t, ref);
+        await owner.remove(t, id);
+        const kept = await voiceKey(t);
+        assert.match(String(kept), /old/);
+      });
+
+      for (const legacy of [false, true]) {
+        for (const action of /** @type {const} */ (['remove', 'replace'])) {
+          it(`leaves no ${legacy ? 'credential from before 0.3.0' : 'credential'} of ${name} when another server removes its last other user (${action})`, async () => {
+            await using t = await createTestServices({ driver });
+            const { accounts, secrets } = t.services;
+            const id = await owner.create(t);
+            const ref = await (legacy
+              ? makeLegacy(t, owner.column, id)
+              : refOf(t, owner, id));
+            const borrower = await accounts.create({
+              provider: 'codex',
+              label: 'borrower',
+              authKind: 'cli_login',
+            });
+            await t.store.run(
+              'UPDATE accounts SET secret_id = ? WHERE id = ?',
+              [ref.replace('secret:', ''), borrower.id]
+            );
+            const outcome = await overlap(
+              t,
+              () => accounts.remove(borrower.id),
+              () => owner[action](t, id, 'new')
+            );
+            assert.equal(outcome.status, 'fulfilled');
+            if (action === 'replace') {
+              await owner.remove(t, id);
+            }
+            const left = await secrets.list();
+            assert.deepEqual(left, []);
+          });
+        }
+      }
+    }
+
+    for (const [name, owner] of ALL_OWNERS) {
+      it(`replaces or removes a credential of ${name} that no longer decrypts`, async () => {
+        await using t = await createTestServices({ driver });
+        const id = await owner.create(t);
+        if (owner.column.startsWith('git_accounts')) {
+          await t.services.git.recordAccountCheck(id, {
+            check: { status: 'fail', at: 1, detail: 'refused' },
+          });
+        }
+        await t.store.run('UPDATE secrets SET ciphertext = nonce');
+        // A refresh of a gh or glab login needs the old one: sign in again.
+        if (name !== 'a gh or glab login') {
+          await owner.replace(t, id, 'new');
+          const next = await owner.read(t, id);
+          assert.equal(next, 'new');
+          await t.store.run('UPDATE secrets SET ciphertext = nonce');
+        }
+        await owner.remove(t, id);
+        const left = await t.services.secrets.list();
+        assert.deepEqual(left, []);
+      });
+
+      for (const first of ['replace', 'remove']) {
+        it(`leaves no credential of ${name} when one server removes it and another replaces its credential (${first} first)`, async () => {
+          await using t = await createTestServices({ driver });
+          const id = await owner.create(t);
+          const ref = await refOf(t, owner, id);
+          // The next one is then stored apart from the shared one.
+          await borrow(t, ref);
+          const replace = () => owner.replace(t, id, 'new');
+          const remove = () => owner.remove(t, id);
+          const outcome = await (first === 'replace'
+            ? overlap(t, replace, remove)
+            : overlap(t, remove, replace));
+          assert.equal(
+            outcome.status,
+            first === 'replace' ? 'fulfilled' : 'rejected'
+          );
+          const left = await t.services.secrets.list();
+          assert.deepEqual(
+            left.map(secret => secret.ref),
+            [ref]
+          );
+        });
+      }
+    }
+
+    it('deletes a Git profile key from before 0.3.0 that is replaced', async () => {
+      await using t = await createTestServices({ driver });
+      const { git, secrets } = t.services;
+      const { id } = await git.createProfile(signer('old'));
+      const ref = await makeLegacy(t, 'git_profiles.secret_ref', id);
+      await git.updateProfile(id, { replacement: signer('new') });
+      await assert.rejects(secrets.resolve(ref), { code: 'E_NOT_FOUND' });
+    });
+
+    it('keeps a secret from before 0.3.0 that a setting stops using', async () => {
+      await using t = await createTestServices({ driver });
+      const { secrets } = t.services;
+      const id = await OWNERS['a provider account'].create(t);
+      const ref = await makeLegacy(t, 'accounts.secret_id', id);
+      await borrow(t, ref);
+      await t.services.accounts.remove(id);
+      await t.services.settings.update('messaging', {
+        voice: { openai: { apiKey: null } },
+      });
+      const kept = await secrets.resolve(ref);
+      assert.equal(kept, 'old', 'nothing says that no person added it');
+    });
 
     it('keeps the key of a removed Git profile an old user needs', async () => {
       await using t = await createTestServices({ driver });

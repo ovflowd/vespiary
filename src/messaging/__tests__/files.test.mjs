@@ -294,6 +294,21 @@ describe('voice transcription', () => {
     assert.equal(env.VESPIARY_TOKEN, undefined);
   });
 
+  it('fails like any other transcription when whisper-cli writes no transcript', async () => {
+    const transcriber = createTranscriber({
+      settings: async () => ({
+        ...base,
+        transcriber: 'whisperCpp',
+        whisperCpp: { binary: 'whisper-cli', model: 'ggml-base.bin' },
+      }),
+      resolveSecret: async () => null,
+      execFile: async () => ({ stdout: '', stderr: '' }),
+    });
+    await assert.rejects(transcriber.transcribe(audio, 'audio/ogg'), {
+      code: 'ENOENT',
+    });
+  });
+
   it('needs a model for whisper.cpp', async () => {
     const transcriber = createTranscriber({
       settings: async () => ({ ...base, transcriber: 'whisperCpp' }),

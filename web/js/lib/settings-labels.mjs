@@ -1,4 +1,5 @@
 import { PROVIDERS } from './constants.mjs';
+import { sentenceCase } from './format.mjs';
 
 /**
  * Extra explanations for settings whose meaning is not obvious from the name
@@ -10,34 +11,41 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'mergeQueue.checks':
     'One executable and its arguments per check. For Vespiary try npm test, npm run lint and npm run typecheck.',
   'mergeQueue.baseBranches':
-    'Leave empty for the project default. Automatic enrollment uses the first branch.',
+    'Leave empty for the project’s default branch. Reviewed work goes to the first one.',
   'mergeQueue.approvalMode':
-    'Standing approval still requires an owner grant on Approvals.',
+    'Standing: an owner allows landing for some hours on the Approvals page.',
   'mergeQueue.batchSize':
     'Entries that share one run of the checks and land together. 1 turns batches off.',
   'mergeQueue.batchWaitSeconds':
     'How long the first entry waits for others before its checks start.',
   'mergeQueue.gateRepairAttempts':
     'If checks fail, an agent repairs the change and a reviewer has to approve the new commit. 0 turns this off.',
-  'mergeQueue.speculativeGroupSize': 'Only 1 is supported in 0.3.0.',
   'mergeQueue.mergeMethod':
     'Rebase for a fast-forward, squash into one commit or keep the job’s commits.',
+  'mergeQueue.failedRetentionHours':
+    '0 keeps failed work until someone retries or removes it.',
+  'mergeQueue.historyDays':
+    'Finished entries then leave the queue. The audit log keeps their events.',
   'mergeQueue.queueReviewedWork':
-    'Add reviewed work automatically unless the queue has a manual enrollment override.',
+    'What you add or take out by hand stays that way.',
   'gitPolicy.deleteMerged':
     'Delete GitHub job branches once their work is on the target branch.',
   'gitPolicy.ownershipMaxAgeMinutes':
-    'Receipt freshness for branch observations. Gaps do not block cleanup.',
-  'gitPolicy.retentionDays':
-    'Days to keep a branch after its work landed. Zero keeps them all.',
+    'After a longer gap Vespiary no longer assumes it saw every change to the branch. Cleanup goes on either way.',
+  'gitPolicy.retentionDays': '0 keeps them all.',
   'gitPolicy.delivery':
-    'Pull requests need a GitHub, GitLab or Gitea account. Queue delivery alerts the owner. Enroll reviewed jobs in the merge queue.',
+    'Pull requests need a GitHub, GitLab or Gitea account. For the merge queue you only get an alert: add the reviewed jobs there yourself.',
+  'gitPolicy.pullRequest.autoMerge':
+    'Saved for later. Vespiary does not merge by itself yet.',
+  'gitPolicy.preMerge': 'Saved for later. Vespiary does not run these yet.',
+  'gitPolicy.postMerge': 'Saved for later. Vespiary does not run these yet.',
   'gitPolicy.prePush':
-    'Run these commands as the isolated agent user before publication.',
-  'gitPolicy.repoPrePush':
-    'Invoke the repository hook as the isolated agent user.',
+    'These commands run as the isolated agent user before Vespiary pushes.',
+  'gitPolicy.repoPrePush': 'The hook runs as the isolated agent user.',
   'instance.publicUrl':
     "The dashboard's public address, used in invite links and chat messages.",
+  'instance.issueBase':
+    'What #123 in a chat message links to, like https://github.com/org/repo/issues/.',
   'instance.timezone':
     'IANA time zone for the daily brief and dates in chat, like Europe/Berlin.',
   'orchestrator.account':
@@ -60,6 +68,16 @@ export const HINTS = /** @type {Record<string, string>} */ ({
       'The first model is the default for new jobs. Remove and add again to move a model to the end.',
     ])
   ),
+  'swarm.memoryTokens':
+    'How much of the matching memories a job or a direct message gets. 0 sends none.',
+  'swarm.maxAttempts': 'A job that still fails after these is parked.',
+  'swarm.defaultMode':
+    'A job that writes gets its own worktree on a branch. A job can ask for the other mode.',
+  'swarm.jobTimeoutMin': 'A job that runs longer is stopped and fails.',
+  'swarm.review.softLimit':
+    'If blockers are left after this round, an independent agent looks at them.',
+  'swarm.review.autoShipWhenTriaged':
+    'What is left becomes follow-ups. When this is off, an owner decides.',
   'swarm.maxConcurrentJobs':
     'Per node. A node can override it with its own capacity.',
   'swarm.review.paused':
@@ -79,6 +97,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'dashboard.origins':
     'Every origin the dashboard is opened from, like https://vespiary.example.com. Leave empty for loopback only.',
   'dashboard.sessionTtlHours': 'Sessions expire after this long without use.',
+  'messaging.approvals.timeoutSec':
+    'An approval nobody answers in time counts as no.',
   'messaging.progress.dailyBrief':
     'HH:MM in the instance time zone. Leave empty to turn the daily brief off.',
   'messaging.approvals.inDm':
@@ -90,7 +110,11 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'messaging.web.retentionDays':
     'Older dashboard chat messages and their files are deleted.',
   'executor.launcher':
-    'With systemd, jobs run as transient user units with cgroup accounting and survive restarts.',
+    'With systemd, Vespiary can limit and measure each job, and jobs survive a restart.',
+  'executor.limits.memoryMax': 'A size such as 6G. Leave empty for no limit.',
+  'executor.limits.cpuQuota':
+    '150% is one and a half cores. Leave empty for no limit.',
+  'security.gitHostAllowList': 'Exact host names or address ranges.',
   'security.gate.extraAsk': 'Extra command patterns that need an approval.',
   'security.gate.extraDeny': 'Extra command patterns that are always refused.',
   'janitor.worktreeIdleHours':
@@ -126,18 +150,17 @@ export const HINTS = /** @type {Record<string, string>} */ ({
 /** What each settings section holds, under its title. */
 export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   mergeQueue:
-    'Global defaults for integrating reviewed Git work. Save defaults before editing a project.',
+    'How reviewed work lands, for every project that sets nothing else.',
   instance: 'Name, public address and time zone.',
   orchestrator:
     'Which agent coordinates, how it runs, and when it is nudged or restarted.',
   swarm: 'Worker agents: provider, concurrency, retries and review.',
-  providers: 'Per-CLI command, extra arguments and environment.',
+  providers: 'How Vespiary runs each agent’s program.',
   messaging:
     'Chat-wide behaviour: progress, approvals, attachments, voice notes, rate limits.',
-  dashboard: 'Passkey relying party, allowed origins and session length.',
+  dashboard: 'Passkeys, the addresses it is opened from and sessions.',
   executor: 'How jobs are launched and how their commits are authored.',
-  gitPolicy:
-    'Delivery, landing preferences, branch cleanup and retention, and hooks. Queue delivery only raises an alert. Auto-merge and landing hooks are inactive.',
+  gitPolicy: 'How work is delivered and landed, branch retention and hooks.',
   security: 'The command gate for agents.',
   janitor: 'Cleanup of worktrees, logs, events, samples and memories.',
   runners:
@@ -161,6 +184,7 @@ export const MANAGED_ELSEWHERE =
 
 const LABELS = /** @type {Record<string, string>} */ ({
   resizeToFitViewer: 'Resize to fit the viewer',
+  defaultSize: 'Default size',
   providers: 'Agents',
   allowRules: 'Allowed commands',
   mergeQueue: 'Merge queue',
@@ -174,8 +198,6 @@ const LABELS = /** @type {Record<string, string>} */ ({
   openai: 'OpenAI',
   whisperCpp: 'whisper.cpp',
   maxBytes: 'Max size',
-  retryMinSec: 'First Retry Wait (s)',
-  retryMaxSec: 'Longest Retry Wait (s)',
   ...Object.fromEntries(
     PROVIDERS.map(provider => [provider.id, provider.label])
   ),
@@ -198,8 +220,8 @@ const WORDS = /** @type {Record<string, string>} */ ({
 const MIB = 1024 * 1024;
 
 /**
- * Label for a settings key or section name: `apiKey` → "API Key",
- * `diskPressurePct` → "Disk Pressure (%)".
+ * Label for a settings key or section name: `apiKey` → "API key",
+ * `diskPressurePct` → "Disk pressure (%)".
  *
  * @param {string} key - A settings key or section name
  * @returns {string} Its label
@@ -208,11 +230,11 @@ export const humanize = key =>
   LABELS[key] ??
   key
     .replaceAll(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/^./, first => first.toUpperCase())
     .replaceAll(
-      /\b(Api|Url|Id|Sec|Min|Pct|Mb|Gb|Dm|Ttl)\b/g,
-      word => WORDS[word] ?? word
-    );
+      /\b[A-Z]?[a-z]+\b/g,
+      word => WORDS[sentenceCase(word)] ?? word.toLowerCase()
+    )
+    .replace(/^./, first => first.toUpperCase());
 
 /** A byte count as the MiB text shown in its field, and back. */
 export const mebibytes = {

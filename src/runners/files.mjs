@@ -1,6 +1,11 @@
-import { chmod, rm } from 'node:fs/promises';
+import { chmod, rm, truncate } from 'node:fs/promises';
 
-import { pathExists, readTextFile, writeFileAtomic } from '#core/fs.mjs';
+import {
+  isNotFound,
+  pathExists,
+  readTextFile,
+  writeFileAtomic,
+} from '#core/fs.mjs';
 
 /** @import { RunnerFiles } from './types.d.ts' */
 
@@ -40,6 +45,23 @@ export const createRunnerFiles = () => ({
    */
   async remove(path) {
     await rm(path, { force: true });
+  },
+  /**
+   * Empties a file that is the daemon's in a directory only root changes; a
+   * missing one is fine. An install from before that has root's file in the
+   * daemon's directory, which is deleted instead.
+   *
+   * @param {string} path - The file
+   * @returns {Promise<void>}
+   */
+  async clear(path) {
+    try {
+      await truncate(path);
+    } catch (error) {
+      if (!isNotFound(error)) {
+        await rm(path, { force: true });
+      }
+    }
   },
   exists: pathExists,
 });

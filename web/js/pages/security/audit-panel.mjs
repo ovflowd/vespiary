@@ -1,6 +1,8 @@
 import { useState } from 'preact/hooks';
 
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { DataCell } from '../../components/data-details.mjs';
+import { CopyTime } from '../../components/exact-time.mjs';
 import { TextField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
@@ -17,17 +19,21 @@ import {
   Time,
 } from '../../components/ui.mjs';
 import { UserLink } from '../../components/user-link.mjs';
+import { actorJob } from '../../lib/actors.mjs';
 import { api } from '../../lib/api.mjs';
 import { dateTime, plural } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { morePages } from '../../lib/paging.mjs';
 import { href, jobPath, location, setQuery } from '../../lib/router.mjs';
+import { words } from '../logs/references.mjs';
 import { AUDIT_LIMIT, useAuditLive } from './audit-live.mjs';
 import {
   actorId,
   isRequestSender,
   targetId,
   dataId,
+  RAW_ID,
   Reference,
   referenceName,
   useNames,
@@ -62,9 +68,13 @@ const EntryFacts = ({ entry, names }) =>
         via=${entry.via}
         names=${names}
       />
-      <span class="muted">via ${entry.via}</span>
+      ${' '}<span class="muted">via ${entry.via}</span>
     <//>
-    <${Entry} term="When">${dateTime(entry.at)} (<${Time} at=${entry.at} />)<//>
+    <${Entry} term="Action"><code>${entry.action}</code><//>
+    <${Entry} term="When"
+      ><span class="time-line"
+        >${dateTime(entry.at)} <${CopyTime} at=${entry.at} /></span
+    ><//>
     <${Entry} term="Target"
       ><${Reference}
         evidence
@@ -75,6 +85,23 @@ const EntryFacts = ({ entry, names }) =>
   <//>`;
 
 /**
+ * A token's label proves no job here, so it stays as it was recorded.
+ *
+ * @param {any} entry - An entry of GET /audit
+ * @returns {string | undefined} The job id in the label
+ */
+const recordedJob = ({ actor }) => actorJob(actor) ?? undefined;
+
+/**
+ * A passkey's own id says nothing in a row. The details keep it.
+ *
+ * @param {any} entry - An entry of GET /audit
+ * @returns {string | null} What to show as its target
+ */
+const shownTarget = ({ action, target, data }) =>
+  (action.startsWith('auth.passkey.') && data?.label) || target;
+
+/**
  * One audit entry, its data summed up in one line.
  *
  * @param {{ entry: any, names: import('./names.mjs').Names }} props - An entry of GET /audit
@@ -83,6 +110,7 @@ const EntryFacts = ({ entry, names }) =>
 const AuditRow = ({ entry, names }) => {
   const principal = auditActorId(entry);
   const job = principal?.startsWith('j_');
+  const action = words(entry.action);
   return html`<tr>
     <td data-label="When" class="small nowrap">
       <${Time} at=${entry.at} />
@@ -92,19 +120,22 @@ const AuditRow = ({ entry, names }) => {
         actor=${entry.actor}
         displayOnly=${isRequestSender(entry.action, entry.via)}
         via=${entry.via}
-        at=${entry.at}
         personId=${principal?.startsWith('pe_') ? principal : null}
-        name=${job ? referenceName(principal, names) : undefined}
+        name=${job ? referenceName(principal, names) : recordedJob(entry)}
         jobHref=${job && principal ? href(jobPath(principal)) : undefined}
       />
     </td>
     <td data-label="Action">
-      <${TruncatedText} text=${entry.action}><code>${entry.action}</code><//>
+      <${TruncatedText} text=${action}><span>${action}</span><//>
     </td>
-    <td data-label="Target" class="small">
+    <td
+      data-label="Target"
+      data-empty=${entry.target ? undefined : ''}
+      class="small"
+    >
       <${Reference}
         id=${targetId(entry)}
-        value=${entry.target}
+        value=${shownTarget(entry)}
         names=${names}
       />
     </td>
@@ -116,14 +147,18 @@ const AuditRow = ({ entry, names }) => {
         ) => {
           const id = dataId(key, value, entry.action);
           const project = id && names.projects?.get(id);
-          return project
-            ? html`<${ProjectLink} project=${project} />`
-            : referenceName(id, names);
+          if (project) {
+            return html`<${ProjectLink} project=${project} />`;
+          }
+          // An id says nothing in a row. The details keep it.
+          return (
+            referenceName(id, names) ?? (RAW_ID.test(value) ? null : undefined)
+          );
         }}
         record=${{ actor: entry.actor, target: entry.target, action: entry.action, via: entry.via, at: entry.at }}
         data=${entry.data}
-        title=${entry.action}
-        name=${`Details of ${entry.action}, ${dateTime(entry.at)}`}
+        title=${action}
+        name=${`Details of ${action}, ${dateTime(entry.at)}`}
         facts=${html`<${EntryFacts} entry=${entry} names=${names} />`}
       />
     </td>
@@ -137,7 +172,7 @@ const FIELDS = [
     type: 'search',
     placeholder: 'Actor, action or target',
   },
-  { name: 'action', label: 'Action', type: 'text', placeholder: 'job.cancel' },
+  { name: 'action', label: 'Action', type: 'text', placeholder: 'Job cancel' },
   {
     name: 'actor',
     label: 'Actor',
@@ -162,7 +197,11 @@ const AuditFilters = ({ filters }) => {
         Object.entries(draft).map(([field, value]) => [field, value.trim()])
       )
     );
-  return html`<${FilterBar} label="Audit log filters" onSubmit=${apply}>
+  return html`<${FilterBar}
+    label="Audit log filters"
+    active=${Object.entries(filters).filter(([name, value]) => name !== 'search' && value).length}
+    onSubmit=${apply}
+  >
     ${FIELDS.map(({ name, label, type, placeholder }) => html`<${TextField} label=${label} type=${type} placeholder=${placeholder} value=${draft[name]} onInput=${(/** @type {string} */ text) => setDraft({ ...draft, [name]: text })} />`)}
     <button type="submit" class="primary">
       <${Icon} name="filter" />Filter
@@ -233,25 +272,23 @@ const AuditHistory = ({ query: key, restart }) => {
           title=${key ? 'No matching audit entries' : 'No audit entries yet'}
       /><//>`;
   return html`<div class="stack">
-    <div class="row control-row" data-size="small">
-      ${live.paused ? html`<span class="badge">Paused</span>` : html`<${LiveBadge} state=${live.open ? 'open' : 'connecting'} />`}
-      <button
-        type="button"
-        class="small"
-        onClick=${() => {
+    <div class="row between">
+      <${LiveBadge}
+        state=${live.open ? 'open' : 'connecting'}
+        paused=${live.paused}
+        toggle=${() => {
           if (live.paused && !older && window.scrollY <= 120) {
             live.reveal();
           } else {
             live.setPaused(!live.paused);
           }
         }}
-      >
-        ${live.paused ? 'Resume' : 'Pause'}
-      </button>
+      />
+      <${CliCommands} commands=${['vespiary audit --limit 200']} />
     </div>
     ${live.count ? html`<button type="button" class="small logs-new" onClick=${older ? restart : live.reveal}><${Icon} name="up" />${waiting}</button>` : null}
     <${ErrorNotice} error=${audit.error} retry=${audit.reload} />
-    ${audit.loading || items.length ? html`<${AuditTable} entries=${items} busy=${audit.loading} paging=${audit.loading ? null : paging} />` : empty}
+    ${audit.loading || items.length ? html`<${AuditTable} entries=${items} busy=${audit.loading} paging=${!audit.loading && morePages({ items, paging }, AUDIT_LIMIT) ? paging : null} />` : empty}
   </div>`;
 };
 
@@ -275,7 +312,7 @@ export const AuditTable = ({ entries, busy, paging }) => {
     busy=${busy}
     paging=${paging}
     detail
-    class="card flush table-wrap security-table audit-table"
+    class="card flush table-wrap people-table audit-list"
     caption="Audit log"
     columns=${['When', 'Who', 'Action', 'Target', 'Data']}
   >

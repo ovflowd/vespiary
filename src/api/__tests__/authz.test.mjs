@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
 import { effectivePermissions } from '#services/permissions.mjs';
@@ -399,11 +401,87 @@ const listed =
   key =>
     Object.hasOwn(PUBLIC, key) || Object.hasOwn(extra, key);
 
+/**
+ * Sends the headers of a request with a 200 MB body, and none of the body.
+ *
+ * @param {string} key - The route, as `METHOD /pattern`
+ * @param {Record<string, string>} [headers] - The caller's headers
+ * @returns {Promise<{ status: number, remaining: number } | null>} The answer
+ * and what the rate limit leaves, or null when the daemon waits for the body
+ */
+const answerToHeaders = async (key, headers) => {
+  const [method = '', url = ''] = key.split(' ');
+  const request = httpRequest(`${d.url}${concrete(url)}`, {
+    method,
+    agent: false,
+    headers: {
+      ...headers,
+      'content-type': 'application/octet-stream',
+      'content-length': 200_000_000,
+    },
+  });
+  request.flushHeaders();
+
+  try {
+    const [response] = await once(request, 'response', {
+      signal: AbortSignal.timeout(5000),
+    });
+
+    return {
+      status: response.statusCode,
+      remaining: Number(response.headers['x-ratelimit-remaining']),
+    };
+  } catch {
+    return null;
+  } finally {
+    request.on('error', () => {});
+    request.destroy();
+  }
+};
+
 describe('route authorization', () => {
   it('refuses an anonymous caller on every route that is not public', async () => {
     const { reached, count } = await callEveryRoute({}, listed());
     assert.ok(count > 100, `only ${count} routes were found`);
     assert.deepEqual(reached, [], 'routes an anonymous caller got through');
+  });
+
+  it('refuses a caller before it reads the body, and counts it against the rate limit', async () => {
+    const keys = routeKeys().filter(
+      key =>
+        !key.startsWith('GET ') &&
+        !Object.hasOwn(PUBLIC, key) &&
+        !Object.hasOwn(OAUTH, key)
+    );
+    assert.ok(keys.length > 100, `only ${keys.length} routes were found`);
+    /** @type {string[]} */
+    const others = [];
+    /** @type {number[]} */
+    const remaining = [];
+
+    for (const key of keys) {
+      const answer = await answerToHeaders(key);
+
+      if (answer?.status !== 401) {
+        others.push(`${key} answered ${answer?.status ?? 'nothing'}`);
+      }
+
+      remaining.push(answer?.remaining ?? 0);
+    }
+
+    assert.deepEqual(others, []);
+    assert.equal(
+      (remaining[0] ?? 0) - (remaining.at(-1) ?? 0),
+      keys.length - 1,
+      'every refused request counts'
+    );
+
+    const observer = await bearer('observer');
+    const low = await answerToHeaders(
+      'PUT /api/v1/nodes/:id/files/content',
+      observer
+    );
+    assert.equal(low?.status, 403);
   });
 
   it("refuses an agent token everything but the agent routes and its own job's", async () => {

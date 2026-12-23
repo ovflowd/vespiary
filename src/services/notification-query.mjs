@@ -34,6 +34,27 @@ const failureColumns = ({ driver }) => {
 };
 
 /**
+ * Leaves out a failure its work has gone past, so its notice closes by itself:
+ * the review loop went on with another job or was approved, or a rerun, retry
+ * or fix of the job runs or succeeded. A later failure has a notice of its own.
+ * The concatenation keeps SQLite from walking the project's newer jobs by id.
+ */
+const NOT_MOVED_ON = `NOT EXISTS (
+    SELECT 1 FROM jobs later WHERE later.review_root=jobs.review_root
+      AND later.project_id=jobs.project_id AND later.id || '' > jobs.id AND later.state <> 'cancelled'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM jobs root WHERE root.id=jobs.review_root AND root.review_status='approved'
+  ) AND NOT EXISTS (
+    WITH RECURSIVE again(id) AS (
+      SELECT f.job_id FROM job_relations f WHERE f.related_id=jobs.id AND f.relation IN ('rerunOf', 'retryOf', 'fixOf')
+      UNION
+      SELECT r.job_id FROM again a CROSS JOIN job_relations r WHERE r.related_id=a.id AND r.${AGAIN}
+    )
+    SELECT 1 FROM again a CROSS JOIN jobs later
+    WHERE later.id=a.id AND later.state NOT IN ('failed', 'parked', 'cancelled')
+  )`;
+
+/**
  * Small rows for the bell, without prompts or results.
  * Completed work is ordered by finish time even for a long-running job.
  * @param {ServiceDeps} deps - Job store
@@ -47,6 +68,7 @@ export const jobNotices = async (
   const { where, params } = whereClause([
     inProjects('project_id', projectIds),
     finished ? ["state = 'succeeded'"] : ["state IN ('parked','failed')"],
+    finished ? null : [NOT_MOVED_ON],
     before && ['id < ?', before],
   ]);
   const order = finished ? 'finished_at DESC, id DESC' : 'id DESC';

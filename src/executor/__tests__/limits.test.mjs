@@ -12,7 +12,7 @@ import {
   waitForState,
 } from '#test/executor.mjs';
 
-import { delegated, installedLimits } from '../controls.mjs';
+import { delegated, installedLimits, protectsWrappers } from '../controls.mjs';
 import { launchWrapper } from '../launcher.mjs';
 import { memoryBytes, unitLimits } from '../limits.mjs';
 import { readCgroupStats } from '../proc.mjs';
@@ -33,6 +33,39 @@ describe('job limits', () => {
     assert.equal(actual.cpuQuota, '75%');
     assert.equal(actual.memoryMax, memoryBytes('6G'));
   });
+  it(
+    'tells an agent unit of an earlier release from a current one',
+    { skip: process.platform === 'win32' && 'systemd is not on Windows' },
+    async t => {
+      const bin = await mkdtemp(join(tmpdir(), 'vespiary-bin-'));
+      const { PATH } = process.env;
+      t.after(async () => {
+        process.env.PATH = PATH;
+        await rm(bin, { recursive: true, force: true });
+      });
+      process.env.PATH = `${bin}:${PATH}`;
+      const command = '/opt/vespiary/bin/vespiary.mjs exec-wrapper --socket';
+      const option = '--disable-sigusr1';
+      for (const [argv, environment, expected] of /** @type {const} */ ([
+        [`node ${option} ${command}`, 'NODE_ENV=production', true],
+        [`node ${command}`, `NODE_OPTIONS=${option}`, true],
+        [`node ${command}`, 'NODE_ENV=production', false],
+        ['', '', null],
+      ])) {
+        const start = argv && `{ path=/usr/bin/node ; argv[]=${argv} ; }`;
+        const shown = `ExecStart=${start}\nEnvironment=${environment}`;
+        await writeFile(
+          join(bin, 'systemctl'),
+          `#!/bin/sh\necho '${shown}'\n`,
+          {
+            mode: 0o700,
+          }
+        );
+        const actual = await protectsWrappers();
+        assert.equal(actual, expected, argv);
+      }
+    }
+  );
   it('omits unsupported controllers on partial and legacy hierarchies', () => {
     const limits = limitsSchema.parse({ cpuQuota: '50%' });
     assert.deepEqual(delegated(limits, 'pids'), ['TasksMax=2048']);

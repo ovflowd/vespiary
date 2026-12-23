@@ -209,9 +209,12 @@ leading at a time. See [docs/architecture.md](docs/architecture.md) and
 
 ## Quick start
 
-You need Linux (x64 or arm64) with Node.js 24.12 or later, git and tmux, and at
-least one agent CLI with an account for it ([providers](docs/providers.md)). A
-chat bot is optional. Read-only reviews of completed Git jobs also need Bubblewrap (`bwrap`).
+You need Linux (x64 or arm64) with Node.js 24.12 or later, Git 2.43 or later and
+tmux, and at least one agent CLI with an account for it
+([providers](docs/providers.md)). Ubuntu 22.04 and Debian 12 come with an [older
+Git](docs/deployment/bare-metal.md#git-version). A chat bot is optional.
+Read-only reviews of completed Git jobs also need Bubblewrap (`bwrap`), and so
+does every job on an install with an [agent user](docs/security.md#agent-user).
 
 Vespiary is not on npm: install it from a [GitHub
 release](https://github.com/ovflowd/vespiary/releases). The script below
@@ -245,7 +248,7 @@ work=$(mktemp -d) &&
     gh attestation verify "$tarball" --repo ovflowd/vespiary \
       --signer-workflow ovflowd/vespiary/.github/workflows/release.yml \
       --source-ref "refs/tags/v$version"; } &&
-  npm install --global "./$tarball"
+  NODE_DISABLE_COMPILE_CACHE=1 npm install --global "./$tarball"
 ```
 
 Or from a clone, to run `main`. Install the packed tarball, not the folder:
@@ -254,6 +257,7 @@ Or from a clone, to run `main`. Install the packed tarball, not the folder:
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary
+export NODE_DISABLE_COMPILE_CACHE=1
 npm pack --ignore-scripts
 npm install --global ./vespiary-*.tgz
 ```

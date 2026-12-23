@@ -1,3 +1,4 @@
+import { ActionMenu } from '../../components/action-menu.mjs';
 import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
@@ -5,6 +6,7 @@ import { Notice } from '../../components/notice.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
 import { Card, StateBadge, Time } from '../../components/ui.mjs';
+import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { removePool, runAction } from './actions.mjs';
 import { kindView } from './kinds/index.mjs';
@@ -16,23 +18,23 @@ import { kindView } from './kinds/index.mjs';
  * What a pool is and what it last reported: the same entries for every
  * kind, with the kind's own in the middle, then what its options loosen.
  *
- * @param {{ pool: any, kind: RunnerKind, view: KindView }} props - The pool,
- * its kind and the kind's view
+ * @param {{ pool: any, node?: string, kind: RunnerKind, view: KindView }} props
+ * - The pool, its node's name, its kind and the kind's view
  * @returns {Markup} The key-value list and the warnings
  */
-const PoolFacts = ({ pool, kind, view }) => {
+const PoolFacts = ({ pool, node, kind, view }) => {
   const status = pool.status ?? {};
 
   return html`<${KeyValues} small=${true}>
-      <${Entry} term="Node">${pool.nodeId}<//>
-      <${Entry} term="Desired">${pool.desired}<//>
+      <${Entry} term="Node">${node ?? 'Unknown node'}<//>
+      <${Entry} term="Desired">${sentenceCase(pool.desired)}<//>
       ${view
         .facts(pool)
         .map(([term, value]) => html`<${Entry} term=${term}>${value}<//>`)}
       ${
         kind.mcp
           ? html`<${Entry} term="MCP"
-              >${pool.mcpEnabled ? 'runner role' : 'off'}<//
+              >${pool.mcpEnabled ? 'Runner role' : 'Off'}<//
             >`
           : null
       }
@@ -58,8 +60,8 @@ const PoolFacts = ({ pool, kind, view }) => {
 };
 
 /**
- * A pool's actions: drain and restart while it runs, start otherwise; stop,
- * or remove once stopped; and configure. The API refuses all but removal
+ * A pool's actions: drain and restart while it runs, start otherwise; in the
+ * menu configure, and stop, or remove once stopped. The API refuses all but removal
  * for a kind this Vespiary does not know, so its pools offer only that.
  *
  * @param {{ pool: any, kind: RunnerKind, run: (action: string) =>
@@ -68,15 +70,18 @@ const PoolFacts = ({ pool, kind, view }) => {
  * @returns {Markup} The button row
  */
 const PoolActions = ({ pool, kind, run, remove, configure }) => {
+  const label = `More actions for ${pool.name}`;
   const removeButton = html`<${ActionButton}
-    class="small danger"
+    class="small ghost danger"
     onClick=${remove}
     ><${Icon} name="trash" />Remove<//
   >`;
 
   if (kind.unknown) {
     return pool.desired === 'stopped'
-      ? html`<${RowActions}>${removeButton}<//>`
+      ? html`<${RowActions}
+          ><${ActionMenu} label=${label}>${removeButton}<//><//
+        >`
       : html`<p class="muted small">
           This node doesn’t know the kind ${pool.kind}. Stop the pool from a
           cluster member that does, then remove it here.
@@ -84,9 +89,6 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
   }
 
   return html`<${RowActions}>
-    <button type="button" class="small" onClick=${configure}>
-      <${Icon} name="settings" />Configure
-    </button>
     ${
       pool.desired === 'running'
         ? html`<${ActionButton} class="small" onClick=${() => run('drain')}
@@ -94,21 +96,24 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
             ><${ActionButton} class="small" onClick=${() => run('restart')}
               ><${Icon} name="refresh" />${kind.restartLabel}<//
             >`
-        : html`<${ActionButton}
-            class="small primary"
-            onClick=${() => run('start')}
+        : html`<${ActionButton} class="small" onClick=${() => run('start')}
             ><${Icon} name="play" />Start<//
           >`
     }
-    ${
-      pool.desired === 'stopped'
-        ? removeButton
-        : html`<${ActionButton}
-            class="small danger"
-            onClick=${() => run('stop')}
-            ><${Icon} name="stop" />Stop<//
-          >`
-    }
+    <${ActionMenu} label=${label}>
+      <button type="button" class="small ghost" onClick=${configure}>
+        <${Icon} name="settings" />Configure
+      </button>
+      ${
+        pool.desired === 'stopped'
+          ? removeButton
+          : html`<${ActionButton}
+              class="small ghost danger"
+              onClick=${() => run('stop')}
+              ><${Icon} name="stop" />Stop<//
+            >`
+      }
+    <//>
   <//>`;
 };
 
@@ -116,12 +121,12 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
  * One pool, whatever its kind: its state, facts, actions, slots and what
  * its kind adds below them.
  *
- * @param {{ pool: any, kind: RunnerKind, reload: () => Promise<void>,
- * configure: (pool: any) => void }} props - The pool, its kind, a reload
- * and how to open its form
+ * @param {{ pool: any, node?: string, kind: RunnerKind, reload: () =>
+ * Promise<void>, configure: (pool: any) => void }} props - The pool, its node's
+ * name, its kind, a reload and how to open its form
  * @returns {Markup} The card
  */
-export const PoolCard = ({ pool, kind, reload, configure }) => {
+export const PoolCard = ({ pool, node, kind, reload, configure }) => {
   const view = kindView(pool.kind);
 
   /**
@@ -149,15 +154,16 @@ export const PoolCard = ({ pool, kind, reload, configure }) => {
   };
 
   return html`<${Card}
+    class="stack pool-card"
     title=${`${pool.name} (${view.label})`}
     actions=${html`<${StateBadge} state=${pool.status?.state} />`}
   >
-    ${view.Note ? html`<${view.Note} pool=${pool} />` : null}
+    ${view.Note ? html`<${view.Note} pool=${pool} node=${node} />` : null}
     <${TermsStatus}
       item=${{ id: `runner:${pool.id}`, kind: pool.kind === 'github' ? 'github-actions' : pool.kind, acceptance: pool.acceptance }}
       reload=${reload}
     />
-    <${PoolFacts} pool=${pool} kind=${kind} view=${view} />
+    <${PoolFacts} pool=${pool} node=${node} kind=${kind} view=${view} />
     <${PoolActions}
       pool=${pool}
       kind=${kind}
@@ -165,7 +171,7 @@ export const PoolCard = ({ pool, kind, reload, configure }) => {
       remove=${remove}
       configure=${() => configure(pool)}
     />
-    <${view.Units} pool=${pool} kind=${kind} run=${run} reload=${reload} />
+    ${pool.slots?.length > 0 && html`<${view.Units} pool=${pool} kind=${kind} run=${run} reload=${reload} />`}
     ${view.Extra ? html`<${view.Extra} pool=${pool} />` : null}
   <//>`;
 };

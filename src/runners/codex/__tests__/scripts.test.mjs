@@ -312,6 +312,27 @@ describe('codex doctor', () => {
     assert.equal(current?.ok, true);
   });
 
+  it("says when systemd writes sign-ins into the daemon's own directory", async () => {
+    const { manifest } = await installHere();
+    const path = join(dir, 'runners-codex-output.json');
+
+    await writeFile(path, JSON.stringify(manifest));
+    // This user stands for the daemon's: a directory of its own.
+    await mkdir(codexLayout(manifest).outDir, { recursive: true });
+
+    const checks = await codexDoctor({ enabled: true, manifest: path }, [], {
+      systemdDir: dir,
+      polkitRule: join(dir, 'missing.rules'),
+    });
+    const output = checks.find(check => check.name === 'codex output');
+
+    assert.equal(output?.status, 'warn');
+    assert.match(
+      output?.detail ?? '',
+      /run sudo vespiary install runners --kind codex again/
+    );
+  });
+
   it('keeps a stale server unit a warning when no Codex pool needs it', async () => {
     const options = codexInstallOptions({ instances: 1 });
     const manifest = codexInstallManifest(options);

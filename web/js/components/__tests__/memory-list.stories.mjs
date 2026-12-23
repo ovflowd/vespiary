@@ -14,6 +14,7 @@ import { ConfirmHost } from '../dialog.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { MemoryList } from '../memory-list.mjs';
 import { findRenderedMarkdown } from './markdown-rendered.mjs';
+import { openFilters } from './open-filters.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 const project = {
@@ -123,6 +124,62 @@ export const Archived = {
     await expect(args.change).toHaveBeenCalledWith(
       'restore',
       expect.objectContaining({ id: 'three' })
+    );
+  },
+};
+/** @type {StoryObj<typeof MemoryList>} */
+export const Repeated = {
+  args: {
+    items: [
+      {
+        ...suggestion,
+        sourceJobId: 'j_0000000000000000000001',
+        sourceJobTitle: 'Speed up the package build',
+        author: 'token:job j_0000000000000000000001',
+        repeats: {
+          id: 'three',
+          title: 'Where shared controls live',
+          revision: 'second',
+        },
+      },
+      {
+        ...suggestion,
+        id: 'four',
+        status: 'active',
+        title: 'Shared controls',
+        author: 'token:orchestrator',
+        source: 'orchestrator',
+        sourceJobId: null,
+        uses: 3,
+        lastUsed: Date.now() - 3500000,
+        repeats: { id: 'three', title: 'Package layout' },
+      },
+      { ...shared, uses: 0, lastUsed: null, source: 'import' },
+    ],
+    change: fn(),
+  },
+  play: async ({ canvas, canvasElement, args }) => {
+    const job = canvas.getByRole('link', {
+      name: 'Speed up the package build',
+    });
+    await expect(job).toHaveAttribute(
+      'href',
+      '#/jobs/j_0000000000000000000001'
+    );
+    await expect(canvasElement.innerText).not.toMatch(/[jt]_0/);
+    // Nothing receives a suggestion, so it has no use to count.
+    await expect(canvas.getAllByText(/Last used/)).toHaveLength(1);
+    await expect(canvas.getByText('Not used yet')).toBeVisible();
+    await expect(
+      canvas.getAllByText(
+        /Merge puts this text below that one and archives this note\.$/
+      )
+    ).toHaveLength(2);
+    const [merge] = canvas.getAllByRole('button', { name: 'Merge' });
+    await userEvent.click(merge);
+    await expect(args.change).toHaveBeenCalledWith(
+      'merge',
+      expect.objectContaining({ id: 'two' })
     );
   },
 };
@@ -321,7 +378,8 @@ export const Projects = {
       title: 'API conventions',
     },
   ]),
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
+    await openFilters(canvasElement);
     const projects = await canvas.findByRole('button', { name: /Projects 2/ });
     await userEvent.click(projects);
     const picker = await canvas.findByRole('combobox', { name: 'Project' });
@@ -356,7 +414,8 @@ export const Projects = {
 /** @type {StoryObj<typeof MemoryPage>} */
 export const SuggestionsPending = {
   ...page([note, suggestion, shared]),
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
+    await openFilters(canvasElement);
     const pending = await canvas.findByRole('button', { name: /Suggested 1/ });
     await userEvent.click(pending);
     await canvas.findByRole('button', { name: 'Discard' });
@@ -367,7 +426,8 @@ export const SuggestionsPending = {
 /** @type {StoryObj<typeof MemoryPage>} */
 export const EditPersonal = {
   ...page([note, shared], false),
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
+    await openFilters(canvasElement);
     const mine = await canvas.findByRole('button', { name: /Mine 1/ });
     await expect(
       canvas.queryByRole('button', { name: 'Edit Release checklist' })
@@ -397,7 +457,8 @@ export const EditPersonal = {
 export const EditTasksWhileParsing = {
   render: EditPersonal.render,
   beforeEach: EditPersonal.beforeEach,
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
+    await openFilters(canvasElement);
     const mine = await canvas.findByRole('button', { name: /Mine 1/ });
     await userEvent.click(mine);
     const edit = await canvas.findByRole('button', {
@@ -548,8 +609,12 @@ export const NoMatches = {
 /** @type {StoryObj<typeof MemoryPage>} */
 export const ToolbarAlignment = {
   ...page([note]),
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
     await canvas.findByText(note.title);
+    await openFilters(canvasElement);
+    for (const chips of canvasElement.querySelectorAll('.filter-chips')) {
+      await expect(chips.scrollWidth).toBeLessThanOrEqual(chips.clientWidth);
+    }
     const input = canvas.getByRole('combobox', { name: 'Tags' });
     const tags = input.parentElement;
     const toolbar = canvas.getByRole('group', { name: 'Memory filters' });
@@ -584,9 +649,13 @@ export const Narrow = {
   globals: { viewport: { value: 'small' } },
   play: async ({ canvas, canvasElement }) => {
     await canvas.findByText(note.title);
+    await openFilters(canvasElement);
     const input = canvas.getByLabelText('Tags');
     await userEvent.type(input, 'sales{ArrowDown}{Enter}beta{Enter}');
     await canvas.findByRole('button', { name: 'Remove sales, EU' });
+    await expect(
+      canvas.getByRole('button', { name: 'Filters 2' })
+    ).toBeVisible();
     await canvas.findByRole('button', { name: 'Remove beta' });
     await expect(canvas.queryByRole('button', { name: 'Add' })).toBeNull();
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(
@@ -676,7 +745,8 @@ export const RetrievalAfterEdit = {
 /** @type {StoryObj<typeof MemoryPage>} */
 export const RetrievalDraft = {
   ...page([note]),
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
+    await openFilters(canvasElement);
     const projects = await canvas.findByRole('button', { name: /Projects 0/ });
     await userEvent.click(projects);
     await userEvent.selectOptions(

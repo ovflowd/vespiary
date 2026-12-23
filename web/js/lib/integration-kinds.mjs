@@ -62,7 +62,7 @@ export const INTEGRATION_KINDS = /** @type {Record<string, KindInfo>} */ ({
   perplexity: {
     group: 'agent',
     label: 'Perplexity',
-    description: 'Web research and Agent API models',
+    description: 'Web research and Agent API models with a project API key',
     tag: AGENT,
     brand: 'perplexity',
   },

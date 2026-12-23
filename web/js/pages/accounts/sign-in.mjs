@@ -10,12 +10,15 @@ import {
 import { Icon } from '../../components/icons.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
 import { useQrCode } from '../../components/qr-code.mjs';
+import { SignInResult } from '../../components/sign-in-result.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { ErrorNotice, FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { LOGIN_POLL_MS } from '../../lib/constants.mjs';
+import { providerLabel } from '../../lib/format.mjs';
 import { usePoll, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { subscribe } from '../../lib/live.mjs';
 import { loginEnded, loginStatus } from '../../lib/login.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -92,20 +95,19 @@ const useFollow = (session, update, fail) => {
           return false;
         }
 
-        const gone = isGone(error);
-        if (gone) {
+        if (isGone(error)) {
           update({
             ...live.current,
             state: 'failed',
             url: null,
             userCode: null,
-            detail: 'This sign-in is gone from the node. Start again.',
+            detail: 'The node no longer knows this sign-in.',
           });
+
+          return false;
         }
 
         fail(/** @type {Error} */ (error));
-
-        return !gone;
       }
 
       return true;
@@ -216,14 +218,70 @@ const isWaiting = session =>
   session.state === 'waiting_for_user' || session.state === 'waiting_for_code';
 
 /**
- * Where a sign-in is: its status, then the steps for the person while it
- * waits for them.
+ * Whether an orchestrator starts on the account a dialog signs in, as the
+ * node reports it.
  *
- * @param {{ session: any, update: (session: any) => void, command?: string, qr?: string | null }} props - The
- * sign-in and its updater
+ * @param {string} accountId - The account
+ * @returns {boolean} True while it starts
+ */
+const useStarting = accountId => {
+  const [starting, setStarting] = useState(false);
+  useEffect(() => {
+    const stop = subscribe('orchestrator.state', ({ data }) => {
+      if (data?.accountId === accountId) {
+        setStarting(data.state === 'starting');
+      }
+    });
+
+    return () => {
+      stop();
+    };
+  }, [accountId]);
+
+  return starting;
+};
+
+/**
+ * What a finished sign-in says.
+ *
+ * @param {{ provider?: string, label: string }} account - The account
+ * @returns {string} The sentence
+ */
+const signedInAs = ({ provider, label }) =>
+  provider
+    ? `${providerLabel(provider)} is signed in as ${label}`
+    : `Signed in as ${label}`;
+
+/**
+ * Where a sign-in is: its status with the steps for the person while it waits
+ * for them, then how it ended.
+ *
+ * @param {{ session: any, update: (session: any) => void, account: { provider?: string, label: string }, next?: string | null, command?: string, qr?: string | null, onClose: () => void, onRetry: () => void }} props - The
+ * sign-in and its updater, its account, what happens after it worked, and the
+ * close and start-over handlers
  * @returns {Markup} The state
  */
-export const LoginProgress = ({ session, update, command, qr }) => {
+export const LoginProgress = ({
+  session,
+  update,
+  account,
+  next,
+  command,
+  qr,
+  onClose,
+  onRetry,
+}) => {
+  if (loginEnded(session)) {
+    return html`<${DeviceSignInLayout}
+      ><${SignInResult}
+        session=${session}
+        done=${signedInAs(account)}
+        next=${next}
+        onClose=${onClose}
+        onRetry=${onRetry}
+    /><//>`;
+  }
+
   const status = loginStatus(session);
   const waiting = isWaiting(session);
   const url = waiting ? session.url : null;
@@ -255,10 +313,12 @@ const loginCommand = (info, method) =>
 /**
  * Loads the QR code only while the provider has a link to show.
  *
- * @param {{ session: any, update: (session: any) => void, info: any }} props - The session, updater and login options
+ * @param {{ session: any, update: (session: any) => void, info: any, account: any, onClose: () => void, onRetry: () => void }} props - The session, updater, login options, account and handlers
  * @returns {Markup} The live sign-in
  */
-const SessionProgress = ({ session, update, info }) => {
+const SessionProgress = ({ info, ...props }) => {
+  const { session, account } = props;
+  const starting = useStarting(account.id);
   const qr = useQrCode(isWaiting(session) ? session.url : null, signal =>
     api.get(`/login-sessions/${encodeURIComponent(session.id)}/qr?format=svg`, {
       signal,
@@ -266,8 +326,8 @@ const SessionProgress = ({ session, update, info }) => {
   );
 
   return html`<${LoginProgress}
-    session=${session}
-    update=${update}
+    ...${props}
+    next=${starting ? 'The orchestrator is starting.' : null}
     command=${loginCommand(info, session.method)}
     qr=${qr}
   />`;
@@ -363,6 +423,7 @@ export const SignIn = ({ account, onClose, onDone }) => {
   /** @param {any} next - The sign-in's newest state */
   const update = next => {
     setSession(next);
+    setError(null);
     if (next.state === 'done') {
       onDone?.();
     }
@@ -381,11 +442,11 @@ export const SignIn = ({ account, onClose, onDone }) => {
       setBusy(false);
     }
   };
-  const ended = loginEnded(session);
   let body = html`<${SkeletonCard} shape="form" />`;
   if (session) {
     body = html`<${SessionProgress}
-      ...${{ session, update, info: info.data }}
+      ...${{ session, update, account, onClose, info: info.data }}
+      onRetry=${() => setSession(null)}
     />`;
   } else if (info.data) {
     body = html`<${LoginTool} id=${account.provider}
@@ -406,11 +467,6 @@ export const SignIn = ({ account, onClose, onDone }) => {
         : null
     }
     ${info.error && !session ? null : body}
-    <${FormActions}>
-      ${ended && session.state !== 'done' ? html`<button type="button" onClick=${() => setSession(null)}><${Icon} name="refresh" />Try again</button>` : null}
-      <button type="button" class=${ended ? 'primary' : ''} onClick=${onClose}>
-        ${session && !ended ? 'Cancel' : 'Close'}
-      </button>
-    <//>
+    ${loginEnded(session) ? null : html`<${FormActions}><button type="button" onClick=${onClose}>${session ? 'Cancel' : 'Close'}</button><//>`}
   </div>`;
 };

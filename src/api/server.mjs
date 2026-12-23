@@ -9,6 +9,7 @@ import { formatHost } from '#core/net.mjs';
 import { registerCompression } from './compression.mjs';
 import { BODY_LIMIT } from './constants.mjs';
 import {
+  registerGuards,
   registerProbes,
   registerRequestHooks,
   registerSecurity,
@@ -199,6 +200,7 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
     routes.push({ method: [route.method].flat(), url: route.url });
   });
 
+  registerGuards(app);
   await registerSecurity(app, socket.isSocket);
   registerRequestHooks(app, ctx.services);
   registerCompression(app);

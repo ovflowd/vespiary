@@ -103,6 +103,24 @@ export function policyIssues(schema, value, path = '') {
   });
 }
 
+const installs =
+  /(?:^|\s)(?:npm (?:ci|clean-install|i|install)|pnpm (?:i|install)|yarn(?: install)?|bun (?:i|install))(?:\s+-|\s*$|\s*[;&|])/;
+
+/**
+ * A check job starts from a fresh checkout, where only the project's setup
+ * command runs before the checks.
+ * @param {{installCommand?:string[]|null,setupCommand?:string|null}|undefined} project - Saved project
+ * @param {string[][]} checks - Commands in effect
+ * @returns {string[]|undefined} The install step to offer
+ */
+export const missingInstall = (project, checks) =>
+  project?.installCommand &&
+  !project.setupCommand &&
+  checks.length &&
+  !checks.some(args => installs.test(args.join(' ')))
+    ? project.installCommand
+    : undefined;
+
 /**
  * Quote argv so even literal quotes, backslashes and line breaks round trip.
  * @param {string[]} args - Program and arguments

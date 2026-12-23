@@ -37,6 +37,49 @@ describe('secrets', () => {
     assert.throws(() => createSecrets(Buffer.alloc(32, 3)).openString(a, 'x'));
   });
 
+  it('opens a value only with its whole tag and nonce', () => {
+    const secrets = createSecrets(Buffer.alloc(32, 4));
+    const sealed = secrets.seal('hunter2', 'secret:s_1');
+    // As a store of an earlier version holds it.
+    const stored = {
+      nonce: new Uint8Array(sealed.nonce),
+      ciphertext: new Uint8Array(sealed.ciphertext),
+      tag: new Uint8Array(sealed.tag),
+    };
+    assert.equal(
+      secrets
+        .open(/** @type {typeof sealed} */ (stored), 'secret:s_1')
+        .toString(),
+      'hunter2'
+    );
+    const wrong = { code: 'E_INTERNAL', message: /could not be decrypted/ };
+    for (const length of [0, 4, 8, 12, 13, 14, 15]) {
+      const tag = sealed.tag.subarray(0, length);
+      assert.throws(
+        () => secrets.open({ ...sealed, tag }, 'secret:s_1'),
+        wrong,
+        `a tag of ${length} bytes`
+      );
+    }
+    for (const nonce of [sealed.nonce.subarray(0, 8), Buffer.alloc(16)]) {
+      assert.throws(
+        () => secrets.open({ ...sealed, nonce }, 'secret:s_1'),
+        wrong
+      );
+    }
+    const [version, nonce, ciphertext, tag = ''] = secrets
+      .sealToString('value', 'x')
+      .split('.');
+    assert.throws(
+      () =>
+        secrets.openString(
+          [version, nonce, ciphertext, tag.slice(0, 6)].join('.'),
+          'x'
+        ),
+      wrong
+    );
+  });
+
   it('parses raw, base64 and hex keys and rejects others', () => {
     const key = Buffer.alloc(32, 9);
     assert.deepEqual(parseMasterKey(key), key);

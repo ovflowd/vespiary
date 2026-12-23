@@ -6,8 +6,8 @@ import { Badge } from './ui.mjs';
 
 /**
  * @typedef {object} ChangeLine
- * @property {string} verb - What happens to the path: `add`, `change`,
- * `delete` or `not written`
+ * @property {string} [verb] - What happens to the path: `add`, `change`,
+ * `delete` or `not written`; none where the list's heading says it
  * @property {string} path - The path
  * @property {string} [note] - Why, for a path left out
  */
@@ -73,9 +73,7 @@ export const ChangeList = ({ lines, label }) => {
     ${lines.map(
       line =>
         html`<li>
-          <${Badge} tone=${VERB_TONES[line.verb] ?? 'neutral'} plain=${true}
-            >${line.verb}<//
-          >${' '}<code>${line.path}</code>${line.note ? html`${' '}<span class="muted small">${line.note}</span>` : null}
+          ${line.verb && html`<${Badge} tone=${VERB_TONES[line.verb] ?? 'neutral'} plain=${true}>${line.verb}<//>${' '}`}<code>${line.path}</code>${line.note ? html`${' '}<span class="muted small">${line.note}</span>` : null}
         </li>`
     )}
   </ul>`;

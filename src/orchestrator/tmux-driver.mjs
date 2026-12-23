@@ -12,11 +12,13 @@ import { manageDoctor } from './doctor.mjs';
 import { evaluateGuard, renewedGuardState } from './guard.mjs';
 import { launchTarget } from './instances.mjs';
 import * as panes from './pane.mjs';
+import { serverProblem } from './setup.mjs';
 import { endAlerts, StartBackoff } from './start-backoff.mjs';
 import { readForGuard, submitLine } from './tmux-input.mjs';
 import {
   buildInteractiveInvocation,
   hookRefresh,
+  isOpenSession,
   describeQuickExit as quickExit,
   lastStart,
   paneStart,
@@ -222,7 +224,7 @@ export class TmuxDriver {
       // Without a record of its start the session is not known to have the
       // gate: with the gate on, it is restarted.
       gated: started?.gated === true,
-      staleHooks: stale,
+      staleHooks: stale || isOpenSession(runtime, started),
     };
   }
 
@@ -235,6 +237,12 @@ export class TmuxDriver {
     const hints = session
       ? this.runtime.getProvider(session.provider).paneHints
       : NO_PANE_HINTS;
+    const down = await (session
+      ? serverProblem(this.runtime, session.provider)
+      : null);
+    if (down) {
+      return 'deferred';
+    }
 
     const delivery = await submitLine(this, hints, text, wake);
     // Direct messages can observe activity between guard passes too.
@@ -254,6 +262,11 @@ export class TmuxDriver {
    * @returns {Promise<void>}
    */
   async #restart({ reason, by, launchReason }) {
+    const { session, signIn } = this.runtime;
+    await this.runtime.setState('starting', {
+      reason: launchReason,
+      accountId: signIn.signedIn ?? session?.accountId ?? null,
+    });
     await this.kill();
     await this.runtime.logRestart(reason, by);
     await this.#autoStart(launchReason);

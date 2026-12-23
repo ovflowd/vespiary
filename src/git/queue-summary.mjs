@@ -1,8 +1,28 @@
+import { scrubText } from '#core/scrub.mjs';
+
 import { leaderOf } from './batch.mjs';
 
 /** @import {Lane,Entry} from './merge.mjs' */
 
 const pausedStatus = 'Blocked · paused';
+
+/** The executor's report that a range changed nothing. */
+export const rawReport = /^INTEGRATED\s+EQUIVALENCE: COMPLETE/;
+export const unconfirmed =
+  'Applying the reviewed range changes nothing, but the queue cannot confirm that the target contains it. Inspect the target, then retry or remove the entry';
+
+/** Earlier releases stored the error class and the executor's raw report.
+ * @param {string} reason - Stored failure */
+export const readable = reason => {
+  const text = reason.replace(/^(?:\w*Error:\s*)+/, '');
+  return rawReport.test(text) ? unconfirmed : text;
+};
+
+/** @param {unknown} error - Failure to store on an entry */
+export const failureText = error =>
+  readable(
+    scrubText(error instanceof Error ? error.message : String(error))
+  ).slice(0, 500);
 
 /** @param {Entry} entry - Persisted queue row */
 export function group({ state, stackedOn, leader }) {
@@ -54,9 +74,11 @@ export function summary(lane, now) {
     const queuedBehind = inLine ? Number(places.get(place)) : 0;
     return {
       ...e,
+      ...(e.reason && { reason: readable(e.reason) }),
       category,
       batchWith: together.filter(id => id !== e.id),
-      status: position(e, queuedBehind, status),
+      status:
+        position(e, queuedBehind, status) + mostly(e, category, lane.base),
       queuedBehind,
     };
   });
@@ -71,7 +93,7 @@ function describe(e, { category, missing, together, now, lane }) {
     e.state === 'needs decision' ||
     (e.retryAt ?? 0) > now
   ) {
-    return `Blocked · ${e.reason || e.state}`;
+    return `Blocked · ${e.reason ? readable(e.reason) : e.state}`;
   }
   if (category === 'Landing') {
     return `In progress · ${progress(e, together)}`;
@@ -92,12 +114,21 @@ function describe(e, { category, missing, together, now, lane }) {
  * @param {string[]} batch - Members that land together */
 function progress({ id, state, gate }, batch) {
   if (state === 'repairing') {
-    return `${gate?.stage === 'reviewing' ? 'reviewing' : 'preparing'} check repair ${gate?.attempts} of ${gate?.limit}`;
+    return `${gate?.stage === 'reviewing' ? 'reviewing' : 'preparing'} a check repair`;
   }
   return batch.length > 1
     ? `${state} · batch ${batch.indexOf(id) + 1} of ${batch.length}`
     : state;
 }
+
+/** @param {Entry} e - Queue entry
+ * @param {string} category - Its group
+ * @param {string} base - Target branch
+ * @returns {string} Suffix for open work the target holds in large part */
+const mostly = ({ overlap }, category, base) =>
+  overlap && category !== 'Retired'
+    ? ` · Mostly on ${base}: ${overlap.contained} of ${overlap.files} files`
+    : '';
 
 /** @param {Entry} entry - Current job
  * @param {number} ahead - Earlier candidates

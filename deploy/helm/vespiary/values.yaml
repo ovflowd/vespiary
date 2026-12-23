@@ -101,9 +101,16 @@ networkPolicy:
     # except the ranges in `except`.
     # true: only DNS and the peers in `to`.
     restrict: false
-    # Link-local addresses, where cloud metadata endpoints (169.254.169.254, fd00:ec2::254) hand out the node's
-    # credentials to any pod that asks.
-    except: [169.254.0.0/16, fe80::/10, fd00:ec2::254/128]
+    # Where cloud metadata endpoints hand out the node's credentials to any pod that asks: link-local addresses
+    # (169.254.169.254), the IPv6 ones of AWS, Google Cloud and Oracle Cloud, Alibaba Cloud and Azure's wire server.
+    except:
+      - 169.254.0.0/16
+      - fe80::/10
+      - fd00:ec2::254/128
+      - fd20:ce::254/128
+      - fd00:c1::a9fe:a9fe/128
+      - 100.100.100.200/32
+      - 168.63.129.16/32
     to: []
 
 serviceAccount:

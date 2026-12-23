@@ -8,7 +8,6 @@ import { html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
 import { toastError } from '../lib/toast.mjs';
-import { WizardAction } from './setup/action.mjs';
 import { AgentsStep } from './setup/agents-step.mjs';
 import { loadWizardChecks } from './setup/checks.mjs';
 import { DoneStep } from './setup/done-step.mjs';
@@ -150,6 +149,5 @@ export const SetupPage = ({ step = '' }) => {
     <${DraftScope} key=${step} name=${`setup:${step}`}>
       <${View} onChange=${reload} checks=${checks} skipped=${skipped} />
     <//>
-    ${step !== 'done' && html`<${WizardAction} action="skip" />`}
   <//>`;
 };

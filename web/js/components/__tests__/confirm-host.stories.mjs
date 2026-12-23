@@ -38,6 +38,16 @@ export const Confirm = {
 
 /** @type {StoryObj<typeof ConfirmHost>} */
 export const Danger = {
+  play: async context => {
+    await opened(context);
+    const dialog = await context.canvas.findByRole('alertdialog', {
+      name: 'Remove the passkey laptop?',
+    });
+    await expect(dialog).toHaveAccessibleDescription('Its sessions end now.');
+    await expect(
+      context.canvas.getByRole('button', { name: 'Cancel' })
+    ).toHaveFocus();
+  },
   beforeEach: () =>
     ask({
       title: 'Remove the passkey laptop?',
@@ -49,6 +59,10 @@ export const Danger = {
 
 /** @type {StoryObj<typeof ConfirmHost>} */
 export const Typed = {
+  play: async context => {
+    await opened(context);
+    await expect(context.canvas.getByRole('textbox')).toHaveFocus();
+  },
   beforeEach: () =>
     ask({
       title: 'Delete 340 finished jobs?',

@@ -1,3 +1,4 @@
+import { fixLimit, fixesOf } from './entry-work.mjs';
 import { control } from './merge.mjs';
 import { policyFor } from './queue-policy.mjs';
 
@@ -5,14 +6,21 @@ import { policyFor } from './queue-policy.mjs';
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
 
-/** @param {ModuleContext} ctx - Daemon
+/** A fix has to be able to change the outcome, and a change that breaks every
+ * time must not keep starting jobs.
+ * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Processed work */
 export async function notify(ctx, p, lane, entry) {
   const policy = await policyFor(ctx, p);
   // The alert already reports a stopped repair, and only an owner continues it.
-  if (entry.gate || entry.repair) {
+  if (
+    entry.gate ||
+    entry.repair ||
+    entry.needsPerson ||
+    fixesOf(lane, entry) >= fixLimit(policy)
+  ) {
     return;
   }
   if (

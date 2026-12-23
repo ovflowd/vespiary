@@ -173,8 +173,17 @@ describe('dashboard stylesheet layout', () => {
     );
   });
 
+  it('names nothing like a social button, which ad blockers hide', () => {
+    const social = rules
+      .flatMap(({ selector }) => selector.match(/\.[\w-]+/g) ?? [])
+      .filter(name =>
+        /^\.(?:share|sharing|social|sponsor)s?(?:[-_]|$)/.test(name)
+      );
+    assert.deepEqual([...new Set(social)], []);
+  });
+
   it('paints a share bar in a calm colour: a large share is not a warning', () => {
-    const share = rules.filter(rule => rule.selector.includes('.share-bar'));
+    const share = rules.filter(rule => rule.selector.includes('.portion-bar'));
     assert.ok(share.length > 0);
     for (const { selector, body } of share) {
       assert.doesNotMatch(body, /--danger/, selector);

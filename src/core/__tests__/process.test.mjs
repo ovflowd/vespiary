@@ -130,7 +130,7 @@ describe('runCommand', () => {
 });
 
 describe('minimalEnv', () => {
-  it('keeps locale, paths and proxies, and drops everything else', () => {
+  it('keeps locale, paths and proxies, drops everything else, and shows Git the real commits', () => {
     const env = minimalEnv({
       PATH: '/bin',
       LC_ALL: 'C',
@@ -142,6 +142,8 @@ describe('minimalEnv', () => {
       PATH: '/bin',
       LC_ALL: 'C',
       HTTPS_PROXY: 'http://proxy',
+      GIT_NO_REPLACE_OBJECTS: '1',
+      GIT_GRAFT_FILE: '/dev/null/none',
     });
   });
 });

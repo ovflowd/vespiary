@@ -10,6 +10,7 @@ import { Icon } from './icons.mjs';
 import { RelatedRunAgain } from './job-actions.mjs';
 import { FreshReview, OwnerActions } from './review-decisions.mjs';
 import { ReviewProblem } from './review-problem.mjs';
+import { ReviewProgress } from './review-progress.mjs';
 import { ReviewCommit, ReviewRounds } from './review-rounds.mjs';
 import { SkeletonText } from './skeleton.mjs';
 import { Toggletip } from './tooltip.mjs';
@@ -43,38 +44,6 @@ export const AutopilotBadge = ({ job }) =>
     ? html` <${Badge} tone="info" plain=${true}>${loopLabel(job.autopilot)}<//>
         <${ReviewProgress} pilot=${job.autopilot} />`
     : null;
-
-/** @param {{pilot:any}} props - Completed reviews */
-const ReviewProgress = ({ pilot }) => {
-  const counts = /** @type {number[]} */ (pilot.counts ?? []);
-  if (!counts.length) {
-    return null;
-  }
-  const high = Math.max(1, ...counts);
-  const points = counts.map((count, i) => [
-    counts.length === 1 ? 30 : 3 + (i * 54) / (counts.length - 1),
-    19 - (count * 16) / high,
-  ]);
-  const label = `Blockers per round: ${counts.join(', ')}`;
-  /** @type {Record<string,string[]>} */
-  const trends = {
-    converging: ['trendingDown', 'ok'],
-    diverging: ['trendingUp', 'danger'],
-  };
-  const [icon, tone] = trends[pilot.trend] ?? ['minus', 'neutral'];
-  return html`<span class="row review-trend">
-    <${Badge} icon=${icon} tone=${tone} detail=${label}>${pilot.trend}<//>
-    <svg width="60" height="22" role="img" aria-label=${label}>
-      <polyline
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.75"
-        points=${points.join(' ')}
-      />
-      ${points.map(([x, y]) => html`<circle cx=${x} cy=${y} r="2" fill="currentColor" />`)}
-    </svg>
-  </span>`;
-};
 
 /** @param {{pilot:any}} props - Current round and grants */
 const Rounds = ({ pilot }) => {
@@ -212,8 +181,16 @@ function LoopBadge({ pilot, active, owner }) {
   >`;
 }
 
+/** @param {{pilot:any}} props - How far the loop got and which way it goes */
+const LoopMarks = ({ pilot }) =>
+  html`<div class="row review-marks">
+    <${Rounds} pilot=${pilot} />
+    ${pilot.policy && html`<${Badge} plain>${sentence(pilot.policy)} policy<//>`}
+    <${ReviewProgress} pilot=${pilot} />
+  </div>`;
+
 /** @param {{pilot:any,child:boolean,active:boolean,open:boolean,setOpen:(open:boolean)=>void,change:(action:string)=>Promise<void>,owner:boolean,approval:any,reload:()=>void}} props - Header actions */
-function LoopHeader({
+function LoopActions({
   pilot,
   child,
   active,
@@ -225,20 +202,11 @@ function LoopHeader({
   reload,
 }) {
   const paused = pilot.status === 'paused';
-  const policy = pilot.policy;
   const view = html`<${Icon} name="clock" /> View rounds`;
-  return html`
-    <${LoopBadge} pilot=${pilot} active=${active} owner=${owner} />
-    ${policy && html`<${Badge} plain>${sentence(policy)} policy<//>`}
-    <${Rounds} pilot=${pilot} />
-    <${ReviewProgress} pilot=${pilot} />
-    <div class="row review-actions control-row" data-size="small">
-      ${!child && owner && isAdmin() && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
-      ${!child && accepted(pilot) && isAdmin() && html`<${FreshReview} id=${pilot.reviewId} reload=${reload} />`}
-      ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
-      ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}
-    </div>
-  `;
+  return html`${!child && owner && isAdmin() && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
+  ${!child && accepted(pilot) && isAdmin() && html`<${FreshReview} id=${pilot.reviewId} reload=${reload} />`}
+  ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
+  ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}`;
 }
 /** @param {{job:any,pilot:any,reload:()=>void,approval?:any,active:boolean,change:(action:string)=>Promise<void>}} props - Review series */
 function Loop({ job, pilot, active, change, reload, approval }) {
@@ -255,7 +223,6 @@ function Loop({ job, pilot, active, change, reload, approval }) {
     'needs owner',
     'needs owner decision',
     'fix failed',
-    'review cancelled',
     'stuck',
     'blocked',
     'review failed',
@@ -266,9 +233,10 @@ function Loop({ job, pilot, active, change, reload, approval }) {
     pilot.status === 'stuck' && /^Could not publish /i.test(reason);
   return html`<${Card}
     class="review-loop"
-    title="Review loop"
-    actions=${html`<${LoopHeader} ...${{ pilot, child, active, open, setOpen, change, owner, approval, reload }} />`}
+    title=${html`Review loop <${LoopBadge} pilot=${pilot} active=${active} owner=${owner} />`}
+    actions=${html`<${LoopActions} ...${{ pilot, child, active, open, setOpen, change, owner, approval, reload }} />`}
   >
+    <${LoopMarks} pilot=${pilot} />
     <p>
       ${publish ? 'Waiting on you: the branch could not be published.' : description(job, pilot)}
     </p>
@@ -299,7 +267,8 @@ function reviewTarget({ state, metadata, id }, pilot) {
   const reviewing = ['queued', 'leased', 'running', 'parked'].includes(state);
   const sha = reviewing ? metadata?.reviewCommit : undefined;
   const target = pilot.workId === id ? metadata?.commit : sha;
-  return target ? html` on commit <${ReviewCommit} sha=${target} />` : '';
+  // No full stop after the copy button.
+  return target ? html` on commit <${ReviewCommit} sha=${target} />` : '.';
 }
 
 /** @param {any} pilot - Ended loop */
@@ -311,9 +280,9 @@ function description(job, pilot) {
   const target = reviewTarget(job, pilot);
   switch (pilot.status) {
     case 'tie-break':
-      return html`An independent tie-break review is running${target}.`;
+      return html`An independent tie-break review is running${target}`;
     case 'reviewing':
-      return html`Review running${target}.`;
+      return html`Review running${target}`;
     case 'triage':
       return 'An independent reviewer is checking the remaining blockers.';
     case 'fixing':
@@ -334,7 +303,7 @@ function description(job, pilot) {
     case 'fix failed':
       return 'The fix failed. Check the fix job before continuing.';
     case 'review cancelled':
-      return 'The reviewer stopped before returning a verdict.';
+      return 'Someone cancelled the review or its fix. Resume that job to continue.';
     case 'superseded':
       return 'A newer job replaced this review.';
     default:

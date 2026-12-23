@@ -32,10 +32,12 @@
   gap: 0.15rem;
   min-width: 0;
 }
+/* Each chip is as high as the row's controls, so the frame takes no room. */
 .memory-toolbar .filter-chips {
   padding: 0;
   border: 0;
   box-shadow: inset 0 0 0 1px var(--border);
+  background: var(--surface-2);
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
@@ -46,14 +48,16 @@
   gap: 0.25rem;
   border: 0;
   background: transparent;
-  border-radius: calc(var(--radius-sm) - 2px);
+  color: var(--muted);
+  border-radius: var(--radius-sm);
 }
 .memory-toolbar button.filter-chip:hover {
-  background: var(--surface-2);
+  color: var(--accent);
 }
 .memory-toolbar button.filter-chip[aria-pressed='true'] {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .memory-toolbar .filter-chip:focus-visible {
   outline-offset: -2px;
@@ -157,6 +161,28 @@
 }
 .memory-usage {
   margin-left: auto;
+}
+.memory-source {
+  display: inline-flex;
+  gap: 0.3em;
+  min-width: 0;
+  max-width: 100%;
+}
+.memory-repeats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  margin-top: 0.65rem;
+  padding: 0.45rem 0.65rem;
+  border-inline-start: 3px solid var(--warn);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.memory-repeats p {
+  flex: 1 1 18rem;
+  min-width: 0;
+  margin: 0;
 }
 .memory-empty .empty strong {
   font-size: 1.15rem;

@@ -48,8 +48,8 @@ const NotificationsTab = () => {
 
 /** @returns {Markup} Theme setting for this browser */
 const BrowserPreferences = () =>
-  html`<section>
-    <h3>This browser</h3>
+  html`<section class="access">
+    <h3 class="access-title">This browser</h3>
     <${PreferenceRow} label="Theme">
       <div class="policy-segments" role="group" aria-label="Theme">
         ${THEMES.map(value => html`<button type="button" class="small" aria-pressed=${theme.value === value} onClick=${() => setTheme(value)}>${humanize(value)}</button>`)}

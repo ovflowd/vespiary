@@ -54,6 +54,11 @@ const FILES = [
   'sitemap.xml',
 ];
 
+/** On a phone who asks and when go on two lines of their own.
+ * @param {Element} row - A closed approval
+ * @returns {number} The most it may take */
+const rowHeight = row => (row.clientWidth > 700 ? 120 : 140);
+
 const WRITE = {
   id: 'sw_demo',
   changes: [
@@ -133,13 +138,20 @@ export const DecidedReviews = {
       'Three more rounds',
       'Findings accepted',
       'Cancel loop',
-      'later',
+      'Later',
     ]) {
-      const badge = canvas.getByText(text, { selector: '.badge *, .badge' });
+      const badge = canvas.getByText(text, { selector: '.badge' });
       await expect(badge).toBeVisible();
     }
+    await expect(canvas.queryByText('later')).toBeNull();
     for (const card of canvasElement.querySelectorAll('article')) {
+      // How they signed in is a detail of the name.
+      await expect(card.innerText).not.toMatch(/\bvia\b/);
       await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+    }
+    // Who decided and how stays readable on a phone too.
+    for (const part of canvasElement.querySelectorAll('.user-link .truncate')) {
+      await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth + 1);
     }
   },
 };
@@ -291,12 +303,15 @@ export const Decided = {
       'href',
       '#/people?person=person_story'
     );
-    const badge = canvasElement.querySelector('.approval-header .badge');
-    const label = badge?.nextElementSibling;
-    if (!badge || !label) {
+    const badge = canvas.getByText('Denied');
+    const when = badge.previousElementSibling;
+    if (!when) {
       throw new Error('Missing approval metadata');
     }
-    await expectHeaderAlignment(label, badge);
+    await expectHeaderAlignment(when, badge);
+    await expect(
+      canvasElement.querySelector('.approval-header .copy-compact')
+    ).toBeNull();
   },
 };
 
@@ -320,16 +335,68 @@ export const WithdrawnOnTheCli = {
   },
 };
 
-/** @type {StoryObj<typeof ApprovalCard>} */
+/**
+ * Who asks for what stays readable in a narrow card: the line breaks before
+ * anything in it is cut or covered.
+ *
+ * @type {StoryObj<typeof ApprovalCard>}
+ */
 export const InAGrid = {
   render: () =>
     html`<div class="grid wide">
       <${ApprovalCard}
-        approval=${approval({ ref: 'K7QF', kind: 'migration', expiresAt: Date.now() + 40 * MINUTE })}
+        approval=${approval({ ref: 'K7QF', kind: 'migration', title: 'Move the release notes to the new docs site', requestedBy: 'token:orchestrator:east-coast', expiresAt: Date.now() + 40 * MINUTE })}
         onDecide=${async () => {}}
       />
       <${ApprovalCard} approval=${approval({})} onDecide=${async () => {}} />
     </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    for (const name of [
+      'migration',
+      'orchestrator east-coast',
+      'deploy',
+      'orchestrator east',
+    ]) {
+      const [text] = canvas.getAllByText(name, { exact: true });
+      await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth + 1);
+    }
+    const title = canvas.getByText(
+      'Move the release notes to the new docs site'
+    );
+    await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth + 1);
+    await expect(getComputedStyle(title).whiteSpace).toBe('normal');
+    for (const card of canvasElement.querySelectorAll('article')) {
+      const parts = [
+        ...card.querySelectorAll(
+          'h3, .approval-meta .badge, .user-link, time, .approval-header button'
+        ),
+      ].map(part => part.getBoundingClientRect());
+      for (const [index, part] of parts.entries()) {
+        const covered = parts
+          .slice(index + 1)
+          .some(
+            other =>
+              part.left < other.right - 1 &&
+              other.left < part.right - 1 &&
+              part.top < other.bottom - 1 &&
+              other.top < part.bottom - 1
+          );
+        await expect(covered).toBe(false);
+      }
+      if (card.clientWidth < 600) {
+        const [heading, first] = ['h3', '.approval-actions button'].map(part =>
+          card.querySelector(part)?.getBoundingClientRect()
+        );
+        await expect(first?.left).toBe(heading?.left);
+      }
+    }
+    await expect(
+      canvas.getByRole('heading', { name: 'deploy R2DN' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Details of R2DN' })
+    ).toBeVisible();
+  },
 };
 
 /**
@@ -467,9 +534,10 @@ export const FailedTwice = {
     },
   },
   play: async ({ canvas }) => {
-    await expect(
-      canvas.getByRole('article').getBoundingClientRect().height
-    ).toBeLessThanOrEqual(120);
+    const row = canvas.getByRole('article');
+    await expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(
+      rowHeight(row)
+    );
     await userEvent.click(canvas.getByText('Details'));
     await expect(
       canvas.getByText('7d1f813', { selector: '.approval-commit code' })
@@ -492,13 +560,16 @@ export const VeryLongText = {
   },
   play: async ({ canvas }) => {
     const heading = canvas.getByRole('heading');
-    await expect(getComputedStyle(heading).whiteSpace).toBe('nowrap');
-    await expect(heading.scrollWidth).toBeLessThanOrEqual(
-      heading.clientWidth + 1
-    );
+    // What is asked for takes the lines it needs, and nothing is cut.
+    const [title] = heading.children;
+    for (const part of [heading, title]) {
+      await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth + 1);
+      await expect(part.scrollHeight).toBeLessThanOrEqual(
+        part.clientHeight + 1
+      );
+    }
     const card = canvas.getByRole('article');
     await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
-    await expect(card.getBoundingClientRect().height).toBeLessThanOrEqual(120);
   },
 };
 
@@ -534,16 +605,16 @@ export const LongReview = {
   },
   play: async ({ canvas }) => {
     const row = canvas.getByRole('article');
-    // A narrow row may wrap the title onto one more line, depending on fonts.
+    // Its title and its five decisions take more lines on a phone.
     await expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(
-      row.clientWidth > 800 ? 120 : 150
+      rowHeight(row) + (row.clientWidth > 800 ? 0 : 85)
     );
     await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
-    await expect(canvas.getByText('Verdict')).not.toBeVisible();
+    await expect(canvas.getByText('Review rounds')).not.toBeVisible();
     const primary = canvas.getByRole('button', { name: 'Another round' });
     await expect(primary).toHaveClass('primary');
     await expect(primary).toHaveTextContent('Another round');
-    const details = canvas.getByRole('button', { name: 'Details' });
+    const details = canvas.getByRole('button', { name: /^Details/ });
     if (row.clientWidth > 800) {
       await expectHeaderAlignment(primary, details);
     }
@@ -574,7 +645,8 @@ export const LongReview = {
     }
     await userEvent.click(canvas.getByText('Details'));
     await expect(canvas.getAllByRole('row')).toHaveLength(13);
-    await expect(canvas.getByRole('link', { name: '1234560' })).toHaveAttribute(
+    await expect(canvas.getAllByText('2 blockers, 3 minor')).toHaveLength(12);
+    await expect(canvas.getByRole('link', { name: 'Round 1' })).toHaveAttribute(
       'href',
       '#/jobs/j_review_1234560'
     );

@@ -2,16 +2,21 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
 import { channelActions } from '../../lib/channel-actions.mjs';
+import { KEPT_CREDENTIAL } from '../../lib/constants.mjs';
 import { platformLabel } from '../../lib/format.mjs';
+import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import { ActionMenu } from '../action-menu.mjs';
 import { ActionButton } from '../buttons.mjs';
 import { confirmAction, DialogActions, Modal } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
 import { ItemCard } from '../item-card.mjs';
 import { Entry, KeyValues } from '../key-values.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
-import { Badge, StateBadge, Time } from '../ui.mjs';
+import { InlineCode } from '../markdown.mjs';
+import { Tooltip } from '../tooltip.mjs';
+import { StateBadge, Time } from '../ui.mjs';
 import { ChannelForm } from './channel-form.mjs';
 import { GroupPicker } from './group-picker.mjs';
 import { PairingPanel } from './pairing-panel.mjs';
@@ -42,24 +47,57 @@ const opensDialog = action =>
   action === 'edit';
 
 /**
- * Connects, disconnects or unlinks a channel (unlinking asks first).
+ * Removes a channel after a confirmation.
  *
- * @param {string} channelId - The channel
- * @param {'connect' | 'disconnect' | 'unlink'} action - What to do
+ * @param {any} channel - The channel
  * @returns {Promise<boolean>} False when the user backed out
  */
-const runChannelAction = async (channelId, action) => {
-  const path = encodeURIComponent(channelId);
-  if (action === 'connect') {
-    await api.post(`/messaging/channels/${path}/connect`, {});
-
-    return true;
+const removeChannel = async channel => {
+  const ok = await confirmAction({
+    title: `Remove ${channel.label || channel.id}?`,
+    body:
+      channel.platform === 'whatsapp'
+        ? 'Vespiary disconnects from this channel and forgets its tokens and session.'
+        : html`<${InlineCode}
+            text=${`Vespiary disconnects from this channel and deletes its credential, ${KEPT_CREDENTIAL}`}
+          />`,
+    confirmLabel: 'Remove channel',
+    danger: true,
+  });
+  if (ok) {
+    await api.del(`/messaging/channels/${encodeURIComponent(channel.id)}`);
+    toast('Channel removed.', 'ok');
   }
 
-  if (action === 'disconnect') {
-    await api.post(`/messaging/channels/${path}/disconnect`, {});
+  return ok;
+};
 
-    return true;
+/**
+ * Does what a button or a menu entry says, unless it opens a dialog.
+ *
+ * @param {any} channel - The channel
+ * @param {'connect' | 'disconnect' | 'unlink' | 'enable' | 'disable' | 'remove'} action
+ * - What to do
+ * @returns {Promise<boolean>} False when the user backed out
+ */
+const runChannelAction = async (channel, action) => {
+  const id = encodeURIComponent(channel.id);
+  switch (action) {
+    case 'connect':
+      await api.post(`/messaging/channels/${id}/connect`, {});
+      return true;
+    case 'disconnect':
+      await api.post(`/messaging/channels/${id}/disconnect`, {});
+      return true;
+    case 'enable':
+    case 'disable':
+      await api.patch(`/messaging/channels/${id}`, {
+        enabled: action === 'enable',
+      });
+      return true;
+    case 'remove':
+      return removeChannel(channel);
+    default:
   }
 
   const ok = await confirmAction({
@@ -69,7 +107,7 @@ const runChannelAction = async (channelId, action) => {
     danger: true,
   });
   if (ok) {
-    await api.post(`/messaging/channels/${path}/logout`, {});
+    await api.post(`/messaging/channels/${id}/logout`, {});
   }
 
   return ok;
@@ -90,8 +128,63 @@ const duties = channel =>
     .filter(Boolean)
     .join(', ') || 'nothing';
 
+/** The names the platforms gave, kept while the dashboard is open. */
+const groupNames = /** @type {Map<string, Promise<string | undefined>>} */ (
+  new Map()
+);
+
 /**
- * Account, group, duties and state of a channel.
+ * The name of a connected channel's group, asked from the platform once.
+ *
+ * @param {any} channel - The channel
+ * @returns {Promise<string | undefined>} The name, undefined when unknown
+ */
+const groupName = channel => {
+  const key = `${channel.id} ${channel.group}`;
+  /** @returns {Promise<string | undefined>} The name, unless it fails */
+  const ask = async () => {
+    try {
+      const { groups } = await api.get(
+        `/messaging/channels/${encodeURIComponent(channel.id)}/groups`
+      );
+      return groups.find(
+        (/** @type {any} */ group) => group.id === channel.group
+      )?.name;
+    } catch {
+      groupNames.delete(key);
+      return undefined;
+    }
+  };
+  const name = groupNames.get(key) ?? ask();
+  groupNames.set(key, name);
+  return name;
+};
+
+/**
+ * The group a channel posts in, by its name with the platform's id in the
+ * tooltip. Only a connected channel can ask for the name, so otherwise it
+ * says that one is picked.
+ *
+ * @param {{ channel: any }} props - The channel
+ * @returns {Markup} The group
+ */
+const Group = ({ channel }) => {
+  const { group, status } = channel;
+  const { data: name } = useResource(
+    async () => (group && status === 'connected' ? groupName(channel) : null),
+    [channel.id, group, status]
+  );
+  if (!group) {
+    return html`<span class="muted">Not picked yet</span>`;
+  }
+
+  return html`<${Tooltip} content=${`Id: ${group}`}
+    ><span tabindex="0">${name && name !== group ? name : 'Picked'}</span><//
+  >`;
+};
+
+/**
+ * Account, group and duties of a channel.
  *
  * @param {{ channel: any }} props - The channel
  * @returns {Markup} The key-value list
@@ -99,68 +192,40 @@ const duties = channel =>
 const ChannelDetails = ({ channel }) =>
   html`<${KeyValues} small=${true}>
     ${channel.account ? html`<${Entry} term="Account">${channel.account}<//>` : null}
-    <${Entry} term="Group">
-      ${channel.group ? html`<code>${channel.group}</code>` : html`<span class="muted">not picked yet</span>`}
-    <//>
+    <${Entry} term="Group"><${Group} channel=${channel} /><//>
     <${Entry} term="Does">${duties(channel)}<//>
     ${channel.since ? html`<${Entry} term="Since"><${Time} at=${channel.since} /><//>` : null}
-    ${channel.enabled ? null : html`<${Entry} term="State"><${Badge} tone="warn">Disabled<//><//>`}
   <//>`;
 
-/** The icons of the channel actions that have one. */
+/** The icon of each channel action. */
 const ACTION_ICONS = /** @type {Record<string, string>} */ ({
   pair: 'qr',
   connect: 'link',
   edit: 'edit',
   enable: 'play',
+  test: 'send',
+  groups: 'people',
+  disconnect: 'stop',
+  unlink: 'logout',
 });
 
 /**
- * The icon before a channel action's label, if it has one.
+ * The action a card shows as a button, and those that go into its menu.
  *
- * @param {{ action: string }} props - The action
- * @returns {Markup} The icon, or nothing
+ * @param {ChannelActions} actions - What the state allows
+ * @returns {[ChannelButton | null, ChannelButton[]]} The button and the rest
  */
-const ActionIcon = ({ action }) =>
-  ACTION_ICONS[action] ? html`<${Icon} name=${ACTION_ICONS[action]} />` : null;
-
-/**
- * The card's buttons for the actions that apply to the channel now, the next
- * step as the primary one.
- *
- * @param
- * {{ next: ChannelButton | null, more: ChannelButton[], run: (action: ChannelAction) => Promise<void> }}
- * props - The next step, the other actions and what runs one
- * @returns {Markup} The buttons, or nothing when none applies
- */
-const StateActions = ({ next, more, run }) => {
-  if (!next && more.length === 0) {
-    return null;
+const split = ({ next, more }) => {
+  if (next) {
+    return [next, more];
   }
 
-  return html`<div class="row control-row" data-size="small">
-    ${
-      next
-        ? html`<${ActionButton}
-            class="small primary"
-            onClick=${() => run(next.action)}
-            ><${ActionIcon} action=${next.action} />${next.label}<//
-          >`
-        : null
-    }
-    ${more.map(
-      button =>
-        html`<${ActionButton} class="small" onClick=${() => run(button.action)}
-          ><${ActionIcon} action=${button.action} />${button.label}<//
-        >`
-    )}
-  </div>`;
+  return more[0]?.action === 'test' ? [more[0], more.slice(1)] : [null, more];
 };
 
 /**
- * The buttons of a channel card: what its state allows (see
- * `channelActions`), then disable, edit (unless editing is the next step
- * already) and remove.
+ * The buttons of a channel card: what its state asks for next, or a test
+ * message once it works (see `channelActions`), and a menu with the rest.
  *
  * @param
  * {{ channel: any, actions: ChannelActions, onOpen: (dialog: ChannelDialog) => void, onChanged: () => void }}
@@ -169,66 +234,59 @@ const StateActions = ({ next, more, run }) => {
  * @returns {Markup} The button row
  */
 const ChannelControls = ({ channel, actions, onOpen, onChanged }) => {
-  const path = encodeURIComponent(channel.id);
-  /** Enables or disables the channel. */
-  const toggle = async () => {
-    await api.patch(`/messaging/channels/${path}`, {
-      enabled: !channel.enabled,
-    });
-    onChanged();
-  };
-  /** @param {ChannelAction} action - What to do */
+  const [main, menu] = split(actions);
+  /** @param {ChannelAction | 'disable' | 'remove'} action - What to do */
   const run = async action => {
-    if (action === 'enable') {
-      await toggle();
-
-      return;
-    }
-
-    if (opensDialog(action)) {
+    if (action !== 'remove' && action !== 'disable' && opensDialog(action)) {
       onOpen(action);
 
       return;
     }
 
-    const done = await runChannelAction(channel.id, action);
+    const done = await runChannelAction(channel, action);
     if (done) {
       onChanged();
     }
   };
-  /** Removes the channel after a confirmation. */
-  const remove = async () => {
-    const ok = await confirmAction({
-      title: `Remove ${channel.label || channel.id}?`,
-      body: 'Vespiary disconnects from this channel and forgets its tokens and session.',
-      confirmLabel: 'Remove channel',
-      danger: true,
-    });
-    if (!ok) {
-      return;
+
+  return html`<div class="row control-row end" data-size="small">
+    ${
+      main &&
+      html`<${ActionButton} class="small" onClick=${() => run(main.action)}
+        ><${Icon} name=${ACTION_ICONS[main.action]} />${main.label}<//
+      >`
     }
-
-    await api.del(`/messaging/channels/${path}`);
-    toast('Channel removed.', 'ok');
-    onChanged();
-  };
-
-  // The state's actions and the channel's own (disable, edit, remove) are two
-  // groups, so the second wraps as a whole when both do not fit on one line;
-  // `end` keeps it at the right of its own line, as the spacer does on one.
-  return html`<div class="row end">
-    <${StateActions} next=${actions.next} more=${actions.more} run=${run} />
-    <span class="spacer"></span>
-    <div class="row control-row" data-size="small">
-      ${channel.enabled ? html`<${ActionButton} class="small" onClick=${toggle}>Disable<//>` : null}
-      ${actions.next?.action === 'edit' ? null : html`<button type="button" class="small" onClick=${() => onOpen('edit')}><${Icon} name="edit" />Edit</button>`}
-      <${ActionButton}
-        class="small danger"
-        onClick=${remove}
-        label=${`Remove ${channel.id}`}
-        ><${Icon} name="trash"
-      /><//>
-    </div>
+    <${ActionMenu} label=${`More actions for ${channel.label || channel.id}`}>
+      ${menu.map(
+        button =>
+          html`<${ActionButton}
+            class="small ghost"
+            onClick=${() => run(button.action)}
+            ><${Icon} name=${ACTION_ICONS[button.action]} />${button.label}<//
+          >`
+      )}
+      ${
+        actions.next?.action !== 'edit' &&
+        html`<button
+          type="button"
+          class="small ghost"
+          onClick=${() => onOpen('edit')}
+        >
+          <${Icon} name="edit" />Edit
+        </button>`
+      }
+      ${
+        channel.enabled &&
+        html`<${ActionButton}
+          class="small ghost"
+          onClick=${() => run('disable')}
+          ><${Icon} name="pause" />Disable<//
+        >`
+      }
+      <${ActionButton} class="small ghost danger" onClick=${() => run('remove')}
+        ><${Icon} name="trash" />Remove<//
+      >
+    <//>
   </div>`;
 };
 
@@ -279,9 +337,7 @@ const TestMessageDialog = ({ channel, open, onClose }) => {
       onInput=${setText}
       rows=${3}
     />
-    <p class="muted small">
-      Sent to the channel's group, <code>${channel.group}</code>.
-    </p>
+    <p class="muted small">Sent to the channel's group.</p>
     <${DialogActions} onCancel=${onClose} label="Send" />
   <//>`;
 };
@@ -289,8 +345,8 @@ const TestMessageDialog = ({ channel, open, onClose }) => {
 /**
  * One configured channel (as listed by GET /messaging/channels, status
  * included), with the actions its state and platform allow: the next step
- * (pair, pick a group, connect, enable, or a new token) as the primary
- * button with a hint, the others beside it, then edit and remove.
+ * (pair, pick a group, connect, enable, or a new token) as its button with a
+ * hint, everything else in its menu.
  *
  * @param {{ channel: any, allIds: string[], onChanged: () => void }} props
  * - The channel, every channel id in use, and what to do after a change
@@ -313,8 +369,9 @@ export const ChannelCard = ({ channel, allIds, onChanged }) => {
   };
 
   return html`<${ItemCard}
+    class="name-line"
     title=${channel.label || channel.id}
-    subtitle=${html`${platformLabel(channel.platform)} · <code>${channel.id}</code>`}
+    subtitle=${platformLabel(channel.platform)}
     aside=${html`<${StateBadge} state=${state} />`}
   >
     ${note ? html`<p class="muted small">${note}</p>` : null}

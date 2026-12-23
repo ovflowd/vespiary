@@ -1,12 +1,13 @@
-import { useState } from 'preact/hooks';
 import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { UPDATE_COLUMNS, UpdateRow } from '../../pages/updates/update-rows.mjs';
 import {
   AdvisoryCheckFailed,
   AdvisoryRow,
   AdvisoryToggle,
 } from '../advisories.mjs';
+import { RowCards } from '../row-cards.mjs';
 import { Card } from '../ui.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -43,7 +44,9 @@ const UBUNTU = {
 const item = advisories => ({
   id: 'agent:claude',
   label: 'Claude Code',
+  state: 'outdated',
   installed: '2.1.0',
+  latest: '2.1.251',
   advisories,
 });
 
@@ -56,42 +59,12 @@ const item = advisories => ({
  * its advisories start shown
  * @returns {import('../../types.d.ts').Markup} The table
  */
-const Row = ({ item: component, open: initial = false }) => {
-  const [open, setOpen] = useState(initial);
-
-  return html`<${Card} title="build-1" flush=${true}>
-    <div class="table-wrap updates-table">
-      <table>
-        <caption class="sr-only">
-          Updates for build-1
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Component</th>
-            <th scope="col">Version</th>
-            <th scope="col">How to update</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row">
-              ${component.label}
-              <${AdvisoryToggle}
-                item=${component}
-                open=${open}
-                controls="advisories-story"
-                onToggle=${() => setOpen(!open)}
-              />
-            </th>
-            <td class="version-cell">${component.installed}</td>
-            <td></td>
-          </tr>
-          ${open ? html`<${AdvisoryRow} item=${component} id="advisories-story" columns=${3} />` : null}
-        </tbody>
-      </table>
-    </div>
+const Row = ({ item: component, open = false }) =>
+  html`<${Card} title="build-1">
+    <${RowCards} caption="Updates for build-1" columns=${UPDATE_COLUMNS}>
+      <${UpdateRow} item=${component} open=${open} shared=${new Map()} />
+    <//>
   <//>`;
-};
 
 /** @type {Meta<typeof Row>} */
 export default {
@@ -124,7 +97,10 @@ export const Fixable = {
     const cell = /** @type {HTMLElement} */ (
       canvasElement.querySelector('.advisory-row td')
     );
-    await expect(cell).toHaveAttribute('colspan', '3');
+    await expect(cell).toHaveAttribute(
+      'colspan',
+      String(UPDATE_COLUMNS.length)
+    );
   },
 };
 
@@ -144,7 +120,7 @@ export const Unfolded = {
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(canvas.getByText('Fixed in 2.1.251')).toBeVisible();
     await expect(canvas.getByText('No fix yet')).toBeVisible();
-    await expect(canvas.getByText('low 5')).toBeVisible();
+    await expect(canvas.getByText('Low 5')).toBeVisible();
   },
 };
 
@@ -193,7 +169,7 @@ export const None = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await expect(canvas.queryByRole('button')).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /advisor/ })).toBeNull();
     await expect(canvas.queryByText(/advisor/)).toBeNull();
   },
 };

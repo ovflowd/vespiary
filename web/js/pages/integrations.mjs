@@ -68,7 +68,7 @@ export const IntegrationsPage = ({ section }) => {
         marketplace=${tab === 'marketplace'}
       />`;
   // Models brings its own page header with its pull and browse actions.
-  return html`${tab === 'models' ? null : html`<${IntegrationHeader} browse=${tab !== 'marketplace'} />`}
+  return html`${tab === 'models' ? null : html`<${IntegrationHeader} browse=${tab === 'installed'} />`}
     <${Tabs}
       primary
       label="Integrations"
@@ -83,24 +83,27 @@ export const IntegrationsPage = ({ section }) => {
     <${TabPanel} id=${tab}>${content}<//>`;
 };
 
-/** @param {{browse:boolean}} props - Whether discovery is another tab */
+/**
+ * The other views bring their own button that adds one of their kind.
+ * @param {{browse:boolean}} props - Whether to lead to the Marketplace
+ */
 function IntegrationHeader({ browse }) {
   return html`<${PageHeader}
     title="Integrations"
     description="Manage connections and local models or discover tools for your jobs."
   >
-    <${CliCommands}
-      commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
-    />
     ${
       browse
-        ? html`<button
-            type="button"
-            class="primary"
-            onClick=${() => navigate('/integrations/marketplace')}
-          >
-            <${Icon} name="plus" />Add integration
-          </button>`
+        ? html`<${CliCommands}
+              commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
+            />
+            <button
+              type="button"
+              class="primary"
+              onClick=${() => navigate('/integrations/marketplace')}
+            >
+              <${Icon} name="plus" />Add integration
+            </button>`
         : null
     }
   <//>`;

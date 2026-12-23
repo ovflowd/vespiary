@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
-import { it } from 'node:test';
+import { it, mock } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 
-import { memoryCommand } from '#api/routes/memories.mjs';
 import { createLogger } from '#core/logger.mjs';
+import * as localServer from '#providers/local/local-fetch.mjs';
 import { migrate } from '#store/migrate.mjs';
-import { approveMemory } from '#test/memories.mjs';
-import { createProject, createTestServices } from '#test/services.mjs';
+
+// memory-server.test.mjs covers who the server may belong to.
+mock.module('#providers/local/local-fetch.mjs', {
+  namedExports: {
+    ...localServer,
+    /** @type {typeof localServer.localFetch} */
+    localFetch: () => (url, init) => fetch(url, init),
+  },
+});
+
+const { memoryCommand } = await import('#api/routes/memories.mjs');
+const { approveMemory } = await import('#test/memories.mjs');
+const { createProject, createTestServices } =
+  await import('#test/services.mjs');
 
 const admin = /** @type {const} */ ({
   actor: 'cli',

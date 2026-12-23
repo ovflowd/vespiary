@@ -1,18 +1,17 @@
 import { useState } from 'preact/hooks';
 
+import { ActionMenu } from '../../components/action-menu.mjs';
 import { ActionButton, CopyButton } from '../../components/buttons.mjs';
-import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
-import { Tooltip } from '../../components/tooltip.mjs';
+import { RowCards } from '../../components/row-cards.mjs';
 import {
   ACTIONS_COLUMN,
-  Badge,
   Card,
-  DataTable,
   Empty,
   Loaded,
+  SectionHeader,
 } from '../../components/ui.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
@@ -31,8 +30,8 @@ const TOAST_TONES = /** @type {Record<string, 'ok' | 'info' | 'danger'>} */ ({
 });
 
 const SIGNING = /** @type {Record<string, string>} */ ({
-  none: 'unsigned',
-  signer: 'signer socket',
+  none: 'Unsigned',
+  signer: 'Commit signer',
   ssh: 'SSH key',
   gpg: 'GPG key',
 });
@@ -47,7 +46,7 @@ const checkProfile = async profile => {
   try {
     const check = await runProfileCheck(profile.id);
     toast(
-      `${profile.name}: ${check.status}: ${check.detail}`,
+      `${profile.name}: ${check.detail}`,
       TOAST_TONES[check.status] ?? 'info'
     );
   } catch (error) {
@@ -75,16 +74,6 @@ const removeProfile = async profile => {
 };
 
 /**
- * Where a profile applies by default.
- *
- * @param {{ profile: any }} props - The profile
- * @returns {Markup} The badges
- */
-const Defaults = ({ profile }) =>
-  html`${profile.isDefault ? html`<${Badge} plain=${true}>Default<//>` : null}
-  ${profile.hosts.map((/** @type {string} */ host) => html` <${Badge} plain=${true}>${host}<//>`)}`;
-
-/**
  * One profile row.
  *
  * @param {{ profile: any, edit: () => void, reload: () => Promise<void> }} props - Profile and actions
@@ -92,42 +81,42 @@ const Defaults = ({ profile }) =>
  */
 const ProfileRow = ({ profile, edit, reload }) =>
   html`<tr id=${`git-profiles-${profile.id}`} tabindex="-1">
-    <th scope="row">${profile.name} <${Defaults} profile=${profile} /></th>
-    <td>
+    <th scope="row">
+      ${profile.name}
+      <div class="muted small">
+        ${[profile.isDefault && 'Default', ...profile.hosts].filter(Boolean).join(' · ')}
+      </div>
+    </th>
+    <td data-label="Commits as">
       <${UserLink} name=${profile.userName} />
       <div class="muted small">${profile.userEmail}</div>
     </td>
-    <td>
+    <td data-label="Signing">
       ${SIGNING[profile.signing] ?? profile.signing}
-      ${profile.githubUser ? html`<div class="muted small">GitHub user ${profile.githubUser}</div>` : null}
+      ${profile.githubUser ? html`<div class="muted small nowrap">GitHub user ${profile.githubUser}</div>` : null}
     </td>
-    <td><${CheckBadge} check=${profile.lastCheck} /></td>
+    <td class="row-state"><${CheckBadge} check=${profile.lastCheck} /></td>
     <${ActionsCell}>
-      ${profile.publicKey ? html`<${CopyButton} text=${profile.publicKey} label="Copy key" />` : null}
-      <${Tooltip} content="Edit">
-        <${ActionButton}
-          class="small icon"
-          label=${`Edit ${profile.name}`}
-          onClick=${edit}
-          ><${Icon} name="edit"
-        /><//>
-      <//>
-      <${Tooltip} content="Check">
-        <${ActionButton}
-          class="small icon"
-          label=${`Check ${profile.name}`}
-          onClick=${async () => {
-            await checkProfile(profile);
-            await reload();
-          }}
-          ><${Icon} name="check"
-        /><//>
-      <//>
+      ${profile.publicKey ? html`<${CopyButton} compact text=${profile.publicKey} label="Copy key" name=${`Copy the key of ${profile.name}`} />` : null}
       <${ActionButton}
-        class="small danger"
-        onClick=${() => removeProfile(profile)}
-        ><${Icon} name="trash" />Remove<//
+        class="small"
+        label=${`Test ${profile.name}`}
+        onClick=${async () => {
+          await checkProfile(profile);
+          await reload();
+        }}
+        >Test<//
       >
+      <${ActionMenu} label=${`More actions for ${profile.name}`}>
+        <button type="button" class="small ghost" onClick=${edit}>
+          <${Icon} name="edit" />Edit
+        </button>
+        <${ActionButton}
+          class="small ghost danger"
+          onClick=${() => removeProfile(profile)}
+          ><${Icon} name="trash" />Remove<//
+        >
+      <//>
     <//>
   </tr>`;
 
@@ -149,23 +138,26 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
   };
 
   return html`<div class="stack">
-    <div class="row end">
-      <${CliCommands}
-        commands=${["vespiary git profiles add bot --user-name 'Bot' --email bot@example.com --signing ssh --default"]}
-      />
-      <button type="button" class="primary" onClick=${() => setEditing({})}>
+    <${SectionHeader}
+      description="Who the commits of jobs are from, and how they are signed."
+    >
+      <button
+        type="button"
+        class="small primary"
+        onClick=${() => setEditing({})}
+      >
         <${Icon} name="plus" />Add profile
       </button>
-    </div>
+    <//>
     <${Loaded}
       empty=${!loading && profiles.length === 0}
       fallback=${html`<${Card}><${Empty} title="No profiles yet">Without one, commits use each node’s executor.gitUser. A default profile applies on every node, satellites included.<//><//>`}
     >
-      <${DataTable}
+      <${RowCards}
         busy=${loading}
         card=${true}
         caption="Git profiles"
-        columns=${['Profile', 'Commits as', 'Signing', 'Last check', ACTIONS_COLUMN]}
+        columns=${['Profile', 'Commits as', 'Signing', 'Last test', ACTIONS_COLUMN]}
       >
         ${profiles.map(profile => html`<${ProfileRow} key=${profile.id} profile=${profile} edit=${() => setEditing(profile)} reload=${reload} />`)}
       <//>

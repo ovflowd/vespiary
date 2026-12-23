@@ -37,7 +37,7 @@ The `claude` kind runs the vendor's `claude self-hosted-runner` in orchestrator 
   `vespiary-runner-<n>`, serves that one session and exits.
 - Before and after each session, the slot is reset as root: its processes, containers, crontab,
   temporary files and MCP token go, and its home is rebuilt from a root-owned skeleton. One slot
-  serves different people in turn, and the reset is what keeps them apart.
+  serves different people in turn, who [have to trust each other](#isolation).
 - The daemon on that node reconciles every `runners.pollSec` (10 s): it writes the secret and the
   flags, starts and stops units toward the pool's desired state, probes `/healthz` on loopback and
   stores what it saw. It never owns runner processes, so restarting the daemon ends no session.
@@ -80,12 +80,15 @@ sudo vespiary install runners --instances 4 --binary /usr/local/bin/claude
 (default 18080; slot n uses 18080 + n), `--daemon-port` (the daemon's `listen.port`, default 7700,
 which no session may bind), `--memory` and `--cpu` per slot. The install writes
 `/etc/vespiary/runners.json`, the root-owned list of what the daemon may drive. Running it again
-with more instances adds slots.
+with more instances adds slots. Root creates and writes only in directories that nobody else can
+change, so an install under a `--root` that others can write above is refused; it leaves
+`$VESPIARY_HOME` to the daemon.
 
 Then, as the daemon's admin, add a pool with the environment secret and start it:
 
 ```sh
-vespiary runners add claude --node <node id> --instances 4 --secret @/root/environment-secret
+sudo cat /root/environment-secret |
+  sudo -iu vespiary vespiary runners add claude --node <node id> --instances 4 --secret -
 vespiary runners start claude-<node name>
 vespiary runners doctor
 ```
@@ -134,6 +137,9 @@ the runner reported; that text comes from the vendor process and is shown to adm
 
 ## Isolation
 
+**Share a runner host only among people who trust each other.** What follows is there to keep every
+session away from root and from the daemon.
+
 - **One user per slot.** The vendor's binary itself warns that sessions under one user can use each
   other's connection to GitHub. Each slot has its own uid, home, work directory, subordinate ids and
   rootless dockerd (`vespiary-dockerd.service`, a root-owned global user unit).
@@ -144,11 +150,15 @@ the runner reported; that text comes from the vendor process and is shown to adm
   when `~/.local`, `~/.local/share` and its `docker` directory are real directories the slot user
   owns; a symlink there gets the whole home removed instead.
 - **Units.** No new privileges, a private `/tmp`, no access to the daemon's home, the agent launcher
-  or the signer, no link-local addresses (cloud metadata, Azure's wire server), per-slot memory and
-  CPU limits on the unit and on the user's slice where rootless containers run, and no binding of
+  or the signer, no [cloud metadata](security.md#cloud-metadata) or other link-local address,
+  per-slot memory and CPU limits on the unit and on the user's slice where rootless containers run,
+  and no binding of
   the daemon's port or another runner's health port.
 - **Files.** The orchestrator's config dir is readable by its user only, each slot's by that slot
   only. `/etc/cron.deny` and `/etc/at.deny` list every slot user.
+- **Root.** Root works in a slot's home and work directory only as the slot's user, or deletes them
+  whole, so a link a session leaves there leads it nowhere. With `keepImages`, a file beside the image
+  store that the slot user cannot delete takes the images along.
 
 ## Secrets
 
@@ -313,14 +323,15 @@ these units yet.
   and images (its own dockerd only), every process of the slot user, its crontab, its files in
   `/tmp`, `/var/tmp`, `/dev/shm` and `/dev/mqueue`, its job hook files, the runner copy, work folder
   and tool cache, and its home, reset from a root-owned skeleton. With rootless Docker it then
-  starts the slot user's manager again, so the next job has a dockerd. Deletes inside the slot's
-  directories run as the slot user, so a planted link cannot point them anywhere else. **If any step
-  fails, the slot goes out of service and an alert is raised**; it stays out until you look and run
-  `vespiary runners restart <pool>`.
+  starts the slot user's manager again, so the next job has a dockerd. Root deletes the slot's home
+  and work directory whole and fills the new home as the slot user, so a planted link cannot point it
+  anywhere else. Between cleanups the daemon reads a slot's job hook files and deletes only files and
+  links there. **If any step fails, the slot goes out of service and an alert is raised**; it stays
+  out until you look and run `vespiary runners restart <pool>`.
 - **No metadata services.** The unit and the slot user's slice deny `169.254.0.0/16` (the AWS, GCP
-  and Azure metadata service at 169.254.169.254), `168.63.129.16` (Azure's wire server) and IPv6
-  link-local. Jobs cannot bind the daemon's port and cannot read `$VESPIARY_HOME`, the agent
-  launcher or the signer.
+  and Azure metadata service at 169.254.169.254), `168.63.129.16` (Azure's wire server), IPv6
+  link-local and the [other clouds' addresses](security.md#cloud-metadata). Jobs cannot bind the
+  daemon's port and cannot read `$VESPIARY_HOME`, the agent launcher or the signer.
 - **Jobs survive daemon restarts.** Runner units are systemd's. A restarted daemon reads the units,
   its stored runner names and GitHub's runner list, and adopts what runs. While the daemon is down
   no slot is replaced, so the warm pool shrinks; running jobs are unaffected.
@@ -356,8 +367,9 @@ these units yet.
 4. Add the pool and start it:
 
    ```sh
-   vespiary runners add github --node <node id> --scope org:acme --group vespiary --labels gpu \
-     --count 2 --app-id 123456 --app-key @/root/vespiary-ci.private-key.pem
+   sudo cat /root/vespiary-ci.private-key.pem |
+     sudo -iu vespiary vespiary runners add github --node <node id> --scope org:acme \
+       --group vespiary --labels gpu --count 2 --app-id 123456 --app-key -
    vespiary runners start github-<node name>
    vespiary runners doctor
    ```
@@ -582,7 +594,9 @@ does not reach a satellite yet: read `<root>/logs/ci-<n>.log` there.
 - **A disk quota per slot.** `--disk-floor` stops new runners when the runners' filesystem is
   nearly full, but one job can still fill it for the others, and for the daemon if it shares the
   filesystem. Put `<root>` (default `/var/lib/vespiary-runners`) on a filesystem of its own, or
-  use XFS project quotas on `<root>/ci/slots` and `<root>/ci/home` yourself.
+  use XFS project quotas on `<root>/ci/slots` and `<root>/ci/home` yourself. Set them on these two
+  folders, so that new folders inherit them: each slot's own folder in them is made again after every
+  job, and a quota or an access list set there is lost.
 - **Docker mode per pool.** `--docker` is chosen at install time for every slot of the node.
 - **Autoscaling** with the runner scale set API, a preview API with only a Go client.
 - **Untested:** pools on a satellite over a real tunnel (the tests drive the satellite's calls
@@ -661,7 +675,7 @@ instance signs in to. It is gone once the sign-in ends.
 
 `vespiary runners pair <pool>/<n>`, or **Pair device**, asks the running server for a manual pairing
 code and shows it once, to an admin only. Codex decides how long it lasts (minutes). Vespiary keeps
-no copy: the pairing oneshot writes it to a file only the daemon can read, which is deleted at once;
+no copy: the pairing oneshot writes it to a file only the daemon can read, which is emptied at once;
 it is never logged, and the audit log records only `runner.pair` with "pairing started", once the
 instance is known to be running and pairable (refusals are not recorded as pairings). One code is
 made at a time per instance: a second request while one is being made is refused, so no two admins

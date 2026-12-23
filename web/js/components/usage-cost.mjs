@@ -53,16 +53,16 @@ export const usageCost = totals => {
 export const UsageCost = ({ totals }) => {
   const { label, detail } = usageCost(totals);
   const [amount, note] = label.split(` · ${INCLUDED}`);
+  const plain =
+    label === INCLUDED ? html`<span class="cost-note">${label}</span>` : label;
   const text =
     note === undefined
-      ? label
+      ? plain
       : html`${amount}<span class="cost-dot"> · </span
           ><span class="cost-note">${INCLUDED}</span>`;
   return detail
     ? html`<${Tooltip} content=${detail}
-        ><button class="meter-detail" type="button">
-          ${label === INCLUDED ? html`<span class="cost-note">${label}</span>` : text}
-        </button><//
+        ><button class="meter-detail" type="button">${text}</button><//
       >`
     : text;
 };

@@ -4,6 +4,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { getProvider } from '#providers/registry.mjs';
 import { pendingReviews } from '#services/terms.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
@@ -13,6 +14,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
 import {
+  FAILURE_KIND_FEATURE,
   MEMORY_POOL_FEATURE,
   NODE_NAME_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
@@ -719,6 +721,39 @@ describe('satellite cluster API', () => {
     assert.equal(local.name, remote.name);
   });
 
+  it('gives a configured name that is taken a number, tells the satellite and keeps it', async () => {
+    const token = await nodeToken('sat-twin');
+    const env = {
+      VESPIARY_CLUSTER_MODE: 'satellite',
+      VESPIARY_PRIMARY_URL: primary.url,
+      VESPIARY_NODE_NAME: 'twin',
+    };
+    await using first = await startTestDaemon({
+      env: { ...env, VESPIARY_NODE_TOKEN: token },
+      modules: [createClusterModule()],
+    });
+    const holds = async (/** @type {TestDaemon} */ d) => {
+      const nodes = await primary.services.nodes.list();
+
+      return nodes.find(node => node.id === d.daemon.ctx.nodeId)?.name;
+    };
+    await waitUntil(async () => {
+      const name = await holds(first);
+      return name === 'twin';
+    });
+    const otherToken = await nodeToken('sat-twin-2');
+    await using second = await startTestDaemon({
+      env: { ...env, VESPIARY_NODE_TOKEN: otherToken },
+      modules: [createClusterModule()],
+    });
+    const { ctx } = second.daemon;
+    await waitUntil(() => ctx.config.cluster.nodeName === 'twin-2');
+    const name = await holds(second);
+    assert.equal(name, 'twin-2');
+    const local = await second.services.nodes.get(ctx.nodeId);
+    assert.equal(local.name, 'twin-2');
+  });
+
   it('runs a satellite daemon that joins, heartbeats, mirrors draining and leases through the primary', async () => {
     const token = await nodeToken('sat-daemon');
     await using satellite = await startTestDaemon({
@@ -908,6 +943,7 @@ for (const outcome of ['complete', 'fail']) {
         NODE_NAME_FEATURE,
         MEMORY_POOL_FEATURE,
         USAGE_SETTLEMENT_FEATURE,
+        FAILURE_KIND_FEATURE,
       ]) {
         assert.ok(joined.primary.features?.includes(feature));
       }
@@ -940,9 +976,11 @@ for (const outcome of ['complete', 'fail']) {
           attempt,
           memory,
           error: 'failed',
+          kind: 'process',
           retryable: false,
         });
         assert.equal(failed.state, 'failed');
+        assert.equal(failed.failureKind, 'process');
       }
     } finally {
       await daemon.stop();
@@ -1001,7 +1039,7 @@ for (const provider of /** @type {const} */ (['codex', 'claude'])) {
     const detail = await response.json();
     assert.equal(
       detail.accountHold,
-      `${provider} account terms need review on its node`
+      `${getProvider(provider).label} account terms need review on its node`
     );
     const pending = await pendingReviews(satellite.services);
     assert.deepEqual(

@@ -1,5 +1,5 @@
 import { MINUTE_MS, SECOND_MS } from '#core/constants.mjs';
-import { every } from '#core/schedule.mjs';
+import { every, stopTimers } from '#core/schedule.mjs';
 
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 
@@ -32,7 +32,7 @@ export const createAlertsModule = ({
   delayMs = SECOND_MS,
   intervalMs = MINUTE_MS,
 } = {}) => {
-  /** @type {(() => void) | undefined} */
+  /** @type {(() => Promise<void>) | undefined} */
   let release;
 
   return {
@@ -47,6 +47,8 @@ export const createAlertsModule = ({
     async start({ services, events, log, config, isLeader }) {
       /** @type {NodeJS.Timeout | undefined} */
       let pending;
+      /** @type {Promise<void> | undefined} */
+      let sweeping;
 
       /**
        * Logs a failed pass; the next one tries again.
@@ -76,20 +78,23 @@ export const createAlertsModule = ({
 
       const off = events.on('*', ({ type }) => {
         if (TRIGGERS.has(type)) {
-          pending ??= setTimeout(() => void pass(), delayMs);
+          pending ??= setTimeout(() => {
+            sweeping = pass();
+          }, delayMs);
         }
       });
       const timer = every(intervalMs, pass, onError);
 
       /**
-       * Drops the subscription and both timers.
+       * Drops the subscription and both timers, once a pass under way ended.
        *
-       * @returns {void}
+       * @returns {Promise<void>}
        */
-      release = () => {
+      release = async () => {
         off();
-        clearInterval(timer);
         clearTimeout(pending);
+        await stopTimers([timer]);
+        await sweeping;
       };
       await pass();
     },
@@ -100,7 +105,7 @@ export const createAlertsModule = ({
      * @returns {Promise<void>}
      */
     async stop() {
-      release?.();
+      await release?.();
     },
   };
 };

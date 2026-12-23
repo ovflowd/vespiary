@@ -1,0 +1,244 @@
+import { useState } from 'preact/hooks';
+
+import { ActionButton } from '../../components/buttons.mjs';
+import { CheckField, SelectField } from '../../components/fields.mjs';
+import { Icon } from '../../components/icons.mjs';
+import { changeFilter } from '../../components/marketplace.mjs';
+import { Notice } from '../../components/notice.mjs';
+import { SkillFiles } from '../../components/skill-files.mjs';
+import { Card } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { Editor, unsignedWarning } from './hubs.mjs';
+import { removalFor, starters } from './listings.mjs';
+import { Policies } from './policies.mjs';
+
+/**
+ * What starts a server: as installed, as its update publishes it, or as the
+ * directory lists it.
+ * @param {any} item - Selected publication
+ * @param {any} initial - Proposed action
+ */
+export const declaration = (item, initial) =>
+  item.registry
+    ? { packages: item.packages, remotes: item.remotes }
+    : (item.entry?.server ??
+      item.update?.server ??
+      item.server ??
+      initial.server);
+
+/**
+ * Where an item is installed, turned on or off, and removed. What it contains
+ * is in the tabs below.
+ * @param {{item:any,initial:any,apply:(input:any)=>void}} props - Selected item and its settings
+ */
+export const InstallCard = ({ item, initial, apply }) =>
+  html`<${Card}
+    class="stack"
+    title=${item.entry ? 'Installed' : 'Install'}
+    actions=${
+      item.entry &&
+      html`<${ActionButton}
+        class="small danger"
+        onClick=${() => apply(removalFor(item))}
+        ><${Icon} name="trash" />Remove<//
+      >`
+    }
+  >
+    <${TrustNote} item=${item} />
+    <${PinApproval} item=${item} initial=${initial} apply=${apply} />
+    <${InstallControls} item=${item} initial=${initial} apply=${apply} />
+  <//>`;
+
+/**
+ * Opens one of the tabs below and moves there, since they can be off screen.
+ * @param {string} tab - Its id
+ */
+const goToTab = tab => {
+  changeFilter('tab')(tab);
+  requestAnimationFrame(() => {
+    const panel = document.querySelector(`#panel-${tab}`);
+    /** @type {HTMLElement | null} */ (panel)?.focus({ preventScroll: true });
+    panel?.closest('.card')?.scrollIntoView();
+  });
+};
+
+/** @param {any} item - Selected item */
+const awaitsApproval = ({ entry }) =>
+  Boolean(entry?.approvalId && !entry.approved);
+
+/**
+ * Says so where nobody vouches for an item, and leads to what to read first,
+ * unless an approval shows it in this card.
+ * @param {{item:any}} props - Selected item
+ */
+const TrustNote = ({ item }) => {
+  if (item.status === 'verified') {
+    return null;
+  }
+  const server = item.category === 'servers';
+  return html`<${Notice} tone="warn">
+    ${server ? 'No publisher vouches for this server. Read how it starts and what it may do.' : unsignedWarning}
+    ${!server && item.hub && !item.entry?.approved && ' Owner approval is required for this pin.'}
+    ${
+      !awaitsApproval(item) &&
+      html`${' '}<button
+          type="button"
+          class="small"
+          onClick=${() => goToTab(server ? 'requirements' : 'files')}
+        >
+          ${server ? 'Show the launch command' : 'Show its files'}
+        </button>`
+    }
+  <//>`;
+};
+
+/**
+ * Approving happens at once, so what is approved stands open above the button.
+ * @param {{item:any,initial:any,apply:(input:any)=>void}} props - Owner review
+ */
+const PinApproval = ({ item, initial, apply }) => {
+  if (!awaitsApproval(item)) {
+    return null;
+  }
+  const server = item.category === 'servers';
+  return html`<strong
+      >Untrusted content. Review instructions, access and scope before
+      approval.</strong
+    >
+    ${server ? html`<pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>` : html`<${SkillFiles} files=${item.files ?? {}} />`}
+    <div class="row control-row">
+      <${ActionButton}
+        class="primary"
+        onClick=${() => apply({ action: 'approve', ref: item.entry.approvalId })}
+        >Approve ${server ? 'server and listed tools' : 'unsigned skill pin'}<//
+      >
+    </div>`;
+};
+
+/** @param {{project:string,moves:boolean}} props - Chosen project, and whether a change replaces the installed version */
+const ScopeNote = ({ project, moves }) => {
+  const warning =
+    moves &&
+    html`<p class="muted">
+      A project cannot stay on the installed version: any change here moves
+      every project that uses it to this one.
+    </p>`;
+  if (project) {
+    return (
+      warning || html`<p>This setting applies only to the selected project.</p>`
+    );
+  }
+  return html`<p>
+      This default applies to all projects unless you choose a different setting
+      for a project.
+    </p>
+    ${warning}`;
+};
+
+/**
+ * What the button for a scope does.
+ * @param {any} initial - Proposed action
+ * @param {boolean} active - Whether the item is on there
+ * @param {boolean} moves - Whether it replaces the installed version
+ */
+const toggleLabel = (initial, active, moves) => {
+  if (initial.server) {
+    return `${active ? 'Disable' : 'Enable'} and request approval`;
+  }
+  if (moves) {
+    return `Install version and turn it ${active ? 'off' : 'on'}`;
+  }
+  if (initial.action === 'install') {
+    return 'Install';
+  }
+  return active ? 'Turn off' : 'Turn on';
+};
+
+/** @param {{scope?:any,initial:any,pending:boolean,apply:(input:any)=>void}} props - Reviewed pin or server, and whether its approval comes first */
+const Scope = ({ scope, initial, pending, apply }) => {
+  const { data } = useResource(signal => api.get('/projects', { signal }), []);
+  const [project, set] = useState('');
+  const target = initial.server ?? scope ?? initial;
+  const active = project
+    ? (target.projects?.[project] ?? target.global)
+    : target.global;
+  const moves = Boolean(scope) && initial.action === 'install';
+  const options = (data?.projects ?? []).map((/** @type {any} */ row) => ({
+    value: row.id,
+    label: row.name,
+  }));
+  /** Preserve overrides at every other scope. */
+  const toggle = () => {
+    const next = structuredClone(initial);
+    const patch = next.server ?? next;
+    if (project) {
+      patch.projects = { ...patch.projects, [project]: !active };
+    } else {
+      patch.global = !active;
+    }
+    apply(next);
+  };
+  return html`<${ScopeNote} project=${project} moves=${moves} />
+    <form class="row control-row">
+      <${SelectField}
+        label="Scope"
+        value=${project}
+        onChange=${set}
+        options=${[{ value: '', label: 'All projects (default)' }, ...options]}
+      />
+      ${moves ? html`<button type="button" onClick=${() => apply(initial)}>Install version with current settings</button>` : null}
+      <button
+        type="button"
+        class=${active || pending ? undefined : 'primary'}
+        onClick=${toggle}
+      >
+        ${toggleLabel(initial, active, moves)}
+      </button>
+    </form>`;
+};
+
+/** @param {{item:any,initial:any,apply:(input:any)=>void}} props - Reviewed settings */
+function InstallControls({ item, initial, apply }) {
+  const { hub } = item;
+  const server = item.category === 'servers';
+  const [reviewed, setReviewed] = useState('');
+  if (item.update?.changes.length && reviewed !== item.update.revision) {
+    return html`<strong>Review changes to the saved configuration</strong>
+      <ul>
+        ${item.update.changes.map((/** @type {string} */ change) => html`<li>${change}</li>`)}
+      </ul>
+      <details>
+        <summary>Current configuration</summary>
+        <pre>${JSON.stringify(item.scope, null, 2)}</pre>
+      </details>
+      <${CheckField}
+        label="I reviewed these changes"
+        checked=${false}
+        onChange=${() => setReviewed(item.update.revision)}
+      />`;
+  }
+  if (item.registry) {
+    return html`<p>
+        Supply a local name, reviewed command and tools from the publisher. This
+        directory does not verify launch settings.
+      </p>
+      <${Editor}
+        initial=${{ action: 'save', server: { ...starters[0], name: '', command: '', args: [], tools: [], publisher: item.publisher, description: item.description, version: item.version } }}
+        apply=${apply}
+      />`;
+  }
+  return html`
+    ${initial.server ? html`<${Policies} initial=${initial} apply=${apply} />` : null}
+    ${server || hub ? html`<${Scope} scope=${item.scope} pending=${awaitsApproval(item)} initial=${initial} apply=${apply} />` : null}
+    ${
+      initial.server
+        ? html`<details>
+            <summary>Edit declaration</summary>
+            <${Editor} entityId=${item.id} initial=${initial} apply=${apply} />
+          </details>`
+        : null
+    }
+  `;
+}

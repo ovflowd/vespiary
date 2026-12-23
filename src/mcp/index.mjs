@@ -5,7 +5,7 @@ import {
   registerOAuthRoutes,
 } from '#api/auth/oauth/routes.mjs';
 import { createOAuthStore } from '#api/auth/oauth/store.mjs';
-import { every } from '#core/schedule.mjs';
+import { every, stopTimers } from '#core/schedule.mjs';
 
 import { SESSION_SWEEP_MS } from './constants.mjs';
 import { createSessions } from './sessions.mjs';
@@ -92,10 +92,7 @@ export const createMcpModule = (options = {}) => {
       unfollow?.();
       unfollow = null;
 
-      for (const timer of timers) {
-        clearInterval(timer);
-      }
-
+      await stopTimers(timers);
       timers = [];
       await sessions.closeAll();
     },

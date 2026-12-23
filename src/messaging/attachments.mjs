@@ -50,6 +50,8 @@ const EXTENSION_ALIASES = Object.freeze({ oga: 'ogg', jpeg: 'jpg' });
 
 const MISMATCH = 'content does not match its type';
 const NAME_EXTENSION = /\.([a-z0-9]{1,5})$/i;
+/** What a MIME type may hold; the sender's app declares what it likes. */
+const MIME_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
 const UNSAFE_NAME_CHARS = /[^\w .()-]/g;
 
 /**
@@ -114,7 +116,9 @@ const detectText = (buffer, attachment, allowed) => {
     : TEXT_MIMES[declaredMime];
 
   if (!ext || !allowed.includes(ext)) {
-    return notAccepted(declaredMime || nameExt || 'unknown', allowed);
+    const shown = MIME_TYPE.test(declaredMime) ? declaredMime : nameExt;
+
+    return notAccepted(shown || 'unknown', allowed);
   }
 
   return checkText(buffer, ext);

@@ -2,16 +2,18 @@ import { bytes } from './format.mjs';
 /**
  * @typedef {object} Listing
  * @property {string} [node]
- * @property {string} [selectionScope]
+ * @property {string} [badge] - What there is to do about it
+ * @property {string[]} [lines] - One line each, below the name
  * @property {string} [path]
  * @property {string} [kindLabel]
  * @property {string} [license]
  * @property {string} [destination]
+ * @property {'builtIn' | 'listed'} [mark] - Whether it is part of Vespiary or of its catalogue
  * @property {string} id
  * @property {string} name
  * @property {string} icon
  * @property {string} category
- * @property {string} description
+ * @property {string} [description]
  * @property {string[]} tags
  * @property {string} meta
  * @property {number | null} count

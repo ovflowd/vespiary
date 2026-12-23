@@ -98,6 +98,7 @@ export type RouteHandler<C> = (
 export interface RouteSpec<C = RouteContext> {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   url: string;
+  /** Checks the caller. Runs before the body is read (`registerGuards`). */
   preHandler?: (request: FastifyRequest) => Promise<void>;
   config?: Record<string, unknown>;
   handler: RouteHandler<C>;

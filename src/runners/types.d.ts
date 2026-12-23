@@ -169,6 +169,8 @@ export type ProbeFn = (port: number) => Promise<Probe>;
 export interface RunnerFiles {
   write(path: string, content: string, mode: number): Promise<boolean>;
   remove(path: string): Promise<void>;
+  /** Empties a file of the daemon's in a directory only root changes. */
+  clear(path: string): Promise<void>;
   exists(path: string): Promise<boolean>;
 }
 

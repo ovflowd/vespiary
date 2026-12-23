@@ -330,6 +330,11 @@ locals {
   bootstrap = yamlencode({
     seed = {
       settings = {
+        providers = {
+          perplexity = {
+            enabled = contains([data.coder_parameter.orchestrator.value, data.coder_parameter.swarm.value], "perplexity")
+          }
+        }
         orchestrator = {
           provider = data.coder_parameter.orchestrator.value
           model    = data.coder_parameter.orchestrator_model.value == "" ? null : data.coder_parameter.orchestrator_model.value
@@ -382,6 +387,13 @@ resource "coder_agent" "main" {
   arch = data.coder_provisioner.me.arch
   os   = "linux"
   dir  = "/var/lib/vespiary"
+  # The agent's token gives neither the owner's Git SSH key nor the tokens of Git hosts linked in Coder
+  # (docs/deployment/coder.md#git-keys-in-coder).
+  api_key_scope = "no_user_data"
+  # Coder's own command asks for that key first and gives up without it, before it tries one of the person's.
+  env = {
+    GIT_SSH_COMMAND = "ssh"
+  }
   lifecycle {
     precondition {
       condition     = (data.coder_parameter.slack_bot_token.value == "") == (data.coder_parameter.slack_app_token.value == "")
@@ -422,7 +434,9 @@ resource "coder_env" "credentials" {
 # init runs on every start: the owner, dashboard URL and projects go in on the first one only, what the seed holds fills
 # only what is missing, and chat channels and credentials given in this build are added.
 # The daemon then runs in the background under a small restart loop, because the container's main process is the Coder
-# agent, not Vespiary. It starts without the credentials in its environment, so its agents never see them.
+# agent, not Vespiary. It starts without the credentials in its environment, so its agents don't inherit them. See
+# docs/deployment/coder.md#docker-template. Git asks nobody at Coder: neither the owner's key nor linked accounts come
+# into this workspace.
 resource "coder_script" "vespiary" {
   agent_id           = coder_agent.main.id
   display_name       = "Vespiary"
@@ -438,7 +452,7 @@ resource "coder_script" "vespiary" {
     vespiary init --config "$seed" --non-interactive "$@" ${local.init_args}
     rm -f "$seed"
     mkdir -p /var/lib/vespiary/logs
-    nohup env ${join(" ", [for name in keys(local.credentials) : "-u ${name}"])} sh -c 'while :; do vespiary daemon; sleep 5; done' >>/var/lib/vespiary/logs/daemon.log 2>&1 &
+    nohup env -u CODER_AGENT_TOKEN -u GIT_ASKPASS -u GIT_SSH_COMMAND ${join(" ", [for name in keys(local.credentials) : "-u ${name}"])} sh -c 'while :; do vespiary daemon; sleep 5; done' >>/var/lib/vespiary/logs/daemon.log 2>&1 &
     echo "Vespiary is starting. Get the setup code with: vespiary setup-code"
   EOT
 }
@@ -478,8 +492,9 @@ resource "docker_container" "workspace" {
   name     = local.name
   hostname = lower(data.coder_workspace.me.name)
   # tini stays PID 1 so jobs and agents get reaped; the Coder agent replaces `vespiary daemon` as the main process.
+  # Its debug server is off, since nothing here needs it.
   entrypoint = ["/usr/bin/tini", "--", "sh", "-c", replace(coder_agent.main.init_script, "/localhost|127\\.0\\.0\\.1/", "host.docker.internal")]
-  env        = ["CODER_AGENT_TOKEN=${coder_agent.main.token}"]
+  env        = ["CODER_AGENT_TOKEN=${coder_agent.main.token}", "CODER_AGENT_DEBUG_ADDRESS="]
   user       = "10001:10001"
   capabilities {
     drop = ["ALL"]

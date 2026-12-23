@@ -69,6 +69,7 @@ export const postSchema = z.strictObject({
   fromLabel: z.string().trim().min(1).max(200),
   sessionId: z.string().min(1).max(200).nullable().optional(),
   accountRef: z.string().min(1).max(200).nullable().optional(),
+  forwarded: z.boolean().default(false),
   priority: prioritySchema.default(0),
 });
 
@@ -231,6 +232,7 @@ const post = async (deps, input) => {
         personId: data.personId ?? null,
         channelId: data.channelId ?? null,
         priority: data.priority,
+        ...(data.forwarded && { forwarded: true }),
       }
     );
     await dispatch(deps, id, data, { answer, waitingOn });

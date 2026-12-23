@@ -14,6 +14,19 @@ import { SkeletonCard, SkeletonRow } from './skeleton.mjs';
 /** @import { Markup } from '../types.d.ts' */
 
 /**
+ * Whether a list ever had a second page: only then does it need to say where
+ * it ends.
+ * @param {string | object} key - Applied filters or authoritative snapshot
+ * @param {string|null} next - Cursor or end
+ * @returns {boolean} True from the first continuation on
+ */
+const usePaged = (key, next) => {
+  const paged = useMemo(() => ({ current: false }), [key]);
+  paged.current ||= Boolean(next);
+  return paged.current;
+};
+
+/**
  * Serializes requests from the observer and keyboard, cancelling on filter changes.
  * @param {string | object} key - Applied filters or authoritative snapshot
  * @param {string|null} next - Cursor or end
@@ -64,7 +77,7 @@ export const usePaging = (key, next, append, initial) => {
       );
       if (!controller.signal.aborted) {
         setReload(false);
-        setMessage(`Loaded ${count} more`);
+        setMessage(count ? `Loaded ${count} more` : '');
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -80,7 +93,8 @@ export const usePaging = (key, next, append, initial) => {
   };
   const { full, empty } = operation.current;
   const paused = Boolean(next && full && !busy && !failed);
-  return { busy, failed, reload, message, next, load, paused, empty };
+  const state = { busy, failed, reload, message };
+  return { ...state, next, load, paused, empty, paged: usePaged(key, next) };
 };
 
 /**
@@ -204,6 +218,31 @@ const MoreRows = ({ grid }) =>
 const loadedCount = count =>
   count ? html`<span class="page-count">${count} loaded</span>` : null;
 
+/** @param {{paging:Paging,automatic:boolean,endLabel:string}} props - Loads more, or says that nothing is left */
+const Continue = ({ paging, automatic, endLabel }) => {
+  const { busy, next, load, paused } = paging;
+  if (!next) {
+    return html`<button
+      type="button"
+      class="paging-end muted small"
+      aria-disabled="true"
+      tabIndex="-1"
+    >
+      ${endLabel}
+    </button>`;
+  }
+  const shown =
+    paused || !automatic || typeof IntersectionObserver === 'undefined';
+  return html`<button
+    type="button"
+    class=${shown ? 'small' : 'small paging-button'}
+    aria-disabled=${busy}
+    onClick=${() => load(true)}
+  >
+    ${paused ? 'Keep searching' : 'Load older'}
+  </button>`;
+};
+
 /**
  * Re-observes after each page so short lists can fill a tall viewport.
  * @param {{automatic?:boolean,endLabel?:string,up?:boolean,table?:boolean,grid?:string,paging:Paging}} props - Current paging state
@@ -218,31 +257,18 @@ export const PagingFooter = ({
   paging,
 }) => {
   const marker = usePrefetch(paging, automatic, up);
-  const { busy, failed, reload, message, next, load, paused, empty } = paging;
-  const fallback = next
-    ? html`<button
-        type="button"
-        class=${paused || !automatic || typeof IntersectionObserver === 'undefined' ? 'small' : 'small paging-button'}
-        aria-disabled=${busy}
-        onClick=${() => load(true)}
-      >
-        ${paused ? 'Keep searching' : 'Load older'}
-      </button>`
-    : html`<button
-        type="button"
-        class="muted small"
-        aria-disabled="true"
-        tabIndex="-1"
-      >
-        ${endLabel}
-      </button>`;
+  const { failed, reload, message, next, load, paused, empty } = paging;
+  if (!paging.paged && !failed) {
+    return null;
+  }
+
   return html`<div ref=${marker} class="paging-footer">
     ${next && !table ? html`<div class="paging-rows" aria-hidden="true"><${MoreRows} grid=${grid} /></div>` : null}
     ${loadedCount(paging.count)}
     <span class=${paused ? 'muted small' : 'sr-only'} aria-live="polite"
       >${paused ? searchStatus(empty) : message}</span
     >
-    ${failed ? html`<span role="alert">Could not load older entries.</span> <button type="button" class="small" onClick=${() => load(true)}>${reload ? 'Reload list' : 'Retry'}</button>` : fallback}
+    ${failed ? html`<span role="alert">Could not load older entries.</span> <button type="button" class="small" onClick=${() => load(true)}>${reload ? 'Reload list' : 'Retry'}</button>` : html`<${Continue} ...${{ paging, automatic, endLabel }} />`}
   </div>`;
 };
 

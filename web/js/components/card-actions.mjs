@@ -1,7 +1,8 @@
 import { cloneElement, isValidElement, toChildArray } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { html } from '../lib/html.mjs';
+import { classes, html } from '../lib/html.mjs';
+import { InMenu } from '../lib/menu.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip } from './tooltip.mjs';
@@ -9,28 +10,34 @@ import { Toggletip } from './tooltip.mjs';
 /** @import { Markup } from '../types.d.ts' */
 
 /**
- * Use an icon in the row and include its name in the overflow panel.
- * @param {{label:string, icon:string, count?:number, denied?:string|null, dialog?:(close:()=>void)=>Markup, opensDialog?:boolean, onClick?:()=>unknown}} props - Action and presentation
+ * Use an icon in the row and include its name in the overflow panel, or
+ * `text` there where the card already says what the action is about.
+ * @param {{label:string, text?:string, icon:string, count?:number, denied?:string|null, dialog?:(close:()=>void)=>Markup, opensDialog?:boolean, onClick?:()=>unknown}} props - Action and presentation
  * @returns {Markup} A labelled, tooltip-equipped action
  */
 export const CardAction = ({
   label,
+  text = label,
   icon,
   count,
   denied,
   opensDialog,
   onClick,
 }) => {
-  const name = count ? `${label} (${count} available)` : label;
+  const menu = useContext(InMenu);
+  const available = count ? ` (${count} available)` : '';
+  const name = `${label}${available}`;
+  const words = menu ? `${text}${available}` : name;
   return html`<${ActionButton}
-    class="small card-action-icon icon ghost"
-    title=${name}
+    class=${classes('small card-action-icon ghost', !menu && 'icon')}
+    label=${words === name ? undefined : name}
+    title=${menu ? undefined : name}
     denied=${denied}
     opensDialog=${opensDialog}
     onClick=${onClick ?? (() => {})}
   >
     <${Icon} name=${icon} />
-    <span class="card-action-label">${name}</span>
+    <span class="card-action-label">${words}</span>
     ${count ? html`<span class="count" aria-hidden="true">${count}</span>` : null}
   <//>`;
 };
@@ -108,27 +115,11 @@ export const CardActions = ({ children, leading, remove }) => {
           actions.length > inline &&
           html`<${Toggletip}
             label="More"
-            class="card-action-menu"
             icon=${html`<${Icon} name="more" />`}
-          >
-            ${(/** @type {() => void} */ close) =>
-              html`<div
-                onClick=${(/** @type {MouseEvent} */ event) => {
-                  const target = /** @type {Element} */ (event.target).closest(
-                    'button'
-                  );
-                  if (
-                    target?.parentElement === event.currentTarget &&
-                    !target.hasAttribute('aria-expanded') &&
-                    target.getAttribute('aria-disabled') !== 'true'
-                  ) {
-                    close();
-                  }
-                }}
-              >
-                ${actions.slice(inline)}
-              </div>`}
-          <//>`
+            closeOnSelect
+            alignEnd
+            >${actions.slice(inline)}<//
+          >`
         }
       </div>
     </div>

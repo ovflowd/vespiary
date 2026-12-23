@@ -146,15 +146,24 @@ export const Kinds = {
     first?.focus();
     await userEvent.keyboard('{ArrowDown}');
     await expect(canvas.getByText('Publish build').closest('a')).toHaveFocus();
-    await userEvent.click(canvas.getByRole('button', { name: 'Me (1)' }));
-    const pending = await canvas.findByRole('tab', { name: 'Needs you (1)' });
-    await expect(pending).toHaveAttribute('aria-selected', 'true');
-    await expect(canvas.getByText('Waiting for you')).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole('tab', { name: 'Orchestrator (3)' })
+    const waiting = canvas.getByText('Waiting for you');
+    await expect(waiting).toBeVisible();
+    await expect(canvas.getAllByText('Waiting for orchestrator')).toHaveLength(
+      3
     );
-    const questions = await canvas.findAllByText('Waiting for orchestrator');
-    await expect(questions).toHaveLength(3);
+    // One strip of filters, which fits, and rows without buttons.
+    const strip = canvas.getByRole('tablist', { name: 'Request queue' });
+    await expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
+    await expect(canvas.getAllByRole('tab')).toHaveLength(4);
+    await expect(canvasElement.querySelector('.request-row button')).toBeNull();
+    const [sender] = canvas.getAllByText('Worker');
+    await expect(sender.scrollWidth).toBeLessThanOrEqual(sender.clientWidth);
+    await userEvent.click(canvas.getByRole('tab', { name: 'Needs you (1)' }));
+    await waitFor(() =>
+      expect(canvas.queryByText('Missing dependency')).toBeNull()
+    );
+    const publish = await canvas.findByText('Publish build');
+    await expect(publish).toBeVisible();
   },
 };
 /** @type {StoryObj<typeof RequestsPage>} */
@@ -332,6 +341,8 @@ export const ManyWaiting = {
     await expect(queued).toHaveAttribute('aria-selected', 'true');
     const request = await canvas.findByText('Review request 1');
     await expect(request).toBeVisible();
+    const strip = canvas.getByRole('tablist', { name: 'Request queue' });
+    await expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
   },
 };
 
@@ -354,6 +365,16 @@ export const TimedOut = {
     await expect(reason).toBeVisible();
     const reply = await canvas.findByRole('button', { name: 'Send reply' });
     await expect(reply).toBeVisible();
+    // A phone shows the request instead of the list, with a way back.
+    const phone = window.innerWidth < 600;
+    const back = canvas.getByText('Back to requests');
+    const list = canvasElement.querySelector('.request-list');
+    await expect(back.checkVisibility()).toBe(phone);
+    await expect(list?.checkVisibility()).toBe(!phone);
+    if (phone) {
+      await expect(back.getBoundingClientRect().top).toBeLessThan(60);
+      await expect(back).toHaveAttribute('href', '#/requests?group=human');
+    }
   },
 };
 
@@ -474,7 +495,9 @@ export const OpenChat = {
       'Message the orchestrator'
     );
     await waitFor(() => expect(box).toHaveFocus());
-    await expect(box).toHaveValue('Existing\n\nDraft title\n\nDraft message');
+    await waitFor(() =>
+      expect(box).toHaveValue('Existing\n\nDraft title\n\nDraft message')
+    );
     await expect(requestDraft('compose').text).toBe('');
     await expect(requestDraft('migrated-chat').text).toContain('Draft message');
     if (!box.closest('dialog')) {
@@ -564,16 +587,18 @@ export const FilteredEmpty = {
   beforeEach: fixtures([items[0]], 'human'),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const clear = await canvas.findByRole('button', { name: 'Clear filter' });
-    await userEvent.click(clear);
+    const show = await canvas.findByRole('button', {
+      name: 'Show waiting requests',
+    });
+    await userEvent.click(show);
     await canvas.findByText('Missing dependency');
   },
 };
 
 const unscoped = [
-  'Alice via token:client',
-  'Alice via token:job j_demo',
-  'token:job j_demo',
+  ['Alice via token:client', 'Alice via client'],
+  ['Alice via token:job j_demo', 'Alice via a job'],
+  ['token:job j_demo', 'a job'],
 ];
 
 /** @type {StoryObj<typeof RequestsPage>} */
@@ -587,7 +612,7 @@ export const Narrow = {
       fromLabel: 'token:job j_demo',
       text: 'Investigate '.repeat(50),
     },
-    ...unscoped.map((fromLabel, i) => ({
+    ...unscoped.map(([fromLabel], i) => ({
       ...items[1],
       id: `r_actor_${i}`,
       fromLabel,
@@ -595,12 +620,12 @@ export const Narrow = {
   ]),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    for (const actor of unscoped) {
-      const label = await canvas.findByText(actor);
+    for (const [, sender] of unscoped) {
+      const label = await canvas.findByText(sender);
       await expect(label.closest('a')).toBeNull();
     }
     const job = await canvas.findByRole('link', {
-      name: 'job: Fix license list · token:job j_demo',
+      name: 'Fix license list',
     });
     await expect(job).toHaveAttribute('href', '#/jobs/j_demo');
   },
@@ -714,10 +739,17 @@ export const CloseInPlace = {
     const title = await canvas.findByText('Request 18');
     const next = title.closest('a');
     const list = title.closest('.request-list');
+    const phone = window.innerWidth < 600;
     next?.scrollIntoView({ block: 'center' });
     const top = list?.scrollTop;
-    await expect(top).toBeGreaterThan(0);
     await userEvent.click(close);
+    if (phone) {
+      await waitFor(() =>
+        expect(canvas.getByRole('heading', { level: 1 })).toHaveFocus()
+      );
+      return;
+    }
+    await expect(top).toBeGreaterThan(0);
     await waitFor(() => expect(next).toHaveFocus());
     await expect(route.value.query.get('group')).toBe('waiting');
     await expect(list?.scrollTop).toBe(top);

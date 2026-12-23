@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { jobCapacityText } from '#executor/capacity.mjs';
-
-import { capacityLabel, cpuScale } from '../node-stats.mjs';
+import { cpuScale, jobLimitText, jobsText } from '../node-stats.mjs';
 
 /**
  * A node whose server reports the limit it applies.
@@ -16,49 +14,52 @@ const node = jobCapacity => ({
   jobCapacity: { node: null, settings: 3, runnerSlots: 0, ...jobCapacity },
 });
 
-describe('capacityLabel', () => {
-  const cases = [
-    { limit: 2, source: 'node', node: 2 },
-    { limit: 3, source: 'settings' },
-    { limit: 1, source: 'settings', runnerSlots: 2 },
-    { limit: 1, source: 'node', node: 2, runnerSlots: 1 },
-    { limit: null, source: 'settings', settings: null },
-    { limit: 0, source: 'node', node: 0 },
-    { limit: 0, source: 'capabilities' },
-    { limit: 0, source: 'settings', settings: 0 },
-  ];
-
-  it('shows the limit that applies and where it comes from', () => {
+describe('jobLimitText', () => {
+  it('says the limit that applies and what decides it, without setting names', () => {
     assert.equal(
-      capacityLabel(node({ limit: 2, source: 'node', node: 2 })),
-      '2 (cluster.capacity)'
+      jobLimitText(node({ limit: 2, source: 'node', node: 2 })),
+      '2, set on this node'
     );
     assert.equal(
-      capacityLabel(node({ limit: 1, source: 'settings', runnerSlots: 2 })),
-      '1 (swarm.maxConcurrentJobs 3, less 2 runner slots)'
+      jobLimitText(node({ limit: 1, source: 'settings', runnerSlots: 2 })),
+      '1, set for all nodes, less 2 runner slots'
     );
     assert.equal(
-      capacityLabel(node({ limit: 0, source: 'settings', settings: 0 })),
-      '0 (swarm.maxConcurrentJobs, paused)'
+      jobLimitText(node({ limit: 0, source: 'settings', settings: 0 })),
+      'Paused in the settings'
     );
-  });
-
-  it('reads exactly as vespiary nodes ls and doctor do', () => {
-    for (const fields of cases) {
-      const viewed = node(fields);
-      assert.equal(
-        capacityLabel(viewed),
-        jobCapacityText(/** @type {any} */ (viewed.jobCapacity)),
-        JSON.stringify(fields)
-      );
-    }
+    assert.equal(
+      jobLimitText(node({ limit: 0, source: 'capabilities' })),
+      'None, agents are off'
+    );
+    assert.equal(
+      jobLimitText(node({ limit: null, source: 'settings', settings: null })),
+      'Set in its own settings'
+    );
   });
 
   it('reads an older server, which reports only the configured capacity', () => {
-    assert.equal(capacityLabel({ capacity: 0 }), '0, runs no jobs');
-    assert.equal(capacityLabel({ capacity: 2 }), '2');
-    assert.equal(capacityLabel({ capacity: null }), 'settings default');
-    assert.equal(capacityLabel({}), 'settings default');
+    assert.equal(jobLimitText({ capacity: 2 }), '2, set on this node');
+    assert.equal(jobLimitText({ capacity: null }), 'Set in its own settings');
+    assert.equal(jobLimitText({}), 'Set in its own settings');
+  });
+});
+
+describe('jobsText', () => {
+  it('counts the jobs a node runs out of those it may', () => {
+    assert.equal(
+      jobsText(node({ limit: 4, source: 'settings' }), 1),
+      '1 of 4 running'
+    );
+    assert.equal(jobsText({ capacity: 2 }, 0), '0 of 2 running');
+  });
+
+  it('counts them alone where the limit is unknown', () => {
+    assert.equal(
+      jobsText(node({ limit: null, source: 'settings' }), 2),
+      '2 running'
+    );
+    assert.equal(jobsText({}, 0), '0 running');
   });
 });
 

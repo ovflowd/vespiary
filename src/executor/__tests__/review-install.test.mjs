@@ -2,11 +2,17 @@ import assert from 'node:assert/strict';
 import {
   access,
   constants,
+  link,
   mkdir,
+  mkdtempDisposable,
+  open,
   readFile,
+  rename,
+  rm,
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
@@ -23,7 +29,7 @@ import { writeReviewDependency } from '#test/review-dependency.mjs';
 
 import { setupSpec } from '../launch-files.mjs';
 import { materialize } from '../review-export.mjs';
-import { reviewInvocation } from '../review-install.mjs';
+import { checkInstallTree, reviewInvocation } from '../review-install.mjs';
 import { probeSandbox } from '../sandbox-probe.mjs';
 
 /** @import { ExecutorRuntime, Workspace } from '../types.d.ts' */
@@ -79,6 +85,45 @@ it('skips npm by default and for all file snapshots even with opt-in', async t =
     /unsafe/
   );
 });
+
+it(
+  'reads only a package.json of the checkout itself, and never waits for it',
+  { skip: process.platform === 'win32' && 'links and FIFOs need privileges' },
+  async () => {
+    await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-install-'));
+    const root = join(home.path, 'checkout');
+    const cwd = join(root, 'packages', 'app');
+    const path = join(cwd, 'package.json');
+    const secret = join(home.path, 'secret');
+    await mkdir(cwd, { recursive: true });
+    await writeFile(path, '{"workspaces":["lib/*"]}');
+    await writeFile(secret, 'private words');
+    await checkInstallTree(root, cwd);
+    /** @type {(() => Promise<unknown>)[]} */
+    const planted = [
+      () => runCommand('mkfifo', [path], { env: process.env }),
+      () => link(secret, path),
+      () => symlink(secret, path),
+    ];
+    for (const plant of planted) {
+      await rm(path);
+      await plant();
+      // Ends a read that waits for a writer.
+      const stuck = setTimeout(async () => {
+        await using _writer = await open(path, constants.O_RDWR);
+      }, 2000);
+      await assert.rejects(checkInstallTree(root, cwd), error => {
+        assert.match(String(error), /cannot read|unsafe review install input/);
+        assert.doesNotMatch(String(error), /private/);
+        return true;
+      });
+      clearTimeout(stuck);
+    }
+    await rename(join(root, 'packages'), join(home.path, 'packages'));
+    await symlink(join(home.path, 'packages'), join(root, 'packages'));
+    await assert.rejects(checkInstallTree(root, cwd), /unsafe review install/);
+  }
+);
 
 for (const kind of /** @type {const} */ (['tarball', 'directory'])) {
   it(`review install under Node permissions handles a ${kind} dependency`, async t => {
@@ -189,8 +234,8 @@ case "$1" in
   auth) echo '{"loggedIn":true}' ; exit 0 ;;
 esac
 test "$PWD" = "$TMPDIR/export"
-test "$HOME" = "$TMPDIR"
-test "$npm_config_cache" = "$TMPDIR/.npm"
+test "$(dirname "$HOME")" = "$TMPDIR"
+test "$npm_config_cache" = "$HOME/.npm"
 test "$(stat -c %a "$TMPDIR")" = 700
 test "$(cat README.md)" = '# demo'
 touch "$TMPDIR/probe"

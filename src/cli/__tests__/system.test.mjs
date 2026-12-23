@@ -194,6 +194,40 @@ describe('install service', () => {
     await temp.cleanup();
   });
 
+  it('keeps the config file that the installed unit names', async () => {
+    const own = join(temp.dir, 'own-config');
+    const bin = await fakeBin(own, { systemctl: 'exit 0' });
+    const target = {
+      ...env,
+      XDG_CONFIG_HOME: own,
+      PATH: `${bin}:${env.PATH}`,
+    };
+    const home = join(temp.dir, 'own-data');
+    const config = join(temp.dir, 'own 50%.yaml');
+    await writeFile(config, `home: ${home}\nlisten:\n  port: 7711\n`);
+    /** @param {string[]} args - More arguments */
+    const install = async (...args) => {
+      const result = await cli(
+        ['install', 'service', '--systemd-user', '--no-start', ...args],
+        { env: target }
+      );
+      assert.equal(result.code, 0, result.stderr);
+      const unit = await readFile(unitPath('user', target), 'utf8');
+
+      return /^Environment="VESPIARY_CONFIG=(.*)"$/m.exec(unit)?.[1];
+    };
+    const named = config.replace('%', '%%');
+
+    const first = await install('--config', config);
+    const again = await install();
+    const sameHome = await install('--home', home);
+    const otherHome = await install('--home', join(temp.dir, 'other'));
+    assert.deepEqual(
+      [first, again, sameHome, otherHome],
+      [named, named, named, undefined]
+    );
+  });
+
   it('reads the unquoted home used by the packaged systemd unit', async () => {
     const config = join(temp.dir, 'packaged');
     const target = { ...env, XDG_CONFIG_HOME: config };
@@ -634,6 +668,7 @@ describe('install agents', () => {
     const prefix = join(temp.dir, 'prefix');
     const bin = await fakeBin(temp.dir, {
       npm: [
+        '[ "$NODE_DISABLE_COMPILE_CACHE" = 1 ] || exit 1',
         'while [ "$1" != "--prefix" ]; do shift; done',
         'mkdir -p "$2/bin"',
         `printf '#!/bin/sh\\necho "0.177.3"\\n' > "$2/bin/codex"`,

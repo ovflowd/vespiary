@@ -4,6 +4,13 @@ import type { decisionInput } from './decision-input.mjs';
 
 export type DecisionInput = z.output<typeof decisionInput>;
 export type DecisionOption = DecisionInput['options'][number];
+/** The page of a Git host with everything a landing adds, as the queue built it. */
+export interface LandingChange {
+  /** What people call the host, e.g. `GitHub` or `git.example.com`. */
+  host: string;
+  url: string;
+}
+
 export type DecisionDetail = Pick<
   DecisionInput,
   'context' | 'options' | 'recommendation' | 'default' | 'work_ref'
@@ -11,7 +18,18 @@ export type DecisionDetail = Pick<
   detected?: boolean;
   choice?: string;
   note?: string;
-  landing?: { key: string; base: string };
+  /**
+   * Set by the merge queue only. `change` is null when no host shows it,
+   * `commits` are the two that it compares, and `quoted` says whether the
+   * orchestrator worded the decision.
+   */
+  landing?: {
+    key: string;
+    base: string;
+    change?: LandingChange | null;
+    commits?: { base?: string; head?: string };
+    quoted?: boolean;
+  };
 };
 
 export interface DecisionOrigin {
@@ -24,11 +42,32 @@ export interface DecisionOrigin {
 
 import type {
   BoundOperations,
+  PersonPermissions,
   ProjectsService,
   ServiceDeps,
   Services,
   SettingsService,
 } from './types.d.ts';
+
+export interface ApprovalDecision {
+  reviewChoice?: 'land' | 'another' | 'three' | 'sweep';
+  option?: string;
+  note?: string;
+  /** Only the REST guard can attest to an interactive confirmation. */
+  passkeyConfirmed?: boolean;
+  /**
+   * Only the merge queue can attest that the decider lands their own work
+   * because nobody else can approve it.
+   */
+  onlyApprover?: boolean;
+  principal?: string;
+  approve: boolean;
+  by: string;
+  via: string;
+  roles: string[];
+  /** The decider's own permissions, when they have any. */
+  permissions?: PersonPermissions | null;
+}
 
 export interface ApprovalsDeps extends ServiceDeps, Pick<Services, 'kv'> {
   verifyTerms: (id: string, person: string, since: number) => Promise<boolean>;

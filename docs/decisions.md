@@ -10,8 +10,10 @@ and wakes the requesting orchestrator with the chosen option and note.
 Pending decisions appear in the Approvals badge and the notification center. Owners and
 administrators linked to a [chat channel](messaging.md) also get a private message with the
 reference and, when the instance has a public URL, a link to the card. The chat group gets
-nothing. An unanswered decision that reaches one hour appears on Overview. Vespiary then sends
-the private message again as a reminder, and every four hours while the decision is pending.
+nothing. For a landing, Vespiary never sends the address of the change in chat: open the dashboard
+to [look at it](merge-queue.md#authorize-landing). An unanswered decision that reaches one hour
+appears on Overview. Vespiary then sends the private message again as a reminder, and every four
+hours while the decision is pending.
 
 In the dashboard, choose an option and confirm it. You can also use the CLI for decisions
 that do not need a dashboard dialog or passkey.

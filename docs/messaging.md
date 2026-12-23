@@ -133,6 +133,18 @@ Vespiary checks each message in this order:
    here: read all of it on the dashboard or with `vespiary approvals show`, and approve it there or
    with `vespiary approvals approve`. Text acknowledgments in the group are generic. Receipt details
    go by DM while the sender still has access.
+
+   A yes counts only on its own: `yes K7Q2`, or a bare `yes` as a reply to the approval message. Any
+   more, such as "ok, what does K7Q2 do?" or "yes K7Q2, but not AB23", decides nothing. Neither does
+   an answer to one approval in a reply to another. The bot then says what to send. Other replies to
+   the approval message, such as "yeah do it" or a voice note, go to the orchestrator, and the bot
+   says that the approval still waits. It says so too when a bare `yes` in a private chat replies to
+   nothing, unless the orchestrator wrote to you after the approval came: then the `yes` answers the
+   orchestrator. A no may give its reason after the reference (`no K7Q2, too risky`) when it names one
+   approval. Besides `yes` and `no`, the words `y`, `ok`, `approve`, `approved` and `lgtm`, and `n`,
+   `deny`, `denied`, `reject` and `rejected` work. A mention of the bot may stand in front
+   (`@bot yes K7Q2`), but no other word or mention: `@Bob approve K7Q2` is no answer of yours.
+
 2. **Commands:** `/help`, `/status`, `/queue`, `/jobs`, `/job <id>`, `/cancel <id>`,
    `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project]` (send the returned command to confirm),
    `/link <code>` and the owners' [people commands](#managing-people-from-chat), each allowed by
@@ -141,9 +153,17 @@ Vespiary checks each message in this order:
    replies to it, goes to the orchestrator. Project-scoped replies go by DM, with access checked
    on each delivery attempt. Other replies come back to the originating chat.
 
+A message that the platform marks as **forwarded** is not your own words, whoever wrote it: Vespiary
+never runs it as a command and never takes it as an answer to an approval, and tells you so when it
+looks like one. The orchestrator still gets it, marked as forwarded by you, with the author the
+platform names. It answers when it gets to it, as it does for any request, instead of at once as for
+an owner's own message. This covers forwarded messages in Telegram, WhatsApp and Discord, shared
+messages in Slack, and Telegram messages sent through an inline bot. Read a text before you paste or
+forward it, since it can count as your own words.
+
 Per channel, `--no-commands` turns `/commands` into ordinary messages and `--no-dm` ignores direct
-messages and sends none. Pass them to `messaging add`, or change them later with
-`vespiary messaging set <id> commands off` or `dm off`.
+messages and reactions to them, and sends none. Pass them to `messaging add`, or change them later
+with `vespiary messaging set <id> commands off` or `dm off`.
 
 Only an `owner` or `approver` can send files. Files from anyone else are dropped unread, except
 [voice notes](#voice-notes). Vespiary checks each file's content, not its name, against
@@ -210,9 +230,9 @@ saved and delivered when the orchestrator recovers.
 Notifications addressed to you appear in the notification center. The chat button counts unread
 conversation messages, and reading them in one tab clears the count in your other tabs.
 Decisions require `approve` for the project. Open the approval link in the
-notification center to review and decide on the Approvals page. Requesters cannot approve or deny
-their own requests on any channel. People's [permissions](#permissions) decide who receives an
-approval.
+notification center to review and decide on the Approvals page. Nobody can approve or deny their own
+requests in chat. On the dashboard, owners can approve their own in [two
+cases](security.md#approvals). People's [permissions](#permissions) decide who receives an approval.
 
 Owners and approvers can attach files (Attach, a drop or a pasted image). Each is checked like any
 chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under
@@ -342,6 +362,9 @@ Slack runs in **Socket Mode**, so Vespiary needs no public URL.
 6. A Slack identity is the member id (`U...`, from a profile's ⋮ menu → Copy member ID), or use
    `/link` codes.
 
+Vespiary takes only files uploaded to Slack. For one that another app shares by link, such as
+Google Drive or Dropbox, it answers with the reason and downloads nothing: upload the file itself.
+
 ## WhatsApp
 
 WhatsApp has no official API for this, so Vespiary links to a normal WhatsApp number as a **linked
@@ -376,6 +399,23 @@ device**, like WhatsApp Web, through [Baileys](https://github.com/WhiskeySockets
    ```
 
 4. A WhatsApp identity is the phone number in international format, digits only (`15555550101`).
+
+Most messages do not come from a number but from an account id of WhatsApp's own (a LID, such as
+`98765432101234@lid`). Vespiary asks WhatsApp which accounts the numbers in People belong to: when
+the channel connects, within seconds of a change in People, and once a day. It never goes by a
+number that a message brings along.
+
+- **An account that no number in People has** is a stranger's. The owners get an alert, at most once
+  a day. If it was somebody you know, their number may be missing in People or be written differently
+  there, or WhatsApp doesn't tell whose it is. Create a [link code](#people-and-identities) for them
+  and have them send `/link <code>` in the same chat. The LID is then one of their identities, next
+  to the number. Private messages, approval requests too, still go to the first identity: if the
+  number there is wrong, correct it or remove it.
+- **While WhatsApp hasn't answered**, messages from accounts are ignored and the owners get an alert
+  that says so. Vespiary asks again after a minute, then less often, up to once an hour. Send the
+  message again after that.
+- **A number of one person with the account of another** counts for neither, and the owners are told:
+  remove the one that is out of date.
 
 The session is stored encrypted in the database, so it survives restarts, upgrades and failover.
 Pair again when the channel status says `needs_pairing`: WhatsApp logged the device out, because

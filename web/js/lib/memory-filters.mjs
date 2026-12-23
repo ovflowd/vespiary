@@ -25,6 +25,18 @@ export const memoryFilters = (query = new URLSearchParams()) => ({
 
 /** @typedef {ReturnType<typeof memoryFilters>} Filters */
 
+/** How many filters besides the search narrow the list, a tag at a time.
+ * @param {Filters} filters - Applied controls
+ * @returns {number} Their number
+ */
+export const activeFilters = ({ scope, status, project, id, tags }) =>
+  [
+    scope !== 'all',
+    status !== 'active',
+    scope === 'project' && project,
+    id,
+  ].filter(Boolean).length + tags.length;
+
 /** Any explicit filter change releases the single-note constraint.
  * @param {Filters} current - Current filters
  * @param {Partial<Filters>} patch - Changed fields
@@ -99,3 +111,18 @@ export const writableScope = (scope, admin, personal) => {
   }
   return scope === 'project' ? 'project' : 'shared';
 };
+
+/** What a button on a card sends. A person approves or merges the text shown.
+ * @param {string} action - Row operation
+ * @param {any} item - Target memory
+ */
+export const memoryCommand = (action, { id, pinned, revision, repeats }) => ({
+  action,
+  id,
+  pinned: action === 'pin' ? !pinned : undefined,
+  revision: ['approve', 'merge'].includes(action) ? revision : undefined,
+  into:
+    action === 'merge'
+      ? { id: repeats.id, revision: repeats.revision }
+      : undefined,
+});

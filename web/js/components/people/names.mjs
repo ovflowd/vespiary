@@ -4,8 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { ActionButton } from '../buttons.mjs';
-import { Icon } from '../icons.mjs';
+import { IconActionButton } from '../buttons.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -72,14 +71,15 @@ export const useNameLookup = reload => {
  *
  * @param {{ person: any, reload: () => Promise<void> }} props - The person,
  * and what reloads the people
- * @returns {Markup} The button, or nothing
+ * @returns {Markup} The list item with the button, or nothing
  */
 export const LookUpNamesButton = ({ person, reload }) =>
   Object.values(person.identities ?? {}).some(ids => ids?.length > 0)
-    ? html`<${ActionButton}
-        class="small icon"
-        label=${`Look up the chat names of ${person.name}`}
-        onClick=${() => lookUpNames(person, reload)}
-        ><${Icon} name="refresh"
-      /><//>`
+    ? html`<li>
+        <${IconActionButton}
+          icon="refresh"
+          label=${`Look up the chat names of ${person.name}`}
+          onClick=${() => lookUpNames(person, reload)}
+        />
+      </li>`
     : null;

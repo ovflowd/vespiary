@@ -112,7 +112,11 @@ address, and rejects redirects. Link-local and known metadata destinations
 remain blocked. The hostname still has to match the server's certificate. For a
 private or self-signed CA, start the daemon with Node's existing
 `NODE_EXTRA_CA_CERTS` pointing to the PEM trust file. Install the CA on each node that performs git operations and include it in
-the system trust store used by Git.
+the system trust store used by Git. A folder that `SSL_CERT_DIR` names should hold only certificates.
+
+If the daemon needs a proxy, start it with `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`, and with
+`NO_PROXY=localhost,127.0.0.1` so that local requests don't go through it. Put no login in the
+proxy's address, because jobs get these variables too.
 
 Gitea and Forgejo publication checks the repository's branch protection rules
 before creating a job branch. Use an account with repository administrator access

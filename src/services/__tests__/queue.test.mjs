@@ -510,6 +510,7 @@ for (const driver of DRIVERS) {
     it('checks resolved enqueue targets against the effective job role', async () => {
       const { settings } = t.services;
       const provider = 'perplexity';
+      await settings.update('providers', { perplexity: { enabled: true } });
       const compatible = 'anthropic/claude-sonnet-5';
       for (const [input, reason] of /** @type {const} */ ([
         [{ provider }, /cannot call tools/],
@@ -552,6 +553,7 @@ for (const driver of DRIVERS) {
         metadata: { commit: 'a'.repeat(40) },
       });
       const provider = 'perplexity';
+      await settings.update('providers', { perplexity: { enabled: true } });
       const compatible = 'anthropic/claude-sonnet-5';
       for (const kind of ['review', 'agent']) {
         const job = await enqueue(kind, {
@@ -974,12 +976,12 @@ for (const driver of DRIVERS) {
       const refused = await queue.lease({ nodeId: 'n2', unavailable: {} });
       assert.equal(refused, null, 'n2 has no model to run it with');
       const hold = await queue.jobHold(job.id, [other]);
-      assert.equal(hold, 'no online node has a model for ollama');
+      assert.equal(hold, 'no online node has a model for Ollama (local)');
       const down = { ollama: 'is unavailable' };
       const stopped = await queue.lease({ nodeId: 'n1', unavailable: down });
       assert.equal(stopped, null);
       const both = await queue.jobHold(job.id, [{ ...other, id: 'n1' }, other]);
-      assert.equal(both, 'ollama is unavailable', 'n1 has a model');
+      assert.equal(both, 'Ollama (local) is unavailable', 'n1 has a model');
       const leased = await queue.lease({ nodeId: 'n1' });
       assert.equal(leased?.title, 'node model');
       assert.equal(leased?.model, 'qwen:8b');
@@ -2189,7 +2191,7 @@ for (const driver of DRIVERS) {
         await poll(['codex', 'codex:theirs']);
         const terms = await queue.holds([satellite]);
         assert.deepEqual(terms.reasons, {
-          'codex account terms need review on its node': 1,
+          'OpenAI Codex account terms need review on its node': 1,
         });
 
         const member = await join('member', 'member');
@@ -2204,6 +2206,26 @@ for (const driver of DRIVERS) {
         assert.equal(current.attempts, 0);
         const kept = await accounts.get(pin.id);
         assert.equal(kept.lastError, null);
+      });
+
+      it('says that the provider of a job is off on the satellite it waits for', async () => {
+        const { queue, settings } = t.services;
+        await settings.update('providers', { perplexity: { enabled: true } });
+        const member = await join('member', 'member');
+        const satellite = await join('sat', 'satellite');
+        const job = await enqueue('research', {
+          provider: 'perplexity',
+          mode: 'ro',
+          nodeAffinity: 'sat',
+        });
+        const refused = await queue.lease({
+          nodeId: 'sat',
+          noFileProjects: true,
+          unavailable: { perplexity: 'is disabled' },
+        });
+        assert.equal(refused, null);
+        const hold = await queue.jobHold(job.id, [member, satellite]);
+        assert.equal(hold, 'Perplexity is disabled on sat');
       });
 
       it('says why Automatic waits when accounts are disabled and the CLI is signed out', async () => {
@@ -2221,7 +2243,7 @@ for (const driver of DRIVERS) {
         const refused = await queue.lease({ nodeId: 'n1', unavailable });
         assert.equal(refused, null);
         const reason =
-          'every managed codex account is disabled and its CLI is signed out';
+          'every managed OpenAI Codex account is disabled and its CLI is signed out';
         const held = await queue.holds([node]);
         assert.deepEqual(held, { total: 1, reasons: { [reason]: 1 } });
         const hold = await queue.jobHold(job.id, [node]);
@@ -2372,7 +2394,7 @@ for (const driver of DRIVERS) {
       assert.equal(requeued.attempts, 1);
       assert.equal(requeued.leaseNode, null);
       assert.equal(requeued.pid, null);
-      assert.match(String(requeued.error), /lease expired/);
+      assert.equal(requeued.error, 'A node lost its connection');
 
       t.clock.advance(30_000);
       const takeover = await t.services.queue.lease({ nodeId: 'n-healthy' });

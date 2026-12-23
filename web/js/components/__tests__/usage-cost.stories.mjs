@@ -111,6 +111,15 @@ export const Subscription = {
     const button = canvas.getByRole('button', {
       name: 'Included in subscription',
     });
+    // A figure with more to say, not a button among the numbers.
+    const line = Number.parseFloat(getComputedStyle(button).lineHeight);
+    await expect(button.getBoundingClientRect().height).toBeLessThan(
+      line * 1.2
+    );
+    const card = /** @type {HTMLElement} */ (button.closest('.card'));
+    await expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(
+      card.getBoundingClientRect().right
+    );
     await userEvent.hover(button);
     const tip = await canvas.findByRole('tooltip');
     await expect(tip).toHaveTextContent(usd(2.01));

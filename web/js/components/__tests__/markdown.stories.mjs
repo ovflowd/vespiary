@@ -7,7 +7,6 @@ import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { ResultBody } from '../../pages/job.mjs';
 import { Editor } from '../../pages/memory-dialogs.mjs';
-import { BoardCard } from '../../pages/orchestrator/board-card.mjs';
 import { ClampedMarkdown, InlineCode, Markdown } from '../markdown.mjs';
 import { CodeBlock } from '../markdown/code.mjs';
 import { MARKDOWN_LIMITS } from '../markdown/limits.mjs';
@@ -169,26 +168,6 @@ export const Inline = {
     mode: 'inline',
     variant: 'compact',
     source: '**Updated** [notes](#/help/markdown)',
-  },
-};
-
-/** @type {StoryObj<typeof Markdown>} */
-export const OrchestratorBoard = {
-  render: () =>
-    html`<${BoardCard}
-      id="main"
-      board=${{
-        data: { text: 'Next up in the [Queue](#/queue).' },
-        loading: false,
-        error: null,
-        reload: async () => {},
-      }}
-    />`,
-  play: async ({ canvas }) => {
-    await expect(canvas.getByRole('link', { name: 'Queue' })).toHaveAttribute(
-      'target',
-      '_blank'
-    );
   },
 };
 

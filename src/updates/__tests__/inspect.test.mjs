@@ -174,7 +174,7 @@ describe('inspectNode', () => {
     assert.equal(codex?.applicable, false);
     assert.equal(
       codex?.command,
-      'sudo npm install --global --prefix /usr/local --no-fund --no-audit --allow-scripts=@openai/codex @openai/codex@0.178.0'
+      'sudo env NODE_DISABLE_COMPILE_CACHE=1 npm install --global --prefix /usr/local --no-fund --no-audit --allow-scripts=@openai/codex @openai/codex@0.178.0'
     );
   });
 
@@ -231,7 +231,7 @@ describe('inspectNode', () => {
         'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/vespiary-0.2.0.tgz',
         'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/SHA256SUMS',
         "awk -v file=vespiary-0.2.0.tgz 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict",
-        'sudo npm install --global --prefix /usr ./vespiary-0.2.0.tgz',
+        'sudo env NODE_DISABLE_COMPILE_CACHE=1 npm install --global --prefix /usr ./vespiary-0.2.0.tgz',
       ]
     );
     assert.equal(
@@ -514,7 +514,7 @@ describe('inspectNode', () => {
     const items = await scan(deps);
     assert.equal(
       items.get('agent:claude')?.command,
-      String.raw`sudo npm install --global --prefix '/home/v/my apps/vespi'\''ary' --no-fund --no-audit --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.0.0`
+      String.raw`sudo env NODE_DISABLE_COMPILE_CACHE=1 npm install --global --prefix '/home/v/my apps/vespi'\''ary' --no-fund --no-audit --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.0.0`
     );
     assert.equal(
       items.get('vespiary')?.command?.split(' && ').slice(0, 2).join(' && '),

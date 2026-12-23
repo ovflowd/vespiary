@@ -2,6 +2,7 @@ import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';
 import { TERMS, termsFor } from '#web/lib/terms.mjs';
 
 import { choice, enc, examples } from '../arguments.mjs';
+import { KEPT_SECRET } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { CliExit } from '../prompts.mjs';
 import { askTerms, termsClient, termsDetails } from '../terms.mjs';
@@ -89,8 +90,14 @@ const removeIntegration = async (ctx, id) => {
   const client = await ctx.client();
   const found = await client.get(`/integrations/${enc(id)}`);
 
+  // WhatsApp has only a session, which goes with the channel.
+  const kept =
+    ['agent', 'chat'].includes(found.group) && found.kind !== 'whatsapp'
+      ? ` ${KEPT_SECRET}`
+      : '';
+
   await ctx.confirm(
-    `Remove ${described(found)} and its credential${ctx.opts.force && found.usedBy > 0 ? `, detaching ${usersCell(found)}` : ''}?`
+    `Remove ${described(found)} and its credential${kept}${ctx.opts.force && found.usedBy > 0 ? `, detaching ${usersCell(found)}` : ''}?`
   );
 
   const removed = await client.delete(

@@ -1,9 +1,8 @@
-import { reviewVerdictLabel } from '../lib/format.mjs';
+import { DASH, plural, reviewVerdictLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { CopyButton } from './buttons.mjs';
 import { Markdown } from './markdown.mjs';
-import { Tooltip } from './tooltip.mjs';
 import { Badge } from './ui.mjs';
 
 /** Keep the complete revision available without putting it in the layout.
@@ -44,49 +43,45 @@ export function reviewRounds(detail) {
     });
 }
 
+/** @param {{result:string,blockers:number,minors:number}} round - Review attempt
+ * @returns {string} e.g. `2 blockers, 3 minor`, or a dash without a verdict */
+const findings = ({ result, blockers, minors }) =>
+  [blockers && plural(blockers, 'blocker'), minors && `${minors} minor`]
+    .filter(Boolean)
+    .join(', ') || (/failed/i.test(result) ? DASH : 'None');
+
 /** @param {{detail:any}} props - Review evidence */
 function RoundTable({ detail }) {
   const rounds = reviewRounds(detail);
   const complete =
     Array.isArray(detail.rounds) ||
     rounds.length === String(detail.history ?? '').split('\n').length;
-  return html`${detail.head && html`<div class="approval-line">Commit <${CommitChip} head=${detail.head} /></div>`}<strong
-      >Review rounds</strong
-    >
-    ${
+  return html`${
+      detail.head &&
+      html`<div class="approval-line">
+        Commit <${CommitChip} head=${detail.head} />
+      </div>`
+    }<strong>Review rounds</strong> ${
       rounds.length > 0 && complete
-        ? html`<div
-            class="approval-scroll"
-            tabindex="0"
-            role="region"
-            aria-label="Review rounds"
-          >
-            <table class="small">
-              <thead>
-                <tr>
-                  ${['Round', 'Job', 'Verdict', 'Blockers', 'Minors'].map(label => html`<th scope="col">${label}</th>`)}
-                </tr>
-              </thead>
-              <tbody>
-                ${rounds.map(
-                  (r, i) =>
-                    html`<tr>
-                      <th scope="row">${i + 1}</th>
-                      <td>
-                        <${Tooltip} content=${r.jobId} toggleOnClick=${false}
-                          ><a href=${href(jobPath(r.jobId))}
-                            >${r.jobId.slice(-7)}</a
-                          ><//
-                        >
-                      </td>
-                      <td><${Badge}>${reviewVerdictLabel(r.result)}<//></td>
-                      <td>${r.blockers}</td>
-                      <td>${r.minors}</td>
-                    </tr>`
-                )}
-              </tbody>
-            </table>
-          </div>`
+        ? html`<table class="small approval-rounds">
+            <thead>
+              <tr>
+                ${['Round', 'Result', 'Findings'].map(label => html`<th scope="col">${label}</th>`)}
+              </tr>
+            </thead>
+            <tbody>
+              ${rounds.map(
+                (r, i) =>
+                  html`<tr>
+                    <th scope="row">
+                      <a href=${href(jobPath(r.jobId))}>Round ${i + 1}</a>
+                    </th>
+                    <td><${Badge}>${reviewVerdictLabel(r.result)}<//></td>
+                    <td>${findings(r)}</td>
+                  </tr>`
+              )}
+            </tbody>
+          </table>`
         : html`<pre>${detail.history}</pre>`
     }`;
 }
@@ -112,7 +107,7 @@ export function ReviewDetails({ detail }) {
     }
     ${
       detail.minors?.length > 0 &&
-      html`<strong>MINOR follow-ups</strong>
+      html`<strong>Minor findings</strong>
         <pre>${detail.minors.join('\n\n')}</pre>`
     }`;
 }

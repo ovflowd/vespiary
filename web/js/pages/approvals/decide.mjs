@@ -33,9 +33,9 @@ const confirmApprove = (approval, facts) => {
   return confirmAction({
     title: `Approve ${approval.ref}?`,
     body: html`<p>
-        <strong><${ApprovalKind} kind=${approval.kind} />.</strong>
-        ${effect.text}
+        <strong><${ApprovalKind} kind=${approval.kind} /></strong>
       </p>
+      <p>${effect.text}</p>
       <p class="muted small">An approval can’t be taken back.</p>`,
     confirmLabel: 'Approve',
     danger: effect.tone === 'danger',
@@ -84,7 +84,7 @@ const confirmed = (approval, decision, facts) => {
   if (decision === 'land') {
     return confirmAction({
       title: `Accept the findings on ${approval.detail.head}?`,
-      body: 'Accept the outstanding findings on this exact commit and record MINOR follow-ups. The merge queue still needs a fresh approved review of it.',
+      body: 'Accept the outstanding findings on this exact commit and record the minor ones as follow-ups. The merge queue still needs a fresh approved review of it.',
       confirmLabel: 'Accept findings',
       danger: true,
     });

@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 
 import { NO_ATTRIBUTES, changes, landsAsReviewed } from './landing-diff.mjs';
+import { unlikeByPath } from './path-merge.mjs';
 import {
   changedPaths,
   mergeTree,
@@ -9,7 +10,8 @@ import {
 } from './shared-version.mjs';
 
 /** @import {Run} from './conflict-hunks.mjs' */
-/** @import {Range} from './shared-version.mjs' */
+/** @import {Changes} from './landing-diff.mjs' */
+/** @import {Merged,Range} from './shared-version.mjs' */
 /** @typedef {Range & {result:string}} Landing - Also the commit or tree that lands */
 
 export const newReview =
@@ -23,6 +25,49 @@ export function named(paths) {
   return names.slice(0, 5).join(', ') + rest;
 }
 
+/** Git before 2.50 crashes on some renamed directories. Any other failure says
+ * nothing about the merge.
+ * @param {unknown} error - Why a merge has no result */
+function ignoreCrash(error) {
+  if (!/SIGABRT|Assertion .* failed/.test(String(error))) {
+    throw error;
+  }
+}
+
+/** Files that differ from the reviewed change if Git follows them to new names.
+ * @param {Run} run - Protected Git
+ * @param {Landing} landing - What lands and the change it must equal
+ * @param {Record<'reviewed'|'target'|'landing',Changes>} changed - Files that differ between the versions
+ * @returns {Promise<Set<string>|undefined>} Files that conflict or land otherwise, unknown if Git crashes */
+async function unlikeRenamed(
+  run,
+  landing,
+  { reviewed, target, landing: lands }
+) {
+  const { base, head, fork, result } = landing;
+  // A user can turn renames off, and Git 2.50 or newer obeys that here.
+  const flags = ['-X', 'find-renames', `--merge-base=${fork}`];
+  const args = [...flags, base, head];
+  const merged = await mergeTree(run, NO_ATTRIBUTES, args).catch(ignoreCrash);
+  if (!merged) {
+    return;
+  }
+  const differing = await changedPaths(run, merged.tree, result);
+  const names = [...differing.union(merged.conflicts)];
+  /** @param {string} path - Name from the merge */
+  const isChanged = path =>
+    [reviewed, target, lands].some(files => files.has(path));
+  return new Set(
+    names.map(name => {
+      // Git adds the side to a name that the other side uses for something else.
+      const side = [base, head].find(commit => name.includes(`~${commit}`));
+      return side && !isChanged(name)
+        ? name.slice(0, name.lastIndexOf(`~${side}`))
+        : name;
+    })
+  );
+}
+
 /** Files that differ from the reviewed change applied to the target. Git
  * applies it from the version the review started from, so a clean result holds
  * what the review showed and nothing else.
@@ -31,27 +76,24 @@ export function named(paths) {
  * @returns {Promise<Set<string>>} Empty if they are the same */
 export async function unlike(run, landing) {
   const { base, head, fork, result } = landing;
-  /** @param {string[]} flags - Merge options */
-  const compared = async (...flags) => {
-    const range = [`--merge-base=${fork}`, base, head];
-    const merged = await mergeTree(run, NO_ATTRIBUTES, [...flags, ...range]);
-    const changed = await changedPaths(run, merged.tree, result);
-    return changed.union(merged.conflicts);
-  };
-  const merged = await compared('-X', 'no-renames');
-  // Git guesses renames from similar content. Both readings have to agree, or
-  // a change approved for one file could end up in another.
-  const guessed = await compared();
-  const found = guessed.difference(merged);
   const reviewed = await changes(run, fork, head);
   const target = await changes(run, fork, base);
   const lands = await changes(run, base, result);
   const changed = { reviewed, target, landing: lands };
+  const files = new Set(reviewed.keys()).union(lands);
+  const guessed = await unlikeRenamed(run, landing, changed);
+  if (!guessed) {
+    return files;
+  }
+  // Git guesses renames from similar content. A merge of each file on its own
+  // has to agree, or a change approved for one file could end up in another. If
+  // the landing differs from both, the lines decide.
+  const both = new Set(reviewed.keys()).intersection(target);
+  const alone = await unlikeByPath(run, changed, guessed.intersection(both));
+  const found = guessed.difference(alone);
   // Even a clean merge leaves out a part of the review if the target has some of
   // the same lines, for example after it moved one that the work deletes.
-  const both = new Set(reviewed.keys()).intersection(target);
-  const doubtful = merged.union(both);
-  for (const path of doubtful) {
+  for (const path of files) {
     const same = await landsAsReviewed(run, landing, changed, path);
     if (!same) {
       found.add(path);
@@ -102,11 +144,18 @@ export async function assertReviewed(run, { repaired = [], ...landing }) {
 /** Merge from the last version both sides know. Whatever the target did later
  * stays, whoever made which change.
  * @param {Run} run - Protected Git
- * @param {Range} range - Target and reviewed range */
+ * @param {Range} range - Target and reviewed range
+ * @returns {Promise<Merged>} Every reviewed file is in conflict if Git crashes */
 async function mergeOwn(run, range) {
-  const { base, head } = range;
-  const shared = await sharedVersion(run, range);
-  return mergeTree(run, base, [`--merge-base=${shared}`, base, head]);
+  const { base, head, fork } = range;
+  try {
+    const shared = await sharedVersion(run, range);
+    return await mergeTree(run, base, [`--merge-base=${shared}`, base, head]);
+  } catch (error) {
+    ignoreCrash(error);
+    const conflicts = await changedPaths(run, fork, head);
+    return { tree: base, conflicts };
+  }
 }
 
 /** @param {Run} run - Protected Git

@@ -18,7 +18,9 @@ import {
 import { supersede } from './queue-hygiene.mjs';
 import { digest } from './queue-policy.mjs';
 import { reviewed, sourceBranch } from './queue-state.mjs';
+import { failureText } from './queue-summary.mjs';
 import { inherit } from './repair-origin.mjs';
+import { lostJob, nodeOf } from './unjudged.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Job,Project} from '#services/types.d.ts' */
@@ -159,7 +161,7 @@ export async function advanceRepairs(ctx, p, lane, policy) {
         continue;
       }
       e.state = 'failed';
-      e.reason = scrubText(String(error)).slice(0, 500);
+      e.reason = failureText(error);
       stopped.push(e);
     }
   }
@@ -179,25 +181,18 @@ async function advance(queue, e) {
   if (unfinished.has(job.state)) {
     return;
   }
+  const node = await nodeOf(ctx, job);
   if (job.metadata.baseCommit === gate.candidate) {
-    const node = await nodeName(ctx, job);
     throw conflict(
-      `${gate.failure}. ${node} runs a Vespiary version that cannot repair checks. Update it, then retry`
+      `${gate.failure}. ${node ? `Node ${node}` : 'The node of the repair'} runs a Vespiary version that cannot repair checks. Update it, then retry`
     );
   }
-  const problem = unusable(job, e, gate, digest(p.source));
+  const problem =
+    lostJob(job, node) ?? unusable(job, e, gate, digest(p.source));
   if (problem) {
     return again(queue, e, gate, problem);
   }
   return gate.review ? conclude(queue, e, gate, job) : review(queue, gate, job);
-}
-
-/** @param {ModuleContext} ctx - Leader
- * @param {Job} job - Finished worker
- * @returns {Promise<string>} Where it ran */
-async function nodeName(ctx, { leaseNode }) {
-  const node = await ctx.services.nodes.get(leaseNode ?? '').catch(() => null);
-  return node ? `Node ${node.name}` : 'The node of the repair';
 }
 
 /** Act on the review of a finished repair.

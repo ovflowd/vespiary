@@ -1,13 +1,15 @@
-import { expect, fn, spyOn, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import {
+  BranchCi,
   CiChip,
   ProjectCi,
   CiSettings,
   CiActions,
   KnownChecks,
+  KnownProblems as ProblemsBadge,
   RefreshCi,
 } from '../ci.mjs';
 
@@ -38,7 +40,15 @@ const project = {
 export default {
   title: 'Components/CI',
   component: CiChip,
-  subcomponents: { ProjectCi, CiSettings, CiActions, KnownChecks, RefreshCi },
+  subcomponents: {
+    ProjectCi,
+    CiSettings,
+    CiActions,
+    BranchCi,
+    KnownChecks,
+    ProblemsBadge,
+    RefreshCi,
+  },
 };
 export const States = {
   render: () =>
@@ -99,5 +109,44 @@ export const KnownProblems = {
   play: async ({ canvas }) => {
     await canvas.findByText(/Reported 41 times/);
     await expect(canvas.getByText(/Reported once/)).toBeVisible();
+  },
+};
+
+const opened = fn();
+/** @param {any} ci - Observation of the default branch */
+const badge = ci =>
+  html`<${BranchCi}
+    project=${{ ...project, ci: { settings, branch: 'main', ...ci } }}
+    onOpen=${opened}
+  />`;
+
+/** The badges of the projects table say why and how old the state is.
+ * @type {import('@storybook/preact-vite').StoryObj} */
+export const BranchBadges = {
+  render: () =>
+    html`<div class="row branch-state">
+      ${badge({ current: { ...current, state: 'passing', failures: [] }, observedAt: 1700000000000 })}
+      ${badge({ current: { ...current, state: 'unknown', failures: [], gap: { denied: false, text: 'Could not read all of CI from GitHub. Check runs: HTTP 503. Retrying automatically.' } } })}
+      ${badge({ last: { ...current, at: 1700000000000 }, problem: 'Could not read CI from GitHub. Branch main: HTTP 502. Retrying automatically.' })}
+      <${ProblemsBadge}
+        project=${{ ...project, knownChecks: 6 }}
+        onOpen=${opened}
+      />
+    </div>`,
+  play: async ({ canvas }) => {
+    opened.mockClear();
+    const [part, none] = canvas.getAllByRole('button', { name: /CI unknown/ });
+    await expect(part).toHaveAccessibleDescription(/Check runs: HTTP 503/);
+    await expect(none).toHaveAccessibleDescription(
+      /HTTP 502.*Last result: fffffff was failing on .*2023/
+    );
+    await expect(
+      canvas.getByRole('button', { name: /CI passing/ })
+    ).toHaveAccessibleDescription(/fffffff, read .*2023/);
+    await userEvent.click(none);
+    await userEvent.click(
+      canvas.getByRole('button', { name: /^6 known problems/ })
+    );
+    await expect(opened).toHaveBeenCalledTimes(2);
   },
 };

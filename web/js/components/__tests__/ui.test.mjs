@@ -36,7 +36,7 @@ describe('ShareBar', () => {
   it('never turns high like a load meter does', () => {
     const full = /** @type {any} */ (ShareBar({ label: 'all', value: 100 }));
     const load = /** @type {any} */ (Meter({ label: 'CPU', value: 95 }));
-    assert.equal(full.props.class, 'share-bar');
+    assert.equal(full.props.class, 'portion-bar');
     assert.match(load.props.class, /\bhigh\b/);
   });
 });

@@ -16,10 +16,14 @@ import { readCgroupStats, verifiedProcess } from './proc.mjs';
 /** @typedef {{ceiling:number,now:number,threshold:number}} SampleContext */
 
 /**
- * A reused wrapper PID must not credit another job's cgroup usage.
+ * A reused wrapper PID must not credit another job's cgroup usage. The group of
+ * an isolated job is known, also once only processes the wrapper left run in it.
  * @param {TrackedJob} item - Local attempt
  */
 const attemptGroup = async ({ pid, state }) => {
+  if (state.wrapper) {
+    return state.wrapper.group;
+  }
   if (!pid || state.launcher === 'detached') {
     return null;
   }

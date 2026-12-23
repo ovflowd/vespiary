@@ -152,7 +152,7 @@ describe('promptText', () => {
       assert.match(
         promptText(paths, { ...input, suggestionScope }),
         new RegExp(
-          `memory_add \\(scope ${suggestionScope}\\)\\. A person reviews it`
+          `memory_add \\(scope ${suggestionScope}\\)\\. Look with memory_search first .* A person reviews it`
         )
       );
     }

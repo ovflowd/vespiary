@@ -40,7 +40,7 @@ export const registerMessagingRoutes = async (app, ctx, getHub) => {
 
       if (!current) {
         throw unavailable(
-          'messaging runs on the cluster leader; ask that node'
+          'messaging is still starting, or runs on the cluster leader'
         );
       }
 

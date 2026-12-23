@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { conflict } from '#core/errors.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
+import { forPerson } from './failure-cause.mjs';
 import { assertParts } from './reviewed-range.mjs';
 import { swap } from './swap.mjs';
 /** @import {GitOptions} from '#executor/types.d.ts' */
@@ -31,7 +32,7 @@ export const verifyRange = async (options, range, publicKey) => {
   for (const sha of commits.trim().split('\n')) {
     const valid = await gitTry([...config, 'verify-commit', sha], options);
     if (valid === null) {
-      throw conflict(`Unsigned or unverifiable commit ${sha}`);
+      throw forPerson(`Unsigned or unverifiable commit ${sha}`);
     }
   }
 };

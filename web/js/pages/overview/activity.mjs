@@ -11,11 +11,12 @@ import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Marker, TIMELINE_KINDS } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { TruncatedText, workTitle } from '../../components/truncated-text.mjs';
-import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
+import { Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { ago, dateTime } from '../../lib/format.mjs';
 import { useResource, useTick } from '../../lib/hooks.mjs';
 import { classes, html } from '../../lib/html.mjs';
+import { useJobTitles } from '../../lib/job-titles.mjs';
 import { connection, subscribe } from '../../lib/live.mjs';
 import { href } from '../../lib/router.mjs';
 import { activityLimit } from '../settings/dashboard.mjs';
@@ -25,6 +26,7 @@ import {
   emptyFeed,
   mergeActivity,
   receiveActivity,
+  unnamedJobs,
 } from './feed.mjs';
 
 /** @import { ConnectionState, LiveEvent, Markup, TimelineEntry } from '../../types.d.ts' */
@@ -129,12 +131,17 @@ const useActivity = (read, listen, state, limit) => {
 
 /**
  * Count whole tracks only. Size containment lets the grid set the available
- * space independently of the number of links we render.
+ * space independently of the number of links we render, and the number of
+ * events keep it from asking for more than they need.
  * @param {boolean} loading - Wait until the timeline mounts
+ * @param {number} events - How many there are
  */
-const useActivityRows = loading => {
+const useActivityRows = (loading, events) => {
   const list = useRef(/** @type {HTMLOListElement | null} */ (null));
   const [rows, setRows] = useState(0);
+  useLayoutEffect(() => {
+    list.current?.style.setProperty('--activity-events', String(events));
+  }, [loading, events]);
   useLayoutEffect(() => {
     const element = list.current;
     if (!element) {
@@ -152,6 +159,20 @@ const useActivityRows = loading => {
     return () => observer.disconnect();
   }, [loading]);
   return { list, rows };
+};
+
+/**
+ * The rows that fit, each job by its title.
+ * @param {import('./feed.mjs').Feed} feed - Current events
+ * @param {number} rows - Complete rows that fit in the card
+ */
+const useTimeline = ({ events, fresh }, rows) => {
+  const unnamed = useMemo(() => unnamedJobs(events, rows), [events, rows]);
+  const titles = useJobTitles(unnamed);
+  return useMemo(
+    () => activityTimeline(events, new Set(fresh ? [fresh] : []), rows, titles),
+    [events, fresh, rows, titles]
+  );
 };
 
 /**
@@ -174,16 +195,8 @@ export const Activity = ({
   );
   useTick(15_000);
   const loading = recent.loading && !feed.events.length;
-  const { list, rows } = useActivityRows(loading);
-  const entries = useMemo(
-    () =>
-      activityTimeline(
-        feed.events,
-        new Set(feed.fresh ? [feed.fresh] : []),
-        rows
-      ),
-    [feed.events, feed.fresh, rows]
-  );
+  const { list, rows } = useActivityRows(loading, feed.events.length);
+  const entries = useTimeline(feed, rows);
 
   if (loading) {
     return html`<${SkeletonCard}
@@ -192,31 +205,25 @@ export const Activity = ({
       label="Loading activity"
     />`;
   }
+  const quiet = !feed.events.length && !recent.loading && !recent.error;
   return html`<${Card}
     title="Live activity"
     class="activity-card"
     actions=${html`<${LiveBadge} state=${state === 'open' ? 'open' : 'connecting'} />`}
   >
     <${ErrorNotice} error=${recent.error} retry=${recent.reload} />
+    ${quiet ? html`<p class="muted small">No activity yet.</p>` : null}
     <div class="activity-body">
       <ol
         ref=${list}
         class=${classes('timeline small', entries.length === rows && 'full')}
         aria-label="Latest events"
-        aria-live="polite"
       >
         ${entries.map(row)}
       </ol>
-      ${
-        !feed.events.length && !recent.loading && !recent.error
-          ? html`<${Empty} title="No activity yet">
-              <p class="small">
-                Jobs, requests, approvals and alerts appear here as they happen.
-              </p>
-            <//>`
-          : null
-      }
-      <a class="small muted" href=${href('/logs')}>View all activity</a>
     </div>
+    <footer class="card-more">
+      <a href=${href('/logs')}>View all activity</a>
+    </footer>
   <//>`;
 };

@@ -55,11 +55,25 @@ const REASONS = {
   },
 };
 
-/** Why a down tunnel is down, by whether the primary saw it since it started. */
+/** What a tunnel that is not open means, by why it is not. */
 const DOWN = {
-  seen: "Dropped, and not back yet: the node's calls go over HTTPS meanwhile, and the primary can't reach it.",
-  unseen:
-    "No tunnel since the primary started: the node polls over HTTPS (or its tunnel is held by another member), and the primary can't call it.",
+  dropped: {
+    text: 'Down',
+    tone: 'warn',
+    detail:
+      "Dropped, and not back yet: the node's calls go over HTTPS meanwhile, and the primary can't reach it.",
+  },
+  asleep: {
+    text: 'Asleep',
+    tone: 'neutral',
+    detail: 'The node only shares files, so it may sleep without a fault.',
+  },
+  unseen: {
+    text: 'No tunnel',
+    tone: 'neutral',
+    detail:
+      "None since the primary started: the node polls over HTTPS (or its tunnel is held by another member), and the primary can't call it.",
+  },
 };
 
 /**
@@ -68,14 +82,25 @@ const DOWN = {
  * @param {any} tunnel - The node's `tunnel` from /cluster/status
  * @returns {'connected' | 'reconnecting' | 'down'} The state
  */
-const stateOf = tunnel =>
+export const stateOf = tunnel =>
   tunnel.state ?? (tunnel.connected ? 'connected' : 'down');
 
 /**
+ * Whether a tunnel is down that should be up: the primary saw it since it
+ * started (`version` is set) and the node is not asleep. One never seen may
+ * poll over HTTPS on purpose, or have its tunnel on another member.
+ *
+ * @param {{ tunnel?: any, health?: string }} node - The node's `tunnel` from
+ * /cluster/status, and its health
+ * @returns {boolean} True for one that dropped
+ */
+export const tunnelDropped = ({ tunnel, health }) =>
+  Boolean(tunnel?.version) && stateOf(tunnel) === 'down' && health !== 'asleep';
+
+/**
  * A satellite's tunnel on its card: connected with its last round trip,
- * reconnecting while calls wait for it, or down. Down is a warning only for
- * a tunnel the primary saw since it started (`version` is set) on a node
- * that is not asleep: one never seen may poll over HTTPS on purpose.
+ * reconnecting while calls wait for it, or why there is none, which is a
+ * warning only for one that dropped.
  *
  * @param {{ tunnel: any, health?: string }} props - The node's `tunnel` from
  * /cluster/status, and its health
@@ -89,7 +114,7 @@ export const TunnelBadge = ({ tunnel, health }) => {
 
     return html`<${Badge}
       tone="ok"
-      detail=${`Up since ${dateTime(tunnel.since)}.${ms === null ? '' : ` Latency is the last ping's round trip.`}`}
+      detail=${tunnel.since && `Up since ${dateTime(tunnel.since)}.${ms === null ? '' : ` The time is the last ping's round trip.`}`}
       >Connected${
         ms === null
           ? null
@@ -108,13 +133,11 @@ export const TunnelBadge = ({ tunnel, health }) => {
     >`;
   }
 
-  const seen = Boolean(tunnel.version);
+  const quiet = health === 'asleep' ? 'asleep' : 'unseen';
+  const why = tunnelDropped({ tunnel, health }) ? 'dropped' : quiet;
+  const { text, tone, detail } = DOWN[why];
 
-  return html`<${Badge}
-    tone=${seen && health !== 'asleep' ? 'warn' : 'neutral'}
-    detail=${seen ? DOWN.seen : DOWN.unseen}
-    >Down<//
-  >`;
+  return html`<${Badge} tone=${tone} detail=${detail}>${text}<//>`;
 };
 
 /**
@@ -184,15 +207,16 @@ const Disconnects = ({ disconnects }) => {
   }
 
   return html`<${DataTable}
+    class="table-wrap stacked-table"
     caption="Recent disconnects"
     columns=${['When', 'Reason', 'Up for']}
   >
     ${disconnects.map(
       entry =>
         html`<tr>
-          <td class="nowrap"><${Time} at=${entry.at} /></td>
+          <th scope="row"><${Time} at=${entry.at} /></th>
           <td><${ReasonBadge} reason=${entry.reason} /></td>
-          <td class="nowrap">${duration(entry.upMs)}</td>
+          <td class="nowrap" data-label="Up for">${duration(entry.upMs)}</td>
         </tr>`
     )}
   <//>`;
@@ -231,18 +255,19 @@ export const Calls = ({ view }) => {
   }
 
   return html`<${DataTable}
+    class="table-wrap stacked-table calls-table"
     caption="Calls by op or path"
-    columns=${['Call', 'Total', 'Errors']}
+    columns=${['Call', { label: 'Total', class: 'num' }, 'Errors']}
   >
     ${rows.map(
       row =>
         html`<tr>
-          <td>
-            <code class="small break-anywhere">${row.key}</code>
-            <div class="muted small">${row.direction}</div>
-          </td>
-          <td class="num">${num(row.total)}</td>
-          <td>${CallErrors(row)}</td>
+          <th scope="row">
+            <code class="small">${row.key}</code>
+            <span class="muted small">${row.direction}</span>
+          </th>
+          <td class="num" data-label="Total">${num(row.total)}</td>
+          <td data-label="Errors">${CallErrors(row)}</td>
         </tr>`
     )}
   <//>`;

@@ -32,6 +32,7 @@ const SECTIONS = {
   mergeQueue: object({ enabled: text }),
   security: object({ enabled: text }),
   requests: object({ enabled: text }),
+  standingApprovals: object({}),
   updates: object({ enabled: text }),
   cluster: object({ enabled: text }),
   instance: object({ name: text, publicUrl: text, timezone: text }),
@@ -60,12 +61,13 @@ const CLAUDE = {
  * The settings menu with its search, and the Claude provider's form with
  * the settings it matched marked.
  *
- * @param {{ query: string }} props - What is typed at first
+ * @param {{ query: string, section?: string }} props - What is typed at first
+ * and the open section
  * @returns {any} The menu and the form
  */
-const Menu = ({ query: initial }) => {
+const Menu = ({ query: initial, section = 'providers' }) => {
   const [query, setQuery] = useState(initial);
-  const [current, select] = useState('providers');
+  const [current, select] = useState(section);
   const matches = searchSettings(INDEX, NAMES, query);
 
   return html`<div class="settings-menu">
@@ -222,7 +224,7 @@ export const Keyboard = {
     await waitFor(() =>
       expect(shown(canvasElement)).toEqual([
         'Agents',
-        'Git Policy',
+        'Git policy',
         'Janitor, 1 match',
       ])
     );
@@ -248,11 +250,41 @@ export const KeyboardFromUnmatched = {
     /** @type {HTMLElement} */ (open).focus();
     await userEvent.keyboard('{ArrowDown}');
     await waitFor(() =>
-      expect(shown(canvasElement)).toEqual(['Git Policy', 'Janitor, 1 match'])
+      expect(shown(canvasElement)).toEqual(['Git policy', 'Janitor, 1 match'])
     );
     await expect(document.activeElement).toHaveAttribute(
       'data-tab',
       'settings-gitPolicy'
     );
+  },
+};
+
+/** On a low screen the menu scrolls to the open section, and every section has
+ * a place in a group.
+ * @type {StoryObj<typeof SettingsSearch>} */
+export const LowScreen = {
+  globals: { viewport: { value: 'large' } },
+  render: () =>
+    html`<style>
+        .settings-sidebar {
+          max-height: 20rem;
+        }
+      </style>
+      <${Menu} query="" section="cluster" />`,
+  play: async ({ canvasElement: root }) => {
+    const groups = [...root.querySelectorAll('.tab-group')];
+    await expect(groups.map(group => group.textContent)).not.toContain('Other');
+    const tab = /** @type {HTMLElement} */ (
+      root.querySelector('[aria-current="page"]')
+    );
+    if (tab.offsetWidth) {
+      const menu = /** @type {HTMLElement} */ (
+        tab.closest('.settings-sidebar')
+      );
+      await expect(menu.scrollHeight).toBeGreaterThan(menu.clientHeight);
+      await expect(tab.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        menu.getBoundingClientRect().bottom + 1
+      );
+    }
   },
 };

@@ -2,22 +2,32 @@ import { useRef, useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
-import { SelectField } from '../../components/fields.mjs';
+import {
+  CheckField,
+  Fieldset,
+  SelectField,
+  TextField,
+} from '../../components/fields.mjs';
+import { FormFooter } from '../../components/forms/form-footer.mjs';
+import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { Card, ErrorNotice, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
+import { plural } from '../../lib/format.mjs';
+import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { toastError } from '../../lib/toast.mjs';
 
 const kinds = [
-  { value: 'reviewer-failed', label: 'Reviewer failed twice — retry review' },
+  {
+    value: 'reviewer-failed',
+    label: 'Reviewer failed twice: retry the review',
+  },
   {
     value: 'structured-invalid',
-    label: 'Structured review was invalid twice — retry review',
+    label: 'Structured review was invalid twice: retry the review',
   },
   {
     value: 'round-limit',
-    label: 'Review round limit reached — one more round',
+    label: 'Review round limit reached: one more round',
   },
 ];
 
@@ -31,121 +41,157 @@ const localDateTime = timestamp => {
   return new Date(timestamp - offset).toISOString().slice(0, 16);
 };
 
-/** @param {{rule:Rule|null,projects:Project[],onEdit:()=>void,done:()=>Promise<void>}} props - Draft source and finish handler */
-function RuleForm({ rule, projects, onEdit, done }) {
-  const [kind, setKind] = useState(rule?.kind ?? kinds[0].value);
-  const [busy, setBusy] = useState(false);
-
-  /** @param {SubmitEvent} event - Submit the selected scope */
-  async function submit(event) {
-    event.preventDefault();
-    const form = new FormData(
-      /** @type {HTMLFormElement} */ (event.currentTarget)
-    );
-    setBusy(true);
-    try {
-      const input = {
-        kind,
-        projectIds: form.getAll('project'),
-        maxRounds: Number(form.get('maxRounds')),
-        expiresAt: new Date(String(form.get('expiresAt'))).getTime(),
-      };
-      if (rule) {
-        await api.post(
-          `/standing-approvals/${encodeURIComponent(rule.id)}`,
-          input
-        );
-      } else {
-        await api.post('/standing-approvals', input);
-      }
-      await done();
-    } catch (error) {
-      toastError(error);
-    } finally {
-      setBusy(false);
+/** The daemon refuses a rule for a deleted project, and the form has no
+ * checkbox to take it out.
+ * @param {Rule|null} rule - Rule to edit, or null for a new one
+ * @param {Project[]} projects - Those that exist
+ * @param {()=>void} onEdit - Called with every edit
+ * @param {()=>Promise<void>} done - Called once it is saved */
+function useRuleDraft(rule, projects, onEdit, done) {
+  const [draft, setDraft] = useState({
+    kind: rule?.kind ?? kinds[0].value,
+    projectIds: (rule?.projectIds ?? []).filter(id =>
+      projects.some(project => project.id === id)
+    ),
+    maxRounds: rule ? String(rule.maxRounds) : '',
+    expiresAt: rule ? localDateTime(rule.expiresAt) : '',
+  });
+  /** @param {Partial<typeof draft>} change - Edited fields */
+  const edit = change => {
+    setDraft(last => ({ ...last, ...change }));
+    onEdit();
+  };
+  const submission = useSubmit(async () => {
+    const input = {
+      ...draft,
+      maxRounds: Number(draft.maxRounds),
+      expiresAt: new Date(draft.expiresAt).getTime(),
+    };
+    if (rule) {
+      await api.post(
+        `/standing-approvals/${encodeURIComponent(rule.id)}`,
+        input
+      );
+    } else {
+      await api.post('/standing-approvals', input);
     }
-  }
+    await done();
+  });
+  return { draft, edit, submission };
+}
 
-  return html`<form class="form" onInput=${onEdit} onSubmit=${submit}>
+/** @param {{rule:Rule|null,projects:Project[],onEdit:()=>void,onCancel?:()=>void,done:()=>Promise<void>}} props - Draft source, what an edit and Cancel do, and the finish handler */
+function RuleForm({ rule, projects, onEdit, onCancel, done }) {
+  const { draft, edit, submission } = useRuleDraft(
+    rule,
+    projects,
+    onEdit,
+    done
+  );
+
+  return html`<${SubmitForm} submission=${submission} class="form setting-form">
+    <h3>${rule ? 'Edit standing approval' : 'Add a standing approval'}</h3>
     <${SelectField}
       label="Review decision"
       options=${kinds}
-      value=${kind}
-      onChange=${setKind}
+      value=${draft.kind}
+      onChange=${(/** @type {string} */ kind) => edit({ kind })}
     />
-    <${RuleFields} rule=${rule} projects=${projects} />
-    <button class="primary" type="submit" disabled=${busy || !projects.length}>
-      ${rule ? 'Save standing approval' : 'Create standing approval'}
-    </button>
-  </form>`;
+    <${ProjectChecks}
+      projects=${projects}
+      chosen=${draft.projectIds}
+      onChange=${(/** @type {string[]} */ projectIds) => edit({ projectIds })}
+    />
+    <div class="form-grid">
+      <${TextField}
+        label="Most rounds per review series"
+        type="number"
+        min=${1}
+        max=${1000}
+        required
+        value=${draft.maxRounds}
+        onInput=${(/** @type {string} */ maxRounds) => edit({ maxRounds })}
+      />
+      <${TextField}
+        label="Expires"
+        hint="In your local time."
+        type="datetime-local"
+        required
+        value=${draft.expiresAt}
+        onInput=${(/** @type {string} */ expiresAt) => edit({ expiresAt })}
+      />
+    </div>
+    <${FormFooter}
+      busy=${submission.busy}
+      disabled=${!draft.projectIds.length}
+      error=${submission.error}
+      label=${rule ? 'Save' : 'Add'}
+      onCancel=${onCancel}
+    />
+  <//>`;
 }
 
-/** @param {{rule:Rule|null,projects:Project[]}} props - Fields for project scope and lifetime */
-const RuleFields = ({ rule, projects }) => html`
-  <fieldset>
-    <legend>Projects</legend>
+/** @param {{projects:Project[],chosen:string[],onChange:(ids:string[])=>void}} props - Projects the rule covers */
+const ProjectChecks = ({ projects, chosen, onChange }) =>
+  html`<${Fieldset} legend="Projects" grid>
     ${projects.map(
-      project =>
-        html`<label key=${project.id}>
-          <input
-            type="checkbox"
-            name="project"
-            value=${project.id}
-            defaultChecked=${rule?.projectIds.includes(project.id)}
-          />
-          ${project.name}
-        </label>`
+      ({ id, name }) =>
+        html`<${CheckField}
+          key=${id}
+          label=${name}
+          checked=${chosen.includes(id)}
+          onChange=${(/** @type {boolean} */ checked) => onChange(checked ? [...chosen, id] : chosen.filter(item => item !== id))}
+        />`
     )}
-  </fieldset>
-  <label
-    >Maximum total rounds per series
-    <input
-      type="number"
-      name="maxRounds"
-      min="1"
-      max="1000"
-      required
-      defaultValue=${rule?.maxRounds}
-    />
-  </label>
-  <label
-    >Expires (local time)
-    <input
-      type="datetime-local"
-      name="expiresAt"
-      required
-      defaultValue=${rule && localDateTime(rule.expiresAt)}
-    />
-  </label>
-`;
+  <//>`;
 
-/** @param {Rule} rule - Rule state */
-function expirationLabel(rule) {
+/** @param {Rule} rule - Rule state
+ * @returns {string} What its date says */
+function dateLabel(rule) {
   if (rule.revokedAt !== null) {
-    return 'Revoked';
+    return 'revoked';
   }
-  return rule.expiresAt <= Date.now() ? 'Expired' : 'Expires';
+  return rule.expiresAt <= Date.now() ? 'expired' : 'expires';
 }
 
 /** @param {{rule:Rule,projects:Project[],edit:()=>void,revoke:()=>Promise<void>}} props - Rule summary and actions */
-const RuleRow = ({ rule, projects, edit, revoke }) =>
-  html`<li>
-    <strong>${kinds.find(item => item.value === rule.kind)?.label}</strong>
+const RuleRow = ({ rule, projects, edit, revoke }) => {
+  const label = kinds.find(item => item.value === rule.kind)?.label;
+  const names = rule.projectIds.map(
+    id => projects.find(project => project.id === id)?.name ?? 'Deleted project'
+  );
+  return html`<li>
     <div>
-      ${rule.projectIds.map(id => projects.find(project => project.id === id)?.name ?? id).join(', ')}
-    </div>
-    <div>
-      ${rule.maxRounds} rounds · ${expirationLabel(rule)}
-      <${Time} at=${rule.revokedAt ?? rule.expiresAt} />
+      <strong>${label}</strong>
+      <div class="muted small">
+        ${names.join(', ')} · ${plural(rule.maxRounds, 'round')} ·
+        ${dateLabel(rule)}${' '}<${Time}
+          at=${rule.revokedAt ?? rule.expiresAt}
+        />
+      </div>
     </div>
     ${
       rule.revokedAt === null &&
-      html`
-        <button type="button" onClick=${edit}>Edit</button>
-        <${ActionButton} onClick=${revoke}>Revoke<//>
-      `
+      html`<div class="row control-row" data-size="small">
+        <button
+          type="button"
+          class="small"
+          aria-label=${`Edit ${label}`}
+          onClick=${edit}
+        >
+          Edit
+        </button>
+        <${ActionButton}
+          class="small danger"
+          label=${`Revoke ${label}`}
+          opensDialog
+          onClick=${revoke}
+          >Revoke<//
+        >
+      </div>`
     }
   </li>`;
+};
 
 /** @param {AbortSignal} signal - Cancel the settings load */
 async function loadRules(signal) {
@@ -240,7 +286,7 @@ export function StandingApprovals() {
       html`
         ${
           resource.data.rules.length
-            ? html`<ul class="bar-list">
+            ? html`<ul class="setting-list">
                 ${resource.data.rules.map(
                   rule =>
                     html`<${RuleRow}
@@ -252,7 +298,7 @@ export function StandingApprovals() {
                     />`
                 )}
               </ul>`
-            : html`<p>No standing approvals.</p>`
+            : html`<p class="muted">No standing approvals yet.</p>`
         }
         <${RuleForm}
           key=${version}
@@ -261,14 +307,9 @@ export function StandingApprovals() {
           onEdit=${() => {
             dirty.current = true;
           }}
+          onCancel=${edit ? () => select(null) : undefined}
           done=${done}
         />
-        ${
-          edit &&
-          html`<button type="button" onClick=${() => select(null)}>
-            Cancel edit
-          </button>`
-        }
       `
     }
   <//>`;

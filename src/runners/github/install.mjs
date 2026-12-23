@@ -270,6 +270,8 @@ const userSteps = (manifest, options) => {
 /**
  * The directories: the cache the daemon owns and slots read, each slot's
  * own files, the state root writes and the hook drop boxes the daemon reads.
+ * Each is made in a directory of root's; the daemon makes its own below its
+ * home.
  *
  * @param {RunnerManifest} manifest - The install
  * @param {GithubInstallOptions} options - The options
@@ -293,8 +295,6 @@ const dirSteps = (manifest, options) => {
     dir(join(layout.ciDir, 'spool'), ['root', 'root', 0o700]),
     dir(join(layout.ciDir, 'events'), ['root', 'root', 0o755]),
     dir(layout.logsDir, ['root', daemon, 0o750]),
-    dir(layout.secretsDir, [daemon, daemon, 0o700]),
-    dir(join(layout.secretsDir, 'github'), [daemon, daemon, 0o700]),
     ...(manifest.github?.slots ?? []).flatMap(slot => [
       dir(layout.ciSlot(slot.n), [slot.user, slot.user, 0o700]),
       dir(layout.ciHome(slot.n), [slot.user, slot.user, 0o700]),

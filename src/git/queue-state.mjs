@@ -1,15 +1,22 @@
 import { z } from 'zod';
 
-import { conflict } from '#core/errors.mjs';
+import { conflict, hasErrorCode } from '#core/errors.mjs';
 import {
   enrollOnApproval,
   policyFor as reviewPolicyFor,
 } from '#services/review/policy.mjs';
 
 import { dismiss } from './gate-workers.mjs';
-import { incidents, joined, resolveApproval } from './queue-alerts.mjs';
+import {
+  incidents,
+  joined,
+  recordRetirement,
+  resolveApproval,
+} from './queue-alerts.mjs';
+import { sendDigest, stamp, stampLandings, tally } from './queue-digest.mjs';
 import { digest, laneFor } from './queue-policy.mjs';
 import { group } from './queue-summary.mjs';
+import { settingsChanged, underTerms } from './queue-terms.mjs';
 /** @import {Project, Job, Services} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Entry,Enrollment} from './merge.mjs' */
@@ -27,6 +34,52 @@ const workersOf = entries =>
     )
     .filter(id => id !== undefined);
 
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane[]} old - Stored queues
+ * @param {Lane} next - Queue that replaces them */
+export async function dismissWorkers(ctx, old, next) {
+  const needed = new Set(workersOf(next.entries));
+  for (const id of new Set(workersOf(old.flatMap(lane => lane.entries)))) {
+    if (!needed.has(id)) {
+      await dismiss(ctx, id, 'The merge queue no longer needs this job');
+    }
+  }
+}
+
+/** @param {Lane} lane - Queue
+ * @returns {Set<string>} Landing requests about its current candidates */
+const requestsOf = ({ entries }) =>
+  new Set(
+    entries.flatMap(e =>
+      group(e) === 'Retired' || !e.decisionRef ? [] : [e.decisionRef]
+    )
+  );
+
+/** A request about an earlier candidate can only be refused, so it must not
+ * stay open with a link to that candidate.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} old - Stored queue
+ * @param {Lane} next - Queue that replaces it */
+async function withdrawRequests(ctx, old, next) {
+  const { approvals } = ctx.services;
+  for (const ref of requestsOf(old).difference(requestsOf(next))) {
+    try {
+      const { state } = await approvals.get(ref);
+      if (state === 'pending') {
+        await approvals.cancel(ref, { by: 'merge-queue' });
+      }
+    } catch (error) {
+      // Someone answered it in the meantime, or its record is gone.
+      if (
+        !hasErrorCode(error, 'E_CONFLICT') &&
+        !hasErrorCode(error, 'E_NOT_FOUND')
+      ) {
+        throw error;
+      }
+    }
+  }
+}
+
 /** Resolve the lane under the same policy for owner decisions and queue requests.
  * @param {{services: Pick<Services, 'settings'|'kv'>}} ctx - Queue settings and storage
  * @param {Project} p - Project
@@ -35,8 +88,9 @@ const workersOf = entries =>
  * @returns {Promise<Lane>} Current queue
  */
 export async function readLane(ctx, p, target, enrollment) {
-  const { key, base, policy } = await laneFor(ctx, p, target);
-  const lane = await ctx.services.kv.get(ns, key);
+  const { key, terms, base, policy } = await laneFor(ctx, p, target);
+  const stored = await ctx.services.kv.get(ns, key);
+  const lane = stored && underTerms(stored, terms);
   if (enrollment) {
     const overrides = /** @type {{queueReviewedWork?:boolean}|undefined} */ (
       p.providerOverrides.mergeQueue
@@ -55,37 +109,86 @@ export async function readLane(ctx, p, target, enrollment) {
       name: p.name,
       base,
       key,
+      terms,
       paused: false,
       entries: [],
     }
   );
 }
+/** @param {Entry} [e] - Queue entry
+ * @returns {string|undefined} The request that still waits for its approval */
+const asking = e =>
+  e?.state === 'needs decision' && !e.approved ? e.decisionRef : undefined;
+
+/** Someone approved the work in the queue itself, or its candidate is gone. The
+ * request about it would only offer an answer that fails.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} old - Stored queue
+ * @param {Lane} next - Queue that replaces it */
+async function closeRequests({ services: { approvals } }, old, next) {
+  const rows = new Map(next.entries.map(e => [e.id, e]));
+  for (const before of old.entries) {
+    const ref = asking(before);
+    const e = rows.get(before.id);
+    if (!ref || asking(e) === ref) {
+      continue;
+    }
+    try {
+      const { state } = await approvals.get(ref);
+      if (state !== 'pending') {
+        continue;
+      }
+      await approvals.cancel(ref, { by: 'merge-queue' });
+      if (e?.decisionRef === ref) {
+        delete e.decisionRef;
+      }
+    } catch (error) {
+      // Someone answered or deleted it in the meantime.
+      if (
+        !hasErrorCode(error, 'E_NOT_FOUND') &&
+        !hasErrorCode(error, 'E_CONFLICT')
+      ) {
+        throw error;
+      }
+    }
+  }
+}
+
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} old - Snapshot
  * @param {Lane} next - Updated copy */
 export async function saveLane(ctx, old, next) {
   const { kv } = ctx.services;
   const stored = await kv.get(ns, old.key);
+  const seen = stored && underTerms(stored, old.terms);
   if (
-    (stored && JSON.stringify(old) !== JSON.stringify(stored)) ||
-    (!stored && old.entries.length)
+    (seen && JSON.stringify(old) !== JSON.stringify(seen)) ||
+    (!seen && old.entries.length)
   ) {
     throw conflict('Queue changed');
   }
+  if (stored?.grant && stored.terms !== old.terms) {
+    // A grant ends with its settings. This one can be for the new settings,
+    // given while the caller still worked under the old ones.
+    const stale = await settingsChanged(ctx, old);
+    if (stale) {
+      throw conflict('Queue changed');
+    }
+  }
+  const now = ctx.clock.now();
+  stampLandings(old, next, now);
+  stamp(next, now);
+  tally(old, next, now);
   await kv.transaction(async () => {
     await incidents(ctx, old, next);
-    const existing = new Map(old.entries.map(e => [e.id, e]));
+    await sendDigest(ctx, old, next);
+    await closeRequests(ctx, stored ?? old, next);
+    const existing = new Map(old.entries.map(e => [e.id, e.review]));
     for (const entry of next.entries) {
-      const before = existing.get(entry.id);
-      if (
-        before?.state !== entry.state &&
-        ['landed', 'landed-equivalent'].includes(entry.state)
-      ) {
-        entry.finishedAt = ctx.clock.now();
-      }
-      if (entry.state === 'landed-equivalent' && !before) {
+      if (entry.state === 'landed-equivalent' && !existing.has(entry.id)) {
+        await recordRetirement(ctx, next, entry);
         await resolveApproval(ctx, next, entry);
-      } else if (before?.review !== entry.review) {
+      } else if (existing.get(entry.id) !== entry.review) {
         await joined(ctx, entry);
       }
     }
@@ -93,14 +196,25 @@ export async function saveLane(ctx, old, next) {
     if (!saved) {
       throw conflict('Queue changed');
     }
-    const needed = new Set(workersOf(next.entries));
-    for (const id of new Set(workersOf(old.entries))) {
-      if (!needed.has(id)) {
-        await dismiss(ctx, id, 'The merge queue no longer needs this job');
-      }
-    }
+    await dismissWorkers(ctx, [stored ?? old], next);
+    await withdrawRequests(ctx, stored ?? old, next);
     await ctx.services.eventsLog.append('merge.updated');
   });
+}
+
+/** Reading a queue already shows it as the current settings leave it. Saving
+ * that also stops the workers of the old ones.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Queue as read
+ * @returns {Promise<Lane>} Stored queue */
+export async function saveTerms(ctx, lane) {
+  const stored = await ctx.services.kv.get(ns, lane.key);
+  if (!stored || stored.terms === lane.terms) {
+    return lane;
+  }
+  const next = structuredClone(lane);
+  await saveLane(ctx, lane, next);
+  return next;
 }
 /** The branch holding the reviewed head. A recovery push can leave the branch
  * the executor recorded behind.

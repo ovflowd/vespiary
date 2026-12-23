@@ -1,13 +1,20 @@
 import { once } from 'node:events';
-import { chmod, lstat, unlink } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdtempDisposable,
+  rename,
+  unlink,
+} from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { dirname, join } from 'node:path';
 
 import { VespiaryError } from '#core/errors.mjs';
 import { isNotFound } from '#core/fs.mjs';
 import { socketAnswers } from '#core/net.mjs';
 import { restrictPipe } from '#core/windows-pipe.mjs';
 
-/** @import { RequestListener } from 'node:http' */
+/** @import { RequestListener, Server } from 'node:http' */
 /** @import { Socket } from 'node:net' */
 
 /**
@@ -62,6 +69,26 @@ const removeSocketFile = async path => {
 };
 
 /**
+ * Listens on a unix socket that is owner-only from the start: whoever connects
+ * stays connected when the mode changes later. So the socket is made in a
+ * folder only the owner can enter, and moved to its path once its mode is set.
+ *
+ * @param {Server} server - The server
+ * @param {string} path - The socket path
+ * @returns {Promise<void>}
+ */
+const listenPrivately = async (server, path) => {
+  await using dir = await mkdtempDisposable(`${dirname(path)}/.`);
+  // Short names: a socket's path may have only about 100 characters.
+  const socket = join(dir.path, 's');
+
+  server.listen(socket);
+  await once(server, 'listening');
+  await chmod(socket, 0o600);
+  await rename(socket, path);
+};
+
+/**
  * The unix socket listener: an HTTP server sharing the TCP server's request
  * handler, which remembers its connections so requests can be told apart.
  *
@@ -101,7 +128,7 @@ export const createSocketServer = ({ path, handler }) => {
     isSocket: socket => connections.has(socket),
 
     /**
-     * Clears a stale socket file, listens, and makes the socket owner-only.
+     * Clears a stale socket file and listens, for the owner only.
      *
      * @returns {Promise<void>}
      */
@@ -109,13 +136,13 @@ export const createSocketServer = ({ path, handler }) => {
       if (!pipe) {
         await prepareSocketPath(path);
       }
-      server.listen(path);
-      await once(server, 'listening');
       try {
         if (pipe) {
+          server.listen(path);
+          await once(server, 'listening');
           await restrictPipe(path);
         } else {
-          await chmod(path, 0o600);
+          await listenPrivately(server, path);
         }
       } catch (error) {
         server.closeAllConnections();

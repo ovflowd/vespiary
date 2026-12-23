@@ -28,9 +28,10 @@ import {
   Loaded,
   Time,
 } from '../../components/ui.mjs';
+import { actorText } from '../../lib/actors.mjs';
 import { api } from '../../lib/api.mjs';
-import { actorOf } from '../../lib/approvals.mjs';
 import { TOKEN_ROLES } from '../../lib/constants.mjs';
+import { sentenceCase } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
@@ -70,7 +71,7 @@ const UNKNOWN_HINT =
  */
 const TokenCreator = ({ token }) => {
   if (token.createdBy) {
-    const by = `by ${actorOf(token.createdBy).name}`;
+    const by = `by ${actorText(token.createdBy)}`;
 
     return html`<${TruncatedText} text=${by}
       ><div class="truncate">${by}</div><//
@@ -88,8 +89,13 @@ const TokenCreator = ({ token }) => {
     : null;
 };
 
+/** @param {{expiresAt?:number|null}} token - Listed token
+ * @returns {boolean} Whether it stopped working by itself */
+const expired = ({ expiresAt }) =>
+  typeof expiresAt === 'number' && expiresAt <= Date.now();
+
 /**
- * One token row, with a revoke button unless it is revoked.
+ * One token row, with a revoke button unless it no longer works.
  *
  * @param {{ token: any, names: Map<string,string>, onRevoke: (token: any) => Promise<void> }} props - The
  * token and the revoke action
@@ -106,7 +112,7 @@ export const TokenRow = ({ token, names, onRevoke }) => {
       <${Badge}
         plain=${true}
         tone=${token.role === 'admin' ? 'warn' : 'neutral'}
-        >${token.role}<//
+        >${sentenceCase(token.role)}<//
       >
     </td>
     <td class="muted small" data-label="Created">
@@ -120,7 +126,7 @@ export const TokenRow = ({ token, names, onRevoke }) => {
       ${token.expiresAt ? html`<${Time} at=${token.expiresAt} />` : 'never'}
     </td>
     <${ActionsCell} label="Actions">
-      ${token.revoked ? html`<${Badge}>Revoked<//>` : html`<${ActionButton} class="small icon danger" label=${`Revoke ${job?.title ?? token.label}`} onClick=${() => onRevoke(token)}><${Icon} name="trash" /><//>`}
+      ${token.revoked || expired(token) ? html`<${Badge}>${token.revoked ? 'Revoked' : 'Expired'}<//>` : html`<${ActionButton} class="small icon danger" label=${`Revoke ${job?.title ?? token.label}`} onClick=${() => onRevoke(token)}><${Icon} name="trash" /><//>`}
     <//>
   </tr>`;
 };
@@ -166,7 +172,7 @@ const TokenFields = ({ draft, set, onCancel }) =>
       label="Role"
       value=${draft.role}
       onChange=${set('role')}
-      options=${TOKEN_ROLES}
+      options=${TOKEN_ROLES.map(role => ({ value: role, label: sentenceCase(role) }))}
       hint=${ROLE_HINTS[draft.role]}
     />
     <${TextField}
@@ -268,6 +274,21 @@ const revokeToken = async token => {
   return ok;
 };
 
+/** @param {boolean} all - Whether to list those that no longer work too */
+const useTokens = all => {
+  const tokens = useResource(
+    signal =>
+      all
+        ? api.get('/tokens?all=1', { signal })
+        : api.get('/tokens', { signal }),
+    [all]
+  );
+  const list = /** @type {any[]} */ (tokens.data?.tokens ?? []).filter(
+    token => all || !expired(token)
+  );
+  return { tokens, list };
+};
+
 /**
  * API tokens for scripts, MCP clients and other nodes.
  *
@@ -275,16 +296,8 @@ const revokeToken = async token => {
  */
 export const TokensPanel = () => {
   const [showRevoked, setShowRevoked] = useState(false);
-  const tokens = useResource(
-    signal =>
-      showRevoked
-        ? api.get('/tokens?all=1', { signal })
-        : api.get('/tokens', { signal }),
-    [showRevoked]
-  );
+  const { tokens, list } = useTokens(showRevoked);
   const [open, setOpen] = useState(false);
-  /** @type {any[]} */
-  const list = tokens.data?.tokens ?? [];
   const { items, anchor, footer } = useRecords(list, '', tokens.loading);
   const names = useNames(
     list.map(token => (token.job ? null : scopeId(token.scope)))
@@ -322,7 +335,7 @@ export const TokensPanel = () => {
       ${anchor}<${DataTable}
         busy=${tokens.loading}
         footer=${footer}
-        class="card flush table-wrap security-table tokens-table"
+        class="card flush table-wrap people-table tokens-table"
         caption="API tokens"
         columns=${['Label', 'Role', 'Created', 'Last used', 'Expires', ACTIONS_COLUMN]}
       >

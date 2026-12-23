@@ -1,9 +1,11 @@
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { invalid } from '#core/errors.mjs';
+import { isRoot } from '#core/owners.mjs';
 import { adminEndpoint } from '#core/windows-pipe.mjs';
 
 import { LOOPBACK_URL_HOSTS } from './constants.mjs';
 import { readSecret } from './input.mjs';
+import { clientConfig } from './root-config.mjs';
 
 /** @import { Io, Output, Target, TargetOptions } from './types.d.ts' */
 
@@ -79,11 +81,19 @@ export const resolveTarget = async (options, { io, out }) => {
     return { kind: 'socket', socket: adminEndpoint(socket) };
   }
 
-  const config = await loadBootstrapConfig({
+  const local = {
     env: io.env,
     home: options.home,
     configFile: options.config,
-  });
+  };
+
+  if (isRoot()) {
+    const plain = await clientConfig(local);
+
+    return { kind: 'socket', socket: plain.socket };
+  }
+
+  const config = await loadBootstrapConfig(local);
 
   return { kind: 'socket', socket: config.socket };
 };

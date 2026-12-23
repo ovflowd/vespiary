@@ -4,6 +4,7 @@ import type { ObservedWindow } from '#providers/types.d.ts';
 import type {
   AUTH_KINDS,
   CHAT_KINDS,
+  FAILURE_KINDS,
   JOB_STATES,
   PERSON_ACTIONS,
   PERSON_ROLES,
@@ -13,6 +14,7 @@ import type {
 
 export type { UsageGroup, UsageQuery, UsageTotals } from './usage-models.d.ts';
 
+export type FailureKind = (typeof FAILURE_KINDS)[number];
 export type JobState = (typeof JOB_STATES)[number];
 export type QueueMove = (typeof QUEUE_MOVES)[number];
 export type NodeCapability = (typeof NODE_CAPABILITIES)[number];
@@ -65,7 +67,7 @@ export interface Job {
   resultSummary: string | null;
   pid: number | null;
   memoryPeak?: number;
-  failureKind?: 'memory';
+  failureKind?: FailureKind;
   metadata: Record<string, any>;
   /**
    * Why the job's branch was not saved or pushed (it may still have

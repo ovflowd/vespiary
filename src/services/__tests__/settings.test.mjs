@@ -32,6 +32,22 @@ for (const driver of DRIVERS) {
       }
     });
 
+    it('keeps Perplexity opt-in separate from saving a project key', async () => {
+      const { accounts, settings } = t.services;
+      await accounts.create({
+        provider: 'perplexity',
+        authKind: 'api_key',
+        label: 'research',
+        secret: 'synthetic-project-key',
+      });
+      const defaults = await settings.get('providers');
+      assert.equal(defaults.perplexity.enabled, false);
+      await settings.update('providers', { perplexity: { enabled: true } });
+      settings.invalidate();
+      const saved = await settings.get('providers');
+      assert.equal(saved.perplexity.enabled, true);
+    });
+
     it('returns defaults at version 0 until written', async () => {
       const entry = await t.services.settings.entry('swarm');
       assert.equal(entry.version, 0);

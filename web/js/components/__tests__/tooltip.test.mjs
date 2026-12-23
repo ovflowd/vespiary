@@ -109,7 +109,7 @@ describe('Badge', () => {
     assert.equal(badge.props.tabindex, undefined);
   });
 
-  it('with a detail, is a button described by a tooltip with it', () => {
+  it('with a detail, stays text and says it in a tooltip and to screen readers', () => {
     const badge = /** @type {any} */ (
       Badge({
         tone: 'warn',
@@ -120,11 +120,25 @@ describe('Badge', () => {
     );
     assert.equal(badge.type, Tooltip);
     assert.equal(badge.props.content, 'no account on a known host');
-    const [button] = [badge.props.children].flat();
-    assert.equal(button.type, 'button');
-    assert.equal(button.props.type, 'button');
-    assert.equal(button.props.class, 'badge warn plain');
-    assert.equal(button.props.children, 'warn');
+    const [text] = [badge.props.children].flat();
+    assert.equal(text.type, 'span');
+    assert.equal(text.props.class, 'badge warn plain explained');
+    const [label, reason] = text.props.children;
+    assert.equal(label, 'warn');
+    assert.equal(reason.props.class, 'sr-only');
+    assert.deepEqual(reason.props.children, [
+      ', ',
+      'no account on a known host',
+    ]);
+  });
+
+  it('starts a bare state with a capital, and leaves a tag as it is', () => {
+    const state = /** @type {any} */ (Badge({ children: 'waiting' }));
+    const tag = /** @type {any} */ (Badge({ plain: true, children: 'docs' }));
+    const model = /** @type {any} */ (Badge({ children: 'gpt-5' }));
+    assert.equal(state.props.children, 'Waiting');
+    assert.equal(tag.props.children, 'docs');
+    assert.equal(model.props.children, 'gpt-5');
   });
 
   it('an empty detail leaves the badge plain text', () => {
@@ -166,7 +180,7 @@ it('tooltips add information without repeating their entire trigger', () => {
       via: 'web',
     }),
     IdentityChip({ label: 'Alex', actor: 'token:deploy', via: 'token' }),
-    IdentityChip({ label: 'review-autopilot', at: 0 }),
+    IdentityChip({ label: 'review-autopilot', via: 'web' }),
     LiveBadge({ state: 'connecting' }),
     ReasonBadge({ reason: 'stopped' }),
     PriorityBadge({ priority: 2 }),
@@ -194,7 +208,7 @@ it('tooltips add information without repeating their entire trigger', () => {
   }
 });
 
-it('identity icons ignore sender labels and chat display names', () => {
+it('only an agent, an orchestrator or Vespiary gets an icon', () => {
   for (const { props, expected } of [
     {
       props: {
@@ -204,16 +218,18 @@ it('identity icons ignore sender labels and chat display names', () => {
       },
       expected: undefined,
     },
-    { props: { actor: 'agent', via: 'telegram:room' }, expected: 'messaging' },
-    { props: { actor: 'token:job fake', via: 'chat' }, expected: 'messaging' },
+    { props: { actor: 'agent', via: 'telegram:room' }, expected: undefined },
+    { props: { actor: 'token:job fake', via: 'chat' }, expected: undefined },
     { props: { actor: 'cli', displayOnly: true }, expected: undefined },
-    { props: { actor: 'passkey:Alice', via: 'web' }, expected: 'key' },
+    { props: { actor: 'passkey:Alice', via: 'web' }, expected: undefined },
     { props: { actor: 'token:job real' }, expected: 'robot' },
+    { props: { actor: 'token:orchestrator' }, expected: 'robot' },
+    { props: { actor: 'vespiary' }, expected: 'robot' },
   ]) {
     const chip = /** @type {any} */ (
       IdentityChip({ ...props, label: props.actor })
     );
-    const icon = chip.props.children.props.children.at(-1);
+    const [icon] = chip.props.children.props.children;
     assert.equal(icon?.props?.name, expected, props.actor);
   }
 });
@@ -236,7 +252,8 @@ it('identity tooltips retain distinct credential and channel details', () => {
       props: { label: 'Telegram team', via: 'telegram:room' },
       expected: 'via Telegram',
     },
-    { props: { label: 'Alice', actor: 'passkey:Alice' }, expected: '' },
+    { props: { label: 'Alice', actor: 'passkey:Alice' }, expected: 'Passkey' },
+    { props: { label: 'the CLI', actor: 'cli', via: 'socket' }, expected: '' },
     { props: { label: 'Telegram', via: 'telegram:room' }, expected: '' },
   ]) {
     const chip = /** @type {any} */ (IdentityChip(props));

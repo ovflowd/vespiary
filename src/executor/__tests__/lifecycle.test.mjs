@@ -173,6 +173,47 @@ describe('executor lifecycle', () => {
     );
   });
 
+  it("reports the model that did the work, not the CLI's helper", async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const result = {
+      type: 'result',
+      subtype: 'success',
+      result: 'Done.',
+      modelUsage: {
+        'claude-opus-5-6': { inputTokens: 9000, outputTokens: 12_000 },
+        'claude-haiku-4-5-20251001': { inputTokens: 900, outputTokens: 150 },
+      },
+    };
+    await writeFile(h.linesFile, `${JSON.stringify(result)}\n`);
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'path',
+      source,
+    });
+    const job = await h.services.queue.enqueue(
+      { project: 'demo', title: 'Job', prompt: 'Go.', provider: 'claude' },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.model, null);
+    assert.equal(done.metadata.model, 'claude-opus-5-6');
+    const [run] = await h.services.usage.defaultRuns('claude');
+    assert.equal(run?.model, 'claude-opus-5-6');
+  });
+
   it('explains a local commit and pushes it later without rerunning the job', async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
@@ -551,6 +592,9 @@ describe('executor lifecycle', () => {
       },
       { by: 'test' }
     );
+    await h.services.settings.update('providers', {
+      perplexity: { enabled: true },
+    });
     const research = await h.services.queue.enqueue(
       {
         project: 'plain',

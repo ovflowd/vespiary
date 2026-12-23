@@ -23,7 +23,7 @@ import { fileRemaining } from './followup-filing.mjs';
 import { enrollOnApproval, policyFor } from './policy.mjs';
 import { summary } from './prompts.mjs';
 import { decisionDetails } from './rounds.mjs';
-import { resetFailures, save } from './state.mjs';
+import { endedByOwner, resetFailures, save } from './state.mjs';
 import { sha } from './verdict.mjs';
 
 /** @import {Context,Series} from './autopilot.mjs' */
@@ -324,12 +324,16 @@ export async function resolveOwner(ctx) {
   }
   delete data.approvalId;
   delete data.reason;
+  if (approval.state !== 'approved') {
+    const { reason, message } = endedByOwner(approval.state);
+    data.reason = reason;
+    return save(ctx, 'stopped', message);
+  }
   if (
-    approval.state !== 'approved' ||
     approval.detail.head !== work.metadata.commit ||
     approval.detail.workId !== work.id
   ) {
-    return save(ctx, 'stopped', 'Owner decision cancelled, expired or stale.');
+    return save(ctx, 'stopped', 'Owner decision superseded.');
   }
   const actions = await available(ctx);
   if (approval.detail.choice === 'land') {

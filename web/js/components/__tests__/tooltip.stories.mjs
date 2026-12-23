@@ -3,7 +3,7 @@ import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { Modal } from '../dialog.mjs';
-import { Tooltip } from '../tooltip.mjs';
+import { Toggletip, Tooltip } from '../tooltip.mjs';
 import styles from './tooltip-edges.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -76,6 +76,7 @@ const Growing = props => {
 export default {
   title: 'Overlays/Tooltip',
   component: Tooltip,
+  subcomponents: { Toggletip },
   args: {
     content: DETAIL,
     children: html`<button type="button" class="small">Check</button>`,
@@ -180,6 +181,7 @@ export const EscapeInAModal = {
       canvasElement.querySelector('dialog')
     );
     await waitFor(() => expect(dialog.open).toBe(true));
+    await userEvent.tab();
     /** @type {KeyboardEvent[]} */
     const reached = [];
     dialog.addEventListener('keydown', event => reached.push(event));
@@ -225,6 +227,7 @@ export const ScrollingCloses = {
     const { tip } = parts(canvasElement);
     await userEvent.tab();
     await waitFor(() => expect(tip).toBeVisible());
+    await pause(PAST_HIDE_DELAY_MS);
     // Even a small scroll should dismiss it with the trigger still in view.
     window.scrollTo(0, 4);
     try {
@@ -232,6 +235,93 @@ export const ScrollingCloses = {
     } finally {
       window.scrollTo(0, 0);
     }
+  },
+};
+
+/**
+ * Focus that a script moves after a press shows no tooltip: a dialog that
+ * opens would cover its first line.
+ *
+ * @type {StoryObj<typeof Tooltip>}
+ */
+export const NotAfterAPress = {
+  render: args =>
+    html`<button
+        type="button"
+        onClick=${() => document.getElementById('next')?.focus()}
+      >
+        Open
+      </button>
+      <${Tooltip} ...${args}
+        ><button type="button" id="next">Check</button><//
+      >`,
+  play: async ({ canvas }) => {
+    const next = canvas.getByRole('button', { name: 'Check' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Open' }));
+    await expect(next).toHaveFocus();
+    await expect(canvas.queryByRole('tooltip')).toBeNull();
+    await userEvent.tab({ shift: true });
+    await userEvent.tab();
+    await expect(next).toHaveFocus();
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent(DETAIL);
+  },
+};
+
+/**
+ * Text with a tooltip is no stop for the keyboard, and a name that says it
+ * all is not described by itself.
+ *
+ * @type {StoryObj<typeof Tooltip>}
+ */
+export const OnText = {
+  render: () =>
+    html`<${Tooltip} content="Dec 22, 2026, 11:45 AM"
+        ><time tabindex="0">yesterday</time><//
+      >
+      <${Tooltip} content="Remove"
+        ><button type="button" aria-label="Remove Update docs">x</button><//
+      >`,
+  play: async ({ canvas }) => {
+    await userEvent.tab();
+    const remove = canvas.getByRole('button', { name: 'Remove Update docs' });
+    await expect(remove).toHaveFocus();
+    await expect(remove).not.toHaveAttribute('aria-describedby');
+    await userEvent.pointer({
+      keys: '[TouchA]',
+      target: canvas.getByText('yesterday'),
+    });
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent('Dec 22');
+  },
+};
+
+/**
+ * A menu closes when the keyboard leaves it, so what gets focus next is not
+ * hidden behind it.
+ *
+ * @type {StoryObj<typeof Tooltip>}
+ */
+export const MenuLeft = {
+  render: () =>
+    html`<${Toggletip} label="Actions" icon="…" closeOnSelect
+        ><button type="button">Rename</button
+        ><button type="button" class="danger">Remove</button><//
+      ><button type="button">After</button>`,
+  play: async ({ canvas }) => {
+    const trigger = canvas.getByRole('button', { name: 'Actions' });
+    await userEvent.click(trigger);
+    const menu = canvas.getByRole('group', { name: 'Actions' });
+    await expect(menu).toBeVisible();
+    await userEvent.tab();
+    await userEvent.tab();
+    await expect(canvas.getByRole('button', { name: 'Remove' })).toHaveFocus();
+    await userEvent.tab();
+    await expect(canvas.getByRole('button', { name: 'After' })).toHaveFocus();
+    await expect(menu).not.toBeVisible();
+    await userEvent.click(trigger);
+    await userEvent.click(canvas.getByRole('button', { name: 'Rename' }));
+    await expect(menu).not.toBeVisible();
   },
 };
 
@@ -250,7 +340,8 @@ const edges = inset => ({
     );
     const bounds = panel.getBoundingClientRect();
     for (const trigger of panel.querySelectorAll('button')) {
-      trigger.focus();
+      await userEvent.tab();
+      await expect(trigger).toHaveFocus();
       const tip = /** @type {HTMLElement} */ (
         document.getElementById(trigger.getAttribute('aria-describedby') ?? '')
       );

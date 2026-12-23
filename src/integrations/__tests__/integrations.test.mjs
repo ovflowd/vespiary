@@ -297,6 +297,11 @@ describe('integrations', () => {
     assert.equal(kinds.get('github-actions').group, 'ci');
     assert.equal(kinds.get('telegram').group, 'chat');
     assert.match(kinds.get('ollama').add, /providers\.ollama\.model/);
+    assert.equal(kinds.get('perplexity').signIn, false);
+    assert.equal(
+      kinds.get('perplexity').add,
+      'vespiary accounts add perplexity --api-key -'
+    );
   });
 
   it("runs each group's own test and keeps the outcome", async () => {
@@ -592,6 +597,7 @@ describe('integrations', () => {
     assert.equal(statusOf('gone'), 'needs_pairing');
     assert.match(chat.get('chat:gone').detail, /logged out by WhatsApp/);
     assert.equal(statusOf('tg2'), 'ok');
+    assert.doesNotMatch(chat.get('chat:tg2').detail ?? '', /-100/);
     assert.equal(
       statusOf('nogroup'),
       'needs_setup',
@@ -616,6 +622,7 @@ describe('integrations', () => {
       return ci.get(`ci:${pool.id}`);
     };
     const fresh = await poolStatus('not-installed');
+    assert.match(fresh.detail, /· 1 runner on ci ·/);
     assert.equal(fresh.status, 'needs_setup');
     assert.match(fresh.detail, /`vespiary install runners --kind github`/);
     const failed = await poolStatus('failed');

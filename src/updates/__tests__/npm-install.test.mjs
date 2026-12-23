@@ -176,7 +176,10 @@ it('updates check and ls print complete manual npm install plans for both agents
   for (const request of requests) {
     await t.test(request.name, async () => {
       const { name, version } = request;
-      const pattern = new RegExp(`^agent:${name}\\s.*?(sudo npm .+)$`, 'm');
+      const pattern = new RegExp(
+        `^agent:${name}\\s.*?sudo env NODE_DISABLE_COMPILE_CACHE=1 (npm .+)$`,
+        'm'
+      );
       const displayed = check.stdout.match(pattern)?.[1];
       assert.ok(displayed, check.stdout);
       assert.equal(list.stdout.match(pattern)?.[1], displayed);
@@ -188,7 +191,7 @@ it('updates check and ls print complete manual npm install plans for both agents
         join(cwd, 'package.json'),
         '{"name":"unrelated","version":"1.0.0"}'
       );
-      const [, binary, ...args] = displayed.split(' ');
+      const [binary, ...args] = displayed.split(' ');
       assert.equal(binary, 'npm');
       assert.deepEqual(args.slice(0, 4), [
         'install',
@@ -206,7 +209,7 @@ it('updates check and ls print complete manual npm install plans for both agents
         prefix,
         env,
       });
-      assert.equal(displayed, shellJoin(['sudo', step.command, ...step.args]));
+      assert.equal(displayed, shellJoin([step.command, ...step.args]));
       const agent = await runCommand(
         join(args[3], 'bin', name),
         ['--version'],

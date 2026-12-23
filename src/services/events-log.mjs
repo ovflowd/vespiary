@@ -1,7 +1,7 @@
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
-import { every } from '#core/schedule.mjs';
+import { every, stopTimers } from '#core/schedule.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
-import { deliveryData, scrubActor } from '#services/logs.mjs';
+import { deliveryData, keepActors } from '#services/logs.mjs';
 
 import {
   ALERT_VIEWS,
@@ -42,18 +42,14 @@ import {
  */
 
 /**
- * Preserve the actor prefix on stored notifications while scrubbing the label.
+ * Mask what an event says, but not who did it.
  *
  * @param {Row} row - Stored event
  * @returns {Record<string, unknown>} Safe event data
  */
 const storedData = row => {
   const data = deliveryData(row.type, fromJson(row.data, {}));
-  const clean = scrubRecord(data);
-  if (row.type === 'messaging.notify' && typeof data.by === 'string') {
-    clean.by = scrubActor(data.by);
-  }
-  return clean;
+  return keepActors(scrubRecord(data), data);
 };
 
 /**
@@ -368,7 +364,7 @@ const emitRemoteEvents = async ({ store, events, nodeId }, last) => {
  *
  * @param {ServiceDeps} deps - The store, the bus, this node's id and logger
  * @param {{ intervalMs?: number }} [options] - The poll interval
- * @returns {() => void} Stops the tail
+ * @returns {() => Promise<void>} Stops the tail, once its poll ended
  */
 const startRemoteTail = (deps, options = {}) => {
   let last = -1;
@@ -420,7 +416,7 @@ const startRemoteTail = (deps, options = {}) => {
     onError
   );
 
-  return () => clearInterval(timer);
+  return () => stopTimers([timer]);
 };
 
 /**

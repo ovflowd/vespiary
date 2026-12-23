@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { INSTALL_TIMEOUT_MS } from '#cli/constants.mjs';
 import { AGENTS, planAgentInstall } from '#cli/installers.mjs';
 import { which } from '#cli/system.mjs';
-import { minimalEnv, runCommand } from '#core/process.mjs';
+import { minimalEnv, npmEnv, runCommand } from '#core/process.mjs';
+import { ownCommand } from '#core/umask.mjs';
 
 /** @typedef {keyof typeof AGENTS|'gh'|'glab'} Tool */
 
@@ -143,11 +144,14 @@ export const runInstaller = async (
   if (signal.aborted) {
     return 'cancelled';
   }
-  const child = spawn(python, [...supervisor, plan.command, ...plan.args], {
-    env: minimalEnv(env),
-    detached: true,
-    stdio: ['pipe', 'pipe', 'ignore'],
-  });
+  const child = spawn(
+    ...ownCommand(python, [...supervisor, plan.command, ...plan.args]),
+    {
+      env: npmEnv(minimalEnv(env)),
+      detached: true,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    }
+  );
   const { promise, resolve } = /** @type {PromiseWithResolvers<string>} */ (
     Promise.withResolvers()
   );

@@ -73,7 +73,7 @@ it('binds a landing choice to the checked candidate and requires a distinct owne
     choice,
     'person:owner'
   );
-  assert.equal(canConfirm, true);
+  assert.deepEqual(canConfirm, { lands: true, alone: false });
   const decision = {
     approve: true,
     by: 'person:owner',

@@ -1,5 +1,9 @@
+import { useState } from 'preact/hooks';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
-import { ActionButton, IconActionButton } from '../buttons.mjs';
+import { useKeepFocus } from '../../lib/list-focus.mjs';
+import { ActionButton, IconActionButton, SubmitButton } from '../buttons.mjs';
 import { Icon } from '../icons.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -67,5 +71,125 @@ export const Denied = {
     children: 'Approve',
     denied:
       'Your roles don’t let you decide approvals. An owner can make you an approver on the People page.',
+  },
+};
+
+/**
+ * Enter runs the action and leaves focus on the button, so it can be pressed
+ * again: a disabled button would drop it to the top of the page.
+ *
+ * @type {StoryObj<typeof ActionButton>}
+ */
+export const KeepsFocus = {
+  args: { onClick: fn(() => new Promise(resolve => setTimeout(resolve, 50))) },
+  play: async ({ args, canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Retry' });
+    button.focus();
+    for (const times of [1, 2]) {
+      await userEvent.keyboard('{Enter}{Enter}');
+      await expect(button).toHaveAttribute('aria-busy', 'true');
+      await expect(button).toHaveFocus();
+      await waitFor(() => expect(button).not.toHaveAttribute('aria-busy'));
+      await expect(button).toHaveFocus();
+      // The second press fell into the busy time and did nothing.
+      await expect(args.onClick).toHaveBeenCalledTimes(times);
+    }
+  },
+};
+
+/** Rows that move and go, as a queue's do after each action. */
+const Rows = () => {
+  useKeepFocus();
+  const [rows, setRows] = useState(['Build', 'Review', 'Deploy']);
+  /** @param {string} row - The row to move */
+  const down = row => {
+    const index = rows.indexOf(row);
+    const next = rows.toSpliced(index, 1);
+    setRows(next.toSpliced(index + 1, 0, row));
+  };
+  return html`<ul class="stack">
+    ${rows.map(
+      row =>
+        html`<li key=${row} class="row">
+          ${row}
+          <${ActionButton}
+            class="small"
+            label=${`Move down: ${row}`}
+            onClick=${() => down(row)}
+            >Move down<//
+          >
+          <${ActionButton}
+            class="small"
+            label=${`Remove ${row}`}
+            onClick=${() => setRows(rows.filter(other => other !== row))}
+            >Remove<//
+          >
+        </li>`
+    )}
+  </ul>`;
+};
+
+/**
+ * Focus stays with a row that moves, so Enter can move it on, and goes to the
+ * same button of the next row when its own is gone.
+ *
+ * @type {StoryObj<typeof ActionButton>}
+ */
+export const InRowsThatMove = {
+  render: () => html`<${Rows} />`,
+  play: async ({ canvas }) => {
+    const down = canvas.getByRole('button', { name: 'Move down: Build' });
+    down.focus();
+    for (const order of [
+      ['Review', 'Build', 'Deploy'],
+      ['Review', 'Deploy', 'Build'],
+    ]) {
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() =>
+        expect(
+          canvas
+            .getAllByRole('listitem')
+            .map(item => item.firstChild?.textContent?.trim())
+        ).toEqual(order)
+      );
+      await waitFor(() => expect(down).toHaveFocus());
+    }
+    canvas.getByRole('button', { name: 'Remove Review' }).focus();
+    for (const next of ['Remove Deploy', 'Remove Build']) {
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() =>
+        expect(canvas.getByRole('button', { name: next })).toHaveFocus()
+      );
+    }
+  },
+};
+
+/**
+ * A main button keeps its look while it works, whichever kind it is.
+ *
+ * @type {StoryObj<typeof ActionButton>}
+ */
+export const BusyMainButton = {
+  render: () =>
+    html`<div class="row">
+      <button type="button" class="primary">At rest</button>
+      <${ActionButton} class="primary" onClick=${() => new Promise(() => {})}
+        >Action<//
+      >
+      <${SubmitButton} busy>Submit<//>
+    </div>`,
+  play: async ({ canvas }) => {
+    const action = canvas.getByRole('button', { name: 'Action' });
+    action.click();
+    await waitFor(() => expect(action).toHaveAttribute('aria-busy', 'true'));
+    const rest = getComputedStyle(
+      canvas.getByRole('button', { name: 'At rest' })
+    );
+    for (const name of ['Action', 'Submit']) {
+      const style = getComputedStyle(canvas.getByRole('button', { name }));
+      await expect(style.opacity).toBe('1');
+      await expect(style.color).toBe(rest.color);
+      await expect(style.backgroundColor).toBe(rest.backgroundColor);
+    }
   },
 };

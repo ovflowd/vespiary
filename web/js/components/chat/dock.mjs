@@ -15,6 +15,7 @@ import {
   markChatRead,
   toggleChat,
 } from '../../lib/chat.mjs';
+import { useMedia } from '../../lib/hooks.mjs';
 import { requestDraft } from '../../lib/request-drafts.mjs';
 
 /**
@@ -203,24 +204,7 @@ export const useChat = available => {
  *
  * @returns {boolean} True below 760 px
  */
-export const useNarrow = () => {
-  const query = '(width < 760px)';
-  const [narrow, setNarrow] = useState(
-    () => typeof matchMedia === 'function' && matchMedia(query).matches
-  );
-
-  useEffect(() => {
-    const list = matchMedia(query);
-    /** Follows the window's width. */
-    const change = () => setNarrow(list.matches);
-
-    list.addEventListener('change', change);
-
-    return () => list.removeEventListener('change', change);
-  }, []);
-
-  return narrow;
-};
+export const useNarrow = () => useMedia('(width < 760px)');
 
 /**
  * Keeps the dock mounted through its exit transition, if motion is enabled.

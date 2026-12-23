@@ -7,6 +7,11 @@ const choices = [
   { value: 'allow', label: 'Allow' },
   { value: 'deny', label: 'Deny' },
 ];
+/** @param {string} policy - A tool's approval rule
+ * @returns {string} The rule in words */
+export const policyText = policy =>
+  choices.find(choice => choice.value === policy)?.label ?? policy;
+
 /** @param {{initial:any,apply:(input:any)=>void}} props - Reviewed declaration */
 export const Policies = ({ initial, apply }) => {
   const { action, edit, conflict } = useCatalogDraft(initial);

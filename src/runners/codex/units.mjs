@@ -42,17 +42,20 @@ const instanceLines = manifest => {
 };
 
 /**
- * The line that copies the config.toml the daemon wrote into CODEX_HOME on
- * every start, so nothing a session wrote there outlives a restart.
+ * The lines that make CODEX_HOME, as the instance's user in its own home,
+ * and copy the config.toml the daemon wrote into it on every start.
  *
  * @param {CodexManifest} manifest - The install
  * @param {string} [prefix] - `-` when a missing file may be ignored
- * @returns {string} The line
+ * @returns {string[]} The lines
  */
 const installConfig = (manifest, prefix = '') => {
   const { root } = codexLayout(manifest);
 
-  return `ExecStartPre=${prefix}/usr/bin/install -m 0600 -- ${root}/config/%i/config.toml ${root}/home/%i/.codex/config.toml`;
+  return [
+    `ExecStartPre=/usr/bin/install -d -m 0700 -- ${root}/home/%i/.codex`,
+    `ExecStartPre=${prefix}/usr/bin/install -m 0600 -- ${root}/config/%i/config.toml ${root}/home/%i/.codex/config.toml`,
+  ];
 };
 
 /**
@@ -90,7 +93,7 @@ export const renderCodexUnit = (manifest, limits) => {
     // command, root's included. The flags reach Codex through codex-run.
     `EnvironmentFile=-${CODEX_CREDENTIALS_DIR}/%i.env`,
     `ExecStartPre=+${layout.binDir}/codex-credential %i`,
-    installConfig(manifest),
+    ...installConfig(manifest),
     // The status reader trusts only what follows the newest marker.
     `ExecStartPre=/bin/echo ${START_MARKER}`,
     `ExecStart=${layout.binDir}/codex-run %i`,
@@ -111,9 +114,18 @@ export const renderCodexUnit = (manifest, limits) => {
 };
 
 /**
+ * A drop-in on an instance user's `user-<uid>.slice`, where a service
+ * manager of its own would run, outside the units.
+ *
+ * @returns {string} The drop-in
+ */
+export const renderCodexUserSliceDropIn = () =>
+  ['[Slice]', METADATA_DENY, ''].join('\n');
+
+/**
  * `vespiary-codex-pair@.service`: asks the running server of an instance for
  * a short-lived manual pairing code. Its output goes to a file only the
- * daemon can read, which deletes it at once.
+ * daemon can read, which empties it at once.
  *
  * @param {CodexManifest} manifest - The install
  * @returns {string} The unit
@@ -163,7 +175,7 @@ export const renderCodexLoginUnit = manifest => {
     '[Service]',
     'Type=exec',
     ...instanceLines(manifest),
-    installConfig(manifest, '-'),
+    ...installConfig(manifest, '-'),
     `ExecStart=${layout.binary} login --device-auth`,
     `StandardOutput=truncate:${layout.outDir}/login-%i.txt`,
     'StandardError=inherit',

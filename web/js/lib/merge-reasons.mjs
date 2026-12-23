@@ -38,6 +38,35 @@ const failures = [
     'Conflicts with the target branch. Queue a fix, or remove it.',
   ],
   [
+    /^New failures in checks (.+?)\. The target itself fails checks (.+?), which[^]*/,
+    'The target branch itself fails checks $2. Fix them there, then retry. This work also fails checks $1.',
+  ],
+  [
+    /^The target itself fails checks (\d+), which[^]*/,
+    'Check $1 already fails on the target branch. Fix it there, then retry.',
+  ],
+  [
+    /^The target itself fails checks (.+?), which[^]*/,
+    'Checks $1 already fail on the target branch. Fix them there, then retry.',
+  ],
+  [/^Checks could not run\. ([^]+?)\.?$/, '$1, then retry.'],
+  [
+    /^(.+) lost its connection$/,
+    '$1 lost its connection. Check the node, then retry.',
+  ],
+  [
+    /^Git cannot run in its sandbox: [^]*/,
+    'Git cannot run in its sandbox where the merge queue runs. Follow the alert of that node, then retry.',
+  ],
+  [
+    /^(?:git \S+ failed: [^]*)?(?:ENOSPC\b|No space left on device)[^]*/,
+    'The disk where the merge queue runs is full. Free up space there, then retry.',
+  ],
+  [
+    /^lease expired: node .*stopped heartbeating$/,
+    'A node lost its connection. Check your nodes, then retry.',
+  ],
+  [
     /^New failures in checks (\d+)$/,
     'New failures in check $1. Open the candidate log, then queue a fix.',
   ],
@@ -58,7 +87,10 @@ const failures = [
     /^Base Required CI failed: /,
     'Required CI fails on the target branch. Repair it, then retry. Failed: ',
   ],
-  [/^Required CI failed: /, 'Required CI failed. Failed: '],
+  [
+    /^Required CI failed: /,
+    'Required CI failed. Fix it or run it again, then retry. Failed: ',
+  ],
   [
     /^Cannot establish the reviewed range[\s\S]*/,
     'The queue cannot tell which commits were reviewed. Queue a fix, or request a new review of the complete change.',
@@ -99,8 +131,14 @@ const failures = [
     /^Unknown landing outcome[\s\S]*/,
     'The queue could not tell whether this landed. Check the remote history before anything else lands.',
   ],
-  [/^BLOCKER\b:?\s*/, 'The integration agent stopped: '],
-  [/^Integration failed$/, 'The integration failed. Open its log.'],
+  [
+    /^BLOCKER\b:?\s*/,
+    'The integration agent stopped. Queue a fix, or remove it. Reason: ',
+  ],
+  [
+    /^Integration failed$/,
+    'The integration failed. Open its log, then retry or remove it.',
+  ],
 ];
 
 /** Why the queue itself dropped an entry.
@@ -108,6 +146,7 @@ const failures = [
 const drops = [
   [/^Review no longer covers this head/, 'the work changed after its review'],
   [/^Review older than (\d+) days/, 'its review was older than $1 days'],
+  [/^Failed for more than (\d+) hours/, 'it had failed for over $1 hours'],
   [/^Reviewed branch moved/, 'its branch changed after the review'],
   [/^Source branch deleted/, 'its branch was deleted'],
   [/^job \S+ not found/, 'its job was deleted'],
@@ -149,6 +188,44 @@ export const plainReason = reason => {
   return translate(failures, text) ?? text;
 };
 
+/** The server refuses to retry an entry until its fix failed or was cancelled.
+ * @param {any} e - Queue entry
+ * @returns {boolean} Whether a fix stands in for it */
+export const beingFixed = ({ work }) =>
+  work?.kind === 'fixReview' ||
+  (work?.kind === 'fix' && !['failed', 'cancelled'].includes(work.state));
+
+/** What a Git host out of reach leaves behind. */
+const network =
+  /git (?:transport|fetch) failed|branch protection|did not answer|HTTP (?:408|429|5\d\d)|ECONNRESET|ETIMEDOUT|could not resolve host|timed out|connection reset/i;
+const nextStep = /, then retry$|\. (?:Choose|Retry) /;
+
+/** @param {any} e - Failed entry
+ * @param {string} text - What went wrong
+ * @returns {string} What to do about it, unless the text already says so */
+const adviceOn = (e, text) => {
+  if (nextStep.test(text)) {
+    return '';
+  }
+  return e.needsPerson && network.test(text)
+    ? ' Retry when the Git host answers again.'
+    : ' Open its log, then retry or remove it.';
+};
+
+/** Unknown failures get a next step too. Once there is a fix, its state says what
+ * to do.
+ * @param {any} e - Failed entry
+ * @returns {string} What went wrong and one thing to do */
+const failedReason = e => {
+  const text = bareReason(e.reason) || 'It failed without a reason';
+  const known = translate(failures, text);
+  if (['fix', 'fixReview'].includes(e.work?.kind)) {
+    return known?.split(/(?<=\.) (?=[A-Z])/)[0] ?? text;
+  }
+  const plain = text.replace(/[.\s]+$/, '');
+  return known ?? `${plain}.${adviceOn(e, plain)}`;
+};
+
 /** @param {string} [reason] - Stored reason of a retirement
  * @returns {string} Why the queue dropped the entry, to follow a colon */
 export const dropReason = reason => {
@@ -179,16 +256,15 @@ const waitReason = (e, entries) => {
 };
 
 /** @param {any} e - Entry that has not retired
- * @param {Map<string,any>} [entries] - The lane by ID
- * @returns {string} What happens now or what went wrong */
-export const statusReason = (e, entries = new Map()) => {
-  if (['unknown: verify', 'needs verification'].includes(e.state)) {
-    return 'The queue could not tell whether this landed. Check the remote history before anything else lands.';
+ * @returns {string|undefined} What the queue does with it now. Its job says so itself */
+const stepReason = e => {
+  if (e.stackedOn && !e.leader) {
+    return;
   }
-  if (e.state === 'needs decision') {
-    return 'Waiting for an owner to approve landing';
+  if (e.state === 'repairing' && e.work) {
+    return bareReason(e.gate?.failure ?? e.reason);
   }
-  const steps = /** @type {Record<string,string>} */ ({
+  const step = /** @type {Record<string,string>} */ ({
     rebasing: `Rebuilding on ${e.target}`,
     checking: 'Running checks',
     approved: 'Approved, about to land',
@@ -197,18 +273,32 @@ export const statusReason = (e, entries = new Map()) => {
       e.gate?.stage === 'reviewing'
         ? 'Reviewing the check repair'
         : 'Repairing failed checks',
-  });
-  if (steps[e.state] && (!e.stackedOn || e.leader)) {
-    return steps[e.state];
-  }
-  return e.reason ? plainReason(e.reason) : waitReason(e, entries);
+  })[e.state];
+  return step && (e.work ? '' : step);
 };
 
-/** Audit actions that retire an entry, by the state they leave. The queue
- * records none for work it finds on the target.
+/** @param {any} e - Entry that has not retired
+ * @param {Map<string,any>} [entries] - The lane by ID
+ * @returns {string} What happens now or what went wrong */
+export const statusReason = (e, entries = new Map()) => {
+  if (['unknown: verify', 'needs verification'].includes(e.state)) {
+    return 'The queue could not tell whether this landed. Check the remote history before anything else lands.';
+  }
+  if (e.state === 'needs decision') {
+    return e.landingDenied ?? 'Waiting for an owner to approve landing';
+  }
+  if (e.state === 'failed') {
+    return failedReason(e);
+  }
+  return (
+    stepReason(e) ?? (e.reason ? plainReason(e.reason) : waitReason(e, entries))
+  );
+};
+/** Audit actions that retire an entry, by the state they leave.
  * @type {Record<string,string>} */
 export const retiringActions = {
   landed: 'merge.landed',
+  'landed-equivalent': 'merge.landed-equivalent',
   removed: 'merge.remove',
   retired: 'merge.retired',
   superseded: 'merge.superseded',
@@ -241,13 +331,14 @@ export const retirements = (audit, lane) => {
   );
 };
 
-/** Newest first. Without a recorded time the review is the closest one known.
+/** Newest first. Older entries have neither an audit record nor a stored time,
+ * so the review is the closest one known.
  * @param {any[]} entries - Retired entries
  * @param {ReturnType<typeof retirements>} records - When they retired
  * @returns {any[]} Sorted copy */
 export const newestFirst = (entries, records) => {
   /** @param {any} e - Retired entry */
-  const at = e => records.get(e.id)?.at ?? e.reviewedAt ?? 0;
+  const at = e => records.get(e.id)?.at ?? e.leftAt ?? e.reviewedAt ?? 0;
   return entries.toSorted((a, b) => at(b) - at(a));
 };
 
@@ -262,7 +353,7 @@ export const retirement = e => {
       return {
         label: 'Already landed',
         tone: 'ok',
-        why: `${e.target} already had this change`,
+        why: `Already on ${e.target}`,
       };
     case 'superseded':
       return { label: 'Replaced', tone: 'neutral', why: 'By' };

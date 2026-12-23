@@ -71,6 +71,11 @@ const settingsOver = client => ({
    * @returns {Promise<any>} The stored section
    */
   update: (section, patch) => client.patch(`/settings/${enc(section)}`, patch),
+  /**
+   * Writes a batch of merge patches.
+   * @param {Record<string, unknown>} patches - Patches by section
+   */
+  updateMany: patches => client.patch('/settings', patches),
 });
 
 /**
@@ -129,9 +134,9 @@ export const createApiServices = (client, reviewed = new Map()) => ({
      * @param {any} options - Request options
      */
     patch: async (path, body, options) => {
-      const entries = settingsConnections({
-        [path.split('/').at(-1) ?? '']: body,
-      });
+      const entries = settingsConnections(
+        path === '/settings' ? body : { [path.split('/').at(-1) ?? '']: body }
+      );
       const reviews = new Map();
       for (const { kind } of entries) {
         const receipt = reviewed.get(kind);

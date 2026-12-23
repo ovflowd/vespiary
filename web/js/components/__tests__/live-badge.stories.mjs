@@ -14,28 +14,20 @@ export default {
 
 /**
  * The stream is open: the dot pulses gently, and stands still when the
- * system asks for reduced motion. It reads as a plain label, not underlined
- * like a link, and still names its tooltip as its description.
+ * system asks for reduced motion. It looks like every other badge, and is
+ * text: the keyboard has nothing to do there.
  *
  * @type {StoryObj<typeof LiveBadge>}
  */
 export const Live = {
   play: async ({ canvasElement }) => {
-    const indicator = /** @type {HTMLElement} */ (
-      canvasElement.querySelector('.live-indicator')
+    const badge = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.badge')
     );
-    await expect(getComputedStyle(indicator).textDecorationLine).toBe('none');
-    await expect(getComputedStyle(indicator).textTransform).not.toBe(
-      'uppercase'
-    );
-    await expect(indicator).toHaveTextContent('Live');
-    const tip = /** @type {HTMLElement} */ (
-      canvasElement.querySelector('[role="tooltip"]')
-    );
-    await expect(indicator).toHaveAttribute('aria-describedby', tip.id);
-    await expect(indicator).toHaveAccessibleDescription(
-      /appear as they happen/
-    );
+    await expect(badge.tagName).toBe('SPAN');
+    await expect(badge.tabIndex).toBe(-1);
+    await expect(getComputedStyle(badge).textDecorationLine).toBe('none');
+    await expect(badge).toHaveTextContent(/^Live\. .+appear as they happen/);
   },
 };
 
@@ -44,19 +36,18 @@ export const Reconnecting = { args: { state: 'connecting' } };
 
 /**
  * The browser gave up on the stream until its next retry: a hollow dot, and
- * the sidebar's word for it. The keyboard reaches what that means.
+ * the sidebar's word for it. A pointer or a tap shows what that means.
  *
  * @type {StoryObj<typeof LiveBadge>}
  */
 export const Offline = {
   args: { state: 'offline' },
   play: async ({ canvasElement }) => {
-    const indicator = /** @type {HTMLElement} */ (
-      canvasElement.querySelector('.live-indicator')
+    const badge = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.badge')
     );
-    await expect(indicator).toHaveTextContent('Offline');
-    await userEvent.tab();
-    await expect(indicator).toHaveFocus();
+    await expect(badge).toHaveTextContent(/^Offline/);
+    await userEvent.hover(badge);
     const tip = /** @type {HTMLElement} */ (
       canvasElement.querySelector('[role="tooltip"]')
     );

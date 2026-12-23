@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+
 import { classes, html } from '../lib/html.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -46,12 +48,32 @@ export const crossfade = element => () => {
   });
 };
 
+/** The placeholder that speaks, while it is on screen.
+ * @type {HTMLElement | null} */
+let speaker = null;
+
 /**
- * Keep the live region outside the busy subtree so its announcement isn't deferred.
+ * Keep the live region outside the busy subtree so its announcement isn't
+ * deferred. The first placeholder on screen speaks for those that join it, or
+ * a page with twenty of them would say "Loading" twenty times.
  * @param {{label:string}} props - What is loading
  */
-export const LoadingStatus = ({ label }) =>
-  label && html`<span class="sr-only" role="status">${label}</span>`;
+export const LoadingStatus = ({ label }) => {
+  const own = useRef(/** @type {HTMLElement | null} */ (null));
+  const [speaks, setSpeaks] = useState(false);
+  useLayoutEffect(() => {
+    if (label && !speaker?.isConnected) {
+      speaker = own.current;
+      setSpeaks(true);
+    }
+  }, [label]);
+  return (
+    label &&
+    html`<span ref=${own} class="sr-only" role=${speaks ? 'status' : undefined}
+      >${speaks && label}</span
+    >`
+  );
+};
 
 /** @param {Placeholder} props - Lines of text in an otherwise available section */
 export const SkeletonText = ({ count = 3, label = 'Loading' }) =>

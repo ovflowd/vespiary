@@ -42,7 +42,7 @@ export async function reviewMetrics(deps, projects) {
     items: items.filter(
       item =>
         waiting.includes(item.status) ||
-        ['stuck', 'fix failed', 'review cancelled'].includes(item.status)
+        ['stuck', 'fix failed'].includes(item.status)
     ),
     stuck: items.filter(item =>
       ['stuck', 'needs owner', 'needs owner decision', 'fix failed'].includes(

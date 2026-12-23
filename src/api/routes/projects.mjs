@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
+import { installCommand } from '#git/install-command.mjs';
 import { withCi } from '#services/ci.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
@@ -99,7 +100,8 @@ const getProject = async (ctx, request) => {
 
   const project = await visibleProject(ctx.services, authOf(request), id);
   const mains = await ctx.services.ci.mains(project.id);
-  return withCi(project, mains);
+  const install = await installCommand(ctx, project);
+  return { ...withCi(project, mains), installCommand: install };
 };
 
 /**

@@ -1,9 +1,7 @@
 import { ActionButton } from '../../components/buttons.mjs';
-import { CliCommands } from '../../components/cli-commands.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Tooltip } from '../../components/tooltip.mjs';
 import { Badge, Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -32,10 +30,8 @@ export const SignerState = ({ data }) =>
   html`<${KeyValues}>
     <${Entry} term="Signing">
       ${data.enabled ? html`<${Badge} tone="ok">On<//>` : html`<${Badge} tone="neutral">Off<//>`}
-      <${Tooltip} content="The executor.signing setting" toggleOnClick=${false}
-        ><a class="setting-link" href=${href('/settings/executor')}
-          ><${Icon} name="settings" />Change in settings</a
-        ><//
+      <a class="setting-link" href=${href('/settings/executor')}
+        ><${Icon} name="settings" />Change in settings</a
       >
     <//>
     <${Entry} term="Signer">
@@ -68,7 +64,9 @@ export const SignerPanel = () => {
   return html`<div class="stack">
     <${Card}
       title="Commit signer"
-      actions=${html`<${CliCommands} commands=${['vespiary signer status']} />`}
+      actions=${html`<${ActionButton} class="small" onClick=${signer.reload}
+        ><${Icon} name="refresh" />Check again<//
+      >`}
     >
       <p class="muted">
         Profiles set to sign with the commit signer use it on each node. It
@@ -76,11 +74,6 @@ export const SignerPanel = () => {
       </p>
       <${ErrorNotice} error=${signer.error} retry=${signer.reload} />
       ${state}
-      <div class="row end">
-        <${ActionButton} class="small" onClick=${signer.reload}
-          ><${Icon} name="refresh" />Check again<//
-        >
-      </div>
     <//>
   </div>`;
 };

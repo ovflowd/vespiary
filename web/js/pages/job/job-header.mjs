@@ -41,7 +41,7 @@ export const JobHeader = ({
       </span>
     </nav>
     <${Tooltip} content=${shortened ? job.title : undefined}>
-      <h1 id=${titleId} tabindex=${shortened ? 0 : -1}>${title}</h1>
+      <h1 id=${titleId} tabindex="-1">${title}</h1>
     <//>
     <${HeaderRelations} key=${job.id} job=${job} />
     <div class="job-header-actions control-row" data-size="small">

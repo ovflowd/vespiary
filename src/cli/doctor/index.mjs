@@ -5,6 +5,7 @@ import { jobTotal } from '#executor/capacity.mjs';
 
 import { advisoriesCheck } from './advisories.mjs';
 import { agentChecks, reportedAgentChecks } from './agents.mjs';
+import { cloudMetadataCheck } from './cloud-metadata.mjs';
 import { resolveEnvironment } from './daemon-environment.mjs';
 import { daemonChecks } from './daemon.mjs';
 import { desktopChecks } from './desktop.mjs';
@@ -85,7 +86,7 @@ const agentsFor = async (daemon, environment, capacity) => {
 
 /**
  * The checks of what jobs need on this machine: the agent CLIs, Codex's
- * sandbox and the GPU.
+ * sandbox, the GPU, and names without a cloud's metadata service.
  *
  * @param {DaemonState} daemon - What the daemon answered
  * @param {DoctorEnvironment} environment - What the local checks use
@@ -102,8 +103,9 @@ const jobChecks = async (daemon, environment) => {
     capacity,
   });
   const gpu = await gpuCheck({ config, env });
+  const metadata = await cloudMetadataCheck({ env });
 
-  const checks = [...agents, sandbox, gpu];
+  const checks = [...agents, sandbox, gpu, metadata];
   if (daemon.settings?.executor?.limits) {
     const check = await limitsCheck(
       daemon.settings.executor,
@@ -179,7 +181,7 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
   if (desktop) {
     return desktop;
   }
-  const tools = await toolChecks(environment.env);
+  const tools = await toolChecks(environment.env, config);
   const gate = await checkDeployed(config, home, env, daemon.environment);
   const updates = await systemUpdatesCheck({
     home: config?.home ?? null,

@@ -12,7 +12,7 @@ import {
 import {
   ModelCard,
   RUNTIME_LABELS,
-  modelNodeLabel,
+  nodeLabels,
   FITS,
 } from '../../components/model-catalogue.mjs';
 import { InstalledModels } from '../../components/model-inventory.mjs';
@@ -93,13 +93,14 @@ const useForSwarm = async (nodes, runtime, model) => {
  * Removes a model from a node, once confirmed.
  *
  * @param {any} entry - The node's answer
+ * @param {any[]} nodes - Every node's answer
  * @param {()=>Promise<void>} reload - Refreshes the list
  * @returns {(runtime: string, model: any) => Promise<void>} The remover
  */
-const remover = (entry, reload) => async (runtime, model) => {
+const remover = (entry, nodes, reload) => async (runtime, model) => {
   const sure = await confirmAction({
     title: `Remove ${model.name}?`,
-    body: `It is deleted from ${modelNodeLabel(entry.node)}. Jobs that ask for it fail until it is pulled again.`,
+    body: `It is deleted from ${nodeLabels(nodes)(entry.node)}. Jobs that ask for it fail until it is pulled again.`,
     confirmLabel: 'Remove',
     danger: true,
   });
@@ -159,7 +160,7 @@ const FILTERS = {
 const installer = (node, model, reload) => async variant => {
   const sure = await confirmAction({
     title: `Install ${variant.id}?`,
-    body: `Download ${bytes(variant.sizeBytes)} to ${node.node.name} (${node.node.id}).`,
+    body: `Download ${bytes(variant.sizeBytes)} to ${node.node.name}.`,
     confirmLabel: 'Install',
   });
   if (!sure) {
@@ -185,13 +186,10 @@ const NodeSelector = ({ reachable, node, variant }) => {
   const options = node
     ? []
     : [{ value: '', label: 'Target unavailable. Choose a node' }];
+  const nameOf = nodeLabels(reachable);
   for (const entry of reachable) {
-    const { id, name } = entry.node;
-    const label = reachable.some(
-      other => other !== entry && other.node.name === name
-    )
-      ? modelNodeLabel(entry.node)
-      : name;
+    const { id } = entry.node;
+    const label = nameOf(entry.node);
     const fit = variant?.fits?.find(
       (/** @type {any} */ row) => row.nodeId === id
     );
@@ -264,7 +262,7 @@ const Catalogue = ({ nodes, reload, name }) => {
                       onInstall=${isAdmin() && node ? installer(node, model, reload) : undefined}
                       installOn=${isAdmin() ? (/** @type {any} */ entry, /** @type {any} */ variant) => installer(entry, model, reload)(variant) : undefined}
                       inventory=${familyNodes(model, nodes)}
-                      remove=${isAdmin() ? (/** @type {any} */ entry) => remover(entry, reload) : undefined}
+                      remove=${isAdmin() ? (/** @type {any} */ entry) => remover(entry, nodes, reload) : undefined}
                     />`
                   : null
               }
@@ -357,7 +355,7 @@ const PullErrors = ({ nodes, fresh }) =>
       html`<${ErrorNotice}
         key=${entry.node.id}
         error=${fresh[entry.node.id]?.error}
-        title=${`Retrying pull progress on ${modelNodeLabel(entry.node)}`}
+        title=${`Retrying pull progress on ${nodeLabels(nodes)(entry.node)}`}
       />`
   );
 
@@ -418,7 +416,7 @@ export const ModelsPanel = ({ name }) => {
         />
       <//>`
     }
-    ${dialog && html`<${ModelAction} ...${{ ...dialog, nodes, nodeId, reload }} close=${() => show(null)} remove=${(/** @type {any} */ entry, /** @type {InventoryRow} */ row) => remover(entry, reload)(row.runtime, row)} />`}
+    ${dialog && html`<${ModelAction} ...${{ ...dialog, nodes, nodeId, reload }} close=${() => show(null)} remove=${(/** @type {any} */ entry, /** @type {InventoryRow} */ row) => remover(entry, nodes, reload)(row.runtime, row)} />`}
     <section class="stack" aria-label="Catalogue">
       ${!name && html`<h2 tabindex="-1" ref=${library}>Model library</h2>`}
       <${Catalogue} nodes=${nodes} reload=${reload} name=${name} />

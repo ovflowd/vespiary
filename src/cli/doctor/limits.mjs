@@ -2,6 +2,7 @@ import { minimalEnv } from '#core/process.mjs';
 import {
   configured,
   installed,
+  protectsWrappers,
   supportedProperties,
 } from '#executor/controls.mjs';
 import { withUserRuntimeDir } from '#executor/launcher.mjs';
@@ -32,6 +33,12 @@ export const limitsCheck = async (executor, isolated, env) => {
         actual
           ? 'Installed agent limits differ from settings. Service reinstall needed.'
           : 'Cannot verify installed agent limits. Check systemd and reinstall the service if needed.'
+      );
+    }
+    const current = await protectsWrappers();
+    if (current === false) {
+      warnings.push(
+        'The installed agent unit is from 0.3.0-rc.5 or earlier, which protects jobs less well from each other. Run vespiary install service again as root, with the same --home, --user and --config as before, then restart Vespiary.'
       );
     }
   } else if (executor.launcher !== 'detached' && process.platform === 'linux') {

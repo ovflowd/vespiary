@@ -199,3 +199,10 @@ export const SYSTEM_UPDATE_TIMEOUT_MS = 35 * 60_000;
  * gives up on it and takes the node back into service.
  */
 export const SYSTEM_UPDATE_WAIT_MS = SYSTEM_UPDATE_TIMEOUT_MS + 2 * 60_000;
+
+/** What stands before npm in a command for root. */
+export const ROOT_RUNS = Object.freeze([
+  'sudo',
+  'env',
+  'NODE_DISABLE_COMPILE_CACHE=1',
+]);

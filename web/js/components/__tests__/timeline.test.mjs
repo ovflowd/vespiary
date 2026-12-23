@@ -180,19 +180,29 @@ describe('LiveBadge', () => {
   it("says the state of the stream in the sidebar's words, not by its dot alone", () => {
     const said = ['open', 'connecting', 'offline'].map(state => {
       const tree = expand(LiveBadge({ state: /** @type {any} */ (state) }));
-      const [button] = [tree.props.children].flat();
-      return [button.type, button.props.class, text(button)];
+      const [badge] = [tree.props.children].flat();
+      const [word] = text(badge).trim().split(' .');
+      return [badge.type, badge.props.class, word];
     });
     assert.deepEqual(said, [
-      ['button', 'live-indicator open', 'Live'],
-      ['button', 'live-indicator connecting', 'Reconnecting…'],
-      ['button', 'live-indicator offline', 'Offline'],
+      ['span', 'badge live-badge ok', 'Live'],
+      ['span', 'badge live-badge warn', 'Reconnecting…'],
+      ['span', 'badge live-badge danger', 'Offline'],
     ]);
   });
 
-  it('explains the state in a tooltip, which a tap and the keyboard reach', () => {
+  it('explains the state in a tooltip, and to screen readers after it', () => {
     const tree = expand(LiveBadge({ state: 'offline' }));
     assert.equal(tree.type, Tooltip);
     assert.match(tree.props.content, /retries in a few seconds/);
+    const [badge] = [tree.props.children].flat();
+    assert.match(text(badge), /Offline.+retries in a few seconds/);
+  });
+
+  it('is a button only where it does something', () => {
+    const tree = expand(LiveBadge({ state: 'open', toggle: () => {} }));
+    const [button] = [tree.props.children].flat();
+    assert.equal(button.type, 'button');
+    assert.equal(button.props['aria-label'], 'Pause live updates');
   });
 });

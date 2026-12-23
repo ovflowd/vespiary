@@ -1,3 +1,4 @@
+import { ActionMenu } from '../../components/action-menu.mjs';
 import { ActionButton } from '../../components/buttons.mjs';
 import { GitGrantsPanel } from '../../components/git-grants-panel.mjs';
 import { Icon } from '../../components/icons.mjs';
@@ -46,6 +47,44 @@ const Avatar = ({ name }) =>
   >`;
 
 /**
+ * An account's test as a button, everything else in its menu.
+ *
+ * @param
+ * {{ account: any, onTest: (account: any) => Promise<void>, onRemove: (account: any) => Promise<void>, onVerify?:()=>Promise<void> }}
+ * props - The account and its actions
+ * @returns {Markup} The buttons
+ */
+const AccountActions = ({ account, onTest, onRemove, onVerify }) => {
+  const inspects =
+    !account.connection &&
+    onVerify &&
+    account.hostType !== 'generic' &&
+    ['token', 'oauth', 'github-app'].includes(account.method);
+
+  return html`<div class="row control-row end">
+    <${ActionButton}
+      class="small"
+      label=${`Test ${account.label}`}
+      onClick=${() => onTest(account)}
+      >Test<//
+    >
+    <${ActionMenu} label=${`More actions for ${account.label}`}>
+      ${
+        inspects &&
+        html`<${ActionButton} class="small ghost" onClick=${onVerify}
+          ><${Icon} name="key" />Inspect grants<//
+        >`
+      }
+      <${ActionButton}
+        class="small ghost danger"
+        onClick=${() => onRemove(account)}
+        ><${Icon} name="trash" />Remove<//
+      >
+    <//>
+  </div>`;
+};
+
+/**
  * One git account as a card: its login and host, how it signs in, whether
  * it is its host's default, its last test and expiry, and its buttons.
  *
@@ -64,7 +103,7 @@ export const AccountCard = ({
   const login = accountLogin(account);
 
   return html`<${ItemCard}
-    class="account-card"
+    class="account-card name-line"
     title=${html`<span
       id=${`git-accounts-${account.id}`}
       tabindex="-1"
@@ -89,15 +128,11 @@ export const AccountCard = ({
     ${account.connection && onVerify && onEdit ? html`<${GitGrantsPanel} account=${account} onVerify=${onVerify} onEdit=${onEdit} />` : null}
     <${GitLoginTool} method=${account.method} hostType=${account.hostType} />
     ${account.expiresAt ? html`<p class="muted small">Expires <${Time} at=${account.expiresAt} /></p>` : null}
-    <div class="row control-row end">
-      ${!account.connection && onVerify && account.hostType !== 'generic' && ['token', 'oauth', 'github-app'].includes(account.method) ? html`<${ActionButton} class="small" onClick=${onVerify}>Inspect grants<//>` : null}
-      <${ActionButton} class="small" onClick=${() => onTest(account)}>Test<//>
-      <${ActionButton}
-        class="small danger"
-        label=${`Remove ${account.label}`}
-        onClick=${() => onRemove(account)}
-        ><${Icon} name="trash" />Remove<//
-      >
-    </div>
+    <${AccountActions}
+      account=${account}
+      onTest=${onTest}
+      onRemove=${onRemove}
+      onVerify=${onVerify}
+    />
   <//>`;
 };

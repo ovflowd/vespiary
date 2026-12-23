@@ -54,7 +54,7 @@ export const ROOT_OPERATIONS = [
     tag: 'Health',
     summary: 'Read the Prometheus metrics',
     description:
-      'Needs a read token, except over the unix socket or straight from loopback: no `listen.trustProxy`, no forwarding header and a loopback `Host`. Any process on the host, agents included, can read it then. It holds counts and resource use, no secrets. Where it is open without a token, a person limited to some projects reads it too.',
+      'Needs a read token, except over the unix socket or straight from loopback: no `listen.trustProxy`, no public address in `instance.publicUrl` or `dashboard.origins`, no forwarding header and a loopback `Host`. Any process on the host, agents included, can read it then. It holds counts and resource use, no secrets. Where it is open without a token, a person limited to some projects reads it too.',
     roles: READ,
     projects: 'whole',
     loopback: true,

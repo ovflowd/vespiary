@@ -7,6 +7,7 @@ import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mj
 import { api } from '../../lib/api.mjs';
 import { fieldValue, putField } from '../../lib/draft-store.mjs';
 import { html } from '../../lib/html.mjs';
+import { settingName } from '../../lib/setting-names.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { ProjectPolicy } from '../../pages/settings/merge-project.mjs';
 import { ConfirmHost } from '../dialog.mjs';
@@ -51,33 +52,45 @@ export const Inherited = {
           ? Object.keys(field.properties).map(child => `${name}.${child}`)
           : [name]
     );
-    const controls = canvas.getAllByRole('button', {
-      name: /^Copy gitPolicy\./,
-    });
-    const names = controls.map(button => button.textContent?.trim());
-    await expect(names.toSorted()).toEqual(
-      keys.map(key => `Copy gitPolicy.${key}`).toSorted()
-    );
-    await expect(
-      canvas.getAllByRole('button', { name: /^Override / })
-    ).toHaveLength(keys.length);
+    const names = keys.map(key => settingName(`gitPolicy.${key}`));
+    for (const name of new Set(names)) {
+      const rows = canvas.getAllByRole('group', { name });
+      await expect(rows).toHaveLength(
+        names.filter(other => other === name).length
+      );
+    }
+    // Nothing is marked until it differs from the global defaults.
+    await expect(canvas.queryByText('Changed')).toBeNull();
+    await expect(canvasElement.textContent).not.toContain('gitPolicy.');
+    const draft = canvas.getByRole('switch', { name: 'Open as a draft' });
+    // Switched back, the project keeps its own value until it is reset.
+    await userEvent.click(draft);
+    await userEvent.click(draft);
+    await expect(draft).not.toBeChecked();
+    await expect(canvas.getByText('1 changed')).toBeVisible();
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Override Open as draft' })
+      canvas.getByRole('button', { name: 'Reset Open as a draft' })
     );
-    await userEvent.click(
-      canvas.getByRole('switch', { name: 'Open as draft' })
-    );
+    await expect(canvas.queryByText('Changed')).toBeNull();
+    await expect(canvas.queryByText('1 changed')).toBeNull();
+    await userEvent.click(draft);
+    await expect(draft).toBeChecked();
+    await expect(draft).toHaveFocus();
+    await expect(canvas.getByText('Changed')).toBeVisible();
+    await expect(canvas.getByText('1 changed')).toBeVisible();
     await userEvent.click(canvas.getByText(/Edit as JSON/));
     const text = canvas.getByLabelText('Git policy overrides');
     await expect(text).toHaveValue(
       JSON.stringify({ pullRequest: { draft: true } }, null, 2)
     );
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Clear overrides' })
-    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Reset all' }));
     await expect(text).toHaveValue('{}');
+    await expect(
+      canvas.getByRole('heading', { name: 'Git policy' })
+    ).toHaveFocus();
   },
 };
+/** @type {StoryObj<typeof GitPolicy>} */
 export const Overrides = {
   render: () =>
     html`<${Policy}
@@ -93,6 +106,42 @@ export const Overrides = {
         prePush: [{ command: ['npm', 'test'] }],
       }}
     />`,
+  play: async ({ canvas }) => {
+    /** @param {string} name - Button to press */
+    const press = name => userEvent.click(canvas.getByRole('button', { name }));
+    // Each button is replaced, so focus goes on to what took its place.
+    await press('Change Labels');
+    await expect(canvas.getByRole('textbox', { name: 'Labels' })).toHaveFocus();
+    await press('Reset Labels');
+    await expect(
+      canvas.getByRole('button', { name: 'Change Labels' })
+    ).toHaveFocus();
+    await press('Reset Merge method');
+    await expect(
+      canvas.getByRole('button', { name: 'Change Merge method' })
+    ).toHaveFocus();
+    await press('Change Merge method');
+    await expect(
+      canvas.getByRole('combobox', { name: 'Merge method' })
+    ).toHaveFocus();
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'Merge method' }),
+      'Fast-forward only'
+    );
+    await press('Remove rule 1');
+    await expect(
+      canvas.getByRole('button', { name: 'Add rule' })
+    ).toHaveFocus();
+    await press('Add rule');
+    await press('Add rule');
+    await press('Remove rule 1');
+    await expect(
+      within(canvas.getByRole('group', { name: 'Rule 1' })).getByRole(
+        'combobox',
+        { name: 'Job kind' }
+      )
+    ).toHaveFocus();
+  },
 };
 
 /** @type {StoryObj<typeof GitPolicy>} */
@@ -118,7 +167,7 @@ export const ClearOverridesPreservesUnfinishedJson = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByText(/Edit as JSON/));
     const json = canvas.getByLabelText('Git policy overrides');
-    const clear = canvas.getByRole('button', { name: 'Clear overrides' });
+    const clear = canvas.getByRole('button', { name: 'Reset all' });
     const unfinished = '{"pullRequest":{"template":"Review notes';
     await userEvent.clear(json);
     await userEvent.paste(unfinished);
@@ -184,9 +233,9 @@ const PolicyDraft = ({ id = 'advanced-policy', queue = false }) => {
 export const CompleteJsonAfterStructuredEdit = {
   render: () => html`<${PolicyDraft} id="complete-json-after-edit" />`,
   play: async ({ canvas }) => {
-    const hooks = within(canvas.getByRole('group', { name: 'Before push' }));
+    const hooks = within(canvas.getByRole('group', { name: 'Before a push' }));
     const command = within(
-      hooks.getByRole('group', { name: 'hook 1' })
+      hooks.getByRole('group', { name: 'Hook 1' })
     ).getByRole('textbox', { name: 'Command' });
     const candidate = JSON.stringify({
       ...policyWithLists,
@@ -203,20 +252,20 @@ export const CompleteJsonAfterStructuredEdit = {
     await expect(json).toHaveValue(candidate);
     await expect(command).toHaveValue('npm run lint --fix');
     await expect(
-      canvas.queryByRole('textbox', { name: 'Body template' })
+      canvas.queryByRole('textbox', { name: 'Description' })
     ).toBeNull();
 
     await userEvent.click(
       canvas.getByRole('button', { name: 'Apply JSON draft' })
     );
     await expect(
-      within(hooks.getByRole('group', { name: 'hook 1' })).getByRole(
+      within(hooks.getByRole('group', { name: 'Hook 1' })).getByRole(
         'textbox',
         { name: 'Command' }
       )
     ).toHaveValue('npm run lint');
     await expect(
-      canvas.getByRole('textbox', { name: 'Body template' })
+      canvas.getByRole('textbox', { name: 'Description' })
     ).toHaveValue('Review notes');
     await expect(
       canvas.queryByRole('button', { name: 'Apply JSON draft' })
@@ -228,10 +277,10 @@ export const CompleteJsonAfterStructuredEdit = {
 export const ResumeHookAfterCancelingJson = {
   render: () => html`<${PolicyDraft} id="resume-hook" />`,
   play: async ({ canvas }) => {
-    const hooks = within(canvas.getByRole('group', { name: 'Before push' }));
+    const hooks = within(canvas.getByRole('group', { name: 'Before a push' }));
     await userEvent.click(hooks.getByRole('button', { name: 'Add hook' }));
     const command = within(
-      hooks.getByRole('group', { name: 'hook 3' })
+      hooks.getByRole('group', { name: 'Hook 3' })
     ).getByRole('textbox', { name: 'Command' });
     await userEvent.type(command, '"npm');
 
@@ -243,7 +292,7 @@ export const ResumeHookAfterCancelingJson = {
     });
     await userEvent.clear(json);
     await userEvent.paste(candidate);
-    const confirmation = await canvas.findByRole('dialog');
+    const confirmation = await canvas.findByRole('alertdialog');
     const dialog = within(confirmation);
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(json).toHaveValue(candidate));
@@ -259,7 +308,7 @@ export const ResumeHookAfterCancelingJson = {
       'npm run check'
     );
     await expect(
-      canvas.getByRole('textbox', { name: 'Body template' })
+      canvas.getByRole('textbox', { name: 'Description' })
     ).toHaveValue('Review notes');
     await expect(
       canvas.queryByRole('button', { name: 'Apply JSON draft' })
@@ -287,7 +336,7 @@ function protectUnfinishedList({
       await userEvent.type(input, pending);
       const replace = settings.getByRole('button', { name: action });
       await userEvent.click(replace);
-      let confirmation = await canvas.findByRole('dialog');
+      let confirmation = await canvas.findByRole('alertdialog');
       let dialog = within(confirmation);
       await expect(dialog.getByRole('heading')).toHaveTextContent(
         'Replace lists with unfinished entries?'
@@ -297,7 +346,7 @@ function protectUnfinishedList({
         pending
       );
       await userEvent.click(replace);
-      confirmation = await canvas.findByRole('dialog');
+      confirmation = await canvas.findByRole('alertdialog');
       dialog = within(confirmation);
       await userEvent.click(
         dialog.getByRole('button', { name: 'Replace lists' })
@@ -316,29 +365,29 @@ function protectUnfinishedList({
 
 export const ClearQueueWithUnfinishedCheck = protectUnfinishedList({
   card: 'Merge queue',
-  action: 'Clear overrides',
+  action: 'Reset all',
   group: 'Check commands',
   field: 'check 1',
   pending: 'npm "unfinished',
-  override: 'Override Check commands',
+  override: 'Change Check commands',
 });
 
 export const ResetQueueWithUnfinishedBranch = protectUnfinishedList({
   card: 'Merge queue',
-  action: 'Reset Base branches to inherited',
+  action: 'Reset Base branches',
   group: 'Base branches',
   field: 'Base branches',
   pending: 'release/unfinished',
-  override: 'Override Base branches',
+  override: 'Change Base branches',
 });
 
 export const ResetGitPolicyWithUnfinishedReviewer = protectUnfinishedList({
   card: 'Git policy',
-  action: 'Reset Required reviewers by path to inherited',
-  group: 'Required reviewers by path',
+  action: 'Reset Reviewers by folder',
+  group: 'Reviewers by folder',
   field: 'Reviewers',
   pending: 'unfinished reviewer',
-  override: 'Override Required reviewers by path',
+  override: 'Change Reviewers by folder',
 });
 
 /** @type {StoryObj<typeof GitPolicy>} */
@@ -350,7 +399,7 @@ export const AdvancedPreservesUnfinishedLists = {
       canvas.getByRole('button', { name: 'Move hook 2 up' })
     );
     const beforePush = within(
-      canvas.getByRole('group', { name: 'Before push' })
+      canvas.getByRole('group', { name: 'Before a push' })
     );
     const cases = [
       {
@@ -368,7 +417,7 @@ export const AdvancedPreservesUnfinishedLists = {
         applied: 'npm run build',
       },
       {
-        find: () => canvas.getByRole('textbox', { name: 'Base branches' }),
+        find: () => canvas.getByRole('textbox', { name: 'Protected branches' }),
         suffix: 'unfinished branch',
         path: 'landing.baseBranches',
         replacement: ['release'],
@@ -377,7 +426,7 @@ export const AdvancedPreservesUnfinishedLists = {
       {
         find: () =>
           within(
-            canvas.getByRole('group', { name: 'reviewer group 1' })
+            canvas.getByRole('group', { name: 'Reviewer group 1' })
           ).getByRole('textbox', { name: 'Reviewers' }),
         suffix: 'unfinished reviewer',
         path: 'pullRequest.requiredReviewers',
@@ -406,7 +455,9 @@ export const AdvancedPreservesUnfinishedLists = {
     let accepted = { ...initial, retentionDays: 20 };
     await enter(JSON.stringify(accepted));
     await expect(
-      canvas.getByRole('spinbutton', { name: 'Keep landed branches for' })
+      canvas.getByRole('spinbutton', {
+        name: 'Keep landed branches for (days)',
+      })
     ).toHaveValue(20);
     await expect(
       canvas.queryByRole('button', { name: 'Discard invalid JSON' })
@@ -427,7 +478,7 @@ export const AdvancedPreservesUnfinishedLists = {
       );
       const next = putField(withTemplate, path, replacement);
       await enter(JSON.stringify(next));
-      let dialog = await canvas.findByRole('dialog');
+      let dialog = await canvas.findByRole('alertdialog');
       await userEvent.click(
         within(dialog).getByRole('button', { name: 'Cancel' })
       );
@@ -442,12 +493,12 @@ export const AdvancedPreservesUnfinishedLists = {
       await waitFor(() => expect(discard).not.toBeInTheDocument());
       await expect(json).toHaveValue(JSON.stringify(revised));
       await expect(
-        canvas.getByRole('textbox', { name: 'Body template' })
+        canvas.getByRole('textbox', { name: 'Description' })
       ).toHaveValue(withTemplate.pullRequest.template);
       await expect(find()).toHaveValue(pending);
 
       await enter(JSON.stringify(next));
-      dialog = await canvas.findByRole('dialog');
+      dialog = await canvas.findByRole('alertdialog');
       await userEvent.click(
         within(dialog).getByRole('button', { name: 'Replace lists' })
       );

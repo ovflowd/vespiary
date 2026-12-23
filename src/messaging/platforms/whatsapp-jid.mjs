@@ -23,13 +23,28 @@ export const isPhoneJid = jid =>
   typeof jid === 'string' && jid.endsWith('@s.whatsapp.net');
 
 /**
+ * Whether a JID is a LID, WhatsApp's own id of an account.
+ *
+ * @param {string | null | undefined} jid - The JID
+ * @returns {boolean} True for `…@lid`
+ */
+export const isLidJid = jid => typeof jid === 'string' && jid.endsWith('@lid');
+
+/**
+ * The LID that a JID names, without a device suffix.
+ *
+ * @param {string | null | undefined} jid - The JID
+ * @returns {string} Such as `98765432101234@lid`, or an empty string
+ */
+export const lidOf = jid => (isLidJid(jid) ? `${userOf(jid)}@lid` : '');
+
+/**
  * Whether a chat JID is a private chat.
  *
  * @param {string} jid - The chat JID
  * @returns {boolean} True for a phone number or LID chat
  */
-export const isDmJid = jid =>
-  jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid');
+export const isDmJid = jid => isPhoneJid(jid) || isLidJid(jid);
 
 /**
  * Only the digits of a phone number.
@@ -38,6 +53,15 @@ export const isDmJid = jid =>
  * @returns {string} Its digits
  */
 export const digits = value => value.replaceAll(NON_DIGIT, '');
+
+/**
+ * The address of a person's identity. The digits of a LID look like a phone
+ * number, but it would be somebody else's.
+ *
+ * @param {string} id - A phone number in any format, or a LID
+ * @returns {string} The JID to write to
+ */
+export const jidOf = id => (isLidJid(id) ? id : `${digits(id)}@s.whatsapp.net`);
 
 /**
  * The content inside ephemeral, view-once and captioned-document wrappers.

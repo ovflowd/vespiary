@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, spyOn, within } from 'storybook/test';
+import { expect, spyOn, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -99,7 +99,9 @@ export const RouteNavigation = {
       });
       await expect(finding).toBeVisible();
       if (role === 'button') {
-        await expect(canvas.getByText('Dashboard · stale-write')).toBeVisible();
+        await expect(
+          canvas.getByText(/Dashboard · Overwritten change/)
+        ).toBeVisible();
       }
     }
   },
@@ -199,8 +201,8 @@ export const WideTableActions = {
     await expect(
       Number.parseFloat(getComputedStyle(links).columnGap)
     ).toBeGreaterThan(0);
-    const severity = actions.getByText('critical');
-    const category = actions.getByText('failing-check');
+    const severity = actions.getByText('Critical');
+    const category = actions.getByText('Failing check');
     await expect(
       Math.abs(
         severity.getBoundingClientRect().top -
@@ -211,12 +213,13 @@ export const WideTableActions = {
     await expect(row.getBoundingClientRect().height).toBeLessThan(
       viewport === 'large' ? 76 : 200
     );
+    const path = `${longFinding.location.file}:12`;
+    // Each name says which finding, so a list of buttons can be told apart.
     for (const name of [
-      'Fix with an agent',
-      'Export as issue',
-      'Dismiss',
-      'More actions',
-      'Details',
+      `Fix with an agent ${path}`,
+      `Dismiss ${path}`,
+      `More actions for ${path}`,
+      `Details of ${path}`,
     ]) {
       const button = actions.getByRole('button', { name });
       await expect(button).toBeVisible();
@@ -225,7 +228,6 @@ export const WideTableActions = {
       await expect(rect.right).toBeLessThanOrEqual(bounds.right);
     }
 
-    const path = `${longFinding.location.file}:12`;
     const location = actions.getByRole('link', { name: path });
     for (const [trigger, value] of /** @type {const} */ ([
       [title, longFinding.suggestion],
@@ -244,11 +246,22 @@ export const WideTableActions = {
       await userEvent.unhover(trigger);
     }
     await userEvent.click(
-      actions.getByRole('button', { name: 'More actions' })
+      actions.getByRole('button', { name: /^More actions/ })
     );
-    await expect(
-      actions.getByRole('link', { name: 'Open follow-up' })
-    ).toBeVisible();
+    const entries = [
+      actions.getByRole('link', { name: 'Open follow-up' }),
+      actions.getByRole('button', { name: 'Copy finding' }),
+      actions.getByRole('button', { name: 'Export as issue' }),
+    ];
+    const sizes = entries.map(entry => entry.getBoundingClientRect());
+    for (const [index, entry] of entries.entries()) {
+      await expect(entry).toBeVisible();
+      await expect(sizes[index].height).toBe(sizes[0].height);
+      const icon = entry.querySelector('svg')?.getBoundingClientRect();
+      await expect(icon?.left).toBe(
+        entries[0].querySelector('svg')?.getBoundingClientRect().left
+      );
+    }
   },
 };
 
@@ -285,9 +298,9 @@ export const Dismissed = {
       },
     ]),
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Closed (1)' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Closed' }));
     await expect(canvas.getByText('Already covered')).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Details' }));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details/ }));
     await expect(canvas.getByText(/Closed by/)).toBeVisible();
   },
 };
@@ -298,7 +311,7 @@ export const Exported = {
       { ...item, issueUrl: 'https://github.com/example/dashboard/issues/1' },
     ]),
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Exported (1)' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Exported' }));
     await expect(canvas.getByText('Exported issue')).toBeVisible();
   },
 };
@@ -353,7 +366,7 @@ export const DismissalDrafts = {
               .closest('tr');
         await userEvent.click(
           within(/** @type {HTMLElement} */ (container)).getByRole('button', {
-            description: 'Dismiss',
+            name: /^Dismiss/,
           })
         );
       };
@@ -366,6 +379,38 @@ export const DismissalDrafts = {
       await expect(reason()).toHaveValue(scenario);
       await userEvent.keyboard('{Escape}');
     }
+  },
+};
+
+/**
+ * The panel holds its field and gets out of the way of the rows below it.
+ *
+ * @type {import('@storybook/preact-vite').StoryObj}
+ */
+export const DismissPanel = {
+  render: Many.render,
+  play: async ({ canvas, userEvent }) => {
+    const button = canvas.getByRole('button', { name: 'Dismiss editor.mjs:1' });
+    await userEvent.click(button);
+    const field = canvas.getByRole('textbox', { name: 'Reason (optional)' });
+    const panel = /** @type {HTMLElement} */ (field.closest('.toggletip'));
+    await userEvent.click(field);
+    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+    await expect(panel.scrollLeft).toBe(0);
+    const [label] = /** @type {HTMLInputElement} */ (field).labels ?? [];
+    await expect(label.getBoundingClientRect().bottom).toBeLessThan(
+      field.getBoundingClientRect().top
+    );
+    await userEvent.tab();
+    await expect(
+      canvas.getByRole('button', { name: 'Dismiss finding' })
+    ).toHaveFocus();
+    await userEvent.tab();
+    await waitFor(() => expect(panel).not.toBeVisible());
+    await userEvent.click(button);
+    await expect(panel).toBeVisible();
+    await userEvent.click(button);
+    await expect(panel).not.toBeVisible();
   },
 };
 
@@ -397,9 +442,17 @@ export const Repeated = {
     ]),
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByText('2 findings')).toBeVisible();
+    // The button counts what it dismisses.
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Dismiss editor.mjs:12' })
+    );
+    await expect(
+      canvas.getByRole('button', { name: 'Dismiss 2' })
+    ).toBeVisible();
+    await userEvent.keyboard('{Escape}');
     await userEvent.click(canvas.getByLabelText('Select group editor.mjs:12'));
     await expect(canvas.getByText('2 selected')).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Details' }));
+    await userEvent.click(canvas.getByRole('button', { name: /^Details/ }));
     await expect(canvas.getByText(item.finding.suggestion)).toBeVisible();
     await userEvent.type(canvas.getByLabelText('Search'), 'retry');
     await expect(canvas.getByText('Recover changes on retry.')).toBeVisible();
@@ -440,7 +493,7 @@ export const ServerGroup = {
   },
   render: () => html`<${FollowupsPage} />`,
   play: async ({ canvas, userEvent }) => {
-    const button = await canvas.findByRole('button', { name: 'Details' });
+    const button = await canvas.findByRole('button', { name: /^Details/ });
     await expect(canvas.queryByText('Retry conflicted saves')).toBeNull();
     await userEvent.click(button);
     const title = await canvas.findByText('Retry conflicted saves');
@@ -492,11 +545,11 @@ function groupDismissalDraft(compact) {
         const target = await canvas.findByText(label);
         const row = /** @type {HTMLElement} */ (target.closest('tr'));
         await userEvent.click(
-          within(row).getByRole('button', { description: 'Dismiss' })
+          within(row).getByRole('button', { name: /^Dismiss/ })
         );
         return canvas.getByRole('textbox', { name: 'Reason (optional)' });
       };
-      const details = await canvas.findByRole('button', { name: 'Details' });
+      const details = await canvas.findByRole('button', { name: /^Details/ });
       await userEvent.click(details);
       const draft = await open('3 findings');
       await userEvent.type(draft, 'Keep this draft');
@@ -587,7 +640,7 @@ export const NeedsYou = {
       canvas.getByText(asked.needsPerson).closest('tr')
     );
     await userEvent.click(
-      within(row).getByRole('button', { name: 'Fix with an agent' })
+      within(row).getByRole('button', { name: /^Fix with an agent/ })
     );
     const modal = await canvas.findByRole('dialog', {
       name: 'Fix with an agent?',
@@ -636,6 +689,11 @@ export const ForAgents = {
       project: 'web',
     });
     await expect(canvas.getByLabelText('Search')).toBeVisible();
+    const strip = canvas.getByRole('group', { name: 'Status' });
+    await expect(strip).toHaveTextContent(
+      /^Open \(1\)Job queuedExportedClosed$/
+    );
+    await expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
   },
 };
 
@@ -685,7 +743,7 @@ export const DecisionDrafts = {
             : canvas.getByRole('group', { name: 'Bulk actions' });
           const button = within(
             /** @type {HTMLElement} */ (container)
-          ).getByRole('button', { name: 'Fix with an agent' });
+          ).getByRole('button', { name: /^Fix with an agent/ });
           await userEvent.click(button);
         };
         await open();

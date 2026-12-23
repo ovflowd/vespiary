@@ -8,7 +8,7 @@ export function assertLandDecision(approval, decision) {
     decision.approve &&
     (decision.via !== 'merge-queue' ||
       !can(decision, 'decision.authorize') ||
-      decision.by === approval.requestedBy)
+      (decision.by === approval.requestedBy && !decision.onlyApprover))
   ) {
     throw forbidden('Land approval is unavailable');
   }

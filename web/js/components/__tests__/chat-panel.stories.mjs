@@ -958,12 +958,19 @@ export const OpeningReducedMotion = {
       await expect(bounds.right).toBe(document.documentElement.clientWidth);
     } else {
       const sidebarBounds = sidebar.getBoundingClientRect();
+      const pageBounds = page.getBoundingClientRect();
+      // On a small laptop the panel lies over the page, which keeps its width.
+      const over = matchMedia('(max-width: 80rem)').matches;
       if (rtl) {
         await expect(bounds.right).toBe(sidebarBounds.left);
-        await expect(page.getBoundingClientRect().right).toBe(bounds.left);
+        await expect(pageBounds.right).toBe(
+          over ? sidebarBounds.left : bounds.left
+        );
       } else {
         await expect(bounds.left).toBe(sidebarBounds.right);
-        await expect(page.getBoundingClientRect().left).toBe(bounds.right);
+        await expect(pageBounds.left).toBe(
+          over ? sidebarBounds.right : bounds.right
+        );
       }
     }
     await expect(bounds.top).toBe(0);

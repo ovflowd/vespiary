@@ -16,14 +16,14 @@ import {
 import { newSubmitState, useSubmit } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { IconButton } from './buttons.mjs';
+import { useModalFocus } from './dialog-focus.mjs';
 import { FormActions, FormLock } from './fields.mjs';
 import { usePrefixedId } from './ui.mjs';
 
+export { openDialogs } from './dialog-focus.mjs';
+
 /** @import { Signal } from '@preact/signals' */
 /** @import { ConfirmOptions, ConfirmRequest, Markup, Submission } from '../types.d.ts' */
-
-/** Dialogs on screen, the top one last. */
-export const openDialogs = signal(/** @type {HTMLDialogElement[]} */ ([]));
 
 const DismissGuard = createContext(
   /** @type {((close: () => void) => Promise<void>) | null} */ (null)
@@ -100,7 +100,7 @@ export const useProjectSubmit = (save, onSuccess) => {
 };
 
 /**
- * @param {{ title: string, titleId: string, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, pending: boolean, dismiss: () => void }} props
+ * @param {{ title: string, titleId: string, actions?: Markup, focusClose?: boolean, pending: boolean, dismiss: () => void }} props
  * - Heading, actions, initial focus and dismissal
  * @returns {Markup} The modal header
  */
@@ -108,13 +108,12 @@ const DialogHeader = ({
   title,
   titleId,
   actions,
-  focusTitle,
   focusClose,
   pending,
   dismiss,
 }) =>
   html`<header>
-    <h2 id=${titleId} tabindex=${focusTitle ? '-1' : undefined}>${title}</h2>
+    <h2 id=${titleId} tabindex="-1">${title}</h2>
     <div class="row control-row" data-size="small">
       ${actions}
       <${IconButton}
@@ -228,6 +227,7 @@ const useDimensions = (ref, open, editing, { size, actions }) => {
   const controls =
     editing || size
       ? html`${actions}<${IconButton}
+            class="dialog-size"
             label=${toggle}
             icon=${fullscreen ? 'minimize' : 'maximize'}
             onClick=${() => setExpanded(!expanded)}
@@ -236,29 +236,6 @@ const useDimensions = (ref, open, editing, { size, actions }) => {
   return { controls, dimension, dirty };
 };
 
-/** @param {{current:HTMLDialogElement|null}} ref - Dialog
- * @param {boolean} open - Requested state
- * @param {string} titleId - Title target
- * @param {boolean} [focusTitle] - Start on the heading */
-const useModalFocus = (ref, open, titleId, focusTitle) => {
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (open && dialog?.isConnected && !dialog.open) {
-      dialog.showModal();
-      openDialogs.value = [...openDialogs.value, dialog];
-      if (focusTitle) {
-        /** @type {HTMLElement | null} */ (
-          dialog.querySelector(`#${CSS.escape(titleId)}`)
-        )?.focus();
-      }
-    } else if (!open && dialog?.open) {
-      dialog.close();
-    }
-    return () => {
-      openDialogs.value = openDialogs.value.filter(item => item !== dialog);
-    };
-  }, [open]);
-};
 /** Ask before abandoning an edited document. */
 const confirmDiscard = () =>
   confirmAction({
@@ -274,29 +251,25 @@ const confirmDiscard = () =>
  * natively.
  *
  * @param
- * {{ open: boolean, title: Markup, onClose: () => void, children: Markup, size?:'sm'|'md'|'lg'|'xl'|'fullscreen',wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, keepMounted?: boolean, busy?: boolean, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, class?: string }}
+ * {{ open: boolean, title: Markup, onClose: () => void, children: Markup, size?:'sm'|'md'|'lg'|'xl'|'fullscreen',wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, keepMounted?: boolean, busy?: boolean, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, class?: string, role?: 'alertdialog', describedBy?: string }}
  * props - Whether it is open, its title, close handler, content, width
  * (`full` for nearly the whole screen), `onSubmit` to make the body a form,
  * `busy` to lock that form during saves,
- * small buttons beside the title, `focusTitle` to focus the title on open
- * instead of the first control, for a dialog whose first control is a link
- * or a copy button that should not look picked, `focusClose` to start on Close,
- * `keepMounted` to preserve form state on close, and extra classes
+ * small buttons beside the title, `focusTitle` to start on the title instead
+ * of the first field, `focusClose` to start on Close,
+ * `keepMounted` to preserve form state on close, extra classes, and the role
+ * and description of a dialog that asks something
  * @returns {Markup} The dialog element
  */
 export const Modal = props => {
-  const { open, onClose, wide, busy, focusTitle } = props;
+  const { open, onClose, wide, busy } = props;
   const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
   const [pending] = useState(() => signal(false));
   const titleId = usePrefixedId('dialog');
   const { locked: formLocked, editing } = useDialogFormLock(ref, open);
-  const { controls, dimension, dirty } = useDimensions(
-    ref,
-    open,
-    editing,
-    props
-  );
-  useModalFocus(ref, open, titleId, focusTitle);
+  const size = useDimensions(ref, open, editing, props);
+  const { dirty } = size;
+  useModalFocus(ref, open, titleId, props.focusTitle);
   /** @param {()=>void} close - Dismissal requested by the header or footer */
   const guard = async close => {
     if (!busy && !pending.peek() && !ref.current?.querySelector(LOCKED_FORM)) {
@@ -313,25 +286,24 @@ export const Modal = props => {
   /** Close from the header or Escape. */
   const dismiss = () => guard(onClose);
   const header = html`<${DialogHeader}
-    ...${{ title: props.title, titleId, actions: controls, focusTitle, focusClose: props.focusClose, pending: busy || formLocked || pending.value, dismiss }}
+    ...${{ title: props.title, titleId, actions: size.controls, focusClose: props.focusClose, pending: busy || formLocked || pending.value, dismiss }}
   />`;
-
-  /** @param {Event} event - A request to close the dialog */
-  const cancel = event => {
-    event.preventDefault();
-    void dismiss();
-  };
 
   return html`<dialog
     ref=${ref}
-    data-size=${dimension}
+    data-size=${size.dimension}
     onInput=${() => {
       dirty.current = true;
     }}
     class=${classes(wide && 'wide', wide === 'full' && 'full', props.class)}
+    role=${props.role}
     aria-labelledby=${titleId}
+    aria-describedby=${props.describedBy}
     onClose=${() => open && ref.current?.isConnected && !ref.current.open && dismiss()}
-    onCancel=${cancel}
+    onCancel=${(/** @type {Event} */ event) => {
+      event.preventDefault();
+      void dismiss();
+    }}
   >
     ${
       open || props.keepMounted
@@ -411,6 +383,46 @@ const TypedConfirmation = ({ text, value, onInput }) => {
   </div>`;
 };
 
+/** @typedef {{ typed: string, setTyped: (text: string) => void }} Typed */
+
+/**
+ * What a confirmation says, and what it asks for besides a press.
+ *
+ * @param {{ request: ConfirmRequest, bodyId: string } & Typed} props - The
+ * request, the id its text is named by, and what was typed so far
+ * @returns {Markup} The text and its field
+ */
+const ConfirmBody = ({ request, bodyId, typed, setTyped }) =>
+  html`${request.body ? html`<div id=${bodyId}>${request.body}</div>` : null}
+  ${request.checkbox ? html`<label><input type="checkbox" required checked=${typed === 'checked'} onChange=${(/** @type {Event} */ event) => setTyped(/** @type {HTMLInputElement} */ (event.currentTarget).checked ? 'checked' : '')} />${request.checkbox}</label>` : null}
+  ${request.typed ? html`<${TypedConfirmation} text=${request.typed} value=${typed} onInput=${setTyped} />` : null}`;
+
+/**
+ * The buttons of a confirmation. It starts on the safe one, unless there is
+ * something to fill in first.
+ *
+ * @param {{ request: ConfirmRequest, blocked: boolean, onCancel: () => void }} props
+ * - The request, whether something is missing, and what backs out
+ * @returns {Markup} The button row
+ */
+const ConfirmButtons = ({ request, blocked, onCancel }) =>
+  html`<${FormActions}>
+    <button
+      type="button"
+      autofocus=${!request.typed && !request.checkbox}
+      onClick=${onCancel}
+    >
+      ${request.dismissLabel ?? 'Cancel'}
+    </button>
+    <button
+      type="submit"
+      class=${request.danger ? 'danger solid' : 'primary'}
+      disabled=${blocked}
+    >
+      ${request.confirmLabel ?? 'Confirm'}
+    </button>
+  <//>`;
+
 /**
  * Renders the confirmation dialog requested through `confirmAction`. Mount
  * once.
@@ -439,32 +451,18 @@ export const ConfirmHost = () => {
   };
 
   const blocked = needsConfirmation(request, typed);
-  const { dismissLabel, confirmLabel = 'Confirm' } = request ?? {};
+  const bodyId = usePrefixedId('confirm');
+  /** Backs out. */
+  const cancel = () => finish(false);
 
   return html`<${Modal}
     open=${Boolean(request)}
     title=${request?.title ?? ''}
-    onClose=${() => finish(false)}
+    onClose=${cancel}
     onSubmit=${() => !blocked && finish(true)}
+    role=${request?.danger ? 'alertdialog' : undefined}
+    describedBy=${request?.body ? bodyId : undefined}
   >
-    ${request?.body ? html`<div>${request.body}</div>` : null}
-    ${request?.checkbox ? html`<label><input type="checkbox" required checked=${typed === 'checked'} onChange=${(/** @type {Event} */ event) => setTyped(/** @type {HTMLInputElement} */ (event.currentTarget).checked ? 'checked' : '')} />${request.checkbox}</label>` : null}
-    ${request?.typed ? html`<${TypedConfirmation} text=${request.typed} value=${typed} onInput=${setTyped} />` : null}
-    <${FormActions}>
-      <button
-        type="button"
-        autofocus=${Boolean(dismissLabel)}
-        onClick=${() => finish(false)}
-      >
-        ${dismissLabel ?? 'Cancel'}
-      </button>
-      <button
-        type="submit"
-        class=${request?.danger ? 'danger solid' : 'primary'}
-        disabled=${blocked}
-      >
-        ${confirmLabel}
-      </button>
-    <//>
+    ${request && html`<${ConfirmBody} ...${{ request, bodyId, typed, setTyped }} /><${ConfirmButtons} ...${{ request, blocked, onCancel: cancel }} />`}
   <//>`;
 };

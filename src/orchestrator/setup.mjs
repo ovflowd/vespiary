@@ -2,8 +2,9 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { missingCliMessage } from '#core/cli-missing.mjs';
-import { invalid } from '#core/errors.mjs';
+import { invalid, unavailable } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { stripHomeWrites } from '#executor/home-writes.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
 import { createDetector, detectorOf } from '#providers/detector.mjs';
 import { describeReset } from '#providers/limits.mjs';
@@ -106,6 +107,13 @@ const detectProvider = async ({ adapter, all, mode, detector, redetect }) => {
     throw invalid(problem);
   }
 
+  const down = await adapter.serverProblem?.(
+    all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)]
+  );
+  if (down) {
+    throw unavailable(down);
+  }
+
   return detected;
 };
 
@@ -136,6 +144,9 @@ const sessionEnv = ({ env, providerEnv, invocation, vespiary }) => ({
  * the adapter's build options and environment.
  */
 export class SessionSetup {
+  /** @type {ModuleContext} */
+  #ctx;
+
   /** @type {string | null} */
   #token = null;
 
@@ -164,6 +175,7 @@ export class SessionSetup {
    * its settings
    */
   constructor({ ctx, getProvider, apiUrl, env, identity, settingsOf }) {
+    this.#ctx = ctx;
     this.services = ctx.services;
     this.paths = ctx.paths;
     this.getProvider = getProvider;
@@ -416,6 +428,7 @@ export class SessionSetup {
    * environment
    */
   async prepare(mode, options = {}) {
+    await stripHomeWrites(this.#ctx);
     const all = await this.#allSettings();
     const settings = all.orchestrator;
     const adapter = this.getProvider(settings.provider);
@@ -475,6 +488,26 @@ export class SessionSetup {
   }
 }
 
+/**
+ * Why nothing may be sent through a provider now: its CLI hands it to a model
+ * server on this machine that is down or not one Vespiary uses.
+ *
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {string} provider - The provider
+ * @returns {Promise<string | null>} The reason, or null when it may
+ */
+export const serverProblem = async ({ services, getProvider }, provider) => {
+  const providers = await services.settings.get('providers');
+  const problem = await getProvider(provider).serverProblem?.(
+    providers[/** @type {keyof Settings['providers']} */ (provider)]
+  );
+
+  return problem ?? null;
+};
+
+/** Starts the error of an orchestrator whose local model cannot be used. */
+const MODEL_SERVER = 'Model server: ';
+
 /** Leave a persistent terminal untouched until its provider can run.
  * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
  * @param {Settings['orchestrator']} settings - Selected orchestrator
@@ -488,6 +521,15 @@ export async function providerReady(runtime, settings) {
     await runtime.setState('needs_setup', {
       reason: 'Provider disabled',
     });
+    return false;
+  }
+  if (runtime.lastError?.startsWith(MODEL_SERVER)) {
+    runtime.lastError = null;
+  }
+  const down = await serverProblem(runtime, provider);
+  if (down) {
+    runtime.lastError = MODEL_SERVER + down;
+    await runtime.setState('needs_setup', { reason: down });
     return false;
   }
   /** @type {Awaited<ReturnType<typeof resolveLogin>>} */

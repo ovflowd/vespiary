@@ -4,11 +4,11 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { RowCards } from '../../components/row-cards.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
   Card,
-  DataTable,
   Empty,
   ErrorNotice,
   Loaded,
@@ -172,15 +172,15 @@ const RemoteRow = ({ remote, reload }) =>
       ${remote.name}
       <div class="muted small">${kindLabel(remote.kind)}</div>
     </th>
-    <td class="small">
+    <td class="small" data-label="Server">
       <code
         >${remote.user}@${remote.host}${remote.port ? `:${remote.port}` : ''}${remote.share ? `/${remote.share}` : ''}</code
       >
       <div class="muted">root ${remote.root}</div>
     </td>
-    <td><${PinCell} remote=${remote} /></td>
-    <td class="small">
-      ${remote.usedBy.length ? remote.usedBy.join(', ') : html`<span class="muted">none</span>`}
+    <td data-label="Host key"><${PinCell} remote=${remote} /></td>
+    <td class="small" data-label="Projects">
+      ${remote.usedBy.length ? remote.usedBy.join(', ') : html`<span class="muted">None</span>`}
     </td>
     <td class="actions-cell">
       ${isAdmin() ? html`<${RemoteActions} remote=${remote} reload=${reload} />` : null}
@@ -220,7 +220,7 @@ export const RemotesPanel = () => {
         ><//
       >`}
     >
-      <${DataTable}
+      <${RowCards}
         busy=${remotes.loading}
         detail=${true}
         card=${true}

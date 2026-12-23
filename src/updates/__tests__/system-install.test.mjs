@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -261,6 +262,52 @@ describe('system update install', () => {
       assert.equal(again, unit, 'installing again replaces the files');
     });
 
+    it('keeps the unit it replaces until the new one is written', async () => {
+      const plan = planSystemUpdatesInstall(OPTIONS);
+      const unit = join(root, SYSTEM_UPDATE_FILES.unit);
+      const files = plan.files.map(file =>
+        file.path === SYSTEM_UPDATE_FILES.unit
+          ? { ...file, content: /** @type {any} */ (null) }
+          : file
+      );
+
+      await assert.rejects(
+        applySystemUpdatesInstall({ ...plan, files }, { ...options, root }),
+        { code: 'ERR_INVALID_ARG_TYPE' }
+      );
+      const text = await readFile(unit, 'utf8');
+      assert.equal(text, renderSystemUpdateUnit(OPTIONS.nodeLink));
+    });
+
+    it('keeps the unit’s name taken until polkit has forgotten the rule', async () => {
+      const unit = join(root, SYSTEM_UPDATE_FILES.unit);
+      const rule = join(root, SYSTEM_UPDATE_FILES.polkit);
+      /** @type {[string, string | null, boolean][]} */
+      const states = [];
+      const run = async (
+        /** @type {string} */ command,
+        /** @type {string[]} */ args
+      ) => {
+        const text = existsSync(unit) ? readFileSync(unit, 'utf8') : null;
+        states.push([[command, ...args].join(' '), text, existsSync(rule)]);
+
+        return { code: 1, stdout: '', stderr: 'no polkit' };
+      };
+
+      await assert.rejects(
+        removeSystemUpdates({ env: {}, root, run }),
+        /try-restart polkit\.service: no polkit/
+      );
+      assert.deepEqual(states, [
+        ['systemctl try-restart polkit.service', '', false],
+      ]);
+      assert.ok(existsSync(unit), 'masked until it is removed again');
+      await applySystemUpdatesInstall(planSystemUpdatesInstall(OPTIONS), {
+        ...options,
+        root,
+      });
+    });
+
     it('removes every file it wrote, and keeps what others share', async () => {
       await writeFile(join(root, SYSTEM_UPDATE_FILES.result), '{}');
       await writeFile(join(root, 'etc/vespiary/runners.json'), '{}');
@@ -288,7 +335,10 @@ describe('system update install', () => {
         'utf8'
       );
       assert.equal(kept, '{}');
-      assert.deepEqual(ran, [['systemctl', 'daemon-reload']]);
+      assert.deepEqual(ran, [
+        ['systemctl', 'try-restart', 'polkit.service'],
+        ['systemctl', 'daemon-reload'],
+      ]);
 
       await removeSystemUpdates({ ...options, root });
     });

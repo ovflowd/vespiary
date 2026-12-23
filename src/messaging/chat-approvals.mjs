@@ -7,12 +7,19 @@ import { approvableInChat } from './approval-notices.mjs';
 import {
   acknowledge,
   auditChat,
+  notClear,
   notOpen,
   recordInbound,
   replyTo,
+  stillOpen,
   verdictText,
 } from './chat-utils.mjs';
-import { THUMBS_DOWN, THUMBS_UP, WEB_CHANNEL_ID } from './constants.mjs';
+import {
+  DM_CONTEXT_NAMESPACE,
+  THUMBS_DOWN,
+  THUMBS_UP,
+  WEB_CHANNEL_ID,
+} from './constants.mjs';
 import { isBareAnswer, parseApprovalAnswer } from './intent.mjs';
 import { mayApprove } from './model.mjs';
 
@@ -23,7 +30,8 @@ import { mayApprove } from './model.mjs';
  * @typedef {object} Answer
  * @property {boolean} explicit - Written as `/approve` or `/deny`
  * @property {boolean} approve - Yes or no
- * @property {string[]} candidates - Refs it names, the most likely first
+ * @property {string[]} candidates - Refs it names, in their order
+ * @property {boolean} bare - Whether it says nothing else
  * @property {Approval | null} quoted - The approval the quoted message
  * announced, by its recorded binding
  */
@@ -42,6 +50,7 @@ const readAnswer = (text, command) => {
       explicit: true,
       approve: command.name === 'approve',
       candidates: command.args.map(arg => arg.toUpperCase()),
+      bare: command.args.length <= 1,
     };
   }
 
@@ -55,6 +64,7 @@ const readAnswer = (text, command) => {
     explicit: false,
     approve: answer.intent === 'yes',
     candidates: answer.candidates,
+    bare: answer.bare,
   };
 };
 
@@ -120,21 +130,19 @@ export const decide = async (deps, who, approval, approve) => {
 };
 
 /**
- * A private answer must not confirm refs outside the sender's projects.
+ * No answer may confirm refs outside the sender's projects, also not in the
+ * group.
  *
  * @param {HubDeps} deps - Services
- * @param {Inbound & {person: Person}} inbound - Sender and channel
+ * @param {{ person: Person }} inbound - The sender
  * @param {Approval | null | undefined} approval - The referenced approval
- * @returns {Promise<boolean>} Whether this chat may reveal the ref
+ * @returns {Promise<boolean>} Whether the sender may hear of the ref
  */
-const canReveal = async ({ services }, { message, person }, approval) => {
+const canReveal = async ({ services }, { person }, approval) => {
   if (!approval) {
     return false;
   }
-  if (
-    message.chatKind !== 'dm' ||
-    effectivePermissions(person).projects === null
-  ) {
+  if (effectivePermissions(person).projects === null) {
     return true;
   }
   const project = await services.approvals.projectOf(approval);
@@ -164,10 +172,11 @@ const approvalReply = async (services, approval) => {
  * @param {HubDeps} deps - Services and hub
  * @param {Inbound & {person: Person}} inbound - Channel, sender and message
  * @param {Answer} answer - The answer
+ * @param {string} [more] - What else to say when the ref names no approval
  * @returns {Promise<boolean>} True when it was explained, false when the text
  * was ordinary
  */
-const explainMissing = async (deps, inbound, answer) => {
+const explainMissing = async (deps, inbound, answer, more = '') => {
   let known = answer.quoted;
 
   if (!known) {
@@ -189,7 +198,7 @@ const explainMissing = async (deps, inbound, answer) => {
   await replyTo(
     deps,
     inbound,
-    `There is no pending approval \`${answer.candidates[0]}\`.`
+    `There is no pending approval \`${answer.candidates[0]}\`.${more}`
   );
 
   return true;
@@ -212,6 +221,65 @@ const refusal = ({ hub }, { message, runtime }, person) => {
   }
 
   return mayApprove(person) ? null : 'You may not answer approvals.';
+};
+
+/**
+ * The approvals this chat may name. The others count as unknown everywhere, so
+ * no answer tells that they exist.
+ *
+ * @param {HubDeps} deps - Services
+ * @param {Inbound & { person: Person }} inbound - Sender and channel
+ * @param {Approval[]} approvals - The approvals
+ * @returns {Promise<Approval[]>} Those the sender may hear of, each once
+ */
+const visibleOf = async (deps, inbound, approvals) => {
+  /** @type {Set<Approval>} */
+  const visible = new Set();
+
+  for (const approval of approvals) {
+    const may = await canReveal(deps, inbound, approval);
+
+    if (may) {
+      visible.add(approval);
+    }
+  }
+
+  return [...visible];
+};
+
+/**
+ * The approval that the quoted message announced, by its recorded binding.
+ *
+ * @param {HubDeps} deps - Services
+ * @param {Inbound} inbound - Channel and message
+ * @returns {Promise<Approval | null>} The approval, open or not, or null
+ */
+const quotedApproval = async ({ services }, { runtime, message }) =>
+  message.quoted
+    ? services.approvals.findByMessage(runtime.id, message.quoted.messageId)
+    : null;
+
+/**
+ * Whether an answer decides an approval. A yes does only when it says nothing
+ * else: a sentence can ask, refuse or make an exception. A no may give its
+ * reason behind it, since denying the one approval it names runs nothing.
+ * Neither does when the ref typed and the message quoted are about different
+ * approvals.
+ *
+ * @param {Answer} answer - The answer
+ * @param {Approval[]} about - The open approvals it names or quotes
+ * @returns {boolean} True when it decides the one it is about
+ */
+const isClear = ({ approve, bare, candidates, quoted }, about) => {
+  const [{ ref }] = /** @type {[Approval]} */ (about);
+
+  if (about.length > 1 || (quoted && quoted.ref !== ref)) {
+    return false;
+  }
+
+  return bare
+    ? candidates.every(candidate => candidate === ref)
+    : !approve && candidates.includes(ref);
 };
 
 /**
@@ -274,6 +342,7 @@ const applyAnswer = async (deps, answered, target, approve) => {
 
 /**
  * Handles "yes K7Q2", "/approve K7Q2", or yes/no quoting the approval message.
+ * An answer that is not clear decides nothing and says how to give one.
  *
  * @param {HubDeps} deps - Services and hub
  * @param {Inbound & { person: Person }} inbound - Channel, message and sender
@@ -282,22 +351,14 @@ const applyAnswer = async (deps, answered, target, approve) => {
  * explained), false for ordinary text
  */
 export const tryApproval = async (deps, inbound, command) => {
-  const { runtime, message, person } = inbound;
+  const { message, person } = inbound;
   const read = readAnswer(message.text, command);
 
   if (!read) {
     return false;
   }
 
-  /** @type {Approval | null} */
-  let quoted = null;
-
-  if (message.quoted) {
-    quoted = await deps.services.approvals.findByMessage(
-      runtime.id,
-      message.quoted.messageId
-    );
-  }
+  const quoted = await quotedApproval(deps, inbound);
 
   if (read.candidates.length === 0 && !quoted) {
     if (read.explicit) {
@@ -309,13 +370,17 @@ export const tryApproval = async (deps, inbound, command) => {
 
   const pending = await deps.services.approvals.pending();
   const byRef = new Map(pending.map(approval => [approval.ref, approval]));
-  const target =
-    read.candidates.map(ref => byRef.get(ref)).find(Boolean) ??
-    (quoted ? byRef.get(quoted.ref) : undefined);
+  const answer = { ...read, quoted };
+  const refs = quoted ? [...read.candidates, quoted.ref] : read.candidates;
+  const about = await visibleOf(
+    deps,
+    inbound,
+    refs.flatMap(ref => byRef.get(ref) ?? [])
+  );
+  const [target] = about;
 
-  const visible = await canReveal(deps, inbound, target);
-  if (!target || !visible) {
-    return explainMissing(deps, inbound, { ...read, quoted });
+  if (!target) {
+    return explainMissing(deps, inbound, answer);
   }
 
   const refused = refusal(deps, inbound, person);
@@ -326,7 +391,108 @@ export const tryApproval = async (deps, inbound, command) => {
     return true;
   }
 
+  // It quotes one approval and names another that is not open: a yes to copy
+  // for the quoted one could approve what they did not mean.
+  if (read.candidates.length > 0 && !read.candidates.includes(target.ref)) {
+    const explained = await explainMissing(
+      deps,
+      inbound,
+      { ...answer, quoted: null },
+      ' The message you replied to says how to answer it.'
+    );
+
+    if (explained) {
+      return true;
+    }
+  }
+
+  // A decision has options, so any yes or no to it gets told where they are.
+  if (!isDecision(target) && !isClear(answer, about)) {
+    const options = await approvalReply(deps.services, target);
+    const text = notClear(about, approvableInChat(target));
+    await replyTo(deps, inbound, text, options);
+
+    return true;
+  }
+
   await applyAnswer(deps, inbound, target, read.approve);
 
   return true;
+};
+
+/**
+ * An open approval that came in after the orchestrator last wrote to this person
+ * here. A bare yes to nothing may be meant for it; without one it answers the
+ * orchestrator.
+ *
+ * @param {HubDeps} deps - Services
+ * @param {Inbound & { person: Person }} inbound - A private message
+ * @param {Approval[]} open - The open approvals
+ * @returns {Promise<Approval | undefined>} One the person may see, if any
+ */
+const askedLast = async (deps, inbound, open) => {
+  const { runtime, person } = inbound;
+  const written = await deps.services.kv.get(
+    DM_CONTEXT_NAMESPACE,
+    `${runtime.id}:${person.id}`
+  );
+
+  for (const approval of open) {
+    if (approval.createdAt > Number(written?.at ?? 0)) {
+      const visible = await canReveal(deps, inbound, approval);
+
+      if (visible) {
+        return approval;
+      }
+    }
+  }
+
+  return undefined;
+};
+
+/**
+ * Tells someone who may approve that their message answered no approval, when
+ * it may have been meant to: it replies to the approval's message ("yeah do it",
+ * a voice note), names the approval ("sure K7Q2"), or is a bare yes or no to
+ * nothing. The message goes on as ordinary text.
+ *
+ * @param {HubDeps} deps - Services and hub
+ * @param {Inbound & { person: Person }} inbound - Channel, message and sender
+ * @param {boolean} addressed - Whether the message is for the bot; another one
+ * is explained only when it comes close to an answer
+ * @returns {Promise<void>}
+ */
+export const explainUnanswered = async (deps, inbound, addressed) => {
+  const { message, person } = inbound;
+  const { bare, candidates, near } = parseApprovalAnswer(message.text);
+
+  if (!(addressed || near) || refusal(deps, inbound, person)) {
+    return;
+  }
+
+  const quoted = await quotedApproval(deps, inbound);
+  const toNothing = bare && !message.quoted && message.chatKind === 'dm';
+
+  if (!quoted && !toNothing && candidates.length === 0) {
+    return;
+  }
+
+  const pending = await deps.services.approvals.pending();
+  const open = pending.filter(approval => !isDecision(approval));
+  const meant = await visibleOf(
+    deps,
+    inbound,
+    open.filter(({ ref }) => ref === quoted?.ref || candidates.includes(ref))
+  );
+  /** @type {Approval | undefined} */
+  let target = meant[0];
+
+  if (!target && toNothing) {
+    target = await askedLast(deps, inbound, open);
+  }
+
+  if (target) {
+    const options = await approvalReply(deps.services, target);
+    await replyTo(deps, inbound, stillOpen(meant), options);
+  }
 };

@@ -3,6 +3,7 @@ import { control, controls, lanes } from '#git/merge.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
 import { authOf, batchAudit, validate } from '../helpers.mjs';
+import { landingView } from './landing-view.mjs';
 /** @import {RouteSpec} from '../types.d.ts' */
 /** @type {RouteSpec[]} */
 export const MERGE_ROUTES = [
@@ -13,8 +14,9 @@ export const MERGE_ROUTES = [
     /**
      * Lists queues.
      * @param ctx - Daemon
+     * @param request - Who looks at them
      */
-    async handler(ctx) {
+    async handler(ctx, request) {
       const queues = await lanes(ctx);
       const results = await ctx.services.ci.results(
         queues.flatMap(q => q.entries.map(e => e.head))
@@ -25,10 +27,21 @@ export const MERGE_ROUTES = [
         )
       );
       const labels = await ctx.services.jobs.mergeLabels([...new Set(ids)]);
+      /** @type {Map<string,import('./landing-view.mjs').Viewed>} */
+      const views = new Map();
+      for (const q of queues) {
+        for (const e of q.entries) {
+          if (e.state === 'needs decision') {
+            const view = await landingView(ctx, authOf(request), q, e);
+            views.set(q.key + e.id, view);
+          }
+        }
+      }
       return queues.map(q => ({
         ...q,
         entries: q.entries.map(e => ({
           ...e,
+          ...views.get(q.key + e.id),
           ci: results.get(q.project + e.head),
           title: labels.get(e.id)?.title,
           parentId: labels.get(e.id)?.parentId,

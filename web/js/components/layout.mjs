@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { chatAvailable, chatIdentity, chatOpen } from '../lib/chat.mjs';
 import { RELEASES_URL } from '../lib/constants.mjs';
 import { plural } from '../lib/format.mjs';
+import { useMedia } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
+import { useKeepFocus } from '../lib/list-focus.mjs';
 import { CONNECTION_TEXT, connection } from '../lib/live.mjs';
 import { queueCounts } from '../lib/merge-queue.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
@@ -33,8 +35,9 @@ const THEME_ICONS = { system: 'monitor', light: 'sun', dark: 'moon' };
 
 /**
  * This node: the event stream's state as a dot, its name and version, and
- * its mode and role. The state's word leads the second line unless the
- * stream is live, so the name keeps its room; screen readers always hear it.
+ * its mode and role. Unless the stream is live, the state's word follows the
+ * dot where no name does, and leads the second line otherwise; screen readers
+ * always hear it.
  *
  * @returns {Markup} The node block
  */
@@ -45,12 +48,15 @@ const NodeBlock = () => {
   const tags = node
     ? [...new Set([node.mode, node.leader ? 'leader' : null])].filter(Boolean)
     : [];
+  const word = state === 'open' ? null : CONNECTION_TEXT[state];
 
   return html`<div class="footer-node">
     <div class="footer-node-line">
       <span role="status" class=${classes('live-indicator', state)}>
         <span class="live-dot" aria-hidden="true"></span>
-        <span class="sr-only">${CONNECTION_TEXT[state]}</span>
+        <span class=${!node && word ? undefined : 'sr-only'}
+          >${CONNECTION_TEXT[state]}</span
+        >
       </span>
       ${node ? html`<strong class="truncate">${node.name}</strong>` : null}
       ${
@@ -67,17 +73,9 @@ const NodeBlock = () => {
       }
     </div>
     ${
-      tags.length > 0 || state !== 'open'
+      node
         ? html`<div class="footer-tags">
-            ${
-              state === 'open'
-                ? null
-                : html`<span
-                    class=${classes('live-indicator', state)}
-                    aria-hidden="true"
-                    >${CONNECTION_TEXT[state]}</span
-                  >`
-            }
+            ${word && html`<span class=${classes('live-indicator', state)} aria-hidden="true">${word}</span>`}
             ${tags.map(tag => html`<span>${tag}</span>`)}
           </div>`
         : null
@@ -85,12 +83,16 @@ const NodeBlock = () => {
   </div>`;
 };
 
-/** @returns {Markup} The identity and action rows */
-const UserFooter = () =>
+/**
+ * @param {{ drawer?: boolean }} props - Whether the top bar already holds the
+ * bell and the chat
+ * @returns {Markup} The identity and action rows
+ */
+const UserFooter = ({ drawer }) =>
   html`<div class="footer-user"><${FooterIdentity} /></div>
     <div class="footer-actions control-row" data-size="small">
-      <${Bell} />
-      ${chatAvailable() ? html`<${ChatButton} class="small" />` : null}
+      ${drawer ? null : html`<${Bell} />`}
+      ${!drawer && chatAvailable() ? html`<${ChatButton} class="small" />` : null}
       <${IconButton}
         tooltip=${THEME_TEXT[theme.value]}
         label="Change theme"
@@ -104,12 +106,14 @@ const UserFooter = () =>
  * Connection state and this node, then who is signed in with the theme and
  * sign-out buttons.
  *
+ * @param {{ drawer?: boolean }} props - Whether it ends the drawer of a small
+ * screen
  * @returns {Markup} The sidebar footer
  */
-export const SidebarFooter = () =>
+export const SidebarFooter = ({ drawer }) =>
   html`<div class="sidebar-footer">
     <${NodeBlock} />
-    <${UserFooter} />
+    <${UserFooter} drawer=${drawer} />
   </div>`;
 
 /**
@@ -205,13 +209,36 @@ const skipToContent = event => {
 };
 
 /**
+ * The control beside the home link: it closes the drawer of a small screen,
+ * and collapses the sidebar elsewhere.
+ *
+ * @param {{ compact: boolean, onToggle: () => void, onClose?: () => void }} props
+ * - Sidebar layout, and what closes the drawer
+ * @returns {Markup} The button
+ */
+const SidebarControl = ({ compact, onToggle, onClose }) =>
+  onClose
+    ? html`<${IconButton}
+        label="Close navigation"
+        icon="close"
+        onClick=${onClose}
+      />`
+    : html`<${IconButton}
+        label=${compact ? 'Expand sidebar' : 'Collapse sidebar'}
+        icon=${compact ? 'panel-open' : 'panel-close'}
+        aria-controls="main-navigation"
+        expanded=${!compact}
+        onClick=${onToggle}
+      />`;
+
+/**
  * The sidebar's home link and layout control.
  *
- * @param {{ compact: boolean, onToggle: () => void }} props - Sidebar layout
+ * @param {Parameters<typeof SidebarControl>[0]} props - Sidebar layout
  * @returns {Markup} The sidebar heading
  */
-const SidebarHeading = ({ compact, onToggle }) => {
-  const layoutLabel = compact ? 'Expand sidebar' : 'Collapse sidebar';
+const SidebarHeading = props => {
+  const { compact } = props;
   return html`<div class="sidebar-heading">
     <${Tooltip}
       content=${compact && 'Vespiary home'}
@@ -227,18 +254,7 @@ const SidebarHeading = ({ compact, onToggle }) => {
         >
       </a>
     <//>
-    <${Tooltip} content=${layoutLabel} toggleOnClick=${false}>
-      <button
-        type="button"
-        class="ghost icon small"
-        aria-label=${layoutLabel}
-        aria-controls="main-navigation"
-        aria-expanded=${!compact}
-        onClick=${onToggle}
-      >
-        <${Icon} name=${compact ? 'panel-open' : 'panel-close'} />
-      </button>
-    <//>
+    <${SidebarControl} ...${props} />
   </div>`;
 };
 
@@ -275,6 +291,39 @@ const MenuButton = ({ buttonRef, open, onOpen }) => {
   <//>`;
 };
 
+/** Where the sidebar is a drawer over the page, as in the stylesheet. */
+const SMALL_SCREEN = '(max-width: 900px)';
+
+/**
+ * The navigation as a drawer on a small screen. It behaves like a dialog:
+ * opening it moves focus to its first page, and closing it gives focus back
+ * to the menu button.
+ *
+ * @param {boolean} small - Whether the screen shows the drawer at all
+ * @returns The drawer's state, what changes it, and refs for its button and
+ * itself
+ */
+const useDrawer = small => {
+  const [wanted, setOpen] = useState(false);
+  const open = wanted && small;
+  const toggle = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const sidebar = useRef(/** @type {HTMLElement | null} */ (null));
+  const close = useCallback(() => {
+    setOpen(false);
+    requestAnimationFrame(() => toggle.current?.focus());
+  }, []);
+  useEscapeCloses(open, close);
+  useEffect(() => {
+    if (open) {
+      /** @type {HTMLElement | null | undefined} */ (
+        sidebar.current?.querySelector('nav a')
+      )?.focus();
+    }
+  }, [open]);
+
+  return { open, setOpen, close, toggle, sidebar };
+};
+
 /**
  * The signed-in frame: skip link, top bar and sidebar on small screens, and the
  * page.
@@ -283,49 +332,47 @@ const MenuButton = ({ buttonRef, open, onOpen }) => {
  * @returns {Markup} The shell
  */
 export const Shell = ({ children }) => {
-  const [navOpen, setNavOpen] = useState(false);
-  const [compact, setCompact] = useState(false);
-  const navToggle = useRef(/** @type {HTMLButtonElement | null} */ (null));
-  const closeNav = useCallback(() => {
-    setNavOpen(false);
-    navToggle.current?.focus();
-  }, []);
-  usePageFocus(setNavOpen);
-  useEscapeCloses(navOpen, closeNav);
+  const [collapsed, setCollapsed] = useState(false);
+  const small = useMedia(SMALL_SCREEN);
+  const compact = collapsed && !small;
+  const { open, setOpen, close, toggle, sidebar } = useDrawer(small);
+  usePageFocus(setOpen);
+  useKeepFocus();
   const chat = chatAvailable();
   useChat(chat);
 
   return html`<div
     class="shell"
-    data-nav=${navOpen ? 'open' : 'closed'}
+    data-nav=${open ? 'open' : 'closed'}
     data-sidebar=${compact ? 'compact' : 'expanded'}
     data-chat=${chat && chatOpen.value ? 'open' : 'closed'}
   >
     <a class="skip-link" href="#main" onClick=${skipToContent}
       >Skip to content</a
     >
-    <div class="topbar">
+    <div class="topbar" inert=${open}>
       <${MenuButton}
-        buttonRef=${navToggle}
-        open=${navOpen}
-        onOpen=${() => setNavOpen(true)}
+        buttonRef=${toggle}
+        open=${open}
+        onOpen=${() => setOpen(true)}
       />
       <strong>${authState.value?.instance.name ?? 'Vespiary'}</strong>
       ${chat ? html`<${ChatButton} class="topbar-chat" />` : null}
       <${Bell} />
     </div>
-    ${navOpen ? html`<button type="button" class="scrim" aria-label="Close navigation" onClick=${closeNav}></button>` : null}
-    <aside class="sidebar" id="sidebar" data-tooltip-viewport>
+    ${open ? html`<div class="scrim" onClick=${close}></div>` : null}
+    <aside ref=${sidebar} class="sidebar" id="sidebar">
       <${SidebarHeading}
         compact=${compact}
-        onToggle=${() => setCompact(!compact)}
+        onToggle=${() => setCollapsed(!collapsed)}
+        onClose=${small ? close : undefined}
       />
       <${Navigation} compact=${compact} />
-      <${SidebarFooter} />
+      <${SidebarFooter} drawer=${small} />
     </aside>
     ${chat ? html`<${ChatDock} key=${chatIdentity.value} />` : null}
     <${Notifications} key=${chatIdentity.value} />
-    <main class="main" id="main" tabindex="-1">${children}</main>
+    <main class="main" id="main" tabindex="-1" inert=${open}>${children}</main>
     <${JobPalette} />
   </div>`;
 };

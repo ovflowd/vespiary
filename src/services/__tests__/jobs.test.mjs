@@ -34,6 +34,28 @@ for (const driver of DRIVERS) {
     });
     afterEach(() => t.cleanup());
 
+    it('shows no text for a review that has not succeeded', async () => {
+      const project = await createProject(t.services);
+      const job = await t.services.queue.enqueue(
+        {
+          project: project.name,
+          title: 'a',
+          prompt: 'p',
+          kind: 'review',
+          mode: 'ro',
+        },
+        { by: 'a' }
+      );
+      const missing = await t.services.jobs.readResult(job.id);
+      assert.equal(missing, null);
+      const files = t.services.jobs.files(job.id);
+      await mkdir(files.dir, { recursive: true });
+      // Not written by the daemon.
+      await writeFile(files.result, 'Nothing to fix.\n');
+      const result = await t.services.jobs.readResult(job.id);
+      assert.equal(result, 'This review has no valid result.');
+    });
+
     it('reads files, records progress and acks finished jobs', async () => {
       const project = await createProject(t.services);
       const job = await t.services.queue.enqueue(
@@ -42,7 +64,12 @@ for (const driver of DRIVERS) {
       );
       const labels = await t.services.jobs.mergeLabels([job.id, 'missing']);
       assert.equal(labels.size, 1);
-      assert.equal(labels.get(job.id)?.title, 'a');
+      assert.partialDeepStrictEqual(labels.get(job.id), {
+        title: 'a',
+        state: 'queued',
+        startedAt: null,
+        error: null,
+      });
       const files = t.services.jobs.files(job.id);
       await mkdir(files.dir, { recursive: true });
       await writeFile(files.output, '{"type":"text"}\n{"type":"usage"}\n');

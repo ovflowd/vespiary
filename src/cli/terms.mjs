@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 
 import { invalid } from '#core/errors.mjs';
+import { isRoot } from '#core/owners.mjs';
 import { changedTermsMessage, installVersion } from '#services/terms.mjs';
 import { statement, termsFor } from '#web/lib/terms.mjs';
 
@@ -9,6 +10,7 @@ import {
   savedReviews,
   remainingReviews,
   installationTarget,
+  upgradesOf,
 } from './install-reviews.mjs';
 
 /** @param {ReturnType<typeof termsFor>} policy - Terms shown by the CLI */
@@ -113,29 +115,38 @@ export const termsClient = async ctx => {
     : client;
 };
 
+/** What the store at the target knows, read directly by its owner.
+ * @param {import('./types.d.ts').CommandContext} ctx - Installer
+ * @param {string} kind - Local software
+ * @param {string|undefined} home - Target data directory
+ * @param {boolean} offline - Whether the daemon is stopped
+ */
+const savedInstallation = async (ctx, kind, home, offline) => {
+  const { env } = ctx.io;
+  if (!home && (env.VESPIARY_SOCKET || ctx.opts.socket)) {
+    return null;
+  }
+  const saved = await savedReviews(home, env, undefined, [kind]);
+  const version = saved && installVersion(saved.versions, kind);
+  return saved?.upgrades.includes(kind) &&
+    (version || offline || !ctx.opts.acceptTerms)
+    ? { version, upgrade: true }
+    : null;
+};
+
 /** @param {import('./types.d.ts').CommandContext} ctx - Installer
  * @param {string} kind - Local software
  */
 const installation = async (ctx, kind) => {
-  const env = ctx.io.env;
   const { client, home } = await installationTarget(ctx);
-  const offline =
-    client.target.kind === 'socket' && !existsSync(client.target.socket);
-  if (
-    client.target.kind === 'socket' &&
-    (home || (!env.VESPIARY_SOCKET && !ctx.opts.socket))
-  ) {
-    const saved = await savedReviews(home, env, undefined, [kind]);
-    const version = saved && installVersion(saved.versions, kind);
-    if (
-      saved?.upgrades.includes(kind) &&
-      (version || offline || !ctx.opts.acceptTerms)
-    ) {
-      return {
-        client,
-        version,
-        upgrade: true,
-      };
+  const { target } = client;
+  const local = target.kind === 'socket';
+  const offline = target.kind === 'socket' && !existsSync(target.socket);
+  const root = isRoot();
+  if (local && !root) {
+    const saved = await savedInstallation(ctx, kind, home, offline);
+    if (saved) {
+      return { client, ...saved };
     }
   }
   let challenge;
@@ -143,16 +154,32 @@ const installation = async (ctx, kind) => {
     challenge = await client.post('/integrations/terms/challenge', { kind });
   }
   const version = challenge?.acknowledgedVersion;
-  return { client, version, challenge };
+  if (!root) {
+    return { client, version, challenge };
+  }
+  // Root never opens the store: it goes by the reviews a running daemon
+  // reports and the software already on this computer.
+  const installed = await upgradesOf(new Map(), [kind], ctx.io.env);
+  const upgrade = installed.length > 0 && (offline || !ctx.opts.acceptTerms);
+  return { client, version, challenge, upgrade, offline };
 };
 
 /** @param {import('./types.d.ts').CommandContext} ctx - Installer
  * @param {string} kind - Local software
  */
 export const installTerms = async (ctx, kind) => {
-  const { client, version, challenge, upgrade } = await installation(ctx, kind);
+  const { client, version, challenge, upgrade, offline } = await installation(
+    ctx,
+    kind
+  );
   const policy = termsFor(kind);
   if (version === policy.version) {
+    return;
+  }
+  if (upgrade && offline) {
+    ctx.out.warn(
+      `the daemon is stopped, so which ${policy.name} terms its owner reviewed is unknown. The dashboard asks on next use where a review is missing.`
+    );
     return;
   }
   if (version || upgrade) {

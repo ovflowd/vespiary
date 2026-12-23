@@ -1,5 +1,5 @@
 import { secretPaths } from '#config/settings.mjs';
-import { hasErrorCode, invalid } from '#core/errors.mjs';
+import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 import { TELEGRAM_API_ROOT, VOICE_OPENAI_BASE } from '#messaging/constants.mjs';
 
@@ -68,8 +68,6 @@ const checkRef = async (secrets, section, { previous, next }, path) => {
     return;
   }
 
-  await secrets.get(refToId(ref));
-
   const target = secretTarget(next, path);
 
   if (used.some(before => secretTarget(previous, before) === target)) {
@@ -87,9 +85,8 @@ const checkRef = async (secrets, section, { previous, next }, path) => {
 
 /**
  * Moves plaintext in a section's secret fields to the secrets table,
- * replacing it with a ref, checks the refs it already has, and deletes the
- * secrets the section made that neither its next value nor another record
- * uses.
+ * replacing it with a ref, checks the refs it already has, and releases the
+ * secrets its next value no longer uses.
  *
  * @param {SecretsService} secrets - The secrets service
  * @param {SettingsSection} section - The section
@@ -98,8 +95,6 @@ const checkRef = async (secrets, section, { previous, next }, path) => {
  * @returns {Promise<void>}
  */
 export const storeSecrets = async (secrets, section, { previous, next }) => {
-  const ownKind = `settings.${section}`;
-
   for (const path of secretPaths(section, next)) {
     const item = getAt(next, path);
 
@@ -113,7 +108,7 @@ export const storeSecrets = async (secrets, section, { previous, next }) => {
     }
 
     const ref = await secrets.toRef(item, {
-      kind: ownKind,
+      kind: `settings.${section}`,
       label: path.join('.'),
     });
 
@@ -124,17 +119,7 @@ export const storeSecrets = async (secrets, section, { previous, next }) => {
 
   for (const ref of collectRefs(section, previous)) {
     if (!keep.has(ref)) {
-      try {
-        const meta = await secrets.get(refToId(ref));
-
-        if (meta.kind === ownKind) {
-          await secrets.release(meta.id, { table: 'settings', id: section });
-        }
-      } catch (error) {
-        if (!hasErrorCode(error, 'E_NOT_FOUND')) {
-          throw error;
-        }
-      }
+      await secrets.release(refToId(ref), { table: 'settings', id: section });
     }
   }
 };

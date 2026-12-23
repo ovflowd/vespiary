@@ -1,3 +1,6 @@
+import { join } from 'node:path';
+
+import { setupHome } from './review-home.mjs';
 import { reviewInvocation } from './review-install.mjs';
 import { sandboxedCommand } from './sandbox-probe.mjs';
 
@@ -6,9 +9,16 @@ import { sandboxedCommand } from './sandbox-probe.mjs';
  */
 
 /**
+ * The first process of a review's setup, which waits for the command. Once it
+ * ends, the kernel ends all the others in its namespace, and only then does
+ * Bubblewrap return, so nothing of setup is left to write into the export.
+ */
+const FIRST = Object.freeze(['/bin/sh', '-c', '"$@"; exit $?', 'sh']);
+
+/**
  * What a launch's setup step runs: its own command with only the variables the
  * launch allows, or the private-export install of a review, and in a review
- * always under bubblewrap with only its scratch writable.
+ * always under bubblewrap with only the export and a home of its own writable.
  *
  * @param {WrapperRun} run - The launch
  * @param {NonNullable<LaunchSpec['setup']>} setup - The setup step
@@ -23,10 +33,21 @@ export const setupInvocation = async (run, setup) => {
       Object.entries(run.env).filter(([name]) => setup.env.includes(name))
     ),
   };
+  let home = run.files.scratch;
+  if (run.spec.review) {
+    home = await setupHome(run);
+    Object.assign(invocation.env, {
+      HOME: home,
+      TMPDIR: home,
+      TMP: home,
+      TEMP: home,
+    });
+    delete invocation.env.XDG_RUNTIME_DIR;
+  }
   if (setup.reviewInstall) {
     invocation = await reviewInvocation(
       run.spec.cwd,
-      run.files.scratch,
+      home,
       run.env.PATH ?? '',
       Boolean(run.spec.review)
     );
@@ -36,11 +57,13 @@ export const setupInvocation = async (run, setup) => {
     return invocation;
   }
 
+  const [command, ...args] = FIRST;
   const boxed = await sandboxedCommand(
-    [run.files.scratch],
-    invocation,
-    run.env
+    [join(run.files.scratch, 'export'), home],
+    { command, args: [...args, invocation.command, ...invocation.args] },
+    run.env,
+    { hidden: run.hidden }
   );
 
-  return { ...invocation, ...boxed };
+  return { ...invocation, ...boxed, args: ['--as-pid-1', ...boxed.args] };
 };

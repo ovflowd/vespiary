@@ -1,16 +1,21 @@
 import {
   candidateFor,
   dissolve,
+  failAll,
   landingTip,
   landingUnits,
   releaseAll,
   truncate,
 } from './batch.mjs';
 import { compare, failedGate } from './evidence.mjs';
+import { beyondBatch } from './failure-cause.mjs';
 import { enqueueCheck, enqueueChecks } from './integration.mjs';
 import { approver, ciReady, UnknownSwap } from './land.mjs';
+import { ApprovalEnded } from './landing-approval.mjs';
 import { requestLanding } from './landing-decision.mjs';
-import { reasonOf, transient } from './queue-retry.mjs';
+import { transient } from './queue-retry.mjs';
+import { failureText } from './queue-summary.mjs';
+import { SettingsChanged } from './queue-terms.mjs';
 import { prepare } from './train.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -68,8 +73,13 @@ export async function advanceBatch(ctx, p, work, inputs) {
  * @param {Policy} policy - Base requirements
  * @param {unknown} error - Failure outside the checks of one member */
 export function failBatch({ lane, entry: e }, policy, error) {
-  const reason = reasonOf(error);
-  if (error instanceof UnknownSwap || transient(error)) {
+  const reason = failureText(error);
+  if (
+    error instanceof UnknownSwap ||
+    error instanceof SettingsChanged ||
+    error instanceof ApprovalEnded ||
+    transient(error)
+  ) {
     throw error;
   }
   if (
@@ -78,8 +88,12 @@ export function failBatch({ lane, entry: e }, policy, error) {
   ) {
     // No entry fails here, so the queue itself has to say why it stopped.
     lane.paused = true;
-    lane.pauseReason = reason.replace(/^\w+: /, '');
+    lane.pauseReason = reason;
     releaseAll(lane, e);
+    return;
+  }
+  if (beyondBatch(error)) {
+    failAll(lane, e, reason);
     return;
   }
   const member = /** @type {any} */ (error)?.details?.member;
@@ -167,6 +181,9 @@ async function probe(ctx, p, work, inputs) {
     batch.goodChecks = e.checks;
   } catch (error) {
     e.baseline = view.baseline;
+    if (beyondBatch(error)) {
+      e.results = view.results;
+    }
     batch.reason = failure(error);
     batch.bad = size;
   }
@@ -237,8 +254,11 @@ async function verdict(ctx, p, { lane, view }, { policy, sourceHash }) {
  * @param {unknown} error - Failed comparison
  * @returns {string} Reason, if the tested commits caused it */
 function failure(error) {
-  const reason = reasonOf(error);
-  if (!failedGate(error) && !/^\w+: Required CI failed/.test(reason)) {
+  const reason = failureText(error);
+  if (
+    beyondBatch(error) ||
+    (!failedGate(error) && !reason.startsWith('Required CI failed'))
+  ) {
     throw error;
   }
   return reason;
@@ -264,6 +284,8 @@ async function accept(ctx, { lane, entry: e, batch }, { policy, sourceHash }) {
       checkedHead: item.candidate,
       checkedBase: item.base,
     });
+    // It says why an earlier try ended.
+    delete item.reason;
   }
 }
 

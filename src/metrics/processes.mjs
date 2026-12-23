@@ -77,7 +77,8 @@ const listJobIds = async paths => {
 /**
  * A job whose agent was launched and is still running. The pid file is
  * written by the job (as the agent user, when isolated), so it is read
- * without following links.
+ * without following links, and only for the agent's pid when the executor knows
+ * the wrapper itself.
  *
  * @param {Paths} paths - The daemon's paths
  * @param {string} id - The job
@@ -96,9 +97,10 @@ const readLiveJob = async (paths, id) => {
     return null;
   }
 
-  const alive = await isProcessAlive(pid.pid, pid.startTime);
+  const wrapper = state.wrapper ?? pid;
+  const alive = await isProcessAlive(wrapper.pid, wrapper.startTime);
 
-  return alive ? { id, state, pid } : null;
+  return alive ? { id, state, pid: { ...pid, pid: wrapper.pid } } : null;
 };
 
 /**

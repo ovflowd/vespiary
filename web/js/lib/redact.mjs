@@ -323,7 +323,7 @@ const assignments = (text, spans, removed, pane) => {
 };
 
 const known =
-  /\b(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+)/g;
+  /\b(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|(?:sk|pplx)-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+)/g;
 const jwt = /\beyJ[\w-]+(\.[\w-]+\.[\w-]+)?/g;
 const credentials = [
   /\/bot(\d+:[\w-]+)/g,

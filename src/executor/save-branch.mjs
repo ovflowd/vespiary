@@ -6,13 +6,18 @@ import { hostDeps } from '#git/host-deps.mjs';
 import { watchPush } from '#git/ownership.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 
-import { commitAccess, grantSigningConfig } from './git-access.mjs';
+import { errorKind } from './failure-kind.mjs';
+import {
+  candidateGrant,
+  commitAccess,
+  grantSigningConfig,
+} from './git-access.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { bestEffort } from './runtime.mjs';
 import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
 /** @import {ExecutorRuntime, TrackedJob, Workspace, FinalizeResult} from './types.d.ts' */
 /** @typedef {import('#config/types.d.ts').Settings['executor']} ExecutorSettings */
-/** @typedef {{error:string,retryable?:boolean,baseMoved?:boolean}} Failure */
+/** @typedef {{error:string,kind?:import('#services/types.d.ts').FailureKind,retryable?:boolean,baseMoved?:boolean}} Failure */
 /**
  * Raises an alert about a job on the events log.
  *
@@ -79,7 +84,7 @@ const finalAccess = async (runtime, item, unasked) => {
  */
 const commitAndPush = async (runtime, item, settings, unasked) => {
   const { workspace, job, push } = item.state;
-  const { grant, transport, offline } = await finalAccess(
+  const { transport, offline, ...final } = await finalAccess(
     runtime,
     item,
     unasked
@@ -87,6 +92,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
   /** @type {Awaited<ReturnType<typeof commitAccess>> | undefined} */
   let access;
   try {
+    const grant = await candidateGrant(item, final.grant, settings.signing);
     const signing = await grantSigningConfig(runtime, grant, settings.signing);
     const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
     access = await commitAccess(runtime, item, held);
@@ -190,6 +196,7 @@ const finalize = async (runtime, item, workspace, unasked) => {
       committed: false,
       pushed: false,
       retryable: true,
+      failureKind: errorKind(error) ?? 'start',
       error: `Could not prepare the commit: ${scrubError(error, 1000)}`,
     };
   }
@@ -250,7 +257,11 @@ export const saveBranch = async (runtime, item, metadata, unasked) => {
       const error = git.kept
         ? uncommittedNotice(runtime.ctx, gitError, git.kept)
         : gitError;
-      return { error, retryable: git.retryable ?? false };
+      return {
+        error,
+        kind: git.failureKind,
+        retryable: git.retryable ?? false,
+      };
     }
     Object.assign(metadata, branchMetadata(item, git));
   }

@@ -127,6 +127,7 @@ export const JobsTable = ({
     busy=${busy}
     detail
     card=${true}
+    class="jobs-table"
     caption=${active ? 'Active jobs' : 'Finished jobs'}
     columns=${[
       selection

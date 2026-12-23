@@ -11,9 +11,11 @@ import { ClampedMarkdown } from './markdown.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
 import { Snippet } from './snippet.mjs';
+import { workTitle } from './truncated-text.mjs';
 import { Badge, Card, Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @typedef {{projects?:import('./project-link.mjs').Project[],items:any[],pages?:import('../lib/bulk.mjs').Pages<any>,remove?:(items:any[])=>Promise<void>,admin?:boolean,personal?:boolean,edit?:(item:any)=>void,history?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
 
 /** @param {{item:any,edit:(item:any)=>void,history?:(item:any)=>void,change:(action:string,item:any)=>unknown}} props - Allowed row operations */
@@ -67,12 +69,26 @@ const Actions = ({ item, edit, history, change }) => {
   <//>`;
 };
 
-/** @param {{author?:string,source?:string}} props - Recorded author and source */
-export const MemoryAuthor = ({ author, source }) => {
+/** @param {{author?:string,source?:string,sourceJobId?:string,sourceJobTitle?:string}} props - Recorded author and source
+ * @returns {Markup} Who wrote the note, or the job that suggested it */
+export const MemoryAuthor = ({
+  author,
+  source,
+  sourceJobId,
+  sourceJobTitle,
+}) => {
+  if (sourceJobId) {
+    const link = html`<a class="truncate" href=${href(jobPath(sourceJobId))}
+      >${sourceJobTitle ? workTitle(sourceJobTitle) : 'a job'}</a
+    >`;
+    return html`<span class="memory-source"
+      >Suggested by ${previewLink(sourceJobId, link)}</span
+    >`;
+  }
   const viewer = authState.value?.user?.person;
   const self = viewer && author === `person:${viewer.id}` ? viewer : null;
   return html`<span
-    >By
+    >${source === 'import' ? 'Imported by' : 'By'}${' '}
     <${UserLink}
       actor=${author}
       personId=${self?.id}
@@ -80,6 +96,38 @@ export const MemoryAuthor = ({ author, source }) => {
       via="web"
   /></span>`;
 };
+
+/** A suggestion has no use to count before a person accepts it.
+ * @param {{item:any}} props - Memory
+ * @returns {Markup|null} How many jobs received the note, and when last */
+const Usage = ({ item }) => {
+  if (item.status === 'pending') {
+    return null;
+  }
+  const jobs = item.uses
+    ? `${item.uses} ${item.uses === 1 ? 'job' : 'jobs'} · `
+    : '';
+  return html`<span class="memory-usage"
+    >${item.lastUsed ? html`${jobs}Last used <${Time} at=${item.lastUsed} />` : 'Not used yet'}</span
+  >`;
+};
+
+/** Offer to fold a note into the earlier one that says nearly the same.
+ * @param {{item:any,merge?:()=>unknown}} props - Memory and its merge
+ * @returns {Markup|null} What a merge does, and the button for it */
+const Repeats = ({ item, merge }) =>
+  item.repeats
+    ? html`<div class="memory-repeats small">
+        <p>
+          Says nearly the same as <strong>${item.repeats.title}</strong>. Merge
+          puts this text below that one and archives this note.
+        </p>
+        ${
+          merge &&
+          html`<${ActionButton} class="small" onClick=${merge}>Merge<//>`
+        }
+      </div>`
+    : null;
 
 /** Show the exact text a button here would put to use. Rendered Markdown can
  * leave parts out, such as unused footnotes and link definitions.
@@ -177,10 +225,14 @@ export const MemoryList = ({
           actions=${writable && edit && change ? html`<${Actions} item=${item} edit=${edit} history=${history} change=${change} />` : null}
         >
           ${item.needsReview ? html`<strong>Needs review. Edit and save this memory before it can appear in automatic context.</strong>` : null}
-          ${item.reviewerId ? html`<p class="small muted">Only you can see this. Its job read your notes in Mine, so check it for personal details. Accepting shares it with ${item.scope === 'project' ? 'everyone in the project' : 'everyone'}.</p>` : null}
+          ${item.reviewerId ? html`<p class="small muted">Only you can see this. Its job read your notes in Mine, so check it for personal details. ${item.repeats ? 'Accepting or merging' : 'Accepting'} shares it with ${item.scope === 'project' ? 'everyone in the project' : 'everyone'}.</p>` : null}
           <${Body}
             item=${item}
             openRouteLinksInNewTab=${openRouteLinksInNewTab}
+          />
+          <${Repeats}
+            item=${item}
+            merge=${writable && change ? () => change('merge', item) : undefined}
           />
           <div class="row small muted">
             <${Badge}
@@ -190,14 +242,9 @@ export const MemoryList = ({
             >
             ${item.pinned ? html`<${Badge} icon="pin" tone="warn">Pinned<//>` : null}
             ${item.projectName ? html`<${ProjectLink} project=${projects.find(p => p.id === item.projectId)} fallback=${item.projectName} />` : null}
-            <${MemoryAuthor} author=${item.author} source=${item.source} />
-            ${item.source !== 'person' ? html`<span>${item.source}</span>` : null}
-            ${item.sourceJobId ? previewLink(item.sourceJobId, html`<a href=${href(jobPath(item.sourceJobId))}>Source job ${item.sourceJobId}</a>`) : null}
+            <${MemoryAuthor} ...${item} />
             ${item.tags.map((/** @type {string} */ tag) => html`<span class="chip">${tag}</span>`)}
-            <span class="memory-usage"
-              >${item.uses} ${item.uses === 1 ? 'job' : 'jobs'} · Last used
-              <${Time} at=${item.lastUsed}
-            /></span>
+            <${Usage} item=${item} />
           </div>
         <//>`;
       })}

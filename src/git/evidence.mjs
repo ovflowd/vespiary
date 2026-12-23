@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import { VespiaryError, conflict, isVespiaryError } from '#core/errors.mjs';
+
+import { forPerson, passing } from './failure-cause.mjs';
+import { rawReport, unconfirmed } from './queue-summary.mjs';
+import { assertJudged, withoutReport } from './unjudged.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry} from './merge.mjs' */
 /** @import {policyFor} from './queue-policy.mjs' */
@@ -8,7 +12,7 @@ import { VespiaryError, conflict, isVespiaryError } from '#core/errors.mjs';
  * is `job` if the checks reported no result, and `baseline` if the target
  * fails them too.
  * @param {string} message - Failed checks
- * @param {'regression'|'baseline'|'job'} gate - How the checks failed */
+ * @param {'regression'|'job'} gate - How the checks failed */
 const gateFailure = (message, gate) =>
   new VespiaryError('E_CONFLICT', message, { details: { gate } });
 
@@ -17,10 +21,56 @@ const gateFailure = (message, gate) =>
 export const failedGate = error =>
   isVespiaryError(error) ? /** @type {any} */ (error.details)?.gate : undefined;
 
+const problemTexts = z.array(z.string().max(300)).max(64);
+
+/** @param {string} [report] - Result of a check
+ * @returns {boolean} Whether the check could not run */
+const unrun = report => /^12[67]-/.test(report ?? '');
+
+/** A check that could not run on the candidate never passes, even if it cannot
+ * run on the target either. Nodes from before 0.3.0-rc.6 only send the exit
+ * code of the shell.
+ * @param {string[][]} reports - Baseline and candidate
+ * @param {unknown} problems - What the node of the candidate says about each check
+ * @param {string[][]} checks - Commands */
+function assertRan([baseline = [], results = []], problems, checks) {
+  const texts = problemTexts.safeParse(problems).data ?? [];
+  const lost = results.flatMap((result, i) => (unrun(result) ? [i] : []));
+  /** @param {number} i - Check that could not run */
+  const explain = i =>
+    texts[i] ||
+    `${checks[i].join(' ')} did not start in the check job. Add an install step before it`;
+  const nowhere = lost.filter(i => unrun(baseline[i]));
+  if (nowhere.length) {
+    const reasons = new Set(nowhere.map(explain));
+    throw forPerson(`Checks could not run. ${[...reasons].join('. ')}`, {
+      beyondBatch: true,
+    });
+  }
+  if (lost.length) {
+    // The target has every step it needs, so the work is at fault.
+    const reasons = new Set(
+      lost.map(i => explain(i).replace(/\. Add an? .*$/s, ''))
+    );
+    throw gateFailure(
+      `The target can run checks ${lost.map(i => i + 1).join(', ')}, but this change cannot. ${[...reasons].join('. ')}`,
+      'regression'
+    );
+  }
+}
+
 /** @param {string[]} baseline - One fingerprint per check
  * @param {string[]} result - Same commands on the proposed commit */
 export const regressions = (baseline, result) =>
   result.flatMap((v, i) => (v === 'ok' || baseline[i] === v ? [] : [i + 1]));
+
+/** @param {import('#services/types.d.ts').Job} job - Finished integration
+ * @returns {string} Why it left no candidate, without its raw report */
+function failureOf({ error, pushError, resultSummary }) {
+  const summary = resultSummary?.trim() ?? '';
+  const report = rawReport.test(summary) ? unconfirmed : summary;
+  return error ?? pushError ?? (report || 'Integration failed');
+}
 
 /** @param {import('#services/types.d.ts').Job} job - Finished integration
  * @param {Entry} e - Expected base
@@ -47,13 +97,43 @@ export function validateIntegration(job, e, sourceHash, method) {
       .safeParse(m.mergeBranch).success ||
     m.mergeSource !== sourceHash
   ) {
-    throw conflict(
-      job.error ?? job.pushError ?? job.resultSummary ?? 'Integration failed'
-    );
+    throw conflict(failureOf(job));
   }
   e.branch = m.mergeBranch;
   e.candidate = m.commit;
 }
+/** Limits of a job that the checks of the target kept.
+ * @type {Partial<Record<import('#services/types.d.ts').FailureKind,string>>} */
+const limits = {
+  timeout: 'took longer than a job may run',
+  memory: 'ran out of memory',
+  tasks: 'started more processes than a job may have',
+};
+
+/** The target ran the same commands before, so a change that ends them is at
+ * fault. The target itself is no fault of the change.
+ * @param {import('#services/types.d.ts').Job} job - Checks that failed as a whole
+ * @param {'target'|'change'} part - What they tested
+ * @returns {VespiaryError} The error to throw */
+function unfinished({ error, failureKind }, part) {
+  const reason = error ?? 'Missing check results';
+  if (part === 'change') {
+    const limit = failureKind && limits[failureKind];
+    return gateFailure(
+      limit
+        ? `The checks of this change ${limit}, unlike those of the target`
+        : reason,
+      'job'
+    );
+  }
+  return passing(reason)
+    ? conflict(reason)
+    : forPerson(
+        `The checks of the target did not finish: ${reason.replace(/[.\s]+$/, '').slice(0, 300)}. Fix that, then retry`,
+        { beyondBatch: true }
+      );
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Entry} e - Work
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Checks
@@ -65,40 +145,46 @@ export async function compare(ctx, e, policy, sourceHash) {
     throw conflict('Missing check jobs');
   }
   const reports = [];
+  let problems;
   for (const id of e.checks ?? []) {
     const job = await jobs.get(id);
     if (['queued', 'leased', 'running'].includes(job.state)) {
       return;
+    }
+    const part = reports.length ? 'change' : 'target';
+    await assertJudged(ctx, job, part);
+    if (job.state !== 'succeeded') {
+      throw unfinished(job, part);
     }
     const report = z
       .array(z.string().regex(/^(?:ok|[1-9]\d*-[a-f0-9]{64})$/))
       .length(count)
       .safeParse(job.metadata.mergeReport);
     if (
-      job.state !== 'succeeded' ||
       !report.success ||
       job.metadata.baseCommit !== [e.base, e.candidate][reports.length] ||
       job.metadata.mergeSource !== sourceHash
     ) {
-      const reason = job.error ?? 'Missing check results';
-      // A setup error parks the job just like a lost node does, so the job
-      // state cannot tell whether the commit is at fault.
-      throw reports.length ? gateFailure(reason, 'job') : conflict(reason);
+      const missing = await withoutReport(ctx, job);
+      throw missing;
     }
     reports.push(report.data);
+    problems = job.metadata.checkProblems;
   }
-  evaluate(e, reports, policy);
+  evaluate(e, reports, policy, problems);
 }
 /** @param {Entry} e - Candidate
  * @param {string[][]} reports - Baseline and candidate
- * @param {Awaited<ReturnType<typeof policyFor>>} policy - Check requirements */
-function evaluate(e, reports, policy) {
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - Check requirements
+ * @param {unknown} problems - Why checks could not run on the candidate */
+function evaluate(e, reports, policy, problems) {
   e.checkedHead = e.candidate;
   e.checkedBase = e.base;
   e.results = reports[1] ?? [];
   e.baseline = reports[0] ?? [];
+  assertRan(reports, problems, policy.checks);
   if (policy.pauseOnRedBase && e.baseline.some(v => v !== 'ok')) {
-    throw conflict('Base checks failed');
+    throw forPerson('Base checks failed');
   }
   const { baseline, results } = e;
   const inherited = policy.allowBaselineFailures
@@ -113,12 +199,14 @@ function evaluate(e, reports, policy) {
       `The target itself fails checks ${inherited.join(', ')}, which this queue does not allow. Fix the target first`,
   ].filter(Boolean);
   if (reasons.length) {
-    throw gateFailure(
-      reasons.join('. '),
-      inherited.length ? 'baseline' : 'regression'
-    );
+    const reason = reasons.join('. ');
+    throw inherited.length
+      ? forPerson(reason, { gate: 'baseline', beyondBatch: true })
+      : gateFailure(reason, 'regression');
   }
   e.state = 'needs decision';
+  // It says why an earlier try ended.
+  delete e.reason;
 }
 
 /** An older executor compared only the net change of a repaired rebase.

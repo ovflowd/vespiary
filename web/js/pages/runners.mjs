@@ -17,6 +17,8 @@ import { api } from '../lib/api.mjs';
 import { checkStatus, splitFix } from '../lib/checks.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { useNodes } from '../lib/provider-hosts.mjs';
+import { href } from '../lib/router.mjs';
 import { unknownKind } from './runners/kinds/index.mjs';
 import { PoolCard } from './runners/pool-card.mjs';
 import { PoolForm } from './runners/pool-form.mjs';
@@ -57,7 +59,6 @@ const DoctorCard = () => {
 
   return html`<${ChecksCard}
     label="Runner checks on this node"
-    commands=${['vespiary runners doctor']}
     checks=${checks.map(runnerCheck)}
     checkedAt=${doctor.data?.checkedAt}
     reload=${doctor.reload}
@@ -70,23 +71,15 @@ const DoctorCard = () => {
  * What to do before the first pool: install the slots on a node, then add
  * a pool of any kind.
  *
- * @param {{ add: () => void }} props - Opens the add form
  * @returns {Markup} The card
  */
-const NoPools = ({ add }) =>
+const NoPools = () =>
   html`<${Card}>
     <${Empty} title="No runner pools yet">
-      <p>
-        Switch on the runners capability of a node on the Nodes page, install
-        the slots there as root, then add a pool. Each kind has its own slots
-        and users.
-      </p>
-      <div class="row">
-        <button type="button" class="primary" onClick=${add}>
-          <${Icon} name="plus" />Add pool
-        </button>
-        <${CliCommands} commands=${['sudo vespiary install runners --help']} />
-      </div>
+      Switch on the runners capability of a node on the
+      <a href=${href('/nodes')}>Nodes</a> page, install the slots there as root
+      with <code>sudo vespiary install runners</code>, then add a pool. Each
+      kind has its own slots and users.
     <//>
   <//>`;
 
@@ -127,6 +120,7 @@ export const RunnersPanel = () => {
     events: ['runner.updated', 'integration.terms'],
     intervalMs: RUNNERS_REFRESH_MS,
   });
+  const nodes = useNodes();
   const [form, setForm] = useState(/** @type {{ pool: any } | null} */ (null));
   /** @type {any[]} */
   const pools = runners.data?.pools ?? [];
@@ -152,9 +146,12 @@ export const RunnersPanel = () => {
     <${SectionHeader}
       description="Self-hosted runner pools on your nodes. Each slot runs as its own user. Jobs that act on a runner session's requests wait for your approval."
     >
+      <${CliCommands}
+        commands=${['vespiary runners doctor', 'sudo vespiary install runners --help']}
+      />
       <button
         type="button"
-        class="primary"
+        class="small primary"
         onClick=${() => setForm({ pool: null })}
       >
         <${Icon} name="plus" />Add pool
@@ -165,7 +162,7 @@ export const RunnersPanel = () => {
       loading=${runners.loading}
       skeleton=${html`<${SkeletonCard} grid="stack" count=${3} label="Loading pools" />`}
       empty=${pools.length === 0}
-      fallback=${html`<${NoPools} add=${() => setForm({ pool: null })} />`}
+      fallback=${html`<${NoPools} />`}
     >
       ${anchor}
       <div class="stack">
@@ -173,6 +170,7 @@ export const RunnersPanel = () => {
           pool =>
             html`<${PoolCard}
               pool=${pool}
+              node=${nodes?.find(node => node.id === pool.nodeId)?.name}
               kind=${kindOf(pool.kind)}
               reload=${runners.reload}
               configure=${(/** @type {any} */ target) =>

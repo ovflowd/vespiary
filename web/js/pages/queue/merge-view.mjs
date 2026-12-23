@@ -6,7 +6,13 @@ import { useResource } from '../../lib/hooks.mjs';
 import { retiringActions } from '../../lib/merge-reasons.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
 
-export const LANE_TABS = ['Active', 'Waiting', 'Landing', 'Failed', 'Retired'];
+export const LANE_TABS = ['Active', 'Waiting', 'Landing', 'Failed', 'History'];
+
+/** @param {string|null|undefined} name - Entry category, or a tab in an older link */
+const tabOf = name =>
+  /^retired$/i.test(name ?? '')
+    ? 'History'
+    : LANE_TABS.find(tab => tab.toLowerCase() === name?.toLowerCase());
 
 /** One queue uses the plain query keys. Several need keys of their own.
  * @param {any} lane - Queue
@@ -26,9 +32,7 @@ export const laneView = (query, lane, prefix) => {
     lane.entries.find((/** @type {any} */ e) => e.id === query.get('entry'));
   const asked = query.get(`${prefix}state`);
   return {
-    tab:
-      LANE_TABS.find(tab => tab.toLowerCase() === asked) ??
-      ((linked && linked.category) || 'Active'),
+    tab: tabOf(asked) ?? tabOf(linked ? linked.category : null) ?? 'Active',
     target: linked ? linked.id : null,
   };
 };

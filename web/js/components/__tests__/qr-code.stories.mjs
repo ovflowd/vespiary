@@ -67,35 +67,30 @@ export const WithLink = {
 };
 
 /**
- * Shows a provider session inside the wide integration picker.
+ * A provider session inside the wide integration picker.
  *
- * @param {string} state - The provider session state
- * @returns {import('preact').VNode} The open dialog
+ * @type {StoryObj<typeof QrCode>}
  */
-const signIn = state =>
-  html`<${Modal}
-    open=${true}
-    wide=${true}
-    title="Sign in with a device code"
-    onClose=${() => {}}
-    focusTitle=${true}
-  >
-    <${LoginProgress}
-      session=${{ state, url: LINK, userCode: 'WDJB-MJHT', detail: state === 'failed' ? 'The provider declined access.' : null }}
-      command="codex login --device-auth"
-      qr=${SVG}
-      update=${() => {}}
-    />
-    <${FormActions}>
-      <button type="button">
-        ${state === 'waiting_for_user' ? 'Cancel' : 'Close'}
-      </button>
-    <//>
-  <//>`;
-
-/** @type {StoryObj<typeof QrCode>} */
 export const Waiting = {
-  render: () => signIn('waiting_for_user'),
+  render: () =>
+    html`<${Modal}
+      open=${true}
+      wide=${true}
+      title="Sign in with a device code"
+      onClose=${() => {}}
+      focusTitle=${true}
+    >
+      <${LoginProgress}
+        session=${{ state: 'waiting_for_user', url: LINK, userCode: 'WDJB-MJHT' }}
+        account=${{ provider: 'codex', label: 'Personal' }}
+        command="codex login --device-auth"
+        qr=${SVG}
+        update=${() => {}}
+        onClose=${() => {}}
+        onRetry=${() => {}}
+      />
+      <${FormActions}><button type="button">Cancel</button><//>
+    <//>`,
   play: async ({ canvasElement }) => {
     const dialog = await within(canvasElement).findByRole('dialog');
     await waitFor(() =>
@@ -129,12 +124,6 @@ export const Waiting = {
     ).toBeLessThan(2);
   },
 };
-
-/** @type {StoryObj<typeof QrCode>} */
-export const Succeeded = { render: () => signIn('done') };
-
-/** @type {StoryObj<typeof QrCode>} */
-export const Failed = { render: () => signIn('failed') };
 
 /** @type {StoryObj<typeof QrCode>} */
 export const LongLink = {

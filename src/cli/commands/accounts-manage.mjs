@@ -1,5 +1,6 @@
 import { ACCOUNT_REF, accountId } from '../accounts.mjs';
 import { enc } from '../arguments.mjs';
+import { KEPT_SECRET } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { CliExit } from '../prompts.mjs';
 
@@ -67,7 +68,7 @@ export const registerAccountChecks = (io, accounts) => {
     .command('rm')
     .alias('remove')
     .argument('<account>', ACCOUNT_REF)
-    .description('delete an account and its secret');
+    .description(`delete an account and its secret ${KEPT_SECRET}`);
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, ref) => {
     const client = await ctx.client();

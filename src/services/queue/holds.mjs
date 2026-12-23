@@ -6,8 +6,10 @@ import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { childRoot } from '../review/children.mjs';
 import { fromJson, inProjects, jobSearch, whereClause } from '../utils.mjs';
 import { routeJob } from './fallbacks.mjs';
+import { boundToNode } from './job-node.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { nodeHold, offerReader } from './node-holds.mjs';
+import { possibleTarget } from './node-target.mjs';
 
 /** @import { NodeInfo, QueueDeps } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -51,6 +53,47 @@ const liveNodes = (nodes, now) =>
     node => runsAgents(node) && now - node.lastSeenAt <= STALE_AFTER_MS
   );
 
+/** @typedef {import('./node-holds.mjs').NodePolicy} NodePolicy */
+/** @typedef {{nodes:NodeInfo[],live:NodeInfo[]}} Fleet All heartbeats, and the executors among them that still report */
+/** @typedef {{reason:string,node?:NodeInfo}} Hold Why a job waits, and the one node it waits for */
+/** @typedef {{id:string,title:string,provider:string,node:{id:string,name:string},signedOut:boolean,bound:boolean,movable:boolean}} Waiting A job that waits for one node: whether its provider is signed out there, whether its work is saved only there, and whether another node could run it */
+
+/** Jobs named in one answer. The total still counts all of them. */
+const NAMED = 5;
+
+/**
+ * Why no live node takes a job. With others around, name the one it needs.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Queued job
+ * @param {Fleet} fleet - Nodes
+ * @param {NodePolicy} policy - Scheduling state
+ * @returns {Promise<Hold|null>} Why it waits
+ */
+const waitsForNode = async (deps, row, { nodes, live }, policy) => {
+  const targets = matching(live, row);
+  if (!targets.length) {
+    const node = nodes.find(item => item.id === row.node_affinity);
+    if (!node || live.includes(node)) {
+      return null;
+    }
+    const state = runsAgents(node) ? 'is offline' : 'runs no jobs';
+    return { reason: `${node.name} ${state}`, node };
+  }
+  const node = live.length > 1 && targets.length === 1 ? targets[0] : undefined;
+  const ready = targets.filter(item => !item.draining);
+  if (!ready.length) {
+    return {
+      reason: node ? `${node.name} is draining` : 'node draining',
+      node,
+    };
+  }
+  const reason = await nodeHold(deps, row, ready, {
+    ...policy,
+    only: node?.name,
+  });
+  return reason ? { reason, node } : null;
+};
+
 /**
  * Why every live node leaves one queued job, when none of them can run it.
  * @param {QueueDeps} deps - Queue services
@@ -66,15 +109,51 @@ export const jobHold = async (deps, id, nodes) => {
     return null;
   }
   const now = deps.clock.now();
-  const targets = matching(liveNodes(nodes, now), row);
   const { fallbacks } = await deps.settings.get('swarm');
   const accounts = await deps.accounts.list();
-  return nodeHold(
+  const hold = await waitsForNode(
     deps,
     row,
-    targets.filter(node => !node.draining),
+    { nodes, live: liveNodes(nodes, now) },
     { offerOf: offerReader(deps), accounts, fallbacks, now }
   );
+  return hold?.reason ?? null;
+};
+
+/**
+ * What a person can do about a job that waits for one node.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Queued job
+ * @param {Fleet & {node:NodeInfo}} fleet - Nodes, and the one it waits for
+ * @param {NodePolicy} policy - Scheduling state
+ * @returns {Promise<Waiting>} The job, its node and the ways out
+ */
+const waitingFor = async (deps, row, { nodes, live, node }, policy) => {
+  const offer = await policy.offerOf(node.id);
+  const bound = await boundToNode(deps, row);
+  const anywhere = { ...row, node_affinity: null };
+  const others = {
+    nodes,
+    live: live.filter(item => item.id !== node.id),
+  };
+  let movable = false;
+  if (row.node_affinity && !bound && matching(others.live, anywhere).length) {
+    const target = await possibleTarget(deps, row, null);
+    const elsewhere = { ...anywhere, ...target };
+    const hold = await waitsForNode(deps, elsewhere, others, policy);
+    movable = target !== null && !hold;
+  }
+  return {
+    id: row.id,
+    title: row.title,
+    provider: row.provider,
+    node: { id: node.id, name: node.name },
+    signedOut:
+      live.includes(node) &&
+      offer?.unavailable[row.provider] === 'is signed out',
+    bound,
+    movable,
+  };
 };
 
 /**
@@ -85,10 +164,51 @@ export const jobHold = async (deps, id, nodes) => {
  */
 export async function holds(deps, nodes, query = {}) {
   const reasons = /** @type {Record<string,number>} */ ({});
-  /** @type {{total:number,reasons:typeof reasons,until?:number}} */
+  /** @type {{total:number,reasons:typeof reasons,until?:number,waiting?:Waiting[]}} */
   const held = { total: 0, reasons };
-  if (query.state && ![query.state].flat().includes('queued')) {
+  const rows = await queuedRows(deps, query);
+  if (!rows.length) {
     return held;
+  }
+  const now = deps.clock.now();
+  const fleet = { nodes, live: liveNodes(nodes, now) };
+  const { review, fallbacks } = await deps.settings.get('swarm');
+  const limits = await providerLimits(deps, now);
+  const policy = { ...limits, now, fallbacks };
+  const waiting = [];
+  for (const row of rows) {
+    const hold = await holdReason(deps, row, fleet, {
+      ...policy,
+      paused: review.paused,
+    });
+    if (!hold) {
+      continue;
+    }
+    const { reason, node } = hold;
+    held.total++;
+    reasons[reason] = (reasons[reason] ?? 0) + 1;
+    if (node && waiting.length < NAMED) {
+      const item = await waitingFor(deps, row, { ...fleet, node }, policy);
+      waiting.push(item);
+    }
+    const reset =
+      limits.resets.get(row.provider) ??
+      schedulingMetadata(row).usageLimitUntil;
+    if (reason === USAGE_LIMIT && reset > now) {
+      held.until = Math.min(held.until ?? Infinity, reset);
+    }
+  }
+  return waiting.length ? { ...held, waiting } : held;
+}
+
+/**
+ * @param {QueueDeps} deps - Store
+ * @param {import('./listing.mjs').QueueFilters} query - Request filters
+ * @returns {Promise<Row[]>} Queued jobs of the visible selection
+ */
+const queuedRows = async (deps, query) => {
+  if (query.state && ![query.state].flat().includes('queued')) {
+    return [];
   }
   let project;
   if (query.project) {
@@ -100,69 +220,43 @@ export async function holds(deps, nodes, query = {}) {
     inProjects('project_id', query.projectIds),
     jobSearch(query.q),
   ]);
-  const rows = await deps.store.all(
-    `SELECT id, project_id, kind, mode, parent_id, review_root, labels,
+  return deps.store.all(
+    `SELECT id, title, project_id, kind, mode, parent_id, review_root, labels,
       node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at
       FROM jobs ${where}`,
     params
   );
-  if (!rows.length) {
-    return held;
-  }
-  const now = deps.clock.now();
-  const live = liveNodes(nodes, now);
-  const { review, fallbacks } = await deps.settings.get('swarm');
-  const limits = await providerLimits(deps, now);
-  for (const row of rows) {
-    const reason = await holdReason(deps, row, {
-      live,
-      paused: review.paused,
-      limits,
-      now,
-      fallbacks,
-    });
-    if (reason) {
-      held.total++;
-      reasons[reason] = (reasons[reason] ?? 0) + 1;
-      const reset =
-        limits.resets.get(row.provider) ??
-        schedulingMetadata(row).usageLimitUntil;
-      if (reason === USAGE_LIMIT && reset > now) {
-        held.until = Math.min(held.until ?? Infinity, reset);
-      }
-    }
-  }
-  return held;
-}
+};
 
 /** Prefer the first blocking gate so totals never double count a job.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Visible queued job
- * @param {{live:NodeInfo[],paused:boolean,limits:Awaited<ReturnType<typeof providerLimits>>,now:number,fallbacks:string[]}} snapshot - Scheduling state
+ * @param {Fleet} fleet - Nodes
+ * @param {Awaited<ReturnType<typeof providerLimits>> & {paused:boolean,now:number,fallbacks:string[]}} snapshot - Scheduling state
+ * @returns {Promise<Hold|null>} Why it waits
  */
-async function holdReason(deps, row, { live, paused, limits, now, fallbacks }) {
+async function holdReason(deps, row, fleet, { paused, ...policy }) {
   const review = await reviewHold(deps, row, paused);
   if (review) {
-    return review;
+    return { reason: review };
   }
-  const targets = matching(live, row);
+  const targets = matching(fleet.live, row);
   const ready = targets.filter(node => !node.draining);
-  if (targets.length && !ready.length) {
-    return 'node draining';
+  const node = await waitsForNode(deps, row, fleet, policy);
+  if (node && !ready.length) {
+    return node;
   }
   if (
     ready.length &&
-    ready.every(node => node.stats.waitingForMemory === true)
+    ready.every(({ stats }) => stats.waitingForMemory === true)
   ) {
-    return 'memory pressure';
+    return { reason: 'memory pressure' };
   }
-  const provider = await providerHold(deps, row, {
-    ...limits,
-    now,
-    fallbacks,
+  const reason = await providerHold(deps, row, {
+    ...policy,
     nodeId: ready[0]?.id ?? row.node_affinity ?? '',
   });
-  return provider ?? nodeHold(deps, row, ready, { ...limits, now, fallbacks });
+  return reason ? { reason } : node;
 }
 
 /** Distinguish recent errors from account and usage-window resets.

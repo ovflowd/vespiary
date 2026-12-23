@@ -19,7 +19,7 @@ import { Icon } from '../icons.mjs';
 import { useRecords } from '../pagination.mjs';
 import { PasskeyDetails } from '../sessions-table.mjs';
 import { Tooltip } from '../tooltip.mjs';
-import { Badge, Time, usePrefixedId } from '../ui.mjs';
+import { Time, usePrefixedId } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -135,7 +135,6 @@ const PasskeyItem = ({ passkey, onEdit, reload }) =>
   html`<li class="access-item">
     <div class="access-passkey">
       <${PasskeyDetails} passkey=${passkey} />
-      ${passkey.current ? html`<${Badge} tone="info" plain=${true}>This browser<//>` : null}
     </div>
     <span class="row-actions control-row" data-size="small">
       <${Tooltip} content="Rename or move passkey" toggleOnClick=${false}

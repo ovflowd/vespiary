@@ -96,7 +96,7 @@ export const Inbox = ({ items, change, count, selecting = false }) => {
   );
   return html`${bulk.bar}
     <section class="inbox-section inbox-attention" aria-label="Needs attention">
-      <h3>
+      <h3 tabindex="-1">
         Needs attention
         <span class="count"
           >${count ?? attention.filter(row => !row.read).length}</span

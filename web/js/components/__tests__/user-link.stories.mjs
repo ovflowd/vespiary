@@ -1,9 +1,15 @@
-import { expect, spyOn, userEvent, waitFor } from 'storybook/test';
+import { expect, mocked, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { Timeline } from '../../pages/integrations/activity.mjs';
+import { CommentList } from '../../pages/job/comments.mjs';
+import { BoardCard } from '../../pages/orchestrator/board-card.mjs';
 import { ProfilePage } from '../../pages/profile.mjs';
+import { SectionEditor } from '../../pages/settings/section-editor.mjs';
+import { ChildList } from '../child-list.mjs';
 import { ProfileIdentities } from '../people/identities.mjs';
+import { RelationEvents } from '../relations.mjs';
 import { IdentityChip, UserLink } from '../user-link.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -42,7 +48,7 @@ export const Linked = {
     const [web, chat] = canvas.getAllByRole('link');
     await expect(api.get).toHaveBeenCalledTimes(1);
     await expect(web).toHaveAttribute('href', path);
-    await expect(web).toHaveTextContent('RK');
+    await expect(web.textContent).toBe(person.name);
     web.focus();
     await expect(web).toHaveAccessibleDescription('approver · Passkey: Laptop');
     await expect(chat).toHaveAccessibleDescription(/approver · via Discord/);
@@ -115,21 +121,162 @@ export const Historical = {
 
 /** @type {StoryObj<typeof UserLink>} */
 export const Person = {
-  args: { personId: person.id, at: 1700000000000 },
-  play: async ({ canvas }) => {
+  args: { personId: person.id },
+  play: async ({ canvas, canvasElement }) => {
     const author = await canvas.findByRole('link', { name: person.name });
     await expect(author).toHaveAttribute('href', path);
-    const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
-      undefined
+    await expect(canvas.queryByRole('button')).toBeNull();
+    await expect(canvasElement.querySelector('.avatar, svg')).toBeNull();
+  },
+};
+
+const jobId = 'j_01ma4x5v3pxxekvtdmf97r';
+
+/** @type {StoryObj<typeof UserLink>} */
+export const Jobs = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      jobs: [{ id: jobId, title: 'Fix round 2: Speed up the package build' }],
+    });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<div class="stack">
+      ${[`token:job ${jobId}`, `job:${jobId}`, 'job:j_01ma4x5v3pxxekvtdmf97q', 'token:t_01ma4x5v3pxxekvtdmf97r', 'token=[redacted]', 'token:orchestrator'].map(actor => html`<div><${UserLink} actor=${actor} /></div>`)}
+    </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    const links = await canvas.findAllByRole('link', {
+      name: 'Speed up the package build',
+    });
+    await expect(links).toHaveLength(2);
+    await expect(links[0]).toHaveAttribute('href', `#/jobs/${jobId}`);
+    await expect(canvasElement.innerText).not.toMatch(/[jt]_0|redacted/);
+    await expect(canvas.getByText('A job')).toBeVisible();
+    await expect(canvas.getAllByText('a token')).toHaveLength(2);
+    // Every chip of a view shares one request.
+    const lookups = mocked(api.get).mock.calls.filter(([url]) =>
+      url.startsWith('/jobs?')
     );
-    try {
-      await userEvent.click(
-        canvas.getByRole('button', { name: 'Copy ISO timestamp' })
+    await expect(lookups).toHaveLength(1);
+  },
+};
+
+/** @type {StoryObj<typeof UserLink>} */
+export const ChosenNames = {
+  render: () =>
+    html`<div class="stack">
+      ${['token:orchestrator', 'token:orchestrator:east', 'token:oauth:the orchestrator (mcp_abc)', 'token:Vespiary', 'token:ops'].map(actor => html`<div><${UserLink} actor=${actor} /></div>`)}
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const chips = [...canvasElement.querySelectorAll('.user-link')];
+    await expect(
+      chips.map(chip => chip.querySelector('.truncate')?.textContent)
+    ).toEqual([
+      'the orchestrator',
+      'orchestrator east',
+      'the MCP client “the orchestrator”',
+      'the token “Vespiary”',
+      'ops',
+    ]);
+    // The icon and the words say it all, so there is nothing to look up.
+    await expect(chips[0]).not.toHaveAttribute('tabindex');
+    await expect(chips[1]).not.toHaveAttribute('tabindex');
+    await expect(chips[2]).toHaveAccessibleDescription(
+      'Token: oauth:the orchestrator (mcp_abc)'
+    );
+  },
+};
+
+const related = {
+  id: jobId,
+  jobId,
+  title: 'Check the drafts',
+  state: 'succeeded',
+  type: 'parent',
+  provider: 'codex',
+  model: 'large',
+  reason: 'Split the work',
+  createdAt: 1700000000000,
+};
+const byJob = `token:job ${jobId}`;
+/** Every other view that shows an actor, by its heading.
+ * @type {[string, () => import('../../types.d.ts').Markup][]}
+ */
+const views = [
+  [
+    'Related jobs',
+    () =>
+      html`<${ChildList}
+        job=${{ ...related, id: 'j_root', relatedJobs: [{ ...related, createdBy: byJob, actor: byJob }] }}
+        reload=${() => {}}
+      />`,
+  ],
+  [
+    'Relation events',
+    () =>
+      html`<${RelationEvents}
+        job=${{ ...related, id: 'j_root', relatedJobs: [{ ...related, actor: byJob }] }}
+      />`,
+  ],
+  [
+    'Board',
+    () =>
+      html`<${BoardCard}
+        id="main"
+        board=${{ data: { text: 'All quiet.', updatedAt: 1700000000000, updatedBy: byJob } }}
+      />`,
+  ],
+  [
+    'Settings',
+    () =>
+      html`<${SectionEditor}
+        section="logs"
+        tabs=${{ target: { schema: { properties: {} } } }}
+        entry=${{ data: { value: {}, updatedBy: byJob, updatedAt: 1700000000000 } }}
+      />`,
+  ],
+  [
+    'Integrations',
+    () =>
+      html`<${Timeline}
+        rows=${[{ at: 1700000000000, actor: byJob, name: 'guide', category: 'skills', event: 'update', action: 'skill.update', node: 'Installation' }]}
+      />`,
+  ],
+  [
+    'Comments',
+    () =>
+      html`<${CommentList}
+        rows=${[{ id: 'jc_1', author: byJob, text: 'Done.', createdAt: 1700000000000 }]}
+      />`,
+  ],
+];
+
+/** @type {StoryObj<typeof UserLink>} */
+export const EveryView = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      jobs: [{ id: jobId, title: 'Speed up the package build' }],
+    });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<div class="stack">
+      ${views.map(([name, view]) => html`<section aria-label=${`${name} view`}>${view()}</section>`)}
+    </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    for (const [name] of views) {
+      const view = canvas.getByRole('region', { name: `${name} view` });
+      await waitFor(() =>
+        expect(view).toHaveTextContent('Speed up the package build')
       );
-      await expect(copy).toHaveBeenCalledWith('2023-11-14T22:13:20.000Z');
-    } finally {
-      copy.mockRestore();
     }
+    await expect(canvasElement.innerText).not.toMatch(/token:|[jt]_0/);
+    const relation = canvas.getAllByRole('link', { name: 'Sub-job' })[0];
+    await userEvent.hover(relation);
+    await expect(relation).toHaveAccessibleDescription(
+      /^Created as a sub-job of .* by Speed up the package build on/
+    );
+    await userEvent.unhover(relation);
   },
 };
 
@@ -155,7 +302,7 @@ export const NarrowActors = {
           via: 'web',
         },
         { actor: null },
-      ].map(props => html`<div><${UserLink} ...${props} at=${0} /></div>`)}
+      ].map(props => html`<div><${UserLink} ...${props} /></div>`)}
     </div>`,
   play: async ({ canvas, canvasElement }) => {
     await canvas.findByRole('link', { name: person.name });
@@ -168,17 +315,18 @@ export const NarrowActors = {
       const tip = document.getElementById(
         chip.getAttribute('aria-describedby') ?? ''
       );
-      await expect(tip?.textContent?.includes(label.innerText)).toBe(
+      await expect(Boolean(tip?.textContent?.includes(label.innerText))).toBe(
         label.scrollWidth > label.clientWidth
       );
       await expect(chip.querySelectorAll('svg')).toHaveLength(
-        label.innerText === 'Unknown person' ? 0 : 1
+        ['A job', 'review-autopilot'].includes(label.innerText) ? 1 : 0
       );
     }
     await expect(chips[0]).toHaveAccessibleDescription(/192.0.2.1 · Berlin/);
     await expect(chips[1]).toHaveAccessibleDescription(
       /Token: CI runner · via API/
     );
+    await expect(chips[4]).toHaveAccessibleDescription('via CLI');
   },
 };
 
@@ -201,7 +349,7 @@ export const OwnProfile = {
   render: () => html`<${ProfilePage} />`,
   play: async ({ canvas }) => {
     await canvas.findByText('Also known as C.');
-    await expect(canvas.getByText('approver')).toBeVisible();
+    await expect(canvas.getByText('Approver')).toBeVisible();
     await expect(canvas.getByText('Work laptop')).toBeVisible();
     await expect(
       canvas.getByRole('tab', { name: 'Notifications' })

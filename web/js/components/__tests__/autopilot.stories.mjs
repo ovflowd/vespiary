@@ -15,12 +15,19 @@ import {
 } from '../autopilot.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { ReviewProblem } from '../review-problem.mjs';
+import { ReviewProgress } from '../review-progress.mjs';
 import { ReviewCommit, ReviewRounds } from '../review-rounds.mjs';
 
 export default {
   title: 'Jobs/ReviewAutopilot',
   component: AutopilotBadge,
-  subcomponents: { ReviewHistory, ReviewCommit, ReviewRounds, ReviewProblem },
+  subcomponents: {
+    ReviewHistory,
+    ReviewCommit,
+    ReviewRounds,
+    ReviewProblem,
+    ReviewProgress,
+  },
 };
 
 const head = 'b'.repeat(40);
@@ -137,9 +144,15 @@ export const Done = {
     />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole('img', { name: 'Blockers per round: 2, 1, 0' })
-    ).toBeVisible();
+    const line = canvas.getByRole('button', {
+      name: 'Blockers found in each review round: 2, 1, 0',
+    });
+    await expect(canvas.getByText('Fewer blockers')).toBeVisible();
+    await expect(getComputedStyle(line).borderTopWidth).toBe('0px');
+    await userEvent.hover(line);
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent(/each review round: 2, 1, 0$/);
+    await userEvent.unhover(line);
     await userEvent.click(canvas.getByText('Minor'));
     await expect(canvas.getByText(/Downgraded by policy/)).toBeVisible();
     await expect(
@@ -172,6 +185,22 @@ export const Running = {
 };
 export const Paused = {
   render: () => loop('paused', { counts: [2, 2], trend: 'flat' }),
+};
+/** @type {StoryObj} */
+export const Cancelled = {
+  render: () => loop('review cancelled', { counts: [2] }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/Resume that job to continue/)).toBeVisible();
+  },
+};
+const landed = 'The work is on its target branch.';
+/** @type {StoryObj} */
+export const Landed = {
+  render: () => loop('stopped', { counts: [2], reason: landed }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getAllByText(landed)).toHaveLength(1);
+    await expect(canvas.queryByText('Review note')).toBeNull();
+  },
 };
 /** @type {import('@storybook/preact-vite').StoryObj} */
 export const TieBreak = {
@@ -261,13 +290,11 @@ export const ReviewBanner = {
   play: async ({ canvas }) => {
     await expect(canvas.getByText('Review loop: round 2/2')).toBeVisible();
     const stop = canvas.getByRole('button', { name: 'Stop review' });
-    const flag = canvas.getByRole('button', {
-      name: 'Priority of Update invoices',
-    });
+    const more = canvas.getByRole('button', { name: 'More actions' });
     const size = stop.getBoundingClientRect();
     await expect(size.width).toBeGreaterThan(0);
     await expect(size.height).toBe(size.width);
-    for (const button of [stop, flag]) {
+    for (const button of [stop, more]) {
       await expect(button).toBeVisible();
       const bounds = button.getBoundingClientRect();
       await expect(bounds.width).toBe(size.width);
@@ -279,7 +306,7 @@ export const ReviewBanner = {
       0
     );
     await expect(stopStyle.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
-    await expect(getComputedStyle(flag).borderTopColor).toBe(
+    await expect(getComputedStyle(more).borderTopColor).toBe(
       'rgba(0, 0, 0, 0)'
     );
     await userEvent.tab();
@@ -509,6 +536,46 @@ export const StuckPublishElsewhere = {
     await expect(
       canvas.queryByRole('button', { name: /^Retry publish/ })
     ).toBeNull();
+  },
+};
+
+/** @type {StoryObj} */
+export const TrendLine = {
+  render: () =>
+    html`<div class="stack">
+      ${[
+        [[7, 4, 1], 'converging'],
+        [[4, 3], 'converging'],
+        [[1, 2, 5], 'diverging'],
+        [[3, 3, 3], 'flat'],
+        [[6, 8, 5, 5, 3, 4, 2, 2, 1, 0], 'converging'],
+      ].map(
+        ([counts, trend]) =>
+          html`<div><${ReviewProgress} pilot=${{ counts, trend }} /></div>`
+      )}
+    </div>`,
+  play: async ({ canvas }) => {
+    const [line, short] = canvas.getAllByRole('button');
+    await userEvent.tab();
+    await expect(line).toHaveFocus();
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent(/each review round: 7, 4, 1$/);
+    await userEvent.keyboard('{Escape}');
+    await expect(canvas.queryByRole('tooltip')).toBeNull();
+    await expect(line.querySelectorAll('circle')).toHaveLength(1);
+    // From four to three is a small step, not a fall to the bottom.
+    const points = short.querySelector('polyline')?.getAttribute('points');
+    await expect(points).toBe('4,4 52,7');
+  },
+};
+
+/** One round has nothing to compare it with.
+ * @type {StoryObj} */
+export const FirstRound = {
+  render: () => loop('fixing', { round: 1, counts: [3], trend: 'flat' }),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText(/^Round 1 of 3/)).toBeVisible();
+    await expect(canvasElement.querySelector('.review-trend')).toBeNull();
   },
 };
 

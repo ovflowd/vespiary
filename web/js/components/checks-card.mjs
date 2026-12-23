@@ -4,14 +4,13 @@ import { checksSummary, worstStatus } from '../lib/checks.mjs';
 import { html } from '../lib/html.mjs';
 import { ActionButton } from './buttons.mjs';
 import { ChecksList, STATUS_LOOKS } from './checks-list.mjs';
-import { CliCommands } from './cli-commands.mjs';
 import { Icon } from './icons.mjs';
 import { SkeletonText } from './skeleton.mjs';
 import { Card, ErrorNotice, Time } from './ui.mjs';
 
 /** @import { CheckItem, Markup } from '../types.d.ts' */
 
-/** @typedef {{label: string, id?: string, checks: CheckItem[], commands: string[], checkedAt?: number, loading?: boolean, error?: Error | null, reload: () => Promise<unknown>}} CardProps */
+/** @typedef {{label: string, id?: string, checks: CheckItem[], checkedAt?: number, loading?: boolean, error?: Error | null, reload: () => Promise<unknown>}} CardProps */
 
 /**
  * The status and disclosure control share a slot with loading and errors.
@@ -51,17 +50,8 @@ const Summary = ({ checks, loading, error, count, open, toggle }) => {
  * @returns {Markup} The card
  */
 const Report = props => {
-  const {
-    problems,
-    label,
-    id,
-    checks,
-    commands,
-    checkedAt,
-    loading,
-    error,
-    reload,
-  } = props;
+  const { problems, label, id, checks, checkedAt, loading, error, reload } =
+    props;
   const count = problems.length;
   const [open, setOpen] = useState(count > 0);
   const [all, setAll] = useState(false);
@@ -82,7 +72,6 @@ const Report = props => {
         <${ActionButton} class="small" disabled=${loading} onClick=${reload}
           ><${Icon} name="refresh" />Check again<//
         >
-        <${CliCommands} commands=${commands} />
       </div>
     </div>
     ${

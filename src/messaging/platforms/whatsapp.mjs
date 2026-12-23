@@ -1,11 +1,12 @@
 import { forbidden, invalid } from '#core/errors.mjs';
 
 import { WHATSAPP_INBOUND_REMEMBERED } from '../constants.mjs';
-import { runAfter, trimOldest } from '../utils.mjs';
+import { runAfter, runDetached, trimOldest } from '../utils.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import { normalizeInbound } from './whatsapp-inbound.mjs';
-import { digits, isDmJid } from './whatsapp-jid.mjs';
+import { digits, isLidJid, jidOf, userOf } from './whatsapp-jid.mjs';
 import { selfOf, WhatsAppDirectory } from './whatsapp-members.mjs';
+import { WhatsAppNumbers } from './whatsapp-numbers.mjs';
 import { WhatsAppSession } from './whatsapp-session.mjs';
 
 /** @import { WAMessage, WASocket } from '@whiskeysockets/baileys' */
@@ -22,9 +23,28 @@ import { WhatsAppSession } from './whatsapp-session.mjs';
  *   PlatformOptions,
  *   ReactionRequest,
  *   SentMessage,
+ *   StatusInfo,
  * } from '../types.d.ts'
  */
 /** @import { InboundContext } from './whatsapp-inbound.mjs' */
+
+/** How many digits a phone number has, country code included (E.164). */
+const PHONE_NUMBER = /^\d{7,15}$/;
+
+/**
+ * The phone numbers among ids in People, always in the same order.
+ *
+ * @param {string[]} ids - The ids: numbers in any format, or LIDs
+ * @returns {string[]} Phone digits
+ */
+const phonesIn = ids => {
+  const phones = ids
+    .filter(id => !isLidJid(id))
+    .map(digits)
+    .filter(phone => PHONE_NUMBER.test(phone));
+
+  return [...new Set(phones)].toSorted();
+};
 
 /**
  * WhatsApp as a linked device through Baileys (unofficial: the number can be
@@ -41,10 +61,11 @@ export class WhatsAppPlatform extends PlatformBase {
   /** @type {Logger} */
   #log;
   #session;
+  #numbers;
   #directory;
   /** @type {Map<string, { key: any, message: any }>} Recent inbound messages, to quote and react to them */
   #inbound = new Map();
-  /** @type {Promise<void>} Inbound messages are handled one at a time: resolving a LID sender may wait for group metadata */
+  /** @type {Promise<void>} Inbound messages are handled one at a time, in order */
   #received = Promise.resolve();
   /** @type {InboundContext} */
   #inboundContext;
@@ -52,10 +73,10 @@ export class WhatsAppPlatform extends PlatformBase {
   /**
    * Creates a stopped adapter.
    *
-   * @param {PlatformOptions} options - Channel, kv, logger and an optional
-   * Baileys override
+   * @param {PlatformOptions} options - Channel, kv, logger, the ids in People
+   * and an optional Baileys override
    */
-  constructor({ channel, kv, log, lib }) {
+  constructor({ channel, kv, log, lib, identities = async () => [] }) {
     super();
     this.#channel = channel;
     this.#log = log;
@@ -82,6 +103,27 @@ export class WhatsAppPlatform extends PlatformBase {
         this.#directory.reset();
       },
     });
+    this.#numbers = new WhatsAppNumbers({
+      /**
+       * The connected socket.
+       *
+       * @returns {WASocket | null} The socket, or null while there is none
+       */
+      socket: () =>
+        this.status().status === 'connected' ? this.#session.socket : null,
+      /**
+       * The phone numbers in People.
+       *
+       * @returns {Promise<string[]>} Phone digits, sorted
+       */
+      phones: async () => {
+        const ids = await identities();
+
+        return phonesIn(ids);
+      },
+      timing: this.#session.timing,
+      log,
+    });
     this.#directory = new WhatsAppDirectory({
       /**
        * The current socket.
@@ -91,9 +133,10 @@ export class WhatsAppPlatform extends PlatformBase {
       socket: () => this.#session.socket,
       group: channel.group,
       cacheMs: this.#session.timing.memberCacheMs,
-      log,
+      numbers: this.#numbers,
     });
     this.#inboundContext = this.#createInboundContext();
+    this.on('status', info => this.#onStatus(info));
   }
 
   /**
@@ -102,6 +145,7 @@ export class WhatsAppPlatform extends PlatformBase {
    * @returns {Promise<void>}
    */
   async start() {
+    this.#numbers.start();
     await this.#session.start();
   }
 
@@ -111,6 +155,7 @@ export class WhatsAppPlatform extends PlatformBase {
    * @returns {Promise<void>}
    */
   async stop() {
+    this.#numbers.stop();
     await this.#session.stop();
     this.setStatus('stopped');
   }
@@ -148,8 +193,8 @@ export class WhatsAppPlatform extends PlatformBase {
   }
 
   /**
-   * Posts in the group, mentioning people by phone number; a reply quotes the
-   * message it answers.
+   * Posts in the group, mentioning people by phone number or LID; a reply
+   * quotes the message it answers.
    *
    * @param {GroupMessage} message - The message
    * @returns {Promise<SentMessage>} Its id
@@ -162,13 +207,13 @@ export class WhatsAppPlatform extends PlatformBase {
       throw invalid(`channel ${this.#channel.id} has no group`);
     }
 
-    const numbers = mentions
-      .map(mention => digits(mention.platformId))
-      .filter(Boolean);
-    const content = numbers.length
+    const jids = mentions
+      .map(mention => jidOf(mention.platformId))
+      .filter(jid => userOf(jid));
+    const content = jids.length
       ? {
-          text: `${text}\n${numbers.map(number => `@${number}`).join(' ')}`,
-          mentions: numbers.map(number => `${number}@s.whatsapp.net`),
+          text: `${text}\n${jids.map(jid => `@${userOf(jid)}`).join(' ')}`,
+          mentions: jids,
         }
       : { text };
     const quoted = replyTo ? this.#inbound.get(replyTo) : undefined;
@@ -189,26 +234,19 @@ export class WhatsAppPlatform extends PlatformBase {
    */
   async sendDm({ to, text, chatId = null, dispatch = sendDirectly }) {
     const socket = this.#session.openSocket();
-    const phone = digits(to);
+    const id = isLidJid(to) ? to : digits(to);
 
     if (this.#channel.group) {
-      const list = await this.#directory.members();
+      const member = await this.#directory.isMember(id);
 
-      if (!list.some(participant => participant.phone === phone)) {
+      if (!member) {
         throw forbidden(
           "private messages only go to members of the channel's group"
         );
       }
     }
 
-    let storedPhone = '';
-    if (chatId && isDmJid(chatId)) {
-      storedPhone = await this.#directory.phoneOf([chatId]);
-    }
-    const jid =
-      chatId && storedPhone && storedPhone === phone
-        ? chatId
-        : `${phone}@s.whatsapp.net`;
+    const jid = this.#directory.addressOf(id, chatId);
     const sent = await dispatch(() => socket.sendMessage(jid, { text }));
 
     return this.#sent(sent);
@@ -299,13 +337,18 @@ export class WhatsAppPlatform extends PlatformBase {
        */
       self: () => selfOf(this.#session.socket),
       /**
-       * Resolves a sender's phone number.
+       * Says who an address belongs to.
        *
-       * @param {(string | null | undefined)[]} candidates - JIDs that may name
-       * the sender
-       * @returns {Promise<string>} Phone digits, or empty
+       * @param {string | null | undefined} jid - The address
+       * @returns {Promise<string>} Phone digits, a LID, or empty
        */
-      phoneOf: candidates => this.#directory.phoneOf(candidates),
+      identify: async jid => this.#directory.identify(jid),
+      /**
+       * Whether a LID that belongs to nobody in People was checked.
+       *
+       * @returns {boolean} True once WhatsApp answered
+       */
+      isChecked: () => this.#numbers.isComplete(),
       /**
        * Whether the bot sent a message.
        *
@@ -322,6 +365,24 @@ export class WhatsAppPlatform extends PlatformBase {
       download: msg => this.#session.downloadMedia(msg),
       log: this.#log,
     };
+  }
+
+  /**
+   * Asks WhatsApp about the numbers in People over a new connection.
+   *
+   * @param {StatusInfo} info - The new status
+   * @returns {void}
+   */
+  #onStatus({ status }) {
+    if (status !== 'connected') {
+      return;
+    }
+
+    runDetached(
+      () => this.#numbers.check({ connected: true }),
+      error =>
+        this.#log.warn({ err: error }, 'numbers in People could not be read')
+    );
   }
 
   /**

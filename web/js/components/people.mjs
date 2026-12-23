@@ -1,9 +1,10 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
-import { CHAT_KINDS, PERSON_ACTIONS, ROLE_ACTIONS } from '../lib/constants.mjs';
+import { sentenceCase } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { permissionsText } from '../lib/people.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { authState, refreshAuth } from '../lib/session.mjs';
@@ -18,7 +19,7 @@ import { Notice } from './notice.mjs';
 import { useRecords } from './pagination.mjs';
 import { AccessDialogs, PeopleDialogs } from './people/dialogs.mjs';
 import { ProfileIdentities } from './people/identities.mjs';
-import { LookUpNamesButton, useNameLookup } from './people/names.mjs';
+import { useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
 import { SkeletonCard } from './skeleton.mjs';
 import { Badge, Card, Empty, ErrorNotice, Loaded, PageHeader } from './ui.mjs';
@@ -64,40 +65,6 @@ export const useChatPlatforms = () => {
 };
 
 /**
- * What a person may do, in words, like the CLI's `may` column.
- *
- * @param {any} person - A person from GET /people
- * @returns {string} Such as "ask, request; projects web; groups only"
- */
-const permissionsText = person => {
-  const owner = person.roles.includes('owner');
-  const own = owner ? null : person.permissions;
-
-  if (!own) {
-    const actions = PERSON_ACTIONS.filter((/** @type {string} */ action) =>
-      person.roles.some((/** @type {string} */ role) =>
-        ROLE_ACTIONS[role]?.includes(action)
-      )
-    );
-
-    return `${actions.join(', ') || 'nothing'} (from roles)`;
-  }
-
-  const projects = own.projects
-    ? `projects ${own.projects.join(', ') || 'none'}`
-    : 'every project';
-  const chats =
-    own.chats.length === CHAT_KINDS.length
-      ? 'DMs and groups'
-      : `${own.chats[0] === 'dm' ? 'DMs' : 'groups'} only`;
-  const channels = own.channels
-    ? `; channels ${own.channels.join(', ') || 'none'}`
-    : '';
-
-  return `${own.actions.join(', ') || 'nothing'}; ${projects}; ${chats}${channels}`;
-};
-
-/**
  * What removing a person takes with them, for the confirmation.
  *
  * @param {number} passkeys - How many passkeys they have
@@ -106,7 +73,7 @@ const permissionsText = person => {
  */
 const removalText = (passkeys, me) => {
   const whose = me ? 'your' : 'their';
-  const chat = `Vespiary then ignores messages from ${whose} chat identities, and any API tokens ${me ? 'you' : 'they'} made stop working.`;
+  const chat = `Vespiary then ignores messages from ${whose} chat accounts, and any API tokens ${me ? 'you' : 'they'} made stop working.`;
 
   if (passkeys === 0) {
     return chat;
@@ -129,12 +96,13 @@ const removalText = (passkeys, me) => {
  * they can't be taken for their passkeys' buttons below.
  *
  * @param
- * {{ person: any, passkeys: number, me: boolean, actions: CardActions }}
+ * {{ person: any, passkeys: number, me: boolean, kept?: boolean, actions: CardActions }}
  * props - The person, how many passkeys they have, whether it is the
- * signed-in person, and the card's actions
+ * signed-in person, whether they are the only owner and so must stay, and the
+ * card's actions
  * @returns {Markup} The button row
  */
-const PersonActions = ({ person, passkeys, me, actions }) => {
+const PersonActions = ({ person, passkeys, me, kept, actions }) => {
   const id = encodeURIComponent(person.id);
   /** Creates a one-time link code for this person. */
   const createCode = async () => {
@@ -168,7 +136,6 @@ const PersonActions = ({ person, passkeys, me, actions }) => {
   };
 
   return html`<div class="row control-row end">
-    <${LookUpNamesButton} person=${person} reload=${actions.reload} />
     <${ActionButton} class="small" onClick=${createCode}
       ><${Icon} name="link" />Link code<//
     >
@@ -178,14 +145,17 @@ const PersonActions = ({ person, passkeys, me, actions }) => {
       aria-label=${`Edit person ${person.name}`}
       onClick=${() => actions.onEdit(person)}
     >
-      <${Icon} name="edit" />Edit person
+      <${Icon} name="edit" />Edit
     </button>
-    <${ActionButton}
-      class="small danger"
-      onClick=${remove}
-      label=${`Remove person ${person.name}`}
-      ><${Icon} name="trash" />Remove person<//
-    >
+    ${
+      !kept &&
+      html`<${ActionButton}
+        class="small danger"
+        onClick=${remove}
+        label=${`Remove person ${person.name}`}
+        ><${Icon} name="trash" />Remove<//
+      >`
+    }
   </div>`;
 };
 
@@ -194,34 +164,36 @@ const PersonActions = ({ person, passkeys, me, actions }) => {
  * buttons.
  *
  * @param
- * {{ person: any, access: Access, me: boolean, actions?: CardActions, directory?:boolean, preferences?:Markup, platforms?: string[] | null }}
+ * {{ person: any, access: Access, me: boolean, kept?: boolean, actions?: CardActions, directory?:boolean, preferences?:Markup, platforms?: string[] | null }}
  * props - The person, their passkeys and invites, whether it is the signed-in
- * person, and the card's actions
+ * person or the only owner, and the card's actions
  * @returns {Markup} The card
  */
 export const PersonCard = ({
   person,
   access,
   me,
+  kept,
   actions,
   platforms,
   directory,
   preferences,
-}) => {
-  return html`<${ItemCard}
+}) =>
+  html`<${ItemCard}
+    class="person-card"
     title=${directory ? html`<a href=${href(`/people?person=${encodeURIComponent(person.id)}`)}>${person.name}</a>` : person.name}
-    subtitle=${me ? 'You' : undefined}
     aside=${html`<div class="row">
-      ${person.roles.map((/** @type {string} */ role) => html`<${Badge} tone=${role === 'owner' ? 'info' : 'neutral'} plain=${true}>${role}<//>`)}
+      ${me && html`<span class="muted small">You</span>`}
+      ${person.roles.map((/** @type {string} */ role) => html`<${Badge} tone=${role === 'owner' ? 'info' : 'neutral'} plain>${sentenceCase(role)}<//>`)}
     </div>`}
   >
-    ${preferences}
     ${person.aliases?.length ? html`<p class="small muted">Also known as ${person.aliases.join(', ')}.</p>` : null}
     ${person.description ? html`<p class="small">${person.description}</p>` : null}
-    <p class="small muted">May ${permissionsText(person)}.</p>
+    <p class="small muted">${permissionsText(person)}</p>
     <${ProfileIdentities}
       person=${person}
       platforms=${platforms}
+      editable=${!directory}
       onEdit=${actions && (() => actions.onEdit(person))}
       reload=${actions?.reload}
     />
@@ -231,6 +203,7 @@ export const PersonCard = ({
           person=${person}
           passkeys=${access.passkeys.length}
           me=${me}
+          kept=${kept}
           actions=${actions}
         />
         <${PersonPasskeys}
@@ -242,8 +215,8 @@ export const PersonCard = ({
           reload=${actions.reload}
         />`
     }
+    ${preferences}
   <//>`;
-};
 
 /**
  * The setup wizard keeps both ways to add someone together.
@@ -259,9 +232,9 @@ const PanelIntro = ({ onInvite, onAdd }) => {
       </p>
       <div class="row control-row">
         <button type="button" onClick=${onInvite}>
-          <${Icon} name="key" />Invite a person
+          <${Icon} name="key" />Invite person
         </button>
-        <button type="button" class="primary" onClick=${onAdd}>
+        <button type="button" onClick=${onAdd}>
           <${Icon} name="plus" />Add person
         </button>
       </div>
@@ -303,7 +276,7 @@ const PeopleHeader = ({ compact, selected, admin, invite, add }) => {
       description=${
         admin && !selected
           ? 'Invite someone with a sign-in link, or create their account directly without an invitation.'
-          : 'People who use Vespiary, with their roles, chat identities, and dashboard access.'
+          : 'People who use Vespiary, with their roles, chat accounts and dashboard access.'
       }
     >
       ${actions || null}
@@ -325,6 +298,13 @@ export const filterPeople = (all, term, selected) =>
           name.toLowerCase().includes(term)
         )
       );
+
+/** @param {any[]} all - Everybody
+ * @param {any} person - One of them
+ * @returns {boolean} Whether nobody else could manage Vespiary */
+const onlyOwner = (all, person) =>
+  person.roles.includes('owner') &&
+  !all.some(other => other !== person && other.roles.includes('owner'));
 
 /**
  * The people, each as a card, or a note when there is nobody.
@@ -386,7 +366,8 @@ const PeopleList = ({
             html`<${PersonCard}
               person=${person}
               directory=${!compact && !selected}
-              platforms=${selected ? platforms : undefined}
+              platforms=${platforms}
+              kept=${onlyOwner(all, person)}
               access=${accessOf(access, person)}
               me=${person.id === authState.value?.user?.person?.id}
               actions=${actions}

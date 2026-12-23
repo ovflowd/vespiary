@@ -1,6 +1,6 @@
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
-import { dateTime } from '../../lib/format.mjs';
+import { html } from '../../lib/html.mjs';
 import { location as dashboardLocation, setQuery } from '../../lib/router.mjs';
 import { HistoryView } from '../../pages/approvals/history.mjs';
 
@@ -69,6 +69,8 @@ export default {
   title: 'Pages/ApprovalsHistory',
   component: HistoryView,
   args: { state: '' },
+  // As on the page, which spaces the filters and the list.
+  decorators: [story => html`<div class="stack">${story()}</div>`],
   beforeEach: () => {
     const real = globalThis.fetch;
     globalThis.fetch = async input => {
@@ -163,31 +165,20 @@ export const Identities = {
     const [link] = await within(table).findAllByRole('link', {
       name: 'Claudio',
     });
-    await expect(link.querySelectorAll('svg')).toHaveLength(1);
+    await expect(link.querySelector('svg')).toBeNull();
     await expect(link).toHaveAccessibleDescription(
-      `owner · Passkey: Linux PC · via dashboard · ${dateTime(ALL[0].decidedAt)}`
+      'owner · Passkey: Linux PC · via dashboard'
     );
-    const row = within(/** @type {HTMLElement} */ (link.closest('tr')));
-    const requester = row.getByText('review-autopilot');
-    const askedBy = within(
-      /** @type {HTMLElement} */ (requester.closest('td'))
-    );
-    const decidedBy = within(/** @type {HTMLElement} */ (link.closest('td')));
-    const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
-      undefined
-    );
-    try {
-      await userEvent.click(
-        askedBy.getByRole('button', { name: 'Copy name: review-autopilot' })
-      );
-      await expect(copy).toHaveBeenNthCalledWith(1, 'review-autopilot');
-      await userEvent.click(
-        decidedBy.getByRole('button', { name: 'Copy name: Claudio' })
-      );
-      await expect(copy).toHaveBeenNthCalledWith(2, 'Claudio');
-    } finally {
-      copy.mockRestore();
+    const row = /** @type {HTMLElement} */ (link.closest('tr'));
+    // The name is not followed by a button on every row.
+    await expect(within(row).queryByRole('button')).toBeNull();
+    await expect(row).toHaveTextContent('Review loop decision');
+    const cells = [...row.querySelectorAll('th > a, td')];
+    for (const cell of cells) {
+      await expect(cell.scrollWidth).toBeLessThanOrEqual(cell.clientWidth + 1);
     }
+    // A requester's kind stays as typed, so it cannot pass for Vespiary's.
+    await expect(canvas.getAllByText('git.push')[0]).toBeVisible();
     await expect(canvas.getByText('review-autopilot')).toBeVisible();
   },
 };
@@ -201,13 +192,21 @@ export const HistoryToolbar = {
     ).toBeEnabled();
     await expect(canvas.queryByRole('checkbox')).not.toBeInTheDocument();
     await expect(canvas.queryByText(/Choices:/)).not.toBeInTheDocument();
+    const list = /** @type {HTMLElement} */ (
+      canvas.getByRole('table').closest('.approval-history')
+    );
+    await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    const count = canvas.getByText('50 decisions so far');
+    await expect(
+      list.getBoundingClientRect().top - count.getBoundingClientRect().bottom
+    ).toBeGreaterThan(8);
   },
 };
 
 /** @type {StoryObj<typeof HistoryView>} */
 export const ExportMenu = {
   play: async ({ canvas }) => {
-    await canvas.findByRole('table', {}, { timeout: 5000 });
+    await canvas.findByText('R001', {}, { timeout: 5000 });
     await userEvent.click(canvas.getByRole('button', { name: /^Export$/ }));
     const menu = canvas.getByRole('group', { name: 'Export format' });
     await expect(
@@ -291,5 +290,42 @@ export const ExportMatching = {
       click.mockRestore();
       capture.mockRestore();
     }
+  },
+};
+
+/**
+ * An agent may call its request anything but Vespiary's own kinds, so its kind
+ * shows as typed, at every width, and does not read like Vespiary's.
+ *
+ * @type {StoryObj<typeof HistoryView>}
+ */
+export const RequesterKind = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    const rows = ['source.write', 'write_back_files'].map((kind, index) => ({
+      ...approval(index + 1),
+      kind,
+      summary: 'Land the reviewed work on the dashboard before the release',
+    }));
+    globalThis.fetch = async input =>
+      String(input).includes('/approvals')
+        ? Response.json({ approvals: rows })
+        : real(input);
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  play: async ({ canvas }) => {
+    const table = await canvas.findByRole('table');
+    await expect(within(table).getAllByText('Write back files')).toHaveLength(
+      1
+    );
+    await expect(within(table).getByText('Write back files')).toBeVisible();
+    const typed = within(table).getByText('write_back_files');
+    await expect(typed).toBeVisible();
+    await expect(typed.tagName).toBe('CODE');
+    // People type the reference in a chat, so it stays in one piece.
+    const reference = within(table).getByText('R001');
+    await expect(reference.getClientRects()).toHaveLength(1);
   },
 };

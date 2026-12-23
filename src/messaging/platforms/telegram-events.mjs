@@ -33,6 +33,20 @@ const HTML_TAG = /<[^>]+>/g;
  * @property {string} apiRoot - Bot API root
  */
 
+/**
+ * Where a forwarded message comes from. Its fields depend on its type, and Bot
+ * API servers before 7.0 send the `forward_*` ones instead of `forward_origin`,
+ * so one flat shape fits better than the union.
+ *
+ * @typedef {object} ForwardFields
+ * @property {{ sender_user?: User, sender_user_name?: string, sender_chat?: { title?: string }, chat?: { title?: string } }} [forward_origin]
+ * - Its origin
+ * @property {number} [forward_date] - When it was first sent
+ * @property {User} [forward_from] - Who sent it
+ * @property {string} [forward_sender_name] - Who sent it, for a hidden account
+ * @property {{ title?: string }} [forward_from_chat] - The chat it was sent in
+ */
+
 /** @typedef {{ file_id: string, file_size?: number, mime_type?: string, file_name?: string }} TelegramFile */
 
 /**
@@ -230,6 +244,37 @@ const textOf = (message, me) => {
 };
 
 /**
+ * Who wrote a message that the sender only passed on: a forwarded one, or one
+ * sent through an inline bot, whose text is that bot's.
+ *
+ * @param {Message} message - The message
+ * @returns {{ from: string | null } | null} The author as Telegram names them,
+ * or null for the sender's own message
+ */
+const passedOn = message => {
+  const fields = /** @type {ForwardFields} */ (message);
+  const bot = message.via_bot;
+
+  if (!fields.forward_origin && !fields.forward_date && !bot) {
+    return null;
+  }
+
+  const origin = fields.forward_origin ?? {
+    sender_user: fields.forward_from,
+    sender_user_name: fields.forward_sender_name,
+    sender_chat: fields.forward_from_chat,
+  };
+
+  return {
+    from:
+      displayName(origin.sender_user) ??
+      origin.sender_user_name ??
+      (origin.sender_chat ?? origin.chat)?.title ??
+      displayName(bot),
+  };
+};
+
+/**
  * Normalizes a Telegram message.
  *
  * @param {Message & { from: User }} message - The message, from a person
@@ -240,6 +285,8 @@ const textOf = (message, me) => {
 export const normalizeMessage = (message, { me, source }) => {
   const reply = message.reply_to_message;
   const chatId = message.chat.id;
+  const { text, mentionsBot } = textOf(message, me);
+  const author = passedOn(message);
 
   return {
     chatKind: message.chat.type === 'private' ? 'dm' : 'group',
@@ -250,8 +297,10 @@ export const normalizeMessage = (message, { me, source }) => {
       displayName: displayName(message.from),
       username: message.from.username ?? null,
     },
-    ...textOf(message, me),
+    text: author ? '' : text,
+    mentionsBot,
     attachments: attachmentsOf(source, message),
+    forwarded: author ? [{ ...author, text }] : [],
     quoted: reply
       ? {
           messageId: encodeId(chatId, reply.message_id),

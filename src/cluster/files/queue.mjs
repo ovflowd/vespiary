@@ -1,9 +1,10 @@
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
+import { actorName } from '#core/actors.mjs';
 import { conflict, hasErrorCode, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
-import { every } from '#core/schedule.mjs';
+import { every, stopTimers } from '#core/schedule.mjs';
 
 import { STALE_AFTER_MS } from '../constants.mjs';
 import { getTunnelHub } from '../tunnel-hub.mjs';
@@ -256,7 +257,7 @@ const deliverOne = async (ctx, entry, deliver) => {
     if (removed) {
       await auditDelivery(ctx, entry, {
         name: entry.name,
-        error: `Requester may no longer drop files: ${entry.by.actor}`,
+        error: `Requester may no longer drop files: ${actorName(entry.by.actor)}`,
       });
     }
 
@@ -398,7 +399,7 @@ export const deliverQueued = async (
  * @param {ModuleContext} ctx - The module context
  * @param {DeliverDrop} deliver - Sends a drop
  * @param {number} [intervalMs] - How often to look
- * @returns {{ start(): void, stop(): void }} The worker
+ * @returns {{ start(): void, stop(): Promise<void> }} The worker
  */
 export const createDropDelivery = (
   ctx,
@@ -423,12 +424,12 @@ export const createDropDelivery = (
     },
 
     /**
-     * Stops looking.
+     * Stops looking, once the delivery under way ended.
      *
-     * @returns {void}
+     * @returns {Promise<void>}
      */
-    stop() {
-      clearInterval(timer);
+    async stop() {
+      await stopTimers([timer]);
       timer = undefined;
     },
   };

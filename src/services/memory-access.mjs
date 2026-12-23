@@ -57,20 +57,25 @@ export const resolve = async (deps, caller) => {
   };
 };
 
+/** Limit rows to the projects this caller reads.
+ * @param {Pick<Principal,'projects'>} p - Resolved caller
+ */
+const inScope = ({ projects }) => ({
+  clause: projects
+    ? `project_id IN (${projects.map(() => '?').join(',') || 'NULL'})`
+    : '1=1',
+  params: projects ?? [],
+});
+
 /** Limit a query to the scopes this caller reads. A note with a reviewer may
  * repeat that person's private notes, so nobody else sees it before they accept.
  * @param {Pick<Principal,'person'|'projects'>} p - Resolved caller
  */
 const readable = p => {
-  let projects = '1=1';
-  if (p.projects) {
-    projects = p.projects.length
-      ? `project_id IN (${p.projects.map(() => '?').join(',')})`
-      : '1=0';
-  }
+  const projects = inScope(p);
   return {
-    clause: `(reviewer_id IS NULL OR reviewer_id=?) AND (scope='shared' OR (scope='person' AND person_id=?) OR (scope='project' AND ${projects}))`,
-    params: [p.person ?? null, p.person ?? null, ...(p.projects ?? [])],
+    clause: `(reviewer_id IS NULL OR reviewer_id=?) AND (scope='shared' OR (scope='person' AND person_id=?) OR (scope='project' AND ${projects.clause}))`,
+    params: [p.person ?? null, p.person ?? null, ...projects.params],
   };
 };
 
@@ -128,9 +133,11 @@ export const visibleRows = async (deps, p, q) => {
     );
     params.push(String(clock.now()), p.actor);
   }
+  // A shared note can come from a job in a project this caller cannot open.
+  const source = inScope(p);
   const rows = await store.all(
-    `SELECT m.*, (SELECT name FROM projects WHERE id=m.project_id) AS project_name, (SELECT count(*) FROM memory_jobs WHERE memory_id=m.id) AS uses, (SELECT count(*) FROM memory_versions WHERE memory_id=m.id) AS versions FROM memories m WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC,id DESC`,
-    params
+    `SELECT m.*, (SELECT label FROM api_tokens WHERE id=substr(m.author,7)) AS author_label, (SELECT title FROM jobs WHERE id=m.source_job_id AND ${source.clause}) AS source_job_title, (SELECT name FROM projects WHERE id=m.project_id) AS project_name, (SELECT count(*) FROM memory_jobs WHERE memory_id=m.id) AS uses, (SELECT count(*) FROM memory_versions WHERE memory_id=m.id) AS versions FROM memories m WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC,id DESC`,
+    [...source.params, ...params]
   );
   return rows;
 };

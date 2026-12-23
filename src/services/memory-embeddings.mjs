@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { hasErrorCode } from '#core/errors.mjs';
 import { memoryModel } from '#providers/local/memory.mjs';
 
 import { cleanBody } from './memory-validation.mjs';
@@ -41,6 +42,19 @@ const cosine = (a, b) => {
   }
   const score = a.reduce((sum, n, i) => sum + n * b[i], 0) / scale;
   return Number.isFinite(score) ? score : undefined;
+};
+
+/** A server that answers but is not used needs somebody to look at it.
+ * @param {ServiceDeps} deps - Services
+ * @param {unknown} error - Why nothing was embedded
+ */
+const reportRefusal = ({ log }, error) => {
+  if (hasErrorCode(error, 'E_CONFLICT')) {
+    log.warn(
+      { reason: /** @type {Error} */ (error).message },
+      'memories are ranked by words only'
+    );
+  }
 };
 
 /** Fill missing vectors in bounded batches outside the write transaction.
@@ -103,9 +117,10 @@ export const similarities = async (deps, items, query) => {
     if (query !== undefined) {
       compare(items, model, embeddings[input.length - 1], scores);
     }
-  } catch {
+  } catch (error) {
     // An offline or incompatible runtime must never block lexical retrieval.
     scores.clear();
+    reportRefusal(deps, error);
   }
   return scores;
 };

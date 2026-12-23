@@ -16,12 +16,12 @@ describe('CheckBadge', () => {
     assert.equal(badge.type, Badge);
     assert.equal(badge.props.tone, 'warn');
     assert.equal(badge.props.detail, CHECK.detail);
-    assert.equal(badge.props.children, 'warn');
+    assert.equal(badge.props.children, 'Warning');
   });
 
   it('says when there was no check yet', () => {
     const badge = /** @type {any} */ (CheckBadge({ check: null }));
     assert.equal(badge.type, Badge);
-    assert.equal(badge.props.children, 'Not checked');
+    assert.equal(badge.props.children, 'Not tested');
   });
 });

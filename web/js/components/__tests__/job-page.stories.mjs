@@ -188,14 +188,21 @@ export const HeaderRelations = {
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: '12 relations' }));
     const sheet = await canvas.findByRole('dialog', { name: 'Job relations' });
+    const dialog = within(sheet);
     await expect(
-      within(sheet).getByRole('link', { name: 'j_untitled' })
+      dialog.getByRole('link', { name: 'Untitled job' })
     ).toHaveAttribute('href', '#/jobs/j_untitled');
+    await expect(sheet).not.toHaveTextContent('j_');
+    // The job this one follows, and the one that follows it.
     await expect(
-      within(sheet).getByRole('heading', {
-        name: /Follow-up · Investigate checkout/,
-      })
+      dialog.getByRole('heading', { name: 'Follow-up to' })
     ).toBeVisible();
+    await expect(
+      dialog.getByRole('heading', { name: 'Follow-up' })
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole('link', { name: 'Investigate checkout' })
+    ).toHaveAttribute('href', '#/jobs/j_source');
   },
 };
 
@@ -291,10 +298,11 @@ export const HeaderOfReview = {
     );
     const sheet = await canvas.findByRole('dialog', { name: 'Job relations' });
     const dialog = within(sheet);
-    await expect(
-      dialog.getByRole('link', { name: `#${JOB.id.slice(-8)}` })
-    ).toHaveAttribute('href', `#${jobPath(JOB.id)}`);
-    await expect(dialog.getByText('Succeeded')).toBeVisible();
+    await expect(dialog.getByRole('link', { name: JOB.title })).toHaveAttribute(
+      'href',
+      `#${jobPath(JOB.id)}`
+    );
+    await expect(dialog.getByRole('img', { name: 'Succeeded' })).toBeVisible();
   },
 };
 
@@ -336,12 +344,14 @@ export const CommentErrors = {
 /** @type {StoryObj<typeof JobHeader>} */
 export const HeaderRunning = {
   play: async ({ canvas }) => {
-    const trigger = canvas.getByRole('button', {
-      name: /Cannot change: job already running/,
-    });
-    await expect(trigger).toHaveAttribute('aria-disabled', 'true');
-    await userEvent.click(trigger);
-    await expect(canvas.queryByRole('dialog')).toBeNull();
+    // Nothing to change and nothing to run again while it runs.
+    await expect(canvas.queryByRole('button', { name: /5\.5/ })).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: /^Run again/ })
+    ).toBeNull();
+    await userEvent.hover(canvas.getByText('5.5'));
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent('Cannot change: job already running');
   },
   render: () => {
     const job = { ...JOB, state: 'running' };
@@ -361,7 +371,12 @@ export const HeaderRunning = {
 export const Details = {
   render: () =>
     html`<div style="max-width: 32rem">
-      <${JobDetailsCard} job=${JOB} project=${PROJECT} nodeName="hive-east" />
+      <${JobDetailsCard}
+        job=${{ ...JOB, metadata: { ...JOB.metadata, usedAccountId: 'acc_gone' } }}
+        project=${PROJECT}
+        nodeName="hive-east"
+        accounts=${[{ id: 'acc_me', label: 'team', provider: 'claude' }]}
+      />
     </div>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -369,6 +384,10 @@ export const Details = {
       canvas.getByRole('link', { name: PROJECT.name })
     ).toHaveAttribute('href', `#/projects?project=${PROJECT.id}`);
     await expect(canvas.getByRole('link', { name: 'hive-east' })).toBeVisible();
+    await expect(canvas.getByText('team · Claude Code')).toBeVisible();
+    await expect(canvas.queryByText('acc_me')).toBeNull();
+    // Only an account that is gone has nothing but its id.
+    await expect(canvas.getByText('acc_gone')).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Copy worktree path' })
     ).toBeVisible();

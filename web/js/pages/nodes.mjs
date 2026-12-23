@@ -45,7 +45,7 @@ const HOUR_MS = 3_600_000;
 /** The CPU history window, in minutes, for its caption. */
 const HISTORY_MINUTES = HOUR_MS / 60_000;
 
-/** Height of the CPU sparkline in pixels; `.chart-empty` matches it in px. */
+/** Height of the CPU sparkline in pixels; the stylesheet matches it in px. */
 const SPARK_HEIGHT = 56;
 
 /** How often the CPU history reloads. */
@@ -58,19 +58,18 @@ const CLUSTER_REFRESH_MS = 15_000;
  * Caption of the CPU sparkline: what it shows, and the peak and scale that
  * make an almost flat line readable.
  *
- * @param {{ detail?: string }} props - Peak and scale, once there are samples
+ * @param {{ detail: string }} props - Peak and scale
  * @returns {Markup} The caption content
  */
 const CpuCaption = ({ detail }) =>
   html`<span>CPU, last ${HISTORY_MINUTES} min</span>
-    ${detail ? html`<span class="muted">${detail}</span>` : null}`;
+    <span class="muted">${detail}</span>`;
 
 /**
- * A sparkline of a node's CPU over the last hour, in a frame of fixed height so
- * the cards of a row line up before and after samples arrive.
+ * A sparkline of a node's CPU over the last hour, in a frame of fixed height.
  *
  * @param {{ nodeId: string }} props - The node
- * @returns {Markup} The chart, or a note until there are samples
+ * @returns {Markup} The chart, or nothing until there are samples
  */
 const CpuHistory = ({ nodeId }) => {
   const samples = useResource(
@@ -87,12 +86,7 @@ const CpuHistory = ({ nodeId }) => {
   /** @type {any[]} */
   const points = samples.data?.samples ?? [];
   if (points.length < 2) {
-    return html`<figure class="chart-figure">
-      <figcaption class="chart-caption"><${CpuCaption} /></figcaption>
-      <p class="chart-empty muted small">
-        CPU history appears after a few samples.
-      </p>
-    </figure>`;
+    return null;
   }
 
   /** @type {(number | null)[]} */
@@ -138,7 +132,7 @@ const dialogCommands = (kind, node) => {
       return [`vespiary updates ls --node ${node.id}`];
     case 'files':
       return (node.capabilities ?? []).includes('files')
-        ? [`vespiary nodes files ls ${node.name} <root>`]
+        ? [`vespiary nodes files ls ${node.id} <root>`]
         : [`vespiary nodes capabilities ${node.id} --enable files`];
     case 'tunnel':
       return [`vespiary nodes tunnel ${node.id}`];
@@ -188,7 +182,6 @@ const DialogBody = ({ kind, node, selfId, reload }) => {
 export const NodeDialog = ({ dialog, selfId, onClose, reload }) =>
   html`<${Modal}
     open=${Boolean(dialog)}
-    focusClose
     title=${dialog ? `${DIALOG_TITLES[dialog.kind]} ${dialog.node.name}`.trim() : ''}
     onClose=${onClose}
     wide=${true}

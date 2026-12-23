@@ -64,8 +64,8 @@ exec "$@"
       args: [
         '-ec',
         managed
-          ? 'grep -q refresh-old "$CODEX_HOME/auth.json"; test ! -e "$CODEX_HOME/config.toml"; cat "$HOME/new" > "$CODEX_HOME/auth.json"; mkdir "$CODEX_HOME/locked"; touch "$CODEX_HOME/locked/file"; chmod 000 "$CODEX_HOME/locked"'
-          : 'test -f README.md; test -f "$HOME/.codex/auth.json"',
+          ? `grep -q refresh-old "$CODEX_HOME/auth.json"; test ! -e "$CODEX_HOME/config.toml"; cat ${home}/new > "$CODEX_HOME/auth.json"; mkdir "$CODEX_HOME/locked"; touch "$CODEX_HOME/locked/file"; chmod 000 "$CODEX_HOME/locked"`
+          : `test -f README.md; test "$HOME" != ${home}; test "$CODEX_HOME" = "$HOME/.codex"; test ! -e "$CODEX_HOME/auth.json"`,
       ],
       cwd: join(scratch, 'export'),
       review: { root: source, commit, account: managed },

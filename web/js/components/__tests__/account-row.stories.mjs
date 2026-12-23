@@ -1,11 +1,14 @@
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { ACCOUNT_COLUMNS } from '../../pages/accounts.mjs';
-import { ChangeWeight } from '../../pages/accounts/account-dialogs.mjs';
+import {
+  ChangeWeight,
+  ReplaceSecret,
+} from '../../pages/accounts/account-dialogs.mjs';
 import { AccountRow } from '../../pages/accounts/account-row.mjs';
-import { DataTable } from '../ui.mjs';
+import { RowCards } from '../row-cards.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -30,6 +33,22 @@ const weekly = {
   windowMinutes: 10_080,
 };
 
+/** @param {ReturnType<typeof within>} canvas - The story */
+const more = canvas =>
+  canvas.getByRole('button', { name: 'More actions for Work' });
+
+/**
+ * The name, the state and the buttons are in view together, with nothing
+ * behind a scroll to the side.
+ *
+ * @param {HTMLElement} canvas - The story
+ * @returns {Promise<void>}
+ */
+const fits = async canvas => {
+  const wrap = /** @type {HTMLElement} */ (canvas.querySelector('.table-wrap'));
+  await expect(wrap.scrollWidth).toBeLessThanOrEqual(wrap.clientWidth);
+};
+
 /** @type {Meta<typeof AccountRow>} */
 export default {
   title: 'Data/AccountRow',
@@ -42,7 +61,7 @@ export default {
     onWeight: fn(),
   },
   render: args =>
-    html`<${DataTable} caption="Accounts" columns=${ACCOUNT_COLUMNS}>
+    html`<${RowCards} card caption="Accounts" columns=${ACCOUNT_COLUMNS}>
       <${AccountRow} ...${args} />
     <//>`,
 };
@@ -52,16 +71,20 @@ export const SignedIn = {
   args: { windows: [weekly] },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    const again = canvas.getByRole('button', { name: 'Sign in again as Work' });
-    await expect(again).toHaveTextContent('');
+    await expect(canvas.queryByText('a1')).toBeNull();
     await expect(canvas.queryByText('Sign in')).toBeNull();
+    await fits(canvasElement);
     await expect(canvas.getByText('3.0%')).toBeVisible();
     await expect(canvas.getByText('resets in 5 d')).toBeVisible();
     const meter = canvas.getByRole('progressbar', { name: '7d' });
-    meter.focus();
+    meter.scrollIntoView({ block: 'center', inline: 'center' });
+    await userEvent.hover(meter);
     const tip = await canvas.findByRole('tooltip');
     await expect(tip).toHaveTextContent(/As of .+ · Reset .+/);
-    await userEvent.click(again);
+    await userEvent.click(more(canvas));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Sign in again' })
+    );
     await expect(args.onLogin).toHaveBeenCalledWith(account);
   },
 };
@@ -80,6 +103,15 @@ export const TwoWindows = {
       },
     ],
   },
+  play: async ({ canvas, canvasElement }) => {
+    await fits(canvasElement);
+    const used = canvas.getByText('never');
+    const table = /** @type {HTMLElement} */ (used.closest('.row-cards'));
+    const narrow = table.clientWidth < 40 * 16;
+    if (narrow) {
+      await expect(used).toBeVisible();
+    }
+  },
 };
 
 /** @type {StoryObj<typeof AccountRow>} */
@@ -88,9 +120,8 @@ export const NeedsSignIn = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Sign in')).toBeVisible();
-    await expect(
-      canvas.queryByRole('button', { name: 'Sign in again as Work' })
-    ).toBeNull();
+    await expect(canvas.queryByText('Sign in again')).toBeNull();
+    await fits(canvasElement);
   },
 };
 
@@ -106,15 +137,88 @@ export const AuthError = {
   play: NeedsSignIn.play,
 };
 
+/**
+ * At a laptop's width, with everything a row can have to say: the buttons and
+ * the menu stay in the card.
+ *
+ * @type {StoryObj<typeof AccountRow>}
+ */
+export const WrongProgram = {
+  args: {
+    account: { ...account, lastErrorClass: 'auth', lastError: 'Expired' },
+    windows: [weekly, { ...weekly, kind: 'session', windowMinutes: 300 }],
+  },
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      tools: [
+        {
+          id: 'codex',
+          installed: false,
+          canInstall: false,
+          command: null,
+          message:
+            'Fix providers.codex.command on this node or reset it to codex.',
+        },
+      ],
+    });
+    return () => get.mockRestore();
+  },
+  render: args =>
+    html`<div style="max-width: 792px">
+      <${RowCards} card caption="Accounts" columns=${ACCOUNT_COLUMNS}>
+        <${AccountRow} ...${args} />
+      <//>
+    </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    const notice = await canvas.findByText('Program not found');
+    await expect(notice).toBeVisible();
+    await expect(canvas.queryByText(/providers\.codex/)).toBeNull();
+    await expect(
+      canvas.getByRole('link', { name: 'Change it in Settings' })
+    ).toHaveAttribute('href', '#/settings/providers/codex');
+    await expect(
+      canvas.getByRole('button', { name: 'Sign in to Work' })
+    ).toBeVisible();
+    await fits(canvasElement);
+  },
+};
+
 /** @type {StoryObj<typeof AccountRow>} */
 export const Failing = {
   args: {
     account: {
       ...account,
       authKind: 'api_key',
+      secret: { set: true, fingerprint: 'a91f3c' },
       lastErrorClass: 'auth',
       lastError: 'Invalid key',
     },
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('Error')).toBeVisible();
+    await fits(canvasElement);
+    await userEvent.click(more(canvas));
+    await userEvent.click(canvas.getByRole('button', { name: 'Replace key' }));
+    await expect(args.onReplace).toHaveBeenCalledWith(args.account);
+  },
+};
+
+/**
+ * The key's fingerprint is where it is compared with the next one.
+ *
+ * @type {StoryObj<typeof AccountRow>}
+ */
+export const ReplacingKey = {
+  render: () =>
+    html`<${ReplaceSecret}
+      account=${Failing.args?.account}
+      onDone=${done}
+      onCancel=${fn()}
+    />`,
+  play: async ({ canvas }) => {
+    const field = canvas.getByLabelText(/New API key/);
+    await expect(field).toHaveAccessibleDescription(/a91f3c/);
   },
 };
 
@@ -123,9 +227,8 @@ export const Disabled = {
   args: { account: { ...account, enabled: false } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole('button', { name: 'Enable Work' })
-    ).toBeVisible();
+    await userEvent.click(more(canvas));
+    await expect(canvas.getByRole('button', { name: 'Enable' })).toBeVisible();
     await expect(canvas.queryByText('Sign in')).toBeNull();
   },
 };
@@ -196,7 +299,7 @@ export const UsageLimited = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('cooldown')).toBeVisible();
+    await expect(canvas.getByText('Limit reached')).toBeVisible();
     await expect(canvas.getByText('0% of runs')).toBeVisible();
   },
 };

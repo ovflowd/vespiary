@@ -8,7 +8,11 @@ import {
   PROVIDER_IDS,
 } from '#config/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
-import { availableNodeName, NODE_NAME_MAX } from '#core/node-name.mjs';
+import {
+  NODE_NAME_MAX,
+  registeredNodeName,
+  sameNodeName,
+} from '#core/node-name.mjs';
 
 import { ACTIVE_STATES_SQL } from './constants.mjs';
 import {
@@ -214,7 +218,8 @@ const held = async ({ store }) => {
 
 /**
  * Upserts a node on (re)start. Keeps the draining flag across restarts and
- * emits `node.joined` the first time.
+ * emits `node.joined` the first time. The stored name can differ from the one
+ * sent, which may mean another node.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {z.input<typeof registerNodeSchema>} input - The node's identity
@@ -243,34 +248,35 @@ const register = async (deps, input) => {
     }
 
     const now = clock.now();
-    const existing = await store.get('SELECT name FROM nodes WHERE id = ?', [
-      data.id,
-    ]);
+    const rows = await store.all('SELECT id, name FROM nodes');
+    const existing = rows.find(row => row.id === data.id);
+    const others = rows
+      .filter(row => row.id !== data.id)
+      .map(row => ({ id: String(row.id), name: String(row.name) }));
+    const name = registeredNodeName(data.name, {
+      id: data.id,
+      held: existing && String(existing.name),
+      fromHost: data.nameFromHost,
+      others,
+    });
 
     if (existing) {
       // An older node reports no platform; keep what an earlier start said.
       await store.run(
         `UPDATE nodes SET name = ?, address = ?, role = ?, labels = ?, capacity = ?, version = ?, started_at = ?,
            last_seen_at = ?, platform = COALESCE(?, platform) WHERE id = ?`,
-        [
-          data.nameFromHost ? existing.name : data.name,
-          ...fields,
-          now,
-          now,
-          platform,
-          data.id,
-        ]
+        [name, ...fields, now, now, platform, data.id]
       );
 
       return;
     }
 
-    let name = data.name;
-    if (data.nameFromHost) {
-      const rows = await store.all('SELECT name FROM nodes');
-      const taken = new Set(rows.map(row => String(row.name).toLowerCase()));
+    const namesake = others.find(node => sameNodeName(node.name, data.id));
 
-      name = availableNodeName(name, taken);
+    if (namesake) {
+      throw conflict(
+        `node id ${data.id} is the name of node ${namesake.id}: rename that node first`
+      );
     }
 
     const capabilities = initialCapabilities(data.capabilities, platform);

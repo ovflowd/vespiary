@@ -71,6 +71,8 @@ export interface JanitorPass {
    * job missing from it was not deleted from the history.
    */
   satellite: boolean;
+  /** Jobs run as a separate agent user. */
+  isolated: boolean;
   /** How long a worktree or scratch directory must sit untouched. */
   idleMs: number;
   retentionDays: number;

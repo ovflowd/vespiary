@@ -94,7 +94,7 @@ const BranchAndSetup = ({ draft, set, errors }) =>
       value=${draft.defaultBranch}
       onInput=${set('defaultBranch')}
       placeholder="main"
-      hint="Leave empty to use the repository's default."
+      hint="Leave empty to use the repository's default. Reviews then get no agent instructions."
       error=${errors.defaultBranch}
     />
     <${TextField}

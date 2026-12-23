@@ -20,6 +20,8 @@ import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
+import { laneFor } from '../queue-policy.mjs';
+
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
@@ -293,6 +295,66 @@ describe('git routes', () => {
       assert.equal(result.status, 403);
     }
   });
+  it('changes every failed queue entry with one admin request', async () => {
+    const { kv, projects, tokens } = d.services;
+    const project = await projects.create({
+      name: 'bulk-queue',
+      sourceKind: 'git',
+      source: 'https://git.example.com/acme/bulk.git',
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: { mergeQueue: { enabled: true } },
+    });
+    const { key, terms } = await laneFor(d, project);
+    const { token } = await tokens.create({ label: 'job', role: 'observer' });
+    const common = {
+      review: 'j_review',
+      head: 'a'.repeat(40),
+      reviewedAt: Date.now(),
+      priority: 0,
+      depends: [],
+    };
+    await kv.set('merge.queue', key, {
+      project: project.id,
+      name: project.name,
+      base: 'main',
+      key,
+      terms,
+      paused: false,
+      entries: [
+        { ...common, id: 'j_one', state: 'failed' },
+        { ...common, id: 'j_two', state: 'failed' },
+        { ...common, id: 'j_three', state: 'checking' },
+      ],
+    });
+    // Without an approval that still stands, there is nothing to retry.
+    for (const [action, status, state] of [
+      ['retry-failed', 409, 'failed'],
+      ['remove-failed', 200, 'removed'],
+    ]) {
+      const body = { action, id: project.id, base: 'main' };
+      const denied = await d.httpFetch('/api/v1/merge-queue', {
+        token,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal(denied.status, 403);
+      const done = await call('/merge-queue', { method: 'POST', body });
+      assert.equal(done.status, status, JSON.stringify(done.body));
+      const lane = await kv.get('merge.queue', key);
+      const states = new Map(
+        lane.entries.map((/** @type {any} */ e) => [e.id, e.state])
+      );
+      assert.equal(states.get('j_one'), state);
+      assert.equal(states.get('j_two'), state);
+      assert.equal(states.get('j_three'), 'checking');
+      const again = await call('/merge-queue', { method: 'POST', body });
+      assert.equal(again.status, 409);
+    }
+    await kv.delete('merge.queue', key);
+    await projects.remove(project.id);
+  });
   it('adds accounts and profiles without ever answering with a secret', async () => {
     const tokenReview = await acknowledge(d, 'github');
     const token = await call('/git/accounts', {
@@ -515,6 +577,7 @@ describe('git routes', () => {
     assert.equal(mapped.body.tools, true);
     const listed = await call('/git/mappings');
     assert.equal(listed.body.projects[0].accountFrom, 'mapping');
+    assert.equal(listed.body.projects[0].sourceKind, 'git');
     assert.deepEqual(listed.body.projects[0].jobTools, {
       cli: 'gh',
       reason: null,

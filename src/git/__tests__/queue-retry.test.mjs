@@ -9,6 +9,7 @@ import {
 } from '#core/errors.mjs';
 import { checkProtection } from '#executor/push.mjs';
 
+import { forPerson, needsPerson } from '../failure-cause.mjs';
 import { HostHttpError } from '../http.mjs';
 import { transient } from '../queue-retry.mjs';
 
@@ -73,6 +74,16 @@ for (const [name, error, expected] of /** @type {const} */ ([
     conflict('refresh the OAuth token failed: HTTP 503'),
     true,
   ],
+  [
+    'a full disk of the daemon',
+    Object.assign(new Error('write failed'), { code: 'ENOSPC' }),
+    true,
+  ],
+  [
+    'a failure for a person that quotes a network error',
+    forPerson('The job cannot run: HTTP 502. Fix that, then retry'),
+    false,
+  ],
   ['a conflict', conflict('Conflicts with main in a.mjs'), false],
   ['a bug', new TypeError('e is undefined'), false],
 ])) {
@@ -118,3 +129,10 @@ for (const [name, answer, expected] of /** @type {const} */ ([
     assert.equal(transient(conflict(error.message)), expected);
   });
 }
+
+it('leaves a fetch that Git refused to a person', () => {
+  const refused = fetched("fatal: couldn't find remote ref refs/heads/x");
+  assert.equal(needsPerson(refused), true);
+  const replayed = new VespiaryError('E_INTERNAL', 'git cherry-pick failed: x');
+  assert.equal(needsPerson(replayed), false);
+});

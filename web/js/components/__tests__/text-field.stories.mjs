@@ -69,7 +69,7 @@ export const Monospace = {
 /** @type {StoryObj<typeof TextField>} */
 export const CustomControl = {
   render: () =>
-    html`<${Field} label="Priority" hint="Higher runs first.">
+    html`<${Field} label="Priority" hint="Larger numbers run first.">
       ${(/** @type {Record<string, any>} */ wiring) =>
         html`<input ...${wiring} type="range" min="0" max="10" value="5" />`}
     <//>`,

@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { useActorText } from '../lib/actor-names.mjs';
 import { api } from '../lib/api.mjs';
 import { ago } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
@@ -8,11 +9,13 @@ import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { ActionButton } from './buttons.mjs';
-import { confirmAction, Modal } from './dialog.mjs';
+import { CancelButton, confirmAction, Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
+import { FormActions } from './fields.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip, Tooltip } from './tooltip.mjs';
 import { Badge, StateBadge, Card } from './ui.mjs';
+import { UserLink } from './user-link.mjs';
 
 /** @type {Record<string,string>} */
 export const names = {
@@ -43,7 +46,8 @@ const link = item =>
 /** @param {{edge:any,source?:any,label?:string,compact?:boolean}} props - Outgoing or incoming link */
 export function RelationBadge({ edge, source, label, compact }) {
   const parent = source ?? edge;
-  const text = `Created as a ${names[edge.type]?.toLowerCase()} of ${parent.title} by ${edge.actor} on ${new Date(source ? edge.createdAt : (edge.at ?? edge.createdAt)).toLocaleString()} because ${edge.reason}`;
+  const nameOf = useActorText([edge.actor]);
+  const text = `Created as a ${names[edge.type]?.toLowerCase()} of ${parent.title} by ${nameOf(edge.actor)} on ${new Date(source ? edge.createdAt : (edge.at ?? edge.createdAt)).toLocaleString()} because ${edge.reason}`;
   return html`<${Tooltip}
     content=${text}
     toggleOnClick=${compact ? false : undefined}
@@ -112,7 +116,7 @@ export function SpawnAction({ job, sub, finding, findingKey, label }) {
 <label>${sub ? 'One title per line' : 'Title'}<textarea rows=${sub ? 4 : 1} value=${title} onInput=${(/** @type {any} */ e) => setTitle(e.target.value)} /></label>
 <label>Prompt<textarea rows="6" value=${prompt} onInput=${(/** @type {any} */ e) => setPrompt(e.target.value)} /></label>
 ${open && html`<${AccountChoice} inherit target=${choice} onChange=${choose} />`}<label>Mode<select value=${mode} onChange=${(/** @type {any} */ e) => setMode(e.target.value)}><option value="ro">Read only</option><option value="rw">Read and write</option></select></label>
-<${ActionButton} disabled=${!title.trim() || !prompt.trim()} onClick=${save}>Queue work<//><//>`;
+<${FormActions}><${CancelButton} onCancel=${() => set(false)}>Cancel<//><${ActionButton} class="primary" disabled=${!title.trim() || !prompt.trim()} onClick=${save}>${sub ? 'Queue sub-jobs' : 'Queue job'}<//><//><//>`;
 }
 
 /** @param {{job:any,close?:()=>void}} props - Connected work */
@@ -147,13 +151,16 @@ export function Stack({ job, close }) {
         <span
           ><strong>${row.title}</strong>
           <${StateBadge} state=${row.state} /><small
-            >#${row.id} · ${step} ${row.verdict ?? row.branch}</small
+            >${[step, row.verdict ? sentence(row.verdict) : row.branch].filter(Boolean).join(' · ')}</small
           ></span
         ></a
       >`;
     })}
     ${job.merge?.state === 'landed' && html`<strong>✓ Landed</strong>`}
-    <div>○ <code>${job.stack?.[0]?.baseRef ?? 'main'}</code></div>
+    <div class="stack-step">
+      <span aria-hidden="true">○</span>
+      <code>${job.stack?.[0]?.baseRef ?? 'main'}</code>
+    </div>
   </div>`;
 }
 
@@ -174,12 +181,14 @@ export function StackPill({ job }) {
       <${Icon} name="layers" /> Stack
       ${rows.findIndex((/** @type {any} */ r) => r.id === job.id) + 1}/${rows.length}
     </button>
-    <${Modal}
-      title=${`Stack #${rows[0].id}`}
-      open=${open}
-      onClose=${() => set(false)}
-    >
-      <${StackActions} job=${job} />
+    <${Modal} title="Stack" open=${open} onClose=${() => set(false)}>
+      ${
+        isAdmin() &&
+        html`<div class="relation-actions control-row" data-size="small">
+          <${SpawnAction} job=${job} label="Add to stack" />
+          <${StackMenu} job=${job} />
+        </div>`
+      }
       <${Stack} job=${job} close=${() => set(false)} />
     <//>`;
 }
@@ -192,11 +201,13 @@ export function Progress({ job }) {
           ${job.waitingForSubJobs && html`<strong>Waiting for sub-jobs · </strong>`}${a.done}
           of ${a.total} done · ${a.succeeded} succeeded · ${a.failed} failed
         </p>
-        <progress
-          aria-label="Sub-jobs complete"
-          value=${a.done}
-          max=${a.total}
-        />`
+        <div class="meter">
+          <progress
+            aria-label="Sub-jobs complete"
+            value=${a.done}
+            max=${a.total}
+          />
+        </div>`
     : null;
 }
 
@@ -226,9 +237,9 @@ export function Relations({ job }) {
         isAdmin() &&
         html`<div class="relation-actions control-row" data-size="small">
           <${SpawnAction} job=${job} /><${SpawnAction} job=${job} sub />
+          <${StackMenu} job=${job} />
         </div>`
       }
-      <${StackActions} job=${job} />
       ${
         job.stack?.length > 1 &&
         html`<${Disclosure}
@@ -251,7 +262,8 @@ export function RelationEvents({ job }) {
         html`<div class="stack-step">
           <span>○</span>
           <div>
-            ${`${r.actor} ${r.jobId === job.id ? `created this job as a ${names[r.type]?.toLowerCase()} of` : `created a ${names[r.type]?.toLowerCase()}`} `}
+            <${UserLink} actor=${r.actor} />
+            ${r.jobId === job.id ? ` created this job as a ${names[r.type]?.toLowerCase()} of ` : ` created a ${names[r.type]?.toLowerCase()} `}
             ${link(r)}
             ${r.verdict && html`<${Badge} plain tone=${r.verdict === 'APPROVED' ? 'ok' : 'warn'}>${sentence(r.verdict)}<//>`}
             ${r.round && `Round ${r.round}`}<small
@@ -263,12 +275,11 @@ export function RelationEvents({ job }) {
   </div>`;
 }
 
-/** Show the controls for an existing stack or a detached job.
+/** What a job in a stack, or one taken out of it, can do about that.
  * @param {{job:any}} props - Current job */
-function StackActions({ job }) {
+function StackMenu({ job }) {
   const current = job.stack?.find((/** @type {any} */ r) => r.id === job.id);
-  const canToggle = current?.relatedId || current?.detached;
-  if (!isAdmin() || !(job.stack?.length > 1 || canToggle)) {
+  if (!current?.relatedId && !current?.detached) {
     return null;
   }
   const removing = !current?.detached;
@@ -288,23 +299,18 @@ function StackActions({ job }) {
       detached: removing,
     });
   }
-  return html`<div class="stack-actions control-row" data-size="small">
-    <${SpawnAction} job=${job} label="＋ Add to stack" />
-    ${
-      canToggle &&
-      html`<${Toggletip}
-        label="Stack actions"
-        triggerClass="icon"
-        icon=${html`<${Icon} name="more" />`}
-        closeOnSelect
-      >
-        <${ActionButton}
-          class=${removing ? 'danger' : undefined}
-          opensDialog=${removing}
-          onClick=${toggle}
-          >${removing ? 'Remove from stack' : 'Rejoin stack'}<//
-        >
-      <//>`
-    }
-  </div>`;
+  return html`<${Toggletip}
+    label="Stack actions"
+    icon=${html`<${Icon} name="more" />`}
+    closeOnSelect
+  >
+    <${ActionButton}
+      class=${removing ? 'danger' : undefined}
+      opensDialog=${removing}
+      onClick=${toggle}
+      ><${Icon}
+        name="layers"
+      />${removing ? 'Remove from stack' : 'Rejoin the stack'}<//
+    >
+  <//>`;
 }

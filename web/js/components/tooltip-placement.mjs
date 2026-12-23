@@ -131,6 +131,20 @@ const visibleBounds = panels => {
 };
 
 /**
+ * A menu opens towards the middle of its card, so one at the card's left edge
+ * does not cover what is beside the card.
+ * @param {HTMLElement} trigger - The menu's button
+ * @param {DOMRect} box - Its box
+ * @returns {boolean} Whether the left edges of both meet
+ */
+const opensRight = (trigger, box) => {
+  const card = trigger.closest('.card')?.getBoundingClientRect();
+  return card
+    ? box.left + box.right < card.left + card.right
+    : getComputedStyle(trigger).direction === 'rtl';
+};
+
+/**
  * Measure after wrapping so flipping uses the actual height.
  * @param {HTMLElement} trigger - Active anchor
  * @param {HTMLElement} element - Open overlay
@@ -175,7 +189,7 @@ export const positionOverlay = (trigger, element, panels, close) => {
   /** @type {'ltr' | 'rtl' | undefined} */
   let alignEnd;
   if (element.dataset.alignEnd) {
-    alignEnd = getComputedStyle(trigger).direction === 'rtl' ? 'rtl' : 'ltr';
+    alignEnd = opensRight(trigger, box) ? 'rtl' : 'ltr';
   }
   const spot = placeTooltip(box, size, bounds, {
     alignEnd,

@@ -1,0 +1,148 @@
+/* Approvals: the request with its ref, then who asked and when. */
+/* What is approved is never cut, at any width. */
+.approval h3 {
+  align-items: baseline;
+  gap: 0.4rem;
+}
+.approval h3 > .truncate {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.approval h3 .truncate > code {
+  padding: 0;
+  background: none;
+  font-size: 0.95em;
+}
+.approval-meta,
+.approval-meta > span {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+/* The person and the time go on two lines before either is cut. */
+.approval-meta {
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+}
+.approval-meta > span {
+  gap: 0.4rem;
+  max-width: 100%;
+}
+.approval-info > .approval-meta {
+  margin-top: 0.2rem;
+}
+.approval-meta > span:empty {
+  display: none;
+}
+.approval-meta time {
+  flex: none;
+  white-space: nowrap;
+}
+.approval-meta .badge:has(> .truncate) {
+  min-width: 0;
+}
+.time-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+.time-line > button.icon.copy-compact {
+  --icon-height: 1.25rem;
+  flex: none;
+  width: 1.25rem;
+  min-width: 0;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0;
+}
+/* Only the title shares its line with Details on a phone. */
+@container (width < 46rem) {
+  .approval > .landing-change {
+    margin-inline-start: 0.4rem;
+  }
+  .approval-header:has(> .approval-heading) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .approval .approval-heading,
+  .approval .approval-info {
+    display: contents;
+  }
+  .approval h3 {
+    grid-area: 1 / 2;
+  }
+  .approval-header > .approval-details {
+    grid-area: 1 / 3;
+  }
+  .approval-heading .approval-meta {
+    margin-top: 0;
+  }
+  .approval
+    .approval-header
+    :is(.approval-meta, .approval-actions, .approval-reason) {
+    grid-column: 2 / -1;
+  }
+}
+table.approval-rounds {
+  width: auto;
+}
+.approval-rounds :is(th, td) {
+  padding: 0.3rem 1rem 0.3rem 0;
+}
+
+.approval-history {
+  container-type: inline-size;
+}
+.approval-history tbody th {
+  overflow-wrap: anywhere;
+}
+.approval-history tbody th > span {
+  font-weight: 400;
+}
+.approval-history tbody th code {
+  margin-inline-start: 0.4rem;
+}
+.approval-history tbody th > a {
+  margin-inline-end: 0.5rem;
+}
+/* Where five columns leave the request a narrow strip, a decision is two
+   lines: how it ended and what it was about, then who asked, who decided and
+   when. */
+@container (width < 56rem) {
+  .approval-history thead {
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .approval-history :is(table, tbody) {
+    display: block;
+  }
+  .approval-history tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+    padding: 0.65rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .approval-history tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .approval-history tbody tr > :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+  .approval-history tbody th {
+    flex: 1 1 calc(100% - 8rem);
+    min-width: 0;
+  }
+  .approval-history tbody th ~ td {
+    font-size: 0.8rem;
+  }
+  .approval-history tbody td + th + td + td::before {
+    content: '→ ';
+    color: var(--muted);
+  }
+}

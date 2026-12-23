@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { onColoursChange } from '../../lib/colours.mjs';
 import { MARKDOWN_LIMITS } from './limits.mjs';
 
 /** @typedef {{ svg: string, title: string, description: string, width: number, height: number }} Diagram */
@@ -149,17 +150,10 @@ export const useDiagram = source => {
     let cancel = /** @type {(() => void) | undefined} */ (undefined);
     setResult({});
     render();
-    const media = matchMedia('(prefers-color-scheme: dark)');
-    media.addEventListener('change', render);
-    const observer = new MutationObserver(render);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    });
+    const stop = onColoursChange(render);
     return () => {
       cancel?.();
-      media.removeEventListener('change', render);
-      observer.disconnect();
+      stop();
     };
   }, [source]);
   return { host, result };

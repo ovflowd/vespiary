@@ -1,10 +1,13 @@
-import { expect, fn, spyOn } from 'storybook/test';
+import { expect, fn, spyOn, within, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
 import { IntegrationDetail } from '../../pages/integrations/catalogue-detail.mjs';
-import { Installed } from '../../pages/integrations/installed-tools.mjs';
+import {
+  Installed,
+  installedAgents,
+} from '../../pages/integrations/installed-tools.mjs';
 import { Tags } from '../market-results.mjs';
 import {
   MarketBack,
@@ -106,6 +109,9 @@ export const Integration = {
       />
     </div>`,
   play: async ({ canvas, userEvent }) => {
+    const mark = canvas.getByRole('button', { name: 'Built into Vespiary' });
+    await expect(mark.closest('h2')).toHaveTextContent('OpenAI Codex');
+    await expect(mark.closest('header')?.querySelector('.badge')).toBeNull();
     const rows = canvas
       .getAllByRole('listitem')
       .filter(row => row.closest('.connection-list'));
@@ -118,32 +124,53 @@ export const Integration = {
       await expect(state.top).toBeLessThan(line.bottom);
       await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
     }
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Reconnect Work' })
-    );
+    const name = 'More actions for Work';
+    const more = canvas.getByRole('button', { name });
+    await userEvent.click(more);
+    const menu = within(canvas.getByRole('group', { name }));
+    await userEvent.click(menu.getByRole('button', { name: 'Reconnect' }));
     await expect(signIn).toHaveBeenCalledWith(CONNECTIONS[0]);
+    await userEvent.click(more);
     await expect(
-      canvas.getByRole('button', { name: 'Disconnect Work' })
+      menu.getByRole('button', { name: 'Disconnect' })
     ).toBeVisible();
   },
 };
 
-/** @type {StoryObj<typeof Marketplace>} */
+const WORK = `ac_${'1'.repeat(22)}`;
+const GONE = `ac_${'2'.repeat(22)}`;
+const OTHER = `ac_${'3'.repeat(22)}`;
+const NODE = `n_${'1'.repeat(22)}`;
+
+/**
+ * The history names accounts and nodes, also one that is gone, and never shows
+ * an id or an empty change.
+ *
+ * @type {StoryObj<typeof Marketplace>}
+ */
 export const ProviderHistory = {
   beforeEach: () => {
     const entry = { actor: 'owner', at: Date.now(), action: 'account.update' };
     const get = spyOn(api, 'get').mockResolvedValue({
       entries: [
-        { ...entry, target: 'acc_work', data: { label: 'Work' } },
+        { ...entry, target: WORK, data: { enabled: true } },
         {
           ...entry,
           action: 'account.create',
-          target: 'acc_gone',
+          target: GONE,
           data: { provider: 'codex' },
         },
-        { ...entry, target: 'acc_claude', data: { label: 'Other' } },
+        {
+          ...entry,
+          action: 'updates.applied',
+          target: `${NODE}:agent:codex`,
+          data: { ok: true, from: '0.39.0', to: '0.40.0' },
+        },
+        { ...entry, target: OTHER, data: { label: 'Other' } },
       ],
       next: null,
+      accounts: [{ id: WORK, label: 'Work' }],
+      nodes: [{ id: NODE, name: 'mac' }],
     });
     const previous = location.value;
     location.value = { ...previous, query: new URLSearchParams('tab=history') };
@@ -155,15 +182,26 @@ export const ProviderHistory = {
   render: () =>
     html`<${IntegrationDetail}
       kind=${kind}
-      connections=${[{ ...CONNECTIONS[0], id: 'agent:acc_work', ref: 'acc_work' }]}
+      connections=${[{ ...CONNECTIONS[0], id: `agent:${WORK}`, ref: WORK }]}
       reload=${fn()}
       onAdd=${fn()}
       onSignIn=${signIn}
     />`,
-  play: async ({ canvas }) => {
-    await canvas.findByText('update acc_work');
-    await expect(canvas.getByText('create acc_gone')).toBeVisible();
-    await expect(canvas.queryByText('update acc_claude')).toBeNull();
+  play: async ({ canvas, canvasElement }) => {
+    const [changed, added, program] = await waitFor(() => {
+      const rows = canvas.getAllByRole('row').slice(1);
+      expect(rows).toHaveLength(3);
+      expect(rows[0]).toHaveTextContent(/Updated.*Work, by/);
+      return rows;
+    });
+    await expect(changed).toBeVisible();
+    await expect(added).toHaveTextContent(/Added.*OpenAI Codex account, by/);
+    await expect(program).toHaveTextContent(
+      /Updated.*OpenAI Codex · 0\.39\.0 → 0\.40\.0, by.*mac/
+    );
+    await expect(canvasElement).not.toHaveTextContent(
+      /(?:ac|n)_[0-9a-z]{22}|—/
+    );
   },
 };
 
@@ -189,10 +227,105 @@ const installed = {
 export const InstalledCards = {
   render: () => html`<${Installed} ...${installed} />`,
   play: async ({ canvas }) => {
-    await expect(canvas.queryByRole('checkbox')).not.toBeInTheDocument();
+    await expect(canvas.queryByRole('button', { name: /Select/ })).toBeNull();
+    const card = canvas.getByRole('link', { name: /qwen3:8b/ });
+    await expect(card).toHaveTextContent('Ollama on Local');
+    const { paddingLeft, paddingRight } = getComputedStyle(card);
+    await expect(paddingLeft).toBe(paddingRight);
+  },
+};
+
+const HOSTS = ['build-1', 'build-2', 'build-3', 'mac'];
+
+/** @param {string} name - Node
+ * @param {number} index - Its place */
+const report = (name, index) => ({
+  id: `n_${index}`,
+  name,
+  report: {
+    items: [
+      {
+        id: 'agent:claude',
+        kind: 'agent',
+        label: 'Claude Code',
+        installed: name === 'mac' ? '2.1.357' : '2.1.353',
+        latest: '2.1.357',
+        state: name === 'mac' ? 'current' : 'outdated',
+      },
+      {
+        id: 'agent:codex',
+        kind: 'agent',
+        label: 'OpenAI Codex',
+        installed: '0.40.0',
+        latest: '0.40.0',
+        state: 'current',
+      },
+    ],
+  },
+});
+
+/** @type {(name:string,provider:string,group:string)=>any} */
+const account = (name, provider, group) => ({
+  id: `${group}:${name}`,
+  ref: name,
+  name,
+  kind: provider,
+  group,
+  status: 'ok',
+  detail: group === 'git' ? 'github.com · CLI sign-in · default' : null,
+  users: [],
+  usedBy: 0,
+  signIn: true,
+  removable: true,
+  acceptance: { person: 'Owner', at: Date.now() - 4 * 86_400_000 },
+});
+
+/**
+ * Two programs on four nodes are two cards, apart from the accounts that sign
+ * in with them.
+ *
+ * @type {StoryObj<typeof Marketplace>}
+ */
+export const InstalledPrograms = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ limits: [] });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${Installed}
+      ...${installed}
+      nodes=${[]}
+      tools=${installedAgents(HOSTS.map(report))}
+      items=${[account('Personal', 'claude', 'agent'), account('Work', 'codex', 'agent'), account('ovflowd', 'github', 'git')]}
+    />`,
+  play: async ({ canvas }) => {
+    const headings = canvas
+      .getAllByRole('heading', { level: 2 })
+      .map(heading => heading.textContent);
+    await expect(headings).toEqual([
+      'Agent programs',
+      'Agent accounts',
+      'Git hosts',
+      'Not connected yet',
+    ]);
+    const programs = within(
+      canvas.getByRole('region', { name: 'Agent programs' })
+    );
+    await expect(programs.getAllByRole('link')).toHaveLength(2);
+    const claude = programs.getByRole('link', { name: /Claude Code/ });
     await expect(
-      canvas.getByRole('button', { name: 'Select Models' })
+      within(claude).getByText('build-1, -2, -3: 2.1.353, update to 2.1.357')
     ).toBeVisible();
+    await expect(within(claude).getByText('mac: 2.1.357')).toBeVisible();
+    const badge = within(claude).getByText('Update available');
+    await expect(badge.getClientRects()).toHaveLength(1);
+    await expect(claude).toHaveAttribute('href', '#/updates');
+    await expect(
+      programs.getByRole('link', { name: /OpenAI Codex/ })
+    ).not.toHaveTextContent('Update available');
+    // No room for a checkbox that is not there.
+    const { paddingLeft, paddingRight } = getComputedStyle(claude);
+    await expect(paddingLeft).toBe(paddingRight);
   },
 };
 
@@ -224,43 +357,13 @@ export const InstalledUpdates = {
     await expect(
       canvas.getByRole('link', { name: /review/ })
     ).toHaveTextContent('Update available');
+    const guide = canvas.getByRole('link', { name: /guide/ });
+    await expect(guide).not.toHaveTextContent('Update available');
+    const name = within(guide).getByText('guide').getBoundingClientRect();
+    const version = within(guide).getByText('1.0.0 · Approved');
     await expect(
-      canvas.getByRole('link', { name: /guide/ })
-    ).not.toHaveTextContent('Update available');
-  },
-};
-
-/** @type {StoryObj<typeof Marketplace>} */
-export const InstalledSelection = {
-  ...InstalledCards,
-  play: async ({ canvas, userEvent }) => {
-    const card = canvas.getByRole('link', { name: /qwen3:8b/ });
-    const before = card.getBoundingClientRect();
-    const select = canvas.getByRole('button', { name: 'Select Models' });
-    await userEvent.click(select);
-    await expect(canvas.getByRole('status')).toHaveTextContent('0 selected');
-    const checkbox = canvas.getByRole('checkbox', {
-      name: 'Select qwen3:8b (Local · Ollama)',
-    });
-    const bounds = card.getBoundingClientRect();
-    const check = checkbox.getBoundingClientRect();
-    await expect(bounds.x).toBe(before.x);
-    await expect(bounds.width).toBe(before.width);
-    await expect(check.left).toBeGreaterThan(bounds.left);
-    await expect(check.top).toBeGreaterThan(bounds.top);
-    await expect(check.right).toBeLessThan(bounds.right);
-    await expect(check.bottom).toBeLessThan(bounds.bottom);
-    await expect(canvas.getByRole('button', { name: 'Export' })).toBeDisabled();
-    await userEvent.click(checkbox);
-    await expect(canvas.getByRole('status')).toHaveTextContent('1 selected');
-    await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
-    await expect(canvas.getByRole('status')).toHaveTextContent('2 selected');
-    await expect(canvas.getByRole('button', { name: 'Export' })).toBeEnabled();
-    await userEvent.click(select);
-    await expect(canvas.queryByRole('checkbox')).not.toBeInTheDocument();
-    await userEvent.click(select);
-    await expect(canvas.getByRole('status')).toHaveTextContent('0 selected');
-    await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
+      version.getBoundingClientRect().top - name.bottom
+    ).toBeLessThan(8);
   },
 };
 
@@ -268,15 +371,12 @@ export const InstalledSelection = {
 export const InstalledEmpty = {
   render: () => html`<${Installed} ...${installed} nodes=${[]} />`,
   play: async ({ canvas }) => {
-    await expect(
-      canvas.getByRole('link', { name: 'Browse Marketplace' })
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole('button', { name: 'Connect a git host' })
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole('button', { name: /Select/ })
-    ).not.toBeInTheDocument();
+    const buttons = canvas.getAllByRole('button', { name: /^Connect a/ });
+    await expect(buttons).toHaveLength(5);
+    for (const button of buttons) {
+      const box = button.parentElement?.getBoundingClientRect();
+      await expect(box?.height).toBeLessThan(64);
+    }
   },
 };
 
@@ -285,12 +385,22 @@ export const InstalledNodeOffline = {
   render: () =>
     html`<${Installed}
       ...${installed}
-      nodes=${[{ node: { id: 'mac', name: 'Mac' }, error: 'Node is offline', pulls: [], runtimes: [] }]}
+      nodes=${[
+        ['Mac', 'Ollama did not answer'],
+        ['build-1', 'build-1 is offline: it has no tunnel to this node'],
+        ['build-2', 'build-2 is offline: it has no tunnel to this node'],
+      ].map(([name, error]) => ({
+        node: { id: name, name },
+        error,
+        pulls: [],
+        runtimes: [],
+      }))}
     />`,
   play: async ({ canvas }) => {
-    await expect(canvas.getByText('Mac (mac) · Node is offline')).toBeVisible();
+    await expect(canvas.getByText('Mac · Ollama did not answer')).toBeVisible();
+    await expect(canvas.getByText('build-1, -2 are offline.')).toBeVisible();
     await expect(canvas.queryByText('Nothing installed yet')).toBeNull();
-    await expect(canvas.queryByText(/or local models yet/)).toBeNull();
+    await expect(canvas.queryByText('Agent accounts')).toBeNull();
     await expect(
       canvas.getByRole('button', { name: 'Connect a git host' })
     ).toBeVisible();

@@ -14,7 +14,6 @@ import { SignIn } from '../accounts/sign-in.mjs';
 import { ConnectionForm } from '../git/connection-form.mjs';
 import { DeviceSignIn } from '../git/device-sign-in.mjs';
 import { IntegrationItem } from './card.mjs';
-import { GROUP_TITLES } from './sections.mjs';
 
 /** @import { Markup, UsageWindow } from '../../types.d.ts' */
 
@@ -28,25 +27,22 @@ const INTEGRATION_EVENTS = [
   'settings.changed',
 ];
 
-/** Each empty group's line, and its Connect button's accessible name. */
-const EMPTY = /** @type {Record<string, { text: string, label: string }>} */ ({
-  agent: {
-    text: 'No provider accounts or local models yet.',
-    label: 'Connect an agent provider',
-  },
-  git: {
-    text: 'No git accounts yet. Jobs use the daemon user’s own git credentials.',
-    label: 'Connect a git host',
-  },
-  file: {
-    text: 'No SFTP, SCP or Samba remotes yet.',
-    label: 'Connect a file remote',
-  },
-  ci: {
-    text: 'No GitHub Actions runner pools yet.',
-    label: 'Connect a runner pool',
-  },
-  chat: { text: 'No chat channels yet.', label: 'Connect a chat channel' },
+/** What each group's connections are, as a title or a name for none yet. */
+const TITLES = /** @type {Record<string, string>} */ ({
+  agent: 'Agent accounts',
+  git: 'Git hosts',
+  file: 'File remotes',
+  ci: 'GitHub Actions runners',
+  chat: 'Chat',
+});
+
+/** The accessible name of each empty group's Connect button. */
+const CONNECT = /** @type {Record<string, string>} */ ({
+  agent: 'Connect an agent provider',
+  git: 'Connect a git host',
+  file: 'Connect a file remote',
+  ci: 'Connect a runner pool',
+  chat: 'Connect a chat channel',
 });
 
 /**
@@ -69,45 +65,32 @@ export const useIntegrations = group =>
 
 /**
  * @typedef {object} GroupCardsProps
- * @property {string} group - The group
  * @property {any[]} items - Its integrations
  * @property {Map<string, UsageWindow[]>} [windows] - Agent accounts' usage
  * windows, by account id
  * @property {() => void} reload - Reloads the list
  * @property {(item: any) => void} onSignIn - Opens an integration's sign-in
  * @property {(item: any) => void} onPair - Opens a chat channel's pairing
- * @property {(group: string) => void} onConnect - Opens Add integration at
- * a group's kinds
  */
 
 /**
- * One group's integrations as cards by name, or one box saying there are
- * none, with Connect.
+ * One group's integrations as cards by name.
  *
- * @param {GroupCardsProps} props - The group, its integrations, their usage,
- * a reload, the sign-in, the pairing and Connect
+ * @param {GroupCardsProps} props - The integrations, their usage, a reload,
+ * the sign-in and the pairing
  * @returns {Markup} The cards
  */
-const GroupCards = ({ group, items, windows, onConnect, ...actions }) =>
+const GroupCards = ({ items, windows, ...actions }) =>
   html`<div class="integration-grid">
-    ${
-      items.length === 0
-        ? html`<${EmptyIntegrationCard}
-            group=${group}
-            text=${EMPTY[group]?.text ?? 'Nothing connected yet.'}
-            label=${EMPTY[group]?.label ?? 'Connect one'}
-            onConnect=${() => onConnect(group)}
-          />`
-        : byName(items).map(
-            item =>
-              html`<${IntegrationItem}
-                key=${`${item.kind}:${item.ref}`}
-                item=${item}
-                windows=${windows?.get(item.ref)}
-                ...${actions}
-              />`
-          )
-    }
+    ${byName(items).map(
+      item =>
+        html`<${IntegrationItem}
+          key=${`${item.kind}:${item.ref}`}
+          item=${item}
+          windows=${windows?.get(item.ref)}
+          ...${actions}
+        />`
+    )}
   </div>`;
 
 /**
@@ -172,7 +155,7 @@ const IntegrationSignIn = ({ item, onClose, onDone }) =>
         }}
       />`
     : html`<${SignIn}
-        account=${{ id: item.ref, label: item.name }}
+        account=${{ id: item.ref, label: item.name, provider: item.kind }}
         onClose=${onClose}
         onDone=${onDone}
       />`;
@@ -185,7 +168,7 @@ const IntegrationSignIn = ({ item, onClose, onDone }) =>
 export const SignInDialog = ({ item, onClose, onDone }) =>
   html`<${Modal}
     open=${Boolean(item)}
-    title=${`Sign ${item?.name ?? ''} in`}
+    title=${`Sign in to ${item?.name ?? ''}`}
     onClose=${onClose}
     focusTitle=${true}
   >
@@ -213,23 +196,50 @@ const PairingDialog = ({ item, onClose, onPaired }) =>
   <//>`;
 
 /**
+ * The groups with nothing in them yet, one line each.
+ *
+ * @param {{ groups: string[], onConnect: (group: string) => void }} props
+ * - The groups and the Connect action
+ * @returns {Markup} The section
+ */
+const NotConnected = ({ groups, onConnect }) =>
+  html`<section class="stack integration-group" aria-labelledby="not-connected">
+    <h2 id="not-connected">Not connected yet</h2>
+    <div class="integration-slots">
+      ${groups.map(
+        name =>
+          html`<${EmptyIntegrationCard}
+            key=${name}
+            group=${name}
+            name=${TITLES[name]}
+            label=${CONNECT[name]}
+            onConnect=${() => onConnect(name)}
+          />`
+      )}
+    </div>
+  </section>`;
+
+/**
  * Integrations as cards by group, with their status, what uses them, and
- * Pair, Set up, Sign in, Test and Manage; an unpaired channel pairs in a
- * dialog right here.
+ * their actions; an unpaired channel pairs in a dialog right here. The groups
+ * without any come last, one line each.
  *
  * @param
  * {{ list:any,items:any[],groups:string[], onConnect: (group: string) => void }}
  * props - Visible groups, their connections and the Connect action
  * @returns {Markup} The panel
  */
-export const IntegrationsList = props => {
-  const { groups, onConnect, list, items } = props;
+export const IntegrationsList = ({ groups, onConnect, list, items }) => {
   const [signing, setSigning] = useState(/** @type {any} */ (null));
   const [pairing, setPairing] = useState(/** @type {any} */ (null));
   /** Reloads the list. */
   const reload = () => void list.reload();
+  /** @param {string} group - The group */
+  const of = group => items.filter(item => item.group === group);
+  const connected = groups.filter(group => of(group).length > 0);
+  const missing = groups.filter(group => of(group).length === 0);
 
-  return html`<div class="stack">
+  return html`<div class="stack installed">
     <${ErrorNotice} error=${list.error} retry=${list.reload} />
     <${Loaded}
       loading=${list.loading}
@@ -237,26 +247,28 @@ export const IntegrationsList = props => {
       empty=${false}
       fallback=${null}
     >
-      <div class="integration-groups">
-        ${groups.map(
-          name =>
-            html`<section
-              key=${name}
-              class="stack integration-group"
-              aria-label=${GROUP_TITLES[name]}
-            >
-              <h2>${GROUP_TITLES[name]}</h2>
-              <${name === 'agent' && items.some(item => item.group === name) ? AgentCards : GroupCards}
-                group=${name}
-                items=${items.filter(item => item.group === name)}
-                reload=${reload}
-                onSignIn=${setSigning}
-                onPair=${setPairing}
-                onConnect=${onConnect}
-              />
-            </section>`
-        )}
-      </div>
+      ${
+        connected.length > 0 &&
+        html`<div class="integration-groups">
+          ${connected.map(
+            name =>
+              html`<section
+                key=${name}
+                class="stack integration-group"
+                aria-label=${TITLES[name]}
+              >
+                <h2>${TITLES[name]}</h2>
+                <${name === 'agent' ? AgentCards : GroupCards}
+                  items=${of(name)}
+                  reload=${reload}
+                  onSignIn=${setSigning}
+                  onPair=${setPairing}
+                />
+              </section>`
+          )}
+        </div>`
+      }
+      ${missing.length > 0 && html`<${NotConnected} groups=${missing} onConnect=${onConnect} />`}
     <//>
     <${SignInDialog}
       item=${signing}

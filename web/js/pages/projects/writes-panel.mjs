@@ -7,10 +7,11 @@ import {
   useWindowedList,
 } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
+import { RowCards } from '../../components/row-cards.mjs';
+import { JobTitle } from '../../components/truncated-text.mjs';
 import {
   Badge,
   Card,
-  DataTable,
   Empty,
   ErrorNotice,
   Loaded,
@@ -21,6 +22,7 @@ import {
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useJobTitles } from '../../lib/job-titles.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -60,32 +62,35 @@ const OutcomeCell = ({ write }) => {
 /**
  * One write back in the table.
  *
- * @param {{ write: any, projects: Map<string, any> }} props - The write, and
- * the projects by id
+ * @param {{ write: any, projects: Map<string, any>, titles?: Map<string, string> }}
+ * props - The write, the projects by id and the jobs' titles by id
  * @returns {Markup} The row
  */
-export const WriteRow = ({ write, projects }) =>
+export const WriteRow = ({ write, projects, titles }) =>
   html`<tr>
-    <td><${StateBadge} state=${write.state} /></td>
+    <td class="row-state"><${StateBadge} state=${write.state} /></td>
     <th scope="row">
       <${ProjectLink}
         fallback=${write.projectId}
         project=${projects.get(write.projectId)}
       />
     </th>
-    <td>
-      <a href=${href(jobPath(write.jobId))}
-        ><code class="small">${write.jobId}</code></a
-      >
+    <td data-label="Job">
+      <${JobTitle}
+        job=${{ id: write.jobId, title: titles?.get(write.jobId) ?? 'Job' }}
+        href=${href(jobPath(write.jobId))}
+      />
     </td>
-    <td>
+    <td data-label="Files">
       <${WriteChanges}
         write=${write}
         title=${`Changes to ${projects.get(write.projectId)?.name ?? write.projectId}`}
       />
     </td>
-    <td><${OutcomeCell} write=${write} /></td>
-    <td><${Time} at=${write.updatedAt} /></td>
+    <td data-label="Outcome"><${OutcomeCell} write=${write} /></td>
+    <td class="nowrap" data-label="Updated">
+      <${Time} at=${write.updatedAt} />
+    </td>
   </tr>`;
 
 /**
@@ -104,6 +109,7 @@ export const WritesPanel = () => {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {any[]} */
   const list = writes.items;
+  const titles = useJobTitles(list.map(write => write.jobId));
   const byId = new Map(
     (projects.data?.projects ?? []).map(
       (/** @type {any} */ project) =>
@@ -127,14 +133,14 @@ export const WritesPanel = () => {
         ><//
       >`}
     >
-      <${DataTable}
+      <${RowCards}
         busy=${writes.loading}
         card=${true}
         paging=${writes.paging}
         caption="Writes back to file remotes"
         columns=${COLUMNS}
       >
-        ${list.map(write => html`<${WriteRow} write=${write} projects=${byId} />`)}
+        ${list.map(write => html`<${WriteRow} write=${write} projects=${byId} titles=${titles} />`)}
       <//>
     <//>
   </div>`;

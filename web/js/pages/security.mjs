@@ -1,6 +1,5 @@
 import { useEffect } from 'preact/hooks';
 
-import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
@@ -72,7 +71,6 @@ export const SecurityPage = () => {
   }
 
   return html`<${PageHeader} title="Security">
-      <${CliCommands} commands=${['vespiary audit --limit 200']} />
       <a class="button" href=${href('/people')}
         ><${Icon} name="key" />Passkeys and invites</a
       >

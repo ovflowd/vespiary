@@ -1,4 +1,5 @@
 import { conflict } from '#core/errors.mjs';
+import { OFFLINE_GIT } from '#executor/constants.mjs';
 import { git, gitEnvironmentFrom } from '#executor/git.mjs';
 import { reviewPaths } from '#executor/worktree.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
@@ -13,24 +14,26 @@ import { sha } from '../review/verdict.mjs';
 import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { fromJson, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
+import { nodeNames } from './job-node.mjs';
 import { recordMemory } from './memory.mjs';
 import { references } from './relations.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Job, JobFailure, JobResult, QueueDeps } from '../types.d.ts' */
+/** @import { FailureKind, Job, JobFailure, JobResult, QueueDeps } from '../types.d.ts' */
 
 /**
  * Keep the diagnosis and the once-per-job retry even across daemon restarts.
  * @param {QueueDeps} deps - Queue storage
  * @param {Row} row - Held job
- * @param {number|undefined} retry - Next estimate, when retry remains
+ * @param {FailureKind} kind - What ended the attempt
+ * @param {number} [retry] - Next memory estimate, when retry remains
  */
-const storeMemoryFailure = ({ store }, row, retry) =>
+const storeFailureKind = ({ store }, row, kind, retry) =>
   store.run(
-    "UPDATE jobs SET failure_kind = 'memory', memory_retry = COALESCE(memory_retry, ?) WHERE id = ?",
-    [retry ?? null, row.id]
+    'UPDATE jobs SET failure_kind = ?, memory_retry = COALESCE(memory_retry, ?) WHERE id = ?',
+    [kind, retry ?? null, row.id]
   );
 
 /**
@@ -150,7 +153,7 @@ async function recoverReviewFiles({ store, paths }, id, token, result) {
     return;
   }
   const cwd = row.source_kind === 'path' ? row.source : paths.repo(row.name);
-  const env = { ...gitEnvironmentFrom(process.env), GIT_NO_LAZY_FETCH: '1' };
+  const env = { ...gitEnvironmentFrom(process.env), ...OFFLINE_GIT };
   return reviewPaths(reviewBase, reviewCommit, args => git(args, { cwd, env }));
 }
 
@@ -246,8 +249,9 @@ export const fail = async (deps, id, token, failure) => {
     assertHolder(row, token);
     await startUsage(deps, row, failure.attempt);
     const retry = await recordMemory(deps, row, failure.memory);
-    if (failure.memory?.oom) {
-      await storeMemoryFailure(deps, row, retry);
+    const kind = failure.memory?.oom ? 'memory' : failure.kind;
+    if (kind) {
+      await storeFailureKind(deps, row, kind, retry);
     }
     await applyFailure(deps, row, {
       error: failure.error,
@@ -284,10 +288,16 @@ export const reclaimExpired = deps =>
     /** @type {{ requeued: string[], parked: string[] }} */
     const reclaimed = { requeued: [], parked: [] };
 
+    const names = await nodeNames(
+      deps,
+      rows.map(row => /** @type {string|null} */ (row.lease_node))
+    );
+
     for (const row of rows) {
       await retainUsageLease(deps, row);
+      await storeFailureKind(deps, row, 'connection');
       const outcome = await applyFailure(deps, row, {
-        error: `lease expired: node ${row.lease_node ?? '?'} stopped heartbeating`,
+        error: `${names.get(String(row.lease_node)) ?? 'A node'} lost its connection`,
         retryable: true,
         guardToken: row.lease_token,
       });

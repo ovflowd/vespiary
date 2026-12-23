@@ -2,9 +2,13 @@ import { createHash } from 'node:crypto';
 
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
+import { validRepo } from '#services/issues/references.mjs';
 
+import { installationBase, relativeRepository } from './hosts.mjs';
 import { parseRemote, repoWebUrl } from './remote.mjs';
-/** @import {Project, SettingsService} from '#services/types.d.ts' */
+/** @import {LandingChange} from '#services/decision-types.d.ts' */
+/** @import {Project, Services, SettingsService} from '#services/types.d.ts' */
+/** @import {GitAccount} from './types.d.ts' */
 /** @param {string} s - Source or policy */
 export const digest = s => createHash('sha256').update(s).digest('hex');
 /** Resolve sparse project overrides while preserving automatic enrollment for legacy land policies.
@@ -24,7 +28,10 @@ export async function policyFor(ctx, p) {
     : fallback;
   return { ...policy, bases };
 }
-/** @param {{services: {settings: SettingsService}}} ctx - Queue settings
+/** `key` names the queue of one remote branch, whatever its settings. `terms`
+ * stands for the settings that decide what may land, so an approval or a check
+ * result can only count under those it was given under.
+ * @param {{services: {settings: SettingsService}}} ctx - Queue settings
  * @param {Project} p - Git project
  * @param {string} [target] - Requested branch */
 export async function laneFor(ctx, p, target) {
@@ -41,7 +48,9 @@ export async function laneFor(ctx, p, target) {
       'Enable the Git merge queue and branch pushes and choose a configured base'
     );
   }
-  const key = digest(
+  const key = `queue:${digest(JSON.stringify([p.id, p.source, base]))}`;
+  // Earlier releases used this digest as the key, so it must stay the same.
+  const terms = digest(
     JSON.stringify([
       'pinned-v1',
       p.id,
@@ -57,11 +66,21 @@ export async function laneFor(ctx, p, target) {
       policy.approvalHours,
     ])
   );
-  return { policy, key, base };
+  return { policy, key, terms, base };
 }
+/** A page of the host is a convenience, so a source that cannot be read has none.
+ * @param {string} source - Repository URL */
+const remoteOf = source => {
+  try {
+    return parseRemote(source);
+  } catch {
+    return null;
+  }
+};
+
 /** @param {string} source - Repository URL */
 export function commitRoot(source) {
-  const repo = parseRemote(source);
+  const repo = remoteOf(source);
   if (!repo || !/^[-.a-z0-9]+$/.test(repo.host)) {
     return null;
   }
@@ -71,4 +90,125 @@ export function commitRoot(source) {
       'gitlab.com': '-/commit',
     })[repo.host] ?? 'commit';
   return `${repoWebUrl(repo)}/${path}/`;
+}
+
+/** @typedef {'github'|'gitlab'|'gitea'|'bitbucket'} WebKind */
+/** @typedef {{kind:WebKind,host:string,url:string}} RepositoryPage */
+
+/** How each kind of host shows all that the commit `HEAD` adds to `BASE`.
+ * Bitbucket names the newer one first and opens on the commits otherwise.
+ * @type {Record<WebKind,string>} */
+const comparisons = {
+  github: 'compare/BASE...HEAD',
+  gitlab: '-/compare/BASE...HEAD',
+  gitea: 'compare/BASE...HEAD',
+  bitbucket: 'branches/compare/HEAD..BASE#diff',
+};
+
+/** Hosts whose kind needs no connected account.
+ * @type {Map<string,{kind:WebKind,host:string}>} */
+const publicHosts = new Map([
+  ['github.com', { kind: 'github', host: 'GitHub' }],
+  ['gitlab.com', { kind: 'gitlab', host: 'GitLab' }],
+  ['bitbucket.org', { kind: 'bitbucket', host: 'Bitbucket' }],
+  ['codeberg.org', { kind: 'gitea', host: 'Codeberg' }],
+  ['gitea.com', { kind: 'gitea', host: 'Gitea' }],
+]);
+
+/** Names that public hosts serve SSH under where port 22 is closed. */
+const sshNames = new Map([
+  ['ssh.github.com', 'github.com'],
+  ['altssh.gitlab.com', 'gitlab.com'],
+  ['altssh.bitbucket.org', 'bitbucket.org'],
+]);
+
+/** @param {string} host - Host, maybe with a port */
+const withoutPort = host => host.replace(/:\d+$/, '');
+
+/** @param {{kind:WebKind,host:string}} site - Kind and name of the host
+ * @param {string} base - Address of the host
+ * @param {string} path - Repository on it
+ * @returns {RepositoryPage|null} Nothing for a path that this host cannot have */
+const pageOf = ({ kind, host }, base, path) => {
+  if (!validRepo(path) || (kind !== 'gitlab' && path.split('/').length !== 2)) {
+    return null;
+  }
+  const { origin, pathname } = new URL(base);
+  return {
+    kind,
+    host,
+    url: `${origin}${pathname.replace(/\/+$/, '')}/${path}`,
+  };
+};
+
+/** Where people read a repository, from its source and the hosts Vespiary knows.
+ * @param {string} source - Repository URL
+ * @param {Pick<GitAccount,'host'|'hostType'|'apiUrl'|'connection'>[]} [accounts] - Connected accounts, which tell the kind and address of other hosts
+ * @returns {RepositoryPage|null} Nothing for a local source, an unknown host or two that match */
+export function repositoryPage(source, accounts = []) {
+  const repo = remoteOf(source);
+  if (!repo) {
+    return null;
+  }
+  const ssh = repo.transport === 'ssh';
+  // The port of an SSH address says nothing about the pages.
+  const host = ssh ? withoutPort(repo.host) : repo.host;
+  const name = (ssh && sshNames.get(host)) || host;
+  const known = publicHosts.get(name);
+  if (known) {
+    return pageOf(known, `https://${name}`, repo.path);
+  }
+  /** @type {Map<string,RepositoryPage>} */
+  const pages = new Map();
+  for (const account of accounts) {
+    const { hostType: kind } = account;
+    const base = URL.parse(installationBase(account));
+    if (kind === 'generic' || !base) {
+      continue;
+    }
+    // Only web addresses hold the folder that a host is installed under.
+    const here = withoutPort(base.host) === host ? repo.path : null;
+    const path = ssh ? here : relativeRepository(base.href, repo);
+    const page = path && pageOf({ kind, host: base.host }, base.href, path);
+    if (page) {
+      pages.set(`${page.kind} ${page.url}`, page);
+    }
+  }
+  const [page] = pages.values();
+  return pages.size === 1 ? page : null;
+}
+
+/** The page of a project's repository. Its own account counts before others of
+ * the same host.
+ * @param {{services: Pick<Services,'git'>}} ctx - Connected accounts
+ * @param {Pick<Project,'id'|'source'>} p - Git project
+ * @returns {Promise<RepositoryPage|null>} Nothing when no host shows it */
+export async function projectPage({ services }, { id, source }) {
+  const known = repositoryPage(source);
+  if (known) {
+    return known;
+  }
+  const accounts = await services.git.listAccounts();
+  const mapping = await services.git.getMapping(id);
+  const own = accounts.filter(account => account.id === mapping?.accountId);
+  return repositoryPage(source, own) ?? repositoryPage(source, accounts);
+}
+
+/** The sibling of `commitRoot` for all that a landing adds. A commit page shows
+ * one commit only.
+ * @param {RepositoryPage|null} page - Repository on its host
+ * @param {{base?:string,head?:string}} range - Complete commit ids from the queue's own entry
+ * @returns {LandingChange|null} Nothing without a host or with anything but complete ids */
+export function comparison(page, { base = '', head = '' }) {
+  if (
+    !page ||
+    base.length !== head.length ||
+    ![base, head].every(id => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id))
+  ) {
+    return null;
+  }
+  const path = comparisons[page.kind]
+    .replace('BASE', base)
+    .replace('HEAD', head);
+  return { host: page.host, url: `${page.url}/${path}` };
 }

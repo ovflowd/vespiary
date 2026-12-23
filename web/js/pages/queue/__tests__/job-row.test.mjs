@@ -185,11 +185,11 @@ describe('queue job row', () => {
 
   it('shows a priority as a badge only when it is not 0, in no cell of its own', () => {
     const plain = texts(cells(job({}))).join(' ');
-    assert.doesNotMatch(plain, /\b(high|low)\b/);
+    assert.doesNotMatch(plain, /\b(High|Low)\b/);
     const raised = cells(job({ priority: 3 }));
-    assert.match(texts(raised).join(' '), /\bhigh\b/);
+    assert.match(texts(raised).join(' '), /\bHigh\b/);
     // #, job, project, state, agent, created and actions: no priority cell.
     assert.equal(raised.length, 7);
-    assert.match(texts(cells(job({ priority: -2 }))).join(' '), /\blow\b/);
+    assert.match(texts(cells(job({ priority: -2 }))).join(' '), /\bLow\b/);
   });
 });

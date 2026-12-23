@@ -9,7 +9,7 @@ import { ActionButton } from './buttons.mjs';
 import { FieldRow } from './field-row.mjs';
 import { Icon } from './icons.mjs';
 import { MarketplaceDetail } from './marketplace.mjs';
-import { Installations, modelNodeLabel } from './model-installation.mjs';
+import { Installations, nodeLabels } from './model-installation.mjs';
 import { Notice } from './notice.mjs';
 import { ActionsCell } from './row-actions.mjs';
 import { Toggletip } from './tooltip.mjs';
@@ -17,7 +17,7 @@ import { ACTIONS_COLUMN, Badge, DataTable } from './ui.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 
-export { modelNodeLabel, PullProgress } from './model-installation.mjs';
+export { nodeLabels, PullProgress } from './model-installation.mjs';
 
 /** How each fit reads on its badge, and its tone. */
 export const FITS =
@@ -278,7 +278,7 @@ export const ModelCard = ({
   );
 
   return html`<${MarketplaceDetail}
-    item=${{ category: 'models', version: primary?.label, size: primary ? bytes(primary.sizeBytes) : null, kindLabel: 'Model', source: RUNTIME_LABELS[model.runtime], license: model.license, updatedAt: model.updatedAt, name: model.family, icon: model.runtime, tags: [RUNTIME_LABELS[model.runtime], ...model.tags], description: model.description }}
+    item=${{ category: 'models', mark: 'listed', version: primary?.label, size: primary ? bytes(primary.sizeBytes) : null, kindLabel: 'Model', source: RUNTIME_LABELS[model.runtime], license: model.license, updatedAt: model.updatedAt, name: model.family, icon: model.runtime, tags: [RUNTIME_LABELS[model.runtime], ...model.tags], description: model.description }}
     action=${html`<${ModelAction} ...${{ model, primary, installed, pulling, inventory, onInstall, selector, unavailable, message }} />`}
     versions=${versions}
     history=${history}
@@ -309,6 +309,7 @@ const ModelAccess = () => html`
 
 /** @param {{primary:any,inventory:any[],versions:Markup}} props - Node reports for the suggested tag */
 function Requirements({ primary, inventory, versions }) {
+  const label = nodeLabels(inventory);
   return html`<p>
       Memory is estimated at default context. Disk space uses the node’s data
       volume, which may differ from model storage.
@@ -319,7 +320,7 @@ function Requirements({ primary, inventory, versions }) {
               >${primary.label} · ${bytes(primary.requiredBytes)} memory ·
               ${bytes(primary.sizeBytes)} disk</strong
             >
-            ${inventory.map(row => html`<p>${modelNodeLabel(row.node)} · ${nodeRequirements(primary, row).message}</p>`)}`
+            ${inventory.map(row => html`<p>${label(row.node)} · ${nodeRequirements(primary, row).message}</p>`)}`
         : null
     }${versions}`;
 }
@@ -344,7 +345,7 @@ export function NodeSummary({ label, tone = 'neutral', children }) {
     triggerClass=${`badge ${tone}`}
     icon=${html`${label} <${Icon} name="down" />`}
   >
-    <ul class="model-nodes">
+    <ul class="model-nodes" tabindex="0">
       ${children}
     </ul>
   <//>`;

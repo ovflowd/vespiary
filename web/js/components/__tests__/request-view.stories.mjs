@@ -312,9 +312,10 @@ const replyAudience = chatKind => ({
     await expect(canvas.getByRole('textbox', { name: 'Reply' })).toBeVisible();
     const sender = canvas.getByRole('link', { name: 'Claudio' });
     await expect(sender).toBeVisible();
-    const from = canvas.getByText(`via chat (${chatKind})`, { exact: false });
-    await expect(from).toBeVisible();
-    await expect(from).toContainElement(sender);
+    const via = canvas.getByText(
+      chatKind === 'dm' ? /via a direct message/ : /via a group chat/
+    );
+    await expect(via.parentElement).toContainElement(sender);
   },
 });
 

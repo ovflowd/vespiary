@@ -129,21 +129,23 @@ export const InterleavedSaves = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const attempts = await canvas.findByRole('spinbutton', {
-      name: 'Max Attempts',
+      name: 'Attempts per job',
     });
     const maximum = await canvas.findByRole('textbox', {
-      name: 'Pool maximum',
+      name: 'Memory for all jobs',
     });
-    const saveSwarm = canvas.getByRole('button', { name: 'Save Swarm' });
-    const saveCapacity = canvas.getByRole('button', { name: 'Save capacity' });
+    const [saveSwarm, saveCapacity] = canvas.getAllByRole('button', {
+      name: 'Save',
+    });
+    await expect(saveCapacity).toBeDisabled();
 
     await userEvent.clear(attempts);
     await userEvent.type(attempts, '4');
     await userEvent.clear(maximum);
     await userEvent.type(maximum, '50%');
     await userEvent.click(saveCapacity);
-    await canvas.findByText(/Changed by Operator 2/);
-    await waitFor(() => expect(saveCapacity).toBeEnabled());
+    await canvas.findByText('Operator 2');
+    await waitFor(() => expect(saveCapacity).toBeDisabled());
     await userEvent.click(saveSwarm);
     await waitFor(() => expect(settings.saved().swarmRead).toBe(3));
     await expect(settings.saved().value).toMatchObject({

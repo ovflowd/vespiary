@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { createProject } from '#test/services.mjs';
+
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
 /** @import { Harness } from './fixtures/harness.mjs' */
@@ -102,6 +104,13 @@ async function announcedCommand(
   return { approval, text: lastDm(harness) };
 }
 
+/**
+ * What the bot says when a message about an approval was no answer to it.
+ * @param {{ ref: string, summary: string }} approval
+ */
+const stillWaits = ({ ref, summary }) =>
+  `That did not answer an approval. \`${ref}\` still waits:\n> ${summary}\nRead all of it on the dashboard's Approvals page or with \`vespiary approvals show ${ref}\`; its message says how to answer.`;
+
 describe('messaging router', () => {
   beforeEach(async () => {
     h = await createHarness();
@@ -111,6 +120,31 @@ describe('messaging router', () => {
   });
 
   describe('approval answers', () => {
+    it('says whole why a job waits, and who queued it', async () => {
+      await createProject(h.services);
+      for (const [by, name] of [
+        ['token:orchestrator', 'the orchestrator'],
+        [
+          'token:oauth:the orchestrator (mcp_abc)',
+          'the MCP client “the orchestrator”',
+        ],
+      ]) {
+        const held = await h.services.runners.holdJob(
+          { project: 'demo', title: 'Build', prompt: 'Build' },
+          { by },
+          { requestIds: [], timeoutSec: 600 }
+        );
+        await h.settle();
+        const text = lastDm(h);
+        assert.match(
+          text,
+          new RegExp(`Queued by ${name} while a remote runner session had`)
+        );
+        assert.match(text, new RegExp(`Requested by ${name}`));
+        assert.match(text, new RegExp(`yes ${held.approvalRef}`));
+      }
+    });
+
     it('approves with yes and the ref', async () => {
       const { approval } = await announced(h);
       await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
@@ -129,6 +163,272 @@ describe('messaging router', () => {
       const stored = await h.services.approvals.get(approval.id);
       assert.equal(stored.state, 'denied');
       assert.equal(reactions(h).at(-1)?.emoji, '\u{1F44E}');
+    });
+
+    for (const answer of ['ok, REF.', 'approve: `REF`', 'Yes – REF']) {
+      it(`approves with a bare answer: ${answer}`, async () => {
+        const { approval } = await announced(h);
+        await h.receive({
+          from: PHONES.alice,
+          text: answer.replace('REF', approval.ref),
+        });
+        const stored = await h.services.approvals.get(approval.id);
+        assert.equal(stored.state, 'approved');
+      });
+    }
+
+    for (const text of [
+      'ok, what does REF do?',
+      'Yes I saw REF, please do NOT run it',
+      'OK so REF is wrong, deny it',
+      'approve REF? never',
+      'yes REF, but not OTHER',
+      'yes OTHER REF',
+      'no REF, but yes to OTHER',
+      '/approve REF OTHER',
+      '/approve REF tomorrow',
+    ]) {
+      it(`decides nothing and says how to answer: ${text}`, async () => {
+        const first = await announced(h, 'first');
+        const other = await announced(h, 'other');
+        const { ref } = first.approval;
+        await h.receive({
+          from: PHONES.alice,
+          text: text.replace('REF', ref).replace('OTHER', other.approval.ref),
+        });
+        for (const { approval } of [first, other]) {
+          const stored = await h.services.approvals.get(approval.id);
+          assert.equal(stored.state, 'pending');
+        }
+        assert.match(
+          lastDm(h),
+          text.includes('OTHER')
+            ? /^Not decided: that is about more than one approval\./
+            : new RegExp(`^Not decided: to answer, send only .yes ${ref}. or`)
+        );
+        assert.match(lastDm(h), /Your message was not passed on/);
+        const open = await h.services.requests.countOpen();
+        assert.equal(open, 0);
+      });
+    }
+
+    it('passes on what is no answer, and says that the approval still waits', async () => {
+      const { approval, messageId } = await announced(h);
+      const other = await announced(h, 'other');
+      const quoted = { messageId, text: '', fromBot: true };
+      const chat = {
+        from: PHONES.alice,
+        chatKind: /** @type {const} */ ('dm'),
+        chatId: PHONES.alice,
+      };
+      const waits = stillWaits(approval);
+      for (const [message, answer] of /** @type {[any, string][]} */ ([
+        [{ text: 'yeah do it', quoted }, waits],
+        [{ text: 'what does this change?', quoted }, waits],
+        [{ files: [{ kind: 'voice', data: Buffer.from('x') }], quoted }, waits],
+        [{ text: `sure ${approval.ref}` }, waits],
+        [
+          { text: `sure ${approval.ref} ${other.approval.ref}` },
+          'That did not answer an approval. More than one still waits; their messages say how to answer.',
+        ],
+      ])) {
+        const before = await h.services.requests.countOpen();
+        await h.receive({ ...chat, ...message });
+        const after = await h.services.requests.countOpen();
+        assert.equal(after, before + 1);
+        assert.ok(
+          h.sent().some(item => 'text' in item && item.text === answer),
+          answer
+        );
+        h.sent().length = 0;
+      }
+
+      for (const text of [
+        'how is the build?',
+        'No problem',
+        'Yes to all',
+        'ok, now run the tests',
+      ]) {
+        await h.receive({ ...chat, text });
+      }
+      await h.receive({
+        ...chat,
+        text: 'yes',
+        quoted: { ...quoted, messageId: 'other' },
+      });
+      assert.deepEqual(
+        h.sent().filter(item => item.type !== 'react'),
+        [],
+        'ordinary talk gets no lecture'
+      );
+      for (const { id } of [approval, other.approval]) {
+        const stored = await h.services.approvals.get(id);
+        assert.equal(stored.state, 'pending');
+      }
+    });
+
+    it('says that an approval waits when a bare yes replies to nothing, unless it answers the orchestrator', async () => {
+      const chat = {
+        from: PHONES.alice,
+        chatKind: /** @type {const} */ ('dm'),
+        chatId: PHONES.alice,
+      };
+      const waits =
+        'An approval still waits. Reply to its message to answer it.';
+      /** What the bot says to a message. @param {any} message */
+      const said = async message => {
+        h.sent().length = 0;
+        await h.receive({ ...chat, ...message });
+        return h.sent().flatMap(item => ('text' in item ? [item.text] : []));
+      };
+      const idle = await said({ text: 'yes' });
+      assert.deepEqual(idle, [], 'nothing waits');
+
+      await announced(h);
+      for (const text of ['yes', 'ok', 'No.']) {
+        const answers = await said({ text });
+        assert.deepEqual(answers, [waits], text);
+      }
+      const [request] = await h.services.requests.list({ limit: 1 });
+      const inGroup = await said({
+        chatKind: 'group',
+        text: 'yes',
+        mentionsBot: true,
+      });
+      assert.deepEqual(inGroup, [], 'approvals come by private message');
+
+      h.clock.advance(1000);
+      await h.services.requests.reply(String(request?.id), 'Shall I go on?', {
+        by: 'orchestrator',
+      });
+      await h.hub.sweepReplies();
+      const answered = await said({ text: 'yes' });
+      assert.deepEqual(answered, [], 'the orchestrator asked last');
+      const open = await h.services.requests.countOpen();
+      assert.equal(open, 6, 'each of them went on');
+
+      h.clock.advance(1000);
+      await announced(h, 'newer');
+      const again = await said({ text: 'yes' });
+      assert.deepEqual(again, [waits]);
+    });
+
+    it('tells nobody of an approval outside their projects', async () => {
+      const project = await h.services.projects.create({
+        name: 'web',
+        sourceKind: 'path',
+        source: '/srv/web',
+      });
+      await h.services.people.update('Carol', {
+        permissions: { actions: ['ask', 'approve'], projects: ['web'] },
+      });
+      const job = await h.services.queue.enqueue(
+        { project: project.id, title: 'T', prompt: 'p' },
+        { by: 'cli' }
+      );
+      const request = { kind: 'deploy', requestedBy: 'token:job' };
+      const hidden = await h.services.approvals.create({
+        ...request,
+        summary: 'elsewhere',
+      });
+      const dm = {
+        chatKind: /** @type {const} */ ('dm'),
+        chatId: PHONES.carol,
+      };
+      /** @param {string} text @param {any} [chat] */
+      const said = async (text, chat = dm) => {
+        h.sent().length = 0;
+        await h.receive({ from: PHONES.carol, ...chat, text });
+        return h.sent().flatMap(item => ('text' in item ? [item.text] : []));
+      };
+      for (const text of ['yes', `sure ${hidden.ref}`]) {
+        const answers = await said(text);
+        assert.deepEqual(answers, [], text);
+      }
+
+      const own = await h.services.approvals.create({
+        ...request,
+        summary: 'theirs',
+        jobId: job.id,
+      });
+      for (const word of ['yes', 'sure']) {
+        const known = await said(`${word} ${own.ref} ${hidden.ref}`);
+        const unknown = await said(`${word} ${own.ref} ZZZZ`);
+        assert.equal(known.length, 1);
+        assert.deepEqual(known, unknown, 'the same as for a ref that is none');
+      }
+      const group = { mentionsBot: true };
+      for (const text of [
+        'yes REF',
+        'no REF, too risky',
+        'yes REF please',
+        '/approve REF',
+        '/deny REF',
+        'sure REF',
+        'what does REF do?',
+        '@Bob yes REF',
+        `yes ${own.ref} REF`,
+        `sure ${own.ref} REF`,
+      ]) {
+        const known = await said(text.replace('REF', hidden.ref), group);
+        const unknown = await said(text.replace('REF', 'ZZZZ'), group);
+        assert.deepEqual(
+          known.map(line => line.replaceAll(hidden.ref, 'ZZZZ')),
+          unknown,
+          `in the group: ${text}`
+        );
+      }
+      await said(`no ${own.ref} ${hidden.ref}`);
+      const denied = await h.services.approvals.get(own.id);
+      assert.equal(denied.state, 'denied');
+      const untouched = await h.services.approvals.get(hidden.id);
+      assert.equal(untouched.state, 'pending');
+    });
+
+    it('denies the one approval a no names, with its reason', async () => {
+      const { approval } = await announced(h);
+      await h.receive({
+        from: PHONES.alice,
+        text: `no ${approval.ref}, this one is too risky`,
+      });
+      const stored = await h.services.approvals.get(approval.id);
+      assert.equal(stored.state, 'denied');
+    });
+
+    it('takes only a bare answer to the approval message, for that approval', async () => {
+      const { approval, messageId } = await announced(h, 'first');
+      const other = await announced(h, 'second');
+      const quoted = { messageId, text: '', fromBot: true };
+      for (const text of [
+        'ok but why do you need this?',
+        'yes maybe',
+        'no idea what this does',
+        `yes, and look at ${other.approval.ref} later`,
+        `yes ${other.approval.ref}`,
+        'yes maybe ZZZZ',
+      ]) {
+        await h.receive({ from: PHONES.alice, text, quoted });
+        for (const { id } of [approval, other.approval]) {
+          const stored = await h.services.approvals.get(id);
+          assert.equal(stored.state, 'pending', text);
+        }
+        assert.match(
+          lastDm(h),
+          text.includes(other.approval.ref)
+            ? /^Not decided: that is about more than one approval\./
+            : new RegExp(
+                `^Not decided: to answer, send only .yes ${approval.ref}.`
+              ),
+          text
+        );
+      }
+      await h.receive({
+        from: PHONES.alice,
+        text: `yes ${approval.ref}`,
+        quoted,
+      });
+      const stored = await h.services.approvals.get(approval.id);
+      assert.equal(stored.state, 'approved');
     });
 
     it('answers by quoting the approval message without a ref', async () => {
@@ -184,15 +484,48 @@ describe('messaging router', () => {
       assert.equal(untouched.state, 'pending');
     });
 
-    it('accepts a mention before the answer', async () => {
-      const { approval } = await announced(h);
-      await h.receive({
-        from: PHONES.alice,
-        text: `@Vespiary yes ${approval.ref}`,
-        mentionsBot: true,
-      });
-      const stored = await h.services.approvals.get(approval.id);
-      assert.equal(stored.state, 'approved');
+    it('decides nothing behind a mention', async () => {
+      const { approval, messageId } = await announced(h);
+      const quoted = { messageId, text: '', fromBot: true };
+      const chat = {
+        chatKind: /** @type {const} */ ('dm'),
+        chatId: PHONES.alice,
+      };
+      for (const words of [
+        "@Bob please don't approve",
+        '@bob_user do not approve',
+        '@Bob never say yes',
+        '@Bob you should not approve',
+        '@Bob who said ok',
+        '@Bob, stop! approve',
+        '@v_bot @Bob do not approve',
+        '@everyone nobody may approve',
+        '@Bob is this ok',
+        '@Bob why was this approved',
+        '@Vespiary Bot yes',
+        "@Bob please don't deny",
+        '@Bob yes',
+        '@Bob, approve',
+        '@15555550101_never approve',
+        '@v_botnever approve',
+      ]) {
+        const text = `${words} ${approval.ref}`;
+        for (const [message, passedOn] of /** @type {const} */ ([
+          [{ text }, 0],
+          [{ text, ...chat }, 1],
+          [{ text, quoted }, 1],
+          [{ text: words, quoted }, 1],
+        ])) {
+          const before = await h.services.requests.countOpen();
+          h.sent().length = 0;
+          await h.receive({ from: PHONES.alice, ...message });
+          const stored = await h.services.approvals.get(approval.id);
+          assert.equal(stored.state, 'pending', message.text);
+          assert.equal(lastDm(h), stillWaits(approval));
+          const after = await h.services.requests.countOpen();
+          assert.equal(after, before + passedOn, message.text);
+        }
+      }
     });
 
     it('supports /approve and /deny', async () => {
@@ -227,6 +560,26 @@ describe('messaging router', () => {
         /Not decided: .*holds more than a chat message shows/
       );
 
+      await h.receive({
+        from: PHONES.alice,
+        text: `ok, what is ${approval.ref}?`,
+      });
+      assert.match(
+        lastDm(h),
+        /^Not decided: chat shows only part of .* approve it there\. To deny it, send only `no/
+      );
+      assert.doesNotMatch(lastDm(h), /`yes/);
+      await h.receive({
+        from: PHONES.alice,
+        mentionsBot: true,
+        text: `what does ${approval.ref} do?`,
+      });
+      assert.match(
+        lastDm(h),
+        /^That did not answer an approval\..*\n> Write back to `nas:docs` .*…\nRead all of it on/
+      );
+      assert.doesNotMatch(lastDm(h), /`yes/);
+
       await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
       const denied = await h.services.approvals.get(approval.id);
       assert.equal(denied.state, 'denied');
@@ -250,7 +603,7 @@ describe('messaging router', () => {
         h,
         'git push --force origin main'
       );
-      assert.match(text, /Requested by the orchestrator token \(gate\)\./);
+      assert.match(text, /Requested by the orchestrator \(gate\)\./);
       assert.equal(
         text.split('\n')[1],
         '- command: `git push --force origin main`',
@@ -296,6 +649,37 @@ describe('messaging router', () => {
         assert.equal(denied.state, 'denied');
       });
     }
+
+    it('offers no answer to the quoted approval when another one is named', async () => {
+      const { approval, messageId } = await announced(h, 'quoted');
+      const other = await announced(h, 'decided');
+      await h.receive({ from: PHONES.bob, text: `yes ${other.approval.ref}` });
+      const quoted = { messageId, text: '', fromBot: true };
+      for (const [text, answer] of [
+        ...['yes REF', 'no REF', 'yes REF please', '/approve REF'].map(
+          words => [
+            words.replace('REF', other.approval.ref),
+            `Ref \`${other.approval.ref}\` is not open any more (approved).`,
+          ]
+        ),
+        ...['yes ZZZZ', 'no ZZZZ', '/approve ZZZZ'].map(words => [
+          words,
+          'There is no pending approval `ZZZZ`. The message you replied to says how to answer it.',
+        ]),
+      ]) {
+        h.sent().length = 0;
+        await h.receive({
+          from: PHONES.alice,
+          chatKind: 'dm',
+          chatId: PHONES.alice,
+          text,
+          quoted,
+        });
+        assert.equal(lastDm(h), answer, text);
+        const stored = await h.services.approvals.get(approval.id);
+        assert.equal(stored.state, 'pending', text);
+      }
+    });
 
     it('explains a wrong ref instead of forwarding it', async () => {
       await announced(h);
@@ -364,7 +748,10 @@ describe('messaging router', () => {
       await h.receive({ from: PHONES.carol, text: `yes ${approval.ref}` });
       const stored = await h.services.approvals.get(approval.id);
       assert.equal(stored.state, 'pending');
-      assert.equal(groupTexts(h).at(-1), 'This answer is private.');
+      assert.equal(
+        groupTexts(h).at(-1),
+        `There is no pending approval \`${approval.ref}\`.`
+      );
       await h.services.people.update('Carol', {
         permissions: { actions: ['approve'] },
       });
@@ -499,6 +886,35 @@ describe('messaging router', () => {
     it('never approves a cut write back with a thumbs up', async () => {
       const { approval, messageId } = await announcedWrite(h);
       await h.react({ from: PHONES.alice, messageId, emoji: '\u{1F44D}' });
+      const stored = await h.services.approvals.get(approval.id);
+      assert.equal(stored.state, 'pending');
+    });
+
+    it('says why a thumbs up decided nothing', async () => {
+      const cut = await announcedWrite(h);
+      const thumb = { from: PHONES.alice, emoji: '\u{1F44D}' };
+      await h.react({ ...thumb, messageId: cut.messageId });
+      assert.match(lastDm(h), /^Not decided: /);
+
+      const { approval, messageId } = await announced(h);
+      h.clock.advance(approval.expiresAt - h.clock.now() + 1);
+      await h.react({ ...thumb, messageId });
+      assert.match(lastDm(h), /is not open any more \(expired\)/);
+    });
+
+    it('ignores private reactions once the channel takes no direct messages', async () => {
+      const { approval, messageId } = await announced(h);
+      await h.services.settings.update('messaging', {
+        channels: [{ id: 'wa', platform: 'whatsapp', group: GROUP, dm: false }],
+      });
+      await h.hub.reconcile();
+      const chat = {
+        from: PHONES.alice,
+        chatKind: /** @type {const} */ ('dm'),
+        chatId: PHONES.alice,
+      };
+      await h.receive({ ...chat, text: `yes ${approval.ref}` });
+      await h.react({ ...chat, messageId, emoji: '\u{1F44D}' });
       const stored = await h.services.approvals.get(approval.id);
       assert.equal(stored.state, 'pending');
     });

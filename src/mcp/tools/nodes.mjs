@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { clusterView } from '#cluster/health.mjs';
 import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
 import { forbidden, invalid, notFound } from '#core/errors.mjs';
+import { matchNode, nodeLabel } from '#core/node-name.mjs';
 import { ago } from '#core/time.mjs';
 import { jobCapacityText } from '#executor/capacity.mjs';
 import { capabilityChangeSchema } from '#services/nodes.mjs';
@@ -60,9 +61,7 @@ const tunnelNote = (call, node) => {
  */
 const findNode = async (call, ref) => {
   const view = await clusterView(call.ctx);
-  const node =
-    view.nodes.find(item => item.id === ref) ??
-    view.nodes.find(item => item.name === ref);
+  const node = matchNode(view.nodes, ref);
 
   if (!node) {
     throw notFound(`node ${ref} not found`);
@@ -249,7 +248,7 @@ export const nodeTools = [
       return confirmThen(call, {
         tool: 'node_set_capabilities',
         target: found.id,
-        summary: `On node ${found.name}, ${parts.join(' and ')}`,
+        summary: `On node ${nodeLabel(found)}, ${parts.join(' and ')}`,
         args: {
           node: found.id,
           enable: change.enable.toSorted(),

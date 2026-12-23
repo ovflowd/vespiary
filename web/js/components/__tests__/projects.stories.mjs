@@ -3,7 +3,9 @@ import { expect, fireEvent, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { ProjectsPage } from '../../pages/projects.mjs';
+import { WritesPanel } from '../../pages/projects/writes-panel.mjs';
 import { policySettings } from './policy-settings.mjs';
+import { expectTableFits } from './table-fits.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -134,3 +136,156 @@ const partialSave = recovery => ({
 
 export const RetryRestoresGitPolicy = partialSave('retry');
 export const ReopenUsesSavedProject = partialSave('reopen');
+
+/** The badge of the known problems opens their list, and the state the runs.
+ *
+ * @type {StoryObj<typeof ProjectsPage>}
+ */
+export const BranchState = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    const settings = { observe: true, notify: true, workflows: [] };
+    const project = {
+      id: 'demo',
+      name: 'Demo',
+      sourceKind: 'git',
+      source: 'https://github.com/org/demo.git',
+      defaultBranch: 'main',
+      labels: [],
+      createdAt: 1,
+      knownChecks: 1,
+      ci: { settings, branch: 'main', problem: 'Could not read CI.' },
+    };
+    const location = { file: 'src/save.test.mjs', symbol: 'saves', line: 1 };
+    const item = { id: 'f1', reports: 2, seenAt: 1, finding: { location } };
+    globalThis.fetch = async input => {
+      const path = String(input);
+      if (path.includes('/followups')) {
+        return Response.json({ items: [item] });
+      }
+      return Response.json(
+        path.endsWith('/projects') ? { projects: [project] } : {}
+      );
+    };
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  play: async ({ canvas }) => {
+    const problems = await canvas.findByRole('button', {
+      name: '1 known problem, show the list of Demo',
+    });
+    await userEvent.click(problems);
+    const found = await canvas.findByText('src/save.test.mjs#saves');
+    await expect(found).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
+    await userEvent.click(canvas.getByRole('button', { name: /^CI unknown/ }));
+    const runs = await canvas.findByRole('heading', { name: 'CI · Demo' });
+    await expect(runs).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
+  },
+};
+
+const DAY = 86_400_000;
+const LISTED = [
+  {
+    id: 'p_1',
+    name: 'billing-api',
+    source: 'https://github.com/example-org/billing-api.git',
+    sourceKind: 'git',
+    defaultBranch: 'main',
+    pushBranches: true,
+    setupCommand: 'npm ci',
+    labels: ['backend', 'payments'],
+    createdAt: Date.now() - 46 * DAY,
+  },
+  {
+    id: 'p_2',
+    name: 'marketing-site-with-a-long-name',
+    source: 'https://gitlab.example.org/web/marketing-site.git',
+    sourceKind: 'git',
+    defaultBranch: 'release/2027-first-quarter',
+    labels: [],
+    createdAt: Date.now() - 3 * DAY,
+  },
+  {
+    id: 'p_3',
+    name: 'brand-assets',
+    source: 'smb://nas/design',
+    sourceKind: 'smb',
+    labels: [],
+    createdAt: Date.now() - 9 * DAY,
+  },
+];
+const JOB = 'j_01ma2q7c8kx4t9v3m5n6p7';
+const WRITES = [
+  {
+    id: 'w_1',
+    projectId: 'p_1',
+    jobId: JOB,
+    state: 'applied',
+    changes: [],
+    conflicts: [],
+    skipped: [],
+    updatedAt: Date.now() - DAY,
+  },
+];
+
+/** Serves both tables of the page. */
+const serveTables = () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const path = String(input);
+    if (path.includes('/sources/writes')) {
+      return Response.json({ writes: WRITES });
+    }
+    if (path.includes('/jobs?')) {
+      return Response.json({
+        jobs: [{ id: JOB, title: 'Correct the prices of 2027' }],
+      });
+    }
+    return Response.json(
+      path.endsWith('/projects') ? { projects: LISTED } : {}
+    );
+  };
+  return () => {
+    globalThis.fetch = real;
+  };
+};
+
+/** Every column and button is in view, on a phone and beside the sidebar of a
+ * small laptop.
+ * @type {StoryObj<typeof ProjectsPage>} */
+export const Table = {
+  beforeEach: serveTables,
+  render: () => html`<div style="max-width: 792px"><${ProjectsPage} /></div>`,
+  play: async ({ canvas, canvasElement }) => {
+    const edit = await canvas.findByRole('button', {
+      name: 'Edit billing-api',
+    });
+    await expect(edit).toBeVisible();
+    await expect(canvas.getByText('No push')).toBeVisible();
+    // On a phone, a label without a value would lie on the next one.
+    for (const cell of canvasElement.querySelectorAll('tbody [data-label]')) {
+      if (cell.getClientRects().length) {
+        await expect(cell).not.toBeEmptyDOMElement();
+        await expect(cell.getBoundingClientRect().height).toBeGreaterThan(12);
+      }
+    }
+    await expectTableFits(canvasElement);
+  },
+};
+
+/** @type {StoryObj<typeof ProjectsPage>} */
+export const WriteBacks = {
+  beforeEach: serveTables,
+  render: () => html`<${WritesPanel} />`,
+  play: async ({ canvas, canvasElement }) => {
+    const job = await canvas.findByRole('link', {
+      name: 'Correct the prices of 2027',
+    });
+    await expect(job).toHaveAttribute('href', `#/jobs/${JOB}`);
+    await expect(canvas.queryByText(JOB)).toBeNull();
+    await expectTableFits(canvasElement);
+  },
+};

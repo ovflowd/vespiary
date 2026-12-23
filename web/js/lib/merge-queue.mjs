@@ -79,47 +79,82 @@ export function mergeBadge(e) {
   };
 }
 
-/** @param {any} e - Reviewed work
- * @param {any} lane - Project grant */
+/** The landing decision, named so it cannot be read as the review's verdict.
+ * The status already says when one is missing.
+ * @param {any} e - Reviewed work
+ * @param {any} lane - Project grant
+ * @returns {string} The decision, or nothing without one */
 export function approval(e, lane) {
   if (
     e.approved &&
     e.approvedBase === e.base &&
     e.approvedHead === e.candidate
   ) {
-    return 'Approved';
+    return 'Landing approved';
   }
   if (e.state === 'landed-equivalent') {
     return 'Already landed';
   }
   if (e.state === 'landed' || e.state === 'landing') {
-    return 'Authorized';
-  }
-  if (e.state === 'needs decision') {
-    return 'Needs approval';
+    return 'Landing authorized';
   }
   if (
     lane.grant?.until > Date.now() &&
     lane.grant.since <= e.reviewedAt &&
-    lane.grant.actor !== e.author &&
-    lane.grant.actor !== e.requester
+    ![e.author, e.requester, ...(e.people ?? [])].includes(lane.grant.actor)
   ) {
-    return 'Standing';
+    return 'Standing landing approval';
   }
-  return 'Pending';
+  return '';
 }
 
+/** @param {any} e - Open entry
+ * @returns {string} How much of the change the target already holds */
+export const mostlyLanded = ({ overlap, target }) =>
+  overlap
+    ? `Mostly on ${target}: ${overlap.contained} of ${overlap.files} files. Remove it if nothing is missing.`
+    : '';
+
 /** @param {any} e - Queue entry
- * @returns {string[]} Batch and repair progress for people */
-export function progress(e) {
-  const others = e.batchWith?.length;
-  const gate = e.gate;
-  return [
-    others && `Lands with ${others} other${others === 1 ? '' : 's'}`,
-    gate?.attempts &&
-      `Check repair ${gate.attempts}${gate.limit ? ` of ${gate.limit}` : ''}`,
-  ].filter(Boolean);
-}
+ * @returns {string} Who else lands with it */
+export const company = ({ batchWith }) =>
+  batchWith?.length
+    ? `Lands with ${batchWith.length} other${batchWith.length === 1 ? '' : 's'}`
+    : '';
+
+const MINUTE = 60000;
+
+/** @param {number} ms - How long a job runs
+ * @returns {string} In full minutes, or nothing in the first one */
+const minutes = ms => {
+  const total = Math.floor(ms / MINUTE);
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  return [hours && `${hours} h`, rest && `${rest} min`]
+    .filter(Boolean)
+    .join(' ');
+};
+
+/** @param {{text:string,since?:number}} work - Job behind an entry
+ * @param {number} now - Current time
+ * @returns {string} What it is and how far it got */
+export const workText = ({ text, since }, now) =>
+  [text, since !== undefined && minutes(now - since)]
+    .filter(Boolean)
+    .join(', ');
+
+/** @param {any} e - Queue entry
+ * @param {number} now - Current time
+ * @returns {string} Used tries, and when the next one starts */
+export const triesText = ({ tries, retryAt }, now) => {
+  if (!tries) {
+    return '';
+  }
+  const seconds = Math.ceil((retryAt - now) / 1000);
+  const limit = tries.limit ? ` of ${tries.limit}` : '';
+  const next = seconds > 0 ? ` · next in ${seconds} s` : '';
+  return `Try ${tries.used}${limit}${next}`;
+};
 
 /**
  * Totals for the queue badges, counting unfinished merges apart from failures.

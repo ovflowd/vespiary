@@ -351,6 +351,7 @@ it('masks complete diagnostic tokens before rewriting embedded prefixes', () => 
     'ghp_abc-private',
     'glpat-ghp_abc-private',
     'hf_private',
+    'pplx-private0123456789',
   ]) {
     assert.equal(scrubDiagnostic(token), '[redacted]');
     for (const output of renderAll(token)) {

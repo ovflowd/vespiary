@@ -1,5 +1,6 @@
 import { api } from './api.mjs';
 import { ACTIVE_STATES } from './constants.mjs';
+import { plural } from './format.mjs';
 
 /** @import { NodeMetrics } from '../types.d.ts' */
 
@@ -123,69 +124,51 @@ export const loadCluster = async signal => {
 };
 
 /**
- * The runner slots part of a capacity's source, when slots take any.
- *
- * @param {any} capacity - The node's `jobCapacity`
- * @param {number | null} total - The number the slots come off
- * @returns {string} ` 2, less 1 runner slot`, or nothing
- */
-const lessSlots = (capacity, total) => {
-  if (capacity.runnerSlots === 0) {
-    return '';
-  }
-
-  const plural = capacity.runnerSlots === 1 ? '' : 's';
-
-  return ` ${total}, less ${capacity.runnerSlots} runner slot${plural}`;
-};
-
-/**
- * Where a node's job limit comes from: the setting to change.
- *
- * @param {any} capacity - The node's `jobCapacity`
- * @returns {string} e.g. `cluster.capacity` or `swarm.maxConcurrentJobs 3,
- * less 1 runner slot`
- */
-const capacitySource = capacity => {
-  if (capacity.source === 'capabilities') {
-    return 'no agents capability';
-  }
-
-  return capacity.source === 'node'
-    ? `cluster.capacity${lessSlots(capacity, capacity.node)}`
-    : `swarm.maxConcurrentJobs${lessSlots(capacity, capacity.settings)}`;
-};
-
-/**
- * A node's job capacity as the Nodes page shows it: the limit it applies and
- * where it comes from, in the words of `vespiary nodes ls` and doctor
- * (`jobCapacityText` in `src/executor/capacity.mjs`, which the dashboard
- * cannot import; a test holds the two to the same text). A server too old to
- * report the limit gives only `cluster.capacity`.
+ * How many jobs a node runs at once and what decides it, in words. `vespiary
+ * nodes ls` and doctor name the settings instead (`jobCapacityText` in
+ * `src/executor/capacity.mjs`). A server too old to report the limit gives
+ * only the node's own.
  *
  * @param {{ capacity?: number | null, jobCapacity?: any }} node - The node
- * @returns {string} e.g. `2 (cluster.capacity)`, `0 (swarm.maxConcurrentJobs,
- * paused)` or `settings default`
+ * @returns {string} e.g. `2, set on this node` or `Paused in the settings`
  */
-export const capacityLabel = node => {
-  const capacity = node.jobCapacity;
+export const jobLimitText = node => {
+  const capacity = node.jobCapacity ?? {
+    limit: node.capacity,
+    source: 'node',
+  };
+  const { limit, source, runnerSlots } = capacity;
 
-  if (!capacity) {
-    if (node.capacity === null || node.capacity === undefined) {
-      return 'settings default';
-    }
-
-    return node.capacity === 0 ? '0, runs no jobs' : String(node.capacity);
+  if (source === 'capabilities') {
+    return 'None, agents are off';
   }
-
-  if (capacity.limit === null) {
-    return '? (its own swarm.maxConcurrentJobs)';
+  if (limit === null || limit === undefined) {
+    return 'Set in its own settings';
   }
+  if (source === 'settings' && capacity.settings === 0) {
+    return 'Paused in the settings';
+  }
+  const slots = runnerSlots
+    ? `, less ${plural(runnerSlots, 'runner slot')}`
+    : '';
+  const from = source === 'node' ? 'set on this node' : 'set for all nodes';
 
-  const paused =
-    capacity.source === 'settings' && capacity.settings === 0 ? ', paused' : '';
+  return `${limit}, ${from}${slots}`;
+};
 
-  return `${capacity.limit} (${capacitySource(capacity)}${paused})`;
+/**
+ * The jobs a node runs, out of those it may run at once where that is known.
+ *
+ * @param {{ capacity?: number | null, jobCapacity?: any }} node - The node
+ * @param {number} running - The jobs it holds
+ * @returns {string} e.g. `1 of 4 running`
+ */
+export const jobsText = (node, running) => {
+  const limit = node.jobCapacity ? node.jobCapacity.limit : node.capacity;
+
+  return typeof limit === 'number'
+    ? `${running} of ${limit} running`
+    : `${running} running`;
 };
 
 /** Upper ends a CPU sparkline snaps to, in percent. */

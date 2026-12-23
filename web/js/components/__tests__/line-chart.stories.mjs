@@ -1,5 +1,7 @@
-import { expect } from 'storybook/test';
+import { useState } from 'preact/hooks';
+import { expect, userEvent } from 'storybook/test';
 
+import { html } from '../../lib/html.mjs';
 import { cssColor, LineChart } from '../chart.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -67,4 +69,35 @@ export const SeveralSeries = {
 /** @type {StoryObj<typeof LineChart>} */
 export const Sparkline = {
   args: { spark: true, height: 48, caption: undefined },
+};
+
+const DAYS = X.slice(0, 7).map(
+  (_, index) => NOW - (6 - index) * 24 * 3_600_000
+);
+
+/** A tick per day, and a line that would flatten the others hidden at first.
+ *
+ * @type {StoryObj<typeof LineChart>}
+ */
+export const PerDay = {
+  render: () => {
+    const [hidden, setHidden] = useState(['Cache read']);
+    return html`<${LineChart}
+      x=${DAYS}
+      series=${[
+        { label: 'Input', values: wave(800, 300).slice(0, 7) },
+        { label: 'Cache read', values: wave(150_000, 6000).slice(0, 7) },
+      ]}
+      summary="Tokens per day"
+      daily
+      hidden=${hidden}
+      toggle=${(/** @type {string} */ name) => setHidden(hidden.includes(name) ? [] : [name])}
+    />`;
+  },
+  play: async ({ canvas }) => {
+    const cache = canvas.getByRole('button', { name: 'Cache read' });
+    await expect(cache).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(cache);
+    await expect(cache).toHaveAttribute('aria-pressed', 'true');
+  },
 };

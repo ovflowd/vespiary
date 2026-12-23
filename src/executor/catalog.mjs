@@ -7,6 +7,7 @@ import { isOpencodeV1 } from '#providers/opencode/models.mjs';
 import { readCatalog } from '#services/catalog.mjs';
 
 import { ACCOUNT_DIR } from './constants.mjs';
+import { removeTree } from './remove-tree.mjs';
 import { listenForTools, toolGate } from './tool-policy.mjs';
 
 /** @import {Invocation} from '#providers/types.d.ts' */
@@ -207,7 +208,7 @@ export async function collectCalls(runtime, item) {
       await services.kv.set('catalog-jobs', item.id, snapshot);
     }
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTree(root);
   }
 }
 

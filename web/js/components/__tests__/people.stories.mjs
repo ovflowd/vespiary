@@ -73,6 +73,10 @@ export const Directory = {
       `#/people?person=${person.id}`
     );
     await expect(canvas.queryByText('Chat channels')).toBeNull();
+    // The profile says the same, with the link to change it.
+    await expect(
+      canvas.getByText('No chat channel is connected.')
+    ).toBeVisible();
     const header = within(canvas.getByRole('banner'));
     const invite = header.getByRole('button', { name: 'Invite person' });
     const add = header.getByRole('button', { name: 'Add person' });
@@ -94,7 +98,7 @@ export const Directory = {
       name: 'Invite a person',
     });
     await expect(
-      within(inviteDialog).getByRole('checkbox', { name: 'observer' })
+      within(inviteDialog).getByRole('checkbox', { name: 'Observer' })
     ).toHaveAccessibleDescription('Can read the dashboard and ask questions.');
     await userEvent.click(
       within(inviteDialog).getByRole('button', { name: 'Cancel' })
@@ -150,8 +154,10 @@ export const Profile = {
     await expect(
       canvas.getByRole('link', { name: 'All people' })
     ).toHaveAttribute('href', '#/people');
-    await expect(canvas.getByText('Chat identities')).toBeVisible();
-    await expect(canvas.getByText(/No chat channel connected/)).toBeVisible();
+    await expect(canvas.getByText('Chat accounts')).toBeVisible();
+    await expect(
+      canvas.getByText(/No chat channel is connected/)
+    ).toBeVisible();
     await expect(
       canvas.getByRole('link', { name: 'Connect a channel' })
     ).toHaveAttribute('href', '#/integrations/chat');
@@ -187,18 +193,16 @@ export const ConnectedProfile = {
     ]),
   render: Directory.render,
   play: async ({ canvas, userEvent }) => {
-    await canvas.findByText('Chat identities');
+    await canvas.findByText('Chat accounts');
     await expect(
       canvas.getByRole('button', { name: 'Unlink Telegram ID 123' })
     ).toBeVisible();
-    await expect(canvas.getByText(/Web chat · Rae Kim/)).toBeVisible();
+    await expect(canvas.getByText('Dashboard chat')).toBeVisible();
     await expect(canvas.queryByText('Connect a channel')).toBeNull();
     await expect(
-      canvas.getAllByRole('button', { name: /Add identity/ })
+      canvas.getAllByRole('button', { name: /^Link (?!code)/ })
     ).toHaveLength(3);
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Add identity for Discord' })
-    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Link Discord' }));
     await canvas.findByRole('dialog');
   },
 };

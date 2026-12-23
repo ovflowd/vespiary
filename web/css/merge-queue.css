@@ -1,0 +1,100 @@
+/* The head of a queue: what it is, what can be done, and its rules below. */
+.merge-lane > .merge-head {
+  display: grid;
+  grid-template: 'name automatic controls' auto 'rules rules rules' auto / minmax(
+      0,
+      1fr
+    ) auto auto;
+  align-items: center;
+  gap: 0.35rem 1rem;
+}
+.merge-lane > .merge-head::before {
+  content: none;
+}
+.merge-name,
+.merge-rules,
+.merge-controls,
+.merge-automatic {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.merge-name {
+  grid-area: name;
+  flex-wrap: wrap;
+}
+.merge-name > h2 {
+  min-width: 0;
+}
+.merge-rules {
+  grid-area: rules;
+  flex-wrap: wrap;
+}
+.merge-controls {
+  grid-area: controls;
+}
+.merge-head .merge-automatic {
+  grid-area: automatic;
+  margin: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+/* On and Off take the same room, so nothing moves with the switch. */
+.merge-automatic > .muted {
+  min-width: 1.6rem;
+}
+
+.merge-lane tbody th.merge-work {
+  font-weight: 400;
+}
+.merge-lane button.merge-grip {
+  flex: none;
+  width: 1.25rem;
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: grab;
+}
+.merge-lane button.merge-grip:hover {
+  color: var(--text);
+}
+
+.merge-lane .merge-reason[data-whole='true'] {
+  -webkit-line-clamp: none;
+  line-clamp: none;
+}
+
+/* The job behind an entry. */
+.merge-job {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.merge-job > a {
+  font-weight: 500;
+}
+.merge-job[data-failed='true'] > a {
+  color: var(--danger);
+}
+
+@container merge (width < 46rem) {
+  .merge-lane > .merge-head {
+    grid-template:
+      'name controls' auto
+      'automatic automatic' auto
+      'rules rules' auto / minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .merge-name > h2 {
+    line-height: var(--control-sm);
+  }
+  .merge-lane tbody th.merge-work {
+    padding-block: 0.15rem;
+  }
+  .merge-lane button.merge-grip {
+    display: none;
+  }
+}

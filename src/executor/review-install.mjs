@@ -1,20 +1,19 @@
-import {
-  lstat,
-  mkdtemp,
-  readdir,
-  readFile,
-  realpath,
-  writeFile,
-} from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { mkdtemp, readdir, realpath, writeFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 
 import { z } from 'zod';
 
+import { pinChild } from '#cluster/files/directory.mjs';
+import { TEXT_FILE_MAX_BYTES } from '#core/constants.mjs';
 import { runCommand } from '#core/process.mjs';
 
+import { pinFolder, readPinned } from './checkout-files.mjs';
 import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { probeSandbox, sandboxedCommand } from './sandbox-probe.mjs';
+
+/** Linux opens no longer path, and neither does npm. */
+const MAX_PATH = 4096;
 
 export const REVIEW_ARGS = [
   'ci',
@@ -47,41 +46,46 @@ const manifest = z.object({
  * @param {string} cwd - npm directory
  */
 export const checkInstallTree = async (root, cwd) => {
-  const canonical = await realpath(root);
-  const below = relative(root, cwd);
-  const actual = await realpath(cwd);
-  const stat = await lstat(root);
-  if (
-    stat.isSymbolicLink() ||
-    below.split(sep).includes('..') ||
-    actual !== resolve(canonical, below)
-  ) {
-    throw new PermanentJobError('unsafe review install directory');
-  }
-  let current = root;
-  for (const component of below.split(sep)) {
-    current = join(current, component);
-    const part = await lstat(current);
-    if (part.isSymbolicLink()) {
-      throw new PermanentJobError('unsafe review install directory');
-    }
-  }
-  const pending = [cwd];
-  for (const dir of pending) {
-    const entries = await readdir(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const path = join(dir, entry.name);
-      if (entry.isSymbolicLink() || entry.name === '.npmrc') {
-        throw new PermanentJobError(`unsafe review install input: ${path}`);
-      }
-      if (entry.isDirectory()) {
-        pending.push(path);
-      }
-    }
-  }
-  const json = await readFile(join(cwd, 'package.json'), 'utf8');
-  if (!manifest.safeParse(JSON.parse(json)).success) {
+  await using stack = new AsyncDisposableStack();
+  const dir = await pinFolder(stack, root, relative(root, cwd)).catch(cause => {
+    throw new PermanentJobError('unsafe review install directory', { cause });
+  });
+  await checkFolder(dir, cwd);
+  const json = await readPinned(
+    join(dir, 'package.json'),
+    TEXT_FILE_MAX_BYTES
+  ).catch(cause => {
+    const path = join(cwd, 'package.json');
+    throw new PermanentJobError(`cannot read ${path}`, { cause });
+  });
+  if (!manifest.safeParse(JSON.parse(json.bytes.toString())).success) {
     throw new PermanentJobError('unsafe or unsupported npm workspace pattern');
+  }
+};
+
+/**
+ * Looks for links and npm settings in a folder and everything below it. Each
+ * folder stays open while those in it are checked, so the depth has a limit.
+ *
+ * @param {string} dir - The pinned folder
+ * @param {string} shown - Its path, for messages
+ */
+const checkFolder = async (dir, shown) => {
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const path = join(shown, entry.name);
+    if (
+      entry.isSymbolicLink() ||
+      entry.name === '.npmrc' ||
+      path.length >= MAX_PATH
+    ) {
+      throw new PermanentJobError(`unsafe review install input: ${path}`);
+    }
+    if (entry.isDirectory()) {
+      await using stack = new AsyncDisposableStack();
+      const child = await pinChild(stack, join(dir, entry.name));
+      await checkFolder(child, path);
+    }
   }
 };
 

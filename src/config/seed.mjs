@@ -1,9 +1,14 @@
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 
+import {
+  needsPerplexityOn,
+  PERPLEXITY_ON,
+  selectsPerplexity,
+} from './perplexity.mjs';
 import { storedProjectReview } from './sections/agents.mjs';
 import { isSettingsSection, secretPaths } from './settings.mjs';
-import { isPlainObject } from './utils.mjs';
+import { isPlainObject, mergePatch } from './utils.mjs';
 import { resolveValueRef } from './value-ref.mjs';
 
 /**
@@ -75,17 +80,70 @@ const seedEach = async ({ inputs, force }, lookup, write) => {
 };
 
 /**
+ * Whether what the seed writes now runs on Perplexity.
+ *
+ * @param {SeedServices['projects']} projects - The projects service
+ * @param {Pick<ApplySeedOptions, 'seed' | 'force'>} options - The seed, and
+ * whether to overwrite
+ * @param {Record<string, unknown>} patches - The sections about to be written
+ * @returns {Promise<boolean>} True for a role or a project that is new
+ */
+const choosesPerplexity = async (projects, { seed, force }, patches) => {
+  if (Object.values(patches).some(selectsPerplexity)) {
+    return true;
+  }
+  for (const { name, providerOverrides } of seed.projects ?? []) {
+    if (selectsPerplexity(storedProjectReview(providerOverrides))) {
+      const existing = await projects.find(String(name ?? ''));
+      if (force || !existing) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+/**
+ * Turns Perplexity on together with the first role that uses it, unless the
+ * seed says otherwise: a provider that is off refuses every job.
+ *
+ * @param {SeedServices} services - The services
+ * @param {Pick<ApplySeedOptions, 'seed' | 'force'>} options - The seed, and
+ * whether to overwrite
+ * @param {Record<string, any>} patches - The sections about to be written,
+ * changed in place
+ */
+const turnPerplexityOn = async ({ settings, projects }, options, patches) => {
+  const { providers } = /** @type {Record<string, any>} */ (
+    options.seed.settings ?? {}
+  );
+  const chosen = await choosesPerplexity(projects, options, patches);
+  if (!chosen || providers?.perplexity?.enabled !== undefined) {
+    return;
+  }
+  const written = await settings.isWritten('providers');
+  const optIn = await needsPerplexityOn(
+    settings,
+    options.force || !written || Boolean(patches.providers)
+  );
+  if (optIn) {
+    patches.providers = mergePatch(patches.providers ?? {}, PERPLEXITY_ON);
+  }
+};
+
+/**
  * Writes the seed's settings sections that were never written (all of them
  * with `force`).
  *
- * @param {SeedServices['settings']} settings - The settings service
+ * @param {SeedServices} services - The services
  * @param {Required<Omit<ApplySeedOptions, 'services'>>} options - The seed,
  * whether to overwrite, the environment and the author
  * @returns {Promise<string[]>} The sections written
  */
-const seedSettings = async (settings, { seed, force, env, by }) => {
-  /** @type {string[]} */
-  const written = [];
+const seedSettings = async (services, { seed, force, env, by }) => {
+  const { settings } = services;
+  /** @type {Record<string, unknown>} */
+  const patches = {};
 
   for (const [section, value] of Object.entries(seed.settings ?? {})) {
     if (!isSettingsSection(section)) {
@@ -104,10 +162,14 @@ const seedSettings = async (settings, { seed, force, env, by }) => {
 
     const resolved = await resolveSettingSecrets(section, value, env);
 
-    await settings.update(section, resolved, { by });
-    written.push(section);
+    patches[section] = resolved;
   }
 
+  await turnPerplexityOn(services, { seed, force }, patches);
+  const written = Object.keys(patches);
+  if (written.length) {
+    await settings.updateMany(patches, { by });
+  }
   return written;
 };
 
@@ -237,7 +299,7 @@ export const applySeed = async ({
   env = process.env,
   by = 'seed',
 }) => {
-  const settings = await seedSettings(services.settings, {
+  const settings = await seedSettings(services, {
     seed,
     force,
     env,

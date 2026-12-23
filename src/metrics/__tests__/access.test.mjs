@@ -48,7 +48,14 @@ describe('anonymous /metrics', () => {
   it('is refused behind a proxy, with forwarding headers, a public Host or a remote peer', () => {
     assert.equal(anonymousMetricsAllowed(request({}), true), false);
     assert.equal(anonymousMetricsAllowed(request({}), '127.0.0.1'), false);
-    for (const name of ['x-forwarded-for', 'forwarded', 'x-real-ip']) {
+    for (const name of [
+      'x-forwarded-for',
+      'x-forwarded-host',
+      'x-forwarded-proto',
+      'forwarded',
+      'via',
+      'x-real-ip',
+    ]) {
       const headers = { host: '127.0.0.1:7700', [name]: '203.0.113.9' };
       assert.equal(
         anonymousMetricsAllowed(request({ headers }), false),

@@ -4,6 +4,7 @@ import { unavailable } from '#core/errors.mjs';
 
 import {
   ACCOUNT_USE_FEATURE,
+  FAILURE_KIND_FEATURE,
   LEASE_HEARTBEAT_TIMEOUT_MS,
   LEASE_PROTOCOL,
   ROLLOUT_FEATURE,
@@ -74,14 +75,13 @@ const remoteRecorder = (primary, path) => ({
  * lease is lost.
  *
  * @param {PrimaryClient} primary - The primary's client
- * @param {() => boolean} bindsUsage - Whether the primary accepts an attempt on settlement
- * @param {() => boolean} memorySupported - Whether the primary accepts memory reports
- * @param {() => boolean} recordsAccount - Whether the primary accepts the account used
+ * @param {(feature: string) => boolean} serves - Whether the primary accepts
+ * what a feature adds
  * @returns
  * {Pick<RemoteQueueClient, 'heartbeat' | 'markRunning' | 'complete' | 'fail'>}
  * The calls
  */
-const leaseCalls = (primary, bindsUsage, memorySupported, recordsAccount) => ({
+const leaseCalls = (primary, serves) => ({
   /**
    * Extends a lease on the primary, with the heartbeat's short timeout.
    *
@@ -109,7 +109,7 @@ const leaseCalls = (primary, bindsUsage, memorySupported, recordsAccount) => ({
       '/cluster/running',
       leaseBody(id, leaseToken, {
         ...info,
-        ...(recordsAccount() && { usedAccountId }),
+        ...(serves(ACCOUNT_USE_FEATURE) && { usedAccountId }),
       })
     ),
 
@@ -127,8 +127,8 @@ const leaseCalls = (primary, bindsUsage, memorySupported, recordsAccount) => ({
       '/cluster/complete',
       leaseBody(id, leaseToken, {
         ...result,
-        memory: memorySupported() ? result.memory : undefined,
-        ...(bindsUsage() && { attempt }),
+        memory: serves(MEMORY_POOL_FEATURE) ? result.memory : undefined,
+        ...(serves(USAGE_SETTLEMENT_FEATURE) && { attempt }),
       })
     ),
 
@@ -147,8 +147,9 @@ const leaseCalls = (primary, bindsUsage, memorySupported, recordsAccount) => ({
       '/cluster/fail',
       leaseBody(id, leaseToken, {
         ...failure,
-        memory: memorySupported() ? failure.memory : undefined,
-        ...(bindsUsage() && { attempt }),
+        kind: serves(FAILURE_KIND_FEATURE) ? failure.kind : undefined,
+        memory: serves(MEMORY_POOL_FEATURE) ? failure.memory : undefined,
+        ...(serves(USAGE_SETTLEMENT_FEATURE) && { attempt }),
       })
     ),
 });
@@ -302,9 +303,8 @@ export const createRemoteQueueClient = options => {
   /** @type {{ features: string[] | null }} */
   const seen = { features: null };
   const call = noteFeatures(primary, seen);
-  /** Whether the primary accepts memory reports. */
-  const memorySupported = () =>
-    seen.features?.includes(MEMORY_POOL_FEATURE) ?? false;
+  /** @param {string} feature - A `PRIMARY_FEATURES` name */
+  const serves = feature => seen.features?.includes(feature) ?? false;
 
   return {
     remote: true,
@@ -365,13 +365,10 @@ export const createRemoteQueueClient = options => {
      */
     syncUpdates: body => primary.request('POST', '/cluster/updates', body),
 
-    ...leaseRequests(primary.baseUrl, call, seen, memorySupported),
-    ...leaseCalls(
-      primary,
-      () => seen.features?.includes(USAGE_SETTLEMENT_FEATURE) === true,
-      memorySupported,
-      () => seen.features?.includes(ACCOUNT_USE_FEATURE) === true
+    ...leaseRequests(primary.baseUrl, call, seen, () =>
+      serves(MEMORY_POOL_FEATURE)
     ),
+    ...leaseCalls(primary, serves),
 
     /**
      * The primary's git grant for a job this node holds: identity, signing

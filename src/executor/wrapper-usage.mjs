@@ -6,7 +6,11 @@ import { every } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { codexUsageReader } from '#providers/codex/live-usage.mjs';
 
-import { LIVE_USAGE_FILE, LIVE_USAGE_MS } from './constants.mjs';
+import {
+  LIVE_USAGE_FILE,
+  LIVE_USAGE_MS,
+  STATUS_ERROR_MAX,
+} from './constants.mjs';
 import { createOutputCollector } from './output-collector.mjs';
 
 /** @import { ChildrenEnd, CollectedOutput, JobStatus, OutputCollector, WrapperRun } from './types.d.ts' */
@@ -116,7 +120,10 @@ export const describeExit = (run, { exit, setupError, reason }, output) => {
     exitCode: exit.code,
     signal: exit.signal,
     reason: finalReason,
-    error: error ? scrubText(error, Infinity, run.env.VESPIARY_TOKEN) : null,
+    // The daemon keeps no more of it, and reads no status of any length.
+    error: error
+      ? scrubText(error, STATUS_ERROR_MAX, run.env.VESPIARY_TOKEN)
+      : null,
     isError: output.isError || Boolean(exit.configurationError),
     sessionId: output.sessionId,
     usage: output.usage.map(entry => ({

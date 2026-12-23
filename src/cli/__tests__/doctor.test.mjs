@@ -322,6 +322,26 @@ describe('vespiary doctor', () => {
     assert.match(text.stdout, /git/);
   });
 
+  it('warns about a Git that is too old for the jobs of a node and says what that breaks', async () => {
+    const { toolChecks } = await import('../doctor/environment.mjs');
+    const old = await fakeBin(`${temp.dir}/old-git`, {
+      git: 'echo "git version 2.34.1"',
+    });
+    const [git] = await toolChecks({ PATH: old });
+    assert.equal(git.status, 'warn');
+    assert.match(
+      git.detail,
+      /^Git 2\.34\.1 is too old here, Vespiary needs 2\.43 or newer\. The merge queue cannot land work/
+    );
+    const statuses = [];
+    for (const capabilities of [['agents'], null, ['files', 'runners']]) {
+      const cluster = /** @type {any} */ ({ mode: 'satellite', capabilities });
+      const [check] = await toolChecks({ PATH: old }, { cluster });
+      statuses.push(check.status);
+    }
+    assert.deepEqual(statuses, ['warn', 'warn', 'ok']);
+  });
+
   it('fails when an uninitialised home has no daemon, even with every tool installed', async () => {
     const git = await fakeBin(`${temp.dir}/git-only`, {
       git: 'echo "git version 2.50.0"',
@@ -918,6 +938,34 @@ describe('doctor runtime checks', () => {
     // Without the settings, the daemon's own rule stands.
     const unknown = reportedAgentChecks(body, null, 'linux');
     assert.ok(unknown.every(check => check.status === 'warn'));
+  });
+
+  it('warns of a local model server that is not used, and fails when a role needs it', () => {
+    const refused = 'anna (uid 1001) runs the server at http://127.0.0.1:11434';
+    for (const [roles, status] of /** @type {const} */ ([
+      [[], 'warn'],
+      [['swarm'], 'fail'],
+    ])) {
+      const check = agentCheck(
+        'ollama',
+        {
+          installed: false,
+          local: {
+            runtime: 'ollama',
+            url: 'http://127.0.0.1:11434',
+            supported: true,
+            installed: false,
+            running: false,
+            refused,
+            models: [],
+            modelPulled: null,
+          },
+        },
+        [...roles]
+      );
+      assert.equal(check.status, status);
+      assert.equal(check.detail, refused);
+    }
   });
 
   it('reports an agent CLI that is not executable instead of telling to install it', () => {

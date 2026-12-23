@@ -1,3 +1,4 @@
+import { actorName, nameMasked } from '#core/actors.mjs';
 import { notFound } from '#core/errors.mjs';
 import { normalizeApprovalRef } from '#core/ids.mjs';
 
@@ -6,13 +7,30 @@ import {
   approvalInProjects,
   personId,
 } from './approval-query.mjs';
-import { DECISION_KIND } from './constants.mjs';
+import { DECISION_KIND, RUNNER_JOB_KIND } from './constants.mjs';
 import { STALE_DECISION_MS } from './decision-input.mjs';
 import { fromJson, num, clampLimit, whereClause } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { ApprovalQuery } from './approval-query.mjs' */
 /** @import { Approval, ServiceDeps } from './types.d.ts' */
+
+/**
+ * Names the actor in a summary stored with `token:<label>` in it, or with what
+ * masking left of that. A held job's kept the label.
+ *
+ * @param {Row} row - The row
+ * @returns {string} The summary
+ */
+const summaryOf = ({ kind, summary }) =>
+  nameMasked(
+    kind === RUNNER_JOB_KIND
+      ? summary.replace(
+          /(?<=\. Queued by )token:\S.*?(?= while a remote runner session )/s,
+          actorName
+        )
+      : summary
+  );
 
 /**
  * Maps an `approvals` row.
@@ -24,7 +42,7 @@ export const toApproval = row => ({
   id: row.id,
   ref: row.ref,
   kind: row.kind,
-  summary: row.summary,
+  summary: summaryOf(row),
   detail: fromJson(row.detail, {}),
   requestedBy: row.requested_by,
   ...(personId(row.requester_id) && { requesterPersonId: row.requester_id }),

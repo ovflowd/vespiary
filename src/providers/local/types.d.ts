@@ -4,6 +4,24 @@ import type { GpuStats } from '#metrics/types.d.ts';
 import type { LocalRuntimeId } from '../types.d.ts';
 import type { CATALOGUE_TAGS } from './constants.mjs';
 
+/** A model server as the settings name it. */
+export interface LocalServer {
+  id: LocalRuntimeId;
+  url: string;
+  /** Who besides root, Ollama and the daemon may run it: `*` for anyone */
+  serverUser?: string | null;
+}
+
+/** A model a local runtime has on disk. */
+export interface LocalModel {
+  /** The name a run asks for, such as `qwen3-coder:30b` */
+  name: string;
+  /** Bytes on disk, when the runtime says */
+  size?: number;
+  /** Parameter count and quantization, such as `30.5B Q4_K_M` */
+  detail?: string;
+}
+
 export type CatalogueTag = (typeof CATALOGUE_TAGS)[number];
 
 /** One size or quantization of a catalogue model. */

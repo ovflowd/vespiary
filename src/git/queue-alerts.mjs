@@ -2,6 +2,10 @@ import { group } from './queue-summary.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
 
+/** These close an earlier alert without a notification of their own. The digest
+ * reports what the queue retired. */
+const unannounced = { resolved: true, notifyChat: false };
+
 /** @param {Entry} e - Terminal failure */
 function causeOf(e) {
   if (e.state === 'unknown: verify') {
@@ -102,6 +106,27 @@ async function warn(ctx, lane, e) {
   });
 }
 
+/** The audit log outlives the entry, which leaves the queue later.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} e - Work the queue itself retired */
+export async function recordRetirement(ctx, lane, e) {
+  await ctx.services.audit.record({
+    actor: 'merge-queue',
+    via: 'merge-queue',
+    action: `merge.${e.state}`,
+    target: e.id,
+    data: {
+      project: lane.project,
+      base: lane.base,
+      reason: e.reason,
+      supersededBy: e.supersededBy,
+      head: e.head,
+      observedBase: e.observedBase,
+    },
+  });
+}
+
 /** One alert covers an uncertain batch.
  * @param {Entry} e - Changed work */
 const needsAlert = e =>
@@ -169,20 +194,8 @@ export async function incidents(ctx, old, lane) {
     if (!settled(before, e)) {
       continue;
     }
-    if (['retired', 'superseded'].includes(e.state)) {
-      await ctx.services.audit.record({
-        actor: 'merge-queue',
-        via: 'merge-queue',
-        action: `merge.${e.state}`,
-        target: e.id,
-        data: {
-          project: lane.project,
-          base: lane.base,
-          reason: e.reason,
-          supersededBy: e.supersededBy,
-          head: e.head,
-        },
-      });
+    if (['retired', 'superseded', 'landed-equivalent'].includes(e.state)) {
+      await recordRetirement(ctx, lane, e);
     }
     if (e.state === 'landed-equivalent') {
       await resolveApproval(ctx, lane, e);
@@ -201,6 +214,7 @@ export async function incidents(ctx, old, lane) {
           severity: 'success',
           jobId: e.id,
           text: 'Merge issue cleared',
+          ...(e.state === 'landed' ? {} : unannounced),
         },
       });
     }
@@ -234,6 +248,7 @@ export async function resolveApproval(ctx, lane, e) {
       details: { message: e.reason },
       severity: 'success',
       resolves: 'review.autopilot',
+      ...(e.state === 'landed' ? {} : unannounced),
     },
   });
 }

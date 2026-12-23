@@ -12,6 +12,7 @@ import { StateBadge, Time } from '../../components/ui.mjs';
 import { STOPPED_STATES } from '../../lib/constants.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { afterRow } from '../../lib/list-focus.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { JobMore } from './job-more.mjs';
 import { PushBadge } from './push-badge.mjs';
@@ -80,11 +81,12 @@ const JobLine = ({ job }) => {
             ${
               job.priority
                 ? html`<${Tooltip}
-                    content=${`Priority ${job.priority}. Higher runs first.`}
+                    content=${`Priority ${job.priority}. Larger numbers run first.`}
                   >
-                    <span tabindex="0"
-                      ><${Icon} name="flag" />
-                      ${job.priority > 0 ? 'high' : 'low'}</span
+                    <span
+                      ><${Icon}
+                        name="flag"
+                      />${job.priority > 0 ? 'High' : 'Low'}</span
                     >
                   <//>`
                 : null
@@ -92,7 +94,7 @@ const JobLine = ({ job }) => {
             ${
               attempt > 1 &&
               html`<${Tooltip} content=${attemptLabel(job)}>
-                <span tabindex="0">${`${attempt}/${job.maxAttempts}`}</span>
+                <span>${`${attempt}/${job.maxAttempts}`}</span>
               <//>`
             }
           </div>`
@@ -129,7 +131,7 @@ export const JobRow = ({
   selected,
   onSelect,
 }) =>
-  html`<tr class="job-row">
+  html`<tr class="job-row" data-row=${job.id}>
     ${
       onSelect
         ? html`<td class="select-cell">
@@ -147,24 +149,27 @@ export const JobRow = ({
     <td class="job-project">
       <${ProjectLink} project=${project} fallback=${job.projectId} />
     </td>
-    <td class="nowrap">
+    <td class="job-state nowrap">
       <${StateBadge} state=${job.state} />
-      <${MergeBadge} job=${job} /><${CiChip} ci=${job.ci} />
-      ${job.reviewStopped ? html`<div class="muted small">Review series stopped by owner</div>` : null}
-      <${PushBadge}
-        reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}
-      />
+      <div class="job-notes">
+        <${MergeBadge} job=${job} /><${CiChip} ci=${job.ci} />
+        ${job.reviewStopped ? html`<div class="muted small">Review series stopped by owner</div>` : null}
+        <${PushBadge}
+          reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}
+        />
+      </div>
     </td>
-    ${linked ? html`<td><${IssueLinks} links=${job.links} /></td>` : null}
+    ${linked ? html`<td class="job-issues"><${IssueLinks} links=${job.links} /></td>` : null}
     <td class="small job-agent">
       <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
     </td>
-    <td class="small nowrap">
-      <${Time} at=${active ? job.createdAt : job.finishedAt} />
+    <td class="job-time small nowrap">
+      <${Time} at=${active ? job.createdAt : job.finishedAt} compact />
     </td>
     <td class="actions-cell">
       <${JobActions}
         job=${job}
+        beforeRemoval=${() => afterRow('.job-row', job.id, '.actions-cell button')}
         reload=${reload}
         project=${project?.name ?? job.projectId}
       />

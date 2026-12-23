@@ -93,6 +93,7 @@ export const projectRows = async ctx => {
     rows.push({
       projectId: project.id,
       project: project.name,
+      sourceKind: project.sourceKind,
       repo: resolution.repo,
       mapped: mappings.some(mapping => mapping.projectId === project.id),
       accountId: resolution.account?.id ?? null,

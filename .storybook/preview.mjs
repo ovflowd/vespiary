@@ -73,6 +73,11 @@ export const parameters = {
  */
 export const beforeEach = story => {
   configure({ asyncUtilTimeout: 10000 });
+  // Tooltips open on focus only while the keyboard moves it: a press in the
+  // story before must not decide that for this one.
+  globalThis.document.body.dispatchEvent(
+    new globalThis.KeyboardEvent('keydown', { key: 'Tab', bubbles: true })
+  );
   const previous = authState.value;
 
   authState.value = /** @type {AuthState} */ ({

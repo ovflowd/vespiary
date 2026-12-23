@@ -1,4 +1,5 @@
 import { VespiaryError } from '#core/errors.mjs';
+import { nodeLabel } from '#core/node-name.mjs';
 import { SYSTEM_UPDATE_KIND } from '#services/constants.mjs';
 
 import { closeRequest, replaceRequest } from './state.mjs';
@@ -19,7 +20,7 @@ import { closeRequest, replaceRequest } from './state.mjs';
  */
 const approvalSummary = (node, packages) =>
   [
-    `Upgrade system packages on ${node.name} (${node.id}) with apt:`,
+    `Upgrade system packages on ${nodeLabel(node)} with apt:`,
     ...packages.map(
       entry => `- ${entry.name} ${entry.installed} → ${entry.candidate}`
     ),
@@ -58,7 +59,7 @@ export const fileSystemApproval = (ctx, { node, packages, by, requesterId }) =>
  */
 const nodeApprovalSummary = (node, { from, to }) =>
   [
-    `Update Node.js on ${node.name} (${node.id}) from nodejs.org: ${from ?? 'unknown'} → ${to}.`,
+    `Update Node.js on ${nodeLabel(node)} from nodejs.org: ${from ?? 'unknown'} → ${to}.`,
     'Root downloads the release, checks its SHASUMS256.txt against the Node.js release keys and the tarball against that, unpacks it beside the installed one and switches the links to it.',
     'The daemon runs the old Node.js until it restarts.',
   ].join('\n');

@@ -1,10 +1,10 @@
-import { useContext } from 'preact/hooks';
+import { useContext, useLayoutEffect, useRef } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { changeSetting, commandText } from '../lib/policy-draft.mjs';
+import { choiceName, settingName } from '../lib/setting-names.mjs';
 import { HINTS, humanize } from '../lib/settings-labels.mjs';
 import { withinField } from '../lib/use-draft-form.mjs';
-import { IconButton } from './buttons.mjs';
 import { confirmAction } from './dialog.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { MarkdownField } from './markdown-field.mjs';
@@ -14,87 +14,25 @@ import { InheritedField, SettingRow } from './settings-card.mjs';
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Issue,Patch} from '../lib/policy-draft.mjs' */
 /** @import {DraftForm} from './draft-status.mjs' */
-/** @typedef {{section:string, schema:any, defaults:Patch, patch:Patch, edit:(patch:Patch)=>void, issues:Issue[], legacy?:Patch}} Policy */
-/** @typedef {{name:string,label:string,value:any,schema:any,onChange:(value:any)=>void}} Control */
+/** @typedef {{section:string, schema:any, defaults:Patch, patch:Patch, edit:(patch:Patch)=>void, issues:Issue[], legacy?:Patch, notes?:Record<string,Markup>}} Policy */
+/** @typedef {{name:string,path:string,label:string,value:any,schema:any,onChange:(value:any)=>void}} Control */
 
-/** @type {Record<string,string>} */
-const labels = {
-  checks: 'Check commands',
-  baseBranches: 'Base branches',
-  approvalMode: 'Approval mode',
-  approvalHours: 'Approval window',
-  requireSignature: 'Require signature',
-  allowBaselineFailures: 'Allow baseline failures',
-  conflicts: 'Automatic conflict repair',
-  regenerate: 'Generated files',
-  repairModels: 'Repair models in order',
-  maxRepairAttempts: 'Maximum repair attempts',
-  requireLightweightReview: 'Require lightweight review',
-  autoLandAfterRepair: 'Allow standing approval after repair',
-  mergeMethod: 'Merge method',
-  speculativeGroupSize: 'Speculative group size',
-  pauseOnRedBase: 'Pause on a failing base',
-  requeueOnMovedBase: 'Requeue when the base moves',
-  maxRetries: 'Maximum retries',
-  preparationConcurrency: 'Concurrent merge candidates',
-  batchSize: 'Batch size',
-  batchWaitSeconds: 'Wait to fill a batch',
-  gateRepairAttempts: 'Repair attempts for failed checks',
-  staleDays: 'Retire approvals after (days)',
-  queueFixOnFailure: 'Queue a fix on failure',
-  delivery: 'Delivery method',
-  rules: 'Delivery rules',
-  fallback: 'If no rule matches',
-  deleteMerged: 'Delete landed branches',
-  ownershipMaxAgeMinutes: 'Ownership freshness',
-  retentionDays: 'Keep landed branches for',
-  base: 'Base branch',
-  draft: 'Open as draft',
-  template: 'Body template',
-  requiredReviewers: 'Required reviewers by path',
-  autoMerge: 'Auto-merge',
-  message: 'Commit message source',
-  prePush: 'Before push',
-  preMerge: 'Before merge',
-  postMerge: 'After merge',
-  repoPrePush: 'Run repository pre-push hook',
-};
-/** @type {Record<string,string>} */
+/** What a name does not say, by path or for the key in both sections.
+ * @type {Record<string,string>} */
 const help = {
-  queueReviewedWork: 'Manual enrollment settings take precedence.',
-  requireSignature: 'Require a signed commit before landing.',
-  allowBaselineFailures: 'Allow checks that already fail on the base branch.',
+  queueReviewedWork: 'What you add or take out by hand stays that way.',
   checks:
     'One program per line. Quote arguments containing spaces. Commands run without a shell.',
-  rules:
-    'The first matching rule wins. Human review always opens a pull request.',
-  autoMerge: 'Stored preference. Automatic merging is inactive.',
-  preMerge: 'Stored preference. Landing hooks are inactive.',
-  postMerge: 'Stored preference. Landing hooks are inactive.',
-  template: 'Use {why}, {job}, {reviews} and {trailers} in the description.',
-  'mergeQueue.mergeMethod':
-    'Squash combines commits. Rebase replays them. Keep preserves them.',
-  'gitPolicy.landing.baseBranches': 'Add branch names to protect.',
+  rules: 'The first match wins. Human review always opens a pull request.',
+  template: 'Use {why}, {job}, {reviews} and {trailers}.',
+  'mergeQueue.mergeMethod': '',
+  'gitPolicy.landing.baseBranches': 'Jobs never push to these.',
 };
-/** @type {Record<string,string>} */
-const units = {
-  approvalHours: 'hours',
-  batchWaitSeconds: 'seconds',
-  retentionDays: 'days',
-  ownershipMaxAgeMinutes: 'minutes',
-};
-
-/** @param {string} value - Enum option */
-const option = value =>
-  value === 'pr' ? 'Pull request' : humanize(value.replaceAll('-', ' '));
 
 /** @param {Control} props - Enumerated setting */
-const Choice = ({ label, value, schema, name, onChange }) => {
+const Choice = ({ label, value, schema, name, path, onChange }) => {
   const choices = /** @type {string[]} */ (schema.enum);
-  if (
-    name === 'approvalMode' ||
-    (name === 'mergeMethod' && choices.length === 3)
-  ) {
+  if (name === 'approvalMode') {
     return html`<div class="policy-segments" role="group" aria-label=${label}>
       ${choices.map(
         choice =>
@@ -104,7 +42,7 @@ const Choice = ({ label, value, schema, name, onChange }) => {
             aria-pressed=${value === choice}
             onClick=${() => onChange(choice)}
           >
-            ${option(choice)}
+            ${choiceName(path, choice)}
           </button>`
       )}
     </div>`;
@@ -114,32 +52,26 @@ const Choice = ({ label, value, schema, name, onChange }) => {
     value=${value}
     onChange=${(/** @type {Event} */ event) => onChange(/** @type {HTMLSelectElement} */ (event.currentTarget).value)}
   >
-    ${choices.map(choice => html`<option value=${choice}>${option(choice)}</option>`)}
+    ${choices.map(choice => html`<option value=${choice}>${choiceName(path, choice)}</option>`)}
   </select>`;
 };
 
 /** @param {Control} props - Numeric limit or duration */
-const Quantity = ({ name, label, value, schema, onChange }) => {
-  const { minimum, maximum } = schema;
-  const stepper = name === 'speculativeGroupSize';
+const Quantity = ({ label, value, schema, onChange }) => {
   /** @param {Event} event - A blank input stays invalid, even when zero is allowed */
   const input = event => {
     const target = /** @type {HTMLInputElement} */ (event.currentTarget);
     onChange(target.value ? target.valueAsNumber : null);
   };
-  return html`<div class="settings-line policy-quantity">
-    ${stepper && html`<${IconButton} bordered icon="minus" label=${`Decrease ${label}`} disabled=${value <= minimum} onClick=${() => onChange(value - 1)} />`}
-    <input
-      type="number"
-      aria-label=${label}
-      min=${minimum}
-      max=${maximum}
-      value=${value ?? ''}
-      onInput=${input}
-    />
-    ${stepper && html`<${IconButton} bordered icon="plus" label=${`Increase ${label}`} disabled=${value >= maximum} onClick=${() => onChange(value + 1)} />`}
-    ${units[name]}
-  </div>`;
+  return html`<input
+    class="policy-quantity"
+    type="number"
+    aria-label=${label}
+    min=${schema.minimum}
+    max=${schema.maximum}
+    value=${value ?? ''}
+    onInput=${input}
+  />`;
 };
 
 /** @param {Control} props - Non-boolean setting */
@@ -169,36 +101,46 @@ const Editor = props => {
   />`;
 };
 
+/** @param {any} item - A rule, a hook, a generator or a command
+ * @returns {string} One line of it */
+function itemText(item) {
+  if (Array.isArray(item)) {
+    return commandText(item);
+  }
+  const { paths, command, ...rest } = item;
+  if (command) {
+    return [paths?.join(', '), commandText(command)].filter(Boolean).join(': ');
+  }
+  return Object.entries(rest)
+    .map(([key, value]) => `${humanize(key)}: ${value}`)
+    .join(', ');
+}
+
 /**
  * Show inherited arrays in full on request, including command boundaries.
- * @param {string} path - Setting
+ * @param {string} path - Setting, with its section
  * @param {any} value - Default
  * @param {any} schema - Input shape
  * @returns {Markup} Summary
  */
 function summary(path, value, schema) {
-  const name = path.split('.').at(-1) ?? path;
   if (typeof value === 'boolean') {
     return value ? 'On' : 'Off';
   }
   if (Array.isArray(value)) {
     if (!value.length) {
-      return path === 'baseBranches' ? 'Project default' : 'None';
+      return path === 'mergeQueue.baseBranches' ? 'Project default' : 'None';
     }
     if (typeof value[0] === 'string') {
       return value.join(', ');
     }
     return html`<details>
-      <summary>${value.length} configured</summary>
-      ${value.map(item => html`<div class="mono">${Array.isArray(item) ? commandText(item) : JSON.stringify(item)}</div>`)}
+      <summary>${value.length} set</summary>
+      ${value.map(item => html`<div class="mono">${itemText(item)}</div>`)}
     </details>`;
   }
   if (schema.enum) {
-    return option(value);
-  }
-  const unit = units[name];
-  if (unit) {
-    return `${value} ${value === 1 ? unit.slice(0, -1) : unit}`;
+    return choiceName(path, value);
   }
   return value ?? 'Project default';
 }
@@ -264,79 +206,161 @@ export async function replacePolicyLists(form, paths, replace) {
   return true;
 }
 
+/** Pressing a setting's button replaces it, so focus goes on to what took its
+ * place: the new field, the switch, or the button that brings it back.
+ * @param {boolean} local - Whether the project has a value of its own
+ * @returns The row, and what to call before a button leaves */
+const useRowFocus = local => {
+  const row = useRef(/** @type {HTMLElement|null} */ (null));
+  const moving = useRef(false);
+  useLayoutEffect(() => {
+    if (moving.current) {
+      moving.current = false;
+      const next = row.current?.querySelector(
+        local
+          ? '.setting-editor :is(input, select, textarea, button), .setting-end [role="switch"]'
+          : '.setting-end button'
+      );
+      /** @type {HTMLElement|null|undefined} */ (next)?.focus();
+    }
+  }, [local]);
+  /** Remember that the pressed button is about to leave. */
+  const leave = () => {
+    moving.current = true;
+  };
+  return { row, leave };
+};
+
+/** @param {{label:string,checked:boolean,onChange:(checked:boolean)=>void}} props - Switch of a yes or no setting */
+const Toggle = ({ label, checked, onChange }) =>
+  html`<button
+    type="button"
+    role="switch"
+    class="policy-toggle"
+    aria-label=${label}
+    aria-checked=${checked}
+    onClick=${() => onChange(!checked)}
+  ></button>`;
+
+/** @param {Pick<Policy,'schema'|'defaults'|'patch'>} policy - Section
+ * @param {string} path - Leaf
+ * @returns {{name:string,field:any,base:any,current:any}} Its schema, the value it inherits and the project's own */
+function resolve({ schema, defaults, patch }, path) {
+  const [parent, child] = path.split('.');
+  return child
+    ? {
+        name: child,
+        field: schema.properties[parent].properties[child],
+        base: defaults[parent][child],
+        current: patch[parent]?.[child],
+      }
+    : {
+        name: parent,
+        field: schema.properties[parent],
+        base: defaults[parent],
+        current: patch[parent],
+      };
+}
+
+/** @param {Control & {scope:ReturnType<typeof fieldScope>}} props - A project's own value and where its unfinished text is kept */
+const ScopedEditor = ({ scope, ...control }) =>
+  html`<div class="setting-editor">
+    <${DraftFieldScope.Provider} value=${scope}><${Editor} ...${control} /><//>
+  </div>`;
+
 /**
  * Resolve a sparse override and its reset source, including legacy queue values.
  * @param {Policy & {path:string}} props - Section and leaf
  */
-export const PolicyField = ({
-  section,
-  path,
-  schema,
-  defaults,
-  patch,
-  edit,
-  issues,
-  legacy,
-}) => {
+export const PolicyField = ({ path, edit, issues, legacy, ...policy }) => {
   const draft = useContext(DraftFieldScope);
   const scope = fieldScope(draft, path);
-  const [parent, child] = path.split('.');
-  const name = child ?? parent;
-  const field = child
-    ? schema.properties[parent].properties[name]
-    : schema.properties[name];
-  const base = child ? defaults[parent][name] : defaults[name];
-  const current = child ? patch[parent]?.[name] : patch[name];
+  const { name, field, base, current } = resolve(policy, path);
   const local = current !== undefined;
-  const label = labels[name] ?? humanize(name);
-  const key = `${section}.${path}`;
+  const { row, leave } = useRowFocus(local);
+  const key = `${policy.section}.${path}`;
+  const label = settingName(key);
   /** @param {any} next - Undefined restores inheritance */
-  const change = next => edit(changeSetting(patch, path, next));
-  const toggle = field.type === 'boolean';
-  const checked = local ? current : base;
-  const action =
-    toggle &&
-    html`<button
-      type="button"
-      role="switch"
-      class="policy-toggle"
-      aria-label=${label}
-      aria-checked=${checked}
-      disabled=${!local && name !== 'enabled'}
-      onClick=${() => change(!checked)}
-    ></button>`;
+  const change = next => edit(changeSetting(policy.patch, path, next));
+  const toggle =
+    field.type === 'boolean' &&
+    html`<${Toggle}
+      label=${label}
+      checked=${local ? current : base}
+      onChange=${(/** @type {boolean} */ next) => change(next)}
+    />`;
   return html`<${SettingRow}
     label=${label}
-    path=${key}
+    rowRef=${row}
     help=${help[key] ?? help[name] ?? HINTS[key]}
-    action=${action}
     errors=${rowErrors(issues, path)}
-  >
-    <${InheritedField}
+    line=${html`<${InheritedField}
       label=${label}
       local=${local}
-      summary=${summary(path, base, field)}
-      source=${legacy && Object.hasOwn(legacy, name) ? 'legacy policy' : 'global'}
-      onOverride=${() => change(base ?? '')}
+      toggle=${toggle}
+      summary=${summary(key, base, field)}
+      source=${legacy && Object.hasOwn(legacy, name) ? 'Earlier setting' : 'Global'}
+      onOverride=${() => {
+        leave();
+        change(base ?? '');
+      }}
       onReset=${() =>
-        replacePolicyLists(scope?.form, scope ? [scope.path] : [], () =>
-          change(undefined)
-        )}
-    >
-      ${!toggle && html`<${DraftFieldScope.Provider} value=${scope}><${Editor} name=${name} label=${label} value=${current} schema=${field} onChange=${change} /><//>`}
-    <//>
+        replacePolicyLists(scope?.form, scope ? [scope.path] : [], () => {
+          leave();
+          change(undefined);
+        })}
+    />`}
+  >
+    ${
+      local &&
+      !toggle &&
+      html`<${ScopedEditor}
+        scope=${scope}
+        name=${name}
+        path=${key}
+        label=${label}
+        value=${current}
+        schema=${field}
+        onChange=${change}
+      />`
+    }
+    ${policy.notes?.[path]}
   <//>`;
 };
 
-/** @param {Policy & {groups:Record<string,string[]>}} props - Ordered sections and their relative keys */
-export const PolicyGroups = ({ groups, ...policy }) =>
-  Object.entries(groups).map(
-    ([title, paths]) =>
-      html` <section
-        class="settings-group"
-        aria-label=${`${humanize(policy.section)} · ${title}`}
-      >
-        <h4>${title}</h4>
-        ${paths.map(path => html`<${PolicyField} key=${path} ...${policy} path=${path} />`)}
-      </section>`
-  );
+/** @param {any} schema - Section schema
+ * @param {string} path - Relative key
+ * @returns {boolean} Whether there is more than one value to choose from */
+const adjustable = (schema, path) => {
+  const field = path
+    .split('.')
+    .reduce((node, key) => node.properties[key], schema);
+  return field.minimum === undefined || field.minimum !== field.maximum;
+};
+
+/**
+ * Titled groups of settings, in columns that keep their own height. A group in
+ * no column takes the full width below them.
+ * @param {Policy & {groups:Record<string,string[]>,columns:string[][]}} props - Ordered sections and their relative keys
+ */
+export const PolicyGroups = ({ groups, columns, ...policy }) => {
+  /** @param {string} title - Group to render */
+  const group = title =>
+    html`<section
+      key=${title}
+      class="settings-group"
+      aria-label=${`${humanize(policy.section)} · ${title}`}
+    >
+      <h4>${title}</h4>
+      ${groups[title]
+        .filter(path => adjustable(policy.schema, path))
+        .map(
+          path => html`<${PolicyField} key=${path} ...${policy} path=${path} />`
+        )}
+    </section>`;
+  const placed = new Set(columns.flat());
+  return html`${columns.map(titles => html`<div class="settings-column">${titles.map(group)}</div>`)}
+  ${Object.keys(groups)
+    .filter(title => !placed.has(title))
+    .map(group)}`;
+};

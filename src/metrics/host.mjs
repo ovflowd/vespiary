@@ -11,6 +11,9 @@ import {
   networkStats,
 } from 'systeminformation';
 
+import { runCommand } from '#core/process.mjs';
+import { isGroupKeptOut } from '#core/umask.mjs';
+
 import { GPU_PROBE_EVERY_MS, MIN_VRAM_MB, PSEUDO_FS } from './constants.mjs';
 
 /** @import { Systeminformation } from 'systeminformation' */
@@ -24,6 +27,8 @@ import { GPU_PROBE_EVERY_MS, MIN_VRAM_MB, PSEUDO_FS } from './constants.mjs';
  *   SystemInfo,
  * } from './types.d.ts'
  */
+
+const GRAPHICS_PROBE = join(import.meta.dirname, 'graphics-probe.mjs');
 
 /** Where Linux lists the graphics cards. */
 const DRM_DIR = '/sys/class/drm';
@@ -56,6 +61,23 @@ const amdVram = async () => {
   return sizes;
 };
 
+/**
+ * The GPUs. systeminformation starts programs itself, and `clinfo` among them
+ * keeps caches in the home. With an agent user it does so from a process of its
+ * own, which hands on the umask that the daemon's programs get. What the other
+ * calls here start writes nothing.
+ *
+ * @returns {Promise<Systeminformation.GraphicsData>} The reading
+ */
+const readGraphics = async () => {
+  if (!isGroupKeptOut()) {
+    return graphics();
+  }
+  const { stdout } = await runCommand(process.execPath, [GRAPHICS_PROBE]);
+
+  return JSON.parse(stdout);
+};
+
 /** The systeminformation calls used, injectable for tests. */
 const SYSTEM_INFO = Object.freeze({
   currentLoad,
@@ -63,7 +85,7 @@ const SYSTEM_INFO = Object.freeze({
   fsSize,
   cpuTemperature,
   networkStats,
-  graphics,
+  graphics: readGraphics,
   amdVram,
 });
 

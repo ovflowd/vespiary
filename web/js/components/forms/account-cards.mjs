@@ -1,13 +1,18 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
-import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
-import { providerLabel } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { AccountStatus } from '../account-status.mjs';
-import { AgentIcon } from '../agent-label.mjs';
+import {
+  accountMethod,
+  AccountStatus,
+  needsSignIn,
+  SignInButton,
+  TestButton,
+  useAccountState,
+} from '../account-status.mjs';
 import { Icon } from '../icons.mjs';
+import { IntegrationIcon } from '../integration-icon.mjs';
 import { ItemCard } from '../item-card.mjs';
 import { LoginTool } from '../login-tool.mjs';
 import { SkeletonCard } from '../skeleton.mjs';
@@ -17,8 +22,39 @@ import { AccountForm } from './account-form.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
- * The accounts added so far, as cards: the provider's icon, the label, how
- * it signs in and where it stands, with "Sign in" on those that need it.
+ * One account: the provider's icon, its name, what it signs in with, where it
+ * stands and the button that helps when it does not work.
+ *
+ * @param {{ account: any, reload: () => void, onSignIn: (account: any) => void }} props - The
+ * account (an entry of GET /accounts) and what opens a sign-in
+ * @returns {Markup} The card
+ */
+const AccountCard = ({ account, reload, onSignIn }) => {
+  const state = useAccountState(account);
+
+  return html`<${ItemCard}
+    class="name-line"
+    title=${html`<span class="with-icon"
+      ><${IntegrationIcon}
+        kind=${account.provider}
+        size="small"
+      />${account.label}</span
+    >`}
+    subtitle=${accountMethod(account)}
+    aside=${html`<${AccountStatus} account=${account} />`}
+  >
+    <${LoginTool} id=${account.provider} />
+    ${
+      state.action &&
+      html`<div class="row control-row end">
+        ${needsSignIn(account, state) ? html`<${SignInButton} account=${account} onLogin=${onSignIn} />` : html`<${TestButton} account=${account} reload=${reload} />`}
+      </div>`
+    }
+  <//>`;
+};
+
+/**
+ * The accounts added so far, as cards.
  *
  * @param {{ accounts: any[], reload: () => void, onSignIn: (account: any) => void }} props - The
  * accounts (GET /accounts) and what opens a sign-in
@@ -26,21 +62,16 @@ import { AccountForm } from './account-form.mjs';
  */
 export const AccountCards = ({ accounts, onSignIn, reload }) =>
   html`<div class="grid" role="list" aria-label="Accounts">
-    ${accounts.map(account => {
-      return html`<div role="listitem" key=${account.id}>
-        <${ItemCard}
-          title=${html`<span class="with-icon"
-            ><${AgentIcon}
-              agent=${{ provider: account.provider, accountId: account.id }}
-            />${account.label}</span
-          >`}
-          subtitle=${`${providerLabel(account.provider)} · ${AUTH_KIND_LABELS[account.authKind] ?? account.authKind}`}
-          aside=${html`<${AccountStatus} account=${account} onLogin=${onSignIn} reload=${reload} />`}
-        >
-          <${LoginTool} id=${account.provider} />
-        <//>
-      </div>`;
-    })}
+    ${accounts.map(
+      account =>
+        html`<div role="listitem" key=${account.id}>
+          <${AccountCard}
+            account=${account}
+            onSignIn=${onSignIn}
+            reload=${reload}
+          />
+        </div>`
+    )}
   </div>`;
 
 /**

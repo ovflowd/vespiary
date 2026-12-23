@@ -1,17 +1,17 @@
 import { needsSignIn } from '../../components/account-status.mjs';
-import { ActionButton, IconButton } from '../../components/buttons.mjs';
+import { ActionMenu } from '../../components/action-menu.mjs';
+import { ActionButton } from '../../components/buttons.mjs';
 import { CardAction, CardActions } from '../../components/card-actions.mjs';
-import { confirmAction, Modal } from '../../components/dialog.mjs';
+import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
 import { ProviderListSetting } from '../../components/model-picker.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
-import { Tooltip } from '../../components/tooltip.mjs';
 import { Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
-import { PLATFORMS } from '../../lib/constants.mjs';
+import { KEPT_CREDENTIAL, PLATFORMS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
@@ -69,12 +69,17 @@ const detachable = error =>
  * @returns {Promise<void>}
  */
 const disconnect = async (item, reload) => {
+  // WhatsApp has only a session, which goes with the channel.
+  const kept =
+    ['agent', 'chat'].includes(item.group) && item.kind !== 'whatsapp'
+      ? `, ${KEPT_CREDENTIAL}`
+      : '.';
   const ok = await confirmAction({
     title: `Disconnect ${item.name}?`,
     body:
       item.usedBy > 0
         ? `Still used by ${usersText(item.users)}.`
-        : 'This deletes its credential.',
+        : html`<${InlineCode} text=${`This deletes its credential${kept}`} />`,
     confirmLabel: 'Disconnect',
     danger: true,
   });
@@ -116,37 +121,22 @@ const disconnect = async (item, reload) => {
  * Disconnect, or for what ships with Vespiary (a local model runtime), the
  * settings that turn it off: it has no record to remove.
  *
- * @param {{ item: any, reload: () => void, compact?: boolean }} props - The
- * integration, a reload, and whether only its icon shows
- * @returns {Markup} The action
+ * @param {{ item: any, reload: () => void }} props - The integration and a
+ * reload
+ * @returns {Markup} The entry of its menu
  */
-export const RemoveAction = ({ item, reload, compact }) => {
-  if (!item.removable) {
-    return html`<${Tooltip}
-      content=${`Turn it off with providers.${item.ref}.enabled`}
-      toggleOnClick=${false}
-      ><a
-        class=${compact ? 'button small icon ghost' : 'button small'}
-        aria-label=${compact ? `Settings of ${item.name}` : undefined}
-        href=${href(settingsPath('providers', item.ref))}
-        ><${Icon} name="settings" />${compact ? null : 'Settings'}</a
-      ><//
-    >`;
-  }
-  return compact
-    ? html`<${IconButton}
-        class="danger"
-        icon="trash"
-        label=${`Disconnect ${item.name}`}
-        tooltip="Disconnect"
-        onClick=${() => disconnect(item, reload)}
-      />`
-    : html`<${ActionButton}
-        class="small danger"
+export const RemoveAction = ({ item, reload }) =>
+  item.removable
+    ? html`<${ActionButton}
+        class="small ghost danger"
         onClick=${() => disconnect(item, reload)}
         ><${Icon} name="trash" />Disconnect<//
+      >`
+    : html`<a
+        class="button small ghost"
+        href=${href(settingsPath('providers', item.ref))}
+        ><${Icon} name="settings" />Settings</a
       >`;
-};
 
 /**
  * What an integration is: its kind, then its detail, which an agent account's
@@ -191,7 +181,7 @@ const NextStep = ({ item, manage, onPair }) => {
   if (pairsHere(item)) {
     return html`<button
       type="button"
-      class="small primary"
+      class="small"
       aria-label=${`Pair ${item.name}`}
       onClick=${() => onPair(item)}
     >
@@ -201,7 +191,7 @@ const NextStep = ({ item, manage, onPair }) => {
 
   return item.status === 'needs_setup'
     ? html`<a
-        class="button small primary"
+        class="button small"
         href=${href(manage)}
         aria-label=${`Set up ${item.name}`}
         >Set up</a
@@ -225,35 +215,29 @@ export const needsReview = item =>
  */
 
 /**
- * Keep optional credential changes and removal off the card face.
- * @param {Omit<ItemProps,'onPair'|'windows'> & {close:()=>void}} props - Integration and actions
- * @returns {Markup} Manage dialog
+ * Optional credential changes and removal, in a menu at the card's gear.
+ * @param {Omit<ItemProps,'onPair'|'windows'>} props - Integration and actions
+ * @returns {Markup} The gear and its menu
  */
-const Manage = ({ item, onSignIn, reload, close }) =>
-  html`<${Modal} open title=${`Manage ${item.name}`} onClose=${close}>
-    <div class="row control-row">
-      <a
-        class="button small"
-        href=${href(sectionPath(sectionOf(item.group)))}
-        onClick=${close}
-        >Open ${GROUP_TITLES[item.group]}</a
-      >
-      ${
-        item.signIn && !needsSignIn(item) && item.status !== 'disabled'
-          ? html`<button
-              type="button"
-              class="small"
-              onClick=${() => {
-                close();
-                onSignIn(item);
-              }}
-            >
-              Sign in again
-            </button>`
-          : null
-      }
-      <${RemoveAction} item=${item} reload=${reload} />
-    </div>
+const Manage = ({ item, onSignIn, reload }) =>
+  html`<${ActionMenu} label=${`Manage ${item.name}`} icon="settings">
+    <a
+      class="button small ghost"
+      href=${href(sectionPath(sectionOf(item.group)))}
+      ><${Icon} name="link" />Open ${GROUP_TITLES[item.group]}</a
+    >
+    ${
+      item.signIn && !needsSignIn(item) && item.status !== 'disabled'
+        ? html`<button
+            type="button"
+            class="small ghost"
+            onClick=${() => onSignIn(item)}
+          >
+            <${Icon} name="login" />Sign in again
+          </button>`
+        : null
+    }
+    <${RemoveAction} item=${item} reload=${reload} />
   <//>`;
 
 /**
@@ -283,7 +267,6 @@ export const IntegrationItem = ({
     group=${item.group}
     name=${item.name}
     description=${html`<${InlineCode} text=${describeIntegration(item)} />`}
-    tags=${[kindInfo(item.kind, item.group).tag]}
     status=${blocked && item.status !== 'disabled' ? { label: 'Needs terms review', tone: 'warn', icon: 'alert' } : integrationStatus(item.status)}
   >
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
@@ -306,12 +289,7 @@ export const IntegrationItem = ({
           : null
       }`}
     >
-      <${CardAction}
-        label="Manage"
-        icon="settings"
-        denied=${reason}
-        dialog=${blocked ? undefined : (/** @type {()=>void} */ close) => html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} close=${close} />`}
-      />
+      ${blocked ? html`<${CardAction} label="Manage" icon="settings" denied=${reason} />` : html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} />`}
       ${item.group === 'agent' && isAdmin() ? html`<${CardAction} label="Models" icon="sparkles" dialog=${(/** @type {()=>void} */ close) => html`<${ProviderListSetting} setting="preferredModels" provider=${item.kind} close=${close} />`} />` : null}
       <${CardAction}
         label="Test"

@@ -1,3 +1,4 @@
+import { needsPerplexityOn, PERPLEXITY_ON } from '#config/perplexity.mjs';
 import { mergePatch, sameJson } from '#config/utils.mjs';
 
 /** @import { ApiServices, ChannelInput, InitInput } from '../types.d.ts' */
@@ -159,8 +160,8 @@ export const applySettingFlags = async (services, input, fresh) => {
     }
   }
 
-  /** @type {string[]} */
-  const changed = [];
+  /** @type {Record<string, unknown>} */
+  const pending = {};
 
   for (const [section, patch] of Object.entries(patches)) {
     const before = await services.settings.get(/** @type {any} */ (section));
@@ -175,9 +176,25 @@ export const applySettingFlags = async (services, input, fresh) => {
       continue;
     }
 
-    await services.settings.update(section, patch, { by: 'init' });
-    changed.push(section);
+    pending[section] = patch;
   }
 
+  const roles = /** @type {const} */ (['orchestrator', 'swarm']);
+  if (
+    roles.some(role => pending[role] && input[role]?.provider === 'perplexity')
+  ) {
+    const written = await services.settings.isWritten('providers');
+    const optIn = await needsPerplexityOn(
+      services.settings,
+      fresh.has('providers') && !written
+    );
+    if (optIn) {
+      pending.providers = PERPLEXITY_ON;
+    }
+  }
+  const changed = Object.keys(pending);
+  if (changed.length) {
+    await services.settings.updateMany(pending, { by: 'init' });
+  }
   return { changed, kept };
 };

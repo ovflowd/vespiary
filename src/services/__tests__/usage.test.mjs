@@ -266,6 +266,60 @@ for (const driver of DRIVERS) {
       assert.equal(mixed.subscriptionRecords, 2);
     });
 
+    it('names the model each account last ran without a chosen one', async () => {
+      const project = await createProject(t.services);
+      const { queue, usage } = t.services;
+      /** @param {string | null} chosen @param {string} model @param {string | null} accountId */
+      const run = async (chosen, model, accountId) => {
+        t.clock.advance(1000);
+        await queue.enqueue(
+          {
+            project: project.id,
+            title: 'work',
+            prompt: 'work',
+            provider: 'claude',
+            ...(chosen && { model: chosen }),
+          },
+          { by: 'test' }
+        );
+        const job = await queue.lease({ nodeId: 'node' });
+        assert.ok(job);
+        await queue.complete(job.id, job.leaseToken, {
+          metadata: { model, accountId },
+        });
+      };
+      await run(null, 'claude-opus-5-5', 'ac_work');
+      await run(null, 'claude-sonnet-5-6', null);
+      await run(null, 'claude-opus-5-6', 'ac_work');
+      await run('claude-haiku-5-5', 'claude-haiku-5-5', 'ac_work');
+      const jobs = await usage.defaultRuns('claude');
+      assert.deepEqual(
+        jobs.map(({ accountId, model }) => [accountId, model]),
+        [
+          ['ac_work', 'claude-opus-5-6'],
+          [null, 'claude-sonnet-5-6'],
+        ]
+      );
+
+      // An orchestrator's session on the same accounts is a run too.
+      t.clock.advance(1000);
+      const work = { provider: 'claude', accountId: 'ac_work', model: null };
+      await usage.noteDefaultRun(work, [
+        { model: 'claude-haiku-5-5', outputTokens: 5 },
+        { model: 'claude-fable-5-2', outputTokens: 90 },
+      ]);
+      const sonnet = { model: 'claude-sonnet-5', outputTokens: 9 };
+      await usage.noteDefaultRun({ ...work, model: 'sonnet' }, [sonnet]);
+      // An error the CLI writes itself has no output of a model.
+      await usage.noteDefaultRun(work, [{ model: 'none', outputTokens: 0 }]);
+      const [newest, other, ...rest] = await usage.defaultRuns('claude');
+      assert.equal(newest?.model, 'claude-fable-5-2');
+      assert.equal(other?.accountId, null);
+      assert.deepEqual(rest, []);
+      const codex = await usage.defaultRuns('codex');
+      assert.deepEqual(codex, []);
+    });
+
     it('a record replayed with the same key counts once', async () => {
       const record = {
         key: 'j_1:attempt-1:0',

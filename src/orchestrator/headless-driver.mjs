@@ -160,6 +160,7 @@ export class HeadlessDriver {
     }
     const result = await runHeadlessTurn({
       invocation: { ...invocation, env: envFor(invocation) },
+      isolated: Boolean(runtime.ctx.config.executor?.agentUser),
       adapter,
       cwd: runtime.dir,
       prompt: text,

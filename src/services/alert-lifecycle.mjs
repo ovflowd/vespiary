@@ -135,19 +135,31 @@ const orchestratorOutcome = ({ id, data }, states) => {
 };
 
 /**
+ * @param {Row} job - Root of a review loop
+ * @param {Record<string,any>} data - Alert about the loop
+ */
+const loopOutcome = (job, data) => {
+  // Releases up to 0.3.0-rc.5 raised one for this.
+  if (data.status === 'review cancelled') {
+    return 'Cancelled on purpose';
+  }
+  const series = fromJson(job.review_data, {});
+  const status =
+    job.review_status === 'paused' ? series.pausedFrom : job.review_status;
+  const moved =
+    status !== data.status ||
+    (status === 'approved' && series.approvedSha !== data.sha) ||
+    (status === 'needs owner' && series.approvalId !== data.approvalId);
+  return moved ? 'Review moved on' : null;
+};
+
+/**
  * @param {Row} job - Current job
  * @param {Record<string,any>} data - Alert about it
  */
 const jobOutcome = (job, data) => {
   if (data.kind === 'review.autopilot') {
-    const series = fromJson(job.review_data, {});
-    const status =
-      job.review_status === 'paused' ? series.pausedFrom : job.review_status;
-    const moved =
-      status !== data.status ||
-      (status === 'approved' && series.approvedSha !== data.sha) ||
-      (status === 'needs owner' && series.approvalId !== data.approvalId);
-    return moved ? 'Review moved on' : null;
+    return loopOutcome(job, data);
   }
   if (data.kind === 'branch.unsaved') {
     return fromJson(job.metadata, {}).pushed === true ? 'Branch saved' : null;
@@ -196,8 +208,14 @@ const subjectOutcome = ({ at, kind, ref, data }, subjects) => {
       return pinnedSince(row, at) ? 'Host key pinned again' : null;
     // A daemon checks these at every start and raises what is still wrong.
     case 'node':
-      return ['hooks', 'master_key'].includes(data.kind) &&
-        Number(row.started_at) > at
+      return [
+        'agent_unit',
+        'executor.git_sandbox',
+        'git_version',
+        'home',
+        'hooks',
+        'master_key',
+      ].includes(data.kind) && Number(row.started_at) > at
         ? 'Checked again at start'
         : null;
     default:

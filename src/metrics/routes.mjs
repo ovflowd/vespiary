@@ -10,7 +10,7 @@ import { authOf } from '#api/helpers.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { forbidden, unauthenticated } from '#core/errors.mjs';
 
-import { anonymousMetricsAllowed } from './access.mjs';
+import { anonymousMetricsAllowed, hasPublicAddress } from './access.mjs';
 import { OVERVIEW_WINDOWS, PROMETHEUS_CONTENT_TYPE } from './constants.mjs';
 import { renderMetrics } from './render.mjs';
 
@@ -100,13 +100,14 @@ export const registerPrometheusRoute = (app, ctx, live) => {
     const readable =
       role !== undefined &&
       /** @type {readonly string[]} */ (READ_ROLES).includes(role);
+    const published = await hasPublicAddress(ctx.services);
     const anonymous = anonymousMetricsAllowed(
       request,
-      ctx.config.listen.trustProxy
+      published || ctx.config.listen.trustProxy
     );
     if (!readable && !anonymous) {
       throw unauthenticated(
-        'a read token is needed for /metrics, except directly from this host'
+        'a read token is needed for /metrics (vespiary tokens create --role observer), except over the socket or, without a proxy or public address, directly from this host'
       );
     }
 

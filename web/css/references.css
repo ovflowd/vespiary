@@ -14,7 +14,11 @@
   gap: 0.35rem;
   max-width: 100%;
   padding: 0.12rem 0.4rem;
+  text-decoration: none;
   white-space: normal;
+}
+.reference-chip:hover {
+  text-decoration: underline;
 }
 .reference-mark {
   align-items: center;

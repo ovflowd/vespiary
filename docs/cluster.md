@@ -87,10 +87,11 @@ A node runs at most its own `cluster.capacity` jobs at once (`init --capacity`,
 `VESPIARY_NODE_CAPACITY`), or `swarm.maxConcurrentJobs` from the settings it reads when its config
 sets none, less the [runner slots](runners.md) running on it. A node without `agents` runs none.
 Members share their settings; a satellite reads its own, not the primary's, and reports its limit
-in its heartbeat. `vespiary nodes ls`, the dashboard, `vespiary executor`, `vespiary providers` and
+in its heartbeat. `vespiary nodes ls`, `vespiary executor`, `vespiary providers` and
 `vespiary doctor` show the limit that applies and where it comes from, as in
 `2 (cluster.capacity)`, `3 (swarm.maxConcurrentJobs)` or `0 (swarm.maxConcurrentJobs, paused)`;
-the JSON has them as `jobCapacity`. A satellite older than 0.3.0 reports nothing, so the
+the JSON has them as `jobCapacity`. On the dashboard a node's Info says it in words, such as
+**2, set on this node**. A satellite older than 0.3.0 reports nothing, so the
 primary knows its limit only when its `cluster.capacity` is set. When an admin switches `agents` off
 for a satellite, the primary shows 0 at once, before the satellite's next heartbeat says so.
 
@@ -225,9 +226,17 @@ history) still work, and `--non-interactive`, `--labels`, `--capacity` and
 `--service systemd-user` add to the command as before. A satellite takes no nodes of its own: add
 them on its primary.
 
-Leave **Name** blank in **Add node** or omit the name from `vespiary nodes add` to let the
-joining machine [choose a name from its hostname](configuration.md#bootstrap-config).
-The token gets a generated label. The Linux, macOS and Windows commands all use the same default.
+Leave **Name** blank in **Add node** or omit the name from `vespiary nodes add` to let the joining
+machine [choose a name from its hostname](configuration.md#bootstrap-config). The primary has the
+last word on every name: one that means another node is not given. Nodes that joined before
+0.3.0-rc.6 can still share a name. Vespiary then refuses the name and tells you both ids: use the
+id, and set another `cluster.nodeName` on one of them. After `vespiary nodes rm` or a rename the old
+name is free, and another node can take it: look at `vespiary nodes ls` before you use it again. The
+token gets a generated label. The Linux, macOS and Windows commands all use the same default.
+
+Before you reinstall a satellite under its old name, run `vespiary nodes rm <old id>`. Otherwise it
+joins as `<name>-2`, and the old name still means the node that is gone. If that happened, remove the
+old node and restart the satellite.
 
 Running agents is optional. `--capabilities` picks what the node does when it joins, any of
 `agents`, `runners` and `files`, or `none`: `--capabilities runners,files` joins a node that runs
@@ -270,11 +279,17 @@ What stays where:
   serve `/mcp` and `/api/v1`, and the machine's `NO_PROXY` and trusted CAs must cover it.
 - **Git:** the satellite asks the primary for each job's [git account and profile](cli.md#git),
   so its jobs clone, push and commit as the primary's projects say, and `ssh` and `gpg` profiles
-  sign on the primary. Without a profile for the project, the satellite's own `executor` settings
-  apply: then set `executor.gitUser.email` there too, since commits signed as the default
+  sign on the primary. With a `signer` profile the satellite uses
+  [its own signer](security.md#git-accounts-and-signing). Without a profile for the project, the
+  satellite's own `executor` settings apply: then set `executor.gitUser.email` there too, since commits signed as the default
   `vespiary@localhost` are unverified and a remote that requires verified signatures rejects the
   push (GitHub's GH013). The job still succeeds, with `pushError` saying why, and `vespiary doctor`
   and the daemon's log warn about the default email.
+- **Unpushed work:** a review or fix of a commit that is not on the Git host yet waits for the node
+  that has it, and so does a job whose base moved, until it is done. After the push, any node where
+  the agent is signed in takes the next one. A node you chose for a job stays, for its reviews and
+  fixes too. One you chose for a review or fix is for that job only. A job that moves to another
+  node keeps a model you chose for it, but not the model preferred on the old node.
 - **Job files:** `output.jsonl` and the logs stay on the satellite. The primary gets the summary,
   `result.md` (up to 64 KB, kept in the store so every node serves it), usage and samples. While
   the satellite's tunnel is up, the primary's `vespiary jobs logs`, follow included, and the
@@ -376,9 +391,10 @@ token or a frame's body. The primary keeps, for each satellite:
 - the frames and bytes each way.
 
 The node card on the Nodes page shows the state and the last round trip as a badge, and the
-satellite's **Tunnel** dialog shows the rest. `down` is a warning only for a tunnel the primary saw
-since it started: a satellite with `cluster.transport: https`, or one whose tunnel another member
-holds, never opens one here, and its badge stays neutral. From the CLI, on the primary:
+satellite's **Tunnel** dialog shows the rest. A satellite whose tunnel dropped shows **Tunnel down**
+instead of **Online**. That is only for a tunnel the primary saw since it started: a satellite with
+`cluster.transport: https`, or one whose tunnel another member holds, never opens one here. It stays
+**Online**, with a neutral **No tunnel** badge. From the CLI, on the primary:
 
 ```sh
 vespiary nodes tunnel <node-id>          # or --json

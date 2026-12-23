@@ -1,0 +1,375 @@
+import { useState } from 'preact/hooks';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+
+import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { MergeList } from '../../pages/merge-queue.mjs';
+import { MergeHead } from '../../pages/queue/merge-head.mjs';
+import { ConfirmHost } from '../dialog.mjs';
+import { entry, expectNoOverflow, lane, openQueue } from './merge-fixtures.mjs';
+
+/** @import { StoryObj } from '@storybook/preact-vite' */
+
+const MINUTE = 60000;
+const now = Date.now();
+
+/** @param {string} kind - Part of the queue's work
+ * @param {string} state - Of its job
+ * @param {string} text - As the server words it
+ * @param {object} [extra] - Start and note */
+const work = (kind, state, text, extra) => ({
+  kind,
+  job: `j_${kind}`,
+  state,
+  text,
+  failed: text.endsWith(' failed'),
+  ...extra,
+});
+const conflict = {
+  reason: 'Reviewed changes conflict with target in CHANGELOG.md',
+  fix: 'j_fix',
+};
+const lost = 'build-1 lost its connection. Retrying.';
+const died = 'The process of the job on build-1 ended without a result';
+
+/** One row for each state of a failed entry and of the job on it. */
+const fixes = [
+  entry('j_1', 'failed', {
+    ...conflict,
+    title: 'Filter jobs by label',
+    tries: { used: 2, limit: 4 },
+    work: work('fix', 'running', 'Fix running', { since: now - 4.5 * MINUTE }),
+  }),
+  entry('j_2', 'failed', {
+    ...conflict,
+    title: 'Show build times',
+    tries: { used: 1, limit: 4 },
+    work: work('fix', 'queued', 'Fix waiting for a node', { note: lost }),
+  }),
+  entry('j_3', 'failed', {
+    ...conflict,
+    title: 'Remember the last tab',
+    tries: { used: 1, limit: 4 },
+    work: work('fix', 'failed', 'Fix failed', {
+      note: 'Run it again, or retry this entry.',
+    }),
+  }),
+  entry('j_4', 'failed', {
+    ...conflict,
+    title: 'Add a branch selector',
+    tries: { used: 1, limit: 4 },
+    work: work('fix', 'succeeded', 'Fix finished, needs an approved review'),
+  }),
+  entry('j_14', 'failed', {
+    ...conflict,
+    title: 'Copy the job link',
+    tries: { used: 1, limit: 4 },
+    work: work('fix', 'parked', 'Fix failed', {
+      note: 'build-1 lost its connection. Open it and run it again.',
+    }),
+  }),
+  entry('j_15', 'failed', {
+    ...conflict,
+    title: 'Wrap long branch names',
+    tries: { used: 1, limit: 4 },
+    work: work('fixReview', 'running', 'Fix review running', {
+      since: now - 2.5 * MINUTE,
+    }),
+  }),
+];
+/** A new try cannot end these. */
+const stuck = [
+  entry('j_5', 'failed', {
+    title: 'Format the generated files',
+    needsPerson: true,
+    reason:
+      'Checks could not run. oxfmt is not installed in the check job. Add an install step before it',
+    work: work('checks', 'succeeded', 'Checks failed'),
+  }),
+  entry('j_6', 'failed', {
+    title: 'Polish the job filters',
+    needsPerson: true,
+    reason:
+      'The target itself fails checks 1, which this queue does not allow. Fix the target first',
+    work: work('checks', 'succeeded', 'Checks failed'),
+  }),
+  entry('j_7', 'failed', {
+    title: 'Update the setup guide',
+    needsPerson: true,
+    reason:
+      "The commit made on build-2 does not have the signature of the project's key. Update Vespiary on that node or install the key in its signer, then retry",
+  }),
+  entry('j_8', 'failed', {
+    title: 'Sort the nodes by name',
+    needsPerson: true,
+    reason: 'build-1 lost its connection',
+    tries: { used: 3, limit: 3 },
+    work: work('integration', 'parked', 'Integration failed'),
+  }),
+  entry('j_17', 'failed', {
+    title: 'Keep long titles short',
+    needsPerson: true,
+    reason: `${died}. The node may have restarted or run out of memory. Check it, then retry`,
+    tries: { used: 3, limit: 3 },
+    work: work('checks', 'parked', 'Checks failed'),
+  }),
+  entry('j_16', 'failed', {
+    title: 'Load the board faster',
+    needsPerson: true,
+    reason: 'git fetch failed: fatal: the remote end hung up unexpectedly',
+    tries: { used: 3, limit: 3 },
+  }),
+];
+const moving = [
+  entry('j_9', 'checking', {
+    title: 'Group the settings',
+    work: work('checks', 'running', 'Checks running', {
+      since: now - 12.5 * MINUTE,
+    }),
+  }),
+  entry('j_10', 'repairing', {
+    title: 'Keep the scroll position',
+    gate: {
+      stage: 'repairing',
+      attempts: 1,
+      limit: 2,
+      failure: 'New failures in checks 1',
+      job: 'j_repair',
+    },
+    tries: { used: 1, limit: 2 },
+    work: work('repair', 'queued', 'Repair waiting for a node'),
+  }),
+  entry('j_11', 'waiting', {
+    title: 'Name the nodes in alerts',
+    reason: lost,
+    tries: { used: 2, limit: 3 },
+    retryAt: now + 42000,
+  }),
+  entry('j_18', 'waiting', {
+    title: 'Count the open requests',
+    reason: `${died}. Retrying.`,
+    tries: { used: 2, limit: 3 },
+    retryAt: now + 42000,
+  }),
+  entry('j_12', 'waiting', { title: 'Translate the dates', queuedBehind: 2 }),
+  entry('j_13', 'waiting', { title: 'Shorten the tooltips', queuedBehind: 3 }),
+];
+const all = [...moving, ...fixes, ...stuck];
+
+/** @param {{entries:any[],extra?:object}} props - Queue that answers its switch */
+function Queue({ entries, extra }) {
+  const [automatic, setAutomatic] = useState(true);
+  return html`<${MergeList}
+    projects=${[{ id: 'project', name: 'Dashboard', sourceKind: 'git', source: 'https://github.com/example/dashboard' }]}
+    resource=${{
+      data: [lane(entries, { automatic, ...extra })],
+      reload: async () => setAutomatic(value => !value),
+    }}
+  />`;
+}
+
+/** @type {import('@storybook/preact-vite').Meta<typeof MergeHead>} */
+export default {
+  title: 'Pages/MergeQueueWork',
+  component: MergeHead,
+  beforeEach: ({ parameters, canvasElement }) =>
+    openQueue(canvasElement, parameters.entries ?? all, parameters.query),
+  render: (_, { parameters }) =>
+    html`<${Queue}
+      entries=${parameters.entries ?? all}
+      extra=${parameters.extra}
+    />`,
+};
+
+/** @param {ReturnType<typeof within>} canvas - Story
+ * @param {string} title - Row
+ * @returns {ReturnType<typeof within>} That row, found by its header */
+const row = (canvas, title) =>
+  within(canvas.getByRole('row', { name: new RegExp(title) }));
+
+/** @type {StoryObj} */
+export const Fixes = {
+  parameters: { entries: fixes, query: '&state=failed' },
+  play: async ({ canvas, canvasElement }) => {
+    const running = row(canvas, 'Filter jobs by label');
+    await expect(
+      running.getByRole('link', { name: 'Fix running, 4 min' })
+    ).toHaveAttribute('href', expect.stringContaining('/jobs/j_fix'));
+    await expect(running.getByText('Try 2 of 4')).toBeVisible();
+    await expect(
+      running.getByText('Conflicts with the target branch in CHANGELOG.md.')
+    ).toBeVisible();
+    // The server refuses it while the fix may still land.
+    await expect(running.queryByRole('button', { name: /^Retry/ })).toBeNull();
+    const waiting = row(canvas, 'Show build times');
+    await expect(
+      waiting.getByRole('link', { name: 'Fix waiting for a node' })
+    ).toBeVisible();
+    await expect(waiting.getByText(lost)).toBeVisible();
+    await expect(canvas.queryByText(/Queue a fix/)).toBeNull();
+    const failed = row(canvas, 'Remember the last tab');
+    await expect(
+      failed.getByRole('link', { name: 'Fix failed' })
+    ).toBeVisible();
+    await expect(
+      failed.getByRole('button', { name: 'Retry Remember the last tab' })
+    ).toBeVisible();
+    for (const title of ['Copy the job link', 'Wrap long branch names']) {
+      await expect(
+        row(canvas, title).queryByRole('button', { name: /^Retry/ })
+      ).toBeNull();
+    }
+    await expectNoOverflow(canvasElement);
+  },
+};
+
+/** @type {StoryObj} */
+export const NeedsPerson = {
+  parameters: { entries: stuck, query: '&state=failed' },
+  play: async ({ canvas, canvasElement }) => {
+    for (const text of [
+      'oxfmt is not installed in the check job. Add an install step before it, then retry.',
+      'Check 1 already fails on the target branch. Fix it there, then retry.',
+      'build-1 lost its connection. Check the node, then retry.',
+      `${died}. The node may have restarted or run out of memory. Check it, then retry.`,
+      'git fetch failed: fatal: the remote end hung up unexpectedly. Retry when the Git host answers again.',
+    ]) {
+      await expect(canvas.getByText(text)).toBeVisible();
+    }
+    await expect(canvas.queryByText(/Queue a fix|Open its log/)).toBeNull();
+    await expect(
+      canvas.getAllByRole('button', { name: /^Retry (?!all)/ })
+    ).toHaveLength(stuck.length);
+    await expectNoOverflow(canvasElement);
+  },
+};
+
+/** @type {StoryObj} */
+export const Moving = {
+  parameters: { entries: moving },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByRole('link', { name: 'Checks running, 12 min' })
+    ).toBeVisible();
+    await expect(canvas.queryByText('Running checks')).toBeNull();
+    await expect(canvas.getByText('New failures in checks 1')).toBeVisible();
+    await expect(
+      canvas.getAllByText(/^Try 2 of 3 · next in \d+ s$/)
+    ).toHaveLength(2);
+    await expect(canvas.getByText(lost)).toBeVisible();
+    await expect(canvas.getByText(`${died}. Retrying.`)).toBeVisible();
+    await expectNoOverflow(canvasElement);
+  },
+};
+
+export const Everything = {};
+
+/** @type {StoryObj} */
+export const Switch = {
+  parameters: { entries: moving },
+  play: async ({ canvas }) => {
+    const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
+    try {
+      const toggle = canvas.getByRole('switch', {
+        name: 'Queue reviewed work',
+      });
+      await expect(toggle).toBeChecked();
+      await expect(canvas.getByText('On')).toBeVisible();
+      await userEvent.click(canvas.getByText('Queue reviewed work'));
+      await waitFor(() => expect(toggle).not.toBeChecked());
+      await expect(canvas.getByText('Off')).toBeVisible();
+      await expect(post).toHaveBeenCalledTimes(1);
+      await expect(post.mock.calls[0][1]).toMatchObject({
+        action: 'manual',
+        id: 'project',
+        base: 'main',
+      });
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj} */
+export const Empty = {
+  parameters: { entries: [], extra: { automatic: false } },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByText(/^Turn on “Queue reviewed work”/)
+    ).toBeVisible();
+    await expect(canvasElement.querySelector('button.primary')).toBeNull();
+  },
+};
+
+/** @type {StoryObj} */
+export const Paused = {
+  parameters: {
+    entries: moving,
+    extra: { paused: true, pauseReason: 'Base checks failed' },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: 'Resume' })).toBeVisible();
+  },
+};
+
+/** Arrow keys on the handle move its entry among the waiting ones.
+ * @type {StoryObj} */
+export const Reorder = {
+  parameters: { entries: moving },
+  play: async ({ canvas, canvasElement }) => {
+    const name = 'Move Translate the dates, 3 of 4';
+    const handle = canvas.queryByRole('button', { name });
+    if (!handle) {
+      // Phones move entries in the menu of the row.
+      await expect(
+        canvasElement.querySelector('.merge-lane')?.clientWidth
+      ).toBeLessThan(740);
+      return;
+    }
+    const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
+    try {
+      handle.focus();
+      await userEvent.keyboard('{ArrowDown}');
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      await expect(post.mock.calls[0][1]).toMatchObject({
+        action: 'down',
+        id: 'j_12',
+      });
+      await waitFor(() => expect(document.activeElement).toBe(handle));
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+/** What waits for its fix is left out, and without anything else the button
+ * goes.
+ * @type {StoryObj} */
+export const RetryAllCounts = {
+  parameters: { entries: fixes, query: '&state=failed' },
+  decorators: [story => html`${story()}<${ConfirmHost} />`],
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText('6 failed entries')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Retry all' }));
+    const screen = within(canvasElement.ownerDocument.body);
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Retry 1 failed entry?',
+    });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+  },
+};
+
+/** @type {StoryObj} */
+export const NothingToRetry = {
+  parameters: { entries: [fixes[0], fixes[5]], query: '&state=failed' },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.queryByRole('button', { name: 'Retry all' })
+    ).toBeNull();
+    await expect(
+      canvas.getByRole('button', { name: 'Remove all failed' })
+    ).toBeVisible();
+  },
+};

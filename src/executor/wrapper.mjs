@@ -11,6 +11,7 @@ import {
   writeJsonAtomic,
 } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { runCommand } from '#core/process.mjs';
 import { getProvider, listProviders } from '#providers/registry.mjs';
 import {
   newestWindows,
@@ -19,20 +20,22 @@ import {
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
-import { checkOutput } from './check-output.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
+import { withoutDebugSignal } from './debug-signal.mjs';
 import { configurationFailure } from './failure.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 import { gitConfigEnv, workspaceConfig } from './git.mjs';
 import { jobEnvironment } from './job-environment.mjs';
-import { clearScratch, shareAccount } from './job-files.mjs';
+import { clearScratch, shareAccount, signStatus } from './job-files.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
 import { tendLogin } from './review-account.mjs';
-import { exportReview } from './review-export.mjs';
+import { exportReview, settleExport } from './review-export.mjs';
+import { freshHome } from './review-home.mjs';
 import { attemptScratch, clearReviews } from './review-scratch.mjs';
+import { runChecks } from './run-checks.mjs';
 import { finishGate } from './run-gate.mjs';
-import { sandboxedCommand } from './sandbox-probe.mjs';
+import { sandboxedCommand, socketFolders } from './sandbox-probe.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { setupInvocation } from './setup-invocation.mjs';
 import { createSupervisor } from './supervisor.mjs';
@@ -45,6 +48,7 @@ import { collectJobOutput, describeExit } from './wrapper-usage.mjs';
  *   AgentIo,
  *   ChildExit,
  *   ChildrenEnd,
+ *   CollectedOutput,
  *   JobStatus,
  *   LaunchSpec,
  *   OutputCollector,
@@ -71,6 +75,24 @@ export const readResultFile = async path => {
   } catch {
     return '';
   }
+};
+
+/**
+ * The result an agent wrote to its result file, as Codex does with its last
+ * message. A review is not told of this file, so whatever is in it is not its
+ * report. With an agent user, the message is taken from the agent's output,
+ * which only its wrapper reads.
+ *
+ * @param {WrapperRun} run - The launch
+ * @param {CollectedOutput} output - What the agent's output held
+ * @returns {string | Promise<string>} The text, empty when it wrote none
+ */
+const reportFile = ({ spec, files }, { lastText }) => {
+  if (!spec.shared) {
+    return spec.review ? '' : readResultFile(files.result);
+  }
+
+  return spec.args.includes(files.result) ? lastText : '';
 };
 
 /**
@@ -191,14 +213,29 @@ const writeAgentPid = async (run, child) => {
 const runAgent = async (run, supervisor, io) => {
   /** @type {Promise<void> | undefined} */
   let pidWrite;
+  // A run that fails before its agent starts must not wait for this.
   const timeout = setTimeout(
     () => supervisor.stop('timeout'),
     run.spec.timeoutMs
-  );
+  ).unref();
   const { review, command, args } = run.spec;
-  const roots = [run.files.scratch];
-  const agent = { command, args };
-  const boxed = await sandboxedCommand(roots, agent, run.env, Boolean(review));
+  /** @param {{ command: string, args: string[] }} invocation - Program for the agent's place */
+  const box = invocation =>
+    sandboxedCommand([run.files.scratch], invocation, run.env, {
+      enabled: Boolean(review),
+      hidden: run.hidden,
+    });
+  const agent = await withoutDebugSignal(
+    { command, args },
+    run.env,
+    async probe => {
+      const boxed = await box(probe);
+      const place = { cwd: run.spec.cwd, env: run.env };
+
+      return runCommand(boxed.command, boxed.args, place);
+    }
+  );
+  const boxed = await box(agent);
   const exit = await supervisor.run(
     boxed.command,
     boxed.args,
@@ -209,6 +246,9 @@ const runAgent = async (run, supervisor, io) => {
     },
     child => {
       pidWrite = writeAgentPid(run, child);
+      // Awaited once the agent has ended. An agent without its record is stopped
+      // at once, because the daemon could not do it.
+      void pidWrite.catch(() => supervisor.kill());
       child.stdout?.on('data', (/** @type {Buffer} */ chunk) => {
         if (!io.output.errored) {
           io.output.write(chunk);
@@ -228,62 +268,30 @@ const runAgent = async (run, supervisor, io) => {
   return exit;
 };
 
-/** Runs checks with setup privileges and without a provider process.
- * @param {WrapperRun} run - Launch
- * @param {Supervisor} supervisor - Child controls
- * @param {AgentIo['output']} output - Job log */
-async function runChecks(run, supervisor, output) {
-  const { spec } = run;
-  if (spec.queueIntegration) {
-    return { code: 0, signal: null, spawnError: null };
-  }
-  /** @type {ChildExit} */
-  let exit = { code: null, signal: null, spawnError: null };
-  run.mergeReport = [];
-  const timer = setTimeout(() => supervisor.stop('timeout'), spec.timeoutMs);
+/**
+ * Runs the agent and the checks after it. A failure of the wrapper itself, on a
+ * full disk for example, becomes the job's error: without a status the daemon
+ * would only know that the wrapper is gone.
+ *
+ * @param {WrapperRun} run - The launch
+ * @param {Supervisor} supervisor - Runs them and stops them
+ * @param {AgentIo} io - The agent's streams and the collector of its stdout
+ * @returns {Promise<{ exit: ChildExit, setupError: string | null }>} How the
+ * agent ended, and why the run failed otherwise
+ */
+const runGated = async (run, supervisor, io) => {
   try {
-    for (const [command, ...args] of spec.checks ?? []) {
-      const report = checkOutput();
-      output.write(`${JSON.stringify([command, ...args])}\n`);
-      exit = await supervisor.run(
-        command,
-        args,
-        {
-          cwd: spec.cwd,
-          env: {
-            ...Object.fromEntries(
-              Object.entries(run.env).filter(([name]) =>
-                spec.checksEnv?.includes(name)
-              )
-            ),
-            ...gitConfigEnv(workspaceConfig(spec.workspaceRoot)),
-          },
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-        child => {
-          for (const stream of [child.stdout, child.stderr]) {
-            stream?.on('data', (/** @type {Buffer} */ chunk) => {
-              if (stream === child.stdout) {
-                report.output(chunk);
-              } else {
-                report.error(chunk);
-              }
-              output.write(chunk);
-            });
-          }
-        }
-      );
-      if (exit.code === null || supervisor.reason !== 'exit') {
-        break;
-      }
-      run.mergeReport.push(report.result(exit.code));
-      exit = { ...exit, code: 0 };
-    }
-  } finally {
-    clearTimeout(timer);
+    const ended = await finishGate(run, supervisor, io, runAgent);
+
+    return ended;
+  } catch (error) {
+    return {
+      exit: { code: null, signal: null, spawnError: null },
+      setupError: `could not run the agent: ${/** @type {Error} */ (error).message}`,
+    };
   }
-  return exit;
-}
+};
+
 /** @param {ChildExit} exit - Provider result
  * @param {Supervisor} supervisor - Child lifecycle */
 const canRunHooks = (exit, supervisor) =>
@@ -336,6 +344,8 @@ const runChildren = async (run, collector) => {
       setupError = await runSetup(run, supervisor);
     }
     if (!setupError) {
+      await settleExport(run);
+      await freshHome(run);
       saveLogin = await tendLogin(run);
     }
   } catch (error) {
@@ -346,10 +356,10 @@ const runChildren = async (run, collector) => {
   let exit = { code: null, signal: null, spawnError: null };
   if (setupError === null && supervisor.reason === 'exit') {
     if (spec.checks) {
-      exit = await runChecks(run, supervisor, output);
+      exit = await runChecks(run, supervisor, { output, collector });
     } else {
       const io = { stdin, stderr, output, collector };
-      ({ exit, setupError } = await finishGate(run, supervisor, io, runAgent));
+      ({ exit, setupError } = await runGated(run, supervisor, io));
     }
   }
 
@@ -372,7 +382,8 @@ const runChildren = async (run, collector) => {
  * @returns {Promise<WrapperRun>} The launch
  */
 const startRun = async options => {
-  const files = createPaths(options.home).job(options.jobId);
+  const paths = createPaths(options.home);
+  const files = paths.job(options.jobId);
   const raw = await readJson(join(files.dir, LAUNCH_FILE), null);
   const spec = launchSpecSchema.parse(raw);
   if (spec.review) {
@@ -391,8 +402,9 @@ const startRun = async options => {
   const pidInfo = { pid: process.pid, startTime, attempt: spec.attempt };
   await writeJsonAtomic(files.pidfile, pidInfo, { mode });
   const env = jobEnvironment(options.env ?? process.env);
+  const hidden = await socketFolders(paths.run, env);
 
-  return { spec, files, mode, env, pidInfo, parseOutputLine, adapter };
+  return { spec, files, mode, env, pidInfo, parseOutputLine, adapter, hidden };
 };
 
 /**
@@ -403,8 +415,10 @@ const startRun = async options => {
  * atomically. The daemon only ever reads these files, so it can restart at any
  * time.
  *
- * @param {{ jobId: string, home: string, env?: NodeJS.ProcessEnv }} options
- * - The job, Vespiary's home, the agent env
+ * @param {{ jobId: string, home: string, env?: NodeJS.ProcessEnv,
+ * statusKey?: string }} options - The job, Vespiary's home, the agent env, and
+ * the key of the status. Only this process and the daemon have it: it goes into
+ * no file and no environment of the job
  * @returns {Promise<number>} The agent's exit code (1 when it could not run)
  */
 export const runExecWrapper = async options => {
@@ -424,7 +438,7 @@ export const runExecWrapper = async options => {
   // CLI wrote its files to.
   const written = await readWrittenWindows(run.adapter, run.env);
   const windows = newestWindows(output.windows, written);
-  const resultFile = await readResultFile(files.result);
+  const resultFile = await reportFile(run, output);
   if (!resultFile.trim() && output.finalText) {
     await writeFileAtomic(files.result, `${output.finalText}\n`, { mode });
   }
@@ -440,7 +454,10 @@ export const runExecWrapper = async options => {
         !ended.exit.configurationError &&
         !output.isError,
     }),
-    ...(run.mergeReport && { mergeReport: run.mergeReport }),
+    ...(run.mergeReport && {
+      mergeReport: run.mergeReport,
+      checkProblems: run.checkProblems,
+    }),
     ...resource,
     resultText: boundResultText(resultFile.trim() || output.finalText),
     ...(windows.length > 0 && { windows }),
@@ -452,7 +469,8 @@ export const runExecWrapper = async options => {
       await clearReviews(files.dir, run.spec.attempt);
     }
   } finally {
-    await writeJsonAtomic(files.status, status, { mode });
+    const signed = signStatus(status, options.statusKey);
+    await writeJsonAtomic(files.status, signed, { mode });
   }
   return ended.exit.code ?? 1;
 };

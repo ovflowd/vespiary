@@ -200,6 +200,7 @@ for (const driver of DRIVERS) {
       await t.services.nodes.register(node);
       const about = { kind: 'node', id: 'n1' };
       const hooks = await raise(t, 'hooks', about, { level: 'error' });
+      const unit = await raise(t, 'agent_unit', about, { level: 'error' });
       const disk = await raise(t, 'disk', about);
       let now = await outcomes(t);
       assert.equal(now[hooks], null);
@@ -208,6 +209,7 @@ for (const driver of DRIVERS) {
       const still = await raise(t, 'hooks', about, { level: 'error' });
       now = await outcomes(t);
       assert.equal(now[hooks], 'Checked again at start');
+      assert.equal(now[unit], 'Checked again at start');
       assert.equal(now[disk], null);
       assert.equal(now[still], null);
 

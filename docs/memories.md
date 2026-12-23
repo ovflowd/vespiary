@@ -6,7 +6,8 @@ projects you can access or **Mine** for personal notes. Each project note
 shows its project name. Use the **Project** filter to narrow the list to one
 project or choose **All projects** to see them together again.
 Search by text or add tags one at a time.
-Each card shows how many jobs used the note and when it was last used.
+Each card shows how many jobs used the note and when it was last used. A
+suggestion shows neither, because no job receives it yet.
 Archive a note to stop using it, and choose **Restore** under **Archived** to
 use it again.
 
@@ -66,6 +67,7 @@ vespiary memory export '{"scope":"shared"}' > notes.json
 vespiary memory import @notes.json
 vespiary memory list '{"status":"pending"}'
 vespiary memory approve '{"id":"mem_example","revision":"REVISION_FROM_LIST"}'
+vespiary memory merge '{"id":"mem_new","revision":"REVISION_FROM_LIST","into":{"id":"mem_old","revision":"REVISION_FROM_REPEATS"}}'
 vespiary memory history '{"id":"mem_example"}'
 vespiary memory restore '{"id":"mem_example","version":12}'
 ```
@@ -76,8 +78,9 @@ to `list` (optional search, tags, scope, projectId, status, limit and offset),
 milliseconds, plus projectId for projects), `export` or `import` (items array,
 up to 500 records per batch). Imports create copies. Supply an id for
 `update`, `pin` (pinned false to unpin), `archive`, `delete`, `approve`,
-`reject`, `history` or `restore`. `approve` also needs the `revision` that `list`
-shows for the note, so it accepts the text you read and nothing newer. Add a
+`reject`, `merge`, `history` or `restore`. `approve` also needs the `revision` that `list`
+shows for the note, so it accepts the text you read and nothing newer. `merge`
+needs it too, and in `into` the `id` and `revision` that `repeats` lists. Add a
 `version` from the history to restore that text, or leave it out to bring an
 archived note back. The CLI uses these action names too.
 
@@ -103,8 +106,9 @@ vespiary models ls
 ```
 
 Set `swarm.memoryEmbeddingModel` to another installed embedding model or
-`null` to disable embeddings. Vespiary checks the local Ollama inventory
-and weights before inference. It encrypts vectors with the text, refreshes
+`null` to disable embeddings. They stay off until Vespiary finds the model on
+an Ollama [it uses](providers.md#whose-server-is-used), and it checks the local
+inventory and weights before inference. It encrypts vectors with the text, refreshes
 them on edits and indexes up to 32 missing vectors per retrieval. A cosine
 similarity of at least 0.5 adds up to four points. A matching tag adds five
 and a matching word adds one. Pins always come first. Scored notes need a
@@ -123,6 +127,15 @@ the card. If the job edited it meanwhile, the card shows the new text first.
 At most 10 suggestions of one job wait at a time, and at most 100 in one place.
 Vespiary refuses a suggestion that repeats a note there. With
 `swarm.memoryTokens` at 0, jobs neither receive nor suggest notes.
+
+Jobs often learn the same thing. A card says so when its note shares most of
+its words with an earlier one in the same place. Choose **Merge** to put the
+note's title and text below the earlier note's text and add its tags. Nothing
+is left out, so shorten the merged note with **Edit** if it says something
+twice. It keeps the later expiry date, or none if either note had none.
+
+The merged note goes to **Archived**, also if it was still a suggestion. To
+undo a merge, restore it there and restore the earlier text from **History**.
 
 A job can receive its requester's notes from **Mine**, and its suggestions may
 repeat them. If you are an owner, only you see those suggestions until you

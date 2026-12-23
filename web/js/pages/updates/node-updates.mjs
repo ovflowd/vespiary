@@ -2,7 +2,8 @@ import { AdvisoryCheckFailed } from '../../components/advisories.mjs';
 import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
-import { Badge, Card, DataTable, Time } from '../../components/ui.mjs';
+import { RowCards } from '../../components/row-cards.mjs';
+import { Badge, Card, Time } from '../../components/ui.mjs';
 import {
   advisoryError,
   onlyDetailsMissing,
@@ -21,7 +22,11 @@ import {
   uncheckedItems,
 } from '../../lib/updates.mjs';
 import { SystemSection } from './system-updates.mjs';
-import { sharedPackageNotes, UpdateRow } from './update-rows.mjs';
+import {
+  sharedPackageNotes,
+  UPDATE_COLUMNS,
+  UpdateRow,
+} from './update-rows.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -33,6 +38,17 @@ const REQUEST_STATES = {
   waiting: 'waiting for jobs to finish',
   running: 'installing',
 };
+
+/**
+ * What an update installs, by the name its row has.
+ *
+ * @param {any} node - The node row of GET /updates
+ * @param {string} target - The component, e.g. `agent:claude`
+ * @returns {string} e.g. `Claude Code`, or the id when it is not listed
+ */
+const targetName = (node, target) =>
+  node.report?.items.find((/** @type {any} */ item) => item.id === target)
+    ?.label ?? target;
 
 /**
  * The pending update of a node, with a cancel button until it installs.
@@ -71,7 +87,7 @@ const PendingRequest = ({ node, reload }) => {
   const cancellable = request.state !== 'running' && !request.cancelling;
   const what = request.packages
     ? `System packages (${request.packages.map((/** @type {any} */ entry) => entry.name).join(', ')})`
-    : `${request.target} ${request.version}`;
+    : `${targetName(node, request.target)} ${request.version}`;
 
   // Not a live region: the detail changes while it waits and the page
   // reloads every few seconds, so screen readers would repeat it; the toasts
@@ -94,10 +110,11 @@ const PendingRequest = ({ node, reload }) => {
 /**
  * The outcome of the last update on a node.
  *
- * @param {{ last: any }} props - The outcome, or null
+ * @param {{ node: any }} props - The node row of GET /updates
  * @returns {Markup} The notice, or nothing
  */
-const LastResult = ({ last }) => {
+const LastResult = ({ node }) => {
+  const last = node.report?.last;
   if (!last) {
     return null;
   }
@@ -105,7 +122,7 @@ const LastResult = ({ last }) => {
   const text =
     last.target === SYSTEM_PACKAGES_TARGET
       ? `system packages: ${last.note ?? 'no change'}`
-      : `${last.target} ${last.from ?? '?'} → ${last.to ?? '?'}`;
+      : `${targetName(node, last.target)} ${last.from ?? '?'} → ${last.to ?? '?'}`;
   const note = last.target === SYSTEM_PACKAGES_TARGET ? null : last.note;
 
   // Not a live region: its relative time changes on every reload, and screen
@@ -210,7 +227,7 @@ export const AvailableUpdates = ({
   const nothing = items.length === 0 && (security || !hasSystemPackages(node));
 
   return html`<${PendingRequest} node=${node} reload=${reload} />
-    <${LastResult} last=${node.report?.last ?? null} />
+    <${LastResult} node=${node} />
     ${items.length > 0 ? html`<${UpdatesTable} node=${node} items=${items} reload=${reload} security=${security} />` : null}
     ${nothing ? html`<p>${security ? 'No known security advisories.' : upToDate(node)}</p>` : null}
     ${security ? null : html`<${SystemSection} node=${node} reload=${reload} />`}
@@ -228,10 +245,9 @@ export const AvailableUpdates = ({
  */
 const UpdatesTable = ({ node, items, reload, security }) => {
   const shared = sharedPackageNotes(items);
-  return html`<${DataTable}
+  return html`<${RowCards}
       caption=${`Updates for ${node.name}`}
-      class="table-wrap updates-table"
-      columns=${['Component', 'Version and status', 'Action']}
+      columns=${UPDATE_COLUMNS}
     >
       ${items.map(
         item =>
@@ -294,10 +310,9 @@ export const ComponentsTable = ({ node }) => {
   }
 
   const shared = sharedPackageNotes(node.report.items);
-  return html`<${DataTable}
+  return html`<${RowCards}
       caption=${`Components of ${node.name}`}
-      class="table-wrap updates-table"
-      columns=${['Component', 'Version and status', 'Action']}
+      columns=${UPDATE_COLUMNS}
     >
       ${node.report.items.map(
         (/** @type {any} */ item) =>

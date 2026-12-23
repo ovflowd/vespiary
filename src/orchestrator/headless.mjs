@@ -2,8 +2,9 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
-import { inputFailureCode } from '#core/process.mjs';
+import { inputFailureCode, npmEnv } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { withoutGroupWrite } from '#core/umask.mjs';
 import { refusedSignIn } from '#providers/sign-in-refusal.mjs';
 import {
   newestWindows,
@@ -257,14 +258,17 @@ const signedOut = ({ error, said, stderr }, provider, inputCode) =>
 /**
  * Record dispatch only once the invocation has a child process.
  * @param {Spawner} spawner - Starts the provider
- * @param {{command: string, args: string[], env: Record<string, string>}} invocation - Provider command
+ * @param {{command: string, args: string[], env: Record<string, string>, isolated?: boolean}} invocation - Provider command
  * @param {string} cwd - Provider working directory
  * @param {() => void} [onSubmit] - Records provider dispatch
  */
 const spawnTurn = (spawner, invocation, cwd, onSubmit) => {
-  const child = spawner(invocation.command, invocation.args, {
+  const { command, args, isolated } = invocation;
+  /** @type {[string, string[]]} */
+  const line = isolated ? withoutGroupWrite(command, args) : [command, args];
+  const child = spawner(...line, {
     cwd,
-    env: invocation.env,
+    env: npmEnv(invocation.env),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   if (child.pid !== undefined) {
@@ -286,6 +290,8 @@ const spawnTurn = (spawner, invocation, cwd, onSubmit) => {
  * {Pick<ProviderAdapter, 'parseOutputLine' | 'readUsageWindows'> & { id?: string }}
  * [options.adapter] - The provider: its stream parser, and where its CLI
  * writes usage windows
+ * @param {boolean} [options.isolated] - Whether jobs are in the daemon's group:
+ * they may read what the turn makes, and not change it
  * @param {LineParser} [options.parseLine] - A stream parser in place of the
  * adapter's
  * @param {string} options.cwd - The orchestrator's working directory
@@ -305,11 +311,12 @@ export const runHeadlessTurn = async ({
   prompt,
   timeoutMs,
   signal,
+  isolated,
   spawn: spawner = spawn,
   onUncertain,
   onSubmit,
 }) => {
-  const child = spawnTurn(spawner, invocation, cwd, onSubmit);
+  const child = spawnTurn(spawner, { ...invocation, isolated }, cwd, onSubmit);
   /** @type {TurnState} */
   const turn = {
     usage: createUsageAccumulator(),

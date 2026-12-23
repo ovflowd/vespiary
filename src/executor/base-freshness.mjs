@@ -1,9 +1,6 @@
-import { join } from 'node:path';
-
 import { conflict } from '#core/errors.mjs';
-import { readJson, writeFileAtomic } from '#core/fs.mjs';
 
-import { resolveBase } from './branches.mjs';
+import { resolveBase, resolveCommit } from './branches.mjs';
 import { openConflicts } from './conflict-hunks.mjs';
 import { isIntegration } from './integration-job.mjs';
 import {
@@ -11,16 +8,23 @@ import {
   confirmationFile,
   identity,
   loadMerge,
+  MERGE_FILE,
   mergeTree,
   objectId,
   protectIgnored,
+  readMerge,
   stageWork,
   UnresolvedMerge,
 } from './merge-work.mjs';
 import { prepareReview } from './review-base.mjs';
+import { hasChanges } from './stage-files.mjs';
+import { writeWorktreeFile } from './worktree-files.mjs';
+
+export { hasChanges } from './stage-files.mjs';
 
 /** @import {ExecJob,FinalizeInput,GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
 /** @import {Job} from '#services/types.d.ts' */
+/** @import {MergeState} from './merge-work.mjs' */
 /** @typedef {Job & Pick<ExecJob,'checkedLater'>} CheckedJob */
 
 /** Legacy reviews with no recoverable source have no known target.
@@ -50,9 +54,13 @@ async function currentTarget(context, workspace, job) {
   if (baseRef === undefined) {
     return null;
   }
+  const recorded =
+    job.kind === 'review' ? job.metadata?.reviewBase : workspace.baseCommit;
+  const start = [recorded, baseRef].find(value => objectId.test(value));
   return resolveBase(context, workspace.repoDir, {
     baseRef,
     remote: workspace.remote,
+    start: start ?? null,
   });
 }
 
@@ -163,12 +171,17 @@ export async function integrateBase(context, workspace, job, auth) {
     }
     // A review that only names a branch compares it with the default branch.
     // Without one, there is nothing more to load.
-    await loadMerge(
-      context,
-      workspace,
-      ['refs/remotes/origin/HEAD', 'HEAD'],
-      auth
-    ).catch(() => {});
+    let main = null;
+    if (workspace.repoDir) {
+      main = await resolveCommit(
+        context,
+        workspace.repoDir,
+        'refs/remotes/origin/HEAD'
+      );
+    }
+    if (main) {
+      await loadMerge(context, workspace, [main, 'HEAD'], auth).catch(() => {});
+    }
     return workspace;
   }
   const base = await missingFromHead(context, workspace, job);
@@ -222,9 +235,7 @@ async function prepareMerge(
   if (!gitDir) {
     throw conflict('Missing worktree Git directory');
   }
-  const file = join(gitDir, 'vespiary-merge.json');
-  /** @type {MergeState|null} */
-  const saved = await readJson(file, null);
+  const saved = await readMerge(gitDir);
   let previous = pending?.trim();
   if (saved && !saved.complete) {
     await installMerge(context, options, gitDir, {
@@ -254,15 +265,13 @@ async function prepareMerge(
   }
   const merged = await mergeTree(context, options, ours, base);
   const state = { ...merged, ours, base, checkedOut: false, complete: false };
-  await writeFileAtomic(file, JSON.stringify(state));
+  await writeWorktreeFile(gitDir, MERGE_FILE, JSON.stringify(state));
   await installMerge(context, options, gitDir, {
     merged: state,
     resume: false,
   });
   return { target: base, conflicts: merged.entries.length > 0 };
 }
-
-/** @typedef {{tree:string,entries:string[],ours:string,base:string,checkedOut:boolean,complete:boolean}} MergeState */
 
 /** Resume at the last atomic index transition. Never check out a tree again
  * over an on-disk resolution after its conflict stages have been restored.
@@ -272,7 +281,6 @@ async function prepareMerge(
  * @param {{merged:MergeState,resume:boolean}} plan - Durable checkout plan */
 async function installMerge(context, options, gitDir, { merged, resume }) {
   const { base } = merged;
-  const file = join(gitDir, 'vespiary-merge.json');
   let index;
   if (resume) {
     const unmerged = await context.run(['ls-files', '-u'], options);
@@ -288,8 +296,9 @@ async function installMerge(context, options, gitDir, { merged, resume }) {
         options
       );
     }
-    await writeFileAtomic(
-      file,
+    await writeWorktreeFile(
+      gitDir,
+      MERGE_FILE,
       JSON.stringify({ ...merged, checkedOut: true })
     );
   }
@@ -313,11 +322,12 @@ async function installMerge(context, options, gitDir, { merged, resume }) {
   if (merged.entries.length) {
     await context.run(['update-ref', 'AUTO_MERGE', merged.tree], options);
   }
-  await writeFileAtomic(join(gitDir, 'MERGE_HEAD'), `${base}\n`, {
+  await writeWorktreeFile(gitDir, 'MERGE_HEAD', `${base}\n`, {
     mode: 0o644,
   });
-  await writeFileAtomic(
-    file,
+  await writeWorktreeFile(
+    gitDir,
+    MERGE_FILE,
     JSON.stringify({ ...merged, checkedOut: true, complete: true })
   );
 }
@@ -394,12 +404,12 @@ export async function stageResolution(context, workspace, jobId) {
  * @param {FinalizeInput} input - Completed job
  * @param {GitOptions} options - Checkout */
 export async function stageLeftovers(context, input, options) {
-  const status = await context.run(['status', '--porcelain'], options);
+  const changed = await hasChanges(context, options);
   const merge = await context.probe(
     ['rev-parse', '--verify', 'MERGE_HEAD'],
     options
   );
-  if (!status.trim() && !merge) {
+  if (!changed && !merge) {
     return false;
   }
 

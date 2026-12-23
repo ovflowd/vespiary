@@ -1,18 +1,13 @@
 import { resolve } from 'node:path';
 
-import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { invalid } from '#core/errors.mjs';
+import { isRoot } from '#core/owners.mjs';
 
 import { choice, examples, list } from '../arguments.mjs';
 import { completionScript } from '../completion.mjs';
 import { SHELLS } from '../constants.mjs';
 import { bind, optionPath } from '../context.mjs';
-import { installDesktop } from '../desktop.mjs';
-import { applyGpuPlan, stepCommand as gpuStepCommand } from '../gpu/apply.mjs';
-import { detectGpuHost } from '../gpu/detect.mjs';
-import { planGpuInstall } from '../gpu/plan.mjs';
-import { printGpu } from '../gpu/print.mjs';
-import { gpuTarget } from '../gpu/target.mjs';
+import { installDesktop, USER_INSTALL } from '../desktop.mjs';
 import { serviceConfig } from '../install-reviews.mjs';
 import {
   stepCommand,
@@ -34,7 +29,9 @@ import {
 } from '../runtime-installers.mjs';
 import { installService } from '../service.mjs';
 import { which } from '../system.mjs';
+import { installedConfig } from '../systemd.mjs';
 import { installTerms } from '../terms.mjs';
+import { registerInstallGpu } from './install-gpu.mjs';
 import { registerInstallRunners } from './install-runners.mjs';
 import { registerInstallSystemUpdates } from './install-system-updates.mjs';
 import { registerInstallTools } from './install-tools.mjs';
@@ -271,86 +268,6 @@ const registerInstallRuntime = (io, install) => {
 };
 
 /**
- * Detects the GPU and gives Docker containers access to it: runs what it may
- * and prints the rest, or prints the whole plan with `--print`.
- *
- * @param {CommandContext} ctx - The command context
- * @returns {Promise<void>}
- */
-const installGpu = async ctx => {
-  const { opts, io } = ctx;
-  const config = await loadBootstrapConfig({
-    env: io.env,
-    home: optionPath(ctx, 'home'),
-    configFile: optionPath(ctx, 'config'),
-  });
-  const host = await detectGpuHost({ env: io.env });
-  const target = await gpuTarget(host, {
-    user: opts.user ?? config.executor.agentUser,
-    docker: opts.docker,
-    labels: config.cluster.labels,
-    agentUser: config.executor.agentUser,
-    env: io.env,
-  });
-  const plan = planGpuInstall(host, target);
-  const isRoot = process.getuid?.() === 0;
-  if (opts.print) {
-    const context = { user: plan.user, isRoot };
-    const commands = plan.steps.map(step => gpuStepCommand(step, context));
-    ctx.out.result({ plan, commands }, data => {
-      for (const command of data.commands) {
-        ctx.out.line(command);
-      }
-    });
-
-    return;
-  }
-
-  const results = await applyGpuPlan(plan, { isRoot, env: io.env });
-  ctx.out.result({ plan, results }, data => printGpu(ctx, data));
-  if (results.some(result => result.status === 'failed')) {
-    throw new CliExit(1);
-  }
-};
-
-/**
- * Registers `vespiary install gpu`.
- *
- * @param {Io} io - The process streams and environment
- * @param {Command} install - The `install` command
- * @returns {void}
- */
-const registerInstallGpu = (io, install) => {
-  const command = install
-    .command('gpu')
-    .option(
-      '--user <name>',
-      'whose Docker gets the GPU (default: executor.agentUser, else you)'
-    )
-    .option(
-      '--docker <mode>',
-      'rootful or rootless (default: detected for you, rootful for another user)',
-      choice(['rootful', 'rootless'], 'mode')
-    )
-    .option('--print', 'only print what would run')
-    .option('--home <dir>', 'data directory (default: $VESPIARY_HOME)')
-    .option(
-      '--config <file>',
-      'bootstrap config file, when not $VESPIARY_HOME/config.yaml'
-    )
-    .option('--json', 'print JSON')
-    .description(
-      'give Docker containers the GPU (NVIDIA toolkit, AMD device access); root steps only as root, printed otherwise'
-    );
-
-  examples(command, [
-    'vespiary install gpu --print',
-    'sudo vespiary install gpu --user vespiary-agent --docker rootless',
-  ]);
-  bind(io, command, installGpu);
-};
-
-/**
  * Prints where the unit went and what is left to do.
  *
  * @param {CommandContext} ctx - The command context
@@ -362,22 +279,34 @@ const printService = ({ out, io, opts }, result) => {
     io.stdout.write(
       opts.print === 'socket' ? (result.socket?.unit ?? '') : result.unit
     );
+  } else {
+    if (result.socket) {
+      out.success(`${result.socket.path} ${result.socket.file}`);
+    }
 
-    return;
+    out.success(`${result.path} ${result.file}`);
+
+    if (result.systemctl?.ok) {
+      out.success(result.systemctl.steps.join(' && '));
+    }
   }
 
-  if (result.socket) {
-    out.success(`${result.socket.path} ${result.socket.file}`);
-  }
-
-  out.success(`${result.path} ${result.file}`);
-
-  if (result.systemctl?.ok) {
-    out.success(result.systemctl.steps.join(' && '));
-  }
-
+  // On stderr, since a printed unit often goes from stdout into its file.
   for (const hint of result.hints) {
     out.warn(hint);
+  }
+};
+
+/**
+ * Refuses a login service as root before its config is looked for, which is
+ * the user's.
+ *
+ * @param {Record<string, any>} opts - The command's options
+ * @returns {void}
+ */
+const assertLoginUser = ({ launchd, windows, print }) => {
+  if ((launchd || windows) && !print && isRoot()) {
+    throw invalid(USER_INSTALL);
   }
 };
 
@@ -398,13 +327,24 @@ const installUnit = async ctx => {
     throw invalid('--print takes service or socket');
   }
 
-  const system =
-    opts.systemdSystem || (!opts.systemdUser && process.getuid?.() === 0);
-  const config = await serviceConfig(ctx, system);
+  assertLoginUser(opts);
+
+  const system = opts.systemdSystem || (!opts.systemdUser && isRoot());
   if (opts.launchd || opts.windows) {
-    await installDesktop(ctx, config.home);
+    const desktop = await serviceConfig(ctx, system);
+    await installDesktop(ctx, desktop.home);
     return;
   }
+  const { env } = ctx.io;
+  const home = optionPath(ctx, 'home') ?? env.VESPIARY_HOME;
+  const installed = await installedConfig(
+    system ? 'system' : 'user',
+    env,
+    home
+  );
+  const file = opts.config ?? installed;
+  const target = { ...ctx, opts: { ...opts, config: file } };
+  const config = await serviceConfig(target, system);
   const result = await installService({
     settingsSeed: config.seed.settings,
     scope: system ? 'system' : 'user',
@@ -413,8 +353,8 @@ const installUnit = async ctx => {
     user: opts.user,
     home: config.home,
     listen: config.listen,
-    configFile: opts.config ? config.configFile : null,
-    env: ctx.io.env,
+    configFile: file ? config.configFile : null,
+    env,
   });
 
   if (opts.print === 'socket' && !result.socket) {
@@ -440,7 +380,10 @@ const registerInstallService = (io, install) => {
     .option('--windows', 'Windows logon task')
     .option('--systemd-user', 'user unit (default unless root)')
     .option('--systemd-system', 'a system unit (needs root)')
-    .option('--user <name>', 'system unit account (default: current user)')
+    .option(
+      '--user <name>',
+      "system unit account (default: the current user; as root the installed unit's, else the owner of --home)"
+    )
     .option(
       '--print [unit]',
       'print a unit instead of installing: service (default) or socket'
@@ -452,7 +395,7 @@ const registerInstallService = (io, install) => {
     )
     .option(
       '--config <file>',
-      'bootstrap config file, when not $VESPIARY_HOME/config.yaml'
+      "bootstrap config file, when not $VESPIARY_HOME/config.yaml (default: the installed unit's)"
     )
     .option('--json', 'print JSON')
     .description('install a systemd unit, LaunchAgent or Windows logon task');

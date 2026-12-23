@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import {
+  access,
   chmod,
   mkdir,
   mkdtempDisposable,
+  readdir,
   readFile,
   rm,
   stat,
@@ -55,6 +57,21 @@ async function fixture(t, path = 'change.txt') {
   }
   return { apply, command, baseCommit, mergeHead, root, reviewedBase };
 }
+
+it('neither records nor reuses resolutions', async t => {
+  const { apply, command, root, baseCommit } = await fixture(t);
+  await apply({ answers: ['target and incoming\n'] });
+  const recorded = join(root, '.git', 'rr-cache');
+  await assert.rejects(access(recorded), { code: 'ENOENT' });
+
+  // Earlier releases left the folder in every clone.
+  await mkdir(recorded);
+  command('reset', '-q', '--hard', baseCommit);
+  const again = await apply();
+  assert.equal(again.hunks[0].resolution, undefined);
+  const entries = await readdir(recorded);
+  assert.deepEqual(entries, []);
+});
 
 for (const mergeMethod of ['squash', 'keep', 'rebase']) {
   it(`bounds ${mergeMethod} repair to Git conflict hunks`, async t => {

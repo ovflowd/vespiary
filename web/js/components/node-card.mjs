@@ -1,6 +1,6 @@
-import { bytes, DASH, duration, pct } from '../lib/format.mjs';
+import { bytes, duration, pct } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { capacityLabel, nodeMetrics } from '../lib/node-stats.mjs';
+import { jobsText, nodeMetrics } from '../lib/node-stats.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { JobActions } from './job-actions.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
@@ -8,7 +8,7 @@ import { ListCard } from './list-card.mjs';
 import { JobModelButton } from './model-picker.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { JobTitle } from './truncated-text.mjs';
-import { TunnelBadge } from './tunnel-status.mjs';
+import { TunnelBadge, tunnelDropped } from './tunnel-status.mjs';
 import { Badge, Meter, Time } from './ui.mjs';
 
 /** @import { Markup, NodeMetrics } from '../types.d.ts' */
@@ -31,10 +31,6 @@ const usedOf = (used, total) =>
  * @returns {Markup} The percentage
  */
 const DiskDetail = ({ metrics }) => {
-  if (metrics.diskPct === null || metrics.diskPct === undefined) {
-    return DASH;
-  }
-
   const free =
     metrics.diskTotal && metrics.diskUsed !== null
       ? `${bytes(metrics.diskTotal - metrics.diskUsed)} free of ${bytes(metrics.diskTotal)}`
@@ -43,12 +39,36 @@ const DiskDetail = ({ metrics }) => {
 
   return where
     ? html`<${Tooltip} content=${where}>
-        <button type="button" class="meter-detail">
-          ${pct(metrics.diskPct)}
-        </button>
+        <span class="meter-detail">${pct(metrics.diskPct)}</span>
       <//>`
     : pct(metrics.diskPct);
 };
+
+/**
+ * The bars of what a node measures. One it does not report is left out.
+ *
+ * @param {{ metrics: NodeMetrics }} props - Its metrics
+ * @returns {Markup} The meters
+ */
+const NodeMeters = ({ metrics }) =>
+  [
+    {
+      label: metrics.cores ? `CPU (${metrics.cores} cores)` : 'CPU',
+      value: metrics.cpuPct,
+    },
+    {
+      label: 'Memory',
+      value: metrics.memPct,
+      detail: usedOf(metrics.memUsed, metrics.memTotal),
+    },
+    {
+      label: 'Disk',
+      value: metrics.diskPct,
+      detail: html`<${DiskDetail} metrics=${metrics} />`,
+    },
+  ]
+    .filter(({ value }) => typeof value === 'number')
+    .map(meter => html`<${Meter} key=${meter.label} ...${meter} />`);
 
 /**
  * Whether a node runs no jobs by design: an admin left `agents` out of its
@@ -84,25 +104,17 @@ const HealthBadge = ({ health }) => {
 };
 
 /**
- * A satellite's tunnel to the primary, when the primary reports one.
+ * Whether a node's lost tunnel is the news about it: one that is out of touch
+ * altogether says that instead.
  *
- * @param {{ tunnel: any, health: string }} props - The node's tunnel info
- * and health
- * @returns {Markup} The entry, or nothing for nodes without tunnels
+ * @param {any} node - The node
+ * @returns {boolean} True when it replaces "Online"
  */
-const TunnelEntry = ({ tunnel, health }) => {
-  if (!tunnel) {
-    return null;
-  }
-
-  return html`<${Entry} term="Tunnel"
-    ><${TunnelBadge} tunnel=${tunnel} health=${health}
-  /><//>`;
-};
+const tunnelDown = node => node.health !== 'stale' && tunnelDropped(node);
 
 /**
  * Leader, draining and reachability badges of a node, after any its page
- * adds.
+ * adds. A node whose tunnel is down says so instead of being online.
  *
  * @param {{ node: any, status?: Markup }} props - The node, and badges of
  * the page's own
@@ -113,52 +125,37 @@ const NodeBadges = ({ node, status }) =>
     ${status}
     ${node.leader ? html`<${Badge} tone="info" plain=${true}>Leader<//>` : null}
     ${node.draining ? html`<${Badge} tone="warn">Draining<//>` : null}
-    ${runsNoJobs(node) ? html`<${Badge} plain=${true} detail="No agents capability">No jobs<//>` : null}
-    <${HealthBadge} health=${node.health} />
+    ${runsNoJobs(node) ? html`<${Badge} plain=${true} detail="Agents are off on this node">No jobs<//>` : null}
+    ${tunnelDown(node) ? html`<${Badge} tone="warn" detail="Out of reach from here until its tunnel reconnects">Tunnel down<//>` : html`<${HealthBadge} health=${node.health} />`}
   </div>`;
 
 /**
- * Load, temperature, uptime, capacity and other facts of a node.
+ * What a node reports besides its meters: only what it knows.
  *
- * @param {{ node: any, metrics: NodeMetrics, running: number }} props - The
- * node, its metrics and how many jobs it holds
- * @returns {Markup} The key-value list
+ * @param {{ node: any, headed?: boolean }} props - The node, and whether a
+ * header above already says that its tunnel is down
+ * @returns {Markup} The entries of a key-value list
  */
-const NodeFacts = ({ node, metrics, running }) => {
-  const load = metrics.load.length
-    ? metrics.load
-        .map(value => (value === null ? DASH : value.toFixed(2)))
-        .join(' · ')
-    : DASH;
+export const NodeReadings = ({ node, headed }) => {
+  const metrics = nodeMetrics(node.stats);
+  const load = metrics.load.filter(value => value !== null);
 
-  return html`<${KeyValues} small=${true}>
-    <${Entry} term="Load">${load}<//>
-    <${Entry} term="Temperature"
-      >${metrics.tempC === null ? DASH : `${Math.round(metrics.tempC)} °C`}<//
-    >
-    <${Entry} term="Uptime"
-      >${metrics.uptimeSec === null ? DASH : duration(metrics.uptimeSec * 1000)}<//
-    >
-    ${
-      metrics.delayMs === null
-        ? null
-        : html`<${Entry} term="Response delay"
-            ><${Tooltip}
-              content=${`How long requests waited for the daemon over the last 10 seconds: ${metrics.delayMs} ms for the slowest 1%, ${metrics.delayMaxMs} ms at most.`}
-              ><button type="button" class="meter-detail">
-                ${metrics.delayMs} ms
-              </button><//
-            ><//
-          >`
-    }
-    <${Entry} term="Capacity"
-      >${runsNoJobs(node) && !node.jobCapacity ? '0, runs no agents' : capacityLabel(node)}<//
-    >
-    <${Entry} term="Running">${running}<//>
-    <${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>
-    <${TunnelEntry} tunnel=${node.tunnel} health=${node.health} />
-    ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}
-  <//>`;
+  return html`${load.length ? html`<${Entry} term="Load">${load.map(value => value.toFixed(2)).join(' · ')}<//>` : null}
+  ${metrics.tempC === null ? null : html`<${Entry} term="Temperature">${Math.round(metrics.tempC)} °C<//>`}
+  ${metrics.uptimeSec === null ? null : html`<${Entry} term="Uptime">${duration(metrics.uptimeSec * 1000)}<//>`}
+  ${
+    metrics.delayMs === null
+      ? null
+      : html`<${Entry} term="Response delay"
+          ><${Tooltip}
+            content=${`How long requests waited for the daemon over the last 10 seconds: ${metrics.delayMs} ms for the slowest 1%, ${metrics.delayMaxMs} ms at most.`}
+            ><span class="meter-detail">${metrics.delayMs} ms</span><//
+          ><//
+        >`
+  }
+  ${node.lastSeenAt ? html`<${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>` : null}
+  ${node.tunnel && !(headed && tunnelDown(node)) ? html`<${Entry} term="Tunnel"><${TunnelBadge} tunnel=${node.tunnel} health=${node.health} /><//>` : null}
+  ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}`;
 };
 
 /**
@@ -178,8 +175,10 @@ export const ActiveJobList = ({ jobs, label, reload }) => {
         html`<li key=${job.id} class="active-job small">
           <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
           <span class="muted"
-            ><${JobModelButton} key=${job.id} job=${job} reload=${reload} /> ·
-            ${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span
+            ><${JobModelButton} key=${job.id} job=${job} reload=${reload} />
+            <span class="nowrap"
+              >${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span
+            ></span
           >
           ${reload ? html`<${JobActions} job=${job} reload=${reload} />` : null}
         </li>`
@@ -194,12 +193,13 @@ export const ActiveJobList = ({ jobs, label, reload }) => {
  * each child one more, so that in a `.node-grid` the same sections of the
  * cards in a row line up.
  *
- * @param {{ node: any, reload?: () => void, status?: Markup, children?: Markup }} props - The
- * node, badges of the page's own for its header, and the sections below the
- * stats (chart, capabilities, actions)
+ * @param {{ node: any, brief?: boolean, reload?: () => void, status?: Markup, children?: Markup }} props - The
+ * node, `brief` for its state, meters and number of jobs only, badges of the
+ * page's own for its header, and the sections below the stats (chart,
+ * capabilities, actions)
  * @returns {Markup} The card
  */
-export const NodeCard = ({ node, reload, status, children }) => {
+export const NodeCard = ({ node, brief, reload, status, children }) => {
   const metrics = nodeMetrics(node.stats);
   /** @type {any[]} */
   const jobs = node.jobs ?? [];
@@ -219,23 +219,13 @@ export const NodeCard = ({ node, reload, status, children }) => {
     <div class="stack node-card-stats">
       ${typeof node.stats?.memoryWarning === 'string' ? html`<p role="alert">${node.stats.memoryWarning}</p>` : null}
       ${typeof node.stats?.eventLoop?.cause === 'string' ? html`<p role="alert">Slow to respond. ${node.stats.eventLoop.cause}</p>` : null}
-      <${Meter}
-        label=${metrics.cores ? `CPU (${metrics.cores} cores)` : 'CPU'}
-        value=${metrics.cpuPct}
-      />
-      <${Meter}
-        label="Memory"
-        value=${metrics.memPct}
-        detail=${usedOf(metrics.memUsed, metrics.memTotal)}
-      />
-      <${Meter}
-        label="Disk"
-        value=${metrics.diskPct}
-        detail=${html`<${DiskDetail} metrics=${metrics} />`}
-      />
-      <${NodeFacts} node=${node} metrics=${metrics} running=${jobs.length} />
+      <${NodeMeters} metrics=${metrics} />
+      <${KeyValues} small>
+        <${Entry} term="Jobs">${jobsText(node, jobs.length)}<//>
+        ${brief ? null : html`<${NodeReadings} node=${node} headed />`}
+      <//>
       ${
-        jobs.length
+        jobs.length && !brief
           ? html`<${ListCard} title="Running jobs" count=${jobs.length}>
               <${ActiveJobList}
                 label=${`Jobs on ${node.name}`}

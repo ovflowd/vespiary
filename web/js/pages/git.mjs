@@ -1,7 +1,8 @@
 import { useEffect } from 'preact/hooks';
 
+import { CliCommands } from '../components/cli-commands.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
-import { ErrorNotice } from '../components/ui.mjs';
+import { ErrorNotice, SectionHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -22,6 +23,19 @@ export const TABS = [
   { id: 'signing', label: 'Commit signing' },
   { id: 'projects', label: 'Repositories' },
 ];
+
+/** The CLI's way to do what each tab does. */
+const COMMANDS = /** @type {Record<string, string[]>} */ ({
+  accounts: ['vespiary git accounts add work --host github.com --from-gh'],
+  profiles: [
+    "vespiary git profiles add bot --user-name 'Bot' --email bot@example.com --signing ssh --default",
+  ],
+  signing: ['vespiary signer status'],
+  projects: [
+    'vespiary git map ls',
+    'vespiary git map set web --account work --profile bot',
+  ],
+});
 
 /** The panel of each tab. */
 const PANELS = /** @type {Record<string, (props: any) => Markup>} */ ({
@@ -65,11 +79,13 @@ export const GitPanel = () => {
   const Panel = PANELS[tab] ?? AccountsPanel;
 
   return html`<div class="stack">
-    <p class="muted">
-      How agents reach your git hosts, who their commits are from and how
-      they're signed. The daemon uses git host credentials for repository access
-      and signs commits for jobs.
-    </p>
+    <${SectionHeader}
+      description="The daemon uses these to access repositories and to sign the commits of jobs."
+    >
+      <${CliCommands}
+        commands=${['vespiary git doctor', ...(COMMANDS[tab] ?? [])]}
+      />
+    <//>
     <${ErrorNotice} error=${git.error} retry=${git.reload} />
     <${ChecksPanel} data=${git.data} reload=${git.reload} />
     <${Tabs}

@@ -103,7 +103,6 @@ export const ChecksPanel = ({ data, reload }) => {
   return html`<${ChecksCard}
     id="git-checks"
     label="Git checks"
-    commands=${['vespiary git doctor']}
     checks=${checks}
     checkedAt=${records.length ? Math.max(...records.map(record => record.at)) : doctor.data?.at}
     error=${doctor.error}

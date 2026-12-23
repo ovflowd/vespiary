@@ -3,6 +3,14 @@ import { describe, it } from 'node:test';
 
 import { defaultSettings } from '#config/settings.mjs';
 import { createMlxAdapter } from '#providers/local/index.mjs';
+import {
+  createExecutorHarness,
+  createSourceRepo,
+  FAKE_AGENT,
+  waitForState,
+} from '#test/executor.mjs';
+import { createModelServer } from '#test/model-server.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { PermanentJobError } from '../errors.mjs';
 import { nodeAvailability, providerLimits } from '../leasing.mjs';
@@ -141,3 +149,64 @@ describe('local model routing', () => {
     );
   });
 });
+
+for (const [when, gone] of /** @type {const} */ ([
+  ['before a job is prepared', 'enqueue'],
+  ['while a job is prepared', 'prepare'],
+])) {
+  it(`starts no local-model job when its model server goes away ${when}, and keeps the job for later`, async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const server = await createModelServer();
+    await h.services.settings.update('providers', {
+      ollama: { url: server.url, model: 'm', command: process.execPath },
+      opencode: { command: FAKE_AGENT },
+    });
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'path',
+      source,
+    });
+    await executor.start();
+    // The node has seen the server by now, so only a look at launch can tell.
+    await waitUntil(() => server.requests.length > 0, { what: 'detection' });
+    // The prompt is written after the clone, one of the last steps.
+    const context = t.mock.method(h.services.memories, 'context', async () => {
+      if (gone === 'prepare') {
+        await server[Symbol.asyncDispose]();
+      }
+
+      return '';
+    });
+    if (gone === 'enqueue') {
+      await server[Symbol.asyncDispose]();
+    }
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'Private',
+        prompt: 'x',
+        provider: 'ollama',
+        maxAttempts: 1,
+      },
+      { by: 'test' }
+    );
+    const ended = await waitForState(h.services, job.id, [
+      'running',
+      'failed',
+      'parked',
+      'succeeded',
+    ]);
+
+    assert.equal(ended.state, 'parked');
+    assert.equal(ended.error, `nothing answers at ${server.url}`);
+    assert.deepEqual(h.eventsOf('job.started'), []);
+    assert.equal(context.mock.callCount(), gone === 'prepare' ? 1 : 0);
+  });
+}

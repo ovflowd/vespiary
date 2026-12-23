@@ -7,7 +7,7 @@ import {
 } from '#config/sections/capacity.mjs';
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { launchLimits } from '#executor/controls.mjs';
-import { RESULT_TEXT_MAX } from '#services/constants.mjs';
+import { FAILURE_KINDS, RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { sampleSchema } from '#services/samples.mjs';
 import { usageSchema } from '#services/usage.mjs';
 
@@ -93,6 +93,11 @@ export const failBody = z.strictObject({
   ...leaseRef,
   attempt: runningBody.shape.attempt,
   error: z.string().min(1).max(4000),
+  // A newer node may know more kinds. The text still says what happened.
+  kind: z.preprocess(
+    kind => FAILURE_KINDS.find(known => known === kind),
+    z.enum(FAILURE_KINDS).optional()
+  ),
   baseMoved: z.boolean().optional(),
   modelRejected: z.boolean().optional(),
   retryable: z.boolean().optional(),

@@ -8,7 +8,7 @@ import { Shell } from '../layout.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
 import { SideSheet } from '../side-sheet.mjs';
 import { notificationCanvas } from './notification-canvas.mjs';
-import { expectSheetAlignment, expectSheetContrast } from './sheet-surface.mjs';
+import { expectSheetAlignment } from './sheet-surface.mjs';
 
 const items = Array.from({ length: 50 }, (_, i) => ({
   key: String(i),
@@ -196,7 +196,7 @@ const alerts = items.slice(0, 32).map((row, i) => ({
   read: false,
   path: '/updates',
   title: `UBUNTU-CVE-2026-1234567-${i}`,
-  detail: 'vespiary-job-3 · Ubuntu 24.04',
+  detail: 'build-3 · Ubuntu 24.04',
 }));
 
 /** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
@@ -207,7 +207,7 @@ export const GroupedAlerts = {
     const group = {
       ...alerts[0],
       key: 'group',
-      summary: '32 security alerts on vespiary-job-3',
+      summary: '32 security alerts on build-3',
       occurrences: 32,
       history: alerts.slice(1),
     };
@@ -309,12 +309,24 @@ export const SheetWithCards = {
     await userEvent.click(
       canvas.getAllByRole('button', { name: /Notifications,/ })[0]
     );
-    const title = await canvas.findByText('Deployment finished');
-    const row = title.closest('.inbox-row');
-    if (!row) {
-      throw new Error('Expected an activity card');
+    const news = await canvas.findByRole('link', {
+      name: 'Deployment finished',
+    });
+    const row = news.closest('.inbox-row');
+    const list = canvas.getByRole('region', { name: 'Needs attention' });
+    const card = list.querySelector('.inbox-row');
+    if (!row || !card) {
+      throw new Error('Expected a line of news and a card');
     }
-    await expectSheetContrast(row);
+    // News is a line on the sheet. Only what needs a person is a card.
+    const line = getComputedStyle(row);
+    await expect(line.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    await expect(line.boxShadow).toBe('none');
+    await expect(row.querySelector('.button, .primary')).toBeNull();
+    await expect(card.querySelector('.button')).toBeVisible();
+    // One main button for each card would be many on a page.
+    await expect(card.querySelector('.primary')).toBeNull();
+    await expect(getComputedStyle(card).boxShadow).not.toBe('none');
   },
 };
 
@@ -326,7 +338,7 @@ const repeatedFailure = {
   detail: failureReason,
   state: 'failed',
   occurrences: 2,
-  summary: '2 job in the last hour',
+  summary: '2 jobs in the last hour',
   history: [{ ...parked[0], key: 'earlier', at: parked[0].at - 60000 }],
 };
 

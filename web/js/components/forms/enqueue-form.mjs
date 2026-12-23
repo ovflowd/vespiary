@@ -1,9 +1,9 @@
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
+import { jobDefaults } from '../../lib/default-model.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { inheritedEffort } from '../../lib/model-choices.mjs';
 import {
   jobRole,
   matchesLabels,
@@ -94,20 +94,12 @@ const placement = (nodes, labels, pin) => {
  * The optional fields of a job: agent, mode, priority and base ref.
  *
  * @param
- * {{ model:ReturnType<typeof useJobModel>, labels: string[], draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string>, node: ReturnType<typeof placement>, defaultEffort?: string }}
- * props - Field values, a setter factory, the inline errors and the inherited
- * effort
+ * {{ model:ReturnType<typeof useJobModel>, labels: string[], draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string>, node: ReturnType<typeof placement>, preset: object }}
+ * props - Field values, a setter factory, the inline errors, and what the
+ * picker needs to name the defaults
  * @returns {Markup} The field grid
  */
-const JobOptions = ({
-  draft,
-  set,
-  errors,
-  labels,
-  node,
-  model,
-  defaultEffort,
-}) =>
+const JobOptions = ({ draft, set, errors, labels, node, model, preset }) =>
   html`<div class="form-grid">
     ${node.options.length > 1 ? html`<${SelectField} label="Node" value=${draft.nodeAffinity} onChange=${set('nodeAffinity')} options=${node.options} error=${node.error} />` : null}
     <${ModelPicker}
@@ -129,7 +121,7 @@ const JobOptions = ({
       labels=${labels}
       node=${draft.nodeAffinity}
       effort=${draft.effort}
-      defaultEffort=${defaultEffort}
+      ...${preset}
       onEffort=${set('effort')}
       onInput=${set('model')}
       error=${model.error || errors.model}
@@ -148,7 +140,7 @@ const JobOptions = ({
       max=${1000}
       value=${draft.priority}
       onInput=${set('priority')}
-      hint="Higher runs first (-1000 to 1000)."
+      hint="Larger numbers run first (-1000 to 1000)."
       error=${errors.priority}
     />
     <${TextField}
@@ -341,7 +333,7 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
   );
   const model = useJobModel(draft, nodes, requiredLabels, node.error);
   const form = useEnqueueSubmit(edits, onDone, projects, model.blocked);
-  return html`<form class="form" onSubmit=${form.onSubmit}>
+  return html`<form class="form enqueue-form" onSubmit=${form.onSubmit}>
     <${FormLock} busy=${form.busy}>
       <${JobBasics}
         projects=${projects}
@@ -356,7 +348,15 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
         labels=${requiredLabels}
         node=${node}
         model=${model}
-        defaultEffort=${inheritedEffort(swarm.data?.value, project?.providerOverrides, draft)}
+        preset=${{
+          inherited: swarm.data?.value?.provider,
+          defaults: jobDefaults(
+            draft,
+            swarm.data?.value,
+            project?.providerOverrides
+          ),
+          accountId: draft.account,
+        }}
         errors=${form.errors}
       />
       <${NodeFields} edits=${edits} />

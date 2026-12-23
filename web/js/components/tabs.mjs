@@ -31,18 +31,22 @@ const moveTo = (key, index, count, vertical) => {
 };
 
 /**
- * Marks the ends a tab list scrolls past, which the stylesheet fades out:
+ * Marks the ends a list scrolls past, which the stylesheet fades out:
  * `data-more` holds `start`, `end`, both or nothing.
  *
- * @param {HTMLElement} list - The tab list
+ * @param {HTMLElement} list - A tab list, or the sidebar's pages
+ * @param {boolean} [vertical] - Whether it scrolls up and down
  * @returns {void}
  */
-export const markOverflow = list => {
+export const markOverflow = (list, vertical) => {
+  const [from, shown, all] = vertical
+    ? [list.scrollTop, list.clientHeight, list.scrollHeight]
+    : [list.scrollLeft, list.clientWidth, list.scrollWidth];
   const more = [];
-  if (list.scrollLeft > 1) {
+  if (from > 1) {
     more.push('start');
   }
-  if (list.scrollLeft + list.clientWidth < list.scrollWidth - 1) {
+  if (from + shown < all - 1) {
     more.push('end');
   }
 
@@ -55,27 +59,69 @@ export const markOverflow = list => {
 };
 
 /**
- * Keeps a tab list's `data-more` current as it scrolls or resizes, and as
- * tabs come, go or change width. A ref callback, so the list needs no hooks.
+ * Scrolls a tab list sideways so that its selected tab shows whole. Only the
+ * list moves: `scrollIntoView` would scroll the page too.
+ *
+ * @param {Element} list - The tab list
+ * @returns {void}
+ */
+const revealSelected = list => {
+  const tab = list.querySelector('[aria-selected="true"]');
+  if (!tab) {
+    return;
+  }
+
+  const rect = list.getBoundingClientRect();
+  // Clear of the 2rem end fades. At the row's true ends the scroll stops
+  // short of that, and no fade is drawn there.
+  const fade =
+    2 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const shown = { left: rect.left + fade, right: rect.right - fade };
+  const box = tab.getBoundingClientRect();
+  // Whole pixels, so a fraction of the tab's edge is never left out. A tab
+  // wider than the row keeps its start in view: its name is what matters.
+  if (box.left < shown.left) {
+    list.scrollLeft -= Math.ceil(shown.left - box.left);
+  } else if (box.right > shown.right) {
+    list.scrollLeft += Math.floor(
+      Math.min(box.right - shown.right, box.left - shown.left)
+    );
+  }
+};
+
+/**
+ * Keeps the selected tab in view, also when it is another one or its width
+ * settles after the first paint, and a tab list's `data-more` current as it
+ * scrolls or resizes, and as tabs come, go or change width. A ref callback,
+ * so the list needs no hooks.
  *
  * @param {HTMLElement} list - The tab list
  * @returns {() => void} Stops watching it
  */
-const fadeEnds = list => {
+const followTabs = list => {
   /** Marks the ends the list scrolls past now. */
   const mark = () => markOverflow(list);
-  const resized = new ResizeObserver(mark);
+  /** Shows the selected tab whole after a change. */
+  const settle = () => {
+    revealSelected(list);
+    mark();
+  };
+  const resized = new ResizeObserver(settle);
   /** Watches the list and each of its tabs, and marks it now. */
   const watch = () => {
     resized.observe(list);
     for (const tab of list.children) {
       resized.observe(tab);
     }
-    mark();
+    settle();
   };
   const changed = new MutationObserver(watch);
   watch();
-  changed.observe(list, { childList: true });
+  changed.observe(list, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ['aria-selected'],
+  });
   list.addEventListener('scroll', mark, { passive: true });
 
   return () => {
@@ -261,6 +307,10 @@ const TabList = ({
 }) => {
   /** @param {KeyboardEvent} event - A key pressed on a tab */
   const onKeyDown = event => {
+    // Alt and an arrow is the browser's way back and forward.
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
     const index = tabs.findIndex(tab => tab.id === value);
     const next = moveTo(event.key, index, tabs.length, vertical);
     if (next === null) {
@@ -282,7 +332,7 @@ const TabList = ({
 
   return html`<div
     aria-orientation=${vertical ? 'vertical' : undefined}
-    ref=${primary || vertical ? undefined : fadeEnds}
+    ref=${primary || vertical ? undefined : followTabs}
     class="tabs"
     role="tablist"
     aria-label=${label}

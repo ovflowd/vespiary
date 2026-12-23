@@ -1,6 +1,4 @@
 import { html } from '../lib/html.mjs';
-import { CardActions } from './card-actions.mjs';
-import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { Badge, usePrefixedId } from './ui.mjs';
 
@@ -115,33 +113,23 @@ export const IntegrationCard = props =>
     : html`<${ArticleCard} ...${props} />`;
 
 /**
- * @typedef {object} EmptyCardProps
- * @property {string} group - The group, for its icon
- * @property {string} text - One line on what is missing
- * @property {string} label - The Connect button's accessible name, such as
- * `Connect a git host`
- * @property {() => void} onConnect - Opens what connects one
- */
-
-/**
- * A group with nothing in it yet, as a box in the group's grid: its icon, one
- * line, and Connect.
+ * A group with nothing in it yet, on one line: its icon, its name and Connect.
  *
- * @param {EmptyCardProps} props - The group, its line and the Connect action
- * @returns {Markup} The card
+ * @param {{ group: string, name: string, label: string, onConnect: () => void }} props
+ * - The group for its icon, its name, the button's accessible name, such as
+ * `Connect a git host`, and what connects one
+ * @returns {Markup} The box
  */
-export const EmptyIntegrationCard = ({ group, text, label, onConnect }) =>
-  html`<div class="card integration-card integration-empty">
-    <${IntegrationIcon} kind="" group=${group} />
-    <p class="integration-description">${text}</p>
-    <${CardActions}
-      leading=${html`<button
-        type="button"
-        class="small"
-        aria-label=${label}
-        onClick=${onConnect}
-      >
-        <${Icon} name="link" />Connect
-      </button>`}
-    />
+export const EmptyIntegrationCard = ({ group, name, label, onConnect }) =>
+  html`<div class="card integration-slot">
+    <${IntegrationIcon} kind="" group=${group} size="small" />
+    <strong>${name}</strong>
+    <button
+      type="button"
+      class="small"
+      aria-label=${label}
+      onClick=${onConnect}
+    >
+      Connect
+    </button>
   </div>`;

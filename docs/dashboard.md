@@ -4,7 +4,7 @@ The dashboard is served by the daemon at `/`, on the same port as the API. Sign-
 only. It updates live over server-sent events, works on a phone, and follows the system's light or
 dark theme unless you pick one. Use the terminal button in a page, card or dialog header to open
 **CLI commands** and copy a command ([cli.md](cli.md#the-dashboard-in-commands)). A status badge with a dotted underline has more to
-say: hover, focus or tap it to read it.
+say: hover over it or tap it. The keyboard reaches those that report a problem.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/overview-dark.png">
@@ -16,10 +16,13 @@ say: hover, focus or tap it to read it.
 Open the bell next to chat or press **Alt+N**. **Needs attention** shows pending decisions
 and urgent notices first. The bell counts unread notices in that section and displays a dot
 for unread **Activity**. Opening an item's link marks it read and takes you to the page
-where you can act. Pending approval and request notices clear when someone handles them.
+where you can act. Pending approval and request notices clear when someone handles them,
+and a failed job's when its work goes on: its review loop continues or is approved, or a
+rerun, retry or fix of the job runs or succeeds.
 A message you sent never appears here or in the Requests badge as something for you to do.
 
-Activity groups related updates under **Today**, **Yesterday** and **Earlier**.
+Activity holds the news: finished jobs, progress reports, available updates. Each is a line
+whose title is the link, grouped under **Today**, **Yesterday** and **Earlier**.
 Expand a group to see its updates. Search the feed or filter by kind and severity.
 Use **Mark all read**, or use an item's menu to mark it read or dismiss it.
 Activity is marked read after 24 hours. People see notices within their current
@@ -39,27 +42,27 @@ change with daylight saving time. You can let critical alerts through during qui
 
 ## Pages
 
-| Page         | What it is for                                                                                        |
-| ------------ | ----------------------------------------------------------------------------------------------------- |
-| Overview     | Job, request and approval counts, a live timeline, and what is left to set up                         |
-| Memory       | Notes that jobs receive, and suggestions to accept or discard ([memories.md](memories.md))            |
-| Follow-ups   | Defects that reviews left open, and what to do with them ([guide](review-convergence.md#follow-ups))  |
-| Queue        | Active jobs and a paged history, with every queue action ([below](#queue-and-jobs))                   |
-| Job          | One job's log, result, timeline, cost and resources ([below](#queue-and-jobs))                        |
-| Orchestrator | A tab per orchestrator (`#/orchestrator/<id>`): state, limits, controls, board and pane               |
-| Requests     | Requests from people and agents, who needs to reply, and conversation history ([below](#requests))    |
-| Approvals    | Pending approvals and the history of decisions ([below](#approvals))                                  |
-| Logs         | Every event and alert, and an owner's daemon errors and audit log, filtered and live ([below](#logs)) |
-| Usage        | Tokens and cost by day, provider, account, model, job, node or role, and usage limits                 |
-| Nodes        | Every node's health, capacity and capabilities, its own pages, and Add node ([below](#nodes))         |
-| Tunnel       | Local listener, satellites, traffic and recent connections ([below](#tunnel))                         |
-| Updates      | The updates available on every node, by node ([updates.md](updates.md))                               |
-| Projects     | Import and manage projects, file remotes and write-backs ([below](#projects))                         |
-| Integrations | Every connection to something outside ([below](#integrations))                                        |
-| People       | People, roles, permissions, identities, passkeys and invites ([below](#people-and-passkeys))          |
-| Settings     | Every settings section as a form from its schema, with tabs per group, reset and a search             |
-| Security     | Sessions, API tokens, the command gate and the audit log                                              |
-| Setup wizard | Owners during [initial setup](#first-sign-in) only                                                    |
+| Page         | What it is for                                                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Overview     | Job, request and approval counts, a live timeline, and what is left to set up                                                     |
+| Memory       | Notes that jobs receive, and suggestions to accept or discard ([memories.md](memories.md))                                        |
+| Follow-ups   | Defects that reviews left open, and what to do with them ([guide](review-convergence.md#follow-ups))                              |
+| Queue        | Active jobs and a paged history, with every queue action ([below](#queue-and-jobs))                                               |
+| Job          | One job's log, result, timeline, cost and resources ([below](#queue-and-jobs))                                                    |
+| Orchestrator | A tab per orchestrator (`#/orchestrator/<id>`): state, limits, controls, board and pane                                           |
+| Requests     | Requests from people and agents, who needs to reply, and conversation history ([below](#requests))                                |
+| Approvals    | Pending approvals and the history of decisions ([below](#approvals))                                                              |
+| Logs         | Every event and alert, and an owner's daemon errors and audit log, filtered and live ([below](#logs))                             |
+| Usage        | Tokens and cost by day, provider, account, model, job, node or role, and usage limits                                             |
+| Nodes        | Every node's health, capacity and capabilities, its own pages, and Add node ([below](#nodes))                                     |
+| Tunnel       | Local listener, satellites, traffic and recent connections ([below](#tunnel))                                                     |
+| Updates      | The updates available on every node, by node ([updates.md](updates.md))                                                           |
+| Projects     | Import and manage projects, file remotes and write-backs ([below](#projects))                                                     |
+| Integrations | Every connection to something outside ([below](#integrations))                                                                    |
+| People       | People, roles, permissions, identities, passkeys and invites ([below](#people-and-passkeys))                                      |
+| Settings     | Every settings section as a form, with tabs per group, reset and a search. The terminal button lists the command for each setting |
+| Security     | Sessions, API tokens, the command gate and the audit log                                                                          |
+| Setup wizard | Owners during [initial setup](#first-sign-in) only                                                                                |
 
 ### Chat
 
@@ -133,15 +136,21 @@ Short lists such as active jobs, nodes, projects, integration cards and settings
 everything together. Overview shows as many recent events as fit in the card, newest first. Choose
 **View all activity** to open Logs.
 
+On a phone the filters above a list fold behind **Filters**, whose number says how many apply, and
+the actions of a table row move into its menu. The buttons that show CLI commands are left out.
+
+A bulk change that can be undone says so in a message with **Undo** for 20 seconds, or longer while
+you point at it. Alt+Z moves the focus there.
+
 ## Alerts
 
 An alert closes by itself once it is no longer true. A node that comes back closes the alert that
 it stopped responding, a push closes the one about an unsaved branch, and an answer closes the one
-about a blocked job. The same goes for reviews that move on, reviewed work the merge queue took,
-merges that work after a retry, limits that reset and anything whose job, node, project or runner
-pool is gone. The alert that the orchestrator does not start closes once a session lasts a minute,
-or someone starts or stops it. The daemon checks after each event that can end an alert, and every
-minute. **History** says why each one is over.
+about a blocked job. The same goes for reviews that move on or whose work landed, reviewed work the
+merge queue took, merges that work after a retry, limits that reset and anything whose job, node,
+project or runner pool is gone. The alert that the orchestrator does not start closes once a session
+lasts a minute, or someone starts or stops it. The daemon checks after each event that can end an
+alert, and every minute. **History** says why each one is over.
 
 Repeats of an alert share one row with a count. Expand the title to see each time, review rounds or
 branches ready to land. Select a short commit hash’s copy button to copy the full hash. **Wake**
@@ -172,9 +181,14 @@ The Active tab lists running, queued and parked jobs. History lists finished job
 Both tabs search titles, prompts, job ids and branches. The address keeps the filters and search.
 Clear the search before clearing the queue, since that action affects all waiting jobs in scope.
 
+When waiting jobs cannot start, a notice on Overview and Queue says why. For a job that waits for
+one node it names both, with the step that helps: **Run on another node** when one could take it
+(`vespiary queue node <id> any`), or the commands that sign the agent in there. A job whose work
+is saved only on its node cannot leave it.
+
 You can queue a job, move one up, down, to the top or bottom (passing a job of another
 priority takes its priority), set its priority with **Priority** (a job above or below 0 has a
-**high** or **low** badge), and cancel, park, resume, retry or rerun it, clear the queue and delete
+**High** or **Low** flag), and cancel, park, resume, retry or rerun it, clear the queue and delete
 history.
 
 A job's page has its live log, stderr, the setup command's log and the result, its timeline, tokens and cost, CPU and memory,
@@ -222,11 +236,12 @@ view (`view=chat`) that hides the input box and status hints.
 
 ## Requests
 
-**Needs you**, **Orchestrator**, **Answered** and **Closed** show how many visible requests are
-in each group. Use **Waiting for** to see either pending queue or both. Each pending request
-shows its assignee and how long it has been waiting. The Requests badge and request
-notifications count only requests that need a human. Approval requests still use the approval
-card.
+**Waiting** lists every open request and **Needs you** those that need a human, each with a
+count. **Answered** and **Closed** hold the rest. Each pending request shows its assignee and how
+long it has been waiting. The Requests badge and request notifications count only requests that
+need a human. Approval requests still use the approval card. A phone shows the list or the open
+request, with **Back to requests** above it. Owners can choose **Close obsolete requests** in the
+menu beside **Message the orchestrator**.
 
 The orchestrator has one wake to answer, close or hand off each request. When a wake leaves
 requests pending, **Orchestrator is behind** shows the backlog and owners can use **Nudge**.
@@ -240,13 +255,16 @@ Vespiary labels automatic replies **Answered by Vespiary**. Owners can add
 
 ## Approvals
 
-Pending approvals come soonest to expire first, each with what is asked and who wrote it, what
-approving does, the project, job and node, and the deadline. A write back shows how many files it
+Pending approvals come soonest to expire first, each with what is asked, who asks and the
+deadline. **Details** adds who wrote the request, what approving does, the project, job and node,
+and the exact times to copy. A write back shows how many files it
 adds, changes, deletes and leaves out, and **View changes** opens its files and their diffs (see
 [Projects](#projects)). Approve (it asks first), Deny and Withdraw act on one.
 
 History loads 50 decisions at a time as you scroll. The decision filter and text search stay
 in the address and cover the whole history, including the displayed name of the approval kind.
+Vespiary's own kinds read as words. A kind the requester chose shows exactly as typed, pending
+or decided, so that it cannot pass for one of Vespiary's.
 `#/approvals?ref=<ref>` opens one approval on its own.
 
 ### Standing approvals and bulk approval
@@ -273,10 +291,10 @@ need an explicit choice.
 
 Logs lists what happened across the cluster, newest first: jobs, requests, approvals, the
 orchestrators, nodes and their tunnels, runners, sources, chat channels, alerts, janitor passes,
-the daemon's own errors and, for an owner, the audit log. Each row has its category, what happened,
-a one-line description (the whole of it on hover), a severity meter of one to three bars with
-its level in words, the node that wrote it and when. Click a row to open what it is about, such as
-the job.
+the daemon's own errors and, for an owner, the audit log. Each row has what happened, its category,
+a description of up to two lines, a severity meter of one to three bars with its level in words,
+the node that wrote it and when. Click a row to open what it is about, such as the job. **Details**,
+the button at its end, shows the event's code, the ids and every field.
 
 Filter by category with the chips, by the lowest severity (`info` by default, so job progress and
 other `debug` entries stay out), by text, project, node and time. The filters stay in the address,
@@ -286,11 +304,13 @@ for the next 100 entries. `vespiary logs` reads the same list ([cli.md](cli.md#l
 
 Someone limited to some projects sees only the events about those projects' jobs, approvals and
 their own requests, and nobody but an owner sees the daemon's errors and the audit log. On a phone
-the category and node columns are left out. What the log keeps and for how long
-is in [security.md](security.md#the-log).
+the description stands below the rest of its row, and category and node are only in the details.
+What the log keeps and for how long is in [security.md](security.md#the-log).
 
 In **Security → Audit log**, search actor, action or target across all entries. Filter by exact
-action or actor and by inclusive UTC dates. The filters stay in the address. Here, in Logs and
+action or actor and by inclusive UTC dates. The filters stay in the address. The table shows an
+action in words and its details show the code. The filter takes either. Select **Live** to pause
+and resume. Here, in Logs and
 in approval history, Tab reaches **Load older** for keyboard paging.
 
 ## Nodes
@@ -323,7 +343,7 @@ show the delay too.
 ## Tunnel
 
 Owners can open **Tunnel** below **Nodes** in the sidebar. The badge counts connected
-satellites. The dot is green while listening, amber for degraded service and grey when idle.
+satellites, and a warning sign beside it says that a tunnel needs attention.
 When satellites have joined or errors occur, the Nodes header also links here.
 
 On the primary, copy the endpoint, choose **Add a node** or open **Tunnel settings**.
@@ -365,15 +385,18 @@ items need attention, with the total on **Installed**.
 **Installed** (`#/integrations/installed`) groups connections, agent CLIs, local models, runner pools,
 MCP servers and skills. Search by name and choose a kind. Switch to **Marketplace** to keep
 that search while browsing new integrations. Filter inventory by status, updates or node.
-Choose **Connect** in an empty group or when no installations match your filters to browse
-Marketplace for that kind. **Clear filters** restores the full inventory.
-Choose **Installation** for shared connections and pins. **Manage** opens each kind's settings.
+Agent programs and models have one card each, with the nodes that have them. Kinds without a
+connection are listed under **Not connected yet**. Choose **Connect** there or when no
+installations match your filters to browse Marketplace for that kind. **Clear filters** restores
+the full inventory.
+Choose **Installation** for shared connections and pins. The gear on a card opens a menu
+that leads to the kind's section, signs in again and disconnects.
 
 Owners can open **Activity** to follow installation and removal events, failures, version changes
 and returns to previous pins. Activity survives audit cleanup. Scroll or choose **Load older
-activity** for earlier entries.
-A dash means no version was recorded. A pull request starts a download. Check Models for its
-progress and final status. The verified installation history preserves older hub receipts
+activity** for earlier entries. Each entry says what happened to what, who did it, and the versions
+when they were recorded. **Details**, the button at its end, shows the ids and every field.
+**Download requested** starts a model download. Check Models for its progress and final status. The verified installation history preserves older hub receipts
 independently of audit retention.
 
 **Marketplace** shows source and publisher information on each detail page. Review licenses,
@@ -399,25 +422,23 @@ The management pages cover these groups.
 - **File remotes:** SFTP, SCP and Samba servers.
 - **Runners:** runner pools of every kind on your nodes ([runners.md](runners.md)). **Add pool**
   (Claude Code, Codex, GitHub Actions) and **Configure** (size, label, MCP access, the kind's
-  options, its secret or GitHub credential); start, stop, drain, restart and remove; each pool's
-  slots, runners or instances and their live work, a GitHub pool's recent jobs, Codex sign-in and
-  pairing, and the runner checks of this node. On Installed, the GitHub Actions pools appear under CI.
+  options, its secret or GitHub credential); start, drain and restart, with configure, stop and
+  remove in the menu; each pool's slots, runners or instances and their live work, a GitHub pool's
+  recent jobs, Codex sign-in and pairing, and the runner checks of this node.
 - **Chat:** channels with guided setup per platform, the WhatsApp QR code, groups and test
   messages.
 
 The **Installed** section shows each integration as a box: its kind's icon, its name, what it is (the
-kind, then its credential, host or group, with any command in it as code), its status and
-category as tags, what uses it, and an agent account's usage windows. Each group lists its boxes by
-name, so a box never moves when its status changes, and on a wider screen every box of a group is
-as tall as the tallest, its buttons lined up. Use Marketplace to add a connection. A local model runtime has no record
-to disconnect: its card links to Settings → Agents, where it is turned off.
+kind, then its credential or host, with any command in it as code), its status, what uses it, and an
+agent account's usage windows. Each group lists its boxes by name, so a box never moves when its
+status changes, and on a wider screen every box of a group is as tall as the tallest, its buttons
+lined up. Use Marketplace to add a connection. A local model runtime has no record to disconnect: its card links to Settings → Agents, where it is turned off.
 
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
 **Disabled** (`ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and `disabled` in the API
 and `integrations ls`), each with an icon of its own. The buttons are **Test**, **Sign in** (an
 agent's login, or a git account's device code, by gh or glab or with its host and client id
-filled in),
-**Manage** and **Disconnect**.
+filled in) and the gear's menu with **Disconnect**.
 
 Needs pairing and needs setup are steps left to do, not errors. A WhatsApp channel with no phone
 linked yet has **Pair**, which shows its QR code in a dialog right there; the others have **Set

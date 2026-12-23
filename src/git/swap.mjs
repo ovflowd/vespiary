@@ -1,4 +1,4 @@
-import { runCommand } from '#core/process.mjs';
+import { runGit } from '#executor/git.mjs';
 
 import { hostRequest } from './http.mjs';
 import { parseRemote } from './remote.mjs';
@@ -35,8 +35,7 @@ export async function swap(options, target, request = globalThis.fetch) {
       return githubResult(response, head);
     }
   }
-  const result = await runCommand(
-    'git',
+  const result = await runGit(
     [
       'push',
       '--porcelain',

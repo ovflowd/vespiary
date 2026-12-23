@@ -10,6 +10,7 @@ import {
   AGENT_TARGETS,
   IMAGE_AGENT_PREFIX,
   IMAGE_BUILD_ARGS,
+  ROOT_RUNS,
   SYSTEM_TOOLS,
   VESPIARY_PACKAGE,
   VESPIARY_RELEASES,
@@ -119,7 +120,7 @@ const npmInstall = async (deps, { prefix, name, version }) => {
   return {
     install: 'npm',
     applicable: owned,
-    command: owned ? command : `sudo ${command}`,
+    command: owned ? command : `${ROOT_RUNS.join(' ')} ${command}`,
     note: owned ? null : `${prefix} is not writable by the daemon`,
   };
 };
@@ -305,7 +306,7 @@ const releaseCommand = async (scan, { prefix, version }) => {
   const tarball = `vespiary-${version}.tgz`;
   const base = `${VESPIARY_RELEASES}/download/v${version}`;
   const install = shellJoin([
-    ...(owned ? [] : ['sudo']),
+    ...(owned ? [] : ROOT_RUNS),
     'npm',
     'install',
     '--global',

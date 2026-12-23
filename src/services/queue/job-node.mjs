@@ -1,0 +1,209 @@
+import { conflict, notFound } from '#core/errors.mjs';
+
+import { toJob } from '../job-model.mjs';
+import { sqlList, toJson } from '../utils.mjs';
+import { schedulingMetadata } from './metadata.mjs';
+import { possibleTarget, targetOn } from './node-target.mjs';
+import { jobSubject, lockJob, reload } from './rows.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { Actor, Job, QueueDeps } from '../types.d.ts' */
+
+/** The review loop's own jobs. Their node comes from the work they continue,
+ * unless somebody chose one for the job itself. */
+const LOOP = ['review-autopilot', 'review-triage'];
+
+/**
+ * The node somebody asked for. One that a job was only kept on, because it had
+ * unfinished work there, is no wish.
+ * @param {Job} root - First job of the work item
+ * @param {Job} work - Its newest work
+ * @returns {string|null} The node, if any
+ */
+const askedNode = (root, work) => {
+  const { metadata, nodeAffinity } = LOOP.includes(work.createdBy)
+    ? root
+    : work;
+  return metadata.keptOnNode === true ? null : nodeAffinity;
+};
+
+/** @param {Record<string,unknown>} metadata - Of a job */
+const isChosen = ({ nodeChosen, keptOnNode }) =>
+  nodeChosen === true && keptOnNode !== true;
+
+/**
+ * Where the next job of a work item can run: on the node with the only copy
+ * of the commit until that is on the Git host, then wherever was asked for.
+ * @param {Job} root - First job of the work item
+ * @param {Job} work - Its newest work
+ * @returns {string|null} The node, or null for any
+ */
+export const nextNode = (root, work) =>
+  work.metadata.pushed ? askedNode(root, work) : work.leaseNode;
+
+/**
+ * @param {QueueDeps} deps - Store
+ * @param {Row} row - Job of a work item
+ * @returns {Promise<{root:Job,work:Job}|null>} What it continues
+ */
+const workOf = async ({ store }, row) => {
+  if (!row.parent_id) {
+    return null;
+  }
+  const work = await store.get('SELECT * FROM jobs WHERE id = ?', [
+    row.parent_id,
+  ]);
+  if (!work) {
+    return null;
+  }
+  const root = await store.get('SELECT * FROM jobs WHERE id = ?', [
+    row.review_root ?? work.review_root ?? work.id,
+  ]);
+  return { root: toJob(root ?? work), work: toJob(work) };
+};
+
+/** A base that moved leaves edits in the worktree that no commit has.
+ * @param {Row} row - Queued job */
+const hasEdits = row => Number(schedulingMetadata(row).baseRequeues) > 0;
+
+/**
+ * Say whether a job must stay on its node for the sake of its input.
+ * @param {QueueDeps} deps - Store
+ * @param {Row} row - Queued job
+ * @returns {Promise<boolean>} True when another node lacks what it needs
+ */
+export const boundToNode = async (deps, row) => {
+  if (hasEdits(row)) {
+    return true;
+  }
+  const item = await workOf(deps, row);
+  const { commit, pushed } = item?.work.metadata ?? {};
+  return (
+    typeof commit === 'string' &&
+    !pushed &&
+    item?.work.leaseNode === row.node_affinity
+  );
+};
+
+/** @param {Row} row - Job whose node changed */
+const changed = row => ({
+  jobIds: [row.id],
+  projectIds: [row.project_id],
+  to: 'node',
+});
+
+/**
+ * Where a copy of a finished job can run.
+ * @param {QueueDeps} deps - Store
+ * @param {Row} row - Finished job
+ * @returns {Promise<string|null>} The node, or null for any
+ */
+export const rerunNode = async (deps, row) => {
+  const job = toJob(row);
+  if (!LOOP.includes(job.createdBy) || isChosen(job.metadata)) {
+    return askedNode(job, job);
+  }
+  const item = await workOf(deps, row);
+  return item ? nextNode(item.root, item.work) : job.nodeAffinity;
+};
+
+/**
+ * Let go of jobs of the review loop that waited for a commit which is on the
+ * Git host by now, or whose node nobody asked for. One that cannot run
+ * elsewhere stays, and moving it by hand says why.
+ * @param {QueueDeps} deps - Lease transaction
+ */
+export const freeNodes = async deps => {
+  const { store, tx, clock } = deps;
+  const rows = await store.all(
+    `SELECT * FROM jobs WHERE state = 'queued' AND node_affinity IS NOT NULL AND created_by IN ${sqlList(LOOP)}`,
+    LOOP
+  );
+  for (const row of rows) {
+    if (hasEdits(row) || isChosen(schedulingMetadata(row))) {
+      continue;
+    }
+    const item = await workOf(deps, row);
+    if (!item?.work.metadata.pushed) {
+      continue;
+    }
+    const node = askedNode(item.root, item.work);
+    if (node === row.node_affinity) {
+      continue;
+    }
+    const target = await possibleTarget(deps, row, node);
+    if (!target) {
+      continue;
+    }
+    const { model, effort, node_targets: targets } = target;
+    const freed = await store.run(
+      "UPDATE jobs SET node_affinity = ?, model = ?, effort = ?, node_targets = ?, updated_at = ? WHERE id = ? AND state = 'queued' AND updated_at = ?",
+      [node, model, effort, targets, clock.now(), row.id, row.updated_at]
+    );
+    if (freed.changes) {
+      await tx.append('job.updated', jobSubject(row), changed(row));
+    }
+  }
+};
+
+/**
+ * Move a waiting job to another node, or let any node take it.
+ * @param {QueueDeps} deps - Queue services
+ * @param {string} id - Job
+ * @param {string|null} nodeId - Node, or null for any
+ * @param {Actor} actor - Who asked for it
+ * @returns {Promise<Job>} The job
+ */
+export const setNode = async (deps, id, nodeId, { by }) => {
+  const { store, tx, clock } = deps;
+  await tx.run(async () => {
+    const row = await lockJob(deps, id);
+    if (row.state !== 'queued' && row.state !== 'parked') {
+      throw conflict(
+        `the node can only change while queued or parked (job ${id} is ${row.state})`
+      );
+    }
+    const metadata = schedulingMetadata(row);
+    const leaves = row.node_affinity !== nodeId;
+    if (!leaves && isChosen(metadata)) {
+      return;
+    }
+    const names = await nodeNames(deps, [row.node_affinity, nodeId]);
+    const bound = await boundToNode(deps, row);
+    if (leaves && bound && row.node_affinity) {
+      throw conflict(
+        `Its work is saved only on ${names.get(row.node_affinity) ?? row.node_affinity}, so no other node can run it`
+      );
+    }
+    if (nodeId !== null && !names.has(nodeId)) {
+      throw notFound(`node ${nodeId} not found`);
+    }
+    const target = await targetOn(deps, row, nodeId);
+    const { model, effort, node_targets: targets } = target;
+    delete metadata.keptOnNode;
+    metadata.nodeChosen = true;
+    await store.run(
+      'UPDATE jobs SET node_affinity = ?, model = ?, effort = ?, node_targets = ?, metadata = ?, updated_at = ? WHERE id = ?',
+      [nodeId, model, effort, targets, toJson(metadata), clock.now(), id]
+    );
+    await tx.append('job.updated', jobSubject(row), { ...changed(row), by });
+  });
+  return reload(deps, id);
+};
+
+/**
+ * @param {QueueDeps} deps - Store
+ * @param {(string|null)[]} ids - Nodes
+ * @returns {Promise<Map<string,string>>} Names of the known ones
+ */
+export const nodeNames = async ({ store }, ids) => {
+  const known = ids.filter(id => id !== null);
+  if (!known.length) {
+    return new Map();
+  }
+  const rows = await store.all(
+    `SELECT id, name FROM nodes WHERE id IN ${sqlList(known)}`,
+    known
+  );
+  return new Map(rows.map(row => [String(row.id), String(row.name)]));
+};

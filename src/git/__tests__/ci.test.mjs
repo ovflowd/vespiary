@@ -416,7 +416,8 @@ it('keeps pinned watches through outages before their first result', async t => 
       await services.ci.schedule(project.id, a);
       state.code = code;
       await poll(ctx);
-      assert.equal(state.calls, 1);
+      // A rate limit stops every request. An outage may be of one endpoint.
+      assert.equal(state.calls, code === 429 ? 1 : 2);
       clock.advance(7200000);
       state.code = 200;
       await poll(ctx);
@@ -835,7 +836,7 @@ it('retires a red incident on a transient 403 and backs off until recovery', asy
   let blocked = false;
   const host = hostDeps(t, {
     fetch: async (url, init) =>
-      blocked && url.includes('/check-runs')
+      blocked && url.includes('/branches/')
         ? new Response(null, { status: 403 })
         : fetch(url, init),
   });

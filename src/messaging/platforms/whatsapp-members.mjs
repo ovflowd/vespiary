@@ -1,7 +1,7 @@
-import { isPhoneJid, userOf } from './whatsapp-jid.mjs';
+import { isLidJid, isPhoneJid, jidOf, lidOf, userOf } from './whatsapp-jid.mjs';
 
 /** @import { GroupParticipant, WASocket } from '@whiskeysockets/baileys' */
-/** @import { Logger } from 'pino' */
+/** @import { WhatsAppNumbers } from './whatsapp-numbers.mjs' */
 
 /** @typedef {{ id: string, lid: string | null, phone: string, admin: boolean }} Participant */
 
@@ -10,7 +10,8 @@ import { isPhoneJid, userOf } from './whatsapp-jid.mjs';
  * @property {() => WASocket | null} socket - The current socket
  * @property {string | null} group - The channel's group
  * @property {number} cacheMs - How long the participant list is reused
- * @property {Logger} log - Logger
+ * @property {Pick<WhatsAppNumbers, 'phoneOf'>} numbers - The numbers in People
+ * by LID
  */
 
 /**
@@ -35,7 +36,7 @@ const participantOf = participant => {
 
   return {
     id,
-    lid: participant.lid ?? (id.endsWith('@lid') ? id : null),
+    lid: participant.lid ?? (isLidJid(id) ? id : null),
     phone: userOf(
       participant.phoneNumber ??
         (isPhoneJid(participant.id) ? participant.id : '')
@@ -45,9 +46,9 @@ const participantOf = participant => {
 };
 
 /**
- * The group's participants and the phone numbers behind WhatsApp's LIDs. A LID
- * is not a phone number and must never pass for one: unresolved senders get an
- * empty phone.
+ * The group's participants, and who an address belongs to. Only WhatsApp's
+ * servers say that: by the address a message came from and by their answer for
+ * the numbers in People. Nothing else counts.
  */
 export class WhatsAppDirectory {
   #deps;
@@ -57,7 +58,7 @@ export class WhatsAppDirectory {
   /**
    * Creates an empty directory.
    *
-   * @param {DirectoryDeps} deps - Socket, group, cache time and logger
+   * @param {DirectoryDeps} deps - Socket, group, cache time and numbers
    */
   constructor(deps) {
     this.#deps = deps;
@@ -94,19 +95,11 @@ export class WhatsAppDirectory {
 
     const metadata = await socket.groupMetadata(group);
     const self = selfOf(socket);
-    const list = (metadata.participants ?? []).map(participantOf);
-    const unresolved = list.flatMap(participant =>
-      participant.phone || !participant.lid ? [] : [participant.lid]
-    );
-    const resolved = await this.#phonesForLids(unresolved);
 
     this.#members = {
       at: Date.now(),
-      list: list
-        .map(participant => ({
-          ...participant,
-          phone: participant.phone || resolved.get(participant.lid ?? '') || '',
-        }))
+      list: (metadata.participants ?? [])
+        .map(participantOf)
         .filter(
           participant =>
             participant.phone !== self.user &&
@@ -118,83 +111,53 @@ export class WhatsAppDirectory {
   }
 
   /**
-   * The phone number behind a sender: a phone JID as is, else LIDs resolved
-   * through the group's participant list, then Baileys' LID store.
+   * Who an address belongs to: the phone number in it, or the number in People
+   * that WhatsApp has for its LID, else the LID itself, which only names a
+   * person who linked it.
    *
-   * @param {(string | null | undefined)[]} candidates - JIDs that may name the
-   * sender
-   * @returns {Promise<string>} Phone digits, or an empty string when nothing
-   * knows them
+   * @param {string | null | undefined} jid - The address
+   * @returns {string} Phone digits, a LID, or an empty string for neither
    */
-  async phoneOf(candidates) {
-    const direct = candidates.find(isPhoneJid);
+  identify(jid) {
+    const lid = lidOf(jid);
 
-    if (direct) {
-      return userOf(direct);
+    if (lid) {
+      return this.#deps.numbers.phoneOf(lid) || lid;
     }
 
-    const list = await this.#membersOrNone();
-
-    for (const jid of candidates) {
-      const hit = jid
-        ? list.find(
-            participant => participant.id === jid || participant.lid === jid
-          )
-        : undefined;
-
-      if (hit?.phone) {
-        return hit.phone;
-      }
-    }
-
-    const lids = /** @type {string[]} */ (
-      candidates.filter(jid => typeof jid === 'string' && jid.endsWith('@lid'))
-    );
-    const resolved = await this.#phonesForLids(lids);
-
-    return [...resolved.values()][0] ?? '';
+    return isPhoneJid(jid) ? userOf(jid) : '';
   }
 
   /**
-   * The participants, or none when the group cannot be read.
+   * Whether an identity is a member of the group.
    *
-   * @returns {Promise<Participant[]>} The participants
+   * @param {string} id - Phone digits or a LID
+   * @returns {Promise<boolean>} True for a member
    */
-  async #membersOrNone() {
-    try {
-      return await this.members();
-    } catch {
-      return [];
-    }
+  async isMember(id) {
+    const { numbers } = this.#deps;
+    const list = await this.members();
+
+    return list.some(
+      ({ lid, phone }) =>
+        lid === id ||
+        (phone || numbers.phoneOf(lid ?? '')) === id ||
+        (phone && phone === numbers.phoneOf(id))
+    );
   }
 
   /**
-   * Phone numbers for LIDs from Baileys' own LID-to-phone store (filled from
-   * what WhatsApp sends).
+   * Where to write to an identity privately: the chat a message came from when
+   * it is theirs, else their own address.
    *
-   * @param {string[]} lids - LID JIDs
-   * @returns {Promise<Map<string, string>>} LID to phone digits
+   * @param {string} id - Phone digits or a LID
+   * @param {string | null} chatId - The chat a message came from, if any
+   * @returns {string} The JID
    */
-  async #phonesForLids(lids) {
-    const store = this.#deps.socket()?.signalRepository?.lidMapping;
+  addressOf(id, chatId) {
+    const theirs =
+      chatId && (this.identify(chatId) === id || lidOf(chatId) === id);
 
-    if (!store || lids.length === 0) {
-      return new Map();
-    }
-
-    /** @type {{ lid: string, pn: string }[] | null} */
-    let pairs = null;
-
-    try {
-      pairs = await store.getPNsForLIDs(lids);
-    } catch (error) {
-      this.#deps.log.debug({ err: error }, 'whatsapp LID lookup failed');
-    }
-
-    return new Map(
-      (pairs ?? [])
-        .filter(pair => isPhoneJid(pair.pn))
-        .map(pair => [pair.lid, userOf(pair.pn)])
-    );
+    return theirs ? chatId : jidOf(id);
   }
 }

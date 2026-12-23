@@ -8,11 +8,13 @@ import { createPaths } from '#core/paths.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 import { POOL_SLICE } from '#executor/pool-cgroup.mjs';
 
+import { boundAgentUser } from './agent-bounds.mjs';
 import {
   MEMORY_SOCKET_UNIT,
   readInstalledCapacity,
 } from './capacity-units.mjs';
 import { createClient } from './client.mjs';
+import { checkNameservers } from './cloud-nameservers.mjs';
 import {
   AGENT_SOCKET_UNIT,
   AGENT_USER,
@@ -21,6 +23,7 @@ import {
   SYSTEM_UNIT_DIR,
   UNIT_NAME,
 } from './constants.mjs';
+import { systemAccount } from './service-account.mjs';
 import { stableNodePath } from './system.mjs';
 import {
   renderAgentUnits,
@@ -57,28 +60,6 @@ const readIfExists = async path => {
 
     throw error;
   }
-};
-
-/**
- * The home directory of a local account (for the unit's PATH), via getent.
- *
- * @param {string} user - The account
- * @param {NodeJS.ProcessEnv} env - The environment getent runs in
- * @returns {Promise<string>} Its home directory
- */
-const homeOf = async (user, env) => {
-  if (user === userInfo().username) {
-    return userInfo().homedir;
-  }
-
-  const result = await runCommand('getent', ['passwd', user], { env });
-  const home = result.code === 0 ? result.stdout.split(':')[5] : undefined;
-
-  if (!home) {
-    throw invalid(`no local user ${user}`);
-  }
-
-  return home;
 };
 
 /**
@@ -313,37 +294,20 @@ const lingerHints = async () => {
 };
 
 /**
- * The account a system unit runs as, with its home; user units run as the
- * user that manages them.
- *
- * @param {ServiceOptions} options - The install options
- * @returns {Promise<{ user: string, userHome: string } | null>} The account
- * and its home, or null for a user unit
- */
-const systemAccount = async ({ scope, user, env }) => {
-  if (scope !== 'system') {
-    return null;
-  }
-
-  const account = user ?? userInfo().username;
-  const userHome = await homeOf(account, env);
-
-  return { user: account, userHome };
-};
-
-/**
  * Renders a system unit and collects the hints it needs. Unless printing, it
  * first installs the agent launcher.
  *
  * @param {ServiceOptions} options - The install options
- * @param {{ user: string, userHome: string }} account - The daemon's account
+ * @param {{ user: string, userHome: string, hints: string[] }} account - The
+ * daemon's account
  * @param {boolean} socket - Whether vespiary.socket holds the address
  * @returns {Promise<{ unit: string, hints: string[] }>} The unit and the hints
  */
-const prepareSystemUnit = async (options, { user, userHome }, socket) => {
+const prepareSystemUnit = async (options, account, socket) => {
   const { env, home } = options;
+  const { user, userHome } = account;
   const nodePath = await stableNodePath(env);
-  const hints = await installAgentLauncher({
+  const launcher = await installAgentLauncher({
     home,
     user,
     userHome,
@@ -352,6 +316,7 @@ const prepareSystemUnit = async (options, { user, userHome }, socket) => {
     settingsSeed: options.settingsSeed,
     print: options.print,
   });
+  const hints = [...account.hints, ...launcher];
   const agentUser = await installedAgentUser(env);
   const unit = renderUnit({
     scope: 'system',
@@ -377,8 +342,8 @@ const prepareSystemUnit = async (options, { user, userHome }, socket) => {
  * Renders the unit, and for a system unit collects the hints it needs.
  *
  * @param {ServiceOptions} options - The install options
- * @param {{ user: string, userHome: string } | null} account - The daemon's
- * account, null for a user unit
+ * @param {{ user: string, userHome: string, hints: string[] } | null}
+ * account - The daemon's account, null for a user unit
  * @param {boolean} socket - Whether vespiary.socket holds the address
  * @returns {Promise<{ unit: string, hints: string[] }>} The unit and the hints
  */
@@ -517,6 +482,7 @@ const writeUnits = async (options, { path, unit, socketPath, socketUnit }) => {
  */
 export const installService = async options => {
   const { scope, env } = options;
+  const nameserverHints = await checkNameservers(options);
   const account = await systemAccount(options);
   const path = unitPath(scope, env);
   const socketPath = unitPath(scope, env, SOCKET_UNIT);
@@ -535,9 +501,15 @@ export const installService = async options => {
     socketUnit !== null
   );
 
+  hints.push(...nameserverHints);
+
   if (options.print) {
     return printedResult({ scope, path, unit, socketPath, socketUnit, hints });
   }
+
+  const boundHints = await boundAgentUser(options);
+
+  hints.push(...boundHints);
 
   const { file, socketFile, systemctl } = await writeUnits(options, {
     path,

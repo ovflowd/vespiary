@@ -7,11 +7,17 @@ import { runCommand } from '#core/process.mjs';
 import { claudeKind } from './claude/kind.mjs';
 import { codexDoctor } from './codex/doctor.mjs';
 import { ORCHESTRATOR_UNIT, SLOT_UNIT } from './constants.mjs';
-import { gradeInstall, NOT_NEEDED, withStatus } from './doctor-status.mjs';
+import {
+  gradeInstall,
+  markedCheck,
+  NOT_NEEDED,
+  withStatus,
+} from './doctor-status.mjs';
 import { githubInstallChecks, githubPoolChecks } from './github/doctor.mjs';
 import { githubKind } from './github/kind.mjs';
 import { findKind } from './kinds.mjs';
 import { orchestratorOf, readManifest, runnerLayout } from './manifest.mjs';
+import { RESET_MARK } from './slot-shell.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 /**
@@ -165,8 +171,8 @@ const manifestCheck = async path => {
 };
 
 /**
- * The files the install wrote: binary, units, polkit rule, hook, and the
- * rootless Docker tools.
+ * The files the install wrote: binary, units, reset script, polkit rule,
+ * hook, and the rootless Docker tools.
  *
  * @param {RunnerManifest} manifest - The install
  * @param {DoctorOptions} options - Where systemd and polkit keep them
@@ -194,6 +200,16 @@ const installChecks = async (manifest, options) => {
 
     checks.push(unitCheck(unit, text));
   }
+
+  const reset = await readTextFile(layout.resetScript);
+
+  checks.push(
+    markedCheck('session reset', reset, {
+      mark: RESET_MARK,
+      old: 'written by an earlier version',
+      again: 'vespiary install runners',
+    })
+  );
 
   const ruled = await isAccessible(rule);
   const hooked = await isAccessible(hook, constants.X_OK);

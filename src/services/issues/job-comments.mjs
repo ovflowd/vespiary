@@ -1,6 +1,8 @@
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+import { scrubActor } from '../logs.mjs';
+
 /** @import {Job, ServiceDeps} from '../types.d.ts' */
 
 /**
@@ -43,7 +45,7 @@ export const createJobComments = ({ store, tx, clock }) => ({
     const id = newId('jc', createdAt);
     const comment = {
       id,
-      author: scrubText(author, 200),
+      author: scrubActor(author).slice(0, 200),
       text: scrubText(text, 6000),
       createdAt,
     };

@@ -78,7 +78,7 @@ describe('sandbox probe', () => {
     const args = await readFile(join(bin, 'args'), 'utf8');
     assert.equal(
       args.trim(),
-      '--die-with-parent --unshare-user --unshare-pid --cap-drop ALL --ro-bind / / --dev /dev --proc /proc -- true'
+      '--die-with-parent --unshare-user --unshare-pid --new-session --cap-drop ALL --ro-bind / / --dev /dev --proc /proc -- true'
     );
   });
 

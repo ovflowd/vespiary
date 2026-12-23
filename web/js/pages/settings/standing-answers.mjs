@@ -1,10 +1,10 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
-import { TextField } from '../../components/fields.mjs';
+import { IconButton, SubmitButton } from '../../components/buttons.mjs';
+import { FormActions, TextField } from '../../components/fields.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
+import { Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -54,25 +54,27 @@ const useAnswers = () => {
 /** @param {Pick<ReturnType<typeof useAnswers>, 'busy'|'rules'|'save'>} props - Stored rules and writer */
 const AnswerList = ({ busy, rules, save }) =>
   rules.length
-    ? html`<ol class="bar-list">
+    ? html`<ol class="setting-list">
         ${rules.map(
           (rule, index) =>
-            html`<li class="card">
-              <strong>${rule.question}</strong>
-              <p>${rule.answer}</p>
+            html`<li>
+              <div>
+                <strong>${rule.question}</strong>
+                <div class="muted">${rule.answer}</div>
+              </div>
               ${
                 isAdmin() &&
-                html`<${ActionButton}
+                html`<${IconButton}
+                  icon="trash"
+                  label=${`Remove ${rule.question}`}
                   disabled=${busy}
                   onClick=${() => save(rules.filter((_, n) => n !== index))}
-                >
-                  Remove<span class="sr-only"> ${rule.question}</span>
-                <//>`
+                />`
               }
             </li>`
         )}
       </ol>`
-    : html`<${Empty} title="No standing answers" />`;
+    : html`<p class="muted">No standing answers yet.</p>`;
 
 /** List and manage the questions the daemon can answer without waking anyone.
  * @returns {Markup} Standing answers settings card
@@ -119,7 +121,8 @@ const AnswerForm = ({ save, rules, disabled }) => {
     }
   };
 
-  return html`<form class="form" onSubmit=${add}>
+  return html`<form class="form setting-form" onSubmit=${add}>
+    <h3>Add a standing answer</h3>
     <${TextField}
       label="When a job asks"
       value=${question}
@@ -133,12 +136,11 @@ const AnswerForm = ({ save, rules, disabled }) => {
       required
       rows=${3}
     />
-    <button
-      type="submit"
-      class="primary"
-      disabled=${disabled || !question.trim() || !answer.trim()}
-    >
-      Add standing answer
-    </button>
+    <${FormActions}>
+      <${SubmitButton}
+        disabled=${disabled || !question.trim() || !answer.trim()}
+        >Add<//
+      >
+    <//>
   </form>`;
 };

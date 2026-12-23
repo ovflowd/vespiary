@@ -45,6 +45,8 @@ import { getProvider } from './registry.mjs';
  * @property {LoginTerminalFactory} terminals - Starts a sign-in's CLI
  * @property {(provider: string) => void} [onFinished] - Called when a sign-in
  * changed what the provider's login looks like
+ * @property {(accountId: string) => void} [onSignedIn] - Called once an
+ * account is signed in and its login is where its runs read it
  * @property {NodeJS.ProcessEnv} [env] - The daemon's environment
  * @property {number} [pollMs] - How often the output is read
  * @property {number} [timeoutMs] - How long a sign-in may wait
@@ -240,6 +242,9 @@ const verify = async (manager, session) => {
     const detail =
       result.detail ?? (result.ok ? 'signed in' : 'the account test failed');
     await finish(manager, session, result.ok ? 'done' : 'failed', detail);
+    if (result.ok) {
+      manager.deps.onSignedIn?.(session.account.id);
+    }
   } catch {
     await finish(manager, session, 'failed', 'could not check the sign-in');
   }

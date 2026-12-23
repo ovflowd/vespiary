@@ -480,13 +480,21 @@ const remove = async (deps, idOrName) => {
   }
 
   await deps.tx.run(async () => {
-    await deps.store.run('DELETE FROM file_remotes WHERE id = ?', [row.id]);
+    // Another server may have changed the credential since the row was read.
+    const removed = await deps.store.get(
+      'DELETE FROM file_remotes WHERE id = ? RETURNING secret_ref',
+      [row.id]
+    );
+
+    if (removed?.secret_ref) {
+      await deps.secretsService.release(refToId(String(removed.secret_ref)), {
+        table: 'file_remotes',
+        id: String(row.id),
+      });
+    }
+
     await changed(deps, String(row.id), 'removed');
   });
-
-  if (row.secret_ref) {
-    await deps.secretsService.release(refToId(String(row.secret_ref)));
-  }
 };
 
 /**

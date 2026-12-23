@@ -9,10 +9,13 @@ import { ownBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { rerunSource } from './continuation.mjs';
 import { rerunLinks } from './enqueue.mjs';
+import { rerunNode } from './job-node.mjs';
 import { enqueue, releaseHold } from './manage.mjs';
+import { chosenTarget } from './node-target.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 
 /** @import { z } from 'zod' */
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { Actor, Job, QueueDeps, ReleaseOptions } from '../types.d.ts' */
 /** @import { enqueueSchema } from './manage.mjs' */
 /** @import { EnqueueInput } from './enqueue.mjs' */
@@ -34,6 +37,24 @@ const requestedBranch = job => {
   ];
 
   return job.branch && !generated.includes(job.branch) ? job.branch : null;
+};
+
+/**
+ * Where a copy runs and with what. One that may leave the node also leaves the
+ * model which that node prefers.
+ *
+ * @param {QueueDeps} deps - The store and settings
+ * @param {Row} row - The finished job
+ * @returns {Promise<Pick<EnqueueInput, 'nodeAffinity' | 'model' | 'effort'>>} The fields of the copy
+ */
+const copyPlace = async (deps, row) => {
+  const nodeAffinity = await rerunNode(deps, row);
+  const { model, effort, nodeAffinity: before } = toJob(row);
+  if (nodeAffinity === before) {
+    return { nodeAffinity, model, effort };
+  }
+  const chosen = await chosenTarget(deps, row);
+  return { nodeAffinity, ...chosen };
 };
 
 /**
@@ -93,6 +114,8 @@ export const rerunInput = async (deps, id, options = {}) => {
     [id]
   );
 
+  const place = await copyPlace(deps, row);
+
   // Metadata is left behind on purpose: after a run it holds that run's
   // worktree, push, acknowledgement and runner hold, which would be wrong on
   // a new job.
@@ -107,14 +130,12 @@ export const rerunInput = async (deps, id, options = {}) => {
     provider: /** @type {z.input<typeof enqueueSchema>['provider']} */ (
       job.provider
     ),
-    model: job.model,
-    effort: job.effort,
     ...repeatAccount(job, options),
     mode: job.mode,
     baseRef: job.baseRef,
     branch: requestedBranch(job),
     labels: job.labels,
-    nodeAffinity: job.nodeAffinity,
+    ...place,
     priority: job.priority,
     maxAttempts: job.maxAttempts,
     dependsOn: dependencies.map(edge => edge.related_id),

@@ -269,3 +269,25 @@ export const discoverModels = async (ctx, provider, refresh) => {
   entries.set(provider, { key, at: Date.now(), result });
   return result;
 };
+
+/**
+ * What a run of a provider gets when nobody chose a model or effort for it:
+ * what the settings give, else what the CLI picked in the last such runs.
+ *
+ * @param {Pick<ModuleContext, 'services'>} ctx - Daemon services
+ * @param {import('#config/types.d.ts').Settings} all - Every settings section
+ * @param {string} id - The provider
+ */
+export const modelDefaults = async ({ services }, { providers, swarm }, id) => {
+  const settings = providers[/** @type {keyof typeof providers} */ (id)];
+  const runs = await services.usage.defaultRuns(id);
+
+  return {
+    model: 'model' in settings ? settings.model : null,
+    swarm:
+      swarm.provider === id
+        ? { model: swarm.model, effort: swarm.effort ?? null }
+        : null,
+    lastRuns: runs.map(({ accountId, model }) => ({ accountId, model })),
+  };
+};

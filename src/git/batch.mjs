@@ -92,6 +92,21 @@ export function landingTip(lane, e) {
   return /** @type {Entry} */ (landingUnits(lane, e).at(-1));
 }
 
+/** What one push adds to the target. A batch lands as a whole, so its members
+ * share the range that ends at its last candidate.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} e - Leader, member or single entry
+ * @returns {{base?:string,head?:string}} Target commit and the one that replaces it, if the batch still has its last member */
+export function landingRange(lane, e) {
+  const leader = leaderOf(lane, e);
+  const last = leader.batch?.ids.at(-1) ?? leader.id;
+  const tip =
+    last === leader.id
+      ? leader
+      : lane.entries.find(row => row.id === last && row.leader === leader.id);
+  return { base: leader.base, head: tip?.candidate };
+}
+
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Leader or member
  * @returns {string[]} What a decision about this entry depends on beyond itself */
@@ -162,6 +177,29 @@ export function dissolve(lane, e, reason, fault) {
     } else {
       release(lane, item);
     }
+  }
+}
+
+/** The cause lies outside the batch, so none of its members would do better
+ * alone. Each keeps the evidence for the person who has to look.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} e - Leader
+ * @param {string} reason - What that person has to do */
+export function failAll(lane, e, reason) {
+  const { checks, results, baseline } = e;
+  for (const item of landingUnits(lane, e)) {
+    Object.assign(item, {
+      state: 'failed',
+      reason,
+      checks,
+      results,
+      baseline,
+      needsPerson: true,
+    });
+    delete item.batch;
+    delete item.leader;
+    delete item.stackedOn;
+    delete item.approved;
   }
 }
 

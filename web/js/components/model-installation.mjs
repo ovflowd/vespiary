@@ -2,14 +2,23 @@ import { bytes } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { nodeRequirements } from '../lib/marketplace.mjs';
 import { ActionButton } from './buttons.mjs';
+import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Badge, Meter } from './ui.mjs';
 
 /** @import { ModelCardProps } from './model-catalogue.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 
-/** @param {{name:string,id:string}} node - A display name may be shared by multiple nodes. */
-export const modelNodeLabel = node => `${node.name} (${node.id})`;
+/**
+ * What to call each node: its name, with the id only where two share it.
+ * @param {{node:{name:string,id:string}}[]} entries - Every node's report
+ * @returns {(node:{name:string,id:string})=>string} A node's label
+ */
+export const nodeLabels = entries => {
+  const shared = Map.groupBy(entries, ({ node }) => node.name);
+  return ({ name, id }) =>
+    (shared.get(name)?.length ?? 0) > 1 ? `${name} (${id})` : name;
+};
 
 /**
  * @param {{runtime:string,model:any,label:string,remove?: (runtime:string,model:any)=>Promise<void>}} props - Installed model and its removal action
@@ -24,7 +33,7 @@ const InstalledCopy = ({ runtime, model, label, remove }) => html`
             class="small danger"
             label=${`Remove ${model.name} from ${label}`}
             onClick=${() => remove(runtime, model)}
-            >Remove<//
+            ><${Icon} name="trash" />Remove<//
           >`
         : null
     }
@@ -93,11 +102,7 @@ const InstallationRow = ({ entry, label, primary, installOn, remove }) => {
  * @returns {Markup} Installed variants and active pulls
  */
 export const Installations = ({ inventory = [], ...actions }) => {
-  const names = new Map();
-  for (const { node } of inventory) {
-    names.set(node.name, (names.get(node.name) ?? 0) + 1);
-  }
-
+  const label = nodeLabels(inventory);
   return html`<section aria-labelledby="model-installation">
     <h3 id="model-installation">Installation</h3>
     <ul class="model-installations" role="list">
@@ -106,7 +111,7 @@ export const Installations = ({ inventory = [], ...actions }) => {
           html`<${InstallationRow}
             key=${entry.node.id}
             entry=${entry}
-            label=${names.get(entry.node.name) > 1 ? modelNodeLabel(entry.node) : entry.node.name}
+            label=${label(entry.node)}
             ...${actions}
           />`
       )}

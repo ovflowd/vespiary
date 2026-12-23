@@ -6,8 +6,9 @@ import { CheckField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Notice } from '../../components/notice.mjs';
+import { RowCards } from '../../components/row-cards.mjs';
 import { SkeletonRow } from '../../components/skeleton.mjs';
-import { Badge, DataTable, ErrorNotice, Time } from '../../components/ui.mjs';
+import { Badge, ErrorNotice, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes, pct } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -31,21 +32,21 @@ const LEVEL_TONES = {
  * @param {{ actions: any[] }} props - The actions of the report
  * @returns {Markup} The table, or a note when there is nothing to clean
  */
-const CleanupActions = ({ actions }) => {
+export const CleanupActions = ({ actions }) => {
   if (actions.length === 0) {
     return html`<p class="muted small">Nothing to clean.</p>`;
   }
 
-  return html`<${DataTable}
+  return html`<${RowCards}
     caption="Cleanup actions"
     columns=${['What', 'Path', 'Size', 'Note']}
   >
     ${actions.map(
       action =>
         html`<tr>
-          <td>
+          <th scope="row">
             ${action.what}${action.done ? html` <${Badge} tone="ok">Done<//>` : null}
-          </td>
+          </th>
           <td>
             ${
               action.what === 'memory'
@@ -56,8 +57,8 @@ const CleanupActions = ({ actions }) => {
                 : html`<code class="small">${action.path}</code>`
             }
           </td>
-          <td class="nowrap">${bytes(action.bytes)}</td>
-          <td class="small">${action.note}</td>
+          <td class="nowrap" data-label="Size">${bytes(action.bytes)}</td>
+          <td class="small" data-label="Note">${action.note}</td>
         </tr>`
     )}
   <//>`;
