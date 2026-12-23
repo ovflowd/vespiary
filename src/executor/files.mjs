@@ -34,8 +34,8 @@ const ownUid = () =>
  * @param {'file' | 'directory'} kind - What `path` must be
  * @param {(mode: number) => number} nextMode - The new mode, from the
  * current one
- * @returns {Promise<'changed' | 'foreign' | 'missing'>} Whether it was
- * changed, owned by someone else, or not `kind`
+ * @returns {Promise<'changed' | 'foreign' | 'missing'>} Whether it has the
+ * mode now, is owned by someone else, or is not `kind`
  */
 const chmodOwned = async (path, kind, nextMode) => {
   const opened = await openNoFollow(path, kind);
@@ -52,7 +52,10 @@ const chmodOwned = async (path, kind, nextMode) => {
     return 'foreign';
   }
 
-  await handle.chmod(nextMode(opened.mode));
+  const mode = nextMode(opened.mode);
+  if (mode !== (opened.mode & PERMISSION_BITS)) {
+    await handle.chmod(mode);
+  }
 
   return 'changed';
 };
@@ -94,6 +97,17 @@ export const chmodNoFollow = async (path, mode) => {
 };
 
 /**
+ * Gives a file's group the read and write access its owner has. A symlink or
+ * someone else's file is left alone.
+ *
+ * @param {string} path - The file
+ * @returns {Promise<void>}
+ */
+export const shareFile = async path => {
+  await chmodOwned(path, 'file', sharedFileMode);
+};
+
+/**
  * Opens a tree this process created to its group: directories get group rwx
  * and setgid (new entries keep the group), files get the group the same
  * read/write access their owner has. Entries owned by someone else and
@@ -121,7 +135,7 @@ export const shareTree = async root => {
       if (entry.isDirectory()) {
         stack.push(path);
       } else if (entry.isFile()) {
-        await chmodOwned(path, 'file', sharedFileMode);
+        await shareFile(path);
       }
     }
   }

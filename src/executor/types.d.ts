@@ -50,10 +50,26 @@ export type ExecJob = LeasedJob & {
   checkedLater?: boolean;
 };
 
-/** Isolated: the login files copied into the job's own account home, by name, with the digest they had then. */
+/** Isolated: the login files copied into the job's own account home, by name, with the login they last got from it. */
 export interface LentLogin {
   accountId: string;
   files: Record<string, string>;
+  /** Who the logins belonged to when the job started, for files that say (absent: an older daemon's job). */
+  owners?: Record<string, string | null>;
+  /** The job got a newer login while it ran, so a refusal may be about the one before. */
+  replaced?: boolean;
+}
+
+/** One copy of an account's login file. */
+export interface LoginCopy {
+  path: string;
+  mode: number;
+  /** The login it last got from the account's own file, and its owner. */
+  lent: { key: string; owner: string | null };
+  /** Its CLI is gone: its login may still be taken, but it gets none. */
+  ended?: boolean;
+  /** What leveling did: took its login for the account, or gave it the account's. */
+  event?: 'taken' | 'given';
 }
 
 /**
@@ -79,6 +95,8 @@ export interface JobState {
   catalogRoot?: string;
   closeCatalog?: () => Promise<void>;
   lentLogin: LentLogin | null;
+  /** The key of each login in the account's own home when a job that runs there chose it, by file (absent: a copy, or an older daemon's job). */
+  ownLogins?: Record<string, string>;
   /** Set when the agent starts (setup does not count). */
   timeoutAt: number | null;
   timeoutMin: number;

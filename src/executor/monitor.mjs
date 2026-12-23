@@ -1,6 +1,7 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 
+import { keepLoginsCurrent } from './account-lending.mjs';
 import { NO_PID_GRACE_MS } from './constants.mjs';
 import { finish } from './finish.mjs';
 import { readPid, readStatus } from './job-files.mjs';
@@ -139,7 +140,8 @@ const checkLaunched = async (runtime, item, now) => {
 };
 
 /**
- * Checks every running job once: lease fences, exits and timeouts.
+ * Checks every running job once: lease fences, exits, timeouts and the logins
+ * they share with their accounts.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {Promise<void>}
@@ -153,6 +155,7 @@ export const monitor = async runtime => {
       await checkLaunched(runtime, item, now);
     }
   }
+  await keepLoginsCurrent(runtime);
 };
 
 /**

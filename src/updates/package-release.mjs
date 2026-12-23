@@ -63,8 +63,11 @@ export const stageRelease = async (dir, version) => {
   const path = join(dir, file);
   await writeFile(path, data, { flag: 'wx' });
   await execute(
-    'npm',
+    '/bin/sh',
     [
+      '-c',
+      'umask go-w && exec npm "$@"',
+      'npm',
       'install',
       '--global',
       '--prefix',

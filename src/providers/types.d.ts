@@ -385,6 +385,38 @@ export type CredentialEnvFor = (
 
 export type InvocationBuilder = (opts: BuildOptions) => Invocation;
 
+/** One complete login, as a CLI's login file holds it. */
+export interface StoredLogin {
+  /** The same for the same tokens */
+  key: string;
+  /** When it runs out or was renewed, whichever the file says: later is newer */
+  time: number | null;
+  /** The person and organisation it belongs to, when the file says */
+  owner: string | null;
+  /** All that `merge` takes from it */
+  fields: Record<string, any>;
+}
+
+/** What a login file holds: its text, the JSON object in it, and the login when that is complete. */
+export interface LoginFile {
+  text: string;
+  data: Record<string, unknown> | null;
+  login: StoredLogin | null;
+}
+
+/** How to read and write the login a CLI renews. */
+export interface StoredLoginShape {
+  /** How far ahead of the clock a `time` can be */
+  aheadMs: number;
+  /** Null when the login is not complete */
+  read: (file: Record<string, unknown>) => StoredLogin | null;
+  /** The account's own file with another login of it, or null when that no longer fits */
+  merge: (
+    file: Record<string, unknown>,
+    login: StoredLogin
+  ) => Record<string, unknown> | null;
+}
+
 export interface ProviderAdapter {
   id: string;
   label: string;
@@ -427,10 +459,10 @@ export interface ProviderAdapter {
    */
   loginFiles: string[];
   /**
-   * False when the CLI never refreshes its login files, so nothing a job writes
-   * to them comes back to the account home (default true)
+   * The login its CLI renews in the login files. Absent when it never does, so
+   * nothing a job writes to them comes back to the account home
    */
-  refreshesLogin?: boolean;
+  storedLogin?: StoredLoginShape;
   /**
    * How a person signs the CLI in for a `cli_login` account (run with
    * `credentialEnvFor('cli_login', …)` set), or null when the provider has no

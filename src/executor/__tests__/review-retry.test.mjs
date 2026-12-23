@@ -17,6 +17,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { ACCOUNT_DIR, LAUNCH_FILE } from '../constants.mjs';
 import { agentEnv } from '../launch-files.mjs';
 import { attemptScratch } from '../review-scratch.mjs';
+import { codexLogin } from './fixtures/logins.mjs';
 
 /** @import { AgentEnvInput, ExecutorRuntime } from '../types.d.ts' */
 
@@ -63,7 +64,7 @@ exec "$@"
       args: [
         '-ec',
         managed
-          ? 'test "$(cat "$CODEX_HOME/auth.json")" = old; test ! -e "$CODEX_HOME/config.toml"; echo new > "$CODEX_HOME/auth.json"; mkdir "$CODEX_HOME/locked"; touch "$CODEX_HOME/locked/file"; chmod 000 "$CODEX_HOME/locked"'
+          ? 'grep -q refresh-old "$CODEX_HOME/auth.json"; test ! -e "$CODEX_HOME/config.toml"; cat "$HOME/new" > "$CODEX_HOME/auth.json"; mkdir "$CODEX_HOME/locked"; touch "$CODEX_HOME/locked/file"; chmod 000 "$CODEX_HOME/locked"'
           : 'test -f README.md; test -f "$HOME/.codex/auth.json"',
       ],
       cwd: join(scratch, 'export'),
@@ -87,7 +88,9 @@ exec "$@"
   await writeFile(join(home, '.codex', 'auth.json'), '{}');
   const account = join(files.dir, ACCOUNT_DIR);
   await mkdir(account);
-  await writeFile(join(account, 'auth.json'), 'old');
+  await writeFile(join(account, 'auth.json'), codexLogin('old'));
+  const renewed = codexLogin('new', { at: 5 });
+  await writeFile(join(home, 'new'), renewed);
   await writeFile(join(account, 'config.toml'), 'private');
   const stale = attemptScratch(files.scratch, 'first');
   await writeFile(join(files.dir, 'pause'), '');
@@ -119,7 +122,7 @@ exec "$@"
   const remaining = await pathExists(attemptScratch(files.scratch, 'managed'));
   assert.equal(remaining, false);
   const refreshed = await readFile(join(account, 'auth.json'), 'utf8');
-  assert.equal(refreshed.trim(), 'new');
+  assert.equal(refreshed, renewed);
 });
 
 it('uses scratch HOME and preserves managed credential directories for review providers', async t => {

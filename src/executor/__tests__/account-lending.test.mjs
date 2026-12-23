@@ -1,94 +1,615 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import {
+  chmod,
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
+import { readJson } from '#core/fs.mjs';
 import { accountHome } from '#providers/accounts.mjs';
+import { LOGIN_FILE_MAX_BYTES } from '#providers/constants.mjs';
+import { blameLogin, loginKey, parseLogin } from '#providers/login-files.mjs';
+import { getProvider } from '#providers/registry.mjs';
 
-import { returnLogin } from '../account-lending.mjs';
+import {
+  keepLoginsCurrent,
+  returnLogin,
+  triedLogins,
+} from '../account-lending.mjs';
 import { removeCredentials } from '../cleanup.mjs';
 import { ACCOUNT_DIR } from '../constants.mjs';
+import { loadState } from '../state.mjs';
+import { claudeLogin, codexLogin, holds, LOGINS } from './fixtures/logins.mjs';
 
+/** @import { TestContext } from 'node:test' */
 /** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
 
 const ACCOUNT_ID = 'acc_1';
 
 /**
- * Lends `file` to a job of `provider`, lets the job rewrite it to `after`, and
- * returns what the account home holds once the login came back.
+ * An account whose login two running jobs hold a copy of.
  *
- * @param {object} input - What the job ran with
- * @param {string} input.provider - The job's provider
- * @param {string} input.file - The login file
- * @param {string} input.before - Its text when lent
- * @param {string} input.after - Its text when the job ended
- * @returns {Promise<string>} The account home's copy afterwards
+ * @param {TestContext} t - Cleans up after itself
+ * @param {object} [input] - What the account holds
+ * @param {string} [input.provider] - Its provider
+ * @param {string} [input.file] - Its login file
+ * @param {string} [input.text] - What the jobs were given
  */
-const lendAndReturn = async ({ provider, file, before, after }) => {
+const lend = async (
+  t,
+  {
+    provider = 'claude',
+    file = '.credentials.json',
+    text = claudeLogin('first'),
+  } = {}
+) => {
   const home = await mkdtemp(join(tmpdir(), 'vsp-lending-'));
-  try {
-    const jobDir = join(home, 'jobs', 'job-1');
-    const own = accountHome(home, ACCOUNT_ID);
-    await mkdir(own, { recursive: true });
-    await writeFile(join(own, file), before);
-    await mkdir(join(jobDir, ACCOUNT_DIR), { recursive: true });
-    await writeFile(join(jobDir, ACCOUNT_DIR, file), after);
-    const mcp = join(jobDir, 'mcp.json');
-    await writeFile(mcp, 'private');
-    const runtime = /** @type {ExecutorRuntime} */ (
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const own = join(accountHome(home, ACCOUNT_ID), file);
+  await mkdir(accountHome(home, ACCOUNT_ID), { recursive: true });
+  await writeFile(own, text);
+  /** @type {string[]} */
+  const logged = [];
+  /** @param {unknown} data @param {string} message */
+  const log = (data, message) =>
+    logged.push(`${message} ${JSON.stringify(data)}`);
+  /** A daemon with no job yet, as after a restart. */
+  const daemon = () =>
+    /** @type {ExecutorRuntime} */ (
       /** @type {unknown} */ ({
-        paths: { home, job: () => ({ dir: jobDir }) },
-        log: { info: () => {} },
+        ctx: { clock: { now: () => Date.now() } },
+        paths: {
+          home,
+          job: (/** @type {string} */ id) => ({ dir: join(home, 'jobs', id) }),
+        },
+        log: { info: log, warn: log },
+        tracked: new Map(),
       })
     );
+  const runtime = daemon();
+  const login = parseLogin(text, getProvider(provider).storedLogin);
+  /** @param {string} id - The job */
+  const start = async id => {
+    const dir = join(home, 'jobs', id, ACCOUNT_DIR);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, file), text);
     const item = /** @type {TrackedJob} */ (
       /** @type {unknown} */ ({
-        id: 'job-1',
+        id,
+        pid: { pid: 1 },
+        finishing: false,
         state: {
           job: { provider },
-          secretFiles: [mcp],
+          phase: 'launched',
+          secretFiles: [],
           lentLogin: {
             accountId: ACCOUNT_ID,
-            files: { [file]: hash('sha256', before) },
+            files: { [file]: loginKey(login) },
+            owners: { [file]: login.login?.owner ?? null },
           },
         },
       })
     );
-    await returnLogin(runtime, item);
-    await removeCredentials(runtime, item);
-    await assert.rejects(readFile(mcp), { code: 'ENOENT' });
-    await assert.rejects(readFile(join(jobDir, ACCOUNT_DIR, file)), {
-      code: 'ENOENT',
-    });
+    runtime.tracked.set(id, item);
 
-    return await readFile(join(own, file), 'utf8');
-  } finally {
-    await rm(home, { recursive: true, force: true });
-  }
+    return { item, path: join(dir, file) };
+  };
+  const first = await start('job-1');
+  const second = await start('job-2');
+
+  return { runtime, daemon, own, first, second, logged, home };
 };
 
+/**
+ * Asserts whether the account is blamed when the first job is refused.
+ *
+ * @param {Awaited<ReturnType<typeof lend>>} lent - The account and its jobs
+ * @param {boolean} expected - Whether it is
+ */
+const isBlamed = async ({ home, first }, expected) => {
+  let blamed = false;
+  const renewed = await blameLogin(
+    accountHome(home, ACCOUNT_ID),
+    { adapter: getProvider('claude'), tried: triedLogins(first.item) },
+    async () => {
+      blamed = true;
+    }
+  );
+  assert.equal(blamed, expected);
+  assert.equal(renewed, !expected);
+};
+
+const ENDED = { signedOut: false };
+
 describe('returnLogin', () => {
-  it('keeps a login file the job refreshed', async () => {
-    const kept = await lendAndReturn({
-      provider: 'codex',
-      file: 'auth.json',
-      before: '{"tokens":{"access_token":"old"}}',
-      after: '{"tokens":{"access_token":"new"}}',
+  for (const [provider, { file, login, clear }] of Object.entries(LOGINS)) {
+    const text = login('first');
+
+    it(`keeps a ${provider} login only the job renewed, and nothing else of its file`, async t => {
+      const own = JSON.stringify({ ...JSON.parse(text), kept: 'by its CLI' });
+      const lent = await lend(t, { provider, file, text: own });
+      const renewed = { ...JSON.parse(login('second', { at: 5 })), kept: 'no' };
+      await writeFile(
+        lent.first.path,
+        JSON.stringify({ ...renewed, planted: { by: 'the agent' } })
+      );
+      await returnLogin(lent.runtime, lent.first.item, ENDED);
+      const kept = await readJson(lent.own, null);
+      assert.deepEqual(kept, { ...renewed, kept: 'by its CLI' });
+      const { mode } = await stat(lent.own);
+      assert.equal(mode & 0o777, 0o600);
+      assert.doesNotMatch(lent.logged.join('\n'), /made-up/);
     });
-    assert.equal(kept, '{"tokens":{"access_token":"new"}}');
+
+    it(`never keeps a cleared ${provider} login`, async t => {
+      const lent = await lend(t, { provider, file, text });
+      const cleared = JSON.parse(text);
+      clear(cleared);
+      await writeFile(lent.first.path, JSON.stringify(cleared));
+      await returnLogin(lent.runtime, lent.first.item, ENDED);
+      await holds(lent.own, text);
+    });
+
+    it(`keeps the newer ${provider} login when both sides renewed`, async t => {
+      const lent = await lend(t, { provider, file, text });
+      const ours = login('ours', { at: 20 });
+      await writeFile(lent.own, ours);
+      await writeFile(lent.first.path, login('older', { at: 10 }));
+      await returnLogin(lent.runtime, lent.first.item, ENDED);
+      await holds(lent.own, ours);
+      const newer = login('newer', { at: 30 });
+      await writeFile(lent.second.path, newer);
+      await returnLogin(lent.runtime, lent.second.item, ENDED);
+      const kept = await readJson(lent.own, null);
+      assert.deepEqual(kept, JSON.parse(newer));
+    });
+  }
+
+  it('leaves the account alone when the job kept the login it was given', async t => {
+    const lent = await lend(t);
+    const renewed = claudeLogin('orchestrator', { at: 5 });
+    await writeFile(lent.own, renewed);
+    await returnLogin(lent.runtime, lent.first.item, ENDED);
+    await holds(lent.own, renewed);
   });
 
-  it("never takes back Copilot's config.json, which also holds trusted folders", async () => {
-    const before = '{"logged_in_users":[{"login":"octocat"}]}';
-    const kept = await lendAndReturn({
-      provider: 'copilot',
-      file: 'config.json',
-      before,
-      after:
-        '{"logged_in_users":[{"login":"octocat"}],"trusted_folders":["/"]}',
+  it('takes nothing from a job that was signed out', async t => {
+    const text = claudeLogin('first');
+    const lent = await lend(t, { text });
+    lent.runtime.tracked.clear();
+    await writeFile(lent.first.path, claudeLogin('refused', { at: 5 }));
+    await returnLogin(lent.runtime, lent.first.item, { signedOut: true });
+    await holds(lent.own, text);
+  });
+
+  it("never takes back Copilot's config.json, which also holds trusted folders", async t => {
+    const text = '{"logged_in_users":[{"login":"octocat"}]}';
+    const file = 'config.json';
+    const lent = await lend(t, { provider: 'copilot', file, text });
+    await writeFile(
+      lent.first.path,
+      '{"logged_in_users":[{"login":"octocat"}],"trusted_folders":["/"]}'
+    );
+    await returnLogin(lent.runtime, lent.first.item, ENDED);
+    await holds(lent.own, text);
+    await removeCredentials(lent.runtime, lent.first.item);
+    await assert.rejects(readFile(lent.first.path), { code: 'ENOENT' });
+  });
+
+  it("does not send the account's refresh token where the agent says", async t => {
+    const text = codexLogin('first');
+    const lent = await lend(t, { provider: 'codex', file: 'auth.json', text });
+    const planted = JSON.parse(codexLogin('second', { at: 5 }));
+    planted.tokens.oauth_provenance = { issuer: 'https://agent.example' };
+    planted.OPENAI_API_KEY = 'made-up-key';
+    await writeFile(lent.first.path, JSON.stringify(planted));
+    await returnLogin(lent.runtime, lent.first.item, ENDED);
+    const kept = await readJson(lent.own, null);
+    assert.equal(kept.tokens.refresh_token, 'made-up-refresh-second');
+    assert.equal(kept.tokens.oauth_provenance, undefined);
+    assert.equal(kept.OPENAI_API_KEY, null);
+  });
+
+  for (const [what, planted] of /** @type {const} */ ([
+    ['a wrong type', { claudeAiOauth: { scopes: 'all' } }],
+    ['a token with a line break', { claudeAiOauth: { accessToken: 'a\nb' } }],
+    ['an expiry in ten years', { claudeAiOauth: { expiresAt: 2e12 } }],
+    ['no refresh token', { claudeAiOauth: { refreshToken: null } }],
+  ])) {
+    it(`refuses a login with ${what}`, async t => {
+      const text = claudeLogin('first');
+      const lent = await lend(t, { text });
+      const file = JSON.parse(claudeLogin('second', { at: 5 }));
+      Object.assign(file.claudeAiOauth, planted.claudeAiOauth);
+      await writeFile(lent.first.path, JSON.stringify(file));
+      await returnLogin(lent.runtime, lent.first.item, ENDED);
+      await holds(lent.own, text);
     });
-    assert.equal(kept, before);
+  }
+
+  for (const [what, provider, text, other] of /** @type {const} */ ([
+    [
+      'person',
+      'codex',
+      codexLogin('first'),
+      codexLogin('other', { at: 5, user: 'made-up-stranger' }),
+    ],
+    [
+      'organisation',
+      'codex',
+      codexLogin('first'),
+      codexLogin('other', { at: 5, org: 'made-up-company' }),
+    ],
+    [
+      'organisation',
+      'claude',
+      claudeLogin('first', { org: 'made-up-org' }),
+      claudeLogin('other', { at: 5, org: 'made-up-company' }),
+    ],
+    [
+      'organisation, left out,',
+      'claude',
+      claudeLogin('first', { org: 'made-up-org' }),
+      claudeLogin('other', { at: 5 }),
+    ],
+  ])) {
+    it(`refuses a ${provider} login of another ${what}`, async t => {
+      const { file } = LOGINS[provider];
+      const lent = await lend(t, { provider, file, text });
+      await writeFile(lent.first.path, other);
+      await returnLogin(lent.runtime, lent.first.item, ENDED);
+      await holds(lent.own, text);
+      // An account whose own login is gone still knows whose it was.
+      await writeFile(lent.own, '{}');
+      await returnLogin(lent.runtime, lent.first.item, ENDED);
+      await holds(lent.own, '{}');
+    });
+  }
+
+  it('refuses a Codex login whose tokens name two people', async t => {
+    const text = codexLogin('first');
+    const lent = await lend(t, { provider: 'codex', file: 'auth.json', text });
+    const mixed = JSON.parse(codexLogin('second', { at: 5 }));
+    const stranger = JSON.parse(codexLogin('x', { user: 'made-up-stranger' }));
+    mixed.tokens.access_token = stranger.tokens.access_token;
+    await writeFile(lent.first.path, JSON.stringify(mixed));
+    await returnLogin(lent.runtime, lent.first.item, ENDED);
+    await holds(lent.own, text);
+  });
+
+  it('reads no link, hard link or oversized file the agent planted', async t => {
+    const text = claudeLogin('first');
+    const lent = await lend(t, { text });
+    const { path, item } = lent.first;
+    const elsewhere = join(lent.home, 'elsewhere.json');
+    await writeFile(elsewhere, claudeLogin('elsewhere', { at: 5 }));
+    for (const plant of [symlink, link]) {
+      await rm(path);
+      await plant(elsewhere, path);
+      await returnLogin(lent.runtime, item, ENDED);
+      await holds(lent.own, text);
+    }
+    await rm(path);
+    const padding = ' '.repeat(LOGIN_FILE_MAX_BYTES);
+    await writeFile(path, claudeLogin('padded', { at: 5 }) + padding);
+    await returnLogin(lent.runtime, item, ENDED);
+    await holds(lent.own, text);
+  });
+
+  it('does not sign an account in again whose login a person removed', async t => {
+    const lent = await lend(t);
+    await rm(accountHome(lent.home, ACCOUNT_ID), { recursive: true });
+    await writeFile(lent.first.path, claudeLogin('second', { at: 5 }));
+    await returnLogin(lent.runtime, lent.first.item, ENDED);
+    await assert.rejects(readFile(lent.own), { code: 'ENOENT' });
+  });
+
+  it("leaves an account alone that uses an API key by now, not the job's login", async t => {
+    const text = codexLogin('first');
+    const lent = await lend(t, { provider: 'codex', file: 'auth.json', text });
+    const key = '{"auth_mode":"apikey","OPENAI_API_KEY":"made-up-key"}';
+    await writeFile(lent.own, key);
+    await writeFile(lent.first.path, codexLogin('second', { at: 5 }));
+    await returnLogin(lent.runtime, lent.first.item, ENDED);
+    await holds(lent.own, key);
+  });
+});
+
+describe('keepLoginsCurrent', () => {
+  it('gives both running jobs the login the orchestrator renewed, once', async t => {
+    const lent = await lend(t);
+    const renewed = claudeLogin('orchestrator', { at: 5 });
+    await writeFile(lent.own, renewed);
+    await keepLoginsCurrent(lent.runtime);
+    const before = [];
+    for (const { path } of [lent.first, lent.second]) {
+      await holds(path, renewed);
+      const info = await stat(path);
+      assert.equal(
+        info.mode & 0o660 & ~process.umask(),
+        0o660 & ~process.umask()
+      );
+      before.push(info.ino);
+    }
+    const events = lent.logged.length;
+    await keepLoginsCurrent(lent.runtime);
+    const after = [];
+    for (const { path } of [lent.first, lent.second]) {
+      const info = await stat(path);
+      after.push(info.ino);
+    }
+    assert.deepEqual(after, before, 'nothing changed, so nothing is written');
+    assert.equal(lent.logged.length, events);
+    assert.doesNotMatch(lent.logged.join('\n'), /made-up/);
+  });
+
+  it('writes nothing, not even its state, while no login changed', async t => {
+    const lent = await lend(t);
+    await keepLoginsCurrent(lent.runtime);
+    const entries = await readdir(lent.home);
+    assert.deepEqual(entries.toSorted(), ['accounts', 'jobs']);
+    assert.deepEqual(lent.logged, []);
+  });
+
+  it('brings a login one job renewed to its account and the other job', async t => {
+    const lent = await lend(t);
+    // The orchestrator lost the race: its CLI was refused and cleared its login.
+    const cleared = JSON.parse(claudeLogin('first'));
+    LOGINS.claude.clear(cleared);
+    cleared.mcpOAuth = { kept: true };
+    await writeFile(lent.own, JSON.stringify(cleared));
+    const renewed = claudeLogin('second', { at: 5 });
+    await writeFile(lent.first.path, renewed);
+    await keepLoginsCurrent(lent.runtime);
+    const own = await readJson(lent.own, null);
+    assert.deepEqual(own, { ...JSON.parse(renewed), mcpOAuth: { kept: true } });
+    const others = await readJson(lent.second.path, null);
+    assert.deepEqual(others, own);
+    await holds(lent.first.path, renewed);
+  });
+
+  it('gives a job the renewed login after its CLI cleared the old one', async t => {
+    const lent = await lend(t);
+    const renewed = claudeLogin('orchestrator', { at: 5 });
+    await writeFile(lent.own, renewed);
+    await writeFile(lent.first.path, '{}');
+    await keepLoginsCurrent(lent.runtime);
+    await holds(lent.first.path, renewed);
+    // Refused as well: the same login is not handed out again.
+    await writeFile(lent.first.path, '{}');
+    await keepLoginsCurrent(lent.runtime);
+    await holds(lent.first.path, '{}');
+  });
+
+  it('does not hand a refused login back to the account that cleared it', async t => {
+    const lent = await lend(t);
+    await writeFile(lent.own, '{"claudeAiOauth":{}}');
+    await keepLoginsCurrent(lent.runtime);
+    await holds(lent.own, '{"claudeAiOauth":{}}');
+  });
+
+  it('repairs an account whose CLI wrote the old login over the renewed one', async t => {
+    const text = claudeLogin('first');
+    const lent = await lend(t, { text });
+    const renewed = claudeLogin('second', { at: 5 });
+    await writeFile(lent.first.path, renewed);
+    await keepLoginsCurrent(lent.runtime);
+    await writeFile(lent.own, text);
+    await keepLoginsCurrent(lent.runtime);
+    const own = await readJson(lent.own, null);
+    assert.deepEqual(own, JSON.parse(renewed));
+  });
+
+  it('keeps an account current whose login file has a second name', async t => {
+    const lent = await lend(t);
+    await link(lent.own, join(lent.home, 'backup.json'));
+    const renewed = claudeLogin('second', { at: 5 });
+    await writeFile(lent.first.path, renewed);
+    await keepLoginsCurrent(lent.runtime);
+    const own = await readJson(lent.own, null);
+    assert.deepEqual(own, JSON.parse(renewed));
+  });
+
+  it('never makes the login of an account too large to read again', async t => {
+    const given = JSON.parse(claudeLogin('first'));
+    given.mcpOAuth = { kept: 'x'.repeat(2000) };
+    const text = JSON.stringify(given);
+    const lent = await lend(t, { text });
+    const padded = JSON.parse(claudeLogin('padded', { at: 5 }));
+    padded.claudeAiOauth.scopes = ['s'.repeat(LOGIN_FILE_MAX_BYTES - 1000)];
+    await writeFile(lent.first.path, JSON.stringify(padded));
+    await keepLoginsCurrent(lent.runtime);
+    await holds(lent.own, text);
+  });
+
+  it('serves the other jobs when an agent put a socket in place of its login', async t => {
+    const lent = await lend(t);
+    // A socket's path can't be as long as the copy's.
+    const socket = join(lent.home, 'socket');
+    const server = createServer().listen(socket);
+    t.after(() => server.close());
+    await once(server, 'listening');
+    await rename(socket, lent.first.path);
+    const renewed = claudeLogin('second', { at: 5 });
+    await writeFile(lent.second.path, renewed);
+    await keepLoginsCurrent(lent.runtime);
+    const own = await readJson(lent.own, null);
+    assert.deepEqual(own, JSON.parse(renewed));
+  });
+
+  it('leaves a running job its login when somebody else signs the account in', async t => {
+    const text = codexLogin('first');
+    const lent = await lend(t, { provider: 'codex', file: 'auth.json', text });
+    const other = codexLogin('other', { at: 5, user: 'made-up-stranger' });
+    await writeFile(lent.own, other);
+    await writeFile(lent.second.path, codexLogin('second', { at: 10 }));
+    await keepLoginsCurrent(lent.runtime);
+    await holds(lent.own, other);
+    await holds(lent.first.path, text);
+  });
+
+  it('replaces a link the agent planted instead of writing through it', async t => {
+    const lent = await lend(t);
+    const victim = join(lent.home, 'victim.json');
+    await writeFile(victim, 'untouched');
+    await rm(lent.first.path);
+    await symlink(victim, lent.first.path);
+    const renewed = claudeLogin('orchestrator', { at: 5 });
+    await writeFile(lent.own, renewed);
+    await keepLoginsCurrent(lent.runtime);
+    await holds(victim, 'untouched');
+    await holds(lent.first.path, renewed);
+  });
+
+  it('still serves the other job when one copy cannot be written', async t => {
+    const lent = await lend(t);
+    await rm(lent.first.path);
+    await mkdir(join(lent.first.path, 'full'), { recursive: true });
+    const renewed = claudeLogin('orchestrator', { at: 5 });
+    await writeFile(lent.own, renewed);
+    await keepLoginsCurrent(lent.runtime);
+    await keepLoginsCurrent(lent.runtime);
+    await holds(lent.second.path, renewed);
+    const warnings = lent.logged.filter(line => line.startsWith('could not'));
+    assert.equal(warnings.length, 1);
+  });
+
+  it('waits while a CLI has the login it renewed closed to the daemon', async t => {
+    if (process.getuid?.() === 0) {
+      t.skip('root reads every file');
+      return;
+    }
+    const lent = await lend(t);
+    const renewed = claudeLogin('orchestrator', { at: 5 });
+    await writeFile(lent.own, renewed);
+    const closed = claudeLogin('job', { at: 10 });
+    await writeFile(lent.first.path, closed);
+    await chmod(lent.first.path, 0o000);
+    await keepLoginsCurrent(lent.runtime);
+    await holds(lent.own, renewed);
+    await chmod(lent.first.path, 0o600);
+    await keepLoginsCurrent(lent.runtime);
+    await holds(lent.first.path, closed);
+    const own = await readJson(lent.own, null);
+    assert.deepEqual(own, JSON.parse(closed));
+  });
+});
+
+describe('a daemon restart while an account is lent', () => {
+  it('goes on from the saved state', async t => {
+    const lent = await lend(t);
+    const second = claudeLogin('second', { at: 5 });
+    await writeFile(lent.own, second);
+    await keepLoginsCurrent(lent.runtime);
+
+    const restarted = lent.daemon();
+    for (const { item } of [lent.first, lent.second]) {
+      const state = await loadState(restarted.paths, item.id);
+      assert.ok(state);
+      restarted.tracked.set(item.id, { ...item, state });
+    }
+    // Refused while the daemon was down: the login it holds is not a new one.
+    await writeFile(lent.own, '{}');
+    await keepLoginsCurrent(restarted);
+    await holds(lent.own, '{}');
+    const third = claudeLogin('third', { at: 10 });
+    await writeFile(lent.first.path, third);
+    await keepLoginsCurrent(restarted);
+    await holds(lent.own, third);
+    await holds(lent.second.path, third);
+  });
+
+  it("understands an older daemon's state, which has the hash of the file", async t => {
+    const text = claudeLogin('first');
+    const lent = await lend(t, { text });
+    for (const { item } of [lent.first, lent.second]) {
+      item.state.lentLogin = {
+        accountId: ACCOUNT_ID,
+        files: { '.credentials.json': hash('sha256', text) },
+      };
+    }
+    await writeFile(lent.own, '{}');
+    await keepLoginsCurrent(lent.runtime);
+    await holds(lent.own, '{}', 'the login it was given');
+    const renewed = claudeLogin('second', { at: 5 });
+    await writeFile(lent.first.path, renewed);
+    await returnLogin(lent.runtime, lent.first.item, ENDED);
+    await holds(lent.own, renewed);
+  });
+});
+
+describe('triedLogins', () => {
+  it("blames the account only for its own newest login's refusal", async t => {
+    const lent = await lend(t);
+    await isBlamed(lent, true);
+    await writeFile(lent.own, claudeLogin('orchestrator', { at: 5 }));
+    await isBlamed(lent, false);
+    // The job got it before it ended, which may have been too late for it.
+    await keepLoginsCurrent(lent.runtime);
+    await isBlamed(lent, false);
+    await writeFile(lent.own, '{}');
+    await isBlamed(lent, true);
+  });
+
+  it('blames it for a login the job renewed itself', async t => {
+    const lent = await lend(t);
+    await writeFile(lent.first.path, claudeLogin('second', { at: 5 }));
+    await keepLoginsCurrent(lent.runtime);
+    await isBlamed(lent, true);
+    await writeFile(lent.own, claudeLogin('orchestrator', { at: 10 }));
+    await keepLoginsCurrent(lent.runtime);
+    await isBlamed(lent, false);
+    await writeFile(lent.first.path, claudeLogin('third', { at: 15 }));
+    await keepLoginsCurrent(lent.runtime);
+    await isBlamed(lent, true);
+  });
+
+  it('puts no login into an account that is being blamed', async t => {
+    const text = claudeLogin('first');
+    const lent = await lend(t, { text });
+    const renewed = claudeLogin('second', { at: 5 });
+    await writeFile(lent.second.path, renewed);
+    let leveled;
+    await blameLogin(
+      accountHome(lent.home, ACCOUNT_ID),
+      { adapter: getProvider('claude'), tried: triedLogins(lent.first.item) },
+      async () => {
+        leveled = keepLoginsCurrent(lent.runtime);
+        await delay(50);
+        await holds(lent.own, text, 'written before the blame was recorded');
+      }
+    );
+    await leveled;
+    const own = await readJson(lent.own, null);
+    assert.deepEqual(own, JSON.parse(renewed));
+  });
+
+  it('waits for the job that renewed first to open its copy', async t => {
+    const lent = await lend(t);
+    lent.first.item.finishing = true;
+    const returned = returnLogin(lent.runtime, lent.first.item, {
+      signedOut: true,
+    });
+    setTimeout(
+      () => writeFile(lent.second.path, claudeLogin('second', { at: 5 })),
+      200
+    );
+    await returned;
+    await isBlamed(lent, false);
   });
 });

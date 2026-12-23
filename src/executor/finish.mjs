@@ -8,7 +8,7 @@ import { MAX_BASE_REQUEUES } from '#services/constants.mjs';
 import { returnLogin } from './account-lending.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
 import { STALE_BASE, SUMMARY_CHARS } from './constants.mjs';
-import { fail } from './finish-failure.mjs';
+import { fail, wasSignedOut } from './finish-failure.mjs';
 import { integrationBase, isIntegration } from './integration-job.mjs';
 import { readStatus } from './job-files.mjs';
 import { saveUsage } from './job-usage.mjs';
@@ -99,7 +99,13 @@ const afterExit = async (runtime, item, status) => {
   await bestEffort(
     runtime,
     { what: "return the job's login", jobId: item.id },
-    () => returnLogin(runtime, item)
+    async () => {
+      let signedOut = false;
+      if (!succeeded(item, status)) {
+        signedOut = await wasSignedOut(runtime, item, status);
+      }
+      await returnLogin(runtime, item, { signedOut });
+    }
   );
   await removeCredentials(runtime, item);
   await recordUsage(runtime, item, status);

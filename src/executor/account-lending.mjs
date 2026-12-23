@@ -1,38 +1,34 @@
-import { hash } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
 import { accountCredential, accountHome } from '#providers/accounts.mjs';
+import { LOGIN_FILE_MAX_BYTES } from '#providers/constants.mjs';
+import {
+  homeLogins,
+  isRenewed,
+  loginKey,
+  loginLocks,
+  parseLogin,
+} from '#providers/login-files.mjs';
 import { getProvider } from '#providers/registry.mjs';
 
-import { ACCOUNT_DIR, LOGIN_FILE_MAX_BYTES } from './constants.mjs';
+import { ACCOUNT_DIR, LOGIN_RENEWED, STOP_POLL_MS } from './constants.mjs';
 import { AccountHoldError, PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
+import { levelLogins } from './login-copies.mjs';
 import { parentReview } from './review-export.mjs';
 import { bestEffort } from './runtime.mjs';
 import { saveState } from './state.mjs';
 
-/** @import { AccountCredential } from '#providers/types.d.ts' */
-/** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
+/** @import { AccountCredential, ProviderAdapter } from '#providers/types.d.ts' */
+/** @import { ExecutorRuntime, LentLogin, LoginCopy, TrackedJob } from './types.d.ts' */
 
-/**
- * Whether a text is a JSON object: what a provider's login file must still be
- * before it is kept.
- *
- * @param {string} text - The file's text
- * @returns {boolean} True for a JSON object
- */
-const isJsonObject = text => {
-  try {
-    const value = JSON.parse(text);
-
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-  } catch {
-    return false;
-  }
-};
+/** The account's own login is the daemon's; a job's copy is its group's too. */
+const OWN_LOGIN_MODE = 0o600;
+const LENT_LOGIN_MODE = 0o660;
 
 /**
  * Where an isolated job's own account home is.
@@ -48,17 +44,17 @@ const lentHome = (runtime, jobId) =>
  * Isolated, an agent never gets the account's own home: the orchestrator, the
  * account tester and CLI logins run there as the daemon, so a hook or MCP
  * server an agent planted would run as the daemon too. The job gets a home of
- * its own holding only the provider's login files; `returnLogin` copies back
- * the ones its CLI refreshed.
+ * its own holding only the provider's login files. `keepLoginsCurrent` keeps
+ * those level with the account's own while the job runs.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
- * @param {{ credential: AccountCredential, loginFiles: string[] }} account
- * - The account and its provider's login files
+ * @param {{ credential: AccountCredential, adapter: ProviderAdapter }} account
+ * - The account and its provider
  * @returns {Promise<AccountCredential>} The credential, pointing at the job's
  * own home
  */
-const lendAccount = async (runtime, item, { credential, loginFiles }) => {
+const lendAccount = async (runtime, item, { credential, adapter }) => {
   const home = lentHome(runtime, item.id);
   await bestEffort(
     runtime,
@@ -71,19 +67,21 @@ const lendAccount = async (runtime, item, { credential, loginFiles }) => {
     throw conflict(`${home} is not a directory of the daemon's`);
   }
 
-  /** @type {Record<string, string>} */
-  const lent = {};
-  for (const name of loginFiles) {
+  /** @type {Required<Omit<LentLogin, 'replaced'>>} */
+  const lent = { accountId: credential.id, files: {}, owners: {} };
+  for (const name of adapter.loginFiles) {
     const text = await readTextFile(join(credential.home, name), {
       maxBytes: LOGIN_FILE_MAX_BYTES,
     });
     if (text !== null) {
-      await writeFileAtomic(join(home, name), text, { mode: 0o660 });
-      lent[name] = hash('sha256', text);
+      await writeFileAtomic(join(home, name), text, { mode: LENT_LOGIN_MODE });
+      const file = parseLogin(text, adapter.storedLogin);
+      lent.files[name] = loginKey(file);
+      lent.owners[name] = file.login?.owner ?? null;
     }
   }
 
-  item.state.lentLogin = { accountId: credential.id, files: lent };
+  item.state.lentLogin = lent;
   await saveState(runtime.paths, item);
 
   return { ...credential, home };
@@ -142,52 +140,193 @@ export const selectAccount = async (runtime, item) => {
     runtime.paths.home,
     account
   );
+  const adapter = getProvider(job.provider);
   if (!runtime.isolated && !parentReview(job)) {
+    item.state.ownLogins = await homeLogins(credential.home, adapter);
+
     return credential;
   }
 
-  const { loginFiles } = getProvider(job.provider);
-
-  return lendAccount(runtime, item, { credential, loginFiles });
+  return lendAccount(runtime, item, { credential, adapter });
 };
 
 /**
- * The login files a job's CLI rewrote (a refreshed token) go back to the
- * account's own home, if they still parse: they are data to the CLIs that read
- * them, never configuration. A provider whose login never refreshes gets none
- * back: Copilot's `config.json` also holds the folders it trusts.
+ * The jobs whose agent runs on this node with a copy of an account's login.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
+ * @returns {TrackedJob[]} The jobs
+ */
+const borrowers = runtime =>
+  runtime.tracked
+    .values()
+    .filter(
+      ({ state, pid, finishing }) =>
+        state.lentLogin && state.phase === 'launched' && pid && !finishing
+    )
+    .toArray();
+
+/**
+ * Records what leveling did with a job's copy, for the next pass and for a
+ * restarted daemon.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {{ item: TrackedJob, lent: LentLogin, name: string }} job - The job,
+ * its loan and the login file
+ * @param {LoginCopy} copy - Its copy
  * @returns {Promise<void>}
  */
-export const returnLogin = async (runtime, item) => {
-  const lent = item.state.lentLogin;
-  if (!lent || getProvider(item.state.job.provider).refreshesLogin === false) {
+const recordCopy = async (runtime, { item, lent, name }, copy) => {
+  const renewed = lent.files[name] !== copy.lent.key;
+  lent.files[name] = copy.lent.key;
+  if (!copy.event) {
     return;
   }
 
-  const home = lentHome(runtime, item.id);
-  for (const [name, before] of Object.entries(lent.files)) {
-    const text = await readTextFile(join(home, name), {
-      maxBytes: LOGIN_FILE_MAX_BYTES,
-    });
-    if (
-      text === null ||
-      hash('sha256', text) === before ||
-      !isJsonObject(text)
-    ) {
-      continue;
-    }
+  if (renewed) {
+    lent.replaced = copy.event === 'given';
+  }
+  await saveState(runtime.paths, item);
+  runtime.log.info(
+    { jobId: item.id, accountId: lent.accountId, file: name },
+    copy.event === 'given'
+      ? 'gave a job the login its account renewed'
+      : 'kept the login a job renewed'
+  );
+};
 
-    await writeFileAtomic(
-      join(accountHome(runtime.paths.home, lent.accountId), name),
-      text,
-      { mode: 0o600 }
+/**
+ * Levels the login files of an account with the copies its running jobs hold.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {{ accountId: string, adapter: ProviderAdapter, ended?: TrackedJob }}
+ * account - The account, its provider, and a job whose agent ended, to take a
+ * renewed login from
+ * @returns {Promise<void>}
+ */
+const levelAccount = async (runtime, { accountId, adapter, ended }) => {
+  const { storedLogin: shape } = adapter;
+  if (!shape) {
+    return;
+  }
+
+  const home = accountHome(runtime.paths.home, accountId);
+  await loginLocks.run(home, async () => {
+    const items = borrowers(runtime).concat(ended ?? []);
+    for (const name of adapter.loginFiles) {
+      const jobs = items.flatMap(item => {
+        const lent = item.state.lentLogin;
+        const key = lent?.accountId === accountId && lent.files[name];
+        if (!lent || !key) {
+          return [];
+        }
+        /** @type {LoginCopy} */
+        const copy = {
+          path: join(lentHome(runtime, item.id), name),
+          mode: LENT_LOGIN_MODE,
+          lent: { key, owner: lent.owners?.[name] ?? null },
+          ended: item === ended,
+        };
+
+        return [{ item, lent, name, copy }];
+      });
+      if (jobs.length === 0) {
+        continue;
+      }
+
+      try {
+        await levelLogins(
+          { path: join(home, name), mode: OWN_LOGIN_MODE },
+          jobs.map(job => job.copy),
+          { shape, now: runtime.ctx.clock.now() }
+        );
+      } finally {
+        for (const job of jobs) {
+          await recordCopy(runtime, job, job.copy);
+        }
+      }
+    }
+  });
+};
+
+/**
+ * One pass over the accounts lent on this node. Renewing a login spends the
+ * refresh token of every other copy, so the newest one has to reach them
+ * before their CLIs renew too.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @returns {Promise<void>}
+ */
+export const keepLoginsCurrent = async runtime => {
+  const lent = new Map(
+    borrowers(runtime).map(item => [item.state.lentLogin?.accountId, item])
+  );
+  for (const [accountId, { id, state }] of lent) {
+    await bestEffort(
+      runtime,
+      { what: "keep the account's login current", jobId: id },
+      () =>
+        levelAccount(runtime, {
+          accountId: String(accountId),
+          adapter: getProvider(state.job.provider),
+        })
     );
-    runtime.log.info(
-      { jobId: item.id, accountId: lent.accountId, file: name },
-      'kept the login a job refreshed'
-    );
+  }
+};
+
+/**
+ * The logins a refused job is known to have tried. When its account holds
+ * another one by now, the refusal says nothing about the account.
+ *
+ * @param {TrackedJob} item - The job
+ * @returns {Record<string, string> | null} The key of each login, by file: none
+ * for a job that got a newer login while it ran, which may have come too late.
+ * Null when its account has to take the blame
+ */
+export const triedLogins = ({ state }) => {
+  const { lentLogin, ownLogins = null, job } = state;
+  if (lentLogin) {
+    return lentLogin.replaced ? {} : lentLogin.files;
+  }
+
+  // In the account's own home the job's CLI may have renewed the login itself,
+  // and a provider can refuse each new one: only one more run tells.
+  return job.error?.startsWith(LOGIN_RENEWED) ? null : ownLogins;
+};
+
+/**
+ * Keeps the login a job's CLI renewed, once its agent ended: only a complete
+ * one that is newer than the account's own. A provider whose login never
+ * renews gets none back: Copilot's `config.json` also holds the folders it
+ * trusts.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {{ signedOut: boolean }} ended - Whether the provider refused its
+ * login, which then stays where it is
+ * @returns {Promise<void>}
+ */
+export const returnLogin = async (runtime, item, { signedOut }) => {
+  const { lentLogin, job } = item.state;
+  if (!lentLogin) {
+    return;
+  }
+
+  const { accountId } = lentLogin;
+  const home = accountHome(runtime.paths.home, accountId);
+  const adapter = getProvider(job.provider);
+  if (!signedOut) {
+    await levelAccount(runtime, { accountId, adapter, ended: item });
+    return;
+  }
+
+  await levelAccount(runtime, { accountId, adapter });
+  const renewed = await isRenewed(home, adapter, triedLogins(item));
+  const others = borrowers(runtime).some(
+    ({ state }) => state.lentLogin?.accountId === accountId
+  );
+  if (!renewed && others) {
+    // The job that renewed it first may not have opened its copy yet.
+    await delay(2 * STOP_POLL_MS);
+    await levelAccount(runtime, { accountId, adapter });
   }
 };

@@ -150,6 +150,9 @@ export const LOGIN_MAX_ACTIVE = 4;
 /** Most output kept of a sign-in's CLI; the links and codes come early. */
 export const LOGIN_OUTPUT_MAX_CHARS = 64 * 1024;
 
+/** Largest login file read or written. */
+export const LOGIN_FILE_MAX_BYTES = 1024 * 1024;
+
 /** Longest verification link taken from a CLI's output. */
 export const LOGIN_URL_MAX_LENGTH = 4096;
 

@@ -1,5 +1,6 @@
 import { detectWithLogin } from '../detect.mjs';
 import { CLAUDE_LOGIN_FLOWS } from '../login-flows.mjs';
+import { CLAUDE_STORED_LOGIN } from '../stored-logins.mjs';
 import { copyPaneHints } from '../utils.mjs';
 import {
   CLAUDE_CAPABILITIES,
@@ -51,6 +52,7 @@ export const createClaudeAdapter = () => ({
   instructionsFile: 'CLAUDE.md',
   sessionUsage: true,
   loginFiles: ['.credentials.json'],
+  storedLogin: CLAUDE_STORED_LOGIN,
   login: {
     args: ['auth', 'login'],
     note: 'without a browser on this machine, open the printed URL elsewhere; add --console for API billing',

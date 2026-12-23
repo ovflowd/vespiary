@@ -349,7 +349,8 @@ not there fails with the key's id: refresh the keys, upgrade Vespiary and instal
 | Vespiary on Kubernetes                            | Upgrade the Helm release using [the deployment's image pin](#upgrade-a-helm-deployment).                                                                                                                                                                                        |
 
 The Vespiary command follows the [manual install](../README.md#quick-start). The tarball command
-verifies the exact download before installing it and quotes shell paths.
+verifies the exact download before installing it and quotes shell paths. If you run npm directly,
+run `umask go-w` first so Vespiary trusts the installed hooks.
 
 For Compose, use the Compose files from the target release and prepare the host for
 [review isolation](deployment/docker.md#review-isolation) before running the command.

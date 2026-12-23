@@ -41,7 +41,6 @@ export const createCopilotAdapter = () => ({
   credentialEnvFor: copilotCredentialEnv,
   instructionsFile: 'AGENTS.md',
   loginFiles: [COPILOT_CONFIG_FILE],
-  refreshesLogin: false,
   login: {
     args: ['login', '--device-code'],
     note: 'needs a GitHub account with Copilot',

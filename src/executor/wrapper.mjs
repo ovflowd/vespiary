@@ -29,7 +29,7 @@ import { jobEnvironment } from './job-environment.mjs';
 import { clearScratch, shareAccount } from './job-files.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
-import { stageReviewAccount } from './review-account.mjs';
+import { tendLogin } from './review-account.mjs';
 import { exportReview } from './review-export.mjs';
 import { attemptScratch, clearReviews } from './review-scratch.mjs';
 import { finishGate } from './run-gate.mjs';
@@ -329,8 +329,8 @@ const runChildren = async (run, collector) => {
     if (spec.setup) {
       setupError = await runSetup(run, supervisor);
     }
-    if (!setupError && spec.review?.account) {
-      saveLogin = await stageReviewAccount(run);
+    if (!setupError) {
+      saveLogin = await tendLogin(run);
     }
   } catch (error) {
     setupError = String(error);

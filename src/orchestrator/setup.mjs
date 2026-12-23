@@ -7,6 +7,7 @@ import { minimalEnv } from '#core/process.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
 import { createDetector } from '#providers/detector.mjs';
 import { describeReset } from '#providers/limits.mjs';
+import { homeLogins } from '#providers/login-files.mjs';
 import { adapterRoleProblem } from '#providers/roles.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
@@ -360,6 +361,11 @@ export class SessionSetup {
       accountFailover: settings.accountFailover,
       prefer: options.preferAccount ?? null,
     });
+    /** @type {Prepared['logins']} */
+    let logins = {};
+    if (account) {
+      logins = await homeLogins(account.home, adapter);
+    }
     const bearer = await this.#orchestratorToken();
     await this.refreshInstructions();
     await mkdir(this.filesDir, { recursive: true, mode: 0o700 });
@@ -406,7 +412,7 @@ export class SessionSetup {
         vespiary,
       });
 
-    return { all, settings, adapter, account, build, envFor };
+    return { all, settings, adapter, account, logins, build, envFor };
   }
 }
 

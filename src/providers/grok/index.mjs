@@ -1,6 +1,7 @@
 import { GROK_LOGIN_FLOWS } from '../login-flows.mjs';
 import { OPENCODE_CAPABILITIES } from '../opencode/constants.mjs';
 import { buildOpencodePresetInvocation } from '../opencode/invocation.mjs';
+import { GROK_STORED_LOGIN } from '../stored-logins.mjs';
 import { grokBackend, grokOpencodeModel } from './backend.mjs';
 import { buildGrokCli, grokCredentialEnv } from './cli.mjs';
 import {
@@ -97,6 +98,7 @@ export const createGrokAdapter = () => ({
   credentialEnvFor: grokCredentialEnv,
   instructionsFile: 'AGENTS.md',
   loginFiles: ['auth.json'],
+  storedLogin: GROK_STORED_LOGIN,
   login: {
     args: ['login', '--device-auth'],
     note: "needs xAI's Grok CLI (providers.grok.via cli or auto)",

@@ -1,12 +1,16 @@
 import { scrubText } from '#core/scrub.mjs';
+import { accountHome } from '#providers/accounts.mjs';
 import {
   MODEL_REJECTION,
   cooldownUntil,
   SHORT_RATE_LIMIT_PATTERN,
   usageLimitOf,
 } from '#providers/limits.mjs';
+import { blameLogin } from '#providers/login-files.mjs';
+import { getProvider } from '#providers/registry.mjs';
 
-import { RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
+import { triedLogins } from './account-lending.mjs';
+import { LOGIN_RENEWED, RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
 import { describeFailure, failureLog } from './failure.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
 import { bestEffort } from './runtime.mjs';
@@ -66,6 +70,8 @@ const reportedSignIn = (provider, { error, isError, resultText }) =>
     isError &&
     (signInFailed(provider, resultText) || claudeSignIn(resultText)));
 
+const SIGNED_OUT = 'the account is signed out: ';
+
 /** Claude Code's stderr line about a model it cannot check while signed out. */
 const MODEL_NOTE = '[claude-code:unrecognized_model]';
 
@@ -94,7 +100,37 @@ const signInReason = (provider, { error, resultText }, diagnosis) => {
     .filter(Boolean)
     .join('\n');
   const reason = said && !rest.includes(said) ? `${said}: ` : '';
-  return `the account is signed out: ${reason}${rest}`;
+  return `${SIGNED_OUT}${reason}${rest}`;
+};
+
+/**
+ * Marks the account of a job whose login was refused signed out, unless its
+ * login was renewed meanwhile.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<boolean>} Whether it was renewed
+ */
+const blameSignIn = async (runtime, item) => {
+  const { accountId, job } = item.state;
+  if (!accountId) {
+    return false;
+  }
+
+  return blameLogin(
+    accountHome(runtime.paths.home, accountId),
+    { adapter: getProvider(job.provider), tried: triedLogins(item) },
+    () =>
+      bestEffort(
+        runtime,
+        { what: 'mark the account signed out', jobId: item.id },
+        () =>
+          runtime.ctx.services.accounts.setError(
+            accountId,
+            'Authentication failed'
+          )
+      )
+  );
 };
 
 /**
@@ -129,13 +165,7 @@ const coolAccount = async (
           error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS, item.token)}`,
         })
     );
-  } else if (signedOut) {
-    await bestEffort(
-      runtime,
-      { what: 'mark the account signed out', jobId: item.id },
-      () => accounts.setError(accountId, 'Authentication failed')
-    );
-  } else if (SHORT_RATE_LIMIT_PATTERN.test(output)) {
+  } else if (SHORT_RATE_LIMIT_PATTERN.test(output) && !signedOut) {
     await bestEffort(
       runtime,
       { what: 'mark the account rate limited', jobId: item.id },
@@ -145,7 +175,7 @@ const coolAccount = async (
           `rate limited: ${scrubText(failure, RATE_LIMIT_NOTE_CHARS)}`
         )
     );
-  } else {
+  } else if (!signedOut) {
     return undefined;
   }
   return { availableAt: now };
@@ -208,6 +238,65 @@ const refusalOf = (provider, status, { diagnosis, output, now }) => {
 };
 
 /**
+ * How a job that did not succeed ended, and what its provider refused.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {JobStatus | null} status - Its status, or null when the wrapper died
+ * without one
+ */
+const diagnose = async (runtime, item, status) => {
+  const { text: stderrTail } = await failureLog(
+    runtime.paths.job(item.id),
+    status
+  );
+  const events = new Set(
+    [status?.resourceError, item.resourceError].flatMap(
+      value => value?.split(', ') ?? []
+    )
+  );
+  const resource = await diagnoseResource(item, status, events, stderrTail);
+  const diagnosis = describeFailure(item, status, stderrTail);
+  const output = `${diagnosis}\n${stderrTail}`;
+  const now = runtime.ctx.clock.now();
+  const gateFailed = status?.error?.startsWith('blocked: gate failing');
+  const agentFailed =
+    !gateFailed &&
+    !resource &&
+    status?.reason === 'exit' &&
+    item.stopping === null;
+
+  return {
+    resource,
+    context: events.size ? ` (unit event: ${[...events].join(', ')})` : '',
+    output,
+    now,
+    gateFailed,
+    agentFailed,
+    refusal: refusalOf(item.state.job.provider, agentFailed ? status : null, {
+      diagnosis,
+      output,
+      now,
+    }),
+  };
+};
+
+/**
+ * Whether a job that did not succeed ended because its provider refused its
+ * login.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {JobStatus | null} status - Its status
+ * @returns {Promise<boolean>} True when it was signed out
+ */
+export const wasSignedOut = async (runtime, item, status) => {
+  const { refusal } = await diagnose(runtime, item, status);
+
+  return refusal.signedOut;
+};
+
+/**
  * Fails the job (retryable unless it timed out or its agent could not start),
  * cooling its account down after a rate or usage limit. A usage limit is the
  * account's, not the job's: the job goes back to the queue without using up an
@@ -221,37 +310,20 @@ const refusalOf = (provider, status, { diagnosis, output, now }) => {
  * start does it)
  */
 export const fail = async (runtime, item, status) => {
-  const { text: stderrTail } = await failureLog(
-    runtime.paths.job(item.id),
-    status
-  );
-  const events = new Set(
-    [status?.resourceError, item.resourceError].flatMap(
-      value => value?.split(', ') ?? []
-    )
-  );
-  const resource = await diagnoseResource(item, status, events, stderrTail);
+  const ended = await diagnose(runtime, item, status);
+  const { resource, output, now, gateFailed } = ended;
+  const { limit, signedOut, modelRejected, reason } = ended.refusal;
   const oom = resource?.startsWith('ran out of memory') ?? false;
-  const context = events.size ? ` (unit event: ${[...events].join(', ')})` : '';
-  const diagnosis = describeFailure(item, status, stderrTail);
-  const output = `${diagnosis}\n${stderrTail}`;
-  const now = runtime.ctx.clock.now();
-  const gateFailed = status?.error?.startsWith('blocked: gate failing');
-  const agentFailed =
-    !gateFailed &&
-    !resource &&
-    status?.reason === 'exit' &&
-    item.stopping === null;
-  const { limit, signedOut, modelRejected, reason } = refusalOf(
-    item.state.job.provider,
-    agentFailed ? status : null,
-    { diagnosis, output, now }
-  );
-  const message = resource ?? reason + context;
+  let renewed = false;
+  if (signedOut) {
+    renewed = await blameSignIn(runtime, item);
+  }
+  const said = renewed ? reason.replace(SIGNED_OUT, LOGIN_RENEWED) : reason;
+  const message = resource ?? said + ended.context;
   const failure = scrubText(message, Infinity, item.token);
   /** @type {Awaited<ReturnType<typeof coolAccount>>} */
   let usageLimited;
-  if (agentFailed) {
+  if (ended.agentFailed) {
     usageLimited = await coolAccount(runtime, item, {
       failure,
       output,

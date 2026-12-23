@@ -24,9 +24,10 @@ to check namespace support. Providers run in a writable export of the parent com
 The checkout and host files outside scratch are mounted read-only. Codex uses
 `workspace-write` with scratch as its only extra writable root. Claude receives
 `CLAUDE.md` and `.claude/CLAUDE.md` from the export when present. Node logins keep
-their existing home on non-isolated nodes. Managed accounts use a private copy of
-their login files in scratch. Temporary files and the npm cache stay in scratch.
-See [review dependencies](design/project-sources.md) for the opt-in install.
+their existing home on non-isolated nodes. Managed accounts use a private
+[copy of their login files](#logins-that-jobs-share) in scratch. Temporary files and
+the npm cache stay in scratch. See [review dependencies](design/project-sources.md)
+for the opt-in install.
 
 Pick a provider per role, and a model with `provider:model`:
 
@@ -125,6 +126,52 @@ account policy.
 
 OpenCode keeps one login per user, shared by all its login accounts. It doesn't report whether it is
 logged in, so `accounts test` only checks that it is installed.
+
+### Logins that jobs share
+
+A subscription login of Claude Code, Codex or Grok expires after some hours or days, and the CLI
+renews it by itself. Renewing replaces its refresh token, so every other copy of the login stops
+working.
+
+On an install with an [agent user](security.md#agent-user), and for read-only reviews, a job never gets the
+account's own folder. It runs with a copy of the login file. While it runs, the node compares that
+copy with the account's own login about once a second:
+
+- When a job's CLI renewed the login, the account gets it, and so do its other jobs on that node.
+- When the orchestrator or a person renewed it, or signed in again, the running jobs get that one.
+- When nothing changed, nothing is written.
+
+An agent can write its copy, so Vespiary checks it before it goes to the account:
+
+- It must be a regular file of at most 1 MiB, with a complete login in the form the CLI writes.
+- It must be newer than the account's login, unless that is still the one the job was given.
+- It must belong to the same person and organisation, if the file says whose it is. The files of
+  Codex and Grok do. Claude Code's file doesn't name its owner, so a login of another Claude account
+  can't be told apart there.
+- Only the tokens and what belongs with them are copied, never other settings in the file.
+- A cleared login is never copied, nor is anything from a job that ended because it was signed out.
+
+An agent needs a working login, so a hostile one can always use it up and sign the account out.
+
+If a job is refused because its login was renewed elsewhere, it goes back to the queue without using
+up an attempt and starts with the new login. The account counts as signed out only when its own
+newest login is refused.
+
+Jobs in the account's own folder, and an orchestrator in headless mode, get the same second try.
+There Vespiary can't tell whether their own CLI or another one renewed the login, so a second refusal
+in a row signs the account out.
+
+What the CLIs do when their login has been renewed elsewhere:
+
+| CLI         | Reads the file again before it renews                               | If the new login comes too late                                                               |
+| ----------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Claude Code | Yes, and once more after a refused renewal and after a 401          | It clears its login and the job ends as signed out; Vespiary runs it again                    |
+| Codex       | Yes, and it uses the new login if it is of the same ChatGPT account | The turn fails but the file stays; Vespiary runs the job again                                |
+| Grok        | Yes, and it uses changes to `auth.json` from the next API call on   | It looks for a newer login after a refused renewal; if it still fails, Vespiary runs it again |
+
+This comes from the published packages, not from vendor promises: the script of Claude Code 2.1.112
+and the messages in 2.1.356, the source of Codex 0.179.0, and the guide and messages in the Grok
+Build 1.0.116 binary.
 
 ### Account weights
 

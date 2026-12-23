@@ -150,7 +150,11 @@ main() {
   fi
 
   printf 'Installing %s into %s\n' "$package" "$prefix"
-  npm install --global --prefix "$prefix" --no-fund --no-audit "$package"
+  # Keep stricter masks and leave init's mask alone.
+  (
+    umask go-w
+    npm install --global --prefix "$prefix" --no-fund --no-audit "$package"
+  )
   if [ -n "$work" ]; then
     rm -rf "$work"
     trap - EXIT
@@ -158,6 +162,17 @@ main() {
 
   bin="$prefix/bin/vespiary"
   [ -x "$bin" ] || fail "npm finished, but $bin is missing"
+
+  root="$prefix/lib/node_modules/vespiary"
+  node -e '
+    const { statSync } = require("node:fs");
+    for (const path of process.argv.slice(1)) {
+      if (statSync(path).mode & 0o022) {
+        console.error("install.sh: " + path + " is writable by group or others. Remove group and other write access before running Vespiary.");
+        process.exitCode = 1;
+      }
+    }
+  ' -- "$root" "$root/bin" "$root/bin/vespiary.mjs"
 
   case ":$PATH:" in
     *":$prefix/bin:"*) ;;

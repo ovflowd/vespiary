@@ -3,7 +3,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
-import { startPause, turnLimit } from './account.mjs';
+import { blameTurn, startPause, turnLimit } from './account.mjs';
 import { TURN_TIMEOUT_MS } from './constants.mjs';
 import {
   HeadlessTermination,
@@ -70,6 +70,9 @@ export class HeadlessDriver {
   /** @type {UsageLimit | null} The limit its last turn hit. */
   limited = null;
 
+  /** @type {string | null} The account renewed while its last turn was refused. */
+  renewed = null;
+
   /** A turn got through since the last guard pass. */
   #activity = false;
 
@@ -94,17 +97,18 @@ export class HeadlessDriver {
    * Records how a turn ended: idle on success; on failure, the error, and
    * either the session or the account blamed.
    *
+   * @param {Prepared} prepared - What the turn ran with
    * @param {TurnResult} result - The turn's result
-   * @param
-   * {{ providerId: string, account: { id: string } | null, resumed: boolean }}
-   * turnInfo - What the turn ran with
+   * @param {boolean} resumed - Whether it resumed a saved session
    * @returns {Promise<void>}
    */
-  async #settle(result, { providerId, account, resumed }) {
+  async #settle(prepared, result, resumed) {
     const { runtime } = this;
+    const { adapter, account } = prepared;
     if (!result.error) {
       runtime.lastError = null;
       this.limited = null;
+      this.renewed = null;
       this.#activity = true;
       await runtime.setState('idle');
 
@@ -117,13 +121,13 @@ export class HeadlessDriver {
       'headless orchestrator turn failed'
     );
 
-    this.limited = await turnLimit(runtime, result.error, providerId, account);
+    this.limited = await turnLimit(runtime, result.error, adapter.id, account);
     if (resumed && !result.sessionId && !this.limited) {
       // The CLI could not open the saved session, which says nothing about the
       // account: the next turn starts afresh.
-      await runtime.kvDelete(headlessSessionKey(runtime, providerId));
-    } else if (account) {
-      await runtime.blameAccount(account.id, result.error, this.limited);
+      await runtime.kvDelete(headlessSessionKey(runtime, adapter.id));
+    } else {
+      await blameTurn(this, prepared, result.error);
     }
 
     await runtime.setState('failed', { error: result.error });
@@ -289,11 +293,7 @@ export class HeadlessDriver {
       return null;
     }
     await this.#recordTurn(prepared, result, { sessionId, saved });
-    await this.#settle(result, {
-      providerId: adapter.id,
-      account,
-      resumed: Boolean(sessionId),
-    });
+    await this.#settle(prepared, result, Boolean(sessionId));
 
     return result;
   }

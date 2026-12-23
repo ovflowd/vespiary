@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { pathExists } from '#core/fs.mjs';
@@ -23,6 +23,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { STOP_FILE } from '../constants.mjs';
 import { stateFile } from '../state.mjs';
+import { claudeLogin } from './fixtures/logins.mjs';
 
 // The fake launcher shares the host's real agent slice on a Vespiary runner.
 // Keep unrelated jobs' PSI out of the simulated host's admission decisions.
@@ -178,7 +179,7 @@ describe('isolated executor (executor.agentUser)', () => {
     const h = await createExecutorHarness();
     const socket = socketPath(h.paths.home, 'launch.sock');
     const server = await startAgentLauncher(socket, h.paths.home);
-    const refreshed = '{"claudeAiOauth":{"accessToken":"new"}}';
+    const refreshed = claudeLogin('second', { at: 5, now: h.clock.now() });
     const account = await reviewedAccount(h.services, {
       provider: 'claude',
       label: 'login',
@@ -188,7 +189,7 @@ describe('isolated executor (executor.agentUser)', () => {
     await mkdir(own, { recursive: true, mode: 0o700 });
     await writeFile(
       join(own, '.credentials.json'),
-      '{"claudeAiOauth":{"accessToken":"old"}}'
+      claudeLogin('first', { now: h.clock.now() })
     );
     const job = await enqueueJob(h, { FAKE_AGENT_LOGIN: refreshed });
     const umask = process.umask(0o007);
@@ -218,6 +219,88 @@ describe('isolated executor (executor.agentUser)', () => {
       },
       { what: "the job's account home to be removed" }
     );
+  });
+
+  it('runs a job again whose login was renewed elsewhere, and blames the account only for its own', async t => {
+    const h = await createExecutorHarness();
+    const socket = socketPath(h.paths.home, 'launch.sock');
+    const server = await startAgentLauncher(socket, h.paths.home);
+    const account = await reviewedAccount(h.services, {
+      provider: 'claude',
+      label: 'login',
+      authKind: 'cli_login',
+    });
+    const own = join(
+      accountHome(h.paths.home, account.id),
+      '.credentials.json'
+    );
+    await mkdir(dirname(own), { recursive: true, mode: 0o700 });
+    await writeFile(own, claudeLogin('first', { now: h.clock.now() }));
+    const lines = join(h.paths.home, 'stream.jsonl');
+    const result =
+      'Failed to authenticate: OAuth session expired and could not be refreshed';
+    const refusal = { type: 'result', is_error: true, result };
+    await writeFile(lines, `${JSON.stringify(refusal)}\n`);
+    const pause = join(h.paths.home, 'pause');
+    await writeFile(pause, '');
+    const cleared = '{"claudeAiOauth":{"accessToken":"","refreshToken":""}}';
+    const job = await enqueueJob(h, {
+      FAKE_AGENT_LOGIN: cleared,
+      FAKE_AGENT_LINES_FILE: lines,
+      FAKE_AGENT_PAUSE_FILE: pause,
+      FAKE_AGENT_EXIT: '1',
+    });
+    /** @type {{ error: string, lastError: string | null }[]} */
+    const refusals = [];
+    const { queue, accounts } = h.services;
+    const fail = queue.fail.bind(queue);
+    queue.fail = async (id, token, failure) => {
+      const { lastError } = await accounts.get(account.id);
+      refusals.push({ error: failure.error, lastError });
+      return fail(id, token, failure);
+    };
+    const umask = process.umask(0o007);
+    const executor = h.executor({ isolation: { socket, uid } });
+    t.after(async () => {
+      await executor.stop();
+      server.close();
+      process.umask(umask);
+      await h.cleanup();
+    });
+    await executor.start();
+    const copy = join(h.paths.job(job.id).dir, 'account', '.credentials.json');
+    await waitUntil(
+      async () => {
+        const text = await readFile(copy, 'utf8').catch(() => '');
+        return text === cleared;
+      },
+      { what: 'the CLI to clear its login' }
+    );
+    const renewed = claudeLogin('orchestrator', {
+      at: 5,
+      now: h.clock.now(),
+    });
+    await writeFile(own, renewed);
+    await waitUntil(
+      async () => {
+        const text = await readFile(copy, 'utf8').catch(() => '');
+        return text === renewed;
+      },
+      { what: 'the running job to get the renewed login' }
+    );
+    await rm(pause);
+    await waitUntil(() => refusals.length > 1, { what: 'the second refusal' });
+
+    const [first, second] = refusals;
+    assert.match(first.error, /^the account's login was renewed while the job/);
+    assert.match(first.error, /OAuth session expired/);
+    assert.equal(first.lastError, null);
+    assert.match(second.error, /^the account is signed out: /);
+    assert.equal(second.lastError, 'Authentication failed');
+    const login = await readFile(own, 'utf8');
+    assert.equal(login, renewed);
+    const done = await h.services.jobs.get(job.id);
+    assert.equal(done.attempts, 0);
   });
 
   it('runs its git in a shared clone with the git dir pinned, whatever an agent adds to it', async t => {

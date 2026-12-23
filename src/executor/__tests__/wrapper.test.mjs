@@ -102,7 +102,7 @@ for (const stage of ['setup', 'agent']) {
     assert.equal(code, 0);
   });
 }
-it('opens a login the agent refreshed to the daemon', async () => {
+it('opens a login the agent refreshed to the daemon while it runs', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-login-'));
   const home = dir.path;
   const jobId = 'login';
@@ -119,11 +119,11 @@ it('opens a login the agent refreshed to the daemon', async () => {
     command: '/bin/sh',
     args: [
       '-c',
-      'umask 077; mkdir plugins; echo {} > new; mv new .credentials.json; exit 1',
+      'umask 077; mkdir plugins; echo {} > new; mv new .credentials.json; until [ -n "$(find .credentials.json -perm 660)" ]; do sleep 0.1; done; exit 1',
     ],
     cwd: account,
     stdin: 'ignore',
-    timeoutMs: 5000,
+    timeoutMs: 20_000,
     shared: true,
     setup: null,
   });
@@ -133,6 +133,8 @@ it('opens a login the agent refreshed to the daemon', async () => {
   } finally {
     process.umask(umask);
   }
+  const status = await readJson(files.status, null);
+  assert.equal(status.reason, 'exit');
   const login = await stat(join(account, '.credentials.json'));
   const plugins = await stat(join(account, 'plugins'));
   assert.equal(login.mode & 0o777, 0o660);

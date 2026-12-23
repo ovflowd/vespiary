@@ -788,11 +788,11 @@ keep running as the daemon's user until you create the user and run the install 
 node leases no jobs until the launcher answers as that user and the daemon runs with `UMask=0007`.
 
 Jobs can then reach their own directory, worktree and scratch, the shared clones, the signing helper
-and a copy of just their account's CLI login files. They can't reach `master.key`, the store,
-`config.yaml`, the admin socket, the account homes, the logs, the orchestrator's directory or the
-daemon user's dotfiles, or start processes outside their own unit. Every job runs as the same agent
-user, though, so a job can read another job's files, including its token. A `path` project's setup
-command also runs as the agent user.
+and a [copy](providers.md#logins-that-jobs-share) of just their account's CLI login files. They
+can't reach `master.key`, the store, `config.yaml`, the admin socket, the account homes, the logs,
+the orchestrator's directory or the daemon user's dotfiles, or start processes outside their own
+unit. Every job runs as the same agent user, though, so a job can read another job's files,
+including its token. A `path` project's setup command also runs as the agent user.
 
 Leave `reviewInstall` off for untrusted projects. The [optional npm install](design/project-sources.md#security)
 runs under the wrapper's user before the provider sandbox starts. It disables lifecycle

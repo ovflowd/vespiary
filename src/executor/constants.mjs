@@ -107,7 +107,10 @@ export const SIGN_PROGRAM = 'vespiary-sign';
 
 /** An isolated job's own account home, in its job directory. */
 export const ACCOUNT_DIR = 'account';
-export const LOGIN_FILE_MAX_BYTES = 1024 * 1024;
+
+/** How the error of a job starts whose login was refused after a renewal. */
+export const LOGIN_RENEWED =
+  "the account's login was renewed while the job ran, so it runs again: ";
 
 /** Permission bits of a mode, without the file type. */
 export const PERMISSION_BITS = 0o7777;

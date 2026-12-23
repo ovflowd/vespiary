@@ -246,8 +246,8 @@ describe('inspectNode', () => {
     );
     const steps = String(owned.get('vespiary')?.command).split(' && ');
     assert.equal(
-      steps.at(-2),
-      'npm install --global --prefix /home/v/.local ./vespiary-0.2.0.tgz',
+      steps.slice(-3, -1).join(' && '),
+      '(umask go-w && npm install --global --prefix /home/v/.local ./vespiary-0.2.0.tgz)',
       'no sudo for a prefix the daemon owns'
     );
   });

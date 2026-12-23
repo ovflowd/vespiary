@@ -314,9 +314,10 @@ const releaseCommand = async (scan, { prefix, version }) => {
     `./${tarball}`,
   ]);
 
-  return [...tarballDownloadSteps(base, tarball, 'SHA256SUMS'), install].join(
-    ' && '
-  );
+  return [
+    ...tarballDownloadSteps(base, tarball, 'SHA256SUMS'),
+    owned ? `(umask go-w && ${install})` : install,
+  ].join(' && ');
 };
 
 /**

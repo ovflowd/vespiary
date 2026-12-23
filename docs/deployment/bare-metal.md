@@ -14,6 +14,8 @@ SSH keys and other projects stay out of the agents' reach.
 As root, download the tarball from the [GitHub release](https://github.com/ovflowd/vespiary/releases)
 and check its checksum before installing it.
 
+Before installing Vespiary by hand with npm, run `umask go-w` so its hooks pass permission checks.
+
 To also verify build provenance for the release workflow and tag, change `verify_provenance`
 to `yes` in the block below. This option requires an authenticated GitHub CLI.
 To check the [SBOM attestation](../security.md#supply-chain) in place of build provenance, also

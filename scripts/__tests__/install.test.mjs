@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  appendFile,
   chmod,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
   rm,
+  stat,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -94,7 +96,10 @@ const sandbox = async ({
       lockedDirs.push(locked);
     }
   }
-  await writeFile(join(bin, 'node'), `#!/bin/sh\necho ${nodeVersion}\n`);
+  await writeFile(
+    join(bin, 'node'),
+    `#!/bin/sh\nif [ "$1" = -p ]; then echo ${nodeVersion}; else exec "${process.execPath}" "$@"; fi\n`
+  );
   await writeFile(
     join(bin, 'npm'),
     `#!/bin/sh
@@ -104,8 +109,10 @@ while [ "$#" -gt 0 ]; do
   if [ "$1" = --prefix ]; then target=$2; fi
   shift
 done
-mkdir -p "$target/bin"
-printf '#!/bin/sh\\necho "vespiary $*" >> "${log}"\\n[ ! -t 0 ] || echo "on a terminal" >> "${log}"\\n' > "$target/bin/vespiary"
+root="$target/lib/node_modules/vespiary"
+mkdir -p "$target/bin" "$root/bin"
+ln -s "$root/bin/vespiary.mjs" "$target/bin/vespiary"
+printf '#!/bin/sh\\necho "vespiary $*" >> "${log}"\\n[ ! -t 0 ] || echo "on a terminal" >> "${log}"\\n' > "$root/bin/vespiary.mjs"
 chmod +x "$target/bin/vespiary"
 `
   );
@@ -252,6 +259,83 @@ describe('scripts/install.sh', () => {
 
   beforeEach(async () => {
     box = await released();
+  });
+
+  it('keeps packed installs and upgrades safe without changing the init mask', async () => {
+    const options = {
+      cwd: box.dir,
+      env: {
+        PATH: process.env.PATH,
+        HOME: box.home,
+        TMPDIR: box.tmp,
+        npm_config_cache: join(box.dir, 'cache'),
+        npm_config_offline: 'true',
+        npm_config_ignore_scripts: 'true',
+        npm_config_update_notifier: 'false',
+      },
+      timeout: 30000,
+    };
+    const root = join(box.prefix, 'lib/node_modules/vespiary');
+    const entry = 'bin/vespiary.mjs';
+    await writeFile(
+      join(box.dir, 'package.json'),
+      JSON.stringify({
+        name: 'vespiary',
+        version: '1.0.0',
+        bin: { vespiary: entry },
+        files: [entry],
+      })
+    );
+    await writeFile(join(box.dir, entry), '#!/bin/sh\necho "$1 $(umask)"\n');
+    await execFileAsync('npm', ['pack', '--ignore-scripts'], options);
+    for (const shell of ['sh', 'dash']) {
+      try {
+        await execFileAsync(shell, ['-n', SCRIPT], options);
+      } catch (error) {
+        if (
+          shell === 'dash' &&
+          /** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT'
+        ) {
+          continue;
+        }
+        throw error;
+      }
+      for (const mask of ['022', '002', '007', '077']) {
+        const { stdout } = await execFileAsync(
+          shell,
+          [
+            '-c',
+            'umask "$1" && shift && exec "$@"',
+            shell,
+            mask,
+            shell,
+            SCRIPT,
+            '--prefix',
+            box.prefix,
+            '--package',
+            join(box.dir, 'vespiary-1.0.0.tgz'),
+          ],
+          options
+        );
+        assert.match(stdout, new RegExp(`init 0?${mask}$`, 'm'));
+        for (const path of [root, join(root, 'bin'), join(root, entry)]) {
+          const info = await stat(path);
+          // Some npm versions add execute access for everyone to a bin file.
+          assert.equal(info.mode & 0o722, 0o700, `${shell} ${mask} ${path}`);
+        }
+      }
+    }
+  });
+
+  it('refuses unsafe package paths before reporting success', async () => {
+    await appendFile(join(box.dir, 'bin/npm'), 'chmod g+w "$root/bin"\n');
+    const result = await box.run(['--no-init']);
+    assert.equal(result.code, 1);
+    assert.ok(
+      result.stderr.includes(join(box.prefix, 'lib/node_modules/vespiary/bin'))
+    );
+    assert.match(result.stderr, /Remove group and other write access/);
+    assert.doesNotMatch(result.stdout, /Installed\./);
   });
 
   it('installs the requested release, checked against its SHA256SUMS, into the writable global prefix and runs init with the rest', async () => {

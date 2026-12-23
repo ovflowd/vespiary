@@ -1,12 +1,40 @@
 import { lstat, mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
+import { openNoFollow, readTextFile } from '#core/fs.mjs';
+import { createKeyedLocks, every } from '#core/schedule.mjs';
+import { LOGIN_FILE_MAX_BYTES } from '#providers/constants.mjs';
 import { GROK_CONFIG_FILE } from '#providers/grok/constants.mjs';
+import { loginKey, parseLogin } from '#providers/login-files.mjs';
 
-import { ACCOUNT_DIR, LOGIN_FILE_MAX_BYTES } from './constants.mjs';
+import { ACCOUNT_DIR, STOP_POLL_MS } from './constants.mjs';
+import { shareFile } from './files.mjs';
+import { levelLogins } from './login-copies.mjs';
 
-/** @import { WrapperRun } from './types.d.ts' */
+/** @import { LoginCopy, WrapperRun } from './types.d.ts' */
+
+/**
+ * Opens the directory a review's CLI keeps its login in. The review can write
+ * around it, so on Linux its files are reached through the open directory: a
+ * link put in its place would lead this process, outside the sandbox, into
+ * another account's files.
+ *
+ * @param {string} target - The directory
+ */
+const openTarget = async target => {
+  const opened = await openNoFollow(target, 'directory');
+  if (!opened) {
+    throw new Error(`${target} is not a directory`);
+  }
+
+  return {
+    handle: opened.handle,
+    path:
+      process.platform === 'linux'
+        ? `/proc/self/fd/${opened.handle.fd}`
+        : target,
+  };
+};
 
 /**
  * Stage the lent login after setup, so the provider can write its config
@@ -14,7 +42,8 @@ import { ACCOUNT_DIR, LOGIN_FILE_MAX_BYTES } from './constants.mjs';
  * MCP config. Only login files can return through the normal lending checks.
  *
  * @param {WrapperRun} run - Current attempt
- * @returns {Promise<()=>Promise<void>>} Save refreshed credentials
+ * @returns {Promise<(ended:boolean)=>Promise<void>>} Levels the staged login
+ * with the job's own copy, for the last time once the review ended
  */
 export const stageReviewAccount = async ({
   files,
@@ -25,14 +54,24 @@ export const stageReviewAccount = async ({
 }) => {
   const home = join(files.dir, ACCOUNT_DIR);
   const target = await mkdtemp(join(files.scratch, 'account-'));
+  const pinned = await openTarget(target);
   const logins = adapter?.loginFiles ?? [];
   const names =
     spec.provider === 'grok' ? [...logins, GROK_CONFIG_FILE] : logins;
-  const options = { maxBytes: LOGIN_FILE_MAX_BYTES };
+  const shape = adapter?.storedLogin;
+  /** @type {(LoginCopy & { own: string })[]} */
+  const copies = [];
   for (const name of names) {
-    const text = await readTextFile(join(home, name), options);
+    const own = join(home, name);
+    const text = await readTextFile(own, { maxBytes: LOGIN_FILE_MAX_BYTES });
     if (text !== null) {
-      await writeFile(join(target, name), text, { flag: 'wx', mode: 0o600 });
+      const path = join(pinned.path, name);
+      await writeFile(path, text, { flag: 'wx', mode: 0o600 });
+      if (logins.includes(name)) {
+        const file = parseLogin(text, shape);
+        const lent = { key: loginKey(file), owner: file.login?.owner ?? null };
+        copies.push({ own, path, mode: 0o600, lent });
+      }
     }
   }
   for (const key of adapter?.credentialEnv ?? []) {
@@ -40,16 +79,63 @@ export const stageReviewAccount = async ({
       env[key] = target;
     }
   }
-  return async () => {
-    const stat = await lstat(target);
-    if (!stat.isDirectory() || adapter?.refreshesLogin === false) {
-      return;
-    }
-    for (const name of logins) {
-      const text = await readTextFile(join(target, name), options);
-      if (text !== null) {
-        await writeFileAtomic(join(home, name), text, { mode });
+  return async ended => {
+    try {
+      const stat = await lstat(target);
+      if (!stat.isDirectory() || !shape) {
+        return;
+      }
+      for (const copy of copies) {
+        copy.ended = ended;
+        await levelLogins({ path: copy.own, mode }, [copy], {
+          shape,
+          now: Date.now(),
+        });
+      }
+    } finally {
+      if (ended) {
+        await pinned.handle.close();
       }
     }
+  };
+};
+
+/**
+ * Keeps the login a job's CLI uses in step with the daemon's copy of it while
+ * the agent runs. A review has a staged login of its own. Any other isolated
+ * job's CLI writes the shared one, but closed to the daemon when it renews it.
+ *
+ * @param {WrapperRun} run - Current attempt
+ * @returns {Promise<(() => Promise<void>) | undefined>} Ends it with one last
+ * pass; undefined when the CLI uses the account's own home
+ */
+export const tendLogin = async run => {
+  const { files, spec, adapter } = run;
+  if (!spec.shared && !spec.review?.account) {
+    return undefined;
+  }
+
+  /** @type {(ended: boolean) => Promise<void>} */
+  let pass = async () => {
+    for (const name of adapter?.loginFiles ?? []) {
+      await shareFile(join(files.dir, ACCOUNT_DIR, name));
+    }
+  };
+  if (spec.review?.account) {
+    pass = await stageReviewAccount(run);
+  }
+
+  const locks = createKeyedLocks();
+  const timer = every(
+    STOP_POLL_MS,
+    () => locks.run('login', () => pass(false)),
+    // The next pass tries again.
+    () => {}
+  );
+
+  return () => {
+    clearInterval(timer);
+
+    return locks.run('login', () => pass(true));
   };
 };

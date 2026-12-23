@@ -306,7 +306,10 @@ runcmd:
       curl -fsSL -o "$work/$tarball" "$releases/download/v$release/$tarball"
       (cd "$work" && awk -v file="$tarball" 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict)
     fi
-    npm install --global --prefix /usr/local --no-fund --no-audit "$work"/vespiary-*.tgz
+    (
+      umask go-w
+      npm install --global --prefix /usr/local --no-fund --no-audit "$work"/vespiary-*.tgz
+    )
     rm -rf "$work"
   # The owner, the dashboard URL and the projects go in on the first boot only.
   - |

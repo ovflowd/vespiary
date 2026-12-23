@@ -383,6 +383,8 @@ export interface Prepared {
   settings: Settings['orchestrator'];
   adapter: ProviderAdapter;
   account: AccountCredential | null;
+  /** The key of each login in the account's home, by file. */
+  logins: Record<string, string>;
   build: BuildOptions;
   envFor: (invocation: Invocation) => Record<string, string>;
 }

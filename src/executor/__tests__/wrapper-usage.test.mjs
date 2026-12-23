@@ -45,7 +45,8 @@ for (const staged of [true, false]) {
     };
     const { output } = await collectJobOutput(run, async (child, collector) => {
       if (staged) {
-        await stageReviewAccount(child);
+        const level = await stageReviewAccount(child);
+        await level(true);
       }
       collector.push(
         Buffer.from('{"type":"thread.started","thread_id":"thread"}\n')

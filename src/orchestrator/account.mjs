@@ -1,4 +1,6 @@
 import { usageLimitOf } from '#providers/limits.mjs';
+import { blameLogin } from '#providers/login-files.mjs';
+import { classifyFailure } from '#services/account-failure.mjs';
 
 import { changeAccount, WAITING } from './replacement.mjs';
 import { providerReady } from './setup.mjs';
@@ -180,6 +182,28 @@ export async function startPause(runtime, settings, prefer) {
     provider,
     reason ? undefined : (account?.id ?? null)
   );
+}
+
+/** Blame the account of a failed headless turn, unless the turn was refused a
+ * login that was renewed meanwhile: the next turn tries the new one. The turn's
+ * own CLI may have renewed it too, so a second refusal in a row counts.
+ * @param {import('./headless-driver.mjs').HeadlessDriver} driver - Its driver
+ * @param {import('./types.d.ts').Prepared} prepared - What the turn ran with
+ * @param {string} error - Why it failed
+ */
+export async function blameTurn(driver, { adapter, account, logins }, error) {
+  if (!account) {
+    return;
+  }
+  const { runtime, limited } = driver;
+  const again = driver.renewed === account.id;
+  const signedOut = !limited && classifyFailure(error) === 'auth';
+  const renewed = await blameLogin(
+    account.home,
+    { adapter, tried: signedOut && !again ? logins : null },
+    () => runtime.blameAccount(account.id, error, limited)
+  );
+  driver.renewed = renewed ? account.id : null;
 }
 
 /** Read the limit a headless turn hit. Any other failure ends a pause, so the

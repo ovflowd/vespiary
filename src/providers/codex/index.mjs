@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { detectWithLogin } from '../detect.mjs';
 import { CODEX_LOGIN_FLOWS } from '../login-flows.mjs';
+import { CODEX_STORED_LOGIN } from '../stored-logins.mjs';
 import { readCodexWindows } from '../usage-windows.mjs';
 import { copyPaneHints } from '../utils.mjs';
 import {
@@ -52,6 +53,7 @@ export const createCodexAdapter = () => ({
   credentialEnvFor: codexCredentialEnv,
   instructionsFile: 'AGENTS.md',
   loginFiles: ['auth.json'],
+  storedLogin: CODEX_STORED_LOGIN,
   login: {
     args: ['login'],
     note: 'without a browser on this machine, add --device-auth',

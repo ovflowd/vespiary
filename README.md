@@ -226,6 +226,8 @@ Or by hand, with the version you want. Each release also has an SPDX SBOM and
 attestations of the tarball's build provenance and SBOM
 ([supply chain](docs/security.md#supply-chain)).
 
+Before installing Vespiary by hand with npm, run `umask go-w` so its hooks pass permission checks.
+
 To also verify build provenance for the release workflow and tag, change `verify_provenance`
 to `yes` in the block below. This option requires an authenticated GitHub CLI.
 
