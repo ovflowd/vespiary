@@ -176,6 +176,7 @@ const revalidate = async (
   if (
     destination === runtime &&
     isDeepStrictEqual(latest.roles, person.roles) &&
+    isDeepStrictEqual(latest.groups, person.groups) &&
     isDeepStrictEqual(
       effectivePermissions(latest),
       effectivePermissions(person)

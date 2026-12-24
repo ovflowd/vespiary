@@ -41,8 +41,7 @@ const post = (text, extra = {}) =>
 it('answers only known facts, audits each rule and suppresses wakes', async () => {
   await t.services.projects.update('demo', {
     providerOverrides: {
-      gitPolicy: { landing: { checks: [['npm', 'run', 'test:ci']] } },
-      mergeQueue: { jobChecks: [['npm', 'run', 'test:changed']] },
+      mergeQueue: { checks: [['npm', 'run', 'test:ci']] },
     },
   });
   const tree = t.paths.worktree('demo', jobId);
@@ -78,6 +77,69 @@ it('answers only known facts, audits each rule and suppresses wakes', async () =
   assert.equal(permission.waitingOn, 'human');
   const pending = await pendingIds();
   assert.deepEqual(pending, [unknown.id]);
+});
+
+it('names the checks that run on the work, from the defaults or the project', async () => {
+  await t.services.settings.update('mergeQueue', {
+    checks: [['npm', 'run', 'test:global']],
+  });
+  const overrides = {
+    gitPolicy: { landing: { checks: [['npm', 'run', 'test:unused']] } },
+    testCommand: 'make test',
+  };
+  for (const [policy, checks] of /** @type {const} */ ([
+    [{}, ['npm run test:global']],
+    [
+      { land: { checks: [['npm', 'run', 'test:legacy']] } },
+      ['npm run test:legacy'],
+    ],
+    [
+      {
+        land: { mergeMethod: 'rebase' },
+        mergeQueue: { mergeMethod: 'keep' },
+      },
+      ['npm run test:global'],
+    ],
+    [{ mergeQueue: { checks: [] } }, []],
+  ])) {
+    await t.services.projects.update('demo', {
+      providerOverrides: { ...overrides, ...policy },
+    });
+    const request = await post('Which test commands do I run?');
+    assert.deepEqual(request.replies?.[0]?.text.split('\n').slice(1), [
+      ...checks,
+      'make test',
+    ]);
+  }
+});
+
+it('leaves a question about checks to the orchestrator while the queue settings cannot be read', async () => {
+  const { requests, settings, tokens } = t.services;
+  const { id } = await tokens.create({
+    label: 'worker',
+    role: 'agent',
+    scope: `job:${jobId}`,
+  });
+  const question = await post('Which test commands do I run?', {
+    requesterId: id,
+    accountRef: `token:${id}`,
+  });
+  assert.equal(question.waitingOn, 'agent');
+  const checks = [['npm', 'test']];
+  await settings.update('mergeQueue', { checks });
+  // Written by a newer version, before a downgrade.
+  await t.store.run("UPDATE settings SET value=? WHERE key='mergeQueue'", [
+    JSON.stringify({ checks, later: true }),
+  ]);
+  settings.invalidate();
+  await requests.answerBacklog();
+  const waiting = await pendingIds();
+  assert.deepEqual(waiting, [question.id]);
+
+  await settings.update('mergeQueue', { checks }, { replace: true });
+  await requests.answerBacklog();
+  const answered = await requests.get(question.id);
+  assert.match(answered.replies?.[0]?.text ?? '', /npm test/);
 });
 
 /** The questions and updates due on the next orchestrator wake. */
@@ -345,7 +407,10 @@ for (const outcome of ['cancel', 'clear', 'succeed', 'fail', 'cleanup']) {
 
 it('keeps the original owner principal across orchestrator escalation', async () => {
   const { requests, approvals, audit } = t.services;
-  const owner = await t.services.people.create({ name: 'Owner' });
+  const owner = await t.services.people.create({
+    name: 'Owner',
+    roles: ['owner'],
+  });
   const input = {
     text: 'Publish?',
     source: /** @type {const} */ ('web'),

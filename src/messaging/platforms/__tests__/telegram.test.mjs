@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { describe, it } from 'node:test';
+import { inspect } from 'node:util';
+
+import { Bot as GrammyBot } from 'grammy';
+
+import { waitUntil } from '#test/wait.mjs';
 
 import { SUBMISSION_TIMEOUT_MS } from '../../constants.mjs';
 import { createPlatform } from '../telegram.mjs';
 import { platformOptions, record, tick } from './fixtures/fakes.mjs';
+
+/** @import { RequestListener } from 'node:http' */
+/** @import { TestContext } from 'node:test' */
 
 const GROUP = '-1001234567890';
 const BOT = {
@@ -18,18 +28,19 @@ const ALICE = {
   first_name: 'Alice',
   last_name: 'Example',
 };
+const API_ROOT = 'https://bots.example';
+const API_ROOT_WITH_LOGIN = 'https://bot:hidden@bots.example';
 
-/** @param {{ checked?: Promise<void>, initError?: any, pollError?: any, sendError?: any[] }} [options] */
+/** @param {{ init?: Promise<void>, initError?: any, pollError?: any, sendError?: any[] }} [options] */
 function fakeGrammy(options = {}) {
   /** @type {any[]} */
   const calls = [];
   /** @type {any} */
   let instance = null;
   class Bot {
-    /** @param {string} token @param {any} config */
-    constructor(token, config) {
+    /** @param {string} token */
+    constructor(token) {
       this.token = token;
-      this.config = config;
       /** @type {any} */
       this.middleware = null;
       this.running = false;
@@ -37,6 +48,7 @@ function fakeGrammy(options = {}) {
       this.finish = null;
       this.botInfo = /** @type {any} */ (null);
       this.api = {
+        config: { use() {} },
         /** @param {any[]} args */
         sendMessage: async (...args) => {
           calls.push(['sendMessage', ...args]);
@@ -81,7 +93,7 @@ function fakeGrammy(options = {}) {
       this.middleware = fn;
     }
     async init() {
-      await options.checked;
+      await options.init;
       if (options.initError) {
         throw options.initError;
       }
@@ -115,25 +127,60 @@ function fakeGrammy(options = {}) {
 }
 
 /**
- * @param {Parameters<typeof fakeGrammy>[0]} [options]
- * @param {Record<string, string>} [channelOptions]
+ * The real grammY, whose requests stay in this process.
+ * @param {(method: string, init: any) => unknown} answer - Result of a call
  */
-function create(options, channelOptions = {}) {
-  const fake = fakeGrammy(options);
-  const opts = platformOptions(
-    { platform: 'telegram', group: GROUP, options: channelOptions },
-    { secrets: { botToken: '123:abc' }, lib: fake.lib }
-  );
-  const platform = createPlatform(opts);
-  const seen = record(platform);
-  return { fake, platform, seen, kv: opts.kv };
+function localGrammy(answer) {
+  /** @type {string[]} */
+  const urls = [];
+  /** @param {string} url @param {any} init */
+  const fetch = async (url, init) => {
+    urls.push(url);
+    const result = await answer(url.slice(url.lastIndexOf('/') + 1), init);
+    return { json: async () => ({ ok: true, result }) };
+  };
+  class LocalBot extends GrammyBot {
+    /** @param {string} token @param {any} [config] */
+    constructor(token, config) {
+      super(token, { ...config, client: { ...config?.client, fetch } });
+    }
+  }
+  return { lib: { Bot: LocalBot }, urls };
 }
 
-/** @param {Parameters<typeof create>} args */
-async function setup(...args) {
-  const created = create(...args);
-  await created.platform.start();
-  return created;
+/**
+ * A web server on this machine, closed after the test.
+ * @param {TestContext} t
+ * @param {RequestListener} listener
+ */
+async function serve(t, listener) {
+  const server = createServer(listener).listen(0, '127.0.0.1');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  await once(server, 'listening');
+  const { port } = /** @type {import('node:net').AddressInfo} */ (
+    server.address()
+  );
+  return `http://127.0.0.1:${port}`;
+}
+
+/** @param {any} lib @param {Record<string, unknown>} [options] */
+const optionsFor = (lib, options = {}) =>
+  platformOptions(
+    { platform: 'telegram', group: GROUP, options },
+    { secrets: { botToken: '123:abc' }, lib }
+  );
+
+/** @param {Parameters<typeof fakeGrammy>[0] & { apiRoot?: string }} [options] */
+async function setup({ apiRoot, ...options } = {}) {
+  const fake = fakeGrammy(options);
+  const opts = optionsFor(fake.lib, { apiRoot });
+  const platform = createPlatform(opts);
+  const seen = record(platform);
+  await platform.start();
+  return { fake, platform, seen, kv: opts.kv };
 }
 
 describe('telegram platform', () => {
@@ -149,73 +196,6 @@ describe('telegram platform', () => {
     assert.equal(fake.bot().token, '123:abc');
     await platform.stop();
     assert.equal(platform.status().status, 'stopped');
-  });
-
-  it('stays stopped once stopped while the token is checked', async () => {
-    for (const initError of [undefined, new Error('too late')]) {
-      const checked = Promise.withResolvers();
-      const { fake, platform } = create({
-        checked: checked.promise,
-        initError,
-      });
-      const starting = platform.start();
-      await tick();
-      await platform.stop();
-      checked.resolve(undefined);
-      await starting;
-      assert.deepEqual(fake.calls, []);
-      assert.equal(platform.status().status, 'stopped');
-    }
-  });
-
-  it('gives up on a server that does not answer, and names it without its login', async t => {
-    const { timeout } = AbortSignal;
-    const limited = t.mock.method(AbortSignal, 'timeout', () => timeout(100));
-    // With the real grammY, which retries a failed connection without end.
-    const platform = createPlatform(
-      platformOptions(
-        {
-          platform: 'telegram',
-          options: { apiRoot: 'http://bot:hidden@127.0.0.1:9' },
-        },
-        { secrets: { botToken: '123:abc' } }
-      )
-    );
-    await platform.start();
-    assert.deepEqual(limited.mock.calls[0]?.arguments, [SUBMISSION_TIMEOUT_MS]);
-    const { status, detail, reason } = platform.status();
-    assert.deepEqual(
-      [status, detail, reason],
-      ['error', 'no usable answer from http://127.0.0.1:9', null]
-    );
-  });
-
-  it('sends every call to a self-hosted Bot API server', async t => {
-    const { fake, seen } = await setup(undefined, {
-      apiRoot: 'https://bots.example/',
-    });
-    assert.deepEqual(fake.bot().config, {
-      client: { apiRoot: 'https://bots.example' },
-    });
-    const fetched = t.mock.method(
-      globalThis,
-      'fetch',
-      async () => new Response('data')
-    );
-    await fake.bot().feed({
-      message: {
-        message_id: 8,
-        date: 1_765_000_000,
-        chat: { id: Number(GROUP), type: 'supergroup', title: 'Team' },
-        from: ALICE,
-        voice: { file_id: 'V1' },
-      },
-    });
-    await seen.messages[0].attachments[0].download(100);
-    assert.equal(
-      String(fetched.mock.calls[0]?.arguments[0]),
-      'https://bots.example/file/bot123:abc/voice/V1.oga'
-    );
   });
 
   it('reports an invalid token and a second poller', async () => {
@@ -246,6 +226,184 @@ describe('telegram platform', () => {
       twice.platform.status().detail ?? '',
       /another process is polling/
     );
+  });
+
+  for (const [apiRoot, root] of [
+    [API_ROOT, API_ROOT],
+    [`${API_ROOT}/`, API_ROOT],
+    ['', 'https://api.telegram.org'],
+    [undefined, 'https://api.telegram.org'],
+  ]) {
+    it(`sends every request to ${root} with apiRoot ${JSON.stringify(apiRoot)}`, async t => {
+      const update = {
+        update_id: 1,
+        message: {
+          message_id: 3,
+          chat: { id: 4242, type: 'private' },
+          from: ALICE,
+          voice: { file_id: 'F1', file_size: 10 },
+        },
+      };
+      let polls = 0;
+      const { lib, urls } = localGrammy((method, { body, signal }) => {
+        if (method === 'getUpdates' && JSON.parse(body).limit !== 1) {
+          polls += 1;
+          return polls === 1
+            ? [update]
+            : new Promise((_resolve, reject) =>
+                signal.addEventListener('abort', reject)
+              );
+        }
+        /** @type {Record<string, unknown>} */
+        const results = {
+          getMe: BOT,
+          getFile: { file_path: 'voice/F1.oga' },
+          sendMessage: { message_id: 8 },
+        };
+        return results[method] ?? [];
+      });
+      t.mock.method(globalThis, 'fetch', async (/** @type {string} */ url) => {
+        urls.push(url);
+        return new Response('OggS-voice');
+      });
+      const platform = createPlatform(optionsFor(lib, { apiRoot }));
+      t.after(() => platform.stop());
+      const seen = record(platform);
+      await platform.start();
+      await waitUntil(() => seen.messages.length === 1);
+      assert.equal(platform.status().status, 'connected');
+      assert.equal(
+        platform.status().detail,
+        root === API_ROOT ? `through ${API_ROOT}` : null
+      );
+      await platform.sendDm({ to: '4242', text: 'hi' });
+      await seen.messages[0].attachments[0].download(100);
+      await platform.stop();
+      assert.deepEqual(
+        [...new Set(urls)].toSorted(),
+        [
+          'bot123:abc/deleteWebhook',
+          'bot123:abc/getFile',
+          'bot123:abc/getMe',
+          'bot123:abc/getUpdates',
+          'bot123:abc/sendMessage',
+          'file/bot123:abc/voice/F1.oga',
+        ].map(path => `${root}/${path}`)
+      );
+    });
+  }
+
+  it('gives up on a server that does not answer, and names it without its login', async t => {
+    const limit = new AbortController();
+    const timeout = t.mock.method(AbortSignal, 'timeout', () => limit.signal);
+    const { lib, urls } = localGrammy(() => {
+      if (limit.signal.aborted) {
+        return BOT;
+      }
+      throw new Error('connect ECONNREFUSED');
+    });
+    const platform = createPlatform(
+      optionsFor(lib, { apiRoot: API_ROOT_WITH_LOGIN })
+    );
+    const started = platform.start();
+    await waitUntil(() => urls.length > 1);
+    assert.deepEqual(timeout.mock.calls[0]?.arguments, [SUBMISSION_TIMEOUT_MS]);
+    assert.equal(platform.status().status, 'connecting');
+    limit.abort();
+    await started;
+    assert.equal(platform.status().status, 'error');
+    assert.equal(platform.status().detail, `no usable answer from ${API_ROOT}`);
+  });
+
+  it('refuses an address without http:// or https://', async () => {
+    const { lib, urls } = localGrammy(() => BOT);
+    const platform = createPlatform(
+      optionsFor(lib, { apiRoot: 'bots.example:8081' })
+    );
+    await platform.start();
+    assert.equal(platform.status().status, 'error');
+    assert.equal(
+      platform.status().detail,
+      'apiRoot must start with http:// or https://'
+    );
+    assert.deepEqual(urls, []);
+  });
+
+  it('does not follow a redirect with the token', async t => {
+    const limit = new AbortController();
+    t.mock.method(AbortSignal, 'timeout', () => limit.signal);
+    /** @type {(string | undefined)[]} */
+    const leaked = [];
+    const other = await serve(t, ({ url }, response) => {
+      leaked.push(url);
+      response.end(JSON.stringify({ ok: true, result: BOT }));
+    });
+    let redirects = 0;
+    const apiRoot = await serve(t, ({ url }, response) => {
+      redirects += 1;
+      response.writeHead(308, { location: `${other}${url}` }).end();
+    });
+    const platform = createPlatform(
+      optionsFor({ Bot: GrammyBot }, { apiRoot })
+    );
+    const started = platform.start();
+    await waitUntil(() => redirects > 1);
+    limit.abort();
+    await started;
+    await platform.stop();
+    assert.deepEqual(leaked, []);
+  });
+
+  it('keeps the token and the login out of the error of a failed request', async () => {
+    let down = false;
+    const { lib, urls } = localGrammy((method, { signal }) => {
+      if (down) {
+        throw new Error(`request to ${urls.at(-1)} failed: ECONNREFUSED`);
+      }
+      return method === 'getUpdates'
+        ? new Promise((_resolve, reject) =>
+            signal.addEventListener('abort', reject)
+          )
+        : BOT;
+    });
+    const platform = createPlatform(
+      optionsFor(lib, { apiRoot: API_ROOT_WITH_LOGIN })
+    );
+    await platform.start();
+    await waitUntil(() => platform.status().status === 'connected');
+    down = true;
+    await assert.rejects(platform.stop(), error => {
+      const shown = inspect(error);
+      assert.doesNotMatch(shown, /123:abc|hidden/);
+      assert.match(shown, /ECONNREFUSED/);
+      return true;
+    });
+  });
+
+  it('stays stopped when it was stopped while grammY loads', async t => {
+    t.mock.method(AbortSignal, 'timeout', () => AbortSignal.abort());
+    const apiRoot = await serve(t, (_request, response) => response.end());
+    const platform = createPlatform(optionsFor(undefined, { apiRoot }));
+    const started = platform.start();
+    await platform.stop();
+    await started;
+    assert.equal(platform.status().status, 'stopped');
+  });
+
+  it('stays stopped when it was stopped while connecting', async () => {
+    for (const initError of [undefined, new Error('too late')]) {
+      /** @type {PromiseWithResolvers<void>} */
+      const answer = Promise.withResolvers();
+      const fake = fakeGrammy({ init: answer.promise, initError });
+      const platform = createPlatform(optionsFor(fake.lib));
+      const started = platform.start();
+      await tick();
+      await platform.stop();
+      answer.resolve();
+      await started;
+      assert.deepEqual(fake.calls, []);
+      assert.equal(platform.status().status, 'stopped');
+    }
   });
 
   it('normalizes group messages with mentions and replies to the bot', async () => {
@@ -472,5 +630,27 @@ describe('telegram platform', () => {
       displayName: 'Alice Example',
       username: 'alice_ex',
     });
+  });
+
+  it('does not poll once it was stopped while it checked the token', async () => {
+    /** @type {PromiseWithResolvers<void>} */
+    const answer = Promise.withResolvers();
+    const fake = fakeGrammy();
+    class SlowBot extends fake.lib.Bot {
+      async init() {
+        await answer.promise;
+        await super.init();
+      }
+    }
+    const platform = createPlatform(
+      platformOptions({ platform: 'telegram' }, { lib: { Bot: SlowBot } })
+    );
+    const started = platform.start();
+    await tick();
+    await platform.stop();
+    answer.resolve();
+    await started;
+    assert.deepEqual(fake.calls, []);
+    assert.equal(platform.status().status, 'stopped');
   });
 });

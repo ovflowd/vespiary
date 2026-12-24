@@ -46,3 +46,44 @@ export const gitHostNotices = async (services, now, rows) => {
     }
   }
 };
+
+/**
+ * What concerns only the person whose Git accounts they are: a token that ends
+ * within a week, and a passkey somebody else gave them, which cost them their
+ * accounts. A gh or glab sign-in renews itself.
+ * @param {Services} services - Git accounts
+ * @param {string} personId - Whose inbox it is
+ * @param {number} now - Clock
+ * @param {Item[]} rows - Notification feed
+ * @returns {Promise<void>}
+ */
+export const ownGitNotices = async (services, personId, now, rows) => {
+  const path = '/profile/git';
+  const accounts = await services.git.of(personId).listAccounts();
+  for (const { id, host, method, expiresAt } of accounts) {
+    if (method !== 'cli' && expiresAt !== null && expiresAt - now <= week) {
+      const over = expiresAt <= now;
+      rows.push(
+        item('account', `${id}:own:${expiresAt}`, [
+          `Your token for ${host} ${over ? 'has expired' : 'expires soon'}`,
+          'Renew it in your profile',
+          expiresAt - week,
+          path,
+          over ? 'critical' : 'warning',
+        ])
+      );
+    }
+  }
+  const lost = await services.git.disconnectedBy(personId);
+  if (lost && now - lost.at <= week) {
+    rows.push(
+      item('security', `${personId}:git:${lost.at}`, [
+        'Your Git accounts were removed from Vespiary',
+        `${lost.by ?? 'Somebody'} gave you the passkey “${lost.passkey}”. Whoever holds it can sign in as you. Connect the accounts again if you know about it.`,
+        lost.at,
+        path,
+        'critical',
+      ])
+    );
+  }
+};

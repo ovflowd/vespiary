@@ -122,7 +122,17 @@ const limitsText = own => {
 };
 
 /**
- * What a person can do and where, in a sentence.
+ * @param {string[]} actions - Permissions
+ * @returns {string} What they let somebody do
+ */
+const doesText = actions =>
+  actions.length === 0
+    ? 'only read the dashboard'
+    : listFormat.format(actions.map(action => ACTION_WORDS[action] ?? action));
+
+/**
+ * What a person can do and where, in a sentence. Somebody in several groups
+ * gets one part for each: added up, they would claim every action everywhere.
  *
  * @param {any} person - A person from GET /people
  * @returns {string} Such as "Can ask questions and send requests, only in
@@ -130,22 +140,46 @@ const limitsText = own => {
  */
 export const permissionsText = person => {
   const own = person.roles.includes('owner') ? null : person.permissions;
-  /** @type {string[]} */
-  const actions =
-    own?.actions ??
-    PERSON_ACTIONS.filter((/** @type {string} */ action) =>
+
+  if (!own) {
+    const actions = PERSON_ACTIONS.filter((/** @type {string} */ action) =>
       person.roles.some((/** @type {string} */ role) =>
         ROLE_ACTIONS[role]?.includes(action)
       )
     );
-  const does =
-    actions.length === 0
-      ? 'only read the dashboard'
-      : listFormat.format(
-          actions.map(action => ACTION_WORDS[action] ?? action)
-        );
 
-  return own
-    ? `Can ${does}${limitsText(own)}. Set for this person, not by a role.`
-    : `Can ${does}.`;
+    return `Can ${doesText(actions)}.`;
+  }
+
+  // `own` is what versions before groups are told, which can be less.
+  /** @type {any[]} */
+  const groups = person.groups ?? [
+    { group: null, permissions: own.actions, projects: own.projects },
+  ];
+
+  if (groups.length === 0) {
+    return 'Can do nothing, not even read, while in no group.';
+  }
+
+  const set = groups.every(({ group }) => group === null)
+    ? ' Set for this person, not by a role.'
+    : '';
+
+  if (groups.length === 1) {
+    const [{ permissions, projects, projectNames }] = groups;
+    const limits = limitsText({ ...own, projects: projectNames ?? projects });
+
+    return `Can ${doesText(permissions)}${limits}.${set}`;
+  }
+
+  const parts = groups.map(({ permissions, projects, projectNames }) => {
+    const names = projectNames ?? projects;
+    const where = names ? `for ${named('project', names)}` : 'in every project';
+
+    return `${doesText(permissions)} ${where}`;
+  });
+
+  const chats = limitsText({ ...own, projects: null });
+
+  return `Can ${parts.join('; ')}${chats}.${set}`;
 };

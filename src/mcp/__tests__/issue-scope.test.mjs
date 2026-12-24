@@ -34,6 +34,8 @@ it('requires verified attribution for issue actions and an owner decision for fo
     name: 'Member',
     roles: ['member'],
   });
+  // Reads nothing and hears nothing: nobody else may lose anything by that.
+  await services.people.create({ name: 'Off', groups: [] });
   const request = await services.requests.post({
     source: 'chat',
     fromLabel: 'chat',

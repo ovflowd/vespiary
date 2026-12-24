@@ -9,16 +9,15 @@ import {
   noPairing,
 } from './channel-refusals.mjs';
 import {
-  beginStart,
   canPair,
-  channelReady,
   channelView,
   createRuntime,
   fingerprintOf,
   identitiesOn,
   isLinked,
-  resolveSecrets,
+  prepareStart,
   restartDelay,
+  startAdapter,
   statusOf,
   stopAdapter,
 } from './channel-runtime.mjs';
@@ -30,7 +29,7 @@ import {
 import { routeInbound } from './inbound.mjs';
 import { loadPlatformFactory, PLATFORM_SPECS } from './platforms/index.mjs';
 import { createScopedKv } from './scoped-kv.mjs';
-import { runAfter, runDetached, sameStatus } from './utils.mjs';
+import { runAfter, runDetached, sameStatus, settle } from './utils.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -66,8 +65,8 @@ import { runAfter, runDetached, sameStatus } from './utils.mjs';
  */
 
 /**
- * The leader's connections: one runtime per enabled channel, started, stopped,
- * supervised and restarted one at a time.
+ * The leader's connections: one runtime per enabled channel. Changes run one at
+ * a time, but the starts they make go on in the background.
  */
 export class ChannelSet {
   /** @type {ChannelSetDeps} */
@@ -114,8 +113,9 @@ export class ChannelSet {
   }
 
   /**
-   * Runs channel starts and stops one at a time: settings changes, `connect`
-   * and the supervisor all go through here.
+   * Runs channel changes one at a time: settings changes, `connect` and the
+   * supervisor all go through here. The starts they make go on in the
+   * background.
    *
    * @param {() => Promise<void>} task - The work
    * @param {string} failure - Logged when it fails
@@ -130,7 +130,7 @@ export class ChannelSet {
   }
 
   /**
-   * Waits for the starts and stops queued so far.
+   * Waits for the changes queued so far, not for the starts they make.
    *
    * @returns {Promise<void>}
    */
@@ -140,7 +140,8 @@ export class ChannelSet {
 
   /**
    * Brings the running channels in line with the settings: changed ones
-   * restart, removed ones stop, new ones start.
+   * restart, unless an admin disconnected them, removed ones stop, new ones
+   * start.
    *
    * @param {ChannelConfig[]} channels - Every configured channel
    * @returns {Promise<void>}
@@ -164,12 +165,21 @@ export class ChannelSet {
       }
 
       await this.stopPlatform(runtime);
-      this.#runtimes.delete(runtime.id);
+
+      if (!next) {
+        this.#runtimes.delete(runtime.id);
+      }
     }
 
     for (const config of wanted.values()) {
-      if (!this.#runtimes.has(config.id)) {
-        this.#launch(config);
+      const replaced = this.#runtimes.get(config.id);
+
+      if (replaced?.fingerprint !== fingerprintOf(config)) {
+        const now = this.#deps.ctx.clock.now();
+        const runtime = createRuntime(config, now, replaced);
+
+        this.#runtimes.set(config.id, runtime);
+        this.#launch(runtime);
       }
     }
   }
@@ -206,7 +216,8 @@ export class ChannelSet {
   }
 
   /**
-   * Stops and starts a channel, unless it was replaced or removed meanwhile.
+   * Stops a channel and starts it in the background, unless it was replaced or
+   * removed meanwhile.
    *
    * @param {ChannelRuntime} runtime - The channel
    * @returns {Promise<void>}
@@ -217,12 +228,8 @@ export class ChannelSet {
     }
 
     runtime.restartAt = null;
-    const stopped = this.stopPlatform(runtime);
-    // Before the wait, so another stop during it also ends this start.
-    const current = beginStart(runtime);
-
-    await stopped;
-    await this.#startPlatform(runtime, current);
+    await this.stopPlatform(runtime);
+    this.#launch(runtime);
   }
 
   /**
@@ -233,12 +240,23 @@ export class ChannelSet {
    * @returns {Promise<void>}
    */
   async stopPlatform(runtime) {
-    await stopAdapter(runtime, this.#deps.log);
-    await this.#setStatus(
-      runtime,
-      'stopped',
-      runtime.manualDown ? 'disconnected by an admin' : null
-    );
+    const { platform, start } = runtime;
+
+    start.stopped = true;
+    runtime.platform = null;
+
+    if (platform) {
+      await stopAdapter(platform, runtime.id, this.#deps.log);
+    }
+
+    // A disconnect waits in no queue: the channel may run again by now.
+    if (runtime.start === start) {
+      await this.#setStatus(
+        runtime,
+        'stopped',
+        runtime.manualDown ? 'disconnected by an admin' : null
+      );
+    }
   }
 
   /**
@@ -275,6 +293,7 @@ export class ChannelSet {
    */
   async connect(id) {
     const runtime = this.require(id);
+    const { start } = runtime;
 
     runtime.manualDown = false;
     await this.serialized(async () => {
@@ -284,6 +303,11 @@ export class ChannelSet {
         await this.restart(runtime);
       }
     }, 'channel connect failed');
+
+    // So the status answered is the new one, unless the start hangs.
+    if (runtime.start !== start) {
+      await withTimeout(runtime.start.over, PLATFORM_STOP_MS);
+    }
   }
 
   /**
@@ -450,20 +474,26 @@ export class ChannelSet {
   }
 
   /**
-   * Adds a runtime for a newly enabled channel and starts it in the background.
+   * Starts a channel in the background: a start may hang, which must hold up
+   * neither the other channels nor a shutdown. Does nothing for a channel an
+   * admin disconnected, or once the hub stops.
    *
-   * @param {ChannelConfig} config - Channel settings
+   * @param {ChannelRuntime} runtime - The channel, stopped
    * @returns {void}
    */
-  #launch(config) {
-    const runtime = createRuntime(config, this.#deps.ctx.clock.now());
+  #launch(runtime) {
+    if (runtime.manualDown || !this.#deps.running()) {
+      return;
+    }
 
-    this.#runtimes.set(config.id, runtime);
-    runDetached(
-      () => this.#startPlatform(runtime, beginStart(runtime)),
+    const start = { over: Promise.resolve(), stopped: false };
+
+    runtime.start = start;
+    start.over = settle(
+      () => this.#startPlatform(runtime, start),
       error =>
         this.#deps.log.error(
-          { err: error, channel: config.id },
+          { err: error, channel: runtime.id },
           'channel start failed'
         )
     );
@@ -526,71 +556,47 @@ export class ChannelSet {
 
   /**
    * Starts a channel's adapter. Missing secrets or a failed start leave the
-   * channel in error, for the supervisor. A channel stopped meanwhile keeps no
-   * adapter and stays stopped.
+   * channel in error, for the supervisor. Once the channel was stopped, the
+   * start reports nothing and leaves nothing running.
    *
    * @param {ChannelRuntime} runtime - The channel
-   * @param {() => boolean} current - Whether this start still counts
+   * @param {ChannelRuntime['start']} start - This start
    * @returns {Promise<void>}
    */
-  async #startPlatform(runtime, current) {
-    const { config } = runtime;
-    const ready = await channelReady(this.#deps.ctx.services, runtime);
-    if (!ready) {
-      await this.#setStatus(runtime, 'stopped', 'Waiting for terms review');
+  async #startPlatform(runtime, start) {
+    const { ctx, log } = this.#deps;
+    const { secrets, blocked } = await prepareStart(ctx.services, runtime);
+
+    if (start.stopped) {
       return;
     }
-    const secrets = await resolveSecrets(this.#deps.ctx.services, config);
-    const missing = PLATFORM_SPECS[config.platform].secrets.filter(
-      key => !secrets[key]
-    );
 
-    if (missing.length > 0) {
-      await this.#setStatus(
-        runtime,
-        'error',
-        `missing secrets: ${missing.join(', ')}`,
-        'credentials'
-      );
+    if (blocked) {
+      const { status, detail, reason } = blocked;
+
+      await this.#setStatus(runtime, status, detail, reason);
 
       return;
     }
 
     const platform = await this.#createPlatform(runtime, secrets);
 
-    if (!current()) {
+    if (start.stopped) {
       return;
     }
 
     runtime.platform = platform;
 
-    try {
-      await platform.start();
-    } catch (error) {
-      this.#deps.log.error(
-        { err: error, channel: config.id },
-        'messaging channel failed to start'
-      );
+    const failure = await startAdapter(platform, runtime.id, log);
 
-      if (current()) {
-        await this.#setStatus(
-          runtime,
-          'error',
-          String(/** @type {Error} */ (error)?.message ?? error)
-        );
-      }
-
-      return;
+    if (start.stopped) {
+      // An adapter told to stop halfway may have connected all the same.
+      await stopAdapter(platform, runtime.id, log);
+    } else if (failure === null) {
+      await this.#onStatus(runtime, platform.status());
+    } else {
+      await this.#setStatus(runtime, 'error', failure);
     }
-
-    // The stop may have come before the adapter had a connection to close.
-    if (!current()) {
-      await withTimeout(platform.stop(), PLATFORM_STOP_MS);
-
-      return;
-    }
-
-    await this.#onStatus(runtime, platform.status());
   }
 
   /**

@@ -1,13 +1,21 @@
 import { z } from 'zod';
 
+import { assertConfirmed } from '#access/sensitive.mjs';
 import { PLATFORMS } from '#config/constants.mjs';
+import { removeCliLogins } from '#git/cli-login.mjs';
+import { removeOwnAccount } from '#git/routes-personal.mjs';
 
 import { requireAdmin, requireWholeRead } from '../auth/guard.mjs';
+import { gitRemoved } from '../auth/passkeys.mjs';
+import { isPerson } from '../auth/rights.mjs';
 import { MAX_LINK_CODE_TTL_SEC } from '../constants.mjs';
 import { audit, authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { addAction, identityWords, personAction } from '../sensitive-words.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { Person } from '#services/models.d.ts' */
+/** @import { NewcomerCheck, PersonCheck } from '#services/people.mjs' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const identityBody = z.strictObject({
@@ -21,9 +29,48 @@ export const identityParams = z.strictObject({
   platformId: z.string().min(1).max(200),
 });
 
+export const gitParams = idParams.extend({
+  item: z.string().min(1).max(100),
+});
+
 export const linkCodeBody = z.strictObject({
   ttlSec: z.number().int().min(60).max(MAX_LINK_CODE_TTL_SEC).optional(),
 });
+
+/**
+ * A chat identity linked to a person.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction>} The action
+ */
+const links = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const body = validate(identityBody, request.body, 'body');
+  const person = await ctx.services.people.get(id);
+
+  return {
+    line: 'waysIn',
+    sentence: `Connect ${identityWords(body)} to ${person.name}`,
+  };
+};
+
+/**
+ * A code whose first sender is linked to a person.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction>} The action
+ */
+const makesLinkCode = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const person = await ctx.services.people.get(id);
+
+  return {
+    line: 'waysIn',
+    sentence: `Make a code that connects a chat account to ${person.name}`,
+  };
+};
 
 /**
  * A person as a caller may see them. Chat identities are phone numbers and
@@ -60,7 +107,8 @@ const listPeople = async (ctx, request) => {
 };
 
 /**
- * A person by id or name.
+ * A person by id or name. An owner also sees where the person connected Git
+ * accounts of their own and as whom, to remove one.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -68,10 +116,50 @@ const listPeople = async (ctx, request) => {
  */
 const getPerson = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  const auth = authOf(request);
   const person = await ctx.services.people.get(id);
 
-  return personView(authOf(request), person);
+  if (auth.role !== 'admin') {
+    return personView(auth, person);
+  }
+
+  const accounts = await ctx.services.git.of(person.id).listAccounts();
+
+  return {
+    ...person,
+    git: accounts.map(account => ({
+      id: account.id,
+      host: account.host,
+      login: account.lastCheck?.login ?? null,
+    })),
+  };
 };
+
+/**
+ * Removes a Git account a person connected. Nobody else can change it.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<void>}
+ */
+const removeGit = async (ctx, request, reply) => {
+  const { id, item } = validate(gitParams, request.params, 'params');
+  const person = await ctx.services.people.get(id, { idOnly: true });
+  await removeOwnAccount(ctx, request, { personId: person.id, id: item });
+  reply.status(204);
+};
+
+/**
+ * The check inside adding a person, which always gives somebody rights. It
+ * names the groups and projects as the service found them.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {Auth} auth - The caller
+ * @returns {NewcomerCheck} The check
+ */
+const confirmedAdd = (ctx, auth) => (person, fields) =>
+  assertConfirmed(ctx, auth, addAction(person, fields));
 
 /**
  * Creates a person; the service validates the body.
@@ -83,7 +171,8 @@ const getPerson = async (ctx, request) => {
  */
 const createPerson = async (ctx, request, reply) => {
   const person = await ctx.services.people.create(
-    /** @type {any} */ (request.body ?? {})
+    /** @type {any} */ (request.body ?? {}),
+    { check: confirmedAdd(ctx, authOf(request)) }
   );
 
   await audit(ctx.services, request, {
@@ -98,6 +187,17 @@ const createPerson = async (ctx, request, reply) => {
 };
 
 /**
+ * The check inside a change of a person: what it gives them needs a fresh
+ * passkey, compared with the person as they are then.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {Auth} auth - The caller
+ * @returns {PersonCheck} The check
+ */
+const confirmedChange = (ctx, auth) => (before, after, changes) =>
+  assertConfirmed(ctx, auth, personAction(before, after, changes));
+
+/**
  * Updates a person; the service validates the body. The last owner stays one,
  * and from the dashboard the last owner with a passkey too.
  *
@@ -107,10 +207,14 @@ const createPerson = async (ctx, request, reply) => {
  */
 const updatePerson = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  const auth = authOf(request);
   const person = await ctx.services.people.update(
     id,
     /** @type {any} */ (request.body ?? {}),
-    { keepLastPasskey: authOf(request).via === 'web' }
+    {
+      keepLastPasskey: isPerson(auth),
+      check: confirmedChange(ctx, auth),
+    }
   );
 
   await audit(ctx.services, request, {
@@ -123,9 +227,9 @@ const updatePerson = async (ctx, request) => {
 };
 
 /**
- * Deletes a person (admin only) with their passkeys, invites and API tokens,
- * and audits it under their name. From the dashboard, a person holding the
- * last passkeys stays: removing them would lock everybody out.
+ * Deletes a person (admin only) with their passkeys, invites, Git accounts and
+ * API tokens, and audits it under their name. From the dashboard, a person
+ * holding the last passkeys stays: removing them would lock everybody out.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -135,15 +239,22 @@ const updatePerson = async (ctx, request) => {
 const deletePerson = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
   const auth = authOf(request);
-  const { person, passkeys, tokens } = await ctx.services.people.remove(id, {
-    keepLastPasskey: auth.via === 'web',
-  });
+  const { person, passkeys, tokens, git } = await ctx.services.people.remove(
+    id,
+    { keepLastPasskey: isPerson(auth) }
+  );
+  await removeCliLogins(ctx.paths.home, git.logins);
 
   await audit(ctx.services, request, {
     action: 'person.delete',
     target: person.id,
     // The audit log masks any value whose key contains "token".
-    data: { name: person.name, passkeys, accessRevoked: tokens },
+    data: {
+      name: person.name,
+      passkeys,
+      accessRevoked: tokens,
+      ...gitRemoved(git),
+    },
   });
 
   reply.status(204);
@@ -240,12 +351,16 @@ const ROUTES = [
     method: 'POST',
     url: '/people',
     preHandler: requireAdmin(),
+    // Named as the service found them, inside the write.
+    sensitive: { lines: ['access'] },
     handler: createPerson,
   },
   {
     method: 'PATCH',
     url: '/people/:id',
     preHandler: requireAdmin(),
+    // Compared with the person as they are, inside the write.
+    sensitive: { lines: ['access', 'waysIn'] },
     handler: updatePerson,
   },
   {
@@ -255,9 +370,16 @@ const ROUTES = [
     handler: deletePerson,
   },
   {
+    method: 'DELETE',
+    url: '/people/:id/git/:item',
+    preHandler: requireAdmin(),
+    handler: removeGit,
+  },
+  {
     method: 'POST',
     url: '/people/:id/identities',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['waysIn'], action: links },
     handler: linkIdentity,
   },
   {
@@ -270,6 +392,7 @@ const ROUTES = [
     method: 'POST',
     url: '/people/:id/link-code',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['waysIn'], action: makesLinkCode },
     handler: createLinkCode,
   },
 ];

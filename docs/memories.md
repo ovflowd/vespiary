@@ -56,8 +56,8 @@ Notes are cleaned on the leader. To see what a full pass there would archive, ru
 
 ## CLI and REST
 
-The local socket and administrator tokens have no personal identity. Use a
-passkey session for Mine. The CLI accepts a JSON object, a file with an
+The local socket has no personal identity, and API tokens get no private notes.
+Use a passkey session for Mine. The CLI accepts a JSON object, a file with an
 `@` prefix or standard input with `-`. Keep exports private.
 
 ```sh

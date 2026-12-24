@@ -1066,8 +1066,8 @@ it('rejects a stale refresh list after same-member sign-in changes the API', asy
     });
     const git = {
       ...t.services.git,
-      listAccounts: async () => {
-        const list = await t.services.git.listAccounts();
+      listAllAccounts: async () => {
+        const list = await t.services.git.listAllAccounts();
         assert.equal(list[0]?.apiUrl, old.apiUrl);
         // Simulate an endpoint migration while a refresh holds the old list.
         await t.store.run(

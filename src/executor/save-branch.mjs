@@ -1,25 +1,30 @@
 import { join } from 'node:path';
 
-import { isVespiaryError } from '#core/errors.mjs';
+import { conflict } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import { watchPush } from '#git/branches/ownership.mjs';
 import { deliver, SHORT_CHECKS_ONLY } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { prepareTransport } from '#git/transport.mjs';
-import { readPush } from '#web/lib/push-outcome.mjs';
+import { leavesDrafts } from '#services/job-model.mjs';
 
 import { errorKind } from './failure-kind.mjs';
+import { recordFinal } from './final-commits.mjs';
 import {
   candidateGrant,
   commitAccess,
+  commitSigner,
   grantSigningConfig,
+  UNSIGNED,
 } from './git-access.mjs';
-import { isIntegration } from './integration-job.mjs';
+import { isCheckRun, isIntegration } from './integration-job.mjs';
 import { bestEffort } from './runtime.mjs';
 import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
-/** @import {ExecutorRuntime, TrackedJob, Workspace, FinalizeResult} from './types.d.ts' */
+/** @import { GitGrant } from '#git/types.d.ts' */
+/** @import {ExecutorRuntime, TrackedJob, Workspace, FinalizeInput, FinalizeResult} from './types.d.ts' */
 /** @typedef {import('#config/types.d.ts').Settings['executor']} ExecutorSettings */
 /** @typedef {{error:string,kind?:import('#services/types.d.ts').FailureKind,retryable?:boolean,baseMoved?:boolean}} Failure */
+/** @typedef {Pick<FinalizeInput,'signing'|'seal'> & {access?:Awaited<ReturnType<typeof commitAccess>>}} CommitSetup */
 /**
  * Raises an alert about a job on the events log.
  *
@@ -75,6 +80,45 @@ const finalAccess = async (runtime, item, unasked) => {
 };
 
 /**
+ * How a job's commits get their name and signature. Vespiary writes the final
+ * ones in this process. Where a job signs its own, Git runs a program that
+ * asks for the signature.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {GitGrant} grant - Its grant
+ * @param {{ legacy: ExecutorSettings['signing'], fetched: boolean }} node - The
+ * node's own signing, and whether it just asked the Git host
+ * @returns {Promise<CommitSetup>} The setup
+ */
+const commitSetup = async (runtime, item, grant, { legacy, fetched }) => {
+  if (!leavesDrafts(item.state.job)) {
+    const signing = await grantSigningConfig(runtime, grant, legacy);
+    const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
+    const access = await commitAccess(runtime, item, held);
+    return { signing, access };
+  }
+  const sign = await commitSigner(runtime, item, grant, legacy);
+  if (!sign && !grant.identity) {
+    // Nothing to add, so the drafts are the final commits.
+    return { signing: null };
+  }
+  /** Neither a cancelled job nor a lost lease gets more signatures. */
+  const check = () => {
+    if (item.stopping) {
+      const why = item.stopping === 'lost' ? 'lost its lease' : 'was stopped';
+      throw conflict(`job ${item.id} ${why}`);
+    }
+  };
+  /** @param {string} commit - The newest final commit */
+  const record = commit => recordFinal(runtime, item, { commit });
+  return {
+    signing: sign ? UNSIGNED : null,
+    seal: { sign, fetched, check, record },
+  };
+};
+
+/**
  * Commits as the job's git profile (else `executor.gitUser`) and pushes with
  * its account. When the host cannot be asked, the commit stays on this node.
  *
@@ -91,13 +135,14 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
     item,
     unasked
   );
-  /** @type {Awaited<ReturnType<typeof commitAccess>> | undefined} */
-  let access;
+  /** @type {CommitSetup | undefined} */
+  let setup;
   try {
     const grant = await candidateGrant(item, final.grant, settings.signing);
-    const signing = await grantSigningConfig(runtime, grant, settings.signing);
-    const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
-    access = await commitAccess(runtime, item, held);
+    setup = await commitSetup(runtime, item, grant, {
+      legacy: settings.signing,
+      fetched: !unasked,
+    });
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
@@ -115,8 +160,9 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       trailers: job.project?.providerOverrides.commitTrailers,
       model: item.state.model,
       gitUser: grant.identity ?? settings.gitUser,
-      signing,
-      commitEnv: access.env,
+      signing: setup.signing,
+      seal: setup.seal,
+      commitEnv: setup.access?.env,
       pushEnv: { ...runtime.gitEnvironment, ...transport.env },
     });
 
@@ -140,7 +186,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
     await bestEffort(
       runtime,
       { what: 'revoke the commit token', jobId: item.id },
-      async () => access?.revoke()
+      async () => setup?.access?.revoke()
     );
   }
 };
@@ -244,8 +290,10 @@ const branchMetadata = ({ state }, git) => ({
  */
 export const saveBranch = async (runtime, item, metadata, unasked) => {
   const { workspace, job } = item.state;
+  // What checks leave in their checkout is nobody's work.
   if (
     !workspace ||
+    isCheckRun(job) ||
     (job.mode === 'ro' && (!workspace.isGit || workspace.branch))
   ) {
     return;
@@ -257,6 +305,10 @@ export const saveBranch = async (runtime, item, metadata, unasked) => {
     : null;
   if (job.mode === 'rw') {
     if (gitError && !git.commit) {
+      if (item.stopping === 'lost') {
+        // The queue can still answer again, and nobody has to fix anything.
+        return { error: gitError, retryable: true };
+      }
       const error = git.kept
         ? uncommittedNotice(runtime.ctx, gitError, git.kept)
         : gitError;

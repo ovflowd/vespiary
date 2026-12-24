@@ -26,6 +26,7 @@ import {
   missingInstall,
   policyIssues,
 } from '../../lib/policy-draft.mjs';
+import { useProjects } from '../../lib/resources.mjs';
 import { toast } from '../../lib/toast.mjs';
 import {
   saveProjectFields,
@@ -176,7 +177,7 @@ export function ProjectPolicies({ git, ...queue }) {
 
 /** Select a Git project without editing the global draft. */
 export function MergeProjects() {
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   const [id, select] = useState('');
   const [invalid, setInvalid] = useState(false);
   const all = /** @type {any[]} */ (projects.data?.projects ?? []);

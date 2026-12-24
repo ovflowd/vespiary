@@ -1,6 +1,7 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
+import { LIVE_RETRY_MS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { terminalRows } from '../../lib/terminal.mjs';
 import { PaneSnapshot } from '../../pages/orchestrator/pane-snapshot.mjs';
@@ -161,6 +162,143 @@ export const Live = {
     await waitFor(() => expect(closes).toBe(5));
   },
 };
+/** @type {EventTarget & { readyState: number }} */
+let connection;
+/** @param {string} line - The whole screen */
+const show = line =>
+  connection.dispatchEvent(
+    new MessageEvent('message', {
+      data: JSON.stringify({ keep: 0, lines: [line] }),
+    })
+  );
+/** The server does not stream the console, now or at all. */
+const refuse = () => {
+  connection.readyState = 2;
+  connection.dispatchEvent(new Event('error'));
+};
+
+/** @type {Map<number, () => void>} */
+const retries = new Map();
+/** Lets the pause before the next attempt pass. */
+const retry = () => {
+  const waiting = [...retries.values()];
+  retries.clear();
+  for (const run of waiting) {
+    run();
+  }
+};
+
+/**
+ * The console keeps its screen until a lost connection is back, also when it
+ * was paused meanwhile. It gives up after a few refusals in a row.
+ * @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>}
+ */
+export const Reconnects = {
+  render: Live.render,
+  beforeEach: () => {
+    const key = 'vespiary.console.person_story.main';
+    localStorage.setItem(key, 'open');
+    const { stream } = api;
+    const { setTimeout, clearTimeout } = window;
+    opens = 0;
+    retries.clear();
+    Object.assign(globalThis, {
+      /** @type {(run: () => void, ms?: number) => number} */
+      setTimeout(run, ms) {
+        if (ms !== LIVE_RETRY_MS) {
+          return setTimeout(run, ms);
+        }
+        // Negative, so it is never the browser's.
+        const id = -1 - retries.size;
+        retries.set(id, run);
+        return id;
+      },
+      /** @param {number} id - Timer */
+      clearTimeout(id) {
+        if (!retries.delete(id)) {
+          clearTimeout(id);
+        }
+      },
+    });
+    api.stream = () => {
+      opens++;
+      connection = Object.assign(new EventTarget(), {
+        readyState: 0,
+        close() {},
+      });
+      return /** @type {EventSource} */ (connection);
+    };
+    return () => {
+      localStorage.removeItem(key);
+      api.stream = stream;
+      Object.assign(globalThis, { setTimeout, clearTimeout });
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(opens).toBe(1));
+    await expect(canvas.getByText('Reconnecting…')).toBeVisible();
+    connection.dispatchEvent(new Event('error'));
+    connection.dispatchEvent(new Event('open'));
+    show('Before the restart');
+    await canvas.findByText('Before the restart');
+    await expect(canvas.getByText('Live')).toBeVisible();
+
+    connection.dispatchEvent(new Event('error'));
+    await canvas.findByText('Reconnecting…');
+    await expect(canvas.getByText('Before the restart')).toBeVisible();
+    connection.dispatchEvent(new Event('open'));
+    show('After the restart');
+    await canvas.findByText('After the restart');
+    await expect(canvas.getByText('Live')).toBeVisible();
+    await expect(opens).toBe(1);
+
+    await userEvent.click(canvas.getByLabelText('Live – pause live updates'));
+    await userEvent.click(
+      canvas.getByLabelText('Paused – resume live updates')
+    );
+    await waitFor(() => expect(opens).toBe(2));
+    await canvas.findByText('Reconnecting…');
+    await expect(canvas.getByText('After the restart')).toBeVisible();
+    // The daemon is back, its orchestrator is not.
+    refuse();
+    retry();
+    await expect(opens).toBe(3);
+    show('Resumed');
+    await canvas.findByText('Resumed');
+    await expect(canvas.getByText('Live')).toBeVisible();
+
+    refuse();
+    await userEvent.click(canvas.getByLabelText('Collapse console'));
+    await waitFor(() => expect(retries.size).toBe(0));
+    await expect(opens).toBe(3);
+
+    await userEvent.click(canvas.getByLabelText('Expand console'));
+    await waitFor(() => expect(opens).toBe(4));
+    refuse();
+    retry();
+    show('Once more');
+    for (let attempts = 6; attempts <= 11; attempts++) {
+      refuse();
+      retry();
+      await expect(opens).toBe(attempts);
+    }
+    refuse();
+    await canvas.findByText('Retry live');
+  },
+};
+/**
+ * One that is refused before it showed anything leaves live updates at once.
+ * @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>}
+ */
+export const Refused = {
+  ...Reconnects,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(opens).toBe(1));
+    refuse();
+    await within(canvasElement).findByText('Retry live');
+  },
+};
 /** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
 export const Fallback = {
   render: () =>
@@ -256,6 +394,50 @@ const cards = expanded => ({
 });
 export const Collapsed = cards(false);
 export const Expanded = cards(true);
+/** How wide the phone of an orchestrator of `STATES` is. */
+const phones = /** @type {const} */ ({ main: 390, web: 360, infra: 320 });
+/**
+ * Lost connections on phones as wide as each: the badge stays text, beside the
+ * buttons or on the line above them.
+ * @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>}
+ */
+export const OnPhones = {
+  beforeEach: () => {
+    const restore = cards(true).beforeEach();
+    const { stream } = api;
+    api.stream = path => {
+      const source = /** @type {EventSource} */ (stream(path));
+      setTimeout(() => source.dispatchEvent(new Event('error')));
+      return source;
+    };
+    return restore;
+  },
+  render: () =>
+    html`<div class="stack">
+      ${Object.entries(phones).map(([id, width]) => html`<div style=${{ width: `${width - 32}px` }}><${PaneSnapshot} id=${id} item=${{ state: STATES[/** @type {keyof typeof phones} */ (id)] }} /></div>`)}
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(canvas.getAllByText('Reconnecting…')).toHaveLength(3)
+    );
+    for (const badge of canvas.getAllByText('Reconnecting…')) {
+      const tools = badge.closest('.console-tools');
+      const buttons = tools?.querySelector('.console-buttons');
+      if (!tools || !buttons) {
+        throw new Error('Missing toolbar');
+      }
+      const box = badge.getBoundingClientRect();
+      const group = buttons.getBoundingClientRect();
+      const { left } = tools.getBoundingClientRect();
+      await expect(box.left).toBeGreaterThanOrEqual(left);
+      await expect(group.left).toBeGreaterThanOrEqual(left);
+      await expect(box.height).toBeLessThan(group.height);
+      const apart = box.right <= group.left || box.bottom <= group.top;
+      await expect(apart).toBe(true);
+    }
+  },
+};
 /** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
 export const Paused = {
   ...cards(true),

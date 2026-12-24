@@ -1,5 +1,6 @@
 import { VespiaryError } from '#core/errors.mjs';
 
+import { registerLiveRoute } from '../live.mjs';
 import { registerAccountRoutes } from './accounts.mjs';
 import { registerApprovalRoutes } from './approvals.mjs';
 import { registerAuditRoutes } from './audit.mjs';
@@ -10,6 +11,8 @@ import { registerCatalogRoutes } from './catalog.mjs';
 import { registerEnvironmentRoutes } from './environment.mjs';
 import { registerEventRoutes } from './events.mjs';
 import { registerFollowupRoutes } from './followups.mjs';
+import { registerGroupRoutes } from './groups.mjs';
+import { registerJobChanges } from './job-changes.mjs';
 import { registerJobComments } from './job-comments.mjs';
 import { registerJobRoutes } from './jobs.mjs';
 import { registerLogRoutes } from './logs.mjs';
@@ -23,6 +26,7 @@ import { registerRequestRoutes } from './requests.mjs';
 import { registerSecretRoutes } from './secrets.mjs';
 import { registerSettingsRoutes } from './settings.mjs';
 import { registerStatusRoutes } from './status.mjs';
+import { registerTaskRoutes } from './tasks.mjs';
 import { registerTermsRoutes } from './terms.mjs';
 import { registerTokenRoutes } from './tokens.mjs';
 import { registerUsageRoutes } from './usage.mjs';
@@ -34,6 +38,7 @@ const REGISTRARS = [
   registerStatusRoutes,
   registerCapacityRoutes,
   registerEventRoutes,
+  registerLiveRoute,
   registerFollowupRoutes,
   registerSettingsRoutes,
   registerSecretRoutes,
@@ -44,12 +49,15 @@ const REGISTRARS = [
   registerQueueRoutes,
   registerReferenceRoutes,
   registerJobRoutes,
+  registerJobChanges,
   registerJobComments,
+  registerTaskRoutes,
   registerRequestRoutes,
   registerBoardRoutes,
   registerMemoryRoutes,
   registerApprovalRoutes,
   registerPeopleRoutes,
+  registerGroupRoutes,
   registerUsageRoutes,
   registerNodeRoutes,
   registerEnvironmentRoutes,

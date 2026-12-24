@@ -290,11 +290,6 @@ const runGated = async (run, supervisor, io) => {
   }
 };
 
-/** @param {ChildExit} exit - Provider result
- * @param {Supervisor} supervisor - Child lifecycle */
-const canRunHooks = (exit, supervisor) =>
-  exit.code === 0 && !exit.configurationError && supervisor.reason === 'exit';
-
 /**
  * Opens the job's log.
  *
@@ -396,6 +391,10 @@ const runChildren = async (run, collector) => {
   if (setupError === null && supervisor.reason === 'exit') {
     if (spec.checks) {
       exit = await runChecks(run, supervisor, { output, collector });
+      if (exit.code === 0 && supervisor.reason === 'exit') {
+        const failure = await runGitHooks(spec, supervisor, stderr, run.env);
+        exit = { ...exit, code: failure ? 1 : 0 };
+      }
     } else {
       const io = { stdin, stderr, output, collector, leftovers: stack };
       ({ exit, setupError, gateFailureSummary } = await runGated(
@@ -407,13 +406,7 @@ const runChildren = async (run, collector) => {
   }
 
   await saveLogin?.().catch(() => {});
-  if (canRunHooks(exit, supervisor)) {
-    const hookFailure = await runGitHooks(spec, supervisor, stderr, run.env);
-    if (hookFailure) {
-      exit = { ...exit, code: 1 };
-    }
-  }
-  return { exit, setupError, gateFailureSummary, reason: supervisor.reason };
+  return { exit, setupError, reason: supervisor.reason };
 };
 
 /**
@@ -461,6 +454,20 @@ const startRun = async options => {
 };
 
 /**
+ * Whether the agent's work passed its checks and push hooks.
+ *
+ * @param {ChildrenEnd} ended - How the children ended
+ * @param {boolean} isError - Whether the provider reported a failure
+ * @returns {boolean} True when it did
+ */
+const passedGate = ({ exit, reason, setupError }, isError) =>
+  exit.code === 0 &&
+  reason === 'exit' &&
+  !setupError &&
+  !exit.configurationError &&
+  !isError;
+
+/**
  * `vespiary exec-wrapper --job <id>`: runs one job's agent detached from the
  * daemon. Runs the project's setup command first when the launch asks for it,
  * streams the agent's stdout into `output.jsonl`, parses usage, session and
@@ -499,13 +506,8 @@ export const runExecWrapper = async options => {
   /** @type {JobStatus} */
   const status = {
     ...describeExit(run, ended, output),
-    ...(run.spec.gate && {
-      gatePassed:
-        ended.exit.code === 0 &&
-        ended.reason === 'exit' &&
-        !ended.setupError &&
-        !ended.exit.configurationError &&
-        !output.isError,
+    ...(run.spec.gate?.commands.length && {
+      gatePassed: passedGate(ended, output.isError),
     }),
     ...(run.mergeReport && {
       mergeReport: run.mergeReport,

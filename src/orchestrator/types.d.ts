@@ -333,6 +333,8 @@ export interface TurnResult {
   signedOut: boolean;
   /** The usage windows the provider reported during the turn. */
   windows: ObservedWindow[];
+  /** It ended while a command it started still ran, or held its output. */
+  leftover: boolean;
 }
 
 export type Spawner = (
@@ -341,6 +343,8 @@ export type Spawner = (
   options: {
     cwd: string;
     env: Record<string, string>;
+    /** The process leads a group of its own, which stops as a whole. */
+    detached: true;
     stdio: ['pipe', 'pipe', 'pipe'];
   }
 ) => ChildProcess;
@@ -349,7 +353,6 @@ export interface LastTurn {
   at: number;
   exitCode: number | null;
   error: string | null;
-  text: string;
 }
 
 /** A headless session saved per provider. */
@@ -368,14 +371,6 @@ export interface TranscriptCursor {
   discards?: string[];
   /** Recent message ids: one message spans several lines. */
   seen: string[];
-}
-
-/** Where a tmux session's usage is counted from. */
-export interface UsageSource {
-  provider: string;
-  accountId: string | null;
-  parseLine: ProviderAdapter['parseOutputLine'];
-  cursor: TranscriptCursor;
 }
 
 /** What a session or a turn needs before it starts. */
@@ -456,8 +451,10 @@ export interface OrchestratorStatus {
   /** The usage windows last seen for its account (or the CLI's own login). */
   usageWindows: ObservedWindow[];
   error: string | null;
+  /** When the running headless turn started. */
+  turnStartedAt?: number;
   /** How the last headless turn ended. */
-  lastTurn?: Omit<LastTurn, 'text'>;
+  lastTurn?: LastTurn;
   /** Where to attach to the tmux session. */
   attach: { socket: string; session: string };
   /** Its token usage today (UTC). */

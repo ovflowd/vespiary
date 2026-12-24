@@ -43,11 +43,7 @@ export async function lab(t, policy) {
   /** Scripted parts. Checks see the tested commit, a repair edits the failing
    * checkout, a node can sign, and a push can fail. No result means that the worker crashed. `end` fails a job
    * before it does anything.
-   * `nodes` take the queued workers in turn, and `signing` can depend on the worker.
-   * `build` makes a candidate in the place of this fixture's own checkout, and `sandboxed` says that its Git runs in a sandbox.
-   * `required` answers for the host's required checks, which pass unless a test
-   * says otherwise.
-   * @type {{authorize?:()=>Promise<void>,required?:(sha:string,named?:boolean)=>Promise<boolean>,sandboxed?:boolean,build?:(job:Job & {leaseToken:string},signing?:string[][])=>Promise<{result:FinalizeResult,from:string}>,check:(ref:string,job:Job)=>Promise<string|undefined>,crash?:string,end?:(job:Job)=>MaybeEnd|Promise<MaybeEnd>,nodes?:string[],repair?:(job:Job)=>Promise<void>,signing?:string[][]|((job:Job & {leaseToken:string})=>string[][]|undefined),problem?:string,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
+   * @type {{authorize?:()=>Promise<void>,check:(ref:string,job:Job)=>Promise<string|string[]|undefined>,crash?:string,end?:(job:Job)=>MaybeEnd|Promise<MaybeEnd>,repair?:(job:Job)=>Promise<void>,signing?:string[][],problem?:string,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
   const hooks = {
     check: async () => 'ok',
     verdict: async () => 'APPROVED',
@@ -260,7 +256,7 @@ export async function lab(t, policy) {
       const result = await hooks.check(String(job.baseRef), job);
       metadata = {
         ...metadata,
-        mergeReport: result && [result],
+        mergeReport: result && [result].flat(),
         checkProblems: [hooks.problem ?? ''],
       };
       error = result ? undefined : (hooks.crash ?? 'Setup failed');

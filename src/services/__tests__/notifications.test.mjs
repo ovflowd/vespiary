@@ -533,7 +533,7 @@ it('keeps each outstanding terms version actionable for all eligible owners unti
   assert.equal(cleared.count, 0);
 });
 
-it('lists a decision only for people who may choose an option', async () => {
+it('lists a decision only for people who may choose an option, and what is for owners only for them', async () => {
   await using t = await createTestServices();
   const { services: s, clock } = t;
   const owner = await s.people.create({ name: 'Olga', roles: ['owner'] });
@@ -555,6 +555,20 @@ it('lists a decision only for people who may choose an option', async () => {
     requestedBy: 'orchestrator',
     timeoutSec: 60,
   });
+  const forOwners = [decision.ref];
+  for (const kind of [
+    'mcp-server',
+    'gate.owner',
+    'issue.write',
+    'approval',
+    'review-cap',
+  ]) {
+    const { ref } = await s.approvals.create(
+      { kind, summary: 'Only an owner answers it', requestedBy: 'j_1' },
+      { system: true }
+    );
+    forOwners.push(ref);
+  }
   /** @param {typeof owner} person - The reader */
   const refsFor = async person => {
     const inbox = await notifications(
@@ -571,11 +585,11 @@ it('lists a decision only for people who may choose an option', async () => {
     );
     return inbox.items
       .map(row => row.ref)
-      .filter(ref => ref === decision.ref || ref === command.ref)
+      .filter(ref => ref === command.ref || forOwners.includes(String(ref)))
       .toSorted();
   };
   const ownerRefs = await refsFor(owner);
-  assert.deepEqual(ownerRefs, [command.ref, decision.ref].toSorted());
+  assert.deepEqual(ownerRefs, [command.ref, ...forOwners].toSorted());
   const approverRefs = await refsFor(approver);
   assert.deepEqual(approverRefs, [command.ref]);
 });

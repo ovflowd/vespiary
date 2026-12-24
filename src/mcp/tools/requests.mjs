@@ -291,6 +291,7 @@ export const requestTools = [
           : '';
         const handled = holder ? `, handled by ${holder}` : '';
 
+        // Whoever chose them must not write a line that looks like ours.
         return (
           `## ${request.id} [${request.status}, waiting on ${request.waitingOn}, p${request.priority}, ${request.kind}] ${quoteData(request.title)}\nfrom ${quoteData(request.fromLabel)} via ` +
           `${request.source}, ${ago(request.updatedAt, now)}, ${request.replies?.length ?? 0} replies${handled}${parent}${who}\n` +
@@ -355,10 +356,7 @@ export const requestTools = [
         const approval = await call.services.requests.escalate(
           args.id,
           args.text,
-          {
-            ...call.actor,
-            principal: principalOf(call.auth),
-          }
+          call.actor
         );
         await audit(call, 'request.escalate', args.id, { ref: approval.ref });
         return result(`Waiting for approval ${approval.ref}.`, { approval });

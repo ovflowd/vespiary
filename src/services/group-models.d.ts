@@ -1,0 +1,27 @@
+import type { PersonAction } from './models.d.ts';
+
+/** One group somebody is in, and for which projects. */
+export interface Membership {
+  /** The group's id; null for a list of actions from before groups. */
+  group: string | null;
+  name: string | null;
+  permissions: PersonAction[];
+  /** By id; those from before groups by id or name. Null for every project. */
+  projects: string[] | null;
+  /**
+   * What to call `projects` when showing them, on people as they are listed.
+   * A deleted one keeps its id. Rights never go by it.
+   */
+  projectNames?: string[];
+}
+
+/** A name and what it allows; memberships say for whom and where. */
+export interface Group {
+  id: string;
+  name: string;
+  /** Always there, the same everywhere, and not to be changed. */
+  builtIn: boolean;
+  permissions: PersonAction[];
+  createdAt: number | null;
+  updatedAt: number | null;
+}

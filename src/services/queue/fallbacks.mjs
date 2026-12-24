@@ -60,12 +60,12 @@ export const accountReasons = async (service, reasons) => {
       continue;
     }
     if (until === undefined) {
-      // An account kept for pinned runs can still work, so this must not read
-      // as a signed-out CLI. Primaries refuse a reason they do not know.
-      const kept = accounts.some(
-        a => a.provider === provider && a.enabled && !inRotation(a)
-      );
-      reasons.set(provider, kept ? 'has no enabled accounts' : 'is signed out');
+      // An account kept for pinned runs can still work, and signing in helps
+      // none that is off, so neither must read as a signed-out CLI. Primaries
+      // refuse a reason they do not know.
+      const on = accounts.filter(a => a.provider === provider && a.enabled);
+      const none = on.length === 0 || on.some(a => !inRotation(a));
+      reasons.set(provider, none ? 'has no enabled accounts' : 'is signed out');
       continue;
     }
     const weekly = accounts.some(

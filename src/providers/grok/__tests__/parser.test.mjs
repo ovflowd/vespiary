@@ -98,6 +98,7 @@ describe('grok streaming-json', () => {
       events.map(event => event.type),
       ['text', 'tool', 'usage', 'result']
     );
+    assert.equal(events[0]?.chunk, true);
     assert.equal(events[3]?.sessionId, 'g-1');
     assert.equal(usage.length, 1);
     assert.equal(usage[0]?.model, 'grok-4.7');
@@ -165,5 +166,6 @@ describe('grok streaming-json', () => {
       { type: 'text', sessionID: 's', part: { text: 'via opencode' } },
     ]);
     assert.equal(events[0]?.text, 'via opencode');
+    assert.equal(events[0]?.chunk, undefined, 'a whole message');
   });
 });

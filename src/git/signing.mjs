@@ -2,7 +2,10 @@ import { hash } from 'node:crypto';
 
 import { forbidden, invalid } from '#core/errors.mjs';
 import { isSignedCandidate } from '#executor/integration-job.mjs';
+import { keyBlob, sshsigKey } from '#executor/sshsig.mjs';
+import { requestSignature } from '#security/signer.mjs';
 import { ACTIVE_STATES } from '#services/constants.mjs';
+import { leavesDrafts } from '#services/job-model.mjs';
 
 import { resolveProject } from './grant.mjs';
 import { keyTools, signGpg, signSsh } from './keys.mjs';
@@ -12,17 +15,39 @@ import { lendSignature } from './lent-signature.mjs';
 /** @import { GitProfileRecord, HostDeps, SignRequest, SignResult } from './types.d.ts' */
 
 /**
- * @typedef {object} SignDeps
- * @property {Pick<Services, 'git' | 'secrets' | 'jobs' | 'projects' | 'audit' | 'settings' | 'kv' | 'queue' | 'tokens'>}
- * services - Jobs, profiles, keys, the merge queue's records and the audit log
+ * @typedef {object} KeyDeps
+ * @property {Pick<Services, 'git' | 'secrets' | 'projects' | 'audit' | 'settings'>}
+ * services - Profiles, keys and the audit log
  * @property {Partial<HostDeps>} [host] - Binaries, for tests
  * @property {{ now: () => number }} [clock] - The clock the leases run on
  */
+/** @typedef {KeyDeps & { services: Pick<Services, 'jobs'> }} SignDeps */
+
+/**
+ * Signs a merge queue candidate that a node with another key makes.
+ *
+ * @param {KeyDeps} deps - Services
+ * @param {GitProfileRecord} profile - Signs through this node's signer
+ * @param {Buffer} data - What to sign
+ * @returns {Promise<SignResult>} The armored signature
+ */
+const signWithSigner = async ({ services }, profile, data) => {
+  const { signing } = await services.settings.get('executor');
+  const socket = profile.signerSocket ?? signing.socket;
+  const signature = await requestSignature(socket, data);
+  if (sshsigKey(signature) !== keyBlob(profile.publicKey)) {
+    throw invalid(
+      `the primary's signer holds another key than the git profile ${profile.name}. Install the profile's key in it`
+    );
+  }
+
+  return { signature: signature.toString(), status: null };
+};
 
 /**
  * Signs with a key Vespiary holds.
  *
- * @param {SignDeps} deps - Services and binaries
+ * @param {KeyDeps} deps - Services and binaries
  * @param {GitProfileRecord} profile - An `ssh` or `gpg` profile
  * @param {Buffer} data - What to sign
  * @returns {Promise<SignResult>} The armored signature
@@ -47,9 +72,9 @@ const signWithHeldKey = async (deps, profile, data) => {
 };
 
 /**
- * Signs a commit or tag payload for a job with the key of its project's
- * profile. The key never leaves this process; the job only gets the
- * signature, as it would from the signer socket.
+ * Signs a commit or tag payload for a job that makes its own commits, on a
+ * satellite or since before the update. The key never leaves this process; the
+ * job only gets the signature, as it would from the signer socket.
  *
  * A key that only this node's signer holds signs nothing a job sends. The one
  * exception is a merge queue candidate that another node builds: its commits
@@ -70,12 +95,43 @@ export const signForJob = async (deps, { jobId, format, data, leaseToken }) => {
   if (job.mode !== 'rw' || !active.includes(job.state)) {
     throw forbidden(`job ${jobId} is not a running read-write job`);
   }
+  if (leavesDrafts(job)) {
+    throw forbidden(`Vespiary signs the commits of job ${jobId} itself`);
+  }
 
-  const project = await services.projects.get(job.projectId);
-  const { profile } = await resolveProject(services, project);
+  const result = await signWithProfile(
+    deps,
+    {
+      jobId,
+      projectId: job.projectId,
+      via: 'token',
+      candidate: isSignedCandidate(job),
+    },
+    { format, data }
+  );
+  return result;
+};
+
+/**
+ * Signs with the key of a project's profile, without asking whether the job
+ * may have it: only for commits this process writes.
+ *
+ * @param {KeyDeps} deps - Services and binaries
+ * @param {{ jobId: string, projectId: string, via: string, candidate?: boolean }} use
+ * - What the audit log names, and whether the job makes a merge queue candidate
+ * on a node with another key
+ * @param {SignRequest} request - What to sign
+ * @returns {Promise<SignResult>} The armored signature
+ */
+export const signWithProfile = async (
+  deps,
+  { jobId, projectId, via, candidate = false },
+  { format, data }
+) => {
+  const project = await deps.services.projects.get(projectId);
+  const { profile } = await resolveProject(deps.services, project);
   const wanted = format === 'ssh' ? 'ssh' : 'gpg';
-  const lent =
-    wanted === 'ssh' && profile?.signing === 'signer' && isSignedCandidate(job);
+  const lent = wanted === 'ssh' && profile?.signing === 'signer' && candidate;
   if (
     !profile ||
     (!lent && (profile.signing !== wanted || !profile.secretRef))
@@ -101,7 +157,7 @@ export const signForJob = async (deps, { jobId, format, data, leaseToken }) => {
 
   await services.audit.record({
     actor: `job:${jobId}`,
-    via: 'token',
+    via,
     action: 'git.sign',
     target: profile.id,
     data: { format, bytes: data.length, projectId: project.id, ...signed },

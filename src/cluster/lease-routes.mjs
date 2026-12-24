@@ -6,6 +6,7 @@ import { LEASE_REQUESTS } from '#services/constants.mjs';
 import { assertLeasedBy, nodeOf } from './binding.mjs';
 import { LEASE_PROTOCOL, PRIMARY_FEATURES } from './constants.mjs';
 import { satelliteReadiness } from './lease-terms.mjs';
+import { gitRules, ruledProject, rulesToSend } from './primary-rules.mjs';
 import {
   completeBody,
   failBody,
@@ -164,6 +165,32 @@ const issueContext = async (ctx, job, project) => {
   return issueData;
 };
 
+/** @param {ModuleContext} ctx - Primary
+ * @param {Job} job - Leased job
+ * @param {Project} project - Job project */
+const readingOf = async (ctx, job, project) => {
+  const { memories } = ctx.services;
+  const context = await memories.context(job);
+  const suggestionScope = await memories.suggestionScope(job);
+  const issueData = await issueContext(ctx, job, project);
+
+  return { context, suggestionScope, issueData };
+};
+
+/**
+ * Reads the rules that go with a leased job, whatever its project.
+ *
+ * @param {Pick<ModuleContext['services'], 'settings'>} services - The services
+ * @returns {Promise<(project: Project) => Record<string, unknown>>} What a
+ * lease of a project's job says of the project and its rules
+ */
+const rulesReader = async ({ settings }) => {
+  const defaults = await gitRules(settings);
+  const rules = await rulesToSend(settings);
+
+  return project => ({ ...ruledProject(project, defaults), rules });
+};
+
 /**
  * An older satellite refuses the whole policy of a queue with a setting it does
  * not know. The job's grant says when the shorter list of checks applies. In
@@ -214,6 +241,8 @@ const leaseJob = async (ctx, request) => {
   const capacity = await leaseCapacity(ctx, node, body.capacity);
   const { satelliteReady, held } = satelliteReadiness(body.pendingTerms);
   const wait = { memoryBlocked: 0 };
+  // Before the lease: a job must not be out before its rules are known.
+  const withRules = await rulesReader(services);
   const job = await services.queue.lease({
     nodeId,
     capacity,
@@ -230,6 +259,8 @@ const leaseJob = async (ctx, request) => {
     providerLimits: body.providerLimits,
     requestId: body.requestId,
     noFileProjects: true,
+    // An older satellite does not say, and gets these jobs as before.
+    noGitHooks: node.stats.agentUser === false,
     satelliteReady,
     pendingTerms: body.pendingTerms,
   });
@@ -256,15 +287,12 @@ const leaseJob = async (ctx, request) => {
     });
   }
 
-  const context = await services.memories.context(job);
-  const suggestionScope = await services.memories.suggestionScope(job);
-  const issueData = await issueContext(ctx, job, project);
-  const sent = await satelliteProject(ctx, project);
+  const reading = await readingOf(ctx, job, project);
   return {
     job,
     ...reviews,
-    project: sent,
-    agent: { ...agent.access, context, suggestionScope, issueData },
+    ...withRules(project),
+    agent: { ...agent.access, ...reading },
     features: [...PRIMARY_FEATURES],
   };
 };

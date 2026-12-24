@@ -13,7 +13,7 @@ import { fromJson, inProjects, jobSearch, whereClause } from '../utils.mjs';
 import { routeJob } from './fallbacks.mjs';
 import { boundToNode } from './job-node.mjs';
 import { schedulingMetadata } from './metadata.mjs';
-import { nodeHold, offerReader } from './node-holds.mjs';
+import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { possibleTarget } from './node-target.mjs';
 
 /** @import { NodeInfo, QueueDeps } from '../types.d.ts' */
@@ -120,7 +120,13 @@ export const jobHold = async (deps, id, nodes) => {
     deps,
     row,
     { nodes, live: liveNodes(nodes, now) },
-    { offerOf: offerReader(deps), accounts, fallbacks, now }
+    {
+      offerOf: offerReader(deps),
+      hookedOn: hookReader(deps),
+      accounts,
+      fallbacks,
+      now,
+    }
   );
   return hold?.reason ?? null;
 };
@@ -332,6 +338,7 @@ async function providerLimits(deps, now) {
     accounts,
     accountHold: accountHolds(deps),
     offerOf: offerReader(deps),
+    hookedOn: hookReader(deps),
   };
 }
 

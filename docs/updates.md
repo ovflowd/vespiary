@@ -228,9 +228,10 @@ How a run goes:
    `system:packages` to confirm. Vespiary files an approval, `updates.system`, naming the node and
    every package with its installed and candidate version, and saves the request, which waits for
    it. Both are audited (`updates.apply`, with the packages and the approval's ref).
-2. Someone decides the approval, on the dashboard, the CLI (`vespiary approvals approve <ref>`) or
-   in chat, like any other. Denied, withdrawn or expired, the request closes as cancelled
-   (`updates.cancel`). Cancelling the request withdraws the approval.
+2. Someone approves it on the dashboard, with [their passkey](security.md#sensitive-actions), or
+   with the CLI (`vespiary approvals approve <ref>`). Chat can only deny it. Denied, withdrawn or
+   expired, the request closes as cancelled (`updates.cancel`). Cancelling the request withdraws the
+   approval.
 3. Approved, the node is drained, unless it already was, and waits until no job runs there at all,
    whatever its provider: a job may use any of these tools.
 4. The daemon writes the request file, `<data folder>/system-update/request.json` (`0600`, in a
@@ -427,6 +428,21 @@ is `POST /updates/cluster` with an `action` of `preview`, `start`, `status`, `pa
    verified result the primary stops waiting. Inspect the card, node logs and doctor before
    repairing the node and starting a fresh preview. Package rollback does not revert store data.
 
+Going back from 0.4 to 0.3 keeps people working. 0.3 knows no [groups](messaging.md#groups), so it
+gives somebody in groups of your own, or in different groups per project, only the actions they
+have in all their projects, and shows them as `observer`. It gives nobody more, except whoever is
+in no group. 0.3 cannot say that, so there they can sign in again and read what belongs to no
+project, such as nodes, settings and accounts. Remove them, or their passkeys, before you go back.
+An automatic rollback does not wait for that. What you change in 0.3 about somebody's roles or
+permissions counts when you update again; everybody else is back in their groups.
+
+0.3 refuses every [token](security.md#tokens) that acts as its person, so what uses one gets a 401
+until you update again, also after an automatic rollback. For what must work in 0.3 too, keep its
+older token, or make one on the server with `vespiary tokens create --role`.
+
+Let running jobs end before you go back: 0.3 pushes the commits their agents made without a
+signature, which a host that requires signed commits refuses.
+
 ### Deployment channels
 
 - **Systemd** uses the root-owned global npm package under `/usr/local` or `/usr` and the system service.
@@ -485,8 +501,19 @@ drained until then. An outcome that arrives for a request no longer pending is s
 A node that does not come back keeps its request: cancelled, it stays `cancelling`, and one that
 was installing cannot be cancelled. Either way the node stays drained and takes no other update.
 The way out is to remove the node (`vespiary nodes rm <id>`, which refuses while it still holds
-jobs), which drops the request and audits it as `updates.cancel`. A node that rejoins later starts
-with no request.
+jobs), which drops the request and audits it as `updates.cancel`. A satellite then needs a
+[new token](cluster.md#satellites) to rejoin. A node that rejoins later starts with no request.
+
+Nodes can show the same version and still run different code, for example when one was installed
+from an older checkout of `main`. So a satellite also reports its build, a short id of its code and
+its pinned dependencies. When it is not the build of the node you ask, `vespiary nodes ls` shows
+`(other build)` after the version and the node's card **Other build**. The card's **Info** has the
+id, as `vespiary version --json` has on each machine. This is a warning only, and the node keeps
+taking jobs. A [cluster update](#cluster-update) installs published releases and skips a node that
+is on the right version, so it does not fix a different build: install the same code on both. For a
+node that runs as your own user service on a Linux machine you can open with `ssh`,
+[`vespiary nodes add <name> --ssh <host>`](cluster.md#adding-a-machine-over-ssh) does that. Older
+satellites and members that share PostgreSQL report no build, and nothing is shown for them.
 
 Members that share the store write a request only over the state they read, so two members never
 both queue an update for one node, and none writes back a request another closed meanwhile.

@@ -77,6 +77,29 @@ export const deviceBody = z.strictObject({
   isDefault: z.boolean().default(false),
 });
 
+/** `PATCH /git/accounts/:id`. */
+export const accountPatch = z.strictObject({
+  label: z.string().trim().min(1).max(64).optional(),
+  apiUrl: z
+    .url({ protocol: /^https?$/ })
+    .nullable()
+    .optional(),
+  username: z.string().trim().min(1).max(100).nullable().optional(),
+  clientId: z.string().trim().min(1).max(200).nullable().optional(),
+  secret: z.string().min(1).max(32_768).optional(),
+  expiresAt: z.number().int().positive().nullable().optional(),
+  isDefault: z.boolean().optional(),
+});
+
+/** `PATCH /git/profiles/:id`. */
+export const profilePatch = profileBody.partial().extend({
+  expectedUpdatedAt: z.number().int().optional(),
+  publicKey: profileBody.shape.publicKey.nullable(),
+  signing: profileBody.shape.signing.removeDefault().optional(),
+  generate: z.boolean().optional(),
+  isDefault: z.boolean().optional(),
+});
+
 /**
  * The type of a host: what the caller said, else what Vespiary knows of it.
  *

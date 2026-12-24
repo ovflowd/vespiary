@@ -20,6 +20,7 @@ import {
   requireRead,
   requireRole,
 } from '../auth/guard.mjs';
+import { askerOf, isPerson, principalOf } from '../auth/rights.mjs';
 import { readScope, requestPosterOf, visibleRequest } from '../auth/scope.mjs';
 import {
   actorOf,
@@ -110,18 +111,18 @@ const postRequest = async (ctx, request, reply) => {
   ) {
     throw forbidden('this role cannot request approval or raise priority');
   }
-  const nonOwner = auth.via === 'web' && auth.role !== 'admin';
+  const nonOwner = isPerson(auth) && auth.role !== 'admin';
   const capped = auth.role === 'agent' || nonOwner;
   const created = await ctx.services.requests.post({
     ...body,
     priority: capped ? Math.min(body.priority, 0) : body.priority,
     sessionId: nonOwner ? null : body.sessionId,
     source: auth.via === 'web' ? 'web' : 'cli',
-    personId: auth.via === 'web' ? (auth.personId ?? null) : null,
+    personId: auth.personId ?? null,
     fromLabel: auth.actor,
     accountRef: callerRef(auth),
     jobId: jobFor(auth, undefined),
-    requesterId: principalOf(auth),
+    requesterId: askerOf(auth),
   });
 
   await audit(ctx.services, request, {
@@ -141,15 +142,8 @@ const postRequest = async (ctx, request, reply) => {
 const ensureCanAnswer = request => {
   const auth = authOf(request);
   if (
-    auth.via === 'web' &&
-    !can(
-      {
-        roles: auth.personRoles ?? [],
-        permissions: auth.personPermissions,
-      },
-      'request.answer',
-      { scope: 'system' }
-    )
+    isPerson(auth) &&
+    !can(principalOf(auth), 'request.answer', { scope: 'system' })
   ) {
     throw forbidden('You may not answer requests.');
   }

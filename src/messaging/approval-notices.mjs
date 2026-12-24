@@ -1,7 +1,9 @@
-import { accessFor, projectResource } from '#access/index.mjs';
+import { accessFor, can, projectResource } from '#access/index.mjs';
+import { approvalAction, dashboardPlace } from '#access/sensitive.mjs';
 import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { cutMark, cutText } from '#core/text.mjs';
+import { truncate } from '#core/text.mjs';
+import { isForOwners } from '#services/approval-decision.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
 import { isDecision, mayChoose } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
@@ -24,6 +26,7 @@ import { short } from './progress-lines.mjs';
 /** @import { ChannelRuntime, HubDeps, OutboundMessage } from './types.d.ts' */
 
 /** @typedef {{ kind: 'approved' | 'rejected' | 'expired' | 'info', text: string }} Notice */
+/** @typedef {{ timezone: string, inDm: boolean, reactions: boolean, passkeyAt?: string }} AnswerOptions */
 
 /** @param {string} text - Text without a backtick */
 const codeSpan = text => `\`${text}\``;
@@ -128,11 +131,11 @@ export const approvableInChat = approval => {
  * be denied here, and the line says where to read and approve it.
  *
  * @param {Approval} approval - The approval
- * @param {{ timezone: string, inDm: boolean, reactions: boolean }} options - The
- * instance's time zone, and whether private messages and reactions answer it
+ * @param {AnswerOptions} options - Instance time zone, whether private messages
+ * and reactions answer it, and where to approve one that needs a passkey
  * @returns {string} The line
  */
-const answerLine = (approval, { timezone, inDm, reactions }) => {
+const answerLine = (approval, { timezone, inDm, reactions, passkeyAt }) => {
   const expires = `Expires at ${stamp(approval.expiresAt, timezone)}.`;
   const where = inDm ? '' : ' in the group';
 
@@ -147,9 +150,16 @@ const answerLine = (approval, { timezone, inDm, reactions }) => {
         : '';
     return `${yes}Use \`no ${approval.ref}\`${where} to cancel. All options are in Approvals. ${expires}`;
   }
-  if (!approvableInChat(approval)) {
+
+  const whole = approvableInChat(approval);
+
+  if (passkeyAt) {
+    return `${whole ? '' : 'Chat shows only part of this. '}Deny it with \`no ${approval.ref}\`${where}. ${expires} To approve it, ${whole ? '' : 'read the whole of it and '}use your passkey ${passkeyAt}`;
+  }
+  if (!whole) {
     return `Chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`${where}. ${expires}`;
   }
+
   if (!inDm) {
     return `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\` in the group, or open Approvals. ${expires}`;
   }
@@ -163,17 +173,21 @@ const answerLine = (approval, { timezone, inDm, reactions }) => {
 
 /**
  * Writes the announcement of a pending approval. How to answer one that chat
- * may not approve comes first: masking can hide all that follows a word.
+ * may not approve, or that needs a passkey, comes first: masking can hide all
+ * that follows a word.
  *
  * @param {Approval} approval - The approval
- * @param {{ timezone: string, inDm: boolean, reactions: boolean }} options - The
- * instance's time zone, and whether private messages and reactions answer it
+ * @param {AnswerOptions} options - What the line on how to answer needs
  * @returns {string} The announcement as Markdown
  */
 const announcement = (approval, options) => {
   const parts = [description(approval), answerLine(approval, options)];
 
-  return (approvableInChat(approval) ? parts : parts.toReversed()).join('\n\n');
+  return (
+    approvableInChat(approval) && !options.passkeyAt
+      ? parts
+      : parts.toReversed()
+  ).join('\n\n');
 };
 
 /** Says that a decision waits, never what it is about. The change of a landing
@@ -195,7 +209,8 @@ const decisionNotice = (approval, publicUrl, overdue) => {
 
 /**
  * Who an approval mentions: everyone allowed to approve, by role or by their
- * own permissions, and nobody whose own permissions took it away.
+ * own permissions, and nobody whose own permissions took it away. One that is
+ * for owners mentions nobody else, who could not answer it.
  *
  * @param {Services} services - People access
  * @param {Approval} approval - Pending approval
@@ -209,6 +224,7 @@ const approvers = async (services, approval) => {
   );
   return people
     .filter(person => !isDecision(approval) || mayChoose(person))
+    .filter(person => !isForOwners(approval) || can(person, 'instance.owner'))
     .map(person => person.id);
 };
 
@@ -229,11 +245,19 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
   }
 
   const instance = await services.settings.get('instance');
+  const sensitive = approvalAction(approval, { approve: true });
+  let passkeyAt;
+
+  if (sensitive) {
+    passkeyAt = await dashboardPlace(services, sensitive);
+  }
+
   const text = isDecision(approval)
     ? decisionNotice(approval, instance.publicUrl, event.data.reminder === true)
     : announcement(approval, {
         timezone: instance.timezone,
         ...hub.messagingSettings().approvals,
+        passkeyAt,
       });
 
   const recipientIds = await approvers(services, approval);

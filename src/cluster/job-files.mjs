@@ -155,10 +155,11 @@ export const jobFileSource = async (ctx, jobId, kind) => {
      * @param {number} lines - How many
      * @param {boolean} [follow] - Preserve incomplete records
      * @param {number} [before] - Exclusive end offset
+     * @param {number} [maxBytes] - Read less than the usual cap
      * @returns {Promise<{ text: string, size?: number,next?:number,olderUnavailable?:boolean }>} The lines
      */
-    tail: (lines, follow, before) =>
-      jobs.readFile(jobId, kind, { tail: lines, follow, before }),
+    tail: (lines, follow, before, maxBytes) =>
+      jobs.readFile(jobId, kind, { tail: lines, follow, before, maxBytes }),
 
     /**
      * What was appended since an offset, from this node.

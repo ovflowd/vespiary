@@ -82,6 +82,7 @@ const NAV = [
     count: jobsToDo,
     counted: ['job', 'jobs'],
   },
+  { path: '/tasks', label: 'Tasks', icon: 'tasks', group: 'Operate' },
   {
     path: '/orchestrator',
     label: 'Orchestrator',

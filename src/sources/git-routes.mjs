@@ -3,16 +3,19 @@ import { z } from 'zod';
 import { requireAdmin } from '#api/auth/guard.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
 import { audit, mountRoutes, queryFlag, validate } from '#api/helpers.mjs';
+import { projectAction } from '#api/sensitive-words.mjs';
 
 import { MAX_REPOS } from './constants.mjs';
 import {
   accountRepos,
   gitSources,
   importGitProject,
+  importSchema,
   repoBranches,
 } from './git-import.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { GitImportDeps } from './git-import.mjs' */
@@ -83,6 +86,20 @@ const listBranches = async (ctx, request) => {
 };
 
 /**
+ * Importing a project with a setup command, the one field for owners an
+ * import takes.
+ *
+ * @param {GitRouteContext} _ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction | null} The action
+ */
+const importsCommand = (_ctx, request) => {
+  const { name, setupCommand } = validate(importSchema, request.body, 'import');
+
+  return projectAction(null, { name, setupCommand });
+};
+
+/**
  * Creates a project from an account's repository and maps it to the account.
  *
  * @param {GitRouteContext} ctx - The route context
@@ -130,6 +147,7 @@ const ROUTES = [
     method: 'POST',
     url: '/projects/import',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['commands'], action: importsCommand },
     handler: importProject,
   },
 ];

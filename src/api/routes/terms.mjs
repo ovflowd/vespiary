@@ -7,7 +7,7 @@ import {
 } from '#integrations/terms.mjs';
 import { installVersion } from '#services/terms.mjs';
 
-import { requireAdmin } from '../auth/guard.mjs';
+import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { mountRoutes, validate } from '../helpers.mjs';
 
 /** @import {FastifyInstance, FastifyRequest} from 'fastify' */
@@ -18,10 +18,12 @@ const routes = [
   {
     method: 'POST',
     url: '/integrations/terms/challenge',
-    preHandler: requireAdmin(),
+    // Everybody reviews the terms of the accounts they connect for themselves.
+    // `issueTerms` refuses tokens.
+    preHandler: requireRead(),
     /** Start a personal review.
      * @param {RouteContext} ctx - Daemon
-     * @param {FastifyRequest} request - Owner request
+     * @param {FastifyRequest} request - A person's request
      */
     handler: async (ctx, request) => {
       const challenge = await issueTerms(ctx.services, request);

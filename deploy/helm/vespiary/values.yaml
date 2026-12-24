@@ -55,8 +55,9 @@ logLevel: info
 # controller's pods. Needed for passkeys behind it. "true" trusts any peer's X-Forwarded-For.
 trustProxy: 'false'
 
-# The `seed:` part of config.yaml: settings sections, projects, people and accounts. It fills only what is empty, so
-# changes made later in the dashboard or the CLI are kept; `vespiary config import --force` re-applies it.
+# The `seed:` part of config.yaml: settings sections, projects, people and accounts. A start adds the settings, projects
+# and people that are missing, so changes made later in the dashboard or the CLI are kept. It adds no accounts: review
+# their terms and run `vespiary config import --accept-terms` in the pod. With `--force` that re-applies the whole seed.
 # Secret values may be `env:NAME` (with NAME from extraEnv) or `file:/path`. docs/configuration.md has the shape.
 seed: {}
 

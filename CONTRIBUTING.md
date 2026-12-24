@@ -45,7 +45,8 @@ in other steps still fail the gate.
 
 The tests need no provider account, chat platform or network. They use a fake agent CLI
 (`src/__tests__/fixtures/fake-agent.mjs`), an in-memory chat platform and a daemon in a temporary
-folder.
+folder. `src/__tests__/e2e/live-browser.test.mjs` opens the dashboard in Chromium or Chrome and is
+skipped where neither is installed.
 
 To run the store tests against PostgreSQL as well, set `VESPIARY_TEST_PG_URL`. Each run uses a
 throwaway schema, so any database you can write to works:
@@ -128,7 +129,9 @@ The dashboard in `web/` runs in the browser as it is, with no build step. Pages 
 shared components in `web/js/components/` (`ui.mjs`, `notice.mjs`, `fields.mjs`, `buttons.mjs`,
 `dialog.mjs`, `list-controls.mjs`, `log-box.mjs` and the rest) instead of writing their markup
 again, and a new pattern goes there as a component, in a module of its own. Give every control a
-visible label or a `label` prop, and every icon-only button a `label`.
+visible label or a `label` prop, and every icon-only button a `label`. Read what several pages
+show (projects, accounts and their limits, updates, the catalog, local models) with the hooks in
+`web/js/lib/resources.mjs`, which follow every change while the page is open.
 
 For alignment, put a toolbar's controls in `control-row`, a field with a button beside it in
 `FieldRow` (`field-row.mjs`), and fields side by side in `form-grid`. A plain `row` centers its
@@ -165,6 +168,24 @@ Storybook defaults to two workers and a 4096 MiB
 Node heap. Override with `VESPIARY_STORYBOOK_WORKERS` and `VESPIARY_STORYBOOK_HEAP_MB`.
 Set `VESPIARY_CHROMIUM` to a browser executable to override Playwright. Outside CI,
 Vespiary jobs use the system Chrome at `/opt/google/chrome/chrome` if installed.
+
+To see what a change does to the look of the dashboard, compare its stories with main:
+
+```sh
+npm run test:visual                                                     # the stories your change affects
+npm run test:visual -- web/js/components/__tests__/tab-bar.stories.mjs  # only these files
+```
+
+It takes a screenshot of each story on the commit where your branch left main and on your working
+tree, in light mode at phone and desktop widths. It lists the stories that look different, are new
+or are gone, and shows their images in `.build/visual/index.html`. Pass `--project=` with a layout,
+such as `storybook-dark-large`, for another one. The images stay on your machine: nothing is
+committed or uploaded, and CI does not run it. A difference is not an error. The command exits
+nonzero only when a story fails or never stops moving.
+
+A deleted module, or a change to a stylesheet, to `.storybook/` or to a module that the preview
+imports, compares every story, which takes about twice as long as testing them. Both sides use the
+packages you have installed, so an update of a package shows no difference.
 
 Serve the output of `npm run storybook:build` from the web root. The build includes Mermaid's
 sandboxed frame and its script. Apply the response policies from `.build/storybook/_headers`
@@ -222,11 +243,23 @@ To release:
    and `package-lock.json`, set `appVersion` in `deploy/helm/vespiary/Chart.yaml` to the same version
    (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries,
    replace the old version in the install guides and `deploy/compose/.env.example`, which
-   `git grep -n <old version>` finds, and turn the Unreleased section of `CHANGELOG.md` into
-   `## <version> (date)` above a new, empty Unreleased. Commit that to `main`.
-2. Wait for CI to pass on that commit.
-3. Tag that commit with a signed tag and push the tag:
-   `git tag -s v<version> -m v<version> && git push origin v<version>`.
+   `git grep -n <old version>` finds (links to the notes of an older release stay), and
+   turn the Unreleased section of `CHANGELOG.md` into `## 0.1.0 (date)` above a new, empty
+   Unreleased. Commit that to `main`.
+2. Run `npm run test:upgrade` with the `v0.3.0-rc.3` and `v0.3.0-rc.4` tags available locally. This
+   extracts each tagged source with `git archive`, uses the checkout's installed dependencies and restarts a
+   daemon while fake agents are running. It exercises historical source against current
+   dependencies and does not reproduce the tagged lockfile or test dependency upgrades.
+   Set `VESPIARY_TEST_PG_URL` as above to include PostgreSQL
+   locally. The upgrade test must pass on both SQLite and PostgreSQL in CI before release.
+3. On a node that runs that commit, check the providers for real with
+   `vespiary providers conform claude --account <account>`, the same for `codex`, and
+   `vespiary providers conform ollama:<model>`. This spends tokens of those accounts
+   ([what it checks](docs/providers.md#checking-a-provider-for-real)). On an x86-64 Linux with KVM and
+   QEMU, `TMPDIR=/var/tmp node scripts/try-node-vm.mjs` tries the
+   [setup script for cloud machines](docs/deployment/cloud.md) on a real Ubuntu.
+4. Tag that commit with a signed tag and push the tag:
+   `git tag -s v0.1.0 -m v0.1.0 && git push origin v0.1.0`.
 
 A release after pre-releases gets one section, since `release.yml` publishes only the lines under
 its `## X.Y.Z` heading as the notes: an intro, then `### Upgrading`, then `### Since X.Y.Z-rc.N`

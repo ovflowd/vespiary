@@ -1,9 +1,16 @@
 import type { z } from 'zod';
 
-import type { decisionInput } from './decision-input.mjs';
+import type {
+  channelAction,
+  checksAction,
+  proposalDecision,
+} from './decision-input.mjs';
 
-export type DecisionInput = z.output<typeof decisionInput>;
+export type DecisionInput = z.output<typeof proposalDecision>;
 export type DecisionOption = DecisionInput['options'][number];
+export type ChannelAction = z.output<typeof channelAction>;
+export type ChecksAction = z.output<typeof checksAction>;
+
 /** The page of a Git host with everything a landing adds, as the queue built it. */
 export interface LandingChange {
   /** What people call the host, e.g. `GitHub` or `git.example.com`. */
@@ -30,6 +37,8 @@ export type DecisionDetail = Pick<
     commits?: { base?: string; head?: string };
     quoted?: boolean;
   };
+  /** Chosen with a passkey, by a Vespiary that asks for one. */
+  confirmed?: boolean;
 };
 
 export interface DecisionOrigin {
@@ -38,6 +47,8 @@ export interface DecisionOrigin {
   key?: string;
   detected?: boolean;
   landing?: DecisionDetail['landing'];
+  /** Vespiary worded this proposal itself. */
+  proposal?: boolean;
 }
 
 import type {
@@ -60,7 +71,11 @@ export interface ApprovalDecision {
    * because nobody else can approve it.
    */
   onlyApprover?: boolean;
+  /** Who answers: a person, or the token that does. */
   principal?: string;
+  /** The person behind it, and the token they answer through. */
+  personId?: string;
+  tokenId?: string;
   approve: boolean;
   by: string;
   via: string;

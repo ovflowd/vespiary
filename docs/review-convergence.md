@@ -55,8 +55,8 @@ decision for each remaining blocker. When every answer recommends shipping,
 the owner can accept the findings, run another fix round, request a class sweep
 or cancel. `swarm.review.autoShipWhenTriaged` defaults to false. Enabling it
 records approval and files follow-ups on the exact triaged commit. The merge
-queue still applies its landing policy and required checks. Set
-`providerOverrides.review.autoQueue` to false for manual queue enrollment.
+queue still applies its landing policy and required checks. To add approved work
+yourself, turn off [its switch](merge-queue.md#queue-and-review).
 
 The daemon retries failed fixes and reviews twice with backoff and marks the work
 item stuck if recovery fails. A finished fix that could not be committed, for
@@ -226,14 +226,16 @@ effective approval.
 ## Completion checks and moving bases
 
 Writable author jobs run the argument vectors in `mergeQueue.checks` in their worktrees.
-Project overrides take precedence over instance settings. With `mergeQueue.jobChecks` set, a job
-whose work can land through the merge queue alone runs that [shorter
-list](merge-queue.md#run-fewer-checks-in-jobs) instead. Configure lint, type checking,
+Project overrides take precedence over instance settings. You can add checks yourself or let
+[agents propose them](merge-queue.md#let-agents-propose-checks). Configure lint, type checking,
 formatting, and your project's test and Storybook commands there. Test commands can use
 a project script to select affected tests. The executor runs checks with the setup
-environment and keeps their output in the job log. It sends failing output back to the
-same provider session for up to two repair turns. A job that exhausts the gate ends with
-`blocked: gate failing` and the failing command's diagnostics.
+environment and keeps their output in the job log. It sends the end of a failing output
+back to the same provider session for up to two repair turns. A job that exhausts the gate
+ends with `blocked: gate failing` and the failing command's diagnostics. The job's prompt
+names the commands and asks the agent to leave its changes uncommitted, because Vespiary
+commits them only after they pass. [Pre-push hooks](git.md#hooks-and-landing) run after the
+checks and share the repair turns.
 
 The target branch often moves while a job runs. When the job finishes, the executor
 fetches the newest target and tries the merge without changing the checkout:

@@ -20,7 +20,7 @@ import { IdentitiesField } from './identities-field.mjs';
 
 const ROLE_HINTS = /** @type {Record<string, string>} */ ({
   owner:
-    'Full control from chat and the dashboard. Their messages reach the orchestrator right away. Taking this role away ends the API tokens they made.',
+    'Full control from chat and the dashboard. Their messages reach the orchestrator right away. Taking this role away ends their tokens from before 0.4.0 and those that can do everything an owner can, but not the others.',
   approver:
     'Can approve or deny risky actions and steer the queue from chat and the dashboard.',
   member: 'Can read the dashboard, ask questions and request work.',
@@ -77,15 +77,44 @@ const fromRoles = roles => ({
 });
 
 /**
+ * How to show the projects a person is limited to: those of a group are ids.
+ *
+ * @param {any} person - The person as loaded, if any
+ * @returns {(project: string) => string} The name of one, or what it is
+ * stored as when it has none
+ */
+const projectNamer = person => {
+  const names = new Map(
+    (person?.groups ?? []).flatMap((/** @type {any} */ group) =>
+      (group.projectNames ?? []).map(
+        (/** @type {string} */ name, /** @type {number} */ index) => [
+          group.projects[index],
+          name,
+        ]
+      )
+    )
+  );
+
+  return project => names.get(project) ?? project;
+};
+
+/**
  * What a person may do from chat: their roles' defaults, or permissions of
  * their own with project, chat and channel scopes.
  *
  * @param
- * {{ roles: string[], permissions: Permissions | null, form?: ReturnType<typeof useDraftForm>, onChange: (permissions: Permissions | null) => void }}
- * props - Roles, own permissions (null for the roles') and the change handler
+ * {{ roles: string[], permissions: Permissions | null, form?: ReturnType<typeof useDraftForm>, onChange: (permissions: Permissions | null) => void, projectName: (project: string) => string }}
+ * props - Roles, own permissions (null for the roles'), the change handler
+ * and how a project shows
  * @returns {Markup} The fieldset
  */
-const PermissionsField = ({ roles, permissions, onChange, form }) => {
+const PermissionsField = ({
+  roles,
+  permissions,
+  onChange,
+  form,
+  projectName,
+}) => {
   const owner = roles.includes('owner');
   /**
    * Changes one key of the permissions.
@@ -127,6 +156,8 @@ const PermissionsField = ({ roles, permissions, onChange, form }) => {
               draftEntry=${form ? { form, path: 'permissions.projects' } : null}
               values=${permissions.projects ?? []}
               onChange=${(/** @type {string[]} */ values) => patch({ projects: values.length ? values : null })}
+              display=${projectName}
+              name=${projectName}
               placeholder="project name"
               hint="Leave empty for every project."
             />
@@ -228,20 +259,58 @@ const initialDraft = person => ({
 });
 
 /**
+ * Whether a value is the one a person was loaded with.
+ *
+ * @param {unknown} value - The edited value
+ * @param {unknown} loaded - The loaded one
+ * @returns {boolean} True when it is
+ */
+const same = (value, loaded) =>
+  JSON.stringify(value) === JSON.stringify(loaded ?? null);
+
+/**
+ * The permissions an edit sends: only the chats when nothing else of them
+ * changed, since for somebody in groups the list shown here is not all they
+ * may do, and must not replace it.
+ *
+ * @param {Permissions | null} permissions - The edited ones
+ * @param {Permissions | null | undefined} loaded - The loaded ones
+ * @returns {Partial<Permissions> | null} What to send
+ */
+const changedPermissions = (permissions, loaded) =>
+  permissions &&
+  loaded &&
+  same(permissions.actions, loaded.actions) &&
+  same(permissions.projects, loaded.projects)
+    ? { chats: permissions.chats, channels: permissions.channels }
+    : permissions;
+
+/**
  * The body of an edit: permissions only when they changed, since sending
  * untouched ones would re-check their projects on every save, and the server
- * keeps the stored ones when the key is left out.
+ * keeps the stored ones when the key is left out. Roles too: they would
+ * replace groups this form does not show. Changed ones take the permissions
+ * shown with them: alone they are groups for every project, and the form says
+ * they apply only once those permissions are off.
  *
  * @param {any} person - The person as loaded
  * @param {Draft} body - The edited draft
- * @returns {Partial<Draft>} What to send
+ * @returns {Record<string, unknown>} What to send
  */
 const changesOf = (person, body) => {
-  const { permissions, ...rest } = body;
-  const unchanged =
-    JSON.stringify(permissions) === JSON.stringify(person.permissions ?? null);
+  const { permissions, roles, ...rest } = body;
 
-  return unchanged ? rest : body;
+  if (permissions && !same(roles, person.roles)) {
+    return body;
+  }
+
+  return {
+    ...rest,
+    ...(same(roles, person.roles) ? {} : { roles }),
+    ...(same(permissions, person.permissions)
+      ? {}
+      : { permissions: changedPermissions(permissions, person.permissions) }),
+  };
 };
 
 /**
@@ -313,6 +382,7 @@ export const PersonForm = ({
       roles=${draft.roles}
       permissions=${draft.permissions}
       onChange=${set('permissions')}
+      projectName=${projectNamer(person)}
     />
     <${IdentitiesField}
       draftForm=${edits}

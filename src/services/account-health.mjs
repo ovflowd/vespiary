@@ -1,5 +1,6 @@
 import { hash } from 'node:crypto';
 
+import { unavailable } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { redactUrl } from '#core/url.mjs';
 
@@ -135,6 +136,7 @@ const recordError = (
         id,
       ]
     );
+    await deps.tx.changed('account');
   });
 
 /**
@@ -166,17 +168,21 @@ const digest = value => (value === null ? null : hash('sha256', value));
  * Record verification separately from job usage and provider cooldowns.
  * @param {AccountsDeps} deps - Store and clock
  * @param {Account} account - Account being checked
- * @param {AccountTester} tester - Provider check
  * @param {{value:string|null, revision:number, stage?:string}} credential - Credential before the check
  * @returns {Promise<{ok:boolean,detail?:string}>} Safe response
  */
 export const verify = async (
   deps,
   account,
-  tester,
   { value: secretValue, revision: testedRevision, stage }
 ) => {
-  const { id } = account;
+  const { id, provider } = account;
+  const tester = deps.testers.get(provider);
+
+  if (!tester) {
+    throw unavailable(`no account tester registered for provider ${provider}`);
+  }
+
   const tested = digest(secretValue);
   /** @type {AccountTestResult} */
   let result;
@@ -215,6 +221,19 @@ export const verify = async (
         ]
       );
     }
+    await deps.tx.changed('account');
   });
   return safe ? { ok, detail: safe } : { ok };
 };
+
+/**
+ * Checks a CLI login before its account is stored. There is no row yet, so
+ * nothing is recorded.
+ *
+ * @param {AccountsDeps} deps - The testers
+ * @param {Account} account - The account to be
+ * @param {string} [stage] - Private home for a pending login
+ * @returns {Promise<{ok:boolean,detail?:string}>} Safe response
+ */
+export const testUnsaved = (deps, account, stage) =>
+  verify(deps, account, { value: null, revision: 0, stage });

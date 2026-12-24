@@ -28,6 +28,18 @@ const configurable = part.extend({
 const id = z.string().min(1).max(100);
 const annotations = { destructiveHint: false, openWorldHint: true };
 
+/** A worker's jobs are its job's, for the person that one is for. The agent's
+ * own token must not take that person's place.
+ * @param {import('../types.d.ts').ToolCall} call - Authenticated tool call
+ * @param {import('#services/types.d.ts').Job} job - The job that asks
+ */
+const workerActor = (call, job) => ({
+  ...call.actor,
+  by: `job:${job.id}`,
+  tokenId: undefined,
+  personId: job.requesterPersonId,
+});
+
 /** @param {import('../types.d.ts').ToolCall} call - Authenticated tool call
  * @param {string} origin - Source
  * @param {z.output<typeof configurable>[]} parts - Requested work
@@ -41,9 +53,7 @@ async function spawn(call, origin, parts, follow) {
   const limits = policy(project, swarm.spawn);
   const worker = auth.role === 'agent';
   await authorizeSpawn(call, job, project.id);
-  const actor = worker
-    ? { ...call.actor, by: `job:${origin}`, personId: job.requesterPersonId }
-    : call.actor;
+  const actor = worker ? workerActor(call, job) : call.actor;
   const created = [];
   for (const { depends_on, account_id, account_failover, ...fields } of parts) {
     if (worker) {

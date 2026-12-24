@@ -272,7 +272,7 @@ export const CHAT_OPERATIONS = [
     id: 'sendWebChatMessage',
     tag: 'Chat',
     summary: 'Write to the orchestrator from the dashboard',
-    description: `Goes the way a private chat message does: commands answer at once, anything else becomes a request. \`uploads\` are ids from the upload route; only owners and approvers may send files. 429 past ${WEB_MESSAGES_PER_HOUR} messages an hour. ${WEB_LIVE}`,
+    description: `Goes the way a private chat message does: commands answer at once, anything else becomes a request. \`uploads\` are ids from the upload route; only owners, approvers and people whose group may approve may send files. 429 past ${WEB_MESSAGES_PER_HOUR} messages an hour. ${WEB_LIVE}`,
     ...WEB_CALLER,
     body: webMessageBody,
     status: 201,
@@ -302,7 +302,7 @@ export const CHAT_OPERATIONS = [
     id: 'uploadWebChatFile',
     tag: 'Chat',
     summary: 'Attach a file to your next message',
-    description: `The \`application/octet-stream\` body, with its \`Content-Length\`, up to \`messaging.attachments.maxBytes\`. Its type is detected from the content and must be one of \`messaging.attachments.types\`. Owners and approvers only, checked before the body is read; 409 while you have ${WEB_PENDING_UPLOADS} files waiting. An upload no message takes within the hour is deleted. ${WEB_LIVE}`,
+    description: `The \`application/octet-stream\` body, with its \`Content-Length\`, up to \`messaging.attachments.maxBytes\`. Its type is detected from the content and must be one of \`messaging.attachments.types\`. Only for owners, approvers and people whose group may approve, checked before the body is read; 409 while you have ${WEB_PENDING_UPLOADS} files waiting. An upload no message takes within the hour is deleted. ${WEB_LIVE}`,
     ...WEB_CALLER,
     headers: [
       {

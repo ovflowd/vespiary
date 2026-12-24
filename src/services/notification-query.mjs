@@ -1,3 +1,4 @@
+import { WRITTEN_BY_OTHERS } from './request-query.mjs';
 import { inProjects, whereClause } from './utils.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 
@@ -117,7 +118,7 @@ export const requestNotices = async (
       "(waiting_on = 'human' OR (waiting_on = 'agent' AND stale_at IS NOT NULL)) AND kind NOT IN ('approval', 'info')",
     ],
     personId && ['person_id = ?', personId],
-    viewerId && ['(person_id IS NULL OR person_id <> ?)', viewerId],
+    viewerId && [WRITTEN_BY_OTHERS, viewerId],
     before && ['id < ?', before],
   ]);
   const rows = await store.all(

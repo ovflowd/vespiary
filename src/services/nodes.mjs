@@ -15,6 +15,7 @@ import {
 } from '#core/node-name.mjs';
 
 import { ACTIVE_STATES_SQL } from './constants.mjs';
+import { revokeNodeTokens } from './tokens.mjs';
 import {
   bindOperations,
   fromFlag,
@@ -415,16 +416,28 @@ const setCapabilities = async (deps, id, change, actor) => {
 };
 
 /**
- * Forgets a node. Refuses while it still holds leased or running jobs: drain
+ * Forgets a node and revokes its tokens, or it would join again the next
+ * time it starts. Refuses while it still holds leased or running jobs: drain
  * it or let reclaim requeue them first.
  *
- * @param {ServiceDeps} deps - The store and transactor
+ * @param {ServiceDeps} deps - The store, transactor, clock and event bus
  * @param {string} id - The node id
  * @param {Actor} actor - Who asked
- * @returns {Promise<void>}
+ * @returns {Promise<number>} How many tokens were revoked: none for a node
+ * that shares this store
  */
 const remove = (deps, id, actor) =>
   deps.tx.run(async () => {
+    // The lock `leaseInTx` takes, so the two wait for each other as sqlite's
+    // BEGIN IMMEDIATE makes them: a lease that came first is counted below,
+    // and a satellite's that comes after finds no node and is refused.
+    if (deps.store.driver === 'postgres') {
+      await deps.store.get(
+        "SELECT pg_advisory_xact_lock(hashtext('vespiary.lease:' || ?))",
+        [id]
+      );
+    }
+
     const node = await get(deps, id);
     const active = await deps.store.get(
       `SELECT COUNT(*) AS n FROM jobs WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL}`,
@@ -441,6 +454,8 @@ const remove = (deps, id, actor) =>
       { kind: 'node', id },
       { nodeId: id, name: node.name, by: actor.by }
     );
+
+    return revokeNodeTokens(deps, id);
   });
 
 /**

@@ -11,7 +11,7 @@ import { nodeNames } from '../../lib/node-names.mjs';
 import { releaseOrder } from '../../lib/release-notes.mjs';
 import { href, location, navigate } from '../../lib/router.mjs';
 import { IntegrationsList } from './overview.mjs';
-import { CATEGORIES, GROUP_TITLES } from './sections.mjs';
+import { CATEGORIES, GROUP_TITLES, integrationPath } from './sections.mjs';
 
 export const path = '/integrations/marketplace';
 /** One row per program and node, as the node filter needs them.
@@ -97,7 +97,7 @@ export function runnerCards(pools, nodes = []) {
       description: names.get(pool.nodeId) ?? 'Unknown node',
       tags: [],
       meta: sentenceCase(String(pool.status?.state ?? pool.desired ?? '')),
-      destination: '/integrations/runners',
+      destination: integrationPath({ group: 'ci', ref: pool.id }),
     }));
 }
 

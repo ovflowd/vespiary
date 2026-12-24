@@ -114,6 +114,19 @@ export const mergeQueueSchema = landPolicy
   })
   .prefault({});
 
+/** The queue settings of one project: its sparse overrides over the global
+ * defaults. The older `land` policy also turned on automatic enrollment.
+ * @param {z.output<typeof landPolicy>} defaults - Global queue settings
+ * @param {Record<string, any>} overrides - The project's `providerOverrides`
+ * @returns {z.output<typeof landPolicy>} Every setting, validated */
+export function resolveQueue(defaults, { land, mergeQueue }) {
+  return landPolicy.parse({
+    ...defaults,
+    ...(land ? { queueReviewedWork: true, ...land } : {}),
+    ...mergeQueue,
+  });
+}
+
 export const serialWarning =
   'Legacy merge queue speculativeGroupSize reduced to 1. Protected bases are unchanged.';
 let warned = false;

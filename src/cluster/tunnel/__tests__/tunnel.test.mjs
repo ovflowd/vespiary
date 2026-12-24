@@ -14,7 +14,7 @@ import { VERSION } from '#core/version.mjs';
 import { MAX_OUTPUT_CHARS } from '#mcp/constants.mjs';
 import { jobTools } from '#mcp/tools/jobs.mjs';
 import { TEST_TUNNEL_PING_MS } from '#test/constants.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
+import { refusedUpgrade, startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -424,6 +424,11 @@ describe('node tunnel', () => {
     assert.deepEqual(elsewhere, { status: 404 }, 'no other upgrades');
   });
 
+  it('drops a refused connection its client leaves open', async () => {
+    const status = await refusedUpgrade(primary, TUNNEL_PATH);
+    assert.equal(status, 401);
+  });
+
   it('rejects absolute and malformed upgrade targets before authentication', async () => {
     for (const path of [`${primary.url}${TUNNEL_PATH}`, '//[']) {
       const upgrade = httpRequest(primary.url, {
@@ -575,6 +580,63 @@ describe('node tunnel', () => {
         ['down', undefined, 40],
       ]
     );
+  });
+
+  it('closes the tunnel of a removed node and opens it no more', async () => {
+    const url = tunnelUrl(primary.url);
+    const created = await nodeToken('removed');
+    await joinAs(created.token, 'n_removed');
+    const other = await nodeToken('neighbour');
+    await joinAs(other.token, 'n_neighbour');
+    /**
+     * @param {string} token
+     * @param {string} nodeId
+     */
+    const open = async (token, nodeId) => {
+      const { ws } = /** @type {{ ws: WebSocket }} */ (
+        await rawTunnel(url, {
+          authorization: `Bearer ${token}`,
+          'x-vespiary-node': nodeId,
+        })
+      );
+      ws.send(
+        JSON.stringify({ type: 'hello', session: nodeId, version: VERSION })
+      );
+      await once(ws, 'message');
+
+      return ws;
+    };
+    const gone = await open(created.token, 'n_removed');
+    const stays = await open(other.token, 'n_neighbour');
+
+    const removed = await primary.adminFetch('/api/v1/nodes/n_removed', {
+      method: 'DELETE',
+    });
+    assert.equal(removed.status, 204);
+
+    const code = await closeCode(gone);
+    assert.equal(code, 4001);
+    assert.equal(hub.connected('n_neighbour'), true);
+    await waitUntil(
+      async () => {
+        const page = await hub.history({
+          node: 'n_removed',
+          hours: 1,
+          offset: 0,
+          limit: 5,
+        });
+        return page.sessions[0]?.reason === 'drained and removed';
+      },
+      { what: 'the history to say the node was removed' }
+    );
+    const again = await rawTunnel(url, {
+      authorization: `Bearer ${created.token}`,
+      'x-vespiary-node': 'n_removed',
+    });
+    assert.deepEqual(again, { status: 401 });
+
+    stays.close();
+    await closeCode(stays);
   });
 
   it('resends a call when the tunnel comes back and falls back to HTTPS while it is down', async t => {

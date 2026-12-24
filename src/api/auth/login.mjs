@@ -3,7 +3,12 @@ import {
   verifyAuthenticationResponse,
 } from '@simplewebauthn/server';
 
-import { invalid, notFound, unauthenticated } from '#core/errors.mjs';
+import {
+  forbidden,
+  invalid,
+  notFound,
+  unauthenticated,
+} from '#core/errors.mjs';
 
 import { audit, validate } from '../helpers.mjs';
 import { sessionIdOf } from './guard.mjs';
@@ -16,14 +21,16 @@ import {
 import { rightsOf } from './rights.mjs';
 import {
   CEREMONY_TIMEOUT_MS,
-  ceremonyBody,
   codeBody,
+  loginOptionsBody,
+  loginVerifyBody,
   PUBLIC_LIMIT,
   SECRET_LIMIT,
 } from './schemas.mjs';
 
 /** @import { AuthenticationResponseJSON } from '@simplewebauthn/server' */
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { WebAuthnCredential } from '#services/types.d.ts' */
 /** @import { Auth, Rights, RouteSpec } from '../types.d.ts' */
 /** @import { AuthContext, Ceremony } from './types.d.ts' */
@@ -57,7 +64,7 @@ const currentSession = async (ctx, request, reply) => {
 };
 
 /**
- * A caller's rights with each project they are limited to named by both its
+ * A caller's rights with each project of their groups named by both its
  * id and its name: a permission holds whichever was typed, and the dashboard
  * knows some things' project by id, others' by name. An entry no project
  * matches any more is dropped.
@@ -69,19 +76,31 @@ const currentSession = async (ctx, request, reply) => {
 const resolvedRights = async (ctx, auth) => {
   const rights = rightsOf(auth);
 
-  if (rights.projects === null) {
+  if (rights.groups.every(({ projects }) => projects === null)) {
     return rights;
   }
 
-  const limited = new Set(rights.projects);
   const known = await ctx.services.projects.list();
-  const projects = known.flatMap(project =>
-    limited.has(project.id) || limited.has(project.name)
-      ? [project.id, project.name]
-      : []
-  );
+  /**
+   * Names the projects of one list.
+   *
+   * @param {string[] | null} projects - The projects, by id or name
+   * @returns {string[] | null} Those that exist, by both
+   */
+  const named = projects =>
+    projects &&
+    known.flatMap(({ id, name }) =>
+      projects.includes(id) || projects.includes(name) ? [id, name] : []
+    );
 
-  return { ...rights, projects };
+  return {
+    ...rights,
+    projects: named(rights.projects),
+    groups: rights.groups.map(group => ({
+      ...group,
+      projects: named(group.projects),
+    })),
+  };
 };
 
 /**
@@ -129,18 +148,21 @@ const authState = async (ctx, request, reply) => {
   const instance = await ctx.services.settings.get('instance');
   const dashboard = await ctx.dashboardSettings();
   const auth = request.auth;
-  let session = null;
-
-  if (auth?.via === 'web') {
-    session = await currentSession(ctx, request, reply);
-  }
-
   const user = await userOf(ctx, auth ?? null);
 
   let wizard;
   if (user?.rights.admin) {
     wizard = await ctx.services.webSessions.wizardState();
   }
+
+  let session = null;
+
+  // Last: a confirmation in another tab meanwhile gives the browser a new
+  // cookie, and this answer would put the old one back.
+  if (auth?.via === 'web') {
+    session = await currentSession(ctx, request, reply);
+  }
+
   reply.header('cache-control', 'no-store');
 
   return {
@@ -213,7 +235,35 @@ const checkInvite = async (ctx, request) => {
 };
 
 /**
- * Starts a sign-in ceremony.
+ * The session a passkey confirmation is for.
+ *
+ * @param {FastifyRequest} request - The request
+ * @returns {{ sessionId: string, sessionKey: string, personId: string }} Its
+ * id, what stays the same of it and its person
+ * @throws {VespiaryError} `E_UNAUTHENTICATED` without a session of a person
+ */
+const confirmingSession = request => {
+  const { auth } = request;
+  const sessionId = sessionIdOf(request);
+
+  if (auth?.via !== 'web' || !auth.sessionKey || !sessionId) {
+    throw unauthenticated('your session ended: sign in again');
+  }
+
+  if (!auth.personId) {
+    throw forbidden('this passkey belongs to nobody on People');
+  }
+
+  return {
+    sessionId,
+    sessionKey: auth.sessionKey,
+    personId: auth.personId,
+  };
+};
+
+/**
+ * Starts a sign-in ceremony, or one that confirms in the caller's session.
+ * That one is bound to the session and offers its person's passkeys only.
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request
@@ -221,16 +271,28 @@ const checkInvite = async (ctx, request) => {
  * and the WebAuthn request options
  */
 const loginOptions = async (ctx, request) => {
+  const body = validate(loginOptionsBody, request.body, 'body');
+  const session = body.confirm ? confirmingSession(request) : null;
   const dashboard = await ctx.dashboardSettings();
   const relyingParty = resolveRelyingParty(request, dashboard);
+  let own;
+
+  if (session) {
+    own = await ctx.services.webSessions.listCredentials({
+      personId: session.personId,
+    });
+  }
+
   const options = await generateAuthenticationOptions({
     rpID: relyingParty.rpId,
     userVerification: 'required',
     timeout: CEREMONY_TIMEOUT_MS,
+    allowCredentials: own?.map(({ id, transports }) => ({ id, transports })),
   });
 
   const ceremonyId = await ctx.ceremonies.begin({
-    kind: 'login',
+    kind: session ? 'confirm' : 'login',
+    ...(session && { sessionKey: session.sessionKey }),
     challenge: options.challenge,
     rpId: relyingParty.rpId,
     origins: relyingParty.origins,
@@ -281,7 +343,64 @@ const verifyAssertion = async (request, { ceremony, stored, response }) => {
 };
 
 /**
- * Completes a sign-in: verifies the assertion and starts a session.
+ * Renews the caller's session after a passkey of its own person confirmed in
+ * it. Nobody else is signed in, and no other session is started.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply, which gets the new session cookie
+ * @returns {Promise<number>} When the session expires
+ */
+const renewSession = async (ctx, request, reply) => {
+  const { sessionId, personId } = confirmingSession(request);
+  const ttlMs = await ctx.sessionTtlMs();
+  const renewed = await ctx.services.webSessions.confirm(sessionId, {
+    personId,
+    ttlMs,
+  });
+
+  if (!renewed) {
+    throw unauthenticated('your session ended: sign in again');
+  }
+
+  setSessionCookie(reply, { request, sessionId: renewed.sessionId, ttlMs });
+
+  return renewed.expiresAt;
+};
+
+/**
+ * Takes the ceremony a browser completes. A confirmation counts only in the
+ * session it was started in.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {FastifyRequest} request - The request
+ * @param {{ ceremonyId: string, confirm: boolean }} body - The ceremony, and
+ * whether it confirms
+ * @returns {Promise<Ceremony>} The ceremony
+ */
+const takeCeremony = async (ctx, request, { ceremonyId, confirm }) => {
+  const session = confirm ? confirmingSession(request) : null;
+  const ceremony = await ctx.ceremonies.take(
+    ceremonyId,
+    session ? 'confirm' : 'login'
+  );
+
+  if (!ceremony) {
+    throw invalid(
+      `this ${session ? 'confirmation' : 'sign-in'} expired or was already used: try again`
+    );
+  }
+
+  if (session && ceremony.sessionKey !== session.sessionKey) {
+    throw forbidden('this confirmation was started in another session');
+  }
+
+  return ceremony;
+};
+
+/**
+ * Completes a sign-in: verifies the assertion and starts a session, or, with
+ * `confirm`, renews the one the caller has.
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request
@@ -292,17 +411,12 @@ const verifyAssertion = async (request, { ceremony, stored, response }) => {
  */
 const loginVerify = async (ctx, request, reply) => {
   const { webSessions } = ctx.services;
-  const body = validate(ceremonyBody, request.body, 'body');
+  const body = validate(loginVerifyBody, request.body, 'body');
   const dashboard = await ctx.dashboardSettings();
 
   resolveRelyingParty(request, dashboard);
 
-  const ceremony = await ctx.ceremonies.take(body.ceremonyId, 'login');
-
-  if (!ceremony) {
-    throw invalid('this sign-in expired or was already used: try again');
-  }
-
+  const ceremony = await takeCeremony(ctx, request, body);
   const stored = await webSessions.getCredential(body.response.id);
 
   if (!stored) {
@@ -328,18 +442,31 @@ const loginVerify = async (ctx, request, reply) => {
     throw unauthenticated('the passkey could not be verified');
   }
 
+  if (body.confirm && stored.personId !== request.auth?.personId) {
+    await recordFailedLogin(ctx, request, {
+      reason: "confirmed with another person's passkey",
+      credentialId: stored.id,
+    });
+
+    throw forbidden(
+      'this passkey belongs to somebody else: confirm with one of yours'
+    );
+  }
+
   await webSessions.touchCredential(
     stored.id,
     verification.authenticationInfo.newCounter
   );
 
-  const expiresAt = await ctx.startSession(request, reply, stored.id);
+  const expiresAt = await (body.confirm
+    ? renewSession(ctx, request, reply)
+    : ctx.startSession(request, reply, stored.id));
 
   await ctx.services.audit.record({
     actor: `passkey:${stored.userLabel}`,
     actorPersonId: stored.personId,
     via: 'web',
-    action: 'auth.login',
+    action: body.confirm ? 'auth.confirm' : 'auth.login',
     target: stored.id,
     data: { ip: request.ip ?? null },
   });

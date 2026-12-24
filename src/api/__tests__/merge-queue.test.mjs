@@ -15,18 +15,21 @@ mock.module('#git/queue/merge.mjs', {
           { id: 'j_gone', review: 'j_old', state: 'removed', head: 'b' },
         ],
       },
+      { project: 'web', entries: [] },
     ],
   },
 });
 const { MERGE_ROUTES } = await import('../routes/merge-queue.mjs');
 
-it('names removed work without looking up its review', async () => {
+it('names removed work without looking up its review, and work it refused', async () => {
   /** @type {string[]} */
   let asked = [];
+  const refusal = { project: 'web', reason: 'Queue dependencies first' };
   const ctx = {
     services: {
       ci: { results: async () => new Map([['weba', { state: 'passing' }]]) },
       jobs: {
+        refusals: async () => [refusal, { ...refusal, project: 'gone' }],
         /** @param {string[]} ids - Jobs and reviews */
         mergeLabels: async ids => {
           asked = ids;
@@ -40,7 +43,9 @@ it('names removed work without looking up its review', async () => {
     },
   };
   const list = /** @type {any} */ (MERGE_ROUTES[0]).handler;
-  const [queue] = await list(ctx);
+  const [queue, release] = await list(ctx);
+  assert.deepEqual(queue.refused, [refusal]);
+  assert.deepEqual(release.refused, [], 'only the first branch gets new work');
   assert.deepEqual(asked, ['j_open', 'j_check', 'j_gone']);
   const [open, gone] = queue.entries;
   assert.equal(open.title, 'Open work');

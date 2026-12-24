@@ -34,6 +34,7 @@ it('revalidates with ETag using a server-side grant and drops stale data on deni
   /** @type {Array<string|null>} */
   const seen = [];
   let denied = false;
+  let limited = false;
   const factory = forgeProviders(
     { services, paths, clock, log: createLogger({ level: 'silent' }) },
     async (url, options) => {
@@ -45,6 +46,12 @@ it('revalidates with ETag using a server-side grant and drops stale data on deni
       const headers = new Headers(options?.headers);
       assert.equal(headers.get('authorization'), `Bearer ${secret}`);
       seen.push(headers.get('if-none-match'));
+      if (limited) {
+        return Response.json(
+          { message: 'API rate limit exceeded for user ID 1.' },
+          { status: 403 }
+        );
+      }
       if (denied) {
         return new Response(null, { status: 403 });
       }
@@ -74,6 +81,9 @@ it('revalidates with ETag using a server-side grant and drops stale data on deni
   const blocked = await adapter.read('issue', '12');
   assert.equal(blocked, null);
   assert.deepEqual(seen, [null, '"issue-v1"', '"issue-v1"']);
+  // GitHub says 403 to too many requests as well, which denies nothing.
+  limited = true;
+  await assert.rejects(adapter.read('issue', '12'), /rate limit exceeded/);
 });
 
 it("hands the caller a GitHub App's failed read once its token is revoked", async () => {

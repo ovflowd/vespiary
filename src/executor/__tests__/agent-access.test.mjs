@@ -21,8 +21,11 @@ describe('gateCommand', () => {
           isolated: true,
           paths: { home: home.path },
           ctx: {
+            config: { cluster: { mode: 'standalone' } },
             services: {
-              settings: { get: async () => ({ gate: { enabled: true } }) },
+              settings: {
+                getAll: async () => ({ security: { gate: { enabled: true } } }),
+              },
             },
           },
         })

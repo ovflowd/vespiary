@@ -101,6 +101,21 @@ it('binds server approval to the exact declaration', async t => {
   assert.equal(edited?.servers.manual.approved, false);
 });
 
+it('tells open pages about a saved declaration, not about a refused one', async t => {
+  const fixture = await createTestServices();
+  t.after(() => fixture.cleanup());
+  const { services } = fixture;
+  const areas = () =>
+    fixture.eventsOf('data.changed').map(({ data }) => data.area);
+  await changeCatalog(services, { action: 'save', server });
+  assert.deepEqual(areas(), ['catalog']);
+  await assert.rejects(
+    changeCatalog(services, { action: 'save', server }),
+    /Reload and review/
+  );
+  assert.deepEqual(areas(), ['catalog']);
+});
+
 it('verifies owner signatures and rejects changed bytes', () => {
   const keys = generateKeyPairSync('ed25519');
   const key = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString();

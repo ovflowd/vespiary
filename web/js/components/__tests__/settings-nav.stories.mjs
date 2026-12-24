@@ -159,15 +159,41 @@ export const ActiveSection = {
     const active = () => root.querySelector('[aria-current="page"]');
     await expect(active()).toHaveTextContent('Agents');
     if (picker.offsetWidth) {
-      await userEvent.selectOptions(picker, 'settings-executor');
+      await userEvent.selectOptions(picker, 'settings-messaging');
     } else {
       const tab = /** @type {HTMLElement} */ (active());
       tab.focus();
       await userEvent.keyboard('{ArrowDown}');
       await expect(active()).toHaveFocus();
     }
-    await expect(active()).toHaveTextContent('Executor');
-    await expect(picker.value).toBe('settings-executor');
+    await expect(active()).toHaveTextContent('Messaging');
+    await expect(picker.value).toBe('settings-messaging');
+  },
+};
+
+/**
+ * What the integrations of a kind share has a group of its own, and no
+ * section is listed twice.
+ *
+ * @type {StoryObj<typeof SettingsSearch>}
+ */
+export const IntegrationsGroup = {
+  play: async ({ canvasElement }) => {
+    const menu = canvasElement.querySelector('.vertical-tabs select');
+    /** @param {string} selector - Options of the narrow menu */
+    const options = selector =>
+      [...(menu?.querySelectorAll(selector) ?? [])].map(
+        option => option.textContent
+      );
+    await expect(options('[label="Integrations"] option')).toEqual([
+      'Agents',
+      'Messaging',
+      'Runners',
+    ]);
+    await expect(options('option').toSorted()).toEqual(
+      NAMES.map(humanize).toSorted()
+    );
+    await expect(shown(canvasElement)).toEqual(options('option'));
   },
 };
 

@@ -29,6 +29,7 @@ import { bindOperations, fromJson, toJson } from './utils.mjs';
  * @import {
  *   SecretsService,
  *   ServiceDeps,
+ *   SettingsChange,
  *   SettingsDeps,
  *   SettingsEntry,
  *   SettingsService,
@@ -46,7 +47,9 @@ import { bindOperations, fromJson, toJson } from './utils.mjs';
  * @param {SettingsDeps} deps - The store and log
  * @param {SettingsSection} section - The section
  * @param {boolean} [replace] - Ignore corrupt queue data on a full replacement
- * @returns {Promise<SettingsEntry>} The section's entry
+ * @returns {Promise<{ entry: SettingsEntry, old: unknown }>} The section's
+ * entry, and the value a change is compared with: as it is stored when it
+ * cannot be read, since the defaults shown for it hide what a write replaces
  */
 const read = async (deps, section, replace = false) => {
   const schema =
@@ -56,12 +59,11 @@ const read = async (deps, section, replace = false) => {
   ]);
 
   if (!row) {
+    const value = schema.parse(undefined);
+
     return {
-      section,
-      value: schema.parse(undefined),
-      version: 0,
-      updatedAt: null,
-      updatedBy: null,
+      entry: { section, value, version: 0, updatedAt: null, updatedBy: null },
+      old: value,
     };
   }
 
@@ -79,12 +81,15 @@ const read = async (deps, section, replace = false) => {
   }
 
   return {
-    section,
-    value: parsed.success ? parsed.data : schema.parse(undefined),
-    version: Number(row.version),
-    updatedAt: Number(row.updated_at),
-    updatedBy: row.updated_by ?? null,
-    ...(parsed.success ? {} : markUnreadable(deps, section)),
+    entry: {
+      section,
+      value: parsed.success ? parsed.data : schema.parse(undefined),
+      version: Number(row.version),
+      updatedAt: Number(row.updated_at),
+      updatedBy: row.updated_by ?? null,
+      ...(parsed.success ? {} : markUnreadable(deps, section)),
+    },
+    old: parsed.success ? parsed.data : stored,
   };
 };
 
@@ -104,7 +109,7 @@ const load = async (deps, section) => {
     return cached;
   }
 
-  const entry = await read(deps, section);
+  const { entry } = await read(deps, section);
 
   if (!inTx) {
     deps.cache.set(section, entry);
@@ -289,14 +294,14 @@ const persist = async ({ store, tx, clock, cache }, current, { value, by }) => {
  * @param {SettingsSection} section - The section
  * @param {unknown} patch - The patch
  * @param {SettingsWriteOptions} options - How to apply the patch
- * @returns {Promise<{current: SettingsEntry, value: any}>} The proposed change
+ * @returns {Promise<{current: SettingsEntry, old: unknown, value: any}>} The proposed change
  */
 const prepare = async (deps, section, patch, options) => {
   if (!options.replace && !isPlainObject(patch)) {
     throw invalid(`settings patch for ${section} must be an object`);
   }
 
-  const current = await read(deps, section, options.replace);
+  const { entry: current, old } = await read(deps, section, options.replace);
 
   assertWritable(current, patch, options);
 
@@ -309,7 +314,7 @@ const prepare = async (deps, section, patch, options) => {
     next: merged,
   });
 
-  return { current, value: parseSection(section, merged) };
+  return { current, old, value: parseSection(section, merged) };
 };
 
 /**
@@ -348,6 +353,13 @@ const write = async (deps, names, patches, options) => {
   for (const change of changes) {
     await runValidators(deps, change, proposed, previous);
   }
+  await options.check?.(
+    changes.map(({ current, old, value }) => ({
+      section: current.section,
+      before: old,
+      after: value,
+    }))
+  );
 
   const entries = [];
   for (const { current, value } of changes) {
@@ -358,6 +370,32 @@ const write = async (deps, names, patches, options) => {
     entries.push(entry);
   }
   return entries;
+};
+
+/**
+ * What a write would change, without writing it, to ask for a passkey before
+ * anything has happened. The write checks again for itself.
+ *
+ * @param {SettingsDeps} deps - The store and cache
+ * @param {string} section - The section
+ * @param {unknown} patch - The merge patch, or the whole value with
+ * `replace`
+ * @param {{ replace?: boolean }} [options] - Whether it replaces the section
+ * @returns {Promise<SettingsChange>} The section as it is and as it would be
+ */
+const preview = async (deps, section, patch, { replace = false } = {}) => {
+  const name = assertSection(section);
+  const { entry: current, old } = await read(deps, name, replace);
+
+  assertWritable(current, patch, { replace });
+
+  const next = replace ? patch : mergeSection(name, current.value, patch);
+
+  return {
+    section: name,
+    before: old,
+    after: parseSection(name, structuredClone(next)),
+  };
 };
 
 /**
@@ -539,6 +577,7 @@ export const createSettingsService = (deps, { secrets }) => {
       entries,
       update,
       updateMany,
+      preview,
       isWritten,
       registerValidator,
       invalidate,

@@ -21,11 +21,13 @@ import { gateFailureSummary } from '../lib/gate-failure.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
+import { dropReason } from '../lib/merge-reasons.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { jobPath, location, navigate, setQuery } from '../lib/router.mjs';
 import { usePending } from './approvals/use-pending.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
+import { JobChanges, showsChanges } from './job/changes.mjs';
 import { JobComments } from './job/comments.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
@@ -197,6 +199,7 @@ const Overview = ({ job, reload, tab, setTab }) => {
       ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} commit=${job.metadata?.commits > 0 && job.metadata.pushed === false ? job.metadata.commit : null} />`}
       <${ReviewHistory} job=${job} reload=${reload} approval=${approval} />
       <${JobApprovals} pending=${pending} />
+      <${RefusalNotice} reason=${job.refused} />
       ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
       <div class="job-details-layout">
         <div class="grid pair">
@@ -230,8 +233,9 @@ const Overview = ({ job, reload, tab, setTab }) => {
  * @returns {Markup} The page content
  */
 const JobView = ({ job, reload, tab, setTab }) => {
-  const section =
-    location.value.query.get('section') === 'related' ? 'related' : 'overview';
+  const sections = sectionsOf(job);
+  const asked = location.value.query.get('section');
+  const section = sections.find(({ id }) => id === asked)?.id ?? 'overview';
   return html`<${JobHeader} job=${job} reload=${reload}>
       <${ReviewActions} key=${`review-${job.id}`} job=${job} reload=${reload} />
       <${MergeAction} key=${job.id} job=${job} />
@@ -243,17 +247,18 @@ const JobView = ({ job, reload, tab, setTab }) => {
         onDeleted=${() => navigate('/queue?view=history')}
       />
     <//>
-    <${JobTabs} job=${job} section=${section} />
+    <${JobTabs} sections=${sections} section=${section} />
     <${TabPanel} id=${section}
-      >${
-        section === 'related'
-          ? html`<${ChildList} job=${job} reload=${reload} />`
-          : html`<${Overview}
-              job=${job}
-              reload=${reload}
-              tab=${tab}
-              setTab=${setTab}
-            />`
+      >${section === 'changes' && html`<${JobChanges} job=${job} />`}
+      ${section === 'related' && html`<${ChildList} job=${job} reload=${reload} />`}
+      ${
+        section === 'overview' &&
+        html`<${Overview}
+          job=${job}
+          reload=${reload}
+          tab=${tab}
+          setTab=${setTab}
+        />`
       }<//
     > `;
 };
@@ -300,7 +305,7 @@ export const JobPage = ({ id }) => {
   );
   return html`<${JobView}
     key=${id}
-    job=${{ ...job.data, commitRoot: lanes[0]?.commitRoot, bases: lanes.map((/** @type {any} */ lane) => lane.base), merge: mergeEntries(merges.data).find(e => e.id === id) }}
+    job=${{ ...job.data, commitRoot: lanes[0]?.commitRoot, bases: lanes.map((/** @type {any} */ lane) => lane.base), merge: mergeEntries(merges.data).find(e => e.id === id), refused: lanes.flatMap((/** @type {any} */ lane) => lane.refused ?? []).find(r => r.id === id)?.reason }}
     reload=${job.reload}
     tab=${tab}
     setTab=${setTab}
@@ -337,6 +342,14 @@ function MergeAction({ job }) {
     >`;
 }
 
+/** @param {{reason?:string}} props - Why the merge queue did not take approved work */
+const RefusalNotice = ({ reason }) =>
+  reason
+    ? html`<${Notice} tone="warn" role="status">
+        <p>Approved, but not queued: ${dropReason(reason)}.</p>
+      <//>`
+    : null;
+
 /** @param {{catalog:{warnings?:string[],servers:{name:string,tools:string[],used?:string[]}[],skills:{name:string,version:string}[]}}} props - Attempt snapshot */
 export const JobCatalog = ({ catalog }) =>
   html`<${Card} title="Tools & skills">
@@ -361,20 +374,25 @@ export const JobCatalog = ({ catalog }) =>
 const selectSection = value =>
   setQuery({ section: value === 'overview' ? null : value });
 
-/** @param {{job:any,section:string}} props - Current job section */
-function JobTabs({ job, section }) {
+/** @param {any} job - Job with its related jobs
+ * @returns {{id:string,label:string}[]} The sections its page has */
+const sectionsOf = job => [
+  { id: 'overview', label: 'Overview' },
+  ...(showsChanges(job) ? [{ id: 'changes', label: 'Changes' }] : []),
+  {
+    id: 'related',
+    label: `Sub-jobs & follow-ups (${job.relatedJobs?.length ?? 0})`,
+  },
+];
+
+/** @param {{sections:{id:string,label:string}[],section:string}} props - Sections and the current one */
+function JobTabs({ sections, section }) {
   return html`
     <${Tabs}
       label="Job sections"
       value=${section}
       onChange=${selectSection}
-      tabs=${[
-        { id: 'overview', label: 'Overview' },
-        {
-          id: 'related',
-          label: `Sub-jobs & follow-ups (${job.relatedJobs?.length ?? 0})`,
-        },
-      ]}
+      tabs=${sections}
     />
   `;
 }

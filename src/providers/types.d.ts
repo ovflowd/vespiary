@@ -87,6 +87,8 @@ export type ProviderEventType =
 export interface ProviderEvent {
   type: ProviderEventType;
   text?: string;
+  /** Text: a piece of a message, which goes on in the next `chunk` */
+  chunk?: boolean;
   /** Tool name */
   name?: string;
   /** Tool input */
@@ -533,18 +535,6 @@ export interface LoginStatus {
   account: { id: string; label: string } | null;
   /** Login account homes on this node that were probed */
   checked: number;
-}
-
-export interface LoginOptions {
-  adapter: ProviderAdapter;
-  /** Detection with the CLI's default home */
-  detected: DetectResult;
-  /** Every account; only the provider's enabled ones count */
-  accounts: Account[];
-  /** VESPIARY_HOME, where login accounts keep their homes */
-  home: string;
-  /** Detects again with an account's credential variables added */
-  detectWith: (env: Record<string, string>) => Promise<DetectResult>;
 }
 
 export interface StatusOptions {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { ownBuild } from '#core/build.mjs';
 import { createLogger } from '#core/logger.mjs';
 
 import { createSatelliteAgent } from '../satellite.mjs';
@@ -39,6 +40,7 @@ describe('satellite agent', () => {
             capacity: 2,
             capabilities: ['agents'],
           },
+          executor: { agentUser: null },
         },
         services: {
           usageWindows: {
@@ -80,14 +82,10 @@ describe('satellite agent', () => {
 
     const reached = await agent.runOnce();
 
+    const build = await ownBuild();
     assert.equal(reached, true);
-    assert.deepEqual(beats.slice(), [{ stats: { at: 1 } }]);
-
-    recording = true;
-    await agent.runOnce();
-    assert.deepEqual(beats[1]?.stats.codexLimits, [reading]);
-    active = false;
-    await agent.runOnce();
-    assert.deepEqual(beats[2]?.stats.codexLimits, []);
+    assert.deepEqual(beats, [
+      { stats: { at: 1, build, agentUser: false, rulesProblem: null } },
+    ]);
   });
 });

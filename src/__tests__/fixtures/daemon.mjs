@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
@@ -13,6 +15,7 @@ import { dropJail } from '#executor/git-jail/index.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 mockHookHost();
 
@@ -162,14 +165,32 @@ export const approve = async (d, ref) => {
   });
 };
 
+/** @typedef {(path: string, body?: unknown) => Promise<{status: number, body: any}>} SessionPost */
+
+/** How long a session of these helpers lives. */
+const SESSION_MS = 3600000;
+
 /**
- * Starts a dashboard session for an owner and returns a POST helper.
+ * What a browser sends with a session's cookie.
  *
  * @param {TestDaemon} d - The running daemon
- * @param {string} personId - The owner's id
- * @returns {Promise<(path: string, body?: unknown) => Promise<{status: number, body: any}>>} Session requests
+ * @param {string} sessionId - The raw session id
+ * @returns {{ cookie: string, origin: string }} The headers
  */
-export const ownerPost = async (d, personId) => {
+const sessionHeaders = (d, sessionId) => ({
+  cookie: `${SESSION_COOKIE_INSECURE}=${sessionId}`,
+  origin: new URL(d.url).origin,
+});
+
+/**
+ * Starts a dashboard session of a person, with a passkey if they have none.
+ *
+ * @param {TestDaemon} d - The running daemon
+ * @param {string} personId - The person's id
+ * @returns {Promise<{ sessionId: string, headers: { cookie: string, origin: string } }>}
+ * The raw session id, and the headers their browser sends
+ */
+export const signIn = async (d, personId) => {
   const credentialId = `cred-${personId}`;
   const existing = await d.services.webSessions.getCredential(credentialId);
   if (!existing) {
@@ -180,16 +201,30 @@ export const ownerPost = async (d, personId) => {
       publicKey: new Uint8Array([1]),
     });
   }
-  const session = await d.services.webSessions.create({
+  const { sessionId } = await d.services.webSessions.create({
     credentialId,
-    ttlMs: 3600000,
+    ttlMs: SESSION_MS,
   });
-  return async (path, body) => {
+  return { sessionId, headers: sessionHeaders(d, sessionId) };
+};
+
+/**
+ * Starts a dashboard session for an owner.
+ *
+ * @param {TestDaemon} d - The running daemon
+ * @param {string} personId - The owner's id
+ * @returns {Promise<{ post: SessionPost, confirm: () => Promise<void> }>}
+ * Session requests, and what a passkey confirmation does to the session: it
+ * goes on with a new cookie
+ */
+export const ownerSession = async (d, personId) => {
+  let { sessionId, headers } = await signIn(d, personId);
+  /** @type {SessionPost} */
+  const post = async (path, body) => {
     const response = await d.httpFetch(`/api/v1${path}`, {
       method: 'POST',
       headers: {
-        cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
-        origin: new URL(d.url).origin,
+        ...headers,
         ...(body !== undefined && { 'content-type': 'application/json' }),
       },
       body: JSON.stringify(body),
@@ -197,4 +232,79 @@ export const ownerPost = async (d, personId) => {
     const data = await response.json();
     return { status: response.status, body: data };
   };
+  /** Gives the session its new cookie. */
+  const confirm = async () => {
+    const renewed = await d.services.webSessions.confirm(sessionId, {
+      personId,
+      ttlMs: SESSION_MS,
+    });
+    assert.ok(renewed);
+    ({ sessionId } = renewed);
+    headers = sessionHeaders(d, sessionId);
+  };
+
+  return { post, confirm };
+};
+
+/**
+ * Starts a dashboard session for an owner and returns a POST helper.
+ *
+ * @param {TestDaemon} d - The running daemon
+ * @param {string} personId - The owner's id
+ * @returns {Promise<SessionPost>} Session requests
+ */
+export const ownerPost = async (d, personId) => {
+  const { post } = await ownerSession(d, personId);
+
+  return post;
+};
+
+/**
+ * Queues a job with an output on disk.
+ *
+ * @param {TestDaemon} d - The running daemon
+ * @param {string} project - Its project
+ * @param {string} output - What its output holds
+ * @returns {Promise<{ id: string, file: string }>} The job and its output
+ */
+export const jobWithOutput = async (d, project, output) => {
+  const job = await d.services.queue.enqueue(
+    { project, title: 'logged', prompt: 'p' },
+    { by: 'test' }
+  );
+  const files = d.services.jobs.files(job.id);
+  await mkdir(files.dir, { recursive: true });
+  await writeFile(files.output, output);
+
+  return { id: job.id, file: files.output };
+};
+
+/**
+ * Asks for an upgrade the daemon refuses and never closes the client's side,
+ * then waits for the daemon to drop the connection, which its shutdown would
+ * wait for.
+ *
+ * @param {TestDaemon} d - The running daemon
+ * @param {string} path - The path
+ * @returns {Promise<number>} The status it was refused with
+ */
+export const refusedUpgrade = async (d, path) => {
+  const accepted = once(d.daemon.server.app.server, 'connection');
+  const { port } = new URL(d.url);
+  const raw = connect({ port: Number(port), allowHalfOpen: true });
+
+  try {
+    raw.write(
+      `GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`
+    );
+    const [connection] = await accepted;
+    const [answer] = await once(raw, 'data');
+    await waitUntil(() => connection.destroyed, {
+      what: `the daemon to drop ${path}`,
+    });
+
+    return Number(String(answer).split(' ')[1]);
+  } finally {
+    raw.destroy();
+  }
 };

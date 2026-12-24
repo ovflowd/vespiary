@@ -1,8 +1,6 @@
-import {
-  MAX_COMMAND_OUTPUT_BYTES,
-  MINUTE_MS,
-  SECOND_MS,
-} from '#core/constants.mjs';
+import { MINUTE_MS, SECOND_MS } from '#core/constants.mjs';
+
+export { MAX_DIFF_INPUT_BYTES, MAX_PATCH_BYTES } from '#git/constants.mjs';
 
 /** File remote kinds: where a file project's files live. */
 export const FILE_REMOTE_KINDS = Object.freeze(['sftp', 'scp', 'smb']);
@@ -124,16 +122,6 @@ export const HASH_BATCH = 200;
 
 /** Paths one `ls -ld` checks per call, to stay within the remote's ARG_MAX. */
 export const INSPECT_BATCH = 200;
-
-/** The longest patch of one file a write's diff returns, cut beyond it. */
-export const MAX_PATCH_BYTES = 512 * 1024;
-
-/**
- * Both versions of a file together above this are not compared at all. A
- * patch can be twice its input, a sign on every line, and git's output must
- * fit in `MAX_COMMAND_OUTPUT_BYTES`.
- */
-export const MAX_DIFF_INPUT_BYTES = MAX_COMMAND_OUTPUT_BYTES / 4;
 
 /** How many writes' file lists are kept in memory. */
 export const DIFF_CACHE_WRITES = 50;

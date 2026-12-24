@@ -232,7 +232,7 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
         caption="Repositories"
         columns=${['Project', 'Repository', 'Account', 'Profile', 'Tools', ACTIONS_COLUMN]}
       >
-        ${rows.map(row => html`<${ProjectRow} row=${row} data=${data} onEdit=${setEditing} />`)}
+        ${rows.map(row => html`<${ProjectRow} key=${row.projectId} row=${row} data=${data} onEdit=${setEditing} />`)}
       <//>
     <//>
     <${Modal}

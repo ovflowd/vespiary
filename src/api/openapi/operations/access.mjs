@@ -3,6 +3,8 @@ import {
   codeBody,
   inviteBody,
   inviteParams,
+  loginOptionsBody,
+  loginVerifyBody,
   passkeyParams,
   passkeyUpdateBody,
   registerOptionsBody,
@@ -82,7 +84,7 @@ const SIGN_IN = [
     tag: 'Sign-in',
     summary: 'Read your People profile, passkeys and sessions',
     description:
-      'Requires a dashboard session linked to a person. Returns 404 for other callers with read access.',
+      'With the open links that add a passkey for you (`invites`). Requires a dashboard session linked to a person. Returns 404 for other callers with read access.',
     roles: READ,
   },
   {
@@ -92,7 +94,7 @@ const SIGN_IN = [
     tag: 'Sign-in',
     summary: 'Read the sign-in state',
     description:
-      "Whether setup is complete, whether the caller is signed in and as whom, what the dashboard lets them do (`user.rights`: `admin`, the person `actions` and the `projects` those are limited to, each by both its id and its name), and the instance's name. Never cached.",
+      "Whether setup is complete, whether the caller is signed in and as whom, what the dashboard lets them do (`user.rights`: `admin`, the person `actions` and `projects` of all their groups, and `groups` with those of each, as an action counts in the projects of its own group; each project by both its id and its name), and the instance's name. Never cached.",
     roles: PUBLIC,
   },
   {
@@ -121,9 +123,9 @@ const SIGN_IN = [
     id: 'startLogin',
     tag: 'Sign-in',
     summary: 'Start a passkey sign-in',
-    description: `The WebAuthn options for the browser, and the ceremony id to finish with. ${LIMITED}`,
+    description: `The WebAuthn options for the browser, and the ceremony id to finish with. With \`confirm\`, the passkey confirms in the session that asks instead of starting another. That session must finish it, with a passkey of the same person. ${LIMITED}`,
     roles: PUBLIC,
-    body: 'none',
+    body: loginOptionsBody,
   },
   {
     method: 'POST',
@@ -131,9 +133,9 @@ const SIGN_IN = [
     id: 'finishLogin',
     tag: 'Sign-in',
     summary: 'Finish a passkey sign-in',
-    description: `Sets the session cookie. ${LIMITED}`,
+    description: `Sets the session cookie. With \`confirm\`, gives the caller's session a new cookie, with which it takes sensitive actions for ten minutes, and ends the old one. ${LIMITED}`,
     roles: PUBLIC,
-    body: ceremonyBody,
+    body: loginVerifyBody,
   },
   {
     method: 'POST',
@@ -202,7 +204,7 @@ const SIGN_IN = [
     tag: 'Sign-in',
     summary: 'Create an invite',
     description:
-      'A link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give.',
+      'A link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give. Used, a link that somebody else made for a person removes the Git accounts they connected.',
     roles: ADMIN,
     body: inviteBody,
     status: 201,
@@ -231,7 +233,8 @@ const SIGN_IN = [
     id: 'updatePasskey',
     tag: 'Sign-in',
     summary: 'Rename or move a passkey',
-    description: 'A new `label`, or `person` by id or name to give it to.',
+    description:
+      'A new `label`, or `person` by id or name to give it to, which removes the Git accounts they connected.',
     roles: ADMIN,
     params: passkeyParams,
     body: passkeyUpdateBody,
@@ -243,7 +246,7 @@ const SIGN_IN = [
     tag: 'Sign-in',
     summary: 'Remove a passkey',
     description:
-      'Ends its sessions. A passkey session cannot remove the last passkey (409).',
+      'Ends its sessions, and withdraws the open links its person made for themselves. A passkey session cannot remove the last passkey (409).',
     roles: ADMIN,
     params: passkeyParams,
     status: 204,

@@ -1,4 +1,5 @@
 import { hasErrorCode } from '#core/errors.mjs';
+import { personPrincipal, tokenPrincipal } from '#services/audit.mjs';
 
 import { group } from './queue/summary.mjs';
 
@@ -37,6 +38,29 @@ const creators = async (ctx, { createdBy, requesterPersonId }) => {
   return people.length ? people : [createdBy];
 };
 
+/** A program acts for its person: what a token of theirs queued or asked for
+ * is their own work, also once the token is gone from their list.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {unknown} token - The id of a token, if a program did it
+ * @returns {Promise<string|undefined>} Whose token it is, as `person:<id>` */
+const personBehind = async (ctx, token) => {
+  const id = typeof token === 'string' ? tokenPrincipal(token) : null;
+  if (!id) {
+    return undefined;
+  }
+  const people = await ctx.services.tokens.peopleBehind(id);
+  const person = personPrincipal(people?.[0]);
+  return person ? `person:${person}` : undefined;
+};
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Job['metadata']} metadata - What the queue noted of a job
+ * @returns {Promise<(string|undefined)[]>} Whose token queued it, and whom a program asked for when the orchestrator did */
+const askers = async (ctx, { tokenId, askedFor }) => {
+  const behind = await personBehind(ctx, tokenId);
+  return [behind, askedFor ? `person:${askedFor}` : undefined];
+};
+
 /** @param {ModuleContext} ctx - Daemon
  * @param {string} id - Job, which the history may no longer have
  * @returns {Promise<Job|null>} The job */
@@ -68,13 +92,16 @@ const sources = ({ parentId, autopilot, metadata }) => [
  * @param {ModuleContext} ctx - Daemon
  * @param {Pick<Lane,'entries'>} lane - Current queue
  * @param {Named} entry - Queued work
+ * @param {string} [token] - The token that queues it, if a program does
  * @returns {Promise<string[]>} Each person as `person:<id>`, and passkeys nobody can place */
-export const contributors = async (ctx, { entries }, entry) => {
+export const contributors = async (ctx, { entries }, entry, token) => {
   const rows = new Map(entries.map(row => [row.id, row]));
   // Whoever asks an agent to fix failed work did not write that work.
   const fixes = new Set(entries.map(row => row.fix));
+  const program = await personBehind(ctx, token);
+  const requester = program ?? entry.requester;
   /** @type {(string|undefined)[]} */
-  const names = [entry.requester];
+  const names = [entry.requester, program];
   /** @type {Set<unknown>} */
   const jobs = new Set([entry.id]);
   for (const id of jobs) {
@@ -83,7 +110,7 @@ export const contributors = async (ctx, { entries }, entry) => {
     }
     const row = rows.get(id);
     // Whoever queues the same work again takes the place of who did before.
-    if (id !== entry.id || !isPerson(entry.requester)) {
+    if (id !== entry.id || !isPerson(requester)) {
       names.push(row?.requester, ...(row?.people ?? []));
     }
     const job = await find(ctx, id);
@@ -93,7 +120,8 @@ export const contributors = async (ctx, { entries }, entry) => {
     }
     if (job.kind !== 'review' && !fixes.has(id)) {
       const by = await creators(ctx, job);
-      names.push(...by);
+      const more = await askers(ctx, job.metadata);
+      names.push(...by, ...more);
     }
     for (const source of sources(job)) {
       jobs.add(source);

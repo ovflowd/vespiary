@@ -1,15 +1,22 @@
 import assert from 'node:assert/strict';
+import { ChildProcess, spawn } from 'node:child_process';
 import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { isProcessAlive, listProcesses } from '#executor/proc.mjs';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { parseClaudeLine } from '#providers/claude/parser.mjs';
 import { parseCodexLine } from '#providers/codex/parser.mjs';
+import { parseGrokLine } from '#providers/grok/parser.mjs';
 import { parseOpencodeLine } from '#providers/opencode/parser.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
+import { KILL_GRACE_MS, OUTPUT_GRACE_MS } from '../constants.mjs';
+import { HeadlessConsole } from '../headless-console.mjs';
 import { runHeadlessTurn } from '../headless.mjs';
+import { cliWithCommand } from './fixtures/leftover.mjs';
 
 /** @param {string} line */
 const parseLine = line => {
@@ -40,6 +47,53 @@ function turn(script, options = {}) {
     signal: options.signal,
   });
 }
+
+/**
+ * Starts a turn whose CLI started a command. Only the timers that decide when
+ * to escalate and when to give up are mocked.
+ *
+ * @param {import('node:test').TestContext} t
+ * @param {string} script - The CLI, which prints the command's pid as text
+ */
+const turnWithCommand = async (t, script) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const abort = new AbortController();
+  const started = Promise.withResolvers();
+  const exited = Promise.withResolvers();
+  const result = runHeadlessTurn({
+    invocation: {
+      command: process.execPath,
+      args: ['-e', script],
+      env: {},
+      stdin: 'ignore',
+    },
+    spawn(command, args, spawnOptions) {
+      const child = spawn(command, args, spawnOptions);
+      child.once('exit', exited.resolve);
+      return child;
+    },
+    parseLine(line) {
+      const event = parseLine(line);
+      if (event?.type === 'text') {
+        started.resolve(Number(event.text));
+      }
+      return event;
+    },
+    cwd: process.cwd(),
+    prompt: '',
+    timeoutMs: 60_000,
+    signal: abort.signal,
+  });
+  const pid = await started.promise;
+  t.after(async () => {
+    const alive = await isProcessAlive(pid, null);
+    if (alive) {
+      process.kill(pid, 'SIGKILL');
+    }
+  });
+
+  return { pid, result, exited: exited.promise, stop: () => abort.abort() };
+};
 
 /**
  * @param {string} script - What the CLI does
@@ -128,6 +182,44 @@ describe('headless turns', () => {
     }
   });
 
+  it('joins the chunks of a Grok reply, apart from tool calls, other replies and whole messages', async () => {
+    const result = await runHeadlessTurn({
+      invocation: {
+        command: process.execPath,
+        args: ['-e', 'process.stdin.pipe(process.stdout)'],
+        env: {},
+        stdin: 'prompt',
+      },
+      parseLine: parseGrokLine,
+      cwd: process.cwd(),
+      prompt: [
+        { type: 'text', data: 'Check' },
+        { type: 'text', data: 'ing.' },
+        { type: 'tool_call', toolName: 'reply' },
+        { type: 'text', data: 'Sho' },
+        { type: 'thought', data: 'hm' },
+        { type: 'text', data: 'uld I land it?' },
+        // A background task that ends starts another reply in the same run.
+        { type: 'usage', usage: { input_tokens: 1, output_tokens: 1 } },
+        { type: 'text', data: 'And this?' },
+        // Grok through OpenCode sends whole messages.
+        { type: 'text', part: { text: 'One.' } },
+        { type: 'text', part: { text: 'Two.' } },
+        { type: 'text', data: 'Thr' },
+        { type: 'text', data: 'ee.' },
+        { type: 'end', stopReason: 'end_turn', sessionId: 'g-1' },
+      ]
+        .map(event => JSON.stringify(event))
+        .join('\n'),
+      timeoutMs: 20_000,
+    });
+    assert.equal(result.completed, true);
+    assert.equal(
+      result.text,
+      'Checking.\n[tool reply]\nShould I land it?\nAnd this?\nOne.\nTwo.\nThree.'
+    );
+  });
+
   it('keeps an explicit error even if a success follows it', async () => {
     const result = await turn(`
       console.log(JSON.stringify({ type: "error", message: "" }));
@@ -202,6 +294,17 @@ describe('headless turns', () => {
     assert.equal(result.error, `27 1 ${argument}`);
   });
 
+  it('masks the error like the console: options with a secret and control sequences', async () => {
+    const reason = 'cannot run --password hunter42 \x1b]0;title\x07\x1b[2Jhere';
+    for (const script of [
+      `process.stderr.write(${JSON.stringify(reason)}); process.exit(1)`,
+      `console.log(${JSON.stringify(JSON.stringify({ type: 'error', message: reason }))})`,
+    ]) {
+      const result = await turn(script);
+      assert.equal(result.error, 'cannot run --password [redacted] here');
+    }
+  });
+
   it('suppresses echoed prompt data on a broken pipe and SIGTERM', async () => {
     const result = await turn(
       `
@@ -224,6 +327,182 @@ describe('headless turns', () => {
     const aborted = await turn(slow, { signal: AbortSignal.timeout(100) });
     assert.equal(aborted.error, 'turn aborted');
   });
+
+  for (const output of /** @type {const} */ (['ignore', 'inherit'])) {
+    it(
+      `leaves no process when a command of a stopped turn ignores SIGTERM (stdout: ${output})`,
+      { timeout: 15_000 },
+      async t => {
+        const run = await turnWithCommand(t, cliWithCommand({ output }));
+        run.stop();
+        await run.exited;
+        const outlived = await isProcessAlive(run.pid, null);
+        assert.equal(outlived, true, 'the command outlives the CLI');
+        t.mock.timers.tick(KILL_GRACE_MS);
+        const result = await run.result;
+        const alive = await isProcessAlive(run.pid, null);
+        assert.equal(alive, false, 'the command is gone when the turn ends');
+        assert.equal(result.error, 'turn aborted');
+        assert.equal(result.leftover, false);
+      }
+    );
+  }
+
+  it(
+    'ends a stopped turn whose output is held from outside its process group',
+    { timeout: 15_000 },
+    async t => {
+      const run = await turnWithCommand(
+        t,
+        cliWithCommand({ output: 'inherit', detached: true })
+      );
+      run.stop();
+      await run.exited;
+      t.mock.timers.tick(KILL_GRACE_MS);
+      t.mock.timers.tick(OUTPUT_GRACE_MS);
+      const result = await run.result;
+      assert.equal(result.error, 'turn aborted');
+      assert.equal(result.leftover, true);
+    }
+  );
+
+  it(
+    'ends the turn of a CLI that exits while its command holds the output',
+    { timeout: 15_000 },
+    async t => {
+      const run = await turnWithCommand(
+        t,
+        cliWithCommand({ output: 'inherit', exits: true })
+      );
+      await run.exited;
+      t.mock.timers.tick(OUTPUT_GRACE_MS);
+      const result = await run.result;
+      assert.equal(result.completed, true);
+      assert.equal(result.error, null);
+      assert.equal(result.text, String(run.pid));
+      assert.equal(result.leftover, true);
+      const alive = await isProcessAlive(run.pid, null);
+      assert.equal(alive, true, 'nobody stopped the command');
+    }
+  );
+
+  it(
+    'still kills the command when the stop comes after the CLI exited',
+    { timeout: 15_000 },
+    async t => {
+      const run = await turnWithCommand(
+        t,
+        cliWithCommand({ output: 'inherit', exits: true })
+      );
+      await run.exited;
+      run.stop();
+      t.mock.timers.tick(OUTPUT_GRACE_MS);
+      t.mock.timers.tick(KILL_GRACE_MS - OUTPUT_GRACE_MS);
+      const result = await run.result;
+      assert.equal(result.leftover, false);
+      const alive = await isProcessAlive(run.pid, null);
+      assert.equal(alive, false);
+    }
+  );
+
+  it(
+    'ends a stopped turn when a command survives SIGKILL',
+    { timeout: 15_000 },
+    async t => {
+      const run = await turnWithCommand(t, cliWithCommand());
+      const { kill } = process;
+      const mock = t.mock.method(
+        process,
+        'kill',
+        (/** @type {number} */ pid, /** @type {NodeJS.Signals} */ signal) =>
+          signal === 'SIGKILL' || kill.call(process, pid, signal)
+      );
+      run.stop();
+      await run.exited;
+      t.mock.timers.tick(KILL_GRACE_MS);
+      t.mock.timers.tick(OUTPUT_GRACE_MS);
+      const result = await run.result;
+      mock.mock.restore();
+      assert.equal(result.leftover, true);
+    }
+  );
+
+  it(
+    'ends a stopped turn at once when only a zombie is left in its group',
+    { timeout: 15_000, skip: process.platform !== 'linux' },
+    async t => {
+      // The shell starts a command in the group, then leaves the group itself
+      // and never reaps that command, as a container without an init.
+      const run = await turnWithCommand(
+        t,
+        `const { pid } = require('node:child_process').spawn(
+          'sh',
+          ['-c', 'sleep 30 & exec setsid sleep 30'],
+          { stdio: 'ignore' }
+        );
+        console.log(JSON.stringify({ type: 'text', text: String(pid) }));
+        setTimeout(() => process.exit(), 30_000);`
+      );
+      /** Finds the command the shell left behind. */
+      const command = async () => {
+        const processes = await listProcesses();
+        const shell = processes.find(item => item.pid === run.pid);
+        return shell?.pgrp === run.pid
+          ? processes.find(item => item.ppid === run.pid)
+          : undefined;
+      };
+      await waitUntil(command, { what: 'the shell to leave the group' });
+      run.stop();
+      const result = await run.result;
+      assert.equal(result.leftover, false);
+      const zombie = await command();
+      assert.equal(zombie?.state, 'Z', 'nobody reaped the command');
+    }
+  );
+
+  it(
+    'signals the process group of the CLI it started, never a reused pid',
+    { timeout: 15_000 },
+    async t => {
+      /** @type {[number, unknown][]} */
+      const signals = [];
+      t.mock.method(
+        process,
+        'kill',
+        (/** @type {number} */ pid, /** @type {unknown} */ signal) => {
+          if (signal !== 0) {
+            signals.push([pid, signal]);
+          } else if (pid < 0 && signals.length > 0) {
+            throw new Error('the group is gone');
+          }
+          return true;
+        }
+      );
+      for (const { pid, exitCode, expected } of [
+        { pid: 4242, exitCode: null, expected: [[-4242, 'SIGTERM']] },
+        // Reaped, and a process has its pid: that is someone else's.
+        { pid: 4242, exitCode: 0, expected: [] },
+        // The CLI could not start.
+        { pid: undefined, exitCode: null, expected: [] },
+      ]) {
+        const child = new ChildProcess();
+        Object.defineProperty(child, 'pid', { value: pid });
+        Object.assign(child, { exitCode });
+        const result = runHeadlessTurn({
+          invocation: { command: 'cli', args: [], env: {}, stdin: 'ignore' },
+          spawn: () => child,
+          parseLine,
+          cwd: process.cwd(),
+          prompt: '',
+          timeoutMs: 60_000,
+          signal: AbortSignal.abort(),
+        });
+        child.emit('close', 0, null);
+        await result;
+        assert.deepEqual(signals.splice(0), expected);
+      }
+    }
+  );
 
   it('hides its keys in the text, the error and the session, and no other word', async () => {
     const key = 'sk-ant-api03-Zq7vK2mWx9LpRt4YbN8cHd5FgJ1sAeUo3TiQw6E';
@@ -256,6 +535,40 @@ describe('headless turns', () => {
     );
     // The cut falls into the key: nothing of it is left.
     assert.match(String(cut.error), /^(?:\[redacted\])?x+$/);
+  });
+
+  it('hides its keys on the console too, while the turn runs and after', async () => {
+    // No pattern knows this one: only the turn's own environment gives it away.
+    const key = 'Zq7vK2mWx9LpRt4YbN8cHd5FgJ1sAeUo3TiQw6E';
+    const shown = new HeadlessConsole();
+    /** @type {string[]} */
+    const live = [];
+    await runHeadlessTurn({
+      invocation: {
+        command: process.execPath,
+        args: [
+          '-e',
+          `
+          const print = text => console.log(JSON.stringify({ type: 'text', text }));
+          print('It is ' + process.env.OPENAI_API_KEY);
+          setTimeout(() => print('the end'), 300);
+        `,
+        ],
+        env: { OPENAI_API_KEY: key },
+        stdin: 'ignore',
+      },
+      parseLine(line) {
+        // The lines before this one are on the console by now.
+        live.push(shown.text());
+        return parseLine(line);
+      },
+      cwd: process.cwd(),
+      prompt: '',
+      timeoutMs: 20_000,
+      console: shown,
+    });
+    assert.deepEqual(live, ['', 'It is [redacted]']);
+    assert.equal(shown.text(), 'It is [redacted]\nthe end');
   });
 
   it('hides the tokens of its login, from before the turn and renewed ones', async () => {

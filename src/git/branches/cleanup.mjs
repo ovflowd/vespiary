@@ -77,7 +77,8 @@ function grouped(rows) {
 /** @import {Project} from '#services/types.d.ts' */
 /** @typedef {z.infer<typeof branchSchema>} Branch */
 /** @typedef {z.infer<typeof cleanupRequest>} Request */
-/** @typedef {{ctx:Context,actor:string,checkCreation:(branch:string)=>Promise<void>,project:Project,get:Reader,path:string,url:string,restoreKey:string,options:Awaited<ReturnType<typeof archive>>}} Session */
+/** @typedef {{actorPersonId?:string|null,tokenId?:string}} Behind */
+/** @typedef {{ctx:Context,actor:string,behind?:Behind,checkCreation:(branch:string)=>Promise<void>,project:Project,get:Reader,path:string,url:string,restoreKey:string,options:Awaited<ReturnType<typeof archive>>}} Session */
 /** @typedef {Awaited<ReturnType<typeof readPolicy>>} Config */
 
 /** Read host and local policy again after preserving the confirmed tips.
@@ -121,6 +122,7 @@ async function restore(
     url,
     restoreKey,
     actor,
+    behind,
     project,
     checkCreation,
   },
@@ -150,6 +152,7 @@ async function restore(
   });
   await services.audit.record({
     actor,
+    ...behind,
     via: 'git',
     action: 'git.branch.restored',
     target: project.id,
@@ -176,7 +179,7 @@ async function plan(
  * @param {Config} config - Previewed policy
  * @param {(Branch & {reason:string})[]} remove - Approved batch */
 async function apply(session, config, remove) {
-  const { ctx, actor, options, url, get, project } = session;
+  const { ctx, actor, behind, options, url, get, project } = session;
   const { clock, services } = ctx;
   await preserve(options, url, remove, clock.now());
   const live = [];
@@ -197,6 +200,7 @@ async function apply(session, config, remove) {
   for (const branch of remove) {
     await services.audit.record({
       actor,
+      ...behind,
       via: 'git',
       action: 'git.branch.deleted',
       target: project.id,
@@ -278,10 +282,10 @@ async function run(session, input) {
   };
 }
 /** @param {Context} ctx - Primary
- * @param {z.infer<typeof cleanupRequest>} input - Preview, confirmation or restore
+ * @param {Request & {behind?:Behind}} command - Preview, confirmation or restore, with the person and token behind it for the audit log
  * @param {string} actor - Audit identity
  * @param {string} [fixture] - Local test remote */
-export async function cleanup(ctx, input, actor, fixture) {
+export async function cleanup(ctx, { behind, ...input }, actor, fixture) {
   const { services } = ctx;
   const project = await services.projects.get(input.project);
   const github = await githubRepository(ctx, project, 'cleanup');
@@ -318,6 +322,7 @@ export async function cleanup(ctx, input, actor, fixture) {
       {
         ctx,
         actor,
+        behind,
         checkCreation,
         get,
         options,

@@ -227,7 +227,9 @@ export class Hub {
       at: this.#ctx.clock.now(),
       timezone: this.#instance.timezone,
       issueBase:
-        typeof issueBase === 'string' ? issueBase : this.#instance.issueBase,
+        typeof issueBase === 'string' && issueBase !== ''
+          ? issueBase
+          : this.#instance.issueBase,
     });
   }
 

@@ -60,16 +60,17 @@ const PoolFacts = ({ pool, node, kind, view }) => {
 };
 
 /**
- * A pool's actions: drain and restart while it runs, start otherwise; in the
- * menu configure, and stop, or remove once stopped. The API refuses all but removal
- * for a kind this Vespiary does not know, so its pools offer only that.
+ * A pool's actions: drain and restart while it runs, start otherwise, and on
+ * its own page its test; in the menu configure, and stop, or remove once
+ * stopped. The API refuses all but removal for a kind this Vespiary does not
+ * know, so its pools offer only that.
  *
  * @param {{ pool: any, kind: RunnerKind, run: (action: string) =>
- * Promise<void>, remove: () => Promise<void>, configure: () => void }}
- * props - The pool, its kind and its actions
+ * Promise<void>, remove: () => Promise<void>, configure?: () => void,
+ * onTest?: () => Promise<void> }} props - The pool, its kind and its actions
  * @returns {Markup} The button row
  */
-const PoolActions = ({ pool, kind, run, remove, configure }) => {
+const PoolActions = ({ pool, kind, run, remove, configure, onTest }) => {
   const label = `More actions for ${pool.name}`;
   const removeButton = html`<${ActionButton}
     class="small ghost danger"
@@ -89,6 +90,7 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
   }
 
   return html`<${RowActions}>
+    ${onTest ? html`<${ActionButton} class="small" onClick=${onTest}>Test<//>` : null}
     ${
       pool.desired === 'running'
         ? html`<${ActionButton} class="small" onClick=${() => run('drain')}
@@ -101,9 +103,12 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
           >`
     }
     <${ActionMenu} label=${label}>
-      <button type="button" class="small ghost" onClick=${configure}>
-        <${Icon} name="settings" />Configure
-      </button>
+      ${
+        configure &&
+        html`<button type="button" class="small ghost" onClick=${configure}>
+          <${Icon} name="settings" />Configure
+        </button>`
+      }
       ${
         pool.desired === 'stopped'
           ? removeButton
@@ -122,11 +127,21 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
  * its kind adds below them.
  *
  * @param {{ pool: any, node?: string, kind: RunnerKind, reload: () =>
- * Promise<void>, configure: (pool: any) => void }} props - The pool, its node's
- * name, its kind, a reload and how to open its form
+ * Promise<void>, configure?: () => void, onTest?: () => Promise<void>,
+ * onRemoved?: () => unknown }} props - The pool, its node's name, its kind, a
+ * reload, how to open its form (none where the form is below the card), its
+ * test, and what to do once it is removed
  * @returns {Markup} The card
  */
-export const PoolCard = ({ pool, node, kind, reload, configure }) => {
+export const PoolCard = ({
+  pool,
+  node,
+  kind,
+  reload,
+  configure,
+  onTest,
+  onRemoved = reload,
+}) => {
   const view = kindView(pool.kind);
 
   /**
@@ -144,12 +159,12 @@ export const PoolCard = ({ pool, node, kind, reload, configure }) => {
     }
   };
 
-  /** Removes the pool, then reloads. */
+  /** Removes the pool, then reloads or leaves its page. */
   const remove = async () => {
     const done = await removePool({ pool, kind });
 
     if (done) {
-      await reload();
+      await onRemoved();
     }
   };
 
@@ -163,14 +178,17 @@ export const PoolCard = ({ pool, node, kind, reload, configure }) => {
       item=${{ id: `runner:${pool.id}`, kind: pool.kind === 'github' ? 'github-actions' : pool.kind, acceptance: pool.acceptance }}
       reload=${reload}
     />
-    <${PoolFacts} pool=${pool} node=${node} kind=${kind} view=${view} />
-    <${PoolActions}
-      pool=${pool}
-      kind=${kind}
-      run=${run}
-      remove=${remove}
-      configure=${() => configure(pool)}
-    />
+    <div class="stack">
+      <${PoolFacts} pool=${pool} node=${node} kind=${kind} view=${view} />
+      <${PoolActions}
+        pool=${pool}
+        kind=${kind}
+        run=${run}
+        remove=${remove}
+        configure=${configure}
+        onTest=${onTest}
+      />
+    </div>
     ${pool.slots?.length > 0 && html`<${view.Units} pool=${pool} kind=${kind} run=${run} reload=${reload} />`}
     ${view.Extra ? html`<${view.Extra} pool=${pool} />` : null}
   <//>`;

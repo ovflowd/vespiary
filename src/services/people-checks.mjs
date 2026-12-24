@@ -31,6 +31,21 @@ export const lockPeople = async ({ store }) => {
 };
 
 /**
+ * Throws unless a person exists.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The person's id
+ * @returns {Promise<void>}
+ */
+export const assertPerson = async ({ store }, id) => {
+  const row = await store.get('SELECT id FROM people WHERE id = ?', [id]);
+
+  if (!row) {
+    throw notFound(`person ${id} not found`);
+  }
+};
+
+/**
  * Rejects names and aliases that would point at two people: each one, in any
  * case, names exactly one person, so chat and the orchestrator never guess.
  * Names the person already holds are not checked again, so people whose names

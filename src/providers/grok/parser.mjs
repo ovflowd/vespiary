@@ -146,7 +146,7 @@ const parseGrokCliLine = line => {
   switch (event?.type) {
     case 'text':
       return typeof event.data === 'string'
-        ? { type: 'text', text: event.data }
+        ? { type: 'text', text: event.data, chunk: true }
         : null;
     case 'thought':
       return typeof event.data === 'string'

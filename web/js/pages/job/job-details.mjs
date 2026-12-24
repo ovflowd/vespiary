@@ -5,6 +5,7 @@ import { JobModelButton } from '../../components/model-picker.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { RelationEvents } from '../../components/relations.mjs';
+import { ReviewCommit } from '../../components/review-rounds.mjs';
 import { Timeline } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { Card } from '../../components/ui.mjs';
@@ -21,9 +22,7 @@ import {
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
-import { status } from '../../lib/status.mjs';
-import { JobAccount, loadAccount } from './job-account.mjs';
-import { JobReport } from './job-report.mjs';
+import { madeCommits } from './changes.mjs';
 
 /** @import { Markup, TimelineEntry, TimelineKind } from '../../types.d.ts' */
 
@@ -185,13 +184,36 @@ export const TargetNote = ({ metadata = {} }) => {
 };
 
 /**
- * Resources, branch, worktree and node of a job.
+ * The last commit of a job. For a job another node ran, its link is the way
+ * to the changes, once the commit is on the Git host.
  *
- * @param {{ job: any, nodeName: string | null }} props - The job and the name
- * of its node
+ * @param {{ job: any, commitRoot?: string | null }} props - The job, and the
+ * start of a commit's address on its project's host
+ * @returns {Markup} The entry, or nothing without commits
+ */
+const LastCommit = ({ job, commitRoot }) => {
+  if (!madeCommits(job)) {
+    return null;
+  }
+
+  const { commit, commits, pushed } = job.metadata;
+
+  return html`<${Entry} term=${commits > 1 ? 'Last commit' : 'Commit'}>
+    <span class="value-line">
+      <span class="nowrap"><${ReviewCommit} sha=${commit} /></span>
+      ${pushed && commitRoot ? html`<a href=${commitRoot + commit}>View commit</a>` : null}
+    </span>
+  <//>`;
+};
+
+/**
+ * Resources, branch, last commit, worktree and node of a job.
+ *
+ * @param {{ job: any, nodeName: string | null, commitRoot?: string | null }}
+ * props - The job, the name of its node, and the start of a commit's address
  * @returns {Markup} The key-value pairs
  */
-const WhereItRuns = ({ job, nodeName }) =>
+const WhereItRuns = ({ job, nodeName, commitRoot }) =>
   html`<${JobResources} job=${job} />
     ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}
     <${Entry} term="Mode"
@@ -210,6 +232,7 @@ const WhereItRuns = ({ job, nodeName }) =>
           : DASH
       }
     <//>
+    <${LastCommit} job=${job} commitRoot=${commitRoot} />
     ${
       job.metadata?.worktree
         ? html`<${Entry} term="Worktree">
@@ -269,7 +292,11 @@ export const JobDetailsCard = ({
         ><${JobModelButton} key=${job.id} job=${job} reload=${reload}
       /><//>
       ${job.metadata?.model && job.metadata.model !== job.model ? html`<${Entry} term="Reported model">${job.metadata.model}<//>` : null}
-      <${WhereItRuns} job=${job} nodeName=${nodeName} />
+      <${WhereItRuns}
+        job=${job}
+        nodeName=${nodeName}
+        commitRoot=${project?.commitRoot}
+      />
       <${Entry} term="Priority">
         ${job.priority}${job.position ? ` · #${job.position} in queue` : ''}
       <//>

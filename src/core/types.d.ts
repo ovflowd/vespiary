@@ -8,7 +8,7 @@ export interface StoreClock extends Clock {
 }
 
 export interface VespiaryEvent {
-  /** The events table id. */
+  /** The events table id; undefined on an event only the bus carries. */
   id: number;
   at: number;
   type: string;
@@ -41,6 +41,13 @@ export interface Secrets {
   /** The first 8 hex characters of sha256(key). */
   keyId: string;
   /**
+   * The id under which nodes keep the accounts they have from this primary.
+   * It comes from the master key, so every member has the same one, and a new
+   * address or a restored database does not change it. Nodes take a primary's
+   * word for it, so it is shown nowhere else.
+   */
+  primaryId: string;
+  /**
    * 8 hex characters that tell two values apart without revealing either:
    * keyed with the master key, so nobody can test a guessed (or reused)
    * secret against it offline, and it differs between instances.
@@ -70,7 +77,9 @@ export interface RunOptions {
   cwd?: string;
   timeoutMs?: number;
   /** Written to the command's stdin, which is then closed. */
-  input?: string;
+  input?: string | Uint8Array;
+  /** Of the output. `latin1` keeps bytes that are not UTF-8. */
+  encoding?: 'utf8' | 'latin1';
   /** Kills the command when aborted. */
   signal?: AbortSignal;
 }

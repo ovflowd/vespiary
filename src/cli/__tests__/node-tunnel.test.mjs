@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Readable, Writable } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
 
+import { noteState } from '#cluster/forward-state.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
 import { createTunnelClient } from '#cluster/tunnel/client.mjs';
@@ -146,6 +147,63 @@ describe('vespiary nodes tunnel', () => {
     );
     assert.equal(sessions.code, 0, sessions.stderr);
     assert.match(sessions.stdout, /n_clitunnel/);
+  });
+
+  it('says how the SSH connection to a node is, and in `nodes ls` too', async () => {
+    const env = { VESPIARY_SOCKET: d.socket };
+    const { joinCodes, nodes } = d.services;
+    const { id } = await joinCodes.create({
+      label: 'box',
+      ttl: null,
+      forward: {
+        target: {
+          host: 'box.example',
+          port: 22,
+          user: 'me',
+          hostKey: 'ssh-ed25519 AAAA',
+        },
+        publicKey: 'ssh-ed25519 AAAA',
+        privateKey: 'PRIVATE',
+      },
+    });
+    await joinCodes.bind(id, 'n_box');
+    const box = { id: 'n_box', name: 'box', version: '1' };
+    await nodes.register({ ...box, role: 'satellite' });
+    const error = 'The machine does not answer the primary.';
+    /** @type {[import('#cluster/types.d.ts').ForwardState | null, RegExp, RegExp][]} */
+    const cases = [
+      [null, / connecting /, /connection: +me@box\.example, connecting\n/],
+      [
+        { state: 'down', since: d.daemon.ctx.clock.now() - 300_000, error },
+        / SSH connection down /,
+        /me@box\.example, down since 5m ago\. The machine does not answer/,
+      ],
+      [
+        { state: 'connected', since: d.daemon.ctx.clock.now(), error: null },
+        / down /,
+        /me@box\.example, up since /,
+      ],
+    ];
+
+    for (const [state, cell, line] of cases) {
+      if (state) {
+        await noteState(d.daemon.ctx, { id }, state);
+      }
+      const list = await cli(['nodes', 'ls'], { env });
+      const row = list.stdout.split('\n').find(text => text.includes('n_box'));
+      assert.match(row ?? '', cell);
+      const shown = await cli(['nodes', 'tunnel', 'n_box'], { env });
+      assert.match(shown.stdout, line);
+    }
+
+    const hub = await d.adminFetch('/api/v1/cluster/tunnel');
+    /** @type {any} */
+    const { satellites } = await hub.json();
+    const listed = satellites.find(
+      (/** @type {any} */ node) => node.id === 'n_box'
+    );
+    assert.equal(listed.forward.state, 'connected');
+    await nodes.remove('n_box', { by: 'test' });
   });
 
   it("prints a satellite's own end, and the https transport", () => {

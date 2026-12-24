@@ -11,6 +11,7 @@ import {
 } from './cli-login.mjs';
 import { cliExpiry } from './cli-tokens.mjs';
 import { accountNamed, saveSignIn } from './device-accounts.mjs';
+import { askHost, assertSameUser } from './host-identity.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -91,6 +92,40 @@ const checkGeneration = async (services, input, run) => {
  */
 
 /**
+ * Whose login a person's sign-in is, with the addresses of that user. Signed in
+ * again, an account stays the same user's.
+ *
+ * @param {CliSessionDeps} deps - The person's accounts and the host
+ * @param {DeviceStart} input - The account
+ * @param {CliRun} run - Its CLI
+ * @param {string} token - The token it holds
+ * @returns {ReturnType<typeof askHost>} What to store with the account
+ */
+const identify = async ({ services, host }, input, run, token) => {
+  const { hostType, apiUrl = null } = input;
+  const account = await (run.expected
+    ? services.git.getAccount(run.expected.id)
+    : Promise.resolve(undefined));
+  const identity = await askHost(
+    host,
+    {
+      host: input.host,
+      hostType,
+      apiUrl,
+      method: 'cli',
+      emails: account?.emails,
+    },
+    token
+  );
+
+  if (account) {
+    assertSameUser(account, identity);
+  }
+
+  return identity;
+};
+
+/**
  * Stores what gh or glab signed in as a `cli` account: a new one, or the
  * one of that label signed in again, whose old login is removed.
  *
@@ -110,6 +145,9 @@ const storeCliLogin = async (
   if (!wanted()) {
     return null;
   }
+  const identity = await (owner.personId
+    ? identify({ services, host }, input, run, token)
+    : Promise.resolve(undefined));
   const apiUrl = input.apiUrl ?? null;
   const expiresAt = await cliExpiry(host, { ...input, apiUrl }, token);
   const secret = JSON.stringify({
@@ -126,6 +164,7 @@ const storeCliLogin = async (
   const accountId = await saveSignIn(services, owner, input, {
     secret,
     expiresAt,
+    identity,
     id: run.expected?.id,
     expectedDir: run.expected?.dir,
   });

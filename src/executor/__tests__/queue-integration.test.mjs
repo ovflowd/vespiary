@@ -201,9 +201,11 @@ it('starts an integration queued before the upgrade at its base', async t => {
 });
 
 it('publishes a check repair as one commit on the tested base', async t => {
+  // Fails on the candidate and passes once the agent has committed.
+  const check = ['sh', '-c', 'test "$(git log -1 --format=%s)" != bad'];
   const { source, ids, until, services, agentEnv, p, ctx } = await fixture(
     t,
-    { gateRepairAttempts: 1, checks: [['test', '!', '-f', 'bad']] },
+    { gateRepairAttempts: 1, checks: [check] },
     ['bad'],
     'echo repaired > fix'
   );

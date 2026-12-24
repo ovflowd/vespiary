@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { authOf, validate } from '#api/helpers.mjs';
+import { isPlainObject } from '#config/utils.mjs';
 import { invalid, forbidden, conflict } from '#core/errors.mjs';
 import {
   connectionKind,
@@ -35,6 +36,35 @@ const verifyVersion = (kind, termsVersion) => {
   }
   return kind;
 };
+
+/** What a review of terms adds to the request it goes with. */
+const REVIEW_FIELDS = [
+  'challengeId',
+  'termsByKind',
+  'accepted',
+  'termsAccepted',
+  'termsVersion',
+];
+
+/** A request's body without its review of terms, to look at it before the
+ * review is used up.
+ * @param {unknown} value - Incoming integration or settings request
+ * @returns {unknown} The rest */
+export const withoutTerms = value =>
+  isPlainObject(value)
+    ? Object.fromEntries(
+        Object.entries(value).filter(([key]) => !REVIEW_FIELDS.includes(key))
+      )
+    : value;
+
+/** The same, checked as the route will check it once the review is used up.
+ * @template {z.ZodType} S
+ * @param {S} schema - The route's body
+ * @param {import('fastify').FastifyRequest} request - Authenticated request
+ * @returns {z.output<S>} The body
+ */
+export const readWithoutTerms = (schema, request) =>
+  validate(schema, withoutTerms(request.body), 'body');
 
 /** Normalize the old acknowledgement spelling before strict validation.
  * @param {unknown} value - Incoming integration request */
@@ -74,7 +104,7 @@ const readTerms = (request, path, existing) => {
 
 /** @param {import('#api/types.d.ts').Auth} auth - Personal session or local owner */
 const sessionOf = auth =>
-  JSON.stringify([auth.via, auth.personId, auth.sessionHash]);
+  JSON.stringify([auth.via, auth.personId, auth.sessionKey]);
 
 export const challengeBody = z.strictObject({ kind: z.string().min(1) });
 
@@ -168,11 +198,9 @@ export const reviewSettings = async (services, request, value, section) => {
       ]);
     }
   }
-  delete value.challengeId;
-  delete value.termsByKind;
-  delete value.accepted;
-  delete value.termsAccepted;
-  delete value.termsVersion;
+  for (const key of REVIEW_FIELDS) {
+    delete value[key];
+  }
   return async () => {
     for (const { receipt, ref } of receipts) {
       await recordTerms(services, receipt, ref);
@@ -185,7 +213,7 @@ export const termsOwner = request => {
   const auth = authOf(request);
   if (
     auth.via === 'token' ||
-    (auth.via === 'web' && (!auth.personId || !auth.sessionHash))
+    (auth.via === 'web' && (!auth.personId || !auth.sessionKey))
   ) {
     throw forbidden(
       'Accept terms in a personal session or through the local owner socket'
@@ -195,33 +223,33 @@ export const termsOwner = request => {
 };
 
 /** Bootstrap has no person present. Only replay previously seeded connections.
+ * An account that was renamed or removed since must not keep the daemon down.
  * @param {import('#services/types.d.ts').Services} services - Local services
  * @param {import('#config/types.d.ts').BootstrapConfig['seed']} seed - Configuration
+ * @returns {Promise<string[]>} The `provider/label` of each seeded account
+ * that does not exist
  */
 export const checkBootstrapTerms = async (services, seed) => {
-  const message =
-    'Review new integrations with vespiary init --config <file> before starting the daemon';
-  if (seed.accounts.length) {
-    const existing = await services.accounts.list();
-    if (
-      seed.accounts.some(
-        spec =>
-          !existing.some(
-            item => item.label === spec.label && item.provider === spec.provider
-          )
-      )
-    ) {
-      throw invalid(message);
-    }
-  }
   for (const [section, value] of Object.entries(seed.settings)) {
     if (settingsConnections({ [section]: value }).length) {
       const written = await services.settings.isWritten(section);
       if (!written) {
-        throw invalid(message);
+        throw invalid(
+          'Review new integrations with vespiary init --config <file> before starting the daemon'
+        );
       }
     }
   }
+  const existing = await services.accounts.list();
+
+  return seed.accounts
+    .filter(
+      spec =>
+        !existing.some(
+          item => item.label === spec.label && item.provider === spec.provider
+        )
+    )
+    .map(({ provider, label }) => `${provider}/${label}`);
 };
 
 export { currentReceipt } from '#services/terms.mjs';

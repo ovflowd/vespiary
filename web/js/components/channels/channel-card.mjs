@@ -17,7 +17,7 @@ import { MarkdownField } from '../markdown-field.mjs';
 import { InlineCode } from '../markdown.mjs';
 import { Tooltip } from '../tooltip.mjs';
 import { StateBadge, Time } from '../ui.mjs';
-import { ChannelForm } from './channel-form.mjs';
+import { useChannelDraft } from './channel-form.mjs';
 import { GroupPicker } from './group-picker.mjs';
 import { PairingPanel } from './pairing-panel.mjs';
 
@@ -30,21 +30,18 @@ import { PairingPanel } from './pairing-panel.mjs';
  * } from '../../types.d.ts'
  */
 
-/** @typedef {null | 'edit' | 'pair' | 'groups' | 'test'} ChannelDialog */
+/** @typedef {null | 'pair' | 'groups' | 'test'} ChannelDialog */
 
 /**
  * Whether an action opens one of the card's dialogs instead of calling the
  * API.
  *
  * @param {ChannelAction} action - The action
- * @returns {action is 'pair' | 'groups' | 'test' | 'edit'} True for pair,
- * pick a group, test message and edit
+ * @returns {action is 'pair' | 'groups' | 'test'} True for pair, pick a group
+ * and test message
  */
 const opensDialog = action =>
-  action === 'pair' ||
-  action === 'groups' ||
-  action === 'test' ||
-  action === 'edit';
+  action === 'pair' || action === 'groups' || action === 'test';
 
 /**
  * Removes a channel after a confirmation.
@@ -224,19 +221,24 @@ const split = ({ next, more }) => {
 };
 
 /**
- * The buttons of a channel card: what its state asks for next, or a test
- * message once it works (see `channelActions`), and a menu with the rest.
+ * What a button of a channel card does.
  *
  * @param
- * {{ channel: any, actions: ChannelActions, onOpen: (dialog: ChannelDialog) => void, onChanged: () => void }}
- * props - The channel, its actions, a dialog opener and what to do after a
- * change
- * @returns {Markup} The button row
+ * {{ channel: any, onOpen: (dialog: ChannelDialog) => void, onChanged: () => void, onEdit?: () => void, onRemoved: () => void }}
+ * props - The channel, a dialog opener, what to do after a change, what opens
+ * its form, and what to do once removed
+ * @returns {(action: ChannelAction | 'disable' | 'remove') => Promise<void>}
+ * Runs one action
  */
-const ChannelControls = ({ channel, actions, onOpen, onChanged }) => {
-  const [main, menu] = split(actions);
-  /** @param {ChannelAction | 'disable' | 'remove'} action - What to do */
-  const run = async action => {
+const runner =
+  ({ channel, onOpen, onChanged, onEdit, onRemoved }) =>
+  async action => {
+    if (action === 'edit') {
+      onEdit?.();
+
+      return;
+    }
+
     if (action !== 'remove' && action !== 'disable' && opensDialog(action)) {
       onOpen(action);
 
@@ -244,10 +246,41 @@ const ChannelControls = ({ channel, actions, onOpen, onChanged }) => {
     }
 
     const done = await runChannelAction(channel, action);
-    if (done) {
+    if (!done) {
+      return;
+    }
+
+    if (action === 'remove') {
+      onRemoved();
+    } else {
       onChanged();
     }
   };
+
+/**
+ * The buttons of a channel card: what its state asks for next, or a test
+ * message once it works (see `channelActions`), and a menu with the rest.
+ * Edit is left out where the channel's form is on the same page.
+ *
+ * @param
+ * {{ channel: any, actions: ChannelActions, onOpen: (dialog: ChannelDialog) => void, onChanged: () => void, onEdit?: () => void, onRemoved: () => void }}
+ * props - The channel, its actions, a dialog opener, what to do after a
+ * change, what opens its form, and what to do once removed
+ * @returns {Markup} The button row
+ */
+const ChannelControls = ({
+  channel,
+  actions,
+  onOpen,
+  onChanged,
+  onEdit,
+  onRemoved,
+}) => {
+  const editsNext = actions.next?.action === 'edit';
+  const [main, menu] = split(
+    editsNext && !onEdit ? { ...actions, next: null } : actions
+  );
+  const run = runner({ channel, onOpen, onChanged, onEdit, onRemoved });
 
   return html`<div class="row control-row end" data-size="small">
     ${
@@ -266,12 +299,9 @@ const ChannelControls = ({ channel, actions, onOpen, onChanged }) => {
           >`
       )}
       ${
-        actions.next?.action !== 'edit' &&
-        html`<button
-          type="button"
-          class="small ghost"
-          onClick=${() => onOpen('edit')}
-        >
+        !editsNext &&
+        onEdit &&
+        html`<button type="button" class="small ghost" onClick=${onEdit}>
           <${Icon} name="edit" />Edit
         </button>`
       }
@@ -348,12 +378,22 @@ const TestMessageDialog = ({ channel, open, onClose }) => {
  * (pair, pick a group, connect, enable, or a new token) as its button with a
  * hint, everything else in its menu.
  *
- * @param {{ channel: any, allIds: string[], onChanged: () => void }} props
- * - The channel, every channel id in use, and what to do after a change
+ * @param
+ * {{ channel: any, onChanged: () => void, onEdit?: () => void, onRemoved?: () => void, children?: Markup }}
+ * props - The channel, what to do after a change, what opens its form (none
+ * where the form is beside the card), what to do once it is removed, and what
+ * its own page shows above the buttons
  * @returns {Markup} The card
  */
-export const ChannelCard = ({ channel, allIds, onChanged }) => {
+export const ChannelCard = ({
+  channel,
+  onChanged,
+  onEdit,
+  onRemoved = onChanged,
+  children,
+}) => {
   const [dialog, setDialog] = useState(/** @type {ChannelDialog} */ (null));
+  const edits = useChannelDraft(channel);
   const state = channel.status ?? (channel.enabled ? 'unknown' : 'disabled');
   const actions = channelActions(channel);
   // The hint says what the next step does, which the status detail (such
@@ -362,6 +402,11 @@ export const ChannelCard = ({ channel, allIds, onChanged }) => {
   const note = actions.hint ?? channel.detail;
   /** Closes the open dialog. */
   const close = () => setDialog(null);
+  /** Drops the unsaved edits too: another channel may get this one's id. */
+  const removed = () => {
+    edits.discard();
+    onRemoved();
+  };
   /** Closes the dialog and reloads the channels. */
   const done = () => {
     setDialog(null);
@@ -376,25 +421,15 @@ export const ChannelCard = ({ channel, allIds, onChanged }) => {
   >
     ${note ? html`<p class="muted small">${note}</p>` : null}
     <${ChannelDetails} channel=${channel} />
+    ${children}
     <${ChannelControls}
       channel=${channel}
       actions=${actions}
       onOpen=${setDialog}
       onChanged=${onChanged}
+      onEdit=${onEdit}
+      onRemoved=${removed}
     />
-    <${Modal}
-      open=${dialog === 'edit'}
-      title=${`Edit ${channel.label || channel.id}`}
-      onClose=${close}
-      wide=${true}
-    >
-      <${ChannelForm}
-        channel=${channel}
-        existingIds=${allIds}
-        onDone=${done}
-        onCancel=${close}
-      />
-    <//>
     <${Modal} open=${dialog === 'pair'} title="Pair WhatsApp" onClose=${close}>
       <${PairingPanel} channelId=${channel.id} onPaired=${onChanged} />
     <//>

@@ -1,5 +1,6 @@
 import { InvalidArgumentError } from 'commander';
 
+import { roleWords } from '#access/sensitive.mjs';
 import { PLATFORMS } from '#config/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import {
@@ -8,7 +9,7 @@ import {
   PERSON_ROLES,
 } from '#services/constants.mjs';
 import {
-  describePermissions,
+  describeRights,
   effectivePermissions,
 } from '#services/permissions.mjs';
 
@@ -80,11 +81,8 @@ const identitiesCell = row =>
  * @param {any} row - The person
  * @returns {string} Their permissions, `(own)` when set for them
  */
-const permissionsCell = row => {
-  const granted = effectivePermissions(row);
-
-  return `${describePermissions(granted)}${granted.custom ? ' (own)' : ''}`;
-};
+const permissionsCell = row =>
+  `${describeRights(row)}${effectivePermissions(row).custom ? ' (own)' : ''}`;
 
 /** @type {Column[]} */
 const PEOPLE_COLUMNS = [
@@ -316,7 +314,14 @@ const registerPeople = (io, people) => {
     const client = await ctx.client();
     const person = await client.patch(`/people/${enc(name)}`, patch);
 
-    ctx.out.result(person, () => ctx.out.success(`${person.name} updated`));
+    ctx.out.result(person, () =>
+      ctx.out.success(
+        // Roles are for every project, whatever the person's groups were for.
+        patch.roles
+          ? `${person.name} is ${roleWords(person.roles)} and may ${permissionsCell(person)}`
+          : `${person.name} updated`
+      )
+    );
   });
 };
 
@@ -379,14 +384,14 @@ export const registerPeopleCommands = (io, program) => {
     .alias('remove')
     .argument('<name>', PERSON_NAME)
     .description(
-      'remove a person, with their passkeys, invites and API tokens'
+      'remove a person, with their passkeys, invites, Git accounts and API tokens'
     );
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, name) => {
     const client = await ctx.client();
     const current = await client.get(`/people/${enc(name)}`);
     await ctx.confirm(
-      `Remove ${current.name} (${current.id})? Their dashboard passkeys, open invites and the API tokens they made go too.`
+      `Remove ${current.name} (${current.id})? Their dashboard passkeys, open invites, the Git accounts they connected and API tokens go too.`
     );
 
     await client.delete(`/people/${enc(current.id)}`);

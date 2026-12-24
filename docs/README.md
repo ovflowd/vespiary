@@ -27,7 +27,8 @@ the reference lists every command, setting and route.
 - [Providers](providers.md): the agent CLIs that can be the orchestrator or the swarm, and their
   [accounts](providers.md#accounts)
 - [Perplexity](providers-perplexity.md): API key setup and supported sign-in methods
-- [Issues and chat references](issues.md): link jobs, look up issues and mention people.
+- [Issues and chat references](issues.md): link jobs, see how far the work on an issue got, look up
+  issues and mention people.
 - [Dashboard Markdown](markdown.md): formatting messages, memories, and job results.
 - [Chat](messaging.md): [dashboard chat](dashboard.md#chat), [Telegram](messaging.md#telegram),
   [Discord](messaging.md#discord), [Slack](messaging.md#slack) and [WhatsApp](messaging.md#whatsapp) channels, people, and what
@@ -66,6 +67,8 @@ the reference lists every command, setting and route.
   or OrbStack
 - [Kubernetes](deployment/kubernetes.md): the Helm chart, from one pod to several members
 - [Coder](deployment/coder.md): workspace templates for a Docker host or an Azure VM
+- [Cloud machines](deployment/cloud.md): a script that makes a new virtual machine a node of your
+  Vespiary on its first boot, and Terraform templates for Azure, AWS and Google Cloud
 
 ## Security
 

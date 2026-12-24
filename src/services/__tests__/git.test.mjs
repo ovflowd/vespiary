@@ -276,6 +276,28 @@ describe('git service', () => {
     assert.equal(updated.lastCheck, null);
   });
 
+  it('refuses the label of another account', async () => {
+    await using t = await createTestServices();
+    const { git } = t.services;
+    const [a] = await Promise.all(
+      ['a', 'b'].map(label =>
+        git.createAccount({
+          label,
+          host: 'gitea.example.com',
+          hostType: 'gitea',
+          method: 'token',
+          secret: 'x',
+        })
+      )
+    );
+    await assert.rejects(git.updateAccount(a.id, { label: 'b' }), {
+      code: 'E_CONFLICT',
+      message: 'git account b already exists',
+    });
+    const same = await git.updateAccount(a.id, { label: 'a', isDefault: true });
+    assert.equal(same.isDefault, true);
+  });
+
   it('keeps a stored credential with the API URL it was entered for', async () => {
     await using t = await createTestServices();
     const { git, secrets } = t.services;
@@ -291,7 +313,8 @@ describe('git service', () => {
     await git.recordAccountCheck(id, { check });
     await assert.rejects(git.updateAccount(id, { apiUrl, label: 'moved' }), {
       code: 'E_INVALID',
-      message: /git account lab: enter its token or key again .*--secret -/,
+      message:
+        'git account lab: enter its token or key again to use it with a new API URL, or add another account for that URL',
     });
     for (const same of [
       null,

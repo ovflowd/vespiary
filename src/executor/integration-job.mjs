@@ -5,6 +5,11 @@ export function isIntegration(job) {
   return job.createdBy === 'merge-queue' && Boolean(job.metadata?.mergeHead);
 }
 
+/** @param {Pick<Job,'createdBy'|'mode'|'metadata'>} job - Any job
+ * @returns {boolean} Whether it only runs checks, without an agent */
+export const isCheckRun = ({ createdBy, mode, metadata }) =>
+  createdBy === 'merge-queue' && mode === 'ro' && Boolean(metadata?.checks);
+
 /** The executor makes these commits alone, so no agent can ask for a signature.
  * @param {Pick<Job,'createdBy'|'metadata'>} job - Any job
  * @returns {boolean} Whether its commit may only land with the project's signature */

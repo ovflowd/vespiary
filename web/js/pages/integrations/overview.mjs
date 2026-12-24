@@ -17,8 +17,15 @@ import { IntegrationItem } from './card.mjs';
 
 /** @import { Markup, UsageWindow } from '../../types.d.ts' */
 
-/** Events after which the list may have changed. */
+/**
+ * Events after which the list may have changed. An alert says that a file
+ * server showed another host key.
+ */
 const INTEGRATION_EVENTS = [
+  'changed.account',
+  'changed.integration',
+  'changed.project',
+  'alert',
   'integration.terms',
   'git.updated',
   'source.updated',
@@ -60,7 +67,7 @@ export const useIntegrations = group =>
           })
         : api.get('/integrations', { signal }),
     [group],
-    { events: INTEGRATION_EVENTS, intervalMs: 30_000 }
+    { events: INTEGRATION_EVENTS, intervalMs: 60_000 }
   );
 
 /**
@@ -161,8 +168,11 @@ const IntegrationSignIn = ({ item, onClose, onDone }) =>
       />`;
 
 /**
+ * An integration's sign-in in a dialog.
+ *
  * @param {{ item: any, onClose: () => void, onDone: () => void }} props - The
- * integration to sign in, or null when closed
+ * integration, or null when closed, and what is called when the dialog
+ * closes and when it signed in
  * @returns {Markup} The dialog
  */
 export const SignInDialog = ({ item, onClose, onDone }) =>

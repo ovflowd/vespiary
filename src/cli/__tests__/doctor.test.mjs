@@ -314,6 +314,49 @@ describe('vespiary doctor', () => {
     assert.doesNotMatch(check.detail, /private content/);
   });
 
+  it('warns about tokens that belong to nobody', async () => {
+    const { people, tokens } = d.services;
+    const owner = await people.create({ name: 'Otis', roles: ['owner'] });
+    await tokens.createFor({
+      personId: owner.id,
+      label: 'phone',
+      permissions: [],
+    });
+    await tokens.create({
+      label: 'laptop',
+      role: 'operator',
+      ownerId: owner.id,
+    });
+    await tokens.create({ label: 'gpu-box', role: 'node' });
+    await tokens.create({ label: 'job', role: 'agent', scope: 'job:j_1' });
+    const env = {
+      VESPIARY_HOME: d.home,
+      HOME: temp.dir,
+      PATH: `${bin}:/usr/bin:/bin`,
+    };
+    const checks = [];
+
+    for (const label of ['', 'graphs']) {
+      if (label) {
+        await tokens.create({ label, role: 'observer', ownerId: 'cli' });
+      }
+
+      const result = await cli(['doctor', '--json'], { env });
+      checks.push(
+        result
+          .json()
+          .checks.find((/** @type {any} */ entry) => entry.id === 'old-tokens')
+      );
+    }
+
+    assert.equal(checks[0], undefined);
+    assert.equal(checks[1]?.status, 'warn');
+    assert.match(
+      checks[1].detail,
+      /^1 with a role .* 0\.5\.0: graphs\. .* sign in instead/
+    );
+  });
+
   it('fails without the daemon and reports missing agents', async () => {
     const empty = await fakeBin(`${temp.dir}/none`, {});
     const result = await cli(['doctor', '--json'], {

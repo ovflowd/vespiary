@@ -140,6 +140,36 @@ export async function assertApprover(ctx, lane, id, actor) {
   return Boolean(alone);
 }
 
+/** Keeps an owner's word on a landing as an answered approval.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Project queue
+ * @param {import('zod').infer<typeof import('./merge.mjs').controls>} input - Decision
+ * @param {{actor:string,alone:boolean}} owner - Who decided, and whether nobody else could */
+export async function recordLand(ctx, lane, input, { actor, alone }) {
+  const { action, id } = input;
+  if (action === 'approve' || action === 'grant') {
+    const requester =
+      lane.entries.find(e => e.id === id)?.requester ?? 'merge-queue';
+    const approval = await ctx.services.approvals.create(
+      {
+        kind: 'land',
+        summary: `Land ${input.candidate ?? 'reviewed work'} on ${lane.name}/${lane.base}`,
+        requestedBy: requester,
+        detail: { ...input, queue: lane.key },
+        jobId: action === 'approve' ? id : undefined,
+      },
+      { system: true }
+    );
+    await ctx.services.approvals.decide(approval.id, {
+      approve: true,
+      by: actor,
+      via: 'merge-queue',
+      roles: ['owner'],
+      onlyApprover: alone,
+    });
+  }
+}
+
 /** The last word before a push.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Current queue

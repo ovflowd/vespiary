@@ -17,9 +17,10 @@ import {
   invalidSettings,
 } from './merge-policy.mjs';
 import { toProject } from './project-model.mjs';
-import { credentialProjects, gitSource } from './project-source.mjs';
+import { credentialProjects, gitRef, gitSource } from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import { validateProjectTargets } from './queue/model.mjs';
+import { changed as writeChanged } from './source-writes.mjs';
 import {
   bindOperations,
   forUpdate,
@@ -38,15 +39,11 @@ export const PROJECT_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 // Both writers must retry against a fresh snapshot on a serialization failure.
 const SERIALIZABLE = { serializable: true };
 
+/** @typedef {(project: Project, changes: z.output<typeof updateSchema>) => Promise<void> | void} ProjectCheck */
+
 const projectName = z
   .string()
   .regex(PROJECT_NAME, 'lower-case letters, digits, ., - and _ (max 63)');
-
-const gitRef = z
-  .string()
-  .min(1)
-  .max(200)
-  .regex(/^(?!-)(?!.*\.\.)[\w./-]+$/, 'not a valid git ref');
 
 const NO_BRANCH =
   'a file project has no default branch: its jobs start from the snapshot of its remote';
@@ -319,6 +316,7 @@ const create = async (deps, input) => {
     if (push.accountId) {
       await deps.git.setMapping(id, { accountId: push.accountId });
     }
+    await tx.changed('project');
   }, SERIALIZABLE);
 
   return get(deps, id);
@@ -330,10 +328,12 @@ const create = async (deps, input) => {
  * @param {ProjectDeps} deps - Project services
  * @param {string} idOrName - The project id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
- * @param {number} [revision] - Expected revision for a conditional update
+ * @param {{ revision?: number, check?: ProjectCheck }} [options] - The revision
+ * it was made from, for a conditional update, and what must hold of the
+ * change, checked inside the write before anything is stored
  * @returns {Promise<Project>} The updated project
  */
-const update = (deps, idOrName, patch, revision) =>
+const update = (deps, idOrName, patch, { revision, check } = {}) =>
   deps.tx.run(async () => {
     const data = parseInput(updateSchema, patch, 'project update');
     const current = await get(deps, idOrName, {
@@ -352,6 +352,8 @@ const update = (deps, idOrName, patch, revision) =>
       current.providerOverrides,
       data.providerOverrides
     );
+    await check?.(current, data);
+
     const changes = changedColumns(data, current.providerOverrides?.ci);
 
     if (changes.length > 0) {
@@ -359,6 +361,7 @@ const update = (deps, idOrName, patch, revision) =>
         `UPDATE projects SET ${changes.map(([column]) => `${column} = ?`).join(', ')}, revision = revision + 1 WHERE id = ?`,
         [...changes.map(([, value]) => value), current.id]
       );
+      await deps.tx.changed('project');
     }
 
     return get(deps, current.id, { idOnly: true });
@@ -421,11 +424,7 @@ const closeWrites = async ({ store, tx, clock }, projectId) => {
       "UPDATE source_writes SET state = 'denied', error = ?, updated_at = ? WHERE id = ? AND state = 'pending'",
       ['the project was removed; nothing was written', now, row.id]
     );
-    await tx.append(
-      'source.updated',
-      { kind: 'source-write', id: row.id },
-      { writeId: row.id, projectId, state: 'denied' }
-    );
+    await writeChanged({ tx }, { id: row.id, projectId, state: 'denied' });
 
     if (!row.approval_id) {
       continue;
@@ -483,6 +482,7 @@ const remove = (deps, id) =>
       project.id,
     ]);
     await closeWrites(deps, project.id);
+    await deps.tx.changed('project');
 
     return project;
   });

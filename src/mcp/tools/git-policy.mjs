@@ -5,6 +5,7 @@ import { hostDeps } from '#git/host-deps.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 
 import { confirmIfPerson, confirmInput } from './confirm.mjs';
+import { confirmedProject, confirmedSettings } from './sensitive.mjs';
 import { audit, defineTool, result } from './shared.mjs';
 
 export const gitPolicyTools = [
@@ -41,15 +42,20 @@ export const gitPolicyTools = [
       const act = async () => {
         if (args.set) {
           if (project) {
-            project = await services.projects.update(project.id, {
-              providerOverrides: {
-                ...project.providerOverrides,
-                gitPolicy: args.set,
+            project = await services.projects.update(
+              project.id,
+              {
+                providerOverrides: {
+                  ...project.providerOverrides,
+                  gitPolicy: args.set,
+                },
               },
-            });
+              { check: confirmedProject(call) }
+            );
           } else {
             await services.settings.update('gitPolicy', args.set, {
               by: actor.by,
+              check: confirmedSettings(call),
             });
           }
           await audit(call, 'git.policy.update', project?.id ?? 'defaults', {

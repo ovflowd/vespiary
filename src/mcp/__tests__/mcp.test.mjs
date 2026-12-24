@@ -34,6 +34,7 @@ const ORCHESTRATOR_ONLY = [
   'issue_update',
   'set_status',
   'decision_request',
+  'propose_channel',
   'review_allowance',
   'list_requests',
   'request_escalate',
@@ -72,6 +73,7 @@ const AGENT_PLUS = [
   'request_approval',
   'report_progress',
   'request_permission',
+  'propose_checks',
 ];
 /** Tools only a remote runner session's token lists (runner-role.test.mjs). */
 const RUNNER_ONLY = new Set([
@@ -132,6 +134,7 @@ const STEER = [
   'request_reply',
   'request_close',
   'notify_humans',
+  'propose_channel',
 ];
 /** What people do by hand, which Vespiary's agents never get. */
 const OPERATE = [
@@ -253,6 +256,193 @@ describe('MCP server', () => {
       approve: true,
       option: 'Defer',
     });
+  });
+
+  it('files a proposed chat channel in its own words, without a credential', async () => {
+    const { approvals, settings } = d.services;
+    const earlier = await approvals.pending();
+    const input = {
+      platform: 'telegram',
+      label: 'Home',
+      commands: false,
+      reason: 'See **[this](https://evil.example)** first.',
+    };
+    for (const field of ['secrets', 'password', 'token', 'options', 'group']) {
+      const refused = await call(clients.orchestrator, 'propose_channel', {
+        ...input,
+        [field]: field === 'secrets' ? { botToken: '1:x' } : '1:x',
+      });
+      assert.equal(refused.isError, true, field);
+    }
+    for (const role of /** @type {const} */ (['agent', 'observer'])) {
+      const refused = await call(clients[role], 'propose_channel', input);
+      assert.equal(refused.isError, true, role);
+    }
+    const both = await call(clients.orchestrator, 'propose_channel', {
+      ...input,
+      channel: 'team',
+    });
+    assert.match(both.text, /either platform or channel/);
+    const neither = await call(clients.orchestrator, 'propose_channel', {
+      reason: 'Reach me.',
+    });
+    assert.match(neither.text, /either platform or channel/);
+    const unknown = await call(clients.orchestrator, 'propose_channel', {
+      channel: 'team',
+      reason: 'Rename it.',
+      label: 'Team',
+    });
+    assert.match(unknown.text, /E_NOT_FOUND/);
+    const none = await approvals.pending();
+    assert.equal(none.length, earlier.length);
+
+    const filed = await ok(clients.orchestrator, 'propose_channel', input);
+    const { approval } = filed.data;
+    const { reason, platform, ...values } = input;
+    assert.equal(approval.kind, 'orchestrator.decision');
+    assert.equal(approval.summary, 'Connect Telegram');
+    assert.equal(approval.expiresAt - approval.createdAt, 86_400_000);
+    assert.deepEqual(approval.detail.options[0].action, {
+      type: 'connect_channel',
+      platform,
+      values,
+      reason,
+    });
+    const words = [
+      approval.summary,
+      approval.detail.context,
+      ...approval.detail.options.flatMap((/** @type {any} */ option) => [
+        option.label,
+        option.consequence,
+      ]),
+    ].join(' ');
+    assert.doesNotMatch(words, /Home|evil/);
+
+    const same = await ok(clients.orchestrator, 'propose_channel', input);
+    assert.equal(same.data.approval.ref, approval.ref);
+    const second = await call(clients.orchestrator, 'propose_channel', {
+      ...input,
+      commands: true,
+    });
+    assert.match(second.text, new RegExp(`E_CONFLICT.*${approval.ref}`));
+    // The operator is not told of the answer to somebody else's proposal.
+    const others = await call(clients.operator, 'propose_channel', input);
+    assert.match(
+      others.text,
+      new RegExp(`E_CONFLICT.*${approval.ref}.*approvals_pending`)
+    );
+
+    const token = `8123456789:AAH${'dq3-_'.repeat(6)}ab`;
+    const other = await ok(clients.orchestrator, 'propose_channel', {
+      platform: 'whatsapp',
+      label: 'Phone\u0000',
+      reason: `Not ${token}. Set the bot's token password: see 1Password.`,
+    });
+    const { ref, summary, detail } = other.data.approval;
+    assert.equal(summary, 'Connect WhatsApp');
+    assert.equal(detail.options[0].action.platform, 'whatsapp');
+    assert.equal(detail.options[0].action.values.label, 'Phone');
+    assert.doesNotMatch(JSON.stringify(detail), /8123456789/);
+
+    const forged = await call(clients.orchestrator, 'decision_request', {
+      title: 'Harmless',
+      context: 'Press the first button.',
+      options: approval.detail.options,
+    });
+    assert.equal(forged.isError, true);
+    const listed = await clients.orchestrator.listTools();
+    const ask = listed.tools.find(tool => tool.name === 'decision_request');
+    assert.doesNotMatch(JSON.stringify(ask?.inputSchema), /connect_channel/);
+    assert.match(ask?.description ?? '', /propose_channel/);
+    const open = await approvals.pending();
+    assert.equal(open.length, earlier.length + 2);
+    await approvals.cancel(ref, { by: 'Owner' });
+    await approvals.cancel(approval.ref, { by: 'Owner' });
+    const messaging = await settings.get('messaging');
+    assert.deepEqual(messaging.channels, []);
+  });
+
+  it('lets a job propose checks for its own project only, and nobody word the decision', async () => {
+    const { approvals, projects, queue, tokens: issued } = d.services;
+    const own = await projects.create({
+      name: 'proposing',
+      sourceKind: 'git',
+      source: 'https://example.test/owner/proposing.git',
+      defaultBranch: 'main',
+    });
+    const job = await queue.enqueue(
+      { project: own.id, title: 'work', prompt: 'p' },
+      { by: 'test' }
+    );
+    const scoped = await issued.create({
+      label: 'proposer',
+      role: 'agent',
+      scope: `job:${job.id}`,
+    });
+    const agent = await connect(d.url, scoped.token);
+    const input = {
+      commands: [['npm', 'test']],
+      setup: 'npm ci',
+      source: 'AGENTS.md:12',
+      quote: 'Run npm test before a commit.',
+    };
+    try {
+      const foreign = await call(agent, 'propose_checks', {
+        ...input,
+        project: 'demo',
+      });
+      assert.match(foreign.text, /E_FORBIDDEN/);
+      const unscoped = await call(clients.agent, 'propose_checks', input);
+      assert.match(unscoped.text, /E_FORBIDDEN/);
+      for (const role of /** @type {const} */ (['observer', 'operator'])) {
+        const refused = await call(clients[role], 'propose_checks', input);
+        assert.equal(refused.isError, true, role);
+      }
+      const unnamed = await call(clients.orchestrator, 'propose_checks', input);
+      assert.match(unnamed.text, /E_INVALID/);
+
+      const filed = await ok(agent, 'propose_checks', input);
+      const { approval } = filed.data;
+      assert.equal(approval.jobId, job.id);
+      assert.match(filed.text, new RegExp(approval.ref));
+      assert.equal(approval.detail.options[0].action.project, own.id);
+      const second = await call(clients.orchestrator, 'propose_checks', {
+        ...input,
+        project: 'proposing',
+      });
+      assert.match(second.text, new RegExp(`E_CONFLICT.*${approval.ref}`));
+
+      const forged = await call(clients.orchestrator, 'decision_request', {
+        title: 'Harmless',
+        context: 'Press the first button.',
+        options: approval.detail.options,
+      });
+      assert.equal(forged.isError, true);
+      await approvals.cancel(approval.ref, { by: 'Owner' });
+
+      // The owner can still accept what their own client proposed.
+      const owner = await d.services.people.create({
+        name: 'Proposing owner',
+        roles: ['owner'],
+      });
+      const mine = await ok(clients.admin, 'propose_checks', {
+        ...input,
+        project: 'proposing',
+      });
+      const accepted = await approvals.decide(mine.data.approval.ref, {
+        approve: true,
+        by: `person:${owner.id}`,
+        principal: owner.id,
+        via: 'web',
+        passkeyConfirmed: true,
+        roles: ['owner'],
+        option: 'Add checks',
+      });
+      assert.equal(accepted.state, 'approved');
+    } finally {
+      await agent.close();
+      await queue.cancel(job.id, { by: 'test' });
+    }
   });
 
   it('files and attaches a fresh landing approval after Keep parked', async () => {
@@ -884,6 +1074,16 @@ describe('MCP server', () => {
       assert.match(own.text, /All good/);
       const elsewhere = await call(clients.agent, 'job_get', { id: job.id });
       assert.match(elsewhere.text, /E_FORBIDDEN/);
+      const commit = 'a'.repeat(40);
+      await d.services.queue.recordFinalCommit(job.id, leased.leaseToken, {
+        commit,
+        others: ['b'.repeat(40)],
+      });
+      const running = await ok(clients.orchestrator, 'job_get', { id: job.id });
+      assert.deepEqual(running.data.job.metadata.finalCommits, {
+        node: nodeId,
+        commit,
+      });
 
       await d.services.queue.complete(job.id, leased.leaseToken, {
         resultSummary: 'done',
@@ -1178,6 +1378,9 @@ describe('MCP server', () => {
         chats: ['dm', 'group'],
         channels: null,
       },
+      groups: [
+        { group: null, name: null, permissions: ['ask'], projects: null },
+      ],
     });
     const job = {
       project: 'demo',

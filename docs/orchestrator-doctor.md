@@ -22,7 +22,8 @@ off prompt suggestions for new Claude Code tmux sessions. Drafts, dialogs and un
 typing and recovery. Even one character in normal text keeps a draft protected. The console
 card shows the reason and an attach command. The existing guard handles pending
 submissions, sign-in screens and [usage limits](architecture.md#usage-limits). The doctor does
-not start stopped or disabled sessions and does not run in headless mode.
+not start stopped or disabled sessions and does not run in headless mode. There, a turn that runs
+for 20 minutes raises an [`orchestrator.blocked` alert](architecture.md#headless-turns) instead.
 
 ## Inspect an episode
 

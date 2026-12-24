@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { idParams } from '#api/helpers.mjs';
 import {
+  gitParams,
   identityBody,
   identityParams,
   linkCodeBody,
@@ -38,6 +39,9 @@ const IF_MATCH = {
     'The section\'s `ETag`, such as `"3"`. A 409 response carries the current value and revision.',
 };
 
+const FROM_PRIMARY =
+  'On a satellite, `fromPrimary` is what its primary sets of a section, which holds for its jobs too.';
+
 const UNREADABLE =
   '`unreadable: true` marks chat settings that a newer Vespiary saved and this version cannot read: `value` then holds the defaults, and changes are refused.';
 
@@ -59,7 +63,7 @@ const SETTINGS = [
     id: 'listSettings',
     tag: 'Settings',
     summary: 'Read every settings section',
-    description: `Each section with its version. ${UNREADABLE}`,
+    description: `Each section with its version. ${FROM_PRIMARY} ${UNREADABLE}`,
     roles: READ,
   },
   {
@@ -78,7 +82,7 @@ const SETTINGS = [
     id: 'getSettingsSection',
     tag: 'Settings',
     summary: 'Read a settings section',
-    description: `The section with its version, which the \`ETag\` header carries too. An unknown section is a 400. ${UNREADABLE}`,
+    description: `The section with its version, which the \`ETag\` header carries too. An unknown section is a 400. ${FROM_PRIMARY} ${UNREADABLE}`,
     roles: READ,
     params: sectionParams,
   },
@@ -181,6 +185,13 @@ const SECRETS = [
   },
 ];
 
+const GROUPS_BODY =
+  '`groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. ' +
+  '`roles` are groups for every project: `member` is Triage, `observer` is Read. ' +
+  '`permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. ' +
+  'Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, ' +
+  'and the `roles` they are shown with only together with such a list or with `permissions: null`.';
+
 /** @type {Operation[]} */
 const PEOPLE = [
   {
@@ -190,7 +201,9 @@ const PEOPLE = [
     tag: 'People',
     summary: 'List people',
     description:
-      'With their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles). ' +
+      'With what they may do in `groups`: each with its permissions and the projects they have them in, by id and in `projectNames` by name, `null` for every one. ' +
+      'Without a `group`, it is a list of actions from before groups. `roles` and `permissions` are what a version before groups reads: less where roles cannot say it. ' +
+      'Also with their `aliases`, `description` and chat identities. ' +
       'Chat identities are phone numbers and account ids, so only an admin gets `identities`, and `identityNames`, ' +
       'the display name and username behind each by `platform:id`; anyone else gets ' +
       '`platforms`, the chat platforms that reach the person.',
@@ -204,7 +217,7 @@ const PEOPLE = [
     tag: 'People',
     summary: 'Read a person',
     description:
-      'By id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`.',
+      'By id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`. An admin also gets `git`: the host and login of each Git account the person connected for themselves.',
     roles: READ,
     projects: 'whole',
     params: idParams,
@@ -215,6 +228,7 @@ const PEOPLE = [
     id: 'createPerson',
     tag: 'People',
     summary: 'Add a person',
+    description: `A \`member\` unless \`roles\` or \`groups\` say otherwise. ${GROUPS_BODY}`,
     roles: ADMIN,
     body: personCreate,
     status: 201,
@@ -225,6 +239,7 @@ const PEOPLE = [
     id: 'updatePerson',
     tag: 'People',
     summary: 'Change a person',
+    description: `\`groups\` replaces all of them, and an empty list leaves nothing, not even reading. ${GROUPS_BODY}`,
     roles: ADMIN,
     params: idParams,
     body: personUpdate,
@@ -236,9 +251,21 @@ const PEOPLE = [
     tag: 'People',
     summary: 'Remove a person',
     description:
-      "Requires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites and the API tokens they made. A passkey session cannot remove the person who holds the last passkeys (409).",
+      "Requires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites, their own Git accounts and their API tokens. A passkey session cannot remove the person who holds the last passkeys (409).",
     roles: ADMIN,
     params: idParams,
+    status: 204,
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/people/:id/git/:item`,
+    id: 'removePersonGit',
+    tag: 'People',
+    summary: "Remove a person's own Git account",
+    description:
+      'By the ids of both, with its credential. Only the person can connect or change one.',
+    roles: ADMIN,
+    params: gitParams,
     status: 204,
   },
   {
@@ -285,8 +312,9 @@ const TOKENS = [
     tag: 'Tokens',
     summary: 'List API tokens',
     description:
-      "Never their values. `all=1` lists revoked ones too. `createdBy` is the name of the person who made the token, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they stop being an owner or are removed, except a `node` token a machine has joined with.",
+      "Never their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it; `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays.",
     roles: ADMIN,
+    own: true,
     query: tokensQuery,
   },
   {
@@ -296,8 +324,9 @@ const TOKENS = [
     tag: 'Tokens',
     summary: 'Create an API token',
     description:
-      'The answer has the token, once. A scope starting with `oauth:` is refused: only MCP clients that sign in have one.',
+      'No token can make one, whatever it may do. The answer has the token, once. It acts as the signed-in person, wherever they may go, and can never do more than they can at that moment. A permission they do not have is refused. A scope starting with `oauth:` is refused: only MCP clients that sign in have one.',
     roles: ADMIN,
+    own: true,
     body: tokenBody,
     status: 201,
   },
@@ -308,6 +337,7 @@ const TOKENS = [
     tag: 'Tokens',
     summary: 'Revoke an API token',
     roles: ADMIN,
+    own: true,
     params: idParams,
     status: 204,
   },

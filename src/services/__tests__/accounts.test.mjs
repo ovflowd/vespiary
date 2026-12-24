@@ -421,6 +421,26 @@ describe('accounts service', () => {
     );
   });
 
+  it('refuses a label another account of the provider has', async () => {
+    const { accounts } = t.services;
+    const a = await accounts.create({
+      provider: 'codex',
+      label: 'a',
+      authKind: 'cli_login',
+    });
+    for (const provider of /** @type {const} */ (['codex', 'claude'])) {
+      await accounts.create({ provider, label: 'b', authKind: 'cli_login' });
+    }
+    await assert.rejects(accounts.update(a.id, { label: 'b' }), {
+      code: 'E_CONFLICT',
+      message: 'account codex/b already exists',
+    });
+    const same = await accounts.update(a.id, { label: 'a', weight: 2 });
+    assert.equal(same.weight, 2);
+    const renamed = await accounts.update(a.id, { label: 'c' });
+    assert.equal(renamed.label, 'c');
+  });
+
   it('rotates a Perplexity key independently of a legacy shared account', async () => {
     const { accounts, secrets } = t.services;
     const input = /** @type {const} */ ({

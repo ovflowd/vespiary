@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { isPlainObject } from '#config/utils.mjs';
+import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
 import { asksRegistryPolicy } from '#core/request-routing.mjs';
@@ -19,26 +19,29 @@ import { reviewContext } from './review/context.mjs';
  */
 const commands = async ({ deps, job, question }) => {
   const project = await deps.projects.get(job.projectId);
-  const defaults = await deps.settings.get('gitPolicy');
-  const policy = effectivePolicy(defaults, project.providerOverrides);
+  const queueDefaults = await deps.settings.get('mergeQueue').catch(error => {
+    if (hasErrorCode(error, 'E_INVALID')) {
+      return null;
+    }
+    throw error;
+  });
+  // The daemon answers waiting questions while it starts, so settings of a
+  // newer version must not stop it.
+  if (!queueDefaults) {
+    return null;
+  }
+  const settings = project.providerOverrides;
+  const gitDefaults = await deps.settings.get('gitPolicy');
+  const policy = effectivePolicy(gitDefaults, settings);
   const tree = deps.paths.worktree(project.name, job.id);
   const instructions = await readTextFile(join(tree, 'AGENTS.md'), {
     maxBytes: 65536,
   }).catch(() => null);
   const checks = [
-    ...policy.landing.checks,
+    ...resolveQueue(queueDefaults, settings).checks,
     ...policy.prePush.map(hook => hook.command),
     ...policy.preMerge.map(hook => hook.command),
   ];
-  const settings = project.providerOverrides;
-  const legacy = settings.mergeQueue ?? settings.land;
-  if (isPlainObject(legacy)) {
-    checks.push(
-      ...[legacy.checks, legacy.jobChecks]
-        .flatMap(list => list ?? [])
-        .filter(Array.isArray)
-    );
-  }
   const lines = [
     ...checks.map(args => args.join(' ')),
     ...[settings.testCommand, settings.lintCommand].filter(

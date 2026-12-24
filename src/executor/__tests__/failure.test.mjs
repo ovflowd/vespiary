@@ -56,6 +56,41 @@ describe('describeFailure', () => {
     assert.equal(failure, 'timed out after 30 min (swarm.jobTimeoutMin)');
   });
 
+  it('names the check that ran when the time was up', () => {
+    const checks = [
+      ['npm', 'test'],
+      ['npm', 'run', 'my lint'],
+    ];
+    const checking = item({
+      state: /** @type {any} */ ({
+        timeoutMin: 30,
+        job: { metadata: { checks } },
+      }),
+    });
+    const stopped = { signal: 'SIGTERM', exitCode: null };
+    /** @param {Partial<JobStatus>} ended - How the wrapper saw it end */
+    const say = ended =>
+      describeFailure(checking, status({ ...stopped, ...ended }), '');
+    // Only the wrapper times checks, so nothing marks the job as stopping.
+    assert.equal(
+      say({ reason: 'timeout', mergeReport: ['ok'] }),
+      "timed out after 30 min (swarm.jobTimeoutMin) in `npm run 'my lint'`"
+    );
+    assert.equal(
+      say({ reason: 'timeout' }),
+      'timed out after 30 min (swarm.jobTimeoutMin)'
+    );
+    assert.equal(
+      say({ signal: 'SIGSEGV', mergeReport: [] }),
+      'killed by SIGSEGV in `npm test`'
+    );
+    // Vespiary or the system stopped this one, whatever ran.
+    assert.equal(
+      say({ reason: 'cancelled', mergeReport: [] }),
+      'killed by SIGTERM'
+    );
+  });
+
   it('explains a wrapper that died without a status, with the last stderr lines', () => {
     const stderr = ['one', 'two', 'three', 'four', 'five', 'six', ''].join(
       '\n'

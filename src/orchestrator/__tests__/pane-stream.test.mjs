@@ -144,6 +144,84 @@ it('shares a capture, limits admission and revokes before an in-flight frame res
   assert.equal(captures, 3);
 });
 
+it("shows a person's token nothing unless it may do everything an owner can", async () => {
+  await using fixture = await createTestServices();
+  const ctx = /** @type {RouteContext} */ (
+    /** @type {unknown} */ ({ ...fixture, streams: new Set() })
+  );
+  const { people, tokens } = fixture.services;
+  const owner = await people.create({ name: 'Olga', roles: ['owner'] });
+
+  for (const [permission, captured] of /** @type {const} */ ([
+    ['queue', 0],
+    ['owner', 1],
+  ])) {
+    const { id } = await tokens.createFor({
+      personId: owner.id,
+      label: permission,
+      permissions: [permission],
+    });
+    let captures = 0;
+    // Let in as an owner, by what was read before it opened.
+    const c = client(id);
+    await streamPane(c.request, c.reply, ctx, {
+      id: permission,
+      capture: async () => {
+        captures++;
+        return { text: 'Working', mode: 'tmux' };
+      },
+    });
+    assert.equal(captures, captured, permission);
+    c.raw.emit('close');
+  }
+});
+
+it('waits longer after masking took long, so it cannot keep the daemon busy', async t => {
+  await using fixture = await createTestServices();
+  const ctx = /** @type {RouteContext} */ (
+    /** @type {unknown} */ ({ ...fixture, streams: new Set() })
+  );
+  const { id } = await fixture.services.tokens.create({
+    label: 'reader',
+    role: 'admin',
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  // More of a long secret changes the text, but not what masking leaves of it.
+  const frames = [
+    { took: 300, text: '[redacted]', wait: 3000 },
+    { took: 600, text: '[redacted]', wait: 6000 },
+    { took: 10, text: 'Done', wait: 800 },
+    { took: 10, text: 'Done', wait: 1600 },
+    { took: 300, text: 'prompt', mode: 'tmux', wait: 800 },
+  ];
+  let captures = 0;
+  const c = client(id);
+  await streamPane(c.request, c.reply, ctx, {
+    id: 'main',
+    capture: async () => {
+      const {
+        took,
+        text,
+        mode = 'headless',
+      } = frames[captures++] ?? { took: 0, text: '' };
+      now += took;
+      return { text, mode };
+    },
+  });
+  await flush();
+  for (const [index, { wait }] of frames.entries()) {
+    t.mock.timers.tick(wait - 1);
+    await flush();
+    assert.equal(captures, index + 1, `waits ${wait} ms`);
+    t.mock.timers.tick(1);
+    await flush();
+    assert.equal(captures, index + 2);
+  }
+  c.raw.emit('close');
+});
+
 /**
  * Opens the stream of an owner signed in with the passkey `cred`.
  *

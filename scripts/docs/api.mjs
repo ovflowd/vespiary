@@ -30,8 +30,9 @@ export const renderDocument = () =>
 /**
  * Who may call an operation, as the route index's column says it: `read`
  * for the read roles, then any other role, then `may <action>` when a
- * dashboard session whose person may take that action may call it too;
- * `admin` is left out where it goes without saying.
+ * dashboard session whose person may take that action may call it too, or
+ * `any session` where it may for what is its own; `admin` is left out where
+ * it goes without saying.
  *
  * @param {Operation} op - The operation
  * @returns {string} The label
@@ -42,7 +43,11 @@ export const whoLabel = op => {
   }
 
   if (op.sessionOnly && !op.action) {
-    return 'owner session';
+    return op.roles.includes('observer') ? 'any session' : 'owner session';
+  }
+
+  if (op.own) {
+    return 'admin, any session for its own';
   }
 
   const roles = new Set(op.roles);

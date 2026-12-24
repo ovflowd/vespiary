@@ -1,13 +1,13 @@
 import { signInQrQuery } from '#core/qr.mjs';
-import { cleanupRequest } from '#git/branches/cleanup.mjs';
-import { accountBody, deviceBody, profileBody } from '#git/inputs.mjs';
+import { cleanupRequest } from '#git/cleanup.mjs';
 import {
+  accountBody,
   accountPatch,
-  idParams,
-  mappingBody,
+  deviceBody,
+  profileBody,
   profilePatch,
-  projectParams,
-} from '#git/routes-manage.mjs';
+} from '#git/inputs.mjs';
+import { idParams, mappingBody, projectParams } from '#git/routes-manage.mjs';
 import { grantBody, releaseBody, signBody } from '#git/routes.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 
@@ -257,7 +257,7 @@ export const GIT_OPERATIONS = [
     tag: 'Git',
     summary: 'Sign a commit or tag for a job',
     description:
-      "With the key of the job's profile; `data` is the base64 payload git hands its signer. For a merge queue candidate that this node's signer signs, `leaseToken` proves the job's lease and `data` must be the commit the queue prepared.",
+      "With the key of the job's profile; `data` is the base64 payload git hands its signer. Only for a job on a satellite: elsewhere Vespiary signs a job's final commits itself and refuses.",
     roles: AGENT,
     body: signBody,
   },

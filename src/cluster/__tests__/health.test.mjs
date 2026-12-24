@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { ownBuild } from '#core/build.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
 import { STALE_AFTER_MS } from '../constants.mjs';
+import { noteState } from '../forward-state.mjs';
 import { clusterView, createNodeMonitor, nodeHealth } from '../health.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -166,6 +168,100 @@ describe('node health', () => {
       assert.equal(
         drained.nodes.find(node => node.id === 'n_two')?.health,
         'draining'
+      );
+    } finally {
+      await t.cleanup();
+    }
+  });
+
+  it('says why the SSH connection to a silent node is down', async () => {
+    const t = await createTestServices();
+    const ctx = contextFor(t, { leader: true });
+    const { joinCodes, nodes } = t.services;
+    try {
+      for (const id of ['n_down', 'n_up']) {
+        const code = await joinCodes.create({
+          label: id,
+          ttl: null,
+          forward: {
+            target: {
+              host: id.replace('_', '-'),
+              port: 22,
+              user: 'me',
+              hostKey: 'ssh-ed25519 AAAA',
+            },
+            publicKey: 'ssh-ed25519 AAAA',
+            privateKey: 'PRIVATE',
+          },
+        });
+        await joinCodes.bind(code.id, id);
+        await nodes.register({
+          id,
+          name: id,
+          role: 'satellite',
+          version: '1.0.0',
+        });
+        const up = id === 'n_up';
+        await noteState(
+          ctx,
+          { id: code.id },
+          {
+            state: up ? 'connected' : 'down',
+            since: t.clock.now(),
+            error: up ? null : 'The machine does not answer. Is it on?',
+          }
+        );
+      }
+      t.clock.advance(STALE_AFTER_MS + 1);
+
+      await createNodeMonitor(ctx).check();
+
+      const texts = Object.fromEntries(
+        t.eventsOf('alert').map(({ data }) => [data.nodeId, data.text])
+      );
+      assert.match(
+        texts.n_down,
+        /leases expire\. The SSH connection to it is down\. The machine does not answer\. Is it on\?$/
+      );
+      assert.match(texts.n_up, /leases expire\.$/);
+    } finally {
+      await t.cleanup();
+    }
+  });
+
+  it('says which nodes run the same build, and nothing of those it cannot tell', async () => {
+    const t = await createTestServices();
+    const { nodes } = t.services;
+    const own = await ownBuild();
+    try {
+      /** @type {[string, 'member' | 'satellite', Record<string, unknown>][]} */
+      const rows = [
+        [t.nodeId, 'member', {}],
+        ['n_same', 'satellite', { build: own }],
+        ['n_other', 'satellite', { build: '0123456789ab' }],
+        ['n_older', 'satellite', {}],
+        ['n_odd', 'satellite', { build: 'x'.repeat(5000) }],
+        ['n_member', 'member', {}],
+      ];
+      for (const [id, role, stats] of rows) {
+        await nodes.register({ id, name: id, role, version: '1.0.0' });
+        await nodes.heartbeat(id, { stats });
+      }
+
+      const view = await clusterView(contextFor(t, { leader: true }));
+
+      assert.deepEqual(
+        Object.fromEntries(
+          view.nodes.map(node => [node.id, [node.build, node.sameBuild]])
+        ),
+        {
+          [t.nodeId]: [own, true],
+          n_same: [own, true],
+          n_other: ['0123456789ab', false],
+          n_older: [null, null],
+          n_odd: [null, null],
+          n_member: [null, null],
+        }
       );
     } finally {
       await t.cleanup();

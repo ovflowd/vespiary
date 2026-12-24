@@ -127,6 +127,30 @@ export const markRunning = async (deps, id, token, info = {}) => {
 };
 
 /**
+ * Notes up to which commit a job's branch is final: where the job started,
+ * later its own final commits. Vespiary never writes those again, so a job
+ * that continues after a crash pushes the same ones.
+ *
+ * @param {QueueDeps} deps - The store and transactor
+ * @param {string} id - The job id
+ * @param {string} token - The lease token
+ * @param {{ commit: string, others?: string[] }} note - The newest final
+ * commit, and at the start what other branches of a folder have
+ * @returns {Promise<void>}
+ */
+export const recordFinalCommit = (deps, id, token, note) =>
+  deps.tx.run(async () => {
+    const row = await lockJob(deps, id);
+    assertHolder(row, token);
+    const metadata = fromJson(row.metadata, {});
+    metadata.finalCommits = { ...metadata.finalCommits, ...note };
+    await deps.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+      toJson(metadata),
+      id,
+    ]);
+  });
+
+/**
  * Older nodes omit the diff. Read only the leased review's pinned commits,
  * outside the write transaction, then recheck the lease at completion.
  * @param {QueueDeps} deps - Leader storage and repositories

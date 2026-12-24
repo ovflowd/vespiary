@@ -423,6 +423,61 @@ export const PendingProfileHost = {
 export const RunnersSearch = sectionSearch('runners', 'approval');
 
 /**
+ * Checks that a section says what it applies to and links there.
+ *
+ * @param {keyof typeof schemas} section - The section
+ * @param {string} tab - Its open tab
+ * @param {string} text - Its description, link included
+ * @param {string} path - Where the link leads
+ * @returns {StoryObj<typeof SettingsPage>} The story
+ */
+const sharedSettings = (section, tab, text, path) => ({
+  args: { section, tab },
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', { name: /^View / });
+    await expect(link).toHaveAttribute('href', `#${path}`);
+    await expect(link.parentElement).toHaveTextContent(text);
+  },
+});
+
+export const SharedProviders = sharedSettings(
+  'providers',
+  'codex',
+  'For every account of a provider: CLI command, extra arguments and environment. View agent accounts',
+  '/integrations/agents'
+);
+export const SharedMessaging = sharedSettings(
+  'messaging',
+  'progress',
+  'For every chat channel: progress, approvals, attachments, voice notes and rate limits. View chat channels',
+  '/integrations/chat'
+);
+export const SharedRunners = sharedSettings(
+  'runners',
+  'approval',
+  'For every runner pool: health polling, alerts and approval of jobs after a runner request. View runner pools',
+  '/integrations/runners'
+);
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const SearchLink = {
+  args: { section: 'providers', tab: 'codex' },
+  play: async ({ canvas, canvasElement }) => {
+    navigate('/settings/providers/codex?q=sandbox', { replace: true });
+    const tab = await canvas.findByRole('tab', { name: /^OpenAI Codex/ });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() =>
+      expect(
+        [...canvasElement.querySelectorAll('.setting-match')].map(match =>
+          match.getAttribute('data-path')
+        )
+      ).toEqual(['providers.codex.sandbox'])
+    );
+    await expect(location.value.path).toBe('/settings/providers/codex');
+  },
+};
+
+/**
  * Holds each response in the reset flow so the form can be checked during both.
  * @param {'orchestrator' | 'swarm'} section - The section to reset
  * @param {{ label: string, edit: string, defaultValue: string | number }} field - The field to edit, its draft value and its value once reset

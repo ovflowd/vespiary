@@ -97,8 +97,16 @@ never overwrites an existing branch and starts the retention again.
 
 For example, set `prePush` to
 `[{"command":["npm","test"],"cwd":".","timeoutSeconds":600,"failure":"block"}]`.
-The isolated wrapper runs commands in order after the agent exits successfully,
-before the executor commits remaining files and pushes. Output goes to job stderr.
+The isolated wrapper runs commands in order after the agent exits successfully and the
+[completion checks](review-convergence.md#completion-checks-and-moving-bases) pass, before
+the executor commits remaining files and pushes. Output goes to job stderr. The end of a
+failing command's output goes back to the agent, which gets two repair turns for checks and
+hooks together. If they still fail, the job fails and Vespiary commits and pushes nothing.
+Hooks need a node with a separate [agent user](security.md#agent-user). Writing jobs of a project
+with hooks wait for one, and the primary's hooks hold
+[on its satellites](cluster.md#rules-from-the-primary) too. A merge queue entry waits as well while
+such a node is busy, draining or offline. If no registered node has an agent user, it fails and says
+so. Remove a node that is gone for good.
 Use `warn` to continue on failure. Repository hook mode invokes Git's pre-push hook
 without a ref update stream. Manual retry pushes are blocked when hooks require a new isolated job.
 

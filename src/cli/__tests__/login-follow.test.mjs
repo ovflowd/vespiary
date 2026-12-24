@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Readable, Writable } from 'node:stream';
 import { describe, it, mock } from 'node:test';
 
-import { invalid } from '#core/errors.mjs';
+import { invalid, unavailable } from '#core/errors.mjs';
 
 import { createOutput } from '../output.mjs';
 import { CliExit } from '../prompts.mjs';
@@ -106,6 +106,35 @@ describe('runGuidedLogin', () => {
       'POST /accounts/acc_1/login',
       'DELETE /login-sessions/login_1',
     ]);
+  });
+
+  it('says when the sign-in on a node could not be stopped', async () => {
+    const waiting = {
+      id: 'login_1',
+      state: 'waiting_for_user',
+      method: 'device',
+      url: 'https://auth.openai.com/codex/device',
+      node: { id: 'n_1', name: 'gpu-box' },
+    };
+    /** @type {any} */
+    const client = {
+      post: async () => waiting,
+      get: async () => waiting,
+      delete: async () => {
+        throw unavailable('gpu-box: node n_1 has no tunnel to this node');
+      },
+    };
+    /** @type {string[]} */
+    const printed = [];
+    const run = runGuidedLogin(context(printed), client, {
+      id: 'acc_1',
+      node: 'gpu-box',
+    });
+    setImmediate(() => process.emit('SIGINT'));
+    await assert.rejects(run, CliExit);
+    const text = printed.join('');
+    assert.match(text, /gpu-box could not be stopped.*15 minutes/);
+    assert.doesNotMatch(text, /Sign-in cancelled/);
   });
 
   it('asks again for a code the daemon rejects, then finishes', async () => {

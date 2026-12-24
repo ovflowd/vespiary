@@ -67,6 +67,8 @@ export interface Operation {
    */
   sessionOnly?: boolean;
   ownerOnly?: boolean;
+  /** Also for anybody signed in to the dashboard, for what is their own. */
+  own?: boolean;
   params?: z.ZodType;
   query?: z.ZodType;
   /** Request headers the route reads, besides the sign-in's. */

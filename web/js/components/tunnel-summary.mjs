@@ -84,7 +84,11 @@ const Satellite = ({ node }) =>
       ${node.name}
     </th>
     <td data-label=${COLUMNS[1]}>
-      <${TunnelBadge} tunnel=${node} health=${node.health} />
+      <${TunnelBadge}
+        tunnel=${node}
+        health=${node.health}
+        forward=${node.forward}
+      />
     </td>
     <td data-label=${COLUMNS[2]} data-empty=${!node.since || undefined}>
       ${node.since ? html`<${Time} at=${node.since} />` : DASH}

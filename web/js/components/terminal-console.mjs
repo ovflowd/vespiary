@@ -221,17 +221,19 @@ export const TerminalConsole = props => {
   return html`<div class=${classes('console', expanded && 'console-full')}>
     <div class="row control-row console-tools" data-size="small">
       ${actions}
-      <${FontControls}
-        size=${size}
-        setSize=${setSize}
-        fit=${() => refit(revision + 1)}
-      />
-      <${CopyScreen} rows=${rows} box=${box} />
-      <${IconButton}
-        icon=${expanded ? 'exitFullscreen' : 'fullscreen'}
-        label=${expanded ? 'Exit full screen' : 'Show the full screen'}
-        onClick=${() => setFull(!expanded)}
-      />
+      <span class="console-buttons">
+        <${FontControls}
+          size=${size}
+          setSize=${setSize}
+          fit=${() => refit(revision + 1)}
+        />
+        <${CopyScreen} rows=${rows} box=${box} />
+        <${IconButton}
+          icon=${expanded ? 'exitFullscreen' : 'fullscreen'}
+          label=${expanded ? 'Exit full screen' : 'Show the full screen'}
+          onClick=${() => setFull(!expanded)}
+        />
+      </span>
     </div>
     ${notice}
     <div

@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { principalOf } from '#access/principal.mjs';
+import { askerOf, isPersonToken } from '#api/auth/rights.mjs';
 import { forbidden, isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
@@ -12,6 +12,7 @@ import {
 import { registerPrompts } from './prompts.mjs';
 import { registerResources } from './resources.mjs';
 import { approvalTools } from './tools/approvals.mjs';
+import { checkTools } from './tools/checks.mjs';
 import { claimTools } from './tools/claims.mjs';
 import { confirmsDestructive } from './tools/confirm.mjs';
 import { decisionTools } from './tools/decisions.mjs';
@@ -60,7 +61,10 @@ export const TOOL_GROUPS = Object.freeze([
   { title: 'Requests', tools: requestTools },
   { title: 'Memory', tools: memoryTools },
   { title: 'Issues', tools: issueTools },
-  { title: 'Approvals', tools: [...approvalTools, ...decisionTools] },
+  {
+    title: 'Approvals',
+    tools: [...approvalTools, ...decisionTools, ...checkTools],
+  },
   { title: 'People and projects', tools: peopleTools },
   { title: 'Integrations', tools: [...integrationTools, ...modelTools] },
   { title: 'Orchestrators, accounts and the fleet', tools: fleetTools },
@@ -232,8 +236,10 @@ export const buildMcpServer = (ctx, auth, client = null) => {
             services: ctx.services,
             auth,
             actor: {
-              by: auth.actor,
-              principal: principalOf(auth),
+              // As over the API, a job's creator is the person.
+              by: isPersonToken(auth) ? `person:${auth.personId}` : auth.actor,
+              principal: askerOf(auth),
+              tokenId: auth.tokenId,
             },
             log,
             client: clientOf(server.server.getClientVersion()) ?? client,

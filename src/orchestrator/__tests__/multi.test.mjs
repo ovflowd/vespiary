@@ -51,6 +51,7 @@ const createFleetHarness = async () => {
     env: { PATH: '/usr/bin:/bin', HOME: '/home/test' },
     nodePath: '/usr/bin/node',
   });
+  const listeners = h.events.listenerCount();
   await module.start?.(h.ctx);
   const fleet = module.fleet();
   assert.ok(fleet);
@@ -78,6 +79,8 @@ const createFleetHarness = async () => {
   };
   return {
     h,
+    /** The event listeners before the orchestrators started. */
+    listeners,
     module,
     provider,
     sessions,
@@ -372,4 +375,72 @@ describe('several orchestrators', () => {
       what: 'third added',
     });
   });
+
+  it('stops the others when one fails to stop, and reports the failure', async () => {
+    // Off the leader, stopping ends the tmux sessions too.
+    f.h.leader.value = false;
+    f.controller('main').stopCurrent = async () => {
+      throw new Error('main cannot stop');
+    };
+    const second = f.controller('second');
+    const tmux = f.tmuxOf('second');
+    await assert.rejects(async () => f.module.stop?.(), /main cannot stop/);
+    assert.equal(second.runtime.active, false);
+    assert.equal(tmux.state.alive, false);
+  });
+
+  for (const { during, block } of [
+    {
+      during: 'before the new one exists',
+      /** @param {Promise<void>} released */
+      block(released) {
+        const tmux = f.tmuxOf('second');
+        const kill = tmux.killSession;
+        tmux.killSession = async () => {
+          await released;
+          await kill();
+        };
+      },
+    },
+    {
+      during: 'while the new one starts',
+      /** @param {Promise<void>} released */
+      block(released) {
+        const { kv } = f.h.services;
+        const get = kv.get.bind(kv);
+        kv.get = async (namespace, key) => {
+          if (namespace === 'orchestrator:third' && key === 'guard') {
+            await released;
+          }
+          return get(namespace, key);
+        };
+      },
+    },
+  ]) {
+    it(`stops an orchestrator that a settings change still adds (${during})`, async () => {
+      const fleet = f.module.fleet();
+      assert.ok(fleet);
+      const main = f.controller('main');
+      const { promise, resolve } = Promise.withResolvers();
+      block(/** @type {Promise<void>} */ (promise));
+      await f.h.services.settings.update('orchestrator', {
+        instances: [{ id: 'third', provider: 'claude' }],
+      });
+      await waitUntil(() => fleet.get('second') === null, {
+        what: 'the settings change to begin',
+      });
+      await settle();
+      const stopped = f.module.stop?.();
+      await settle();
+      const waiting = main.runtime.active;
+      // Released before any assertion: the change holds a session lock.
+      resolve(undefined);
+      await stopped;
+      await settle();
+      assert.ok(f.sessions.has('vespiary-orchestrator-third'), 'third started');
+      assert.deepEqual(fleet.coordinator.ids(), []);
+      assert.equal(f.h.events.listenerCount(), f.listeners, 'none left over');
+      assert.equal(waiting, false, 'main does not wait for the change');
+    });
+  }
 });

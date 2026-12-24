@@ -45,6 +45,23 @@ const BROWSER_ONLY = new Set([
   'POST /auth/login/options',
   'POST /auth/login/verify',
   'POST /auth/logout',
+  // A person's own Git accounts and names: only their session may touch them,
+  // and the CLI is nobody in particular.
+  'GET /auth/profile/git',
+  'POST /auth/profile/git/accounts',
+  'PATCH /auth/profile/git/accounts/x',
+  'DELETE /auth/profile/git/accounts/x',
+  'POST /auth/profile/git/accounts/x/test',
+  'POST /auth/profile/git/device',
+  'POST /auth/profile/git/device/x/poll',
+  'GET /auth/profile/git/device/x/qr',
+  'DELETE /auth/profile/git/device/x',
+  'POST /auth/profile/git/profiles',
+  'PATCH /auth/profile/git/profiles/x',
+  'DELETE /auth/profile/git/profiles/x',
+  // An owner removes somebody's account on the People page. The API takes the
+  // socket too, but the command for it comes later.
+  'DELETE /people/x/git/x',
   // The dashboard chat is a session's own thread: tokens and the socket are
   // refused, and the CLI has chat apps and `requests post` instead.
   'GET /messaging/web/commands',
@@ -894,6 +911,9 @@ describe('CLI parity with the dashboard', () => {
       await run(['jobs', 'logs', job.id, '--stderr'], { check: true });
       await run(['jobs', 'logs', job.id, '--setup'], { check: true });
       await run(['jobs', 'result', job.id]);
+      await run(['jobs', 'diff', job.id]);
+      await run(['jobs', 'diff', job.id, 'README.md']);
+      await run(['tasks', 'ls'], { check: true });
       await run(['jobs', 'push', job.id]);
       await run(['jobs', 'pause-autopilot', job.id]);
       await run(['jobs', 'stop-autopilot', job.id]);

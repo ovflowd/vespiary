@@ -1,11 +1,13 @@
 import { API_BASE } from './constants.mjs';
+import { LiveSocket } from './socket.mjs';
+import { askConfirmation } from './sudo.mjs';
 import {
   connectionKind,
   settingsConnections,
   settingsTerms,
 } from './terms.mjs';
 
-/** @import { RequestOptions } from '../types.d.ts' */
+/** @import { LiveStream, RequestOptions } from '../types.d.ts' */
 
 /** An error answer of the API, or the daemon being unreachable (`status` 0). */
 export class ApiError extends Error {
@@ -32,9 +34,18 @@ export class ApiError extends Error {
 /** @type {Set<() => void>} */
 const unauthenticatedListeners = new Set();
 
+/** Tells whoever watches the session that it may be over. */
+const noteUnauthenticated = () => {
+  for (const listener of unauthenticatedListeners) {
+    listener();
+  }
+};
+
+const live = new LiveSocket(noteUnauthenticated);
+
 /**
  * Registers a callback for every 401 answer (session expired or revoked
- * elsewhere).
+ * elsewhere), and for when the live socket may have been refused for it.
  *
  * @param {() => void} listener - Called without arguments
  * @returns {() => boolean} Removes the listener again
@@ -215,10 +226,47 @@ const noteSession = (path, status) => {
   }
 
   if (status === 401 && !path.startsWith('/auth/')) {
-    for (const listener of unauthenticatedListeners) {
-      listener();
+    noteUnauthenticated();
+  }
+};
+
+/** The server's refusal of a sensitive action until its person confirms. */
+const NEEDS_PASSKEY = 'E_CONFIRM';
+
+/**
+ * Sends one request, and sends it once more after the person confirmed with
+ * their passkey, when the server asked for that. It refused before anything
+ * happened, and its message says what would.
+ *
+ * @param {string} method - HTTP method
+ * @param {string} path - Path below /api/v1
+ * @param {unknown} body - JSON body, or undefined for none
+ * @param {RequestOptions} [options] - Extra headers and an abort signal
+ * @returns {Promise<any>} Parsed JSON, text, or null for 204 and 304
+ */
+const request = async (method, path, body, options) => {
+  try {
+    const answer = await requestOnce(method, path, body, options);
+
+    return answer;
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== NEEDS_PASSKEY) {
+      throw error;
+    }
+
+    const confirmed = await askConfirmation(error.message);
+
+    if (!confirmed) {
+      throw new ApiError(
+        error.status,
+        NEEDS_PASSKEY,
+        'Not confirmed, so nothing was changed.',
+        { cause: error }
+      );
     }
   }
+
+  return requestOnce(method, path, body, options);
 };
 
 /**
@@ -230,7 +278,7 @@ const noteSession = (path, status) => {
  * @param {RequestOptions} [options] - Extra headers and an abort signal
  * @returns {Promise<any>} Parsed JSON, text, or null for 204 and 304
  */
-const request = async (method, path, body, options = {}) => {
+const requestOnce = async (method, path, body, options = {}) => {
   const kept = method === 'GET' ? answers.get(path) : undefined;
   const headers = kept && { 'if-none-match': kept.etag, ...options.headers };
   const response = await send(
@@ -324,12 +372,13 @@ export const api = {
    */
   del: (path, options) => request('DELETE', path, undefined, options),
   /**
-   * Opens a stream of server-sent events from a GET route.
+   * Follows a GET route that streams events, over the page's one socket.
    *
    * @param {string} path - Path below /api/v1
-   * @returns {EventSource} The open stream
+   * @param {string} [last] - The event id it goes on after
+   * @returns {LiveStream} The stream
    */
-  stream: path => new EventSource(`${API_BASE}${path}`),
+  stream: (path, last) => live.open(path, last),
 };
 
 /** @param {string} path - API path

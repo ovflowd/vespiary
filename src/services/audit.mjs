@@ -2,6 +2,7 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
 import { actionsNamed, actionsReading } from '#web/lib/audit-actions.mjs';
 
+import { CHANGE_AREAS } from './changes.mjs';
 import { publicEventData, scrubActor, scrubText } from './logs.mjs';
 import {
   bindOperations,
@@ -20,6 +21,13 @@ import {
 export const personPrincipal = principal =>
   principal?.startsWith(`${ID_PREFIX.person}_`) ? principal : null;
 
+/**
+ * Extract a token id from a trusted principal.
+ * @param {string|null} [principal] - Authenticated principal
+ */
+export const tokenPrincipal = principal =>
+  principal?.startsWith(`${ID_PREFIX.token}_`) ? principal : null;
+
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { AuditEntry, ServiceDeps, SqlCondition } from './types.d.ts' */
 
@@ -34,6 +42,7 @@ const toEntry = row => ({
   at: Number(row.at),
   actor: scrubActor(row.actor),
   ...(row.actor_person_id && { actorPersonId: row.actor_person_id }),
+  ...(row.token_id && { tokenId: row.token_id }),
   via: scrubText(row.via, Infinity),
   action: scrubText(row.action, Infinity),
   target: row.target ? scrubText(row.target, Infinity) : (row.target ?? null),
@@ -42,24 +51,26 @@ const toEntry = row => ({
 
 /**
  * Records an administrative action. `data` passes through the redactor:
- * anything under a key that looks like a credential is masked.
+ * anything under a key that looks like a credential is masked. Pages that
+ * show what the action is about are told to read it again.
  *
- * @param {ServiceDeps} deps - The store and clock
- * @param {{ actor: string, actorPersonId?: string | null, via: string, action: string,
- * target?: string | null, data?: unknown }} entry - Who did what, through
- * which surface, to what
+ * @param {ServiceDeps} deps - The store, the clock and the transactor
+ * @param {{ actor: string, actorPersonId?: string | null, tokenId?: string | null, via: string,
+ * action: string, target?: string | null, data?: unknown }} entry - Who did
+ * what, with which API token, through which surface, to what
  * @returns {Promise<string>} The entry's id
  */
-export const record = async ({ store, clock }, entry) => {
+export const record = async ({ store, clock, tx }, entry) => {
   const id = newId(ID_PREFIX.audit);
 
   await store.run(
-    'INSERT INTO audit (id, at, actor, actor_person_id, via, action, target, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO audit (id, at, actor, actor_person_id, token_id, via, action, target, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       id,
       clock.now(),
       scrubActor(entry.actor),
       entry.actorPersonId ?? null,
+      entry.tokenId ?? null,
       scrubText(entry.via, Infinity),
       scrubText(entry.action, Infinity),
       entry.target ? scrubText(entry.target, Infinity) : (entry.target ?? null),
@@ -70,6 +81,14 @@ export const record = async ({ store, clock }, entry) => {
       ),
     ]
   );
+
+  const [subject = ''] = entry.action.split('.');
+  // A secret may be the credential of an account.
+  const area = subject === 'secret' ? 'account' : subject;
+
+  if (CHANGE_AREAS.includes(area)) {
+    await tx.changed(area);
+  }
 
   return id;
 };
@@ -93,14 +112,26 @@ const actionIn = codes =>
   codes.length ? [`action IN ${sqlList(codes)}`, ...codes] : ['1 = 0'];
 
 /**
- * Entries whose actor, action or target holds a text. An action counts by its
- * code and by the words the dashboard has for it.
+ * Entries whose actor, action, target or token id holds a text. An action
+ * counts by its code and by the words the dashboard has for it.
  *
  * @param {string | undefined} text - The search text
+ * @param {string} table - `audit`, or the installation history, which has no
+ * token ids
  * @returns {SqlCondition} The condition, or nothing to check for no text
  */
-const auditSearch = text => {
-  const search = textSearch(['actor', 'action', 'target', ACTION_WORDS], text);
+const auditSearch = (text, table) => {
+  const search = textSearch(
+    [
+      'actor',
+      'action',
+      'target',
+      ACTION_WORDS,
+      // By its id: two tokens can have the same label.
+      ...(table === 'audit' ? ['token_id'] : []),
+    ],
+    text
+  );
   if (!search) {
     return null;
   }
@@ -142,7 +173,7 @@ const actionNamed = name => {
 const readRows = async ({ store }, query, limit, range) => {
   const table = auditTable(query);
   const { where, params } = whereClause([
-    auditSearch(query.search),
+    auditSearch(query.search, table),
     query.since && ['at >= ?', Date.parse(query.since)],
     query.until && ['at <= ?', Date.parse(`${query.until}T23:59:59.999Z`)],
     range && [

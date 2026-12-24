@@ -7,6 +7,7 @@ import { SkeletonText } from '../../components/skeleton.mjs';
 import { TerminalConsole } from '../../components/terminal-console.mjs';
 import { Card, ErrorNotice, Badge } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
+import { LIVE_RETRY_MS } from '../../lib/constants.mjs';
 import {
   defaultModel,
   orchestratorDefaults,
@@ -41,67 +42,141 @@ const PaneError = ({ error, retry }) =>
         title="No pane snapshot"
       />`;
 
-/** @typedef {{attached?:boolean,rows:TerminalRow[],columns?:number,height?:number}} Screen */
+/** @typedef {{attached?:boolean,rows:TerminalRow[],columns?:number,height?:number,stale?:boolean}} Screen */
+
+/** How long a console may take to show something once it is open. */
+const FRAME_TIMEOUT_MS = 10_000;
 
 /**
- * Start with an independent screen so a reconnect cannot reuse stale rows.
+ * How often a console that worked is asked for again. After the daemon
+ * restarts, its orchestrators may not run yet, after a crash for 20 s.
+ */
+const MAX_FAILURES = 6;
+
+/**
+ * @param {string} data - A frame: the lines that changed below those to keep
+ * @param {TerminalRow[]} rows - Rows before it
+ * @returns {Screen} The screen it makes. Throws for one that does not fit
+ */
+const nextScreen = (data, rows) => {
+  const { lines, columns, height, keep, attached } = JSON.parse(data);
+  if (
+    !Array.isArray(lines) ||
+    !lines.every(line => typeof line === 'string') ||
+    !Number.isInteger(keep) ||
+    keep < 0 ||
+    keep > rows.length ||
+    keep + lines.length > 2000
+  ) {
+    throw new Error('Unexpected console frame');
+  }
+  return {
+    attached: attached === true,
+    rows: terminalRows(lines, rows.slice(0, keep)),
+    height: Number.isInteger(height) && height > 0 ? height : undefined,
+    columns: Number.isInteger(columns) && columns > 0 ? columns : undefined,
+  };
+};
+
+/**
+ * Ask for the console once. A lost connection comes back by itself, beginning
+ * with a whole screen.
  * @param {{id:string,size:ConsoleSize}} viewer - Desired console
+ * @param {{frame:(data:string)=>void,lost:()=>void,failed:()=>void}} on - Told
+ * of each frame, of a lost connection, and when nothing more comes
+ * @returns {()=>void} Close it
+ */
+const watch = ({ id, size }, { frame, lost, failed }) => {
+  const source = api.stream(
+    `/orchestrators/${encodeURIComponent(id)}/pane/stream?columns=${size.columns}&rows=${size.rows}`
+  );
+  let blank = false;
+  let timeout = setTimeout(failed, FRAME_TIMEOUT_MS);
+  source.addEventListener('open', () => {
+    blank = true;
+    clearTimeout(timeout);
+    timeout = setTimeout(failed, FRAME_TIMEOUT_MS);
+  });
+  source.addEventListener('error', () => {
+    clearTimeout(timeout);
+    // One that ends before its first screen would only do so again.
+    if (blank || source.readyState === EventSource.CLOSED) {
+      failed();
+    } else {
+      lost();
+    }
+  });
+  source.addEventListener('message', event => {
+    blank = false;
+    clearTimeout(timeout);
+    frame(event.data);
+  });
+  return () => {
+    clearTimeout(timeout);
+    source.close();
+  };
+};
+
+/**
+ * Follow a console. Its last screen stays, marked as old, until the first frame
+ * and while the connection is lost.
+ * @param {{id:string,size:ConsoleSize,screen:Screen|null}} viewer - Desired
+ * console, and the screen it shows
  * @param {AbortSignal} signal - Visibility or manual pause
  * @param {(screen:Screen)=>void} display - Render a frame
  * @param {()=>void} fallback - Switch to manual snapshots
  */
-const follow = ({ id, size }, signal, display, fallback) => {
-  let rows = /** @type {TerminalRow[]} */ ([]);
-  try {
-    const source = api.stream(
-      `/orchestrators/${encodeURIComponent(id)}/pane/stream?columns=${size.columns}&rows=${size.rows}`
-    );
-    /** Stop automatic reconnects when the server lacks streaming support. */
-    const failed = () => {
-      if (signal.aborted) {
-        return;
-      }
-      source.close();
+const follow = (viewer, signal, display, fallback) => {
+  let { screen } = viewer;
+  let failures = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let retry;
+  /** @type {(() => void) | undefined} */
+  let close;
+
+  /** Say that the screen is an old one. */
+  const lost = () => {
+    if (screen) {
+      display({ ...screen, stale: true });
+    }
+  };
+  /** Give up when the server cannot stream this console, now or at all. */
+  const failed = () => {
+    close?.();
+    failures += 1;
+    if (!screen || failures > MAX_FAILURES) {
       fallback();
-    };
-    const timeout = setTimeout(failed, 10000);
-    source.addEventListener('error', failed);
-    source.addEventListener('message', event => {
-      if (signal.aborted) {
-        return;
-      }
-      clearTimeout(timeout);
-      try {
-        const { lines, columns, height, keep, attached } = JSON.parse(
-          event.data
-        );
-        if (
-          !Array.isArray(lines) ||
-          !lines.every(line => typeof line === 'string') ||
-          !Number.isInteger(keep) ||
-          keep < 0 ||
-          keep > rows.length ||
-          keep + lines.length > 2000
-        ) {
-          failed();
-          return;
-        }
-        rows = terminalRows(lines, rows.slice(0, keep));
-        display({
-          attached: attached === true,
-          rows,
-          height: Number.isInteger(height) && height > 0 ? height : undefined,
-          columns:
-            Number.isInteger(columns) && columns > 0 ? columns : undefined,
-        });
-      } catch {
-        failed();
-      }
-    });
-    signal.addEventListener('abort', () => {
-      clearTimeout(timeout);
-      source.close();
-    });
+    } else {
+      lost();
+      retry = setTimeout(start, LIVE_RETRY_MS);
+    }
+  };
+  /** @param {string} data - Next frame */
+  const frame = data => {
+    if (signal.aborted) {
+      return;
+    }
+    try {
+      screen = nextScreen(data, screen?.rows ?? []);
+    } catch {
+      failed();
+      return;
+    }
+    failures = 0;
+    display(screen);
+  };
+  /** Ask for the console, again after a failure. */
+  const start = () => {
+    close = watch(viewer, { frame, lost, failed });
+  };
+
+  signal.addEventListener('abort', () => {
+    clearTimeout(retry);
+    close?.();
+  });
+  lost();
+  try {
+    start();
   } catch {
     fallback();
   }
@@ -163,7 +238,7 @@ const usePane = (id, active, size) => {
       void snapshot();
       return () => controller.abort();
     }
-    follow({ id, size }, signal, setScreen, () => setFallback(true));
+    follow({ id, size, screen }, signal, setScreen, () => setFallback(true));
     return () => controller.abort();
   }, [active, visible, id, fallback, revision, size]);
   return {
@@ -237,6 +312,9 @@ const RecoveryNotice = ({ id, item }) => {
   <//>`;
 };
 
+/** @param {Screen|null} screen - What the console shows */
+const badgeState = screen => (screen && !screen.stale ? 'open' : 'connecting');
+
 /** @param {{id:string,item:any}} props - Name and status */
 const ConsoleTitle = ({ id, item }) => {
   const known = useProviderModels(item.model ? '' : (item.provider ?? ''));
@@ -283,7 +361,7 @@ export const PaneSnapshot = ({ id, item }) => {
       onClick=${toggle}
     /> `;
   const live = html`<${LiveBadge}
-    state="open"
+    state=${badgeState(screen)}
     paused=${paused || !visible || fallback}
     toggle=${() => {
       setPaused(!paused);

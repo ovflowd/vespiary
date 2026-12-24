@@ -1,15 +1,12 @@
 import { hasErrorCode, invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
-import { maskPane } from '#web/lib/pane-lines.mjs';
 
 import { startPause } from './account.mjs';
 import { TURN_TIMEOUT_MS } from './constants.mjs';
-import {
-  HeadlessTermination,
-  runHeadlessTurn,
-  turnUsage,
-} from './headless.mjs';
+import { HeadlessConsole } from './headless-console.mjs';
+import { HeadlessTermination } from './headless-termination.mjs';
+import { runHeadlessTurn, turnUsage } from './headless.mjs';
 import { launchTarget } from './instances.mjs';
 import {
   completeTurn,
@@ -68,6 +65,8 @@ export class HeadlessDriver {
 
   /** @type {LastTurn | null} */
   lastTurn = null;
+
+  console = new HeadlessConsole();
 
   /** @type {UsageLimit | null} The limit its last turn hit. */
   limited = null;
@@ -169,7 +168,9 @@ export class HeadlessDriver {
       spawn: this.spawn,
       onUncertain: this.termination.mark,
       onSubmit,
+      console: this.console,
     });
+    await this.termination.ended(result, runtime);
 
     if (!result.completed) {
       result.error ??= 'provider exited without confirming turn completion';
@@ -186,13 +187,8 @@ export class HeadlessDriver {
       awaitingSince: null,
       waitingSince: {},
     };
-    result.error = result.error && maskPane(result.error);
-    this.lastTurn = {
-      at: runtime.clock.now(),
-      exitCode: result.exitCode,
-      error: result.error,
-      text: maskPane(result.text),
-    };
+    const { exitCode, error } = result;
+    this.lastTurn = { at: runtime.clock.now(), exitCode, error };
 
     return result;
   }
@@ -359,6 +355,7 @@ export class HeadlessDriver {
       return false;
     }
 
+    this.termination.startedAt = this.runtime.clock.now();
     this.#turn = this.#runGuarded(prompt, reason, receipt);
 
     return true;
@@ -444,7 +441,7 @@ export class HeadlessDriver {
   async tick() {
     const { runtime } = this;
     if (this.#turn) {
-      runtime.lastObservation = { ...runtime.lastObservation, busy: true };
+      await this.termination.observe(runtime);
 
       return;
     }

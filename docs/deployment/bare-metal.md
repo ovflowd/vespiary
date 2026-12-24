@@ -395,11 +395,14 @@ with `instance.publicUrl` and `dashboard.origins` set ([dashboard.md](../dashboa
 As `vespiary`, the CLI talks to the daemon over its unix socket. From your own account, use a token:
 
 ```sh
-sudo -iu vespiary vespiary tokens create --role admin --label me --ttl 90d
+sudo -iu vespiary vespiary tokens create --allow owner --label my-account
 # save the token it prints in ~/.config/vespiary-token (mode 0600), then:
 export VESPIARY_URL=http://127.0.0.1:7700 VESPIARY_TOKEN="$(cat ~/.config/vespiary-token)"
 vespiary status
 ```
+
+With a token, some [sensitive actions](../security.md#sensitive-actions) are refused, such as adding
+people, making tokens or adding Git accounts. Those need the dashboard, or the CLI as `vespiary`.
 
 ## Git credentials
 
@@ -456,9 +459,11 @@ as `vespiary@localhost`, which no forge verifies: a branch rule that requires ve
 rejects the push, and the job shows "branch not pushed". `vespiary doctor` and the daemon's log
 warn about it. A satellite has its own settings, so set the email on each one that signs.
 
-The executor passes the signing settings to the git of each read-write job and to its own end-of-job
-commit, so the `vespiary` user's git config never changes. The signer signs only in git's namespace,
-and neither agents nor `vespiary` can read its key.
+When a job has ended, the daemon has the signer sign its
+[final commits](../architecture.md#final-commits). A satellite passes the signing settings to the
+git of each read-write job and to its own end-of-job commit instead, so the `vespiary` user's git
+config never changes. The signer signs only in git's namespace, and neither agents nor `vespiary`
+can read its key.
 
 ## Backups
 
@@ -481,7 +486,8 @@ install -d -o vespiary -g vespiary -m 0700 /var/backups/vespiary
 sudo -iu vespiary vespiary backup /var/backups/vespiary/vespiary-$(date +%F).db
 ```
 
-From another machine, it works over `--url` with an admin token (`GET /api/v1/backup`).
+From another machine, it works over `--url` with a token that can do everything an owner can
+(`GET /api/v1/backup`).
 
 ### Publishing a backup file
 
@@ -533,6 +539,13 @@ systemctl start vespiary.socket vespiary
 
 The janitor then removes the folders of jobs newer than the copy: move `jobs/` aside first to keep
 their results ([configuration.md](../configuration.md#janitor)).
+
+If you restore on another machine, the old daemon has to stay off. Two that hold the same
+[SSH connections to nodes](../cluster.md#a-primary-that-its-nodes-cannot-open) keep ending each other's.
+
+The copy also brings back what was removed after it was made: people, passkeys, API tokens, and the
+credentials of Git accounts, Vespiary's and [people's own](../security.md#peoples-own-git-accounts).
+Remove them again, and delete at its host any token that must not work any more.
 
 ## Upgrades
 

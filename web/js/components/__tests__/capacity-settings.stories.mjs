@@ -1,5 +1,6 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { SettingsPage } from '../../pages/settings.mjs';
@@ -36,20 +37,12 @@ const schema = {
 /** Serves versioned settings and dispatches the same live events as a save. */
 const mockSettings = () => {
   const realFetch = globalThis.fetch;
-  const RealEventSource = globalThis.EventSource;
-  const events = new EventTarget();
+  const { stream } = api;
+  const events = Object.assign(new EventTarget(), { close() {} });
   let value = structuredClone(initial);
   let version = 1;
   let swarmRead = 0;
-  globalThis.EventSource = /** @type {typeof EventSource} */ (
-    /** @type {unknown} */ (
-      class {
-        addEventListener = events.addEventListener.bind(events);
-        /** Closes the simulated stream. */
-        close() {}
-      }
-    )
-  );
+  api.stream = () => /** @type {EventSource} */ (events);
   connectLive();
   globalThis.fetch = async (input, init) => {
     const url = String(input);
@@ -99,7 +92,7 @@ const mockSettings = () => {
     restore() {
       disconnectLive();
       globalThis.fetch = realFetch;
-      globalThis.EventSource = RealEventSource;
+      api.stream = stream;
     },
     /** Read current saved settings and the version loaded by the UI. */
     saved: () => ({ value, version, swarmRead }),

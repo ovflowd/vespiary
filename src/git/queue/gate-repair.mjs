@@ -16,8 +16,11 @@ import {
   stopRepairs,
   unfinished,
 } from './gate-workers.mjs';
-import { supersede } from './hygiene.mjs';
-import { digest } from './policy.mjs';
+import { assertHooksRun } from './integration.mjs';
+import { supersede } from './queue-hygiene.mjs';
+import { digest } from './queue-policy.mjs';
+import { reviewed, sourceBranch } from './queue-state.mjs';
+import { failureText } from './queue-summary.mjs';
 import { inherit } from './repair-origin.mjs';
 import { reviewed, sourceBranch } from './state.mjs';
 import { failureText } from './summary.mjs';
@@ -93,6 +96,8 @@ async function dispatch({ ctx, p, lane, policy }, e, gate) {
       mergeHead: e.head,
       repairFrom: gate.base,
       targetBranch: lane.base,
+      // A check the target fails too could keep every repair from finishing.
+      checks: policy.checks.filter((_, i) => e.baseline?.[i] === 'ok'),
     },
     ...target,
   });
@@ -177,6 +182,9 @@ async function advance(queue, e) {
   }
   const { jobs } = ctx.services;
   const job = await jobs.get(gate.job);
+  if (job.state === 'queued') {
+    await assertHooksRun(ctx, job, gate.failure);
+  }
   if (unfinished.has(job.state)) {
     return;
   }

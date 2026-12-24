@@ -108,6 +108,10 @@
   font-size: 0.85em;
 }
 
+.md-tools button.small[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+
 .md-code .md-tools > span:first-child {
   margin-inline-end: auto;
 }

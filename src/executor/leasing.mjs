@@ -1,4 +1,6 @@
+import { nodeRules } from '#cluster/follow-rules.mjs';
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
+import { hasErrorCode } from '#core/errors.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
@@ -6,12 +8,12 @@ import { accountReasons } from '#services/queue/fallbacks.mjs';
 
 import { ownJobCapacity } from './capacity.mjs';
 import { launch } from './launch.mjs';
-import { JOB_LIMIT, setPoolReason, updatePool } from './pool/index.mjs';
-import { poolSlots } from './pool/model.mjs';
-import { POOL_REASON } from './pool/reasons.mjs';
-import { tryReady } from './readiness.mjs';
+import { poolSlots } from './pool-model.mjs';
+import { setPoolReason, updatePool } from './pool.mjs';
+import { notReadyReason, tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
 
+/** @import { LeaseRequest } from '#cluster/types.d.ts' */
 /** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
 /**
@@ -116,6 +118,23 @@ export const nodeAvailability = async runtime => {
 };
 
 /**
+ * What a satellite brings to a lease beyond what every node does.
+ *
+ * @param {ExecutorRuntime} runtime - The executor
+ * @returns {Promise<Pick<LeaseRequest, 'accounts' | 'rules'>>} Its accounts
+ * and rules, nothing on other nodes
+ */
+const satelliteOffer = async ({ ctx, queue }) => {
+  if (!('remote' in queue)) {
+    return {};
+  }
+
+  const rules = await nodeRules(ctx);
+
+  return { accounts: ctx.services.accounts, rules };
+};
+
+/**
  * Leases one job per ramp-up window.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
@@ -140,6 +159,7 @@ export const fill = async runtime => {
     }
     const limits = await providerLimits(runtime);
     const unavailable = await nodeAvailability(runtime);
+    const satellite = await satelliteOffer(runtime);
     let blocked = 0;
     if (!flags.running) {
       return;
@@ -151,9 +171,8 @@ export const fill = async runtime => {
       gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
       labels: runtime.ctx.config.cluster.labels,
       unavailable,
-      ...('remote' in runtime.queue && {
-        accounts: runtime.ctx.services.accounts,
-      }),
+      ...satellite,
+      noGitHooks: !runtime.isolated,
       providerLimits: limits,
       memory: { free: pool.free, ceiling: pool.ceiling, auto: pool.auto },
       /** @param {number} estimate - Reservation blocked by available memory */
@@ -177,6 +196,13 @@ export const fill = async runtime => {
     }
   } catch (error) {
     runtime.log.warn({ err: error }, 'leasing failed');
+
+    // Asking again every pass would never end on a node that was removed:
+    // getting ready backs off, and doctor shows why.
+    if (hasErrorCode(error, 'E_UNAUTHENTICATED')) {
+      flags.ready = false;
+      flags.notReady = notReadyReason(error);
+    }
   } finally {
     flags.filling = false;
   }

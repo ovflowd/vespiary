@@ -236,7 +236,7 @@ const readyToRun = (ctx, pending, provider) =>
     const by = await cancelledBy(ctx.services, request);
 
     if (by) {
-      await closeRequest(ctx.services, request, null, by);
+      await closeRequest(ctx.services, request, null, { actor: by });
 
       return null;
     }

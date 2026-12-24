@@ -18,6 +18,7 @@ import { FilterBar } from './list-controls.mjs';
 import { Notice } from './notice.mjs';
 import { useRecords } from './pagination.mjs';
 import { AccessDialogs, PeopleDialogs } from './people/dialogs.mjs';
+import { PersonGit } from './people/git.mjs';
 import { ProfileIdentities } from './people/identities.mjs';
 import { useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
@@ -73,7 +74,8 @@ export const useChatPlatforms = () => {
  */
 const removalText = (passkeys, me) => {
   const whose = me ? 'your' : 'their';
-  const chat = `Vespiary then ignores messages from ${whose} chat accounts, and any API tokens ${me ? 'you' : 'they'} made stop working.`;
+  const who = me ? 'you' : 'they';
+  const chat = `Vespiary then ignores messages from ${whose} chat accounts and deletes the Git accounts ${who} connected, and ${whose} API tokens stop working.`;
 
   if (passkeys === 0) {
     return chat;
@@ -164,9 +166,10 @@ const PersonActions = ({ person, passkeys, me, kept, actions }) => {
  * buttons.
  *
  * @param
- * {{ person: any, access: Access, me: boolean, kept?: boolean, actions?: CardActions, directory?:boolean, preferences?:Markup, platforms?: string[] | null }}
+ * {{ person: any, access: Access, me: boolean, kept?: boolean, actions?: CardActions, directory?:boolean, git?:boolean, preferences?:Markup, platforms?: string[] | null }}
  * props - The person, their passkeys and invites, whether it is the signed-in
- * person or the only owner, and the card's actions
+ * person or the only owner, whether to list the Git accounts they connected,
+ * and the card's actions
  * @returns {Markup} The card
  */
 export const PersonCard = ({
@@ -177,6 +180,7 @@ export const PersonCard = ({
   actions,
   platforms,
   directory,
+  git,
   preferences,
 }) =>
   html`<${ItemCard}
@@ -213,7 +217,8 @@ export const PersonCard = ({
           onEdit=${actions.onEditPasskey}
           onInvite=${actions.onInvite}
           reload=${actions.reload}
-        />`
+        />
+        ${git && !me ? html`<${PersonGit} person=${person} />` : null}`
     }
     ${preferences}
   <//>`;
@@ -328,15 +333,14 @@ const PeopleList = ({
   /** @type {any[]} */
   const all = people.data?.people ?? [];
   const search = (!compact && !selected && location.value.query.get('q')) || '';
-  const term = search.trim().toLowerCase();
-  const list = filterPeople(all, term, selected);
+  const list = filterPeople(all, search.trim().toLowerCase(), selected);
   const { items, anchor, footer } = useRecords(
     list,
     '',
     people.loading || Boolean(selected)
   );
 
-  const empty = term
+  const empty = search.trim()
     ? html`<${Empty} title="No matching people" />`
     : html`<${Card}
         ><${Empty} title="Nobody yet"
@@ -367,6 +371,7 @@ const PeopleList = ({
               person=${person}
               directory=${!compact && !selected}
               platforms=${platforms}
+              git=${Boolean(selected)}
               kept=${onlyOwner(all, person)}
               access=${accessOf(access, person)}
               me=${person.id === authState.value?.user?.person?.id}

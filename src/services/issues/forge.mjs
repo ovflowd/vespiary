@@ -1,4 +1,5 @@
 import { httpsToken } from '#git/credentials.mjs';
+import { hasRateLimitMessage } from '#git/github-rate-limit.mjs';
 import { resolveProject } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import {
@@ -141,7 +142,11 @@ const rememberResponse = async ({
     return prior.data;
   }
   cache.delete(key);
-  if (!writable && [403, 404].includes(response.status)) {
+  if (
+    !writable &&
+    [403, 404].includes(response.status) &&
+    !hasRateLimitMessage(response.body)
+  ) {
     return null;
   }
   expectOk(response, 'Issue provider');

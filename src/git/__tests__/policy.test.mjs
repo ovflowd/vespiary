@@ -356,6 +356,8 @@ it('opens one mention-free PR and follows the host merge', async () => {
     });
   }
   await refreshPulls(ctx);
+  const told = t.eventsOf('job.updated').map(({ data }) => data);
+  assert.deepEqual(told, [{ jobIds: [job.id], projectIds: [job.projectId] }]);
   const missing = await t.services.kv.get('git-created', key);
   assert.equal(missing.invalidated, true);
   const saved = await t.services.jobs.get(job.id);

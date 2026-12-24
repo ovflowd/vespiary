@@ -4,6 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { dateTime, numberInput } from '../../lib/format.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { authState } from '../../lib/session.mjs';
 import { SecretOnce } from '../buttons.mjs';
 import { FormActions, SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
@@ -23,6 +24,32 @@ const TTL_OPTIONS = [
 
 /** The select's value for a person who is not listed yet. */
 const NEW_PERSON = '';
+
+/**
+ * What a link does: it lets in whoever opens it, and one that somebody else
+ * makes costs a person who is listed already the Git accounts they connected.
+ *
+ * @param {{ who: string }} props - The person's id, or `NEW_PERSON`
+ * @returns {Markup} The warning
+ */
+const LinkWarning = ({ who }) =>
+  html`<${Notice}
+    tone="warn"
+    title="Anyone who opens the link gets into the dashboard"
+  >
+    <p>
+      It works once and adds a passkey that can do what the person’s roles
+      allow. An owner’s passkey can do everything. Send it privately.
+    </p>
+    ${
+      who === NEW_PERSON || who === authState.value?.user?.person?.id
+        ? null
+        : html`<p>
+            Using it removes the Git accounts this person connected for
+            themselves, because the passkey signs in as them.
+          </p>`
+    }
+  <//>`;
 
 /**
  * Invites a person to add a dashboard passkey: someone listed here, or someone
@@ -78,15 +105,7 @@ export const InviteForm = ({ people, person, onCreated, onCancel }) => {
       onChange=${setTtlHours}
       options=${TTL_OPTIONS}
     />
-    <${Notice}
-      tone="warn"
-      title="Anyone who opens the link gets into the dashboard"
-    >
-      <p>
-        It works once and adds a passkey that can do what the person’s roles
-        allow. An owner’s passkey can do everything. Send it privately.
-      </p>
-    <//>
+    <${LinkWarning} who=${who} />
     <${FormFooter}
       busy=${form.busy}
       label="Create invite link"

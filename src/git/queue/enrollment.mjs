@@ -1,4 +1,6 @@
+import { DAY_MS } from '#core/constants.mjs';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { REFUSED } from '#services/refusals.mjs';
 
 import { control } from './merge.mjs';
 
@@ -49,9 +51,32 @@ export async function discover(ctx) {
             text: `Cannot restore merge request ${key} for ${item.id}. ${error.message}. Request a new review.`,
           },
         });
+      } else if (!error.message.startsWith('Enable the Git merge queue')) {
+        await quietly(ctx, refuse(ctx, item.review, error.message));
       }
     }
     await kv.delete('merge.reviews', key);
+  }
+  await quietly(ctx, kv.prune(REFUSED, ctx.clock.now() - 30 * DAY_MS));
+}
+
+/** Owners see it at once: the queue itself does not change.
+ * @param {ModuleContext} ctx - Leader
+ * @param {string} review - Approval the queue did not take
+ * @param {string} reason - Why not */
+async function refuse({ services }, review, reason) {
+  await services.kv.set(REFUSED, review, reason);
+  await services.eventsLog.append('merge.updated');
+}
+
+/** Refusals only explain, so failing to keep one must not stop the pass.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Promise<unknown>} write - Change of the stored refusals */
+async function quietly(ctx, write) {
+  try {
+    await write;
+  } catch (err) {
+    ctx.log.warn({ err }, 'Could not keep why the merge queue refused work');
   }
 }
 

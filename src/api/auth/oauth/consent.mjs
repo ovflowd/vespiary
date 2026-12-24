@@ -1,3 +1,4 @@
+import { isConfirmed } from '#access/sensitive.mjs';
 import { randomToken } from '#core/ids.mjs';
 
 import { isProjectLimited } from '../scope.mjs';
@@ -194,6 +195,28 @@ dashboard can allow that.</p>
   });
 
 /**
+ * What a session whose passkey was used too long ago is told: a client keeps
+ * its access, so connecting one is a sensitive action
+ * (`src/access/sensitive.mjs`), and only the dashboard can ask for the
+ * passkey.
+ *
+ * @param {FastifyReply} reply - The reply
+ * @param {{ name: string, next: string, link?: string }} page - What asks for
+ * access, the step after the passkey, and the page that continues, if any
+ * @returns {FastifyReply} The sent reply
+ */
+const confirmPage = (reply, { name, next, link }) =>
+  sendPage(reply, {
+    status: 200,
+    title: 'Confirm with your passkey',
+    body: `<p>To connect <strong>${escapeHtml(name)}</strong>, use your passkey first. You used it more than ten minutes ago.</p>
+<ol>
+  <li><a href="/#/confirm" target="_blank" rel="noopener">Open the dashboard</a> and confirm there.</li>
+  <li>${escapeHtml(next)}</li>
+</ol>${link ? `\n<p><a class="button primary" href="${escapeHtml(link)}">Continue</a></p>` : ''}`,
+  });
+
+/**
  * The consent form: who asks, where the answer goes, and which role to give.
  *
  * @param {FastifyReply} reply - The reply
@@ -266,6 +289,50 @@ const targetOf = async (store, query) => {
 };
 
 /**
+ * Shows the consent form for a checked request to a session whose passkey was
+ * used lately, or sends its person to use it first.
+ *
+ * @param {ConsentDeps} deps - The module context and the store
+ * @param {FastifyRequest} request - The request, of a dashboard session
+ * @param {FastifyReply} reply - The reply
+ * @param {Pick<PendingRequest, 'redirectUri' | 'state' | 'codeChallenge' | 'resource'> & { client: OAuthClient, scope: string | undefined }} asked
+ * - What the client asked for
+ * @returns {Promise<FastifyReply>} The sent reply
+ */
+const askConsent = async (
+  { ctx, store },
+  request,
+  reply,
+  { client, scope, ...asked }
+) => {
+  const auth = /** @type {Auth & { sessionKey: string }} */ (request.auth);
+
+  if (!isConfirmed(auth, ctx.clock.now())) {
+    return confirmPage(reply, {
+      name: client.name,
+      next: 'Come back to this page and press Continue.',
+      link: request.url,
+    });
+  }
+
+  const id = randomToken(18);
+  const grantable = grantableRoles(auth);
+  const role = requestedRole(scope);
+  /** @type {PendingRequest} */
+  const pending = {
+    ...asked,
+    clientId: client.id,
+    role: grantable.includes(role) ? role : 'observer',
+    sessionKey: auth.sessionKey,
+    expiresAt: ctx.clock.now() + REQUEST_TTL_MS,
+  };
+
+  await store.putRequest(id, pending);
+
+  return consentPage(reply, { client, id, pending, grantable });
+};
+
+/**
  * `GET /oauth/authorize`: checks the request, then shows the consent form
  * to a signed-in dashboard user, or asks them to sign in first. Every error
  * is shown here, never sent back to the client: anyone can register a
@@ -330,7 +397,7 @@ export const showConsent = async ({ ctx, store }, request, reply) => {
     );
   }
 
-  if (request.auth?.via !== 'web' || !request.auth.sessionHash) {
+  if (request.auth?.via !== 'web' || !request.auth.sessionKey) {
     return signInPage(reply, { client, again: request.url });
   }
 
@@ -340,24 +407,14 @@ export const showConsent = async ({ ctx, store }, request, reply) => {
     return sendError(reply, 403, refused);
   }
 
-  const id = randomToken(18);
-  const grantable = grantableRoles(request.auth);
-  const asked = requestedRole(query.scope);
-  /** @type {PendingRequest} */
-  const pending = {
-    clientId: client.id,
+  return askConsent({ ctx, store }, request, reply, {
+    client,
     redirectUri,
     state,
     codeChallenge,
     resource,
-    role: grantable.includes(asked) ? asked : 'observer',
-    sessionHash: request.auth.sessionHash,
-    expiresAt: ctx.clock.now() + REQUEST_TTL_MS,
-  };
-
-  await store.putRequest(id, pending);
-
-  return consentPage(reply, { client, id, pending, grantable });
+    scope: query.scope,
+  });
 };
 
 /**
@@ -433,10 +490,18 @@ export const answerConsent = async ({ ctx, store }, request, reply) => {
     return sendError(reply, 403, refused);
   }
 
+  if (form.decision === 'approve' && !isConfirmed(auth, ctx.clock.now())) {
+    // The request is not used up, so its page can be answered again.
+    return confirmPage(reply, {
+      name: 'an application',
+      next: 'Go back to the page before this one and approve again.',
+    });
+  }
+
   const pending = await store.takeRequest(form.request ?? '');
   const client = await store.getClient(pending?.clientId ?? '');
 
-  if (!pending || !client || pending.sessionHash !== auth.sessionHash) {
+  if (!pending || !client || pending.sessionKey !== auth.sessionKey) {
     return sendError(reply, 400, EXPIRED);
   }
 

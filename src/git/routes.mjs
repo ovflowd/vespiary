@@ -22,6 +22,7 @@ import { doctorChecks } from './doctor.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
 import { accountView } from './job-tools.mjs';
 import { manageRoutes, projectRows } from './routes-manage.mjs';
+import { personalRoutes } from './routes-personal.mjs';
 import { signForJob } from './signing.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -199,12 +200,18 @@ export const registerGitRoutes = async (app, ctx) => {
        * Preview or apply an owner-confirmed plan.
        * @param context - Primary
        * @param request - Owner request
-       */ handler: (context, request) =>
-        cleanup(
+       */
+      handler: (context, request) => {
+        const { actor, personId, tokenId } = authOf(request);
+        return cleanup(
           context,
-          validate(cleanupRequest, request.body, 'body'),
-          authOf(request).actor
-        ),
+          {
+            ...validate(cleanupRequest, request.body, 'body'),
+            behind: { actorPersonId: personId, tokenId },
+          },
+          actor
+        );
+      },
     },
     { method: 'GET', url: '/git', preHandler: whole, handler: overview },
     { method: 'GET', url: '/git/doctor', preHandler: read, handler: doctor },
@@ -228,6 +235,7 @@ export const registerGitRoutes = async (app, ctx) => {
     },
     ...manageRoutes({ admin, read, whole }),
     ...gitHostRoutes(admin),
+    ...personalRoutes(),
   ];
   mountRoutes(app, ctx, routes);
 };

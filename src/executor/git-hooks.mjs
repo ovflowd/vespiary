@@ -5,7 +5,7 @@ import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 
 import { gitConfigEnv } from './git.mjs';
 
-/** @import {LaunchSpec, Supervisor} from './types.d.ts' */
+/** @import {ChildExit, LaunchSpec, Supervisor} from './types.d.ts' */
 
 const network = [
   '--share-net',
@@ -91,6 +91,11 @@ const hookSandbox = async (spec, path) => {
   return { sandbox, root, env };
 };
 
+/** @param {ChildExit} exit - How a hook ended
+ * @returns {string|null} What went wrong, if anything */
+const describeEnd = ({ code, signal, spawnError }) =>
+  code === 0 ? null : (spawnError ?? signal ?? `exit code ${code}`);
+
 /**
  * Run in the isolated wrapper before the daemon acquires push credentials.
  * @param {LaunchSpec} spec - Validated job launch
@@ -113,9 +118,11 @@ export const runGitHooks = async (spec, supervisor, log, environment) => {
   const { sandbox, root, env } = profile;
   for (const hook of spec.prePush) {
     const [command, ...args] = hook.command;
-    await log.write(`[pre-push] ${JSON.stringify(hook.command)}\n`);
+    const label = JSON.stringify(hook.command);
+    await log.write(`[pre-push] ${label}\n`);
     const cwd = await realpath(join(spec.cwd, hook.cwd)).catch(() => null);
-    let failed = true;
+    /** @type {string|null} */
+    let problem = 'its folder is not in the worktree';
     if (cwd && !relative(root, cwd).split('/').includes('..')) {
       let expired = false;
       const timer = setTimeout(() => {
@@ -140,14 +147,18 @@ export const runGitHooks = async (spec, supervisor, log, environment) => {
             stdio: ['ignore', log.fd, log.fd],
           }
         );
-        failed = expired || result.code !== 0;
+        problem = expired
+          ? `timed out after ${hook.timeoutSeconds} s`
+          : describeEnd(result);
       } finally {
         clearTimeout(timer);
       }
     }
-    if (failed) {
-      const message = `pre-push ${command} failed (${hook.failure})`;
-      await log.write(`[vespiary] ${message}\n`);
+    if (problem) {
+      const message = `pre-push failed (${hook.failure}, ${problem}): ${label}`;
+      // The full command is above the output. A long one here would take the
+      // place of the output in what the agent gets.
+      await log.write(`[vespiary] ${message.slice(0, 200)}\n`);
       if (hook.failure === 'block' || supervisor.reason !== 'exit') {
         return message;
       }

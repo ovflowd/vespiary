@@ -7,6 +7,7 @@ import {
   RESTART_MAX_DOUBLINGS,
   RESTART_MAX_MS,
 } from './constants.mjs';
+import { PLATFORM_SPECS } from './platforms/index.mjs';
 import { runAfter } from './utils.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -84,68 +85,30 @@ export const canPair = platform =>
   Boolean(platform.pairing && platform.pairingState && platform.logout);
 
 /**
- * Creates the runtime record of a channel that is not started yet.
+ * Creates the runtime record of a channel that is not started yet. One an admin
+ * disconnected stays so when its settings change.
  *
  * @param {ChannelConfig} config - Channel settings
  * @param {number} now - Current time
+ * @param {ChannelRuntime} [replaced] - The channel under its former settings
  * @returns {ChannelRuntime} The stopped runtime
  */
-export const createRuntime = (config, now) => ({
+export const createRuntime = (config, now, replaced) => ({
   id: config.id,
   config,
   platform: null,
+  start: { over: Promise.resolve(), stopped: false },
   fingerprint: fingerprintOf(config),
-  status: { status: 'stopped', detail: null, since: now, account: null },
+  status: replaced?.manualDown
+    ? replaced.status
+    : { status: 'stopped', detail: null, since: now, account: null },
   stats: emptyStats(),
-  manualDown: false,
+  manualDown: replaced?.manualDown ?? false,
   chain: Promise.resolve(),
   forwards: Promise.resolve(),
   restarts: 0,
   restartAt: null,
 });
-
-/**
- * Marks a channel as starting. A stop or a newer start ends this one, also
- * before it has an adapter to stop.
- *
- * @param {ChannelRuntime} runtime - The channel
- * @returns {() => boolean} Whether this start still counts
- */
-export const beginStart = runtime => {
-  const start = Symbol(runtime.id);
-
-  runtime.start = start;
-
-  return () => runtime.start === start;
-};
-
-/**
- * Takes a channel's adapter away and stops it within a bounded wait. A start
- * under way ends.
- *
- * @param {ChannelRuntime} runtime - The channel
- * @param {Logger} log - Hears of an adapter that did not stop
- * @returns {Promise<void>}
- */
-export const stopAdapter = async (runtime, log) => {
-  const { platform } = runtime;
-
-  runtime.platform = null;
-  runtime.start = undefined;
-
-  if (!platform) {
-    return;
-  }
-
-  try {
-    await withTimeout(platform.stop(), PLATFORM_STOP_MS);
-  } catch (error) {
-    log.warn(
-      { err: error, channel: runtime.id },
-      'messaging channel did not stop cleanly'
-    );
-  }
-};
 
 /**
  * How long the supervisor waits before restarting a channel in error: 30 s,
@@ -159,6 +122,42 @@ export const restartDelay = restarts =>
     RESTART_MAX_MS,
     RESTART_BASE_MS * 2 ** Math.min(restarts, RESTART_MAX_DOUBLINGS)
   );
+
+/**
+ * Starts an adapter.
+ *
+ * @param {Platform} platform - The adapter
+ * @param {string} channel - Its channel's id
+ * @param {Logger} log - Hears of a failed start
+ * @returns {Promise<string | null>} Why it failed, if it did
+ */
+export const startAdapter = async (platform, channel, log) => {
+  try {
+    await platform.start();
+
+    return null;
+  } catch (error) {
+    log.error({ err: error, channel }, 'messaging channel failed to start');
+
+    return String(/** @type {Error} */ (error)?.message ?? error);
+  }
+};
+
+/**
+ * Stops an adapter, waiting only so long. A failure is only logged.
+ *
+ * @param {Platform} platform - The adapter
+ * @param {string} channel - Its channel's id
+ * @param {Logger} log - Hears of a stop that failed
+ * @returns {Promise<void>}
+ */
+export const stopAdapter = async (platform, channel, log) => {
+  try {
+    await withTimeout(platform.stop(), PLATFORM_STOP_MS);
+  } catch (error) {
+    log.warn({ err: error, channel }, 'messaging channel did not stop cleanly');
+  }
+};
 
 /**
  * Queues a task on one of a channel's ordered lanes (`chain` for inbound
@@ -258,7 +257,7 @@ export const identitiesOn = async ({ people }, platform) => {
  * @returns {Promise<Record<string, string>>} Plaintext secrets that resolved
  * to a value
  */
-export async function resolveSecrets(services, config) {
+async function resolveSecrets(services, config) {
   /** @type {Record<string, string>} */
   const secrets = {};
 
@@ -277,7 +276,7 @@ export async function resolveSecrets(services, config) {
  * @param {import('#services/types.d.ts').Services} services - Receipts
  * @param {ChannelRuntime} runtime - Connecting channel
  */
-export const channelReady = async ({ kv }, runtime) => {
+const channelReady = async ({ kv }, runtime) => {
   const { platform, id } = runtime.config;
   runtime.awaitingReview = true;
   const ready = await readyForUse(kv, platform, id);
@@ -290,4 +289,42 @@ export const channelReady = async ({ kv }, runtime) => {
     runtime.awaitingReview = false;
   }
   return ready;
+};
+
+/**
+ * Looks up what a channel needs to start.
+ *
+ * @param {import('#services/types.d.ts').Services} services - Receipts and
+ * secrets
+ * @param {ChannelRuntime} runtime - The channel
+ * @returns {Promise<{ secrets: Record<string, string>, blocked: Pick<StatusInfo, 'status' | 'detail' | 'reason'> | null }>}
+ * Its resolved secrets, and the status of a channel that cannot start yet
+ */
+export const prepareStart = async (services, runtime) => {
+  const ready = await channelReady(services, runtime);
+
+  if (!ready) {
+    return {
+      secrets: {},
+      blocked: { status: 'stopped', detail: 'Waiting for terms review' },
+    };
+  }
+
+  const { config } = runtime;
+  const secrets = await resolveSecrets(services, config);
+  const missing = PLATFORM_SPECS[config.platform].secrets.filter(
+    key => !secrets[key]
+  );
+
+  return {
+    secrets,
+    blocked:
+      missing.length > 0
+        ? {
+            status: 'error',
+            detail: `missing secrets: ${missing.join(', ')}`,
+            reason: 'credentials',
+          }
+        : null,
+  };
 };

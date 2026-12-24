@@ -352,14 +352,20 @@ it('keeps what somebody decided before the queue of an earlier release was back'
   // Without a new decision, the earlier ones count.
   await decide('pause');
   await decide('grant');
-  await downgrade(repo);
+  const former = await downgrade(repo);
+  // 0.3 kept the choice in the queue. Now it is a setting of the project,
+  // and a stored one would win over it.
+  const { kv } = t.services;
+  const left = await kv.get('merge.queue', former);
+  await kv.set('merge.queue', former, { ...left, automatic: false });
   await decide('automatic');
   await tick(ctx);
   const back = await readLane(ctx, p);
   assert.equal(back.paused, true);
-  assert.equal(back.automatic, true);
-  // The grant of that release ends: it did not count the review that is off here.
-  assert.equal(back.grant, undefined);
+  assert.ok(back.grant);
+  assert.equal(back.automatic, undefined);
+  const [shown] = await lanes(ctx);
+  assert.equal(shown.automatic, true);
 });
 
 for (const batch of [false, true]) {

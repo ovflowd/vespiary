@@ -8,12 +8,15 @@ import { createBoardService } from './board.mjs';
 import { createCiService } from './ci.mjs';
 import { createEventsLogService } from './events-log.mjs';
 import { createFileRemotesService } from './file-remotes.mjs';
+import { createForwardsService } from './forwards.mjs';
 import { createGitService } from './git.mjs';
+import { createGroupsService } from './groups.mjs';
 import { createIntegrationCacheService } from './integration-cache.mjs';
 import { forgeProviders } from './issues/forge.mjs';
 import { createIssuesService } from './issues/index.mjs';
 import { createJobComments } from './issues/job-comments.mjs';
 import { createJobsService } from './jobs.mjs';
+import { createJoinCodesService } from './join-codes.mjs';
 import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
 import { createLogsService } from './logs.mjs';
@@ -97,6 +100,8 @@ export const createServices = options => {
     nodes: createNodesService(deps),
     tunnelSessions: createTunnelSessions(deps),
     tokens: createTokensService(deps),
+    joinCodes: createJoinCodesService(deps),
+    forwards: createForwardsService(deps),
     terms: createTermsService(deps, { kv, audit }),
     eventsLog: createEventsLogService(deps),
     logs: createLogsService(deps),
@@ -154,7 +159,7 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
       paths,
       log,
     });
-  const issues = createIssuesService({ ...deps, projects, audit, provider });
+  const issues = createIssuesService({ ...deps, ...services, audit, provider });
   const kv = createKvService(deps);
   const approvals = createApprovalsService(
     deps,
@@ -171,6 +176,7 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
     issues,
     audit,
     people,
+    groups: createGroupsService(deps, { people }),
     secrets: secretsService,
     git,
     approvals,

@@ -8,6 +8,8 @@ import { MARKDOWN_LIMITS } from './limits.mjs';
 const aliases = new Map(
   Object.entries({
     js: 'javascript',
+    mjs: 'javascript',
+    cjs: 'javascript',
     jsx: 'javascript',
     ts: 'typescript',
     tsx: 'typescript',
@@ -121,10 +123,16 @@ const highlightCode = async (text, language, signal) => {
 
 /**
  * Keeps a fence readable while its optional grammar is loading.
- * @param {{ text: string, language?: string, wrap?: boolean }} props - Code and display options
- * @returns {import('../../types.d.ts').Markup} The code with its controls
+ * @param {{ text: string, language?: string, wrap?: boolean, tools?: boolean }} props - Code and display options
+ * @returns {import('../../types.d.ts').Markup} The code. Unless `tools` is off,
+ * it has its controls and is a stop for the keyboard, to scroll it
  */
-export const CodeBlock = ({ text, language = '', wrap = false }) => {
+export const CodeBlock = ({
+  text,
+  language = '',
+  wrap = false,
+  tools = true,
+}) => {
   const [wrapLines, setWrapLines] = useState(wrap);
   const [result, setResult] = useState(
     /** @type {{ text: string, language: string, nodes: any[] } | null} */ (
@@ -158,20 +166,24 @@ export const CodeBlock = ({ text, language = '', wrap = false }) => {
   }, [text, language, canonical]);
 
   return html`<div class="md-code">
-    <div class="md-tools">
-      <span>${language || 'Plain text'}</span>
-      <button
-        type="button"
-        class="ghost small"
-        aria-pressed=${wrapLines}
-        onClick=${() => setWrapLines(!wrapLines)}
-      >
-        Wrap lines
-      </button>
-      <${CopyButton} text=${text} label="Copy code" />
-    </div>
+    ${
+      tools
+        ? html`<div class="md-tools">
+            <span>${language || 'Plain text'}</span>
+            <button
+              type="button"
+              class="ghost small"
+              aria-pressed=${wrapLines}
+              onClick=${() => setWrapLines(!wrapLines)}
+            >
+              Wrap lines
+            </button>
+            <${CopyButton} text=${text} label="Copy code" />
+          </div>`
+        : null
+    }
     <pre
-      tabindex="0"
+      tabindex=${tools ? 0 : undefined}
       aria-label="Code"
       class=${classes(wrapLines && 'md-wrap')}
     ><code>${result?.text === text && result.language === language ? result.nodes : text}</code></pre>

@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 
 import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { bearerChallenge, issuerOf } from '#api/auth/oauth/site.mjs';
+import { isPersonToken } from '#api/auth/rights.mjs';
 import { isProjectLimited } from '#api/auth/scope.mjs';
 import { MCP_ROLES } from '#api/constants.mjs';
 import {
@@ -81,8 +82,9 @@ const socketCaller = (request, auth) => {
 };
 
 /**
- * Throws unless the caller may use MCP. A dashboard session whose person is
- * limited to some projects may not: its tools read every project.
+ * Throws unless the caller may use MCP. A person who is limited to some
+ * projects may not: its tools read every project. A person's token only reads
+ * here, whatever its list says, as no tool names a permission yet.
  *
  * @param {FastifyRequest} request - The request
  * @returns {Auth} The caller
@@ -102,6 +104,10 @@ const mcpCaller = request => {
     throw forbidden(
       `${auth.personName ?? 'this person'} is limited to some projects, and MCP reads all of them`
     );
+  }
+
+  if (isPersonToken(auth)) {
+    return { ...auth, role: 'observer' };
   }
 
   return auth.via === 'socket' ? socketCaller(request, auth) : auth;
@@ -126,7 +132,7 @@ const ownerOf = auth => {
   }
 
   return auth.via === 'web'
-    ? `web:${auth.sessionHash}`
+    ? `web:${auth.sessionKey}`
     : `${auth.via}:${auth.role}`;
 };
 
@@ -325,6 +331,7 @@ const openSession = async (deps, { auth, request, reply }) => {
     await ctx.services.audit.record({
       actor: auth.actor,
       actorPersonId: auth.personId,
+      tokenId: auth.tokenId,
       via: 'mcp',
       action: 'mcp.session',
       target: transport.sessionId,

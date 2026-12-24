@@ -216,7 +216,7 @@ it('pauses on a failing base without blaming a member', async () => {
   const alerts = () => t.eventsOf('alert').map(e => e.data);
   const [alert, ...others] = alerts();
   assert.equal(alert.kind, 'merge.paused');
-  assert.match(String(alert.text), /Base checks failed/);
+  assert.match(String(alert.text), /Base checks failed\. Fix the cause, then/);
   assert.deepEqual(others, []);
   repo.hooks.check = async () => 'ok';
   const { ctx, p } = repo;

@@ -2,7 +2,7 @@ import { forbidden, notFound } from '#core/errors.mjs';
 
 import { decode } from './memory-content.mjs';
 /** @import {ServiceDeps,SettingsService} from './types.d.ts' */
-/** @typedef {{actor:string,batch?:{id:string,requested:number},via:string,admin:boolean,projects:string[]|null,person?:string|null,job?:string,sourceJobId?:string,tokenId?:string,proposal?:'agent'|'orchestrator'}} Principal */
+/** @typedef {{actor:string,actorPersonId?:string|null,batch?:{id:string,requested:number},via:string,admin:boolean,projects:string[]|null,person?:string|null,job?:string,sourceJobId?:string,tokenId?:string,proposal?:'agent'|'orchestrator'}} Principal */
 /** @import {Input} from './memory-content.mjs' */
 /** @typedef {ServiceDeps & {settings:SettingsService}} Deps */
 

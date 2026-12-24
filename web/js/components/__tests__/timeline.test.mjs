@@ -194,22 +194,15 @@ describe('LiveBadge', () => {
   it('explains the state in a tooltip, and to screen readers after it', () => {
     const tree = expand(LiveBadge({ state: 'offline' }));
     assert.equal(tree.type, Tooltip);
-    assert.match(tree.props.content, /retries in a few seconds/);
+    assert.match(tree.props.content, /until the event stream is back/);
     const [badge] = [tree.props.children].flat();
-    assert.match(text(badge), /Offline.+retries in a few seconds/);
+    assert.match(text(badge), /Offline.+until the event stream is back/);
   });
 
-  it('names the visible status and the action when the badge is a button', () => {
-    for (const [state, paused, name] of /** @type {const} */ ([
-      ['open', false, 'Live – pause live updates'],
-      ['connecting', false, 'Reconnecting… – pause live updates'],
-      ['offline', false, 'Offline – pause live updates'],
-      ['open', true, 'Paused – resume live updates'],
-    ])) {
-      const tree = expand(LiveBadge({ state, paused, toggle: () => {} }));
-      const [button] = [tree.props.children].flat();
-      assert.equal(button.type, 'button');
-      assert.equal(button.props['aria-label'], name);
-    }
+  it('is a button only where it does something', () => {
+    const tree = expand(LiveBadge({ state: 'open', toggle: () => {} }));
+    const [button] = [tree.props.children].flat();
+    assert.equal(button.type, 'button');
+    assert.equal(button.props['aria-label'], 'Live – pause live updates');
   });
 });

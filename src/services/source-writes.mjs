@@ -51,12 +51,12 @@ const toWrite = row => ({
 /**
  * Appends a `source.updated` event for a write.
  *
- * @param {ServiceDeps} deps - The transactor
+ * @param {Pick<ServiceDeps, 'tx'>} deps - The transactor
  * @param {SourceWrite | { id: string, projectId: string, state: string }}
  * write - The write
  * @returns {Promise<void>}
  */
-const changed = async ({ tx }, write) => {
+export const changed = async ({ tx }, write) => {
   await tx.append(
     'source.updated',
     { kind: 'source-write', id: write.id },

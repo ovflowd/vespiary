@@ -8,7 +8,8 @@ import { isLoopbackAddress } from '#core/net.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 
 import { PRIMARY_TIMEOUT_MS } from './constants.mjs';
-import { TUNNEL_FALLBACK } from './tunnel/client.mjs';
+import { assertOwnForward } from './forward-port.mjs';
+import { TUNNEL_FALLBACK } from './tunnel-client.mjs';
 
 /** @import { PrimaryClient, PrimaryClientOptions } from './types.d.ts' */
 
@@ -131,6 +132,8 @@ export const createPrimaryClient = options => {
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       };
       let response;
+
+      await assertOwnForward(baseUrl);
 
       try {
         response = await doFetch(`${baseUrl}/api/v1${path}`, {

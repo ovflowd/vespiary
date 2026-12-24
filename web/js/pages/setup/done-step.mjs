@@ -6,10 +6,9 @@ import { EnqueueForm } from '../../components/forms/enqueue-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { ErrorNotice } from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
 import { DOCS_URL } from '../../lib/constants.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useProjects } from '../../lib/resources.mjs';
 import { href, navigate } from '../../lib/router.mjs';
 import { WizardAction } from './action.mjs';
 import { STEPS } from './steps.mjs';
@@ -118,23 +117,22 @@ const NextSteps = ({ project, people, onQueue }) =>
   </ul>`;
 
 /**
- * The queue form for the first job, once the projects are loaded.
+ * The queue form for the first job, once the projects are loaded. A later
+ * refresh that fails leaves the form as it is.
  *
- * @param
- * {{ projects: Resource<any>, onClose: () => void }}
- * props - The projects being loaded, and what closes the dialog
+ * @param {{ onClose: () => void }} props - What closes the dialog
  * @returns {Markup} The form, or the load's state
  */
-const FirstJob = ({ projects, onClose }) => {
-  if (projects.error) {
-    return html`<${ErrorNotice}
-      error=${projects.error}
-      retry=${projects.reload}
-    />`;
-  }
+const FirstJob = ({ onClose }) => {
+  const projects = useProjects();
 
   if (!projects.data) {
-    return html`<${SkeletonCard} shape="form" />`;
+    return projects.error
+      ? html`<${ErrorNotice}
+          error=${projects.error}
+          retry=${projects.reload}
+        />`
+      : html`<${SkeletonCard} shape="form" />`;
   }
 
   return html`<${EnqueueForm}
@@ -153,11 +151,6 @@ const FirstJob = ({ projects, onClose }) => {
  */
 export const DoneStep = ({ checks, skipped }) => {
   const [queueing, setQueueing] = useState(false);
-  const projects = useResource(
-    signal =>
-      queueing ? api.get('/projects', { signal }) : Promise.resolve(null),
-    [queueing]
-  );
 
   return html`<div class="stack">
     <${SetupSummary} checks=${checks} skipped=${skipped} />
@@ -183,10 +176,7 @@ export const DoneStep = ({ checks, skipped }) => {
     >
       ${
         queueing
-          ? html`<${FirstJob}
-              projects=${projects}
-              onClose=${() => setQueueing(false)}
-            />`
+          ? html`<${FirstJob} onClose=${() => setQueueing(false)} />`
           : null
       }
     <//>

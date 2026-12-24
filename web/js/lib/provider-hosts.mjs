@@ -180,7 +180,7 @@ export const useProviderStatus = query =>
  * @param {string} id - Provider
  * @returns {boolean} Whether this host can run the provider
  */
-const canRun = (node, id) => {
+export const canRun = (node, id) => {
   if (!runsAgents(node)) {
     return false;
   }

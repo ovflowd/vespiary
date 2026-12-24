@@ -56,6 +56,15 @@ export const sectionPath = section =>
   section === 'all' ? '/integrations' : `/integrations/${section}`;
 
 /**
+ * The dashboard path of one integration's own page.
+ *
+ * @param {{ group: string, ref: string }} item - Its group, and its id there
+ * @returns {string} Such as `/integrations/chat/team`
+ */
+export const integrationPath = ({ group, ref }) =>
+  `${sectionPath(sectionOf(group))}/${encodeURIComponent(ref)}`;
+
+/**
  * The users of an integration, by kind and name.
  *
  * @param {{ kind: string, name: string }[]} users - The users

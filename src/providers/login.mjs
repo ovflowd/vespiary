@@ -5,7 +5,8 @@ import { runsProviderJobs } from '#services/nodes.mjs';
 import { accountHome } from './accounts.mjs';
 
 /** @import { Account } from '#services/types.d.ts' */
-/** @import { LoginOptions, LoginStatus } from './types.d.ts' */
+/** @import { LoginOptions } from './login-types.d.ts' */
+/** @import { LoginStatus } from './types.d.ts' */
 
 /**
  * Whether a directory exists, so a login account set up on another node is

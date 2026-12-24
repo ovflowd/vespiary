@@ -33,6 +33,7 @@ describe('tokens service', () => {
       role: 'observer',
       label: 'ci',
       scope: null,
+      expiresAt: null,
     });
     const listed = await t.services.tokens.list();
     assert.equal(

@@ -402,7 +402,7 @@ describe('satellite cluster API', () => {
     );
   });
 
-  it('keeps the platform a node token first joined with, even after nodes rm', async () => {
+  it('keeps the platform a node token first joined with, until nodes rm ends the token', async () => {
     const created = await primary.services.tokens.create({
       label: 'sat-mac',
       role: 'node',
@@ -444,14 +444,11 @@ describe('satellite cluster API', () => {
         data: {
           platform: 'linux',
           reason:
-            'node n_satmac joined as darwin, not linux: to move it to another platform, revoke its node token, remove it (vespiary nodes rm n_satmac) and join with a new token',
+            'node n_satmac joined as darwin, not linux: to move it to another platform, remove it (vespiary nodes rm n_satmac) and join with a new token',
         },
       }
     );
 
-    // A job on the Mac read the token, and an admin removed the node.
-    await primary.services.nodes.remove('n_satmac', { by: 'admin' });
-    await rejectsWith(client.join({ ...mac, platform: 'linux' }), 'E_CONFLICT');
     const silent = await client.join(mac);
     assert.equal(
       silent.node.platform,
@@ -461,8 +458,8 @@ describe('satellite cluster API', () => {
     const again = await client.lease({ capacity: 1 });
     assert.equal(again, null, 'the Mac still gets no claude job');
 
-    // Moving the node: revoke its token, remove it, join with a new token.
-    // Until the node is removed, a new token takes its platform.
+    // Moving the node: remove it, join with a new token. Until the node is
+    // removed, a new token takes its platform.
     await primary.services.tokens.revoke(created.id);
     const movedToken = await nodeToken('sat-moved');
     const moved = createRemoteQueueClient({

@@ -6,11 +6,14 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
+import { MINUTE_MS } from '#core/constants.mjs';
+import { call, connect, ok } from '#mcp/__tests__/fixtures/client.mjs';
 import { createMcpModule } from '#mcp/index.mjs';
 import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
+import { ageSessions } from '#test/sessions.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../../../constants.mjs';
 import { OAUTH_SWEEP_MS } from '../constants.mjs';
@@ -757,6 +760,60 @@ describe('OAuth for /mcp', () => {
       decision: 'deny',
     });
     assert.equal(denied.searchParams.get('error'), 'access_denied');
+  });
+
+  it('connects no client on a passkey used too long ago, and goes on once it was used again', async () => {
+    // From an address of its own: the others use up the limit of this one.
+    const registered = await d.daemon.server.app.inject({
+      method: 'POST',
+      url: '/oauth/register',
+      remoteAddress: '203.0.113.77',
+      payload: {
+        client_name: 'Late Client',
+        redirect_uris: [REDIRECT],
+        token_endpoint_auth_method: 'none',
+      },
+    });
+    const body = registered.json();
+    const url = authorizeUrl(body.client_id);
+    const fresh = await fetch(url, { headers: { cookie } });
+    const html = await fresh.text();
+    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
+    /** @param {string} decision - What the person answers */
+    const answer = decision =>
+      d.httpFetch('/oauth/authorize', {
+        method: 'POST',
+        redirect: 'manual',
+        ...form({ request: id, decision, role: 'admin' }),
+        headers: { ...form({}).headers, cookie, origin: d.url },
+      });
+
+    await ageSessions(d, 11 * MINUTE_MS);
+    const page = await fetch(url, { headers: { cookie } });
+    const shown = await page.text();
+    assert.match(shown, /Confirm with your passkey/);
+    assert.match(shown, /href="\/#\/confirm"/);
+    assert.doesNotMatch(shown, /name="request"/, 'no consent form yet');
+    const late = await answer('approve');
+    assert.equal(late.status, 200);
+    const told = await late.text();
+    assert.match(told, /approve again/);
+    const [granted] = await d.services.audit.list({
+      action: 'oauth.authorize',
+      limit: 1,
+    });
+    assert.notEqual(granted?.target, body.client_id);
+
+    // The confirmation gives the session a new id.
+    const [owner] = await d.services.people.withRoles(['owner']);
+    const renewed = await d.services.webSessions.confirm(
+      cookie.split('=')[1] ?? '',
+      { personId: owner?.id ?? '', ttlMs: 60 * MINUTE_MS }
+    );
+    cookie = `${SESSION_COOKIE_INSECURE}=${renewed?.sessionId}`;
+    const approved = await answer('approve');
+    assert.equal(approved.status, 302, 'the same page still answers');
+    await approved.body?.cancel();
   });
 
   it('removes a client and every token it holds', async () => {

@@ -6,6 +6,8 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
+import { MAX_OPEN_ASKS } from '#services/constants.mjs';
+
 /** @import {Services} from '#services/types.d.ts' */
 /** @import {Server} from '#services/catalog/hub-index.mjs' */
 
@@ -17,6 +19,27 @@ const call = z.strictObject({
 /** @typedef {z.infer<typeof call>} Call */
 /** @typedef {{server:Server,revision:string}} Declaration */
 
+/** Wait less than a minute, since the agent does too.
+ * @param {Services} services - Daemon services
+ * @param {string} jobId - Fixed by the executor
+ * @param {Record<string,unknown>&{server:string,tool:string,policy:string}} detail - The call */
+async function askOwner(services, jobId, detail) {
+  const { server, tool, policy } = detail;
+  const approval = await services.approvals.create(
+    {
+      kind: 'mcp-server',
+      jobId,
+      requestedBy: jobId,
+      summary: `Allow ${server}.${tool} ${policy === 'once' ? 'for this job' : 'this time'}? Review untrusted arguments.`,
+      detail,
+      timeoutSec: 50,
+    },
+    { system: true }
+  );
+  const { state } = await services.approvals.waitFor(approval.id, 50000);
+  return state;
+}
+
 /** Bind remembered decisions to this job and the approved declaration.
  * @param {Services} services - Daemon services
  * @param {string} jobId - Fixed by the executor
@@ -24,6 +47,7 @@ const call = z.strictObject({
 export function toolGate(services, jobId, servers) {
   /** @type {Map<string,Promise<boolean>>} */
   const pending = new Map();
+  let waiting = 0;
   /** @param {Call} request - Untrusted bridge input */
   return async request => {
     const entry = servers.find(s => s.server.name === request.server);
@@ -44,27 +68,23 @@ export function toolGate(services, jobId, servers) {
             return saved;
           }
         }
-        const approval = await services.approvals.create(
-          {
-            kind: 'mcp-server',
-            jobId,
-            requestedBy: jobId,
-            summary: `Allow ${request.server}.${tool.name} ${policy === 'once' ? 'for this job' : 'this time'}? Review untrusted arguments.`,
-            detail: {
-              server: request.server,
-              tool: tool.name,
-              description: tool.description,
-              arguments: request.arguments ?? {},
-              policy,
-              revision: entry.revision,
-            },
-            timeoutSec: 50,
-          },
-          { system: true }
-        );
-        const result = await services.approvals.waitFor(approval.id, 50000);
-        const approved = result.state === 'approved';
-        if (policy === 'once' && (approved || result.state === 'denied')) {
+        // Vespiary files these, so `approvals.create` does not count them.
+        if (waiting >= MAX_OPEN_ASKS) {
+          return false;
+        }
+        waiting += 1;
+        const state = await askOwner(services, jobId, {
+          server: request.server,
+          tool: tool.name,
+          description: tool.description,
+          arguments: request.arguments ?? {},
+          policy,
+          revision: entry.revision,
+        }).finally(() => {
+          waiting -= 1;
+        });
+        const approved = state === 'approved';
+        if (policy === 'once' && (approved || state === 'denied')) {
           await services.kv.set('catalog-decisions', key, approved);
         }
         return approved;

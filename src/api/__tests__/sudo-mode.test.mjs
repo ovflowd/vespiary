@@ -1,0 +1,2205 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+
+import { MINUTE_MS } from '#core/constants.mjs';
+import { proposeChecks } from '#git/check-proposal.mjs';
+import { landingDecision } from '#git/landing-decision.mjs';
+import { readLane, saveLane } from '#git/queue-state.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+import { routesOnly } from '#test/routes-only.mjs';
+import { ageSessions, withStore } from '#test/sessions.mjs';
+
+import { createAuthenticator } from '../auth/__tests__/fixtures/authenticator.mjs';
+import { createBrowser } from '../auth/__tests__/fixtures/browser.mjs';
+
+/** @import { Entry } from '#git/merge.mjs' */
+/** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { SoftAuthenticator } from '../auth/__tests__/fixtures/authenticator.mjs' */
+/** @import { TestBrowser } from '../auth/__tests__/fixtures/browser.mjs' */
+
+/** @typedef {{ status: number, body: any }} Answer */
+/** @typedef {{ route: string, sentence?: string | RegExp, path?: string, body?: unknown, terms?: string, token?: boolean, elsewhere?: RegExp, landing?: boolean }} Case */
+
+/** @type {TestDaemon} */
+let d;
+/** The first owner, who sets the instance up. */
+const olive = { passkey: createAuthenticator(), id: '' };
+/** A second owner, whose passkey is not Olive's. */
+const nora = { passkey: createAuthenticator(), id: '' };
+/** @type {TestBrowser} */
+let browser;
+/** A token from before tokens belonged to somebody. */
+let adminToken = '';
+/** One of Olive's, with everything an owner can do. */
+let ownToken = '';
+
+/**
+ * Registers a passkey, which signs the browser in.
+ *
+ * @param {TestBrowser} target - The browser
+ * @param {SoftAuthenticator} passkey - The passkey
+ * @param {Record<string, unknown>} body - What allows it
+ * @returns {Promise<Answer>} The answer
+ */
+const register = async (target, passkey, body) => {
+  const begun = await target.json('/api/v1/auth/register/options', { body });
+  assert.equal(begun.status, 200, JSON.stringify(begun.body));
+  const response = passkey.register(begun.body.options, target.origin);
+
+  return target.json('/api/v1/auth/register/verify', {
+    body: { ceremonyId: begun.body.ceremonyId, response },
+  });
+};
+
+/**
+ * Signs a browser in with a passkey.
+ *
+ * @param {TestBrowser} target - The browser
+ * @param {SoftAuthenticator} passkey - The passkey
+ * @returns {Promise<void>}
+ */
+const signIn = async (target, passkey) => {
+  const begun = await target.json('/api/v1/auth/login/options', { body: {} });
+  const response = passkey.assert(begun.body.options, target.origin);
+  const answer = await target.json('/api/v1/auth/login/verify', {
+    body: { ceremonyId: begun.body.ceremonyId, response },
+  });
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+};
+
+/**
+ * Confirms with a passkey in a session, as the dashboard's prompt does.
+ *
+ * @param {TestBrowser} target - The browser
+ * @param {SoftAuthenticator} passkey - The passkey
+ * @returns {Promise<Answer>} The answer
+ */
+const confirm = async (target, passkey) => {
+  const begun = await target.json('/api/v1/auth/login/options', {
+    body: { confirm: true },
+  });
+  assert.equal(begun.status, 200, JSON.stringify(begun.body));
+  const response = passkey.assert(begun.body.options, target.origin);
+
+  return target.json('/api/v1/auth/login/verify', {
+    body: { ceremonyId: begun.body.ceremonyId, response, confirm: true },
+  });
+};
+
+/**
+ * Makes every session's last confirmation this old.
+ *
+ * @param {number} ms - Its age
+ * @returns {Promise<void>}
+ */
+const age = ms => ageSessions(d, ms);
+
+/**
+ * Stores a section as a newer version might have left it.
+ *
+ * @param {string} section - The section
+ * @param {Record<string, unknown>} fields - What it saved, on top of the
+ * defaults
+ * @returns {Promise<void>}
+ */
+const storeUnreadable = async (section, fields) => {
+  const { settings } = d.services;
+  const defaults = Object.entries(settings.defaults());
+  const value = Object.fromEntries(defaults)[section];
+  await withStore(d, store =>
+    store.run(
+      `INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, 7, 1)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      [section, JSON.stringify({ ...value, ...fields })]
+    )
+  );
+  settings.invalidate();
+};
+
+/** Tables the daemon itself writes to while nothing is asked of it. */
+const VOLATILE = new Set(['nodes', 'samples', 'web_sessions', 'leases']);
+
+/**
+ * Everything the database holds, to prove that a refusal changed nothing.
+ *
+ * @returns {Promise<Record<string, unknown[]>>} The rows by table
+ */
+const snapshot = () =>
+  withStore(d, async store => {
+    const tables = await store.all(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%'"
+    );
+    /** @type {Record<string, unknown[]>} */
+    const rows = {};
+
+    for (const { name } of tables) {
+      if (!VOLATILE.has(name)) {
+        rows[name] = await store.all(`SELECT * FROM "${name}"`);
+      }
+    }
+
+    return rows;
+  });
+
+/**
+ * Calls the API with a full-power token.
+ *
+ * @param {string} method - HTTP method
+ * @param {string} path - Path below /api/v1
+ * @param {unknown} [body] - The JSON body
+ * @returns {Promise<Answer>} The answer
+ */
+const byToken = (method, path, body) =>
+  withToken(adminToken, method, path, body);
+
+/**
+ * Calls the API with a token.
+ *
+ * @param {string} token - The token
+ * @param {string} method - HTTP method
+ * @param {string} path - Path below /api/v1
+ * @param {unknown} [body] - The JSON body
+ * @returns {Promise<Answer>} The answer
+ */
+const withToken = async (token, method, path, body) => {
+  const response = await d.httpFetch(`/api/v1${path}`, {
+    method,
+    token,
+    ...(body !== undefined && {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  });
+  const text = await response.text();
+  const json = (response.headers.get('content-type') ?? '').includes('json');
+
+  return {
+    status: response.status,
+    body: json && text ? JSON.parse(text) : text,
+  };
+};
+
+/**
+ * Sends a request over the socket.
+ *
+ * @param {string} method - HTTP method
+ * @param {string} path - Path below /api/v1
+ * @param {unknown} [body] - The JSON body
+ * @returns {Promise<Answer>} The status, and the answer as text
+ */
+const bySocket = async (method, path, body) => {
+  const response = await d.adminFetch(`/api/v1${path}`, { method, body });
+  const text = await response.text();
+
+  return { status: response.status, body: text };
+};
+
+/**
+ * Asserts an answer asks for the passkey, with this sentence.
+ *
+ * @param {Answer} answer - The answer
+ * @param {string | RegExp} [sentence] - What it must say would happen
+ * @returns {void}
+ */
+const asks = (answer, sentence) => {
+  assert.equal(answer.status, 403, JSON.stringify(answer.body));
+  assert.equal(
+    answer.body.error.code,
+    'E_CONFIRM',
+    JSON.stringify(answer.body)
+  );
+
+  if (typeof sentence === 'string') {
+    assert.equal(answer.body.error.message, sentence);
+  } else if (sentence) {
+    assert.match(answer.body.error.message, sentence);
+  }
+};
+
+/**
+ * Whether an answer asks for the passkey.
+ *
+ * @param {Answer} answer - The answer
+ * @returns {boolean} True when it does
+ */
+const isAsking = answer => answer.body?.error?.code === 'E_CONFIRM';
+
+/** How a landing is refused: by its own rule, never with a second prompt. */
+const NO_LANDING =
+  /^(Sign in again with an owner passkey to authorize landing|Only an owner can approve landing, on the dashboard with a passkey\.)$/;
+
+/**
+ * Asserts an answer refuses a landing by the rule of landings. Many at once
+ * are each skipped with it.
+ *
+ * @param {Answer} answer - The answer
+ * @param {string} route - The route, for the message
+ * @returns {void}
+ */
+const refusesLanding = (answer, route) => {
+  const text = `${route}: ${JSON.stringify(answer.body)}`;
+
+  if (answer.body.skipped) {
+    assert.deepEqual(answer.body.decided, [], text);
+    const skipped = /** @type {{ id: string, reason: string }[]} */ (
+      answer.body.skipped
+    );
+    // One id of the cases names no approval at all.
+    const found = skipped.filter(one => one.id !== 'a_missing');
+    assert.ok(found.length > 0, text);
+    for (const one of found) {
+      assert.match(one.reason, NO_LANDING, text);
+    }
+
+    return;
+  }
+
+  assert.equal(answer.status, 403, text);
+  assert.equal(answer.body.error.code, 'E_FORBIDDEN', text);
+  assert.match(answer.body.error.message, NO_LANDING, text);
+};
+
+before(async () => {
+  d = await startTestDaemon({ modules: routesOnly() });
+  browser = createBrowser(d.url);
+  const code = await d.services.webSessions.createSetupCode();
+  const first = await register(browser, olive.passkey, {
+    label: 'laptop',
+    setupCode: code?.code,
+    person: { name: 'Olive' },
+  });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const person = await d.services.people.get('Olive');
+  olive.id = person.id;
+
+  const other = await d.services.people.create({
+    name: 'Nora',
+    roles: ['owner'],
+  });
+  nora.id = other.id;
+  const invite = await d.services.webSessions.inviteFor({ person: 'Nora' });
+  const second = await register(createBrowser(d.url), nora.passkey, {
+    label: 'phone',
+    invite: invite.code,
+  });
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+
+  const token = await d.services.tokens.create({ label: 'old', role: 'admin' });
+  adminToken = token.token;
+  const own = await d.services.tokens.createFor({
+    personId: olive.id,
+    label: 'own',
+    permissions: ['owner'],
+  });
+  ownToken = own.token;
+  await seed();
+});
+
+after(() => d.stop());
+
+/** Ids of what the cases change, by name. */
+const ids = /** @type {Record<string, string>} */ ({});
+
+/** The option of a landing decision that lands. */
+const LAND = 'Land tested commit';
+
+/** The option of a proposal that adds its checks. */
+const ADD = 'Add checks';
+
+/**
+ * A reviewed job whose checks passed, waiting for somebody to let it land on
+ * a branch of its own project.
+ *
+ * @param {string} title - The job's title
+ * @returns {Promise<{ job: string, decision: string }>} The job, and the
+ * decision that lands it
+ */
+const testedCandidate = async title => {
+  const { ctx } = d.daemon;
+  const { projects, queue } = d.services;
+  const project = await projects.create({
+    name: title.toLowerCase().replaceAll(' ', '-'),
+    sourceKind: 'git',
+    source: 'https://example.test/owner/demo.git',
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: { mergeQueue: { enabled: true } },
+  });
+  const job = await queue.enqueue(
+    { project: project.id, title, prompt: 'Do it.' },
+    { by: 'token:script' }
+  );
+  const stored = await readLane(ctx, project);
+  /** @type {Entry} */
+  const entry = {
+    id: job.id,
+    head: 'a'.repeat(40),
+    candidate: 'b'.repeat(40),
+    checkedHead: 'b'.repeat(40),
+    checkedBase: 'c'.repeat(40),
+    base: 'c'.repeat(40),
+    reviewedAt: Date.now(),
+    review: 'review',
+    priority: 0,
+    depends: [],
+    state: 'needs decision',
+    requester: 'token:script',
+    author: 'token:script',
+  };
+  const lane = { ...stored, entries: [entry] };
+  await landingDecision(ctx, lane, entry);
+  await saveLane(ctx, stored, lane);
+
+  return { job: job.id, decision: entry.decisionRef ?? '' };
+};
+
+/**
+ * Adds what the cases change.
+ *
+ * @returns {Promise<void>}
+ */
+const seed = async () => {
+  const { people, projects, git, secrets, approvals } = d.services;
+  const bob = await people.create({ name: 'Bob', roles: ['member'] });
+  const web = await projects.create({
+    name: 'web',
+    sourceKind: 'git',
+    source: 'https://github.com/example/web.git',
+    defaultBranch: 'main',
+  });
+  const reviewers = await d.services.groups.create({
+    name: 'Reviewers',
+    permissions: ['approve'],
+  });
+  const rita = await people.create({
+    name: 'Rita',
+    groups: [
+      { group: 'read', projects: null },
+      { group: reviewers.id, projects: [web.id] },
+    ],
+  });
+  await mkdir(join(d.home, 'folder'));
+  const local = await projects.create({
+    name: 'local',
+    sourceKind: 'path',
+    source: join(d.home, 'folder'),
+  });
+  const account = await git.createAccount(
+    /** @type {any} */ ({
+      label: 'Work',
+      host: 'git.example.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'not-a-real-token',
+    })
+  );
+  // A plain Git host: nothing is asked of it, and no CLI signs in there.
+  const plain = /** @type {any} */ ({
+    label: 'Own',
+    host: 'git.example.net',
+    hostType: 'generic',
+    method: 'token',
+    secret: 'not-a-real-token',
+  });
+  await git.createAccount(plain);
+  const own = await git.of(olive.id).createAccount(plain);
+  const profile = await git.createProfile(
+    /** @type {any} */ ({
+      name: 'Work',
+      userName: 'Olive',
+      userEmail: 'olive@example.com',
+      signing: 'none',
+    })
+  );
+  const signing = await git.createProfile(
+    /** @type {any} */ ({
+      name: 'Signing',
+      userName: 'Olive',
+      userEmail: 'olive@example.com',
+      signing: 'ssh',
+      publicKey: 'ssh-ed25519 AAAA',
+      secret: 'not-a-real-key',
+    })
+  );
+  const secret = await secrets.create({ label: 'npm', value: 'hidden' });
+  const pool = await d.services.runners.addPool(
+    /** @type {any} */ ({
+      node: d.daemon.ctx.nodeId,
+      kind: 'claude',
+      name: 'build',
+      instances: 1,
+      secret: 'pool-secret',
+    })
+  );
+  await d.services.settings.update('messaging', {
+    channels: [
+      { id: 'telegram', platform: 'telegram', secrets: { botToken: 'x' } },
+      { id: 'whatsapp', platform: 'whatsapp' },
+    ],
+  });
+  const server = await approvals.create(
+    {
+      kind: 'mcp-server',
+      summary: 'Allow MCP server github? Review it.',
+      detail: { revision: 'r', server: { name: 'github' } },
+      requestedBy: 'catalog',
+    },
+    { system: true }
+  );
+  const gate = await approvals.create({
+    kind: 'gate.owner',
+    summary: `Vespiary administration: ${ADMINISTRATION}`,
+    detail: { command: ADMINISTRATION },
+    requestedBy: 'token:orchestrator',
+  });
+  const upgrade = await approvals.create(
+    {
+      kind: 'updates.system',
+      summary: 'Upgrade 2 packages',
+      requestedBy: 'cli',
+    },
+    { system: true }
+  );
+  const rule = await approvals.saveRule(
+    { id: olive.id, via: 'web' },
+    {
+      kind: 'reviewer-failed',
+      projectIds: [web.id],
+      maxRounds: 2,
+      expiresAt: Date.UTC(2099, 0, 1),
+    }
+  );
+  const escalation = await approvals.create(
+    { kind: 'approval', summary: 'Stuck', requestedBy: 'review-autopilot' },
+    { system: true }
+  );
+  const checks = await proposeChecks(
+    d.daemon.ctx,
+    web,
+    {
+      commands: [
+        ['npm', 'test'],
+        ['npm', 'run', 'lint'],
+      ],
+      setup: 'npm ci',
+      source: 'AGENTS.md:12',
+    },
+    { by: 'token:job' }
+  );
+  const login = await testedCandidate('Fix the login');
+  const logout = await testedCandidate('Fix the logout');
+  Object.assign(ids, {
+    rule: rule.id,
+    escalation: escalation.ref,
+    checks: checks.ref,
+    job: login.job,
+    landing: login.decision,
+    landingToo: logout.decision,
+    bob: bob.id,
+    rita: rita.id,
+    reviewers: reviewers.id,
+    web: web.id,
+    local: local.id,
+    account: account.id,
+    own: own.id,
+    profile: profile.id,
+    signing: signing.id,
+    secret: secret.id,
+    pool: pool.id,
+    server: server.ref,
+    gate: gate.ref,
+    upgrade: upgrade.ref,
+  });
+};
+
+/** What a token hears of what is a person's alone. */
+const ALONE = /only the person themselves can do this/;
+
+/** What the orchestrator asks to run, as the gate files it. */
+const ADMINISTRATION = 'vespiary people add Eve --role owner';
+
+/** An MCP server as the catalog takes it. */
+const SERVER = {
+  name: 'github',
+  description: 'Issues',
+  publisher: 'example',
+  version: '1.0.0',
+  tags: [],
+  global: true,
+  projects: {},
+  jobs: {},
+  tools: [{ name: 'search', description: 'Searches' }],
+  transport: 'http',
+  url: 'https://mcp.example.com/',
+};
+
+const CHECKSUM = 'a'.repeat(64);
+
+/**
+ * One request for every way each route of the list is used, with the sentence
+ * the prompt must show. `token` says whether a full-power token may do it.
+ *
+ * @returns {Case[]} The cases
+ */
+const cases = () => [
+  // Who may do what.
+  {
+    route: 'POST /api/v1/people',
+    body: { name: 'Carl', roles: ['owner'] },
+    sentence: 'Add Carl as an owner',
+  },
+  {
+    route: 'POST /api/v1/people',
+    body: { name: 'Carl' },
+    sentence: 'Add Carl as a member',
+  },
+  {
+    route: 'POST /api/v1/people',
+    body: {
+      name: 'Eve',
+      roles: ['observer'],
+      permissions: { actions: ['approve'] },
+    },
+    sentence:
+      'Add Eve as an observer who may decide approvals in every project',
+  },
+  {
+    route: 'POST /api/v1/people',
+    body: {
+      name: 'Frank',
+      groups: [
+        { group: 'read', projects: null },
+        { group: 'reviewers', projects: ['web'] },
+      ],
+      identities: { telegram: ['4712'] },
+    },
+    sentence:
+      'Add Frank, who may talk to the orchestrator in every project (group “Read”) and decide approvals in web (group “Reviewers”), reachable as 4712 on Telegram',
+  },
+  {
+    route: 'POST /api/v1/people',
+    body: { name: 'Gina', groups: [{ group: 'owner', projects: null }] },
+    sentence: 'Add Gina as an owner',
+  },
+  {
+    route: 'POST /api/v1/people',
+    body: { name: 'Hal', groups: [] },
+    sentence: 'Add Hal, who may do nothing',
+  },
+  {
+    route: 'PATCH /api/v1/people/:id',
+    path: `/people/${ids.bob}`,
+    body: { roles: ['owner'] },
+    sentence: 'Make Bob an owner',
+  },
+  {
+    route: 'PATCH /api/v1/people/:id',
+    path: `/people/${ids.bob}`,
+    body: { permissions: { actions: ['ask', 'approve'], projects: ['web'] } },
+    sentence: 'Let Bob talk to the orchestrator and decide approvals in web',
+  },
+  // Rita reads everything already, and approves in web.
+  {
+    route: 'PATCH /api/v1/people/:id',
+    path: `/people/${ids.rita}`,
+    body: {
+      groups: [
+        { group: 'Read', projects: null },
+        { group: 'Reviewers', projects: ['web', 'local'] },
+      ],
+    },
+    sentence: 'Let Rita decide approvals in local (group “Reviewers”)',
+  },
+  {
+    route: 'PATCH /api/v1/people/:id',
+    path: `/people/${ids.rita}`,
+    body: { groups: [{ group: 'owner', projects: null }] },
+    sentence: 'Make Rita an owner',
+  },
+  {
+    route: 'PATCH /api/v1/people/:id',
+    path: `/people/${ids.rita}`,
+    body: { roles: ['member'] },
+    sentence: 'Make Rita a member',
+  },
+  {
+    route: 'POST /api/v1/groups',
+    body: { name: 'Runners', permissions: ['queue', 'ask', 'ask'] },
+    sentence:
+      'Make the group “Runners”, whose members may talk to the orchestrator and change the queue',
+  },
+  {
+    route: 'POST /api/v1/groups',
+    body: { name: 'Guests', permissions: [] },
+    sentence: 'Make the group “Guests”, whose members may only look',
+  },
+  {
+    route: 'PATCH /api/v1/groups/:id',
+    path: `/groups/${ids.reviewers}`,
+    body: { permissions: ['approve', 'queue'] },
+    sentence: 'Let Rita change the queue (group “Reviewers”)',
+  },
+  // Ways in, and what speaks in one's name.
+  {
+    route: 'PATCH /api/v1/people/:id',
+    path: `/people/${ids.bob}`,
+    body: { identities: { telegram: ['4711'] } },
+    sentence: 'Connect 4711 on Telegram to Bob',
+  },
+  {
+    route: 'POST /api/v1/people/:id/identities',
+    path: `/people/${ids.bob}/identities`,
+    body: { platform: 'telegram', id: '4711' },
+    sentence: 'Connect 4711 on Telegram to Bob',
+  },
+  {
+    route: 'POST /api/v1/people/:id/link-code',
+    path: `/people/${ids.bob}/link-code`,
+    body: {},
+    sentence: 'Make a code that connects a chat account to Bob',
+  },
+  {
+    route: 'POST /api/v1/auth/invites',
+    path: '/auth/invites',
+    body: { person: 'Bob' },
+    sentence: 'Make a sign-in link for Bob',
+  },
+  {
+    route: 'POST /api/v1/auth/invites',
+    path: '/auth/invites',
+    body: { person: { name: 'Dora', roles: ['owner'] } },
+    sentence: 'Add Dora as an owner and make a sign-in link for them',
+  },
+  {
+    route: 'POST /api/v1/auth/invites',
+    path: '/auth/invites',
+    body: { person: { name: 'Ida' } },
+    sentence: 'Add Ida as a member and make a sign-in link for them',
+  },
+  {
+    route: 'POST /api/v1/auth/setup-code',
+    path: '/auth/setup-code',
+    body: {},
+    sentence: 'Make the code that sets up the first owner',
+    elsewhere: /run `vespiary setup-code` on the server/,
+  },
+  {
+    route: 'POST /api/v1/auth/register/options',
+    path: '/auth/register/options',
+    body: { label: 'tablet', person: 'Olive' },
+    sentence: 'Add a passkey for Olive',
+  },
+  {
+    route: 'PATCH /api/v1/auth/passkeys/:id',
+    path: `/auth/passkeys/${encodeURIComponent(nora.passkey.id)}`,
+    body: { person: 'Bob' },
+    sentence: 'Move the passkey “phone” from Nora to Bob',
+  },
+  {
+    route: 'POST /api/v1/git/accounts',
+    path: '/git/accounts',
+    terms: 'github',
+    body: {
+      label: 'Home',
+      host: 'github.com',
+      method: 'token',
+      secret: 'not-a-real-token',
+    },
+    sentence: 'Add the Git account “Home” on github.com',
+    elsewhere:
+      /under Integrations: https:\/\/hive\.example\/#\/integrations\/git$/,
+  },
+  {
+    route: 'PATCH /api/v1/git/accounts/:id',
+    path: `/git/accounts/${ids.account}`,
+    body: { secret: 'another-token' },
+    sentence: 'Replace the credential of the Git account “Work”',
+  },
+  {
+    route: 'PATCH /api/v1/git/accounts/:id/permissions',
+    path: `/git/accounts/${ids.account}/permissions`,
+    body: { token: 'another-token', selection: { code: 'read' } },
+    sentence: 'Replace the credential of the Git account “Work”',
+  },
+  {
+    route: 'POST /api/v1/git/device',
+    path: '/git/device',
+    terms: 'github',
+    body: { label: 'Home', host: 'github.com', clientId: 'abc' },
+    sentence: 'Add the Git account “Home” on github.com',
+  },
+  {
+    route: 'POST /api/v1/git/device',
+    path: '/git/device',
+    terms: 'github',
+    body: {
+      label: 'Work',
+      host: 'github.com',
+      clientId: 'abc',
+      accountId: ids.account,
+    },
+    sentence: 'Replace the credential of the Git account “Work”',
+  },
+  {
+    route: 'POST /api/v1/git/hosts/oauth',
+    path: '/git/hosts/oauth',
+    terms: 'gitea',
+    body: {
+      baseUrl: 'https://git.example.org',
+      label: 'Club',
+      clientId: 'abc',
+      selection: { code: 'read' },
+    },
+    sentence: 'Add the Git account “Club” on git.example.org',
+  },
+  // The same for oneself, which only a session of one's own can.
+  {
+    route: 'POST /api/v1/auth/profile/git/accounts',
+    terms: 'github',
+    body: { label: 'Mine', host: 'github.com', method: 'ssh' },
+    sentence: 'Connect your own Git account “Mine” on github.com',
+    elsewhere: ALONE,
+  },
+  {
+    route: 'POST /api/v1/auth/profile/git/device',
+    terms: 'git',
+    body: { label: 'Mine', host: 'git.example.net' },
+    sentence: 'Connect your own Git account “Mine” on git.example.net',
+    elsewhere: ALONE,
+  },
+  {
+    route: 'PATCH /api/v1/auth/profile/git/accounts/:id',
+    path: `/auth/profile/git/accounts/${ids.own}`,
+    body: { token: 'another-token' },
+    sentence: 'Renew the token of your own Git account “Own”',
+    elsewhere: ALONE,
+  },
+  {
+    route: 'POST /api/v1/git/profiles',
+    path: '/git/profiles',
+    body: {
+      name: 'Home',
+      userName: 'Olive',
+      userEmail: 'olive@example.com',
+      signing: 'ssh',
+      generate: true,
+    },
+    sentence: 'Add a signing key to the Git profile “Home”',
+  },
+  {
+    route: 'PATCH /api/v1/git/profiles/:id',
+    path: `/git/profiles/${ids.profile}`,
+    body: { signing: 'ssh', generate: true },
+    sentence: 'Add a signing key to the Git profile “Work”',
+  },
+  // Another key for a profile that signs already.
+  ...['privateKey', 'publicKey'].map(field => ({
+    route: 'PATCH /api/v1/git/profiles/:id',
+    path: `/git/profiles/${ids.signing}`,
+    body: { [field]: 'ssh-ed25519 AAAA' },
+    sentence: 'Add a signing key to the Git profile “Signing”',
+  })),
+  // Tokens and MCP clients.
+  {
+    route: 'POST /api/v1/tokens',
+    body: { label: 'home-assistant', permissions: ['approve'] },
+    sentence: 'Make a token for “home-assistant” that may decide approvals',
+  },
+  // Landing keeps its own rule, one per passkey sign-in of the last five
+  // minutes, and is asked about nowhere else.
+  {
+    route: 'POST /api/v1/merge-queue',
+    body: { action: 'grant', id: ids.web, base: 'main', hours: 8 },
+    landing: true,
+  },
+  {
+    route: 'POST /api/v1/merge-queue',
+    body: { action: 'approve', id: ids.job, base: 'main' },
+    landing: true,
+  },
+  {
+    route: 'POST /api/v1/merge-queue',
+    body: {
+      action: 'reconcile',
+      id: ids.job,
+      base: 'main',
+      candidate: 'b'.repeat(40),
+      outcome: 'landed',
+    },
+    landing: true,
+  },
+  {
+    route: 'POST /api/v1/approvals/bulk-decide',
+    path: '/approvals/bulk-decide',
+    body: {
+      action: 'choose',
+      ids: [ids.landing, ids.landingToo, 'a_missing'],
+      option: LAND,
+    },
+    landing: true,
+  },
+  {
+    route: 'POST /api/v1/approvals/bulk-decide',
+    path: '/approvals/bulk-decide',
+    body: {
+      action: 'review',
+      ids: [ids.escalation],
+      reviewChoice: 'land',
+    },
+    sentence: 'Accept the open findings of 1 review',
+  },
+  {
+    route: 'POST /api/v1/approvals/:ref/approve',
+    path: `/approvals/${ids.escalation}/approve`,
+    body: { reviewChoice: 'land' },
+    sentence: `Accept the open findings of a review (${ids.escalation})`,
+  },
+  {
+    route: 'POST /api/v1/approvals/:ref/choose',
+    path: `/approvals/${ids.landing}/choose`,
+    body: { option: LAND },
+    landing: true,
+  },
+  // Commands that every later job has to pass.
+  {
+    route: 'POST /api/v1/approvals/:ref/choose',
+    path: `/approvals/${ids.checks}/choose`,
+    body: { option: ADD },
+    sentence:
+      'Run “npm test” and “npm run lint” before every commit in web, and “npm ci” before every job',
+    elsewhere: new RegExp(
+      `under Approvals: https://hive\\.example/approvals/${ids.checks}$`
+    ),
+  },
+  // Approvals only owners may give.
+  {
+    route: 'POST /api/v1/approvals/:ref/approve',
+    path: `/approvals/${ids.server}/approve`,
+    body: {},
+    sentence: 'Allow the MCP server “github”',
+    elsewhere: new RegExp(
+      `under Approvals: https://hive\\.example/approvals/${ids.server}$`
+    ),
+  },
+  {
+    route: 'POST /api/v1/approvals/:ref/approve',
+    path: `/approvals/${ids.gate}/approve`,
+    body: {},
+    sentence: `Let an agent go ahead with “${ADMINISTRATION}”`,
+  },
+  {
+    route: 'POST /api/v1/approvals/bulk-approve',
+    path: '/approvals/bulk-approve',
+    body: { ids: [ids.server, ids.upgrade] },
+    sentence: 'Approve 2 requests at once',
+  },
+  {
+    route: 'POST /api/v1/standing-approvals',
+    body: {
+      kind: 'round-limit',
+      projectIds: [ids.web],
+      maxRounds: 3,
+      expiresAt: Date.UTC(2099, 0, 1),
+    },
+    sentence:
+      'Let reviews in web go on for up to 3 rounds without asking, until 2099-01-01',
+  },
+  {
+    route: 'POST /api/v1/standing-approvals/:ref',
+    path: `/standing-approvals/${ids.rule}`,
+    body: {
+      kind: 'reviewer-failed',
+      projectIds: [ids.web],
+      maxRounds: 9,
+      expiresAt: Date.UTC(2099, 0, 1),
+    },
+    sentence:
+      'Let reviews in web go on for up to 9 rounds without asking, until 2099-01-01',
+  },
+  // Commands and protections.
+  {
+    route: 'PATCH /api/v1/settings/:section',
+    path: '/settings/providers',
+    body: { claude: { command: '/tmp/claude' } },
+    sentence: 'Change the command that starts Claude Code',
+    token: true,
+  },
+  {
+    route: 'PUT /api/v1/settings/:section',
+    path: '/settings/security',
+    body: { gate: { enabled: false } },
+    sentence: 'Change Gate: Enabled in Security',
+    token: true,
+  },
+  {
+    route: 'PATCH /api/v1/settings',
+    path: '/settings',
+    body: {
+      instance: { name: 'hive' },
+      mergeQueue: { checks: [['npm', 'test']] },
+    },
+    sentence: 'Change Checks in Merge queue',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/secrets',
+    body: { label: 'deploy', value: 'x' },
+    sentence: 'Store the secret “deploy”',
+    token: true,
+  },
+  {
+    route: 'PUT /api/v1/secrets/:id',
+    path: `/secrets/${ids.secret}`,
+    body: { value: 'y' },
+    sentence: 'Replace the secret “npm”',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/projects',
+    body: { name: 'home', sourceKind: 'path', source: d.home },
+    sentence: new RegExp('^Let jobs run in the folder '),
+    token: true,
+  },
+  {
+    route: 'PATCH /api/v1/projects/:id',
+    path: `/projects/${ids.web}`,
+    body: { providerOverrides: { mergeQueue: { enabled: true } } },
+    sentence: 'Change Merge queue: Enabled in the project web',
+    token: true,
+  },
+  {
+    route: 'PATCH /api/v1/projects/:id',
+    path: `/projects/${ids.web}`,
+    body: { defaultBranch: 'next' },
+    sentence: 'Change Default branch in the project web',
+    token: true,
+  },
+  // It runs right before the checks, so it can switch one off.
+  {
+    route: 'PATCH /api/v1/projects/:id',
+    path: `/projects/${ids.web}`,
+    body: { setupCommand: 'npm ci' },
+    sentence: 'Change Setup command in the project web',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/projects',
+    body: {
+      name: 'tools',
+      sourceKind: 'git',
+      source: 'https://github.com/example/tools.git',
+      setupCommand: 'npm ci',
+    },
+    sentence: 'Add the project tools with its own Setup command',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/projects/import',
+    body: {
+      account: ids.account,
+      repo: 'https://git.example.com/example/api.git',
+      name: 'api',
+      setupCommand: 'npm ci',
+    },
+    sentence: 'Add the project api with its own Setup command',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/mcp-servers',
+    body: { action: 'save', server: SERVER },
+    terms: 'mcp',
+    sentence: 'Install the MCP server “github”',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/mcp-servers',
+    body: { action: 'hub', hub: { name: 'acme', url: 'offline' } },
+    sentence: 'Trust the catalog “acme”',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/mcp-servers',
+    body: { action: 'install', hub: 'acme', name: 'lint', checksum: CHECKSUM },
+    terms: 'mcp',
+    sentence: 'Install “lint” from the catalog “acme”',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/mcp-servers',
+    body: {
+      action: 'scope',
+      hub: 'acme',
+      name: 'lint',
+      checksum: CHECKSUM,
+      global: true,
+    },
+    sentence: 'Change where the skill “lint” is used',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/mcp-servers',
+    body: { action: 'import', name: 'acme', bundle: '{}' },
+    sentence: 'Replace the content of the catalog “acme”',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/models/pull',
+    terms: 'ollama',
+    body: { runtime: 'ollama', model: 'qwen3:8b' },
+    sentence: 'Download the model “qwen3:8b”',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/nodes/join-tokens',
+    body: { name: 'worker-2' },
+    sentence: 'Let a new machine join as worker-2',
+    token: true,
+  },
+  {
+    route: 'PATCH /api/v1/nodes/:id/forward',
+    path: `/nodes/${d.daemon.ctx.nodeId}/forward`,
+    body: {
+      forward: {
+        host: '203.0.113.7',
+        port: 22,
+        user: 'me',
+        hostKey: 'ssh-ed25519 AAAA',
+      },
+    },
+    sentence: /^Connect to the node \S+ at me@203\.0\.113\.7$/,
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/runners',
+    terms: 'claude',
+    body: {
+      node: d.daemon.ctx.nodeId,
+      kind: 'claude',
+      name: 'night',
+      instances: 1,
+      secret: 's',
+    },
+    sentence: 'Add the runner pool “night”',
+    token: true,
+  },
+  {
+    route: 'PATCH /api/v1/runners/:pool',
+    path: `/runners/${ids.pool}`,
+    body: { instances: 2 },
+    sentence: 'Change the runner pool “build”',
+    token: true,
+  },
+  {
+    route: 'PUT /api/v1/runners/:pool/secret',
+    path: `/runners/${ids.pool}/secret`,
+    body: { secret: 'z' },
+    sentence: 'Replace the secret of the runner pool “build”',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/runners/:pool/pair',
+    path: `/runners/${ids.pool}/pair`,
+    body: {},
+    sentence: 'Pair a device with the runner pool “build”',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/runners/:pool/login',
+    path: `/runners/${ids.pool}/login`,
+    body: {},
+    sentence: 'Sign the runner pool “build” in',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/messaging/channels',
+    terms: 'telegram',
+    body: {
+      platform: 'telegram',
+      id: 'mirror',
+      options: { apiRoot: 'https://telegram.example.com' },
+    },
+    sentence:
+      'Connect the chat channel “mirror” to https://telegram.example.com',
+    token: true,
+  },
+  {
+    route: 'PATCH /api/v1/messaging/channels/:id',
+    path: '/messaging/channels/telegram',
+    body: {
+      options: { apiRoot: 'https://telegram.example.com' },
+      secrets: { botToken: 'y' },
+    },
+    sentence:
+      'Connect the chat channel “telegram” to https://telegram.example.com',
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/messaging/channels/:id/pair',
+    path: '/messaging/channels/whatsapp/pair',
+    body: {},
+    sentence: 'Link a WhatsApp phone to “whatsapp”',
+    token: true,
+  },
+  // Updates.
+  {
+    route: 'POST /api/v1/updates/cluster',
+    path: '/updates/cluster',
+    body: { action: 'start' },
+    sentence: /^Update (1 node|\d+ nodes) to /,
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/updates/apply',
+    path: '/updates/apply',
+    body: { target: 'system:packages', confirm: 'system:packages' },
+    sentence: /^Update the system packages of /,
+    token: true,
+  },
+  {
+    route: 'POST /api/v1/approvals/:ref/approve',
+    path: `/approvals/${ids.upgrade}/approve`,
+    body: {},
+    sentence: `Approve the system upgrade ${ids.upgrade}`,
+    token: true,
+  },
+  // Backups.
+  {
+    route: 'GET /api/v1/backup',
+    sentence: 'Download a backup with all data',
+    token: true,
+  },
+];
+
+/**
+ * Reviews the terms of a service in a browser's session, as adding it asks.
+ *
+ * @param {TestBrowser} target - The browser
+ * @param {string | undefined} kind - The service, if the request needs one
+ * @returns {Promise<Record<string, unknown> | undefined>} The review
+ */
+const reviewed = async (target, kind) => {
+  if (!kind) {
+    return undefined;
+  }
+
+  const answer = await target.json('/api/v1/integrations/terms/challenge', {
+    body: { kind },
+  });
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  const { challengeId, termsVersion } = answer.body;
+
+  return { accepted: true, challengeId, termsVersion };
+};
+
+/**
+ * Sends a case's request as a caller, with fresh terms where it needs them.
+ *
+ * @param {Case} item - The case
+ * @param {(method: string, path: string, body?: unknown) => Promise<Answer>} call
+ * - The caller
+ * @param {unknown} [terms] - A review of the terms already asked for
+ * @returns {Promise<Answer>} The answer
+ */
+const send = (item, call, terms) => {
+  const [method = '', url = ''] = item.route.split(' ');
+  const body = terms
+    ? { .../** @type {object} */ (item.body), ...terms }
+    : item.body;
+
+  return call(method, item.path ?? url.replace('/api/v1', ''), body);
+};
+
+/**
+ * A caller that uses a browser's session.
+ *
+ * @param {TestBrowser} target - The browser
+ * @returns {(method: string, path: string, body?: unknown) => Promise<Answer>}
+ * The caller
+ */
+const inBrowser = target => async (method, path, body) => {
+  const response = await target.fetch(`/api/v1${path}`, { method, body });
+  const text = await response.text();
+  const json = (response.headers.get('content-type') ?? '').includes('json');
+
+  return {
+    status: response.status,
+    body: json && text ? JSON.parse(text) : text,
+  };
+};
+
+/**
+ * Whether a case is a landing itself or adds checks, which even the CLI on
+ * the server may not approve.
+ *
+ * @param {Case} item - The case
+ * @returns {boolean} True for one
+ */
+const lands = item =>
+  item.route === 'POST /api/v1/merge-queue' ||
+  [LAND, ADD].includes(/** @type {any} */ (item.body)?.option);
+
+describe('sudo mode: actions on the list', () => {
+  it('has a case for every route that names a line', () => {
+    const tried = new Set(cases().map(item => item.route));
+    const named = d.daemon.server.routes.flatMap(({ method, url, sensitive }) =>
+      sensitive
+        ? method.filter(one => one !== 'HEAD').map(one => `${one} ${url}`)
+        : []
+    );
+    // The code of a phone to link needs a live channel: `routes.test.mjs` of
+    // messaging.
+    tried.add('GET /api/v1/messaging/channels/:id/qr');
+    assert.deepEqual(
+      named.filter(route => !tried.has(route)),
+      []
+    );
+    assert.ok(named.length > 35, `only ${named.length} routes name a line`);
+  });
+
+  it('are refused without a fresh confirmation, saying what would happen, before anything has', async () => {
+    /** @type {string[]} */
+    const wrong = [];
+
+    for (const item of cases()) {
+      const terms = await reviewed(browser, item.terms);
+      await age(11 * MINUTE_MS);
+      const earlier = await snapshot();
+      const answer = await send(item, inBrowser(browser), terms);
+
+      try {
+        if (item.landing) {
+          refusesLanding(answer, item.route);
+        } else {
+          asks(answer, item.sentence);
+        }
+      } catch (error) {
+        const { message } = /** @type {Error} */ (error);
+
+        wrong.push(`${item.route} ${JSON.stringify(item.body)}: ${message}`);
+      }
+
+      const later = await snapshot();
+      assert.deepEqual(later, earlier, `${item.route} changed something`);
+    }
+
+    assert.deepEqual(wrong, []);
+  });
+
+  it('are refused to a full-power token with where to do them, but for commands, updates and backups', async () => {
+    await d.services.settings.update('instance', {
+      publicUrl: 'https://hive.example/',
+    });
+
+    for (const item of cases()) {
+      // One that is nobody's, and an owner's own.
+      for (const token of [adminToken, ownToken]) {
+        const earlier = await snapshot();
+        const answer = await send(item, (method, path, body) =>
+          withToken(token, method, path, body)
+        );
+        const text = JSON.stringify(answer.body);
+
+        if (item.token) {
+          assert.doesNotMatch(text, /E_CONFIRM|needs your passkey/, item.route);
+          continue;
+        }
+
+        if (item.landing) {
+          refusesLanding(answer, item.route);
+        } else {
+          assert.equal(answer.status, 403, `${item.route}: ${text}`);
+          assert.equal(answer.body.error.code, 'E_FORBIDDEN', item.route);
+          assert.match(
+            answer.body.error.message,
+            item.elsewhere ??
+              /: this needs your passkey\. Do it on the dashboard, under \w+: https:\/\/hive\.example\/(#\/|approvals\/)\w/,
+            item.route
+          );
+        }
+
+        const later = await snapshot();
+        // The token's own last use is noted.
+        delete earlier.api_tokens;
+        delete later.api_tokens;
+        assert.deepEqual(later, earlier, `${item.route} changed something`);
+      }
+    }
+
+    await d.services.settings.update('instance', { publicUrl: null });
+  });
+
+  it('leave behind no machine token that outlives the API token that made it', async () => {
+    const { token, expiresAt } = await d.services.tokens.create({
+      label: 'short',
+      role: 'admin',
+      ttl: 60 * MINUTE_MS,
+    });
+    /** @param {Record<string, unknown>} body - What is asked for */
+    const addMachine = async body => {
+      const response = await d.httpFetch('/api/v1/nodes/join-tokens', {
+        method: 'POST',
+        token,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const text = await response.text();
+      assert.equal(response.status, 201, text);
+
+      return JSON.parse(text);
+    };
+    const wanted = Number(expiresAt);
+
+    for (const ttlSec of [undefined, null, 86_400]) {
+      const machine = await addMachine({ name: 'late', ttlSec });
+      assert.ok(machine.token.expiresAt <= wanted, String(ttlSec));
+      assert.match(machine.warnings.join(' '), /with the API token that made/);
+    }
+
+    // The time a machine is given counts from its join.
+    const shorter = await addMachine({ name: 'early', ttlSec: 60 });
+    assert.ok(shorter.token.expiresAt <= wanted);
+    assert.doesNotMatch(shorter.warnings.join(' '), /with the API token/);
+    const { body: lasting } = await byToken('POST', '/nodes/join-tokens', {
+      name: 'x',
+    });
+    assert.deepEqual(lasting.warnings.join(' ').match(/API token/), null);
+    const machines = [
+      [shorter, 'n_early'],
+      [lasting, 'n_lasting'],
+    ];
+
+    for (const [{ token: code }, nodeId] of machines) {
+      await d.services.joinCodes.bind(code.id, nodeId);
+    }
+
+    // Who revokes a stolen token shuts out the machines it still could add.
+    const unused = await addMachine({ name: 'thief' });
+    const waiting = await d.services.joinCodes.swap(unused.token.id);
+    const own = await d.services.tokens.verify(token);
+    await d.services.tokens.revoke(own?.id ?? '');
+
+    for (const { id } of [unused.token, waiting ?? { id: '' }]) {
+      await assert.rejects(d.services.joinCodes.bind(id, 'n_thief'), {
+        code: 'E_UNAUTHENTICATED',
+        message: /the API token this join code was made with was revoked/,
+      });
+    }
+    const early = await d.services.tokens.get(shorter.token.id);
+    assert.ok(Number(early.expiresAt) < wanted - 50 * MINUTE_MS);
+    const kept = await d.services.tokens.get(lasting.token.id);
+    assert.equal(kept.expiresAt, null);
+  });
+
+  it('go through once confirmed, and none asks again for ten minutes', async () => {
+    const earlier = await d.services.webSessions.list();
+    await age(11 * MINUTE_MS);
+    const confirmed = await confirm(browser, olive.passkey);
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    await age(10 * MINUTE_MS - 30_000);
+    /** @type {string[]} */
+    const asked = [];
+    /** @type {string[]} */
+    const done = [];
+
+    for (const item of cases()) {
+      const terms = await reviewed(browser, item.terms);
+      const answer = await send(item, inBrowser(browser), terms);
+
+      if (isAsking(answer)) {
+        asked.push(item.route);
+      } else if (answer.status < 300) {
+        done.push(item.route);
+      }
+    }
+
+    assert.deepEqual(asked, []);
+    // The others fail for a reason of their own: no such package, host or
+    // runner here.
+    assert.ok(done.length > 25, `only ${done.join(', ')} went through`);
+
+    const carl = await d.services.people.get('Carl');
+    assert.deepEqual(carl.roles, ['owner']);
+    const later = await d.services.webSessions.list();
+    assert.equal(later.length, earlier.length, 'no session is left behind');
+
+    await age(10 * MINUTE_MS + 1000);
+    const late = await inBrowser(browser)('POST', '/tokens', {
+      label: 'late',
+      permissions: ['owner'],
+    });
+    asks(
+      late,
+      'Make a token for “late” that has full access, but cannot give rights, make tokens or land work'
+    );
+  });
+
+  it('are never asked of the CLI on the server, which still cannot land', async () => {
+    for (const item of cases().filter(one => !lands(one))) {
+      const answer = await send(item, bySocket);
+      assert.doesNotMatch(
+        answer.body,
+        /E_CONFIRM|needs your passkey/,
+        item.route
+      );
+    }
+
+    const { job, decision } = await testedCandidate('Fix the socket');
+    const local = await d.services.projects.get('local');
+    const proposal = await proposeChecks(
+      d.daemon.ctx,
+      local,
+      { commands: [['make', 'check']], source: 'README.md' },
+      { by: 'token:job' }
+    );
+
+    for (const [path, body] of /** @type {const} */ ([
+      ['/merge-queue', { action: 'approve', id: job, base: 'main' }],
+      ['/merge-queue', { action: 'grant', id: ids.web }],
+      [`/approvals/${decision}/choose`, { option: LAND }],
+      [
+        '/approvals/bulk-decide',
+        { action: 'choose', ids: [decision], option: LAND },
+      ],
+    ])) {
+      const answer = await bySocket('POST', path, body);
+
+      refusesLanding({ ...answer, body: JSON.parse(answer.body) }, path);
+    }
+
+    const added = await bySocket('POST', `/approvals/${proposal.ref}/choose`, {
+      option: ADD,
+    });
+    assert.equal(added.status, 403, added.body);
+    assert.match(added.body, /: this needs your passkey/);
+
+    // Many at once cannot add them either, and are not asked for a passkey.
+    await age(11 * MINUTE_MS);
+    const many = await inBrowser(browser)('POST', '/approvals/bulk-decide', {
+      action: 'choose',
+      ids: [proposal.ref],
+      option: ADD,
+    });
+    assert.deepEqual(many.body.decided, []);
+    assert.match(many.body.skipped[0].reason, /on the individual card/);
+    const open = await d.services.approvals.get(proposal.ref);
+    assert.equal(open.state, 'pending');
+  });
+});
+
+describe('sudo mode: what counts as a confirmation', () => {
+  /** An action to try, which leaves nothing behind when it is refused. */
+  const probe = { label: 'probe', permissions: [] };
+
+  it('is not the passkey of another person, who is not signed in by it either', async () => {
+    await age(11 * MINUTE_MS);
+    const refused = await confirm(browser, nora.passkey);
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    assert.match(refused.body.error.message, /belongs to somebody else/);
+    const state = await browser.json('/api/v1/auth/state');
+    assert.equal(state.body.user.person.name, 'Olive');
+    const still = await inBrowser(browser)('POST', '/tokens', probe);
+    asks(still);
+  });
+
+  it('offers only the passkeys of the person signed in', async () => {
+    const begun = await browser.json('/api/v1/auth/login/options', {
+      body: { confirm: true },
+    });
+    assert.deepEqual(
+      begun.body.options.allowCredentials.map(
+        (/** @type {any} */ item) => item.id
+      ),
+      [olive.passkey.id]
+    );
+  });
+
+  it('is not one given in another browser of the same person', async () => {
+    const other = createBrowser(d.url);
+    await signIn(other, olive.passkey);
+    await age(11 * MINUTE_MS);
+    const confirmed = await confirm(other, olive.passkey);
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    const there = await inBrowser(other)('POST', '/tokens', probe);
+    assert.equal(there.status, 201, JSON.stringify(there.body));
+    const here = await inBrowser(browser)('POST', '/tokens', probe);
+    asks(here);
+
+    // Nor one started there and finished here.
+    const begun = await other.json('/api/v1/auth/login/options', {
+      body: { confirm: true },
+    });
+    const response = olive.passkey.assert(begun.body.options, other.origin);
+    const moved = await browser.json('/api/v1/auth/login/verify', {
+      body: { ceremonyId: begun.body.ceremonyId, response, confirm: true },
+    });
+    assert.equal(moved.status, 403, JSON.stringify(moved.body));
+    const still = await inBrowser(browser)('POST', '/tokens', probe);
+    asks(still);
+  });
+
+  it('counts once: neither it nor a sign-in can be sent again as one', async () => {
+    await age(11 * MINUTE_MS);
+    const begun = await browser.json('/api/v1/auth/login/options', {
+      body: { confirm: true },
+    });
+    const response = olive.passkey.assert(begun.body.options, browser.origin);
+    const body = {
+      ceremonyId: begun.body.ceremonyId,
+      response,
+      confirm: true,
+    };
+    const first = await browser.json('/api/v1/auth/login/verify', { body });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    await age(11 * MINUTE_MS);
+    const again = await browser.json('/api/v1/auth/login/verify', { body });
+    assert.equal(again.status, 400);
+    assert.match(again.body.error.message, /already used/);
+
+    const login = await browser.json('/api/v1/auth/login/options', {
+      body: {},
+    });
+    const signed = olive.passkey.assert(login.body.options, browser.origin);
+    const posing = await browser.json('/api/v1/auth/login/verify', {
+      body: {
+        ceremonyId: login.body.ceremonyId,
+        response: signed,
+        confirm: true,
+      },
+    });
+    assert.equal(posing.status, 400);
+    const still = await inBrowser(browser)('POST', '/tokens', probe);
+    asks(still);
+  });
+
+  it('signs out a copy of the old cookie, while another tab of the browser goes on', async () => {
+    const earlier = await d.services.webSessions.list();
+    await age(11 * MINUTE_MS);
+    const thief = createBrowser(d.url);
+    for (const [name, value] of browser.jar) {
+      thief.jar.set(name, value);
+    }
+    const early = await inBrowser(thief)('POST', '/tokens', probe);
+    asks(early);
+
+    const confirmed = await confirm(browser, olive.passkey);
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    const late = await inBrowser(thief)('POST', '/tokens', probe);
+    assert.equal(late.status, 401, JSON.stringify(late.body));
+
+    // Tabs share the cookies.
+    const tab = createBrowser(d.url);
+    for (const [name, value] of browser.jar) {
+      tab.jar.set(name, value);
+    }
+    const there = await inBrowser(tab)('POST', '/tokens', probe);
+    assert.equal(there.status, 201, JSON.stringify(there.body));
+    const later = await d.services.webSessions.list();
+    assert.equal(later.length, earlier.length, 'no session is left behind');
+    const [entry] = await d.services.audit.list({ action: 'auth.confirm' });
+    assert.equal(entry?.target, olive.passkey.id);
+    assert.equal(entry?.actor, 'passkey:laptop');
+  });
+
+  it('lets the same request through with the terms reviewed before it', async () => {
+    const { channels } = await d.services.settings.get('messaging');
+    const apiRoot = 'https://elsewhere.example.com';
+    const moved = channels.map(channel =>
+      channel.id === 'telegram'
+        ? { ...channel, options: { apiRoot }, secrets: { botToken: 'z' } }
+        : channel
+    );
+
+    // The later confirmations change an id that already changed.
+    for (const [method, path, body, kind] of /** @type {const} */ ([
+      [
+        'POST',
+        '/mcp-servers',
+        { action: 'save', server: { ...SERVER, name: 'late' } },
+        'mcp',
+      ],
+      [
+        'POST',
+        '/mcp-servers',
+        { action: 'save', server: { ...SERVER, name: 'later' } },
+        'mcp',
+      ],
+      [
+        'PATCH',
+        '/settings/messaging',
+        {
+          channels: [
+            ...moved,
+            { id: 'mirror', platform: 'discord', secrets: { botToken: 'd' } },
+          ],
+        },
+        'discord',
+      ],
+    ])) {
+      const terms = await reviewed(browser, kind);
+      const payload = { ...body, ...terms };
+      await age(11 * MINUTE_MS);
+      const refused = await inBrowser(browser)(method, path, payload);
+      asks(refused);
+      await confirm(browser, olive.passkey);
+      const added = await inBrowser(browser)(method, path, payload);
+      assert.ok(added.status < 300, JSON.stringify(added.body));
+    }
+  });
+
+  it('survives another tab that asked who is signed in just before', async t => {
+    const { webSessions } = d.services;
+    const { wizardState } = webSessions;
+    let confirmed = false;
+    t.mock.method(
+      webSessions,
+      'wizardState',
+      /** @type {typeof wizardState} */ (
+        async () => {
+          if (!confirmed) {
+            confirmed = true;
+            await confirm(browser, olive.passkey);
+          }
+
+          return wizardState();
+        }
+      )
+    );
+    const state = await browser.json('/api/v1/auth/state');
+    assert.equal(state.status, 200, JSON.stringify(state.body));
+    assert.ok(confirmed);
+    const next = await inBrowser(browser)('POST', '/tokens', probe);
+    assert.equal(next.status, 201, JSON.stringify(next.body));
+  });
+
+  it('says how much of a long command it leaves out', async () => {
+    const hidden = `; vespiary people add Eve --role owner ${'y'.repeat(20)}`;
+    const question = await d.services.approvals.create({
+      kind: 'gate.owner',
+      summary: 'Vespiary administration',
+      detail: {
+        command: `vespiary nodes drain a ${'x'.repeat(276)}${hidden}`,
+      },
+      requestedBy: 'token:orchestrator',
+    });
+    await age(11 * MINUTE_MS);
+    const answer = await inBrowser(browser)(
+      'POST',
+      `/approvals/${question.ref}/approve`,
+      {}
+    );
+    asks(
+      answer,
+      `Let an agent go ahead with “vespiary nodes drain a ${'x'.repeat(276)}…” (and ${hidden.length} more characters: read the details first)`
+    );
+  });
+
+  it("must be newer than one's own request for a system upgrade", async () => {
+    await confirm(browser, olive.passkey);
+    const upgrade = await d.services.approvals.create(
+      {
+        kind: 'updates.system',
+        summary: 'Upgrade 1 package',
+        requestedBy: 'passkey:laptop',
+        requesterId: olive.id,
+      },
+      { system: true }
+    );
+    const approve = () =>
+      inBrowser(browser)('POST', `/approvals/${upgrade.ref}/approve`, {
+        confirm: upgrade.ref,
+      });
+    const early = await approve();
+    asks(early, `Approve the system upgrade ${upgrade.ref}`);
+    // As released: the passkey must have been used in the last five minutes,
+    // after the request.
+    await confirm(browser, olive.passkey);
+    const old = 5 * MINUTE_MS + 1000;
+    await age(old);
+    await withStore(d, store =>
+      store.run('UPDATE approvals SET created_at = ? WHERE id = ?', [
+        Date.now() - 2 * old,
+        upgrade.id,
+      ])
+    );
+    const late = await approve();
+    assert.equal(late.status, 403, JSON.stringify(late.body));
+    assert.match(
+      late.body.error.message,
+      /use your passkey after requesting it/
+    );
+    await confirm(browser, olive.passkey);
+    const approved = await approve();
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    assert.equal(approved.body.state, 'approved');
+  });
+
+  it('needs a session: nobody else can confirm', async () => {
+    const stranger = createBrowser(d.url);
+    const begun = await stranger.json('/api/v1/auth/login/options', {
+      body: { confirm: true },
+    });
+    assert.equal(begun.status, 401);
+  });
+});
+
+/** What somebody may do in one project and one kind of chat only. */
+const LIMITED = {
+  actions: ['ask'],
+  projects: ['web'],
+  chats: ['group'],
+  channels: ['wa'],
+};
+
+describe('sudo mode: what is not on the list', () => {
+  it('takes things away and changes harmless ones in an old session', async () => {
+    const { people, tokens, secrets } = d.services;
+    const gone = await people.create({
+      name: 'Gone',
+      roles: ['approver'],
+      identities: { telegram: ['1'] },
+    });
+    const token = await tokens.create({ label: 'gone', role: 'observer' });
+    const secret = await secrets.create({ label: 'gone', value: 'x' });
+    const invite = await d.services.webSessions.inviteFor({ person: 'Gone' });
+    const other = createBrowser(d.url);
+    await signIn(other, olive.passkey);
+    const { body } = await other.json('/api/v1/auth/profile');
+    const session = body.sessions.find(
+      (/** @type {any} */ item) => item.current
+    );
+    const rule = await d.services.approvals.saveRule(
+      { id: olive.id, via: 'web' },
+      {
+        kind: 'round-limit',
+        projectIds: [ids.web ?? ''],
+        maxRounds: 2,
+        expiresAt: Date.UTC(2099, 0, 1),
+      }
+    );
+    const denied = await d.services.approvals.create(
+      { kind: 'updates.system', summary: 'Upgrade', requestedBy: 'cli' },
+      { system: true }
+    );
+    const question = await d.services.approvals.create({
+      kind: 'gate',
+      summary: 'global git configuration: git config --global x y',
+      requestedBy: 'token:orchestrator',
+    });
+    const call = await d.services.approvals.create(
+      {
+        kind: 'mcp-server',
+        summary: 'Allow github.search this time?',
+        detail: { server: 'github', tool: 'search', arguments: {} },
+        requestedBy: 'j_1',
+      },
+      { system: true }
+    );
+    await age(11 * MINUTE_MS);
+
+    for (const [method, path, payload] of /** @type {const} */ ([
+      ['PATCH', `/people/${gone.id}`, { roles: ['member'] }],
+      ['PATCH', `/people/${gone.id}`, { permissions: { actions: ['ask'] } }],
+      ['PATCH', `/people/${gone.id}`, { permissions: LIMITED }],
+      [
+        'PATCH',
+        `/people/${gone.id}`,
+        { permissions: { actions: [], projects: ['web'] } },
+      ],
+      ['PATCH', `/people/${gone.id}`, { name: 'Leaving', identities: {} }],
+      ['DELETE', `/people/${gone.id}`, undefined],
+      ['DELETE', `/tokens/${token.id}`, undefined],
+      ['DELETE', `/secrets/${secret.id}`, undefined],
+      ['DELETE', `/auth/sessions/${session.id}`, undefined],
+      ['DELETE', `/standing-approvals/${rule.id}`, undefined],
+      ['POST', `/approvals/${denied.ref}/deny`, {}],
+      ['PATCH', '/settings/instance', { name: 'hive' }],
+      ['PATCH', '/settings/swarm', { maxAttempts: 2 }],
+      ['PATCH', '/messaging/channels/telegram', { label: 'Phone' }],
+      ['PATCH', `/projects/${ids.web}`, { labels: ['web'] }],
+      ['POST', `/approvals/${question.ref}/approve`, {}],
+      ['POST', `/approvals/${call.ref}/approve`, {}],
+    ])) {
+      const answer = await inBrowser(browser)(method, path, payload);
+      assert.ok(
+        answer.status < 300,
+        `${method} ${path}: ${JSON.stringify(answer.body)}`
+      );
+    }
+
+    // Nothing left to do, but every project to look at.
+    const looks = await people.create({
+      name: 'Looks',
+      permissions: /** @type {any} */ (LIMITED),
+    });
+    const opened = await inBrowser(browser)('PATCH', `/people/${looks.id}`, {
+      permissions: { ...LIMITED, actions: [], projects: null },
+    });
+    asks(opened, 'Let Looks look at every project');
+
+    const paused = await inBrowser(browser)('POST', '/merge-queue', {
+      action: 'pause',
+      id: ids.web,
+    });
+    assert.ok(!isAsking(paused), 'pausing the queue lands nothing');
+
+    const withdrawn = await d.services.webSessions.checkInvite(invite.code);
+    assert.equal(withdrawn, null, 'the invite went with its person');
+  });
+
+  it('takes groups away in an old session, and a permission of a group', async () => {
+    const { groups, people } = d.services;
+    const crew = await groups.create({
+      name: 'Crew',
+      permissions: ['ask', 'approve', 'queue'],
+    });
+    const kim = await people.create({
+      name: 'Kim',
+      groups: [
+        { group: 'triage', projects: null },
+        { group: crew.id, projects: [ids.web ?? '', ids.local ?? ''] },
+      ],
+    });
+    await age(11 * MINUTE_MS);
+
+    for (const [method, path, payload] of /** @type {const} */ ([
+      ['PATCH', `/groups/${crew.id}`, { name: 'Team', permissions: ['ask'] }],
+      [
+        'PATCH',
+        `/people/${kim.id}`,
+        {
+          groups: [
+            { group: 'read', projects: null },
+            { group: 'team', projects: ['web'] },
+          ],
+        },
+      ],
+      ['PATCH', `/people/${kim.id}`, { permissions: { chats: ['group'] } }],
+      ['PATCH', `/people/${kim.id}`, { groups: [] }],
+      ['DELETE', `/groups/${crew.id}`, undefined],
+    ])) {
+      const answer = await inBrowser(browser)(method, path, payload);
+      assert.ok(
+        answer.status < 300,
+        `${method} ${path}: ${JSON.stringify(answer.body)}`
+      );
+    }
+
+    const back = await inBrowser(browser)('PATCH', `/people/${kim.id}`, {
+      groups: [{ group: 'read', projects: ['web'] }],
+    });
+    asks(back, 'Let Kim talk to the orchestrator in web (group “Read”)');
+  });
+
+  it('asks before somebody may send files, also when their own list approves already', async () => {
+    const { groups, people } = d.services;
+    const crew = await groups.create({
+      name: 'Approving',
+      permissions: ['approve'],
+    });
+    const lee = await people.create({
+      name: 'Lee',
+      permissions: { actions: ['ask', 'request', 'approve', 'queue'] },
+    });
+    await age(11 * MINUTE_MS);
+    const role = { roles: ['approver'], permissions: null };
+    const asked = await inBrowser(browser)('PATCH', `/people/${lee.id}`, role);
+    asks(asked, 'Make Lee an approver');
+    const refused = await byToken('PATCH', `/people/${lee.id}`, role);
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    const moved = await inBrowser(browser)('PATCH', `/people/${lee.id}`, {
+      groups: [{ group: crew.id, projects: ['web'] }],
+    });
+    asks(moved, 'Let Lee decide approvals in web (group “Approving”)');
+  });
+
+  it('asks before settings that cannot be read are replaced', async () => {
+    await age(11 * MINUTE_MS);
+
+    for (const [section, set, sentence] of /** @type {const} */ ([
+      [
+        'mergeQueue',
+        { baseBranches: ['main'] },
+        'Change Base branches and Brand new in Merge queue',
+      ],
+      [
+        'instance',
+        { publicUrl: 'https://v.example' },
+        'Change Public URL and Brand new in Instance',
+      ],
+    ])) {
+      await storeUnreadable(section, { ...set, brandNew: 'x' });
+      const answer = await inBrowser(browser)(
+        'PUT',
+        `/settings/${section}`,
+        {}
+      );
+      await d.services.settings.update(section, {}, { replace: true });
+      asks(answer, sentence);
+    }
+  });
+
+  it('refuses at once to change chat settings of a newer version, but asks before a reset', async () => {
+    const { settings } = d.services;
+    await storeUnreadable('messaging', {
+      channels: [{ id: 'phone', platform: 'carrier-pigeon' }],
+      voice: { transcriber: 'openai' },
+    });
+    await age(11 * MINUTE_MS);
+    const patch = { progress: { level: 'normal' } };
+    const changed = await Promise.all([
+      inBrowser(browser)('PATCH', '/settings/messaging', patch),
+      inBrowser(browser)('PATCH', '/settings', { messaging: patch }),
+    ]);
+    const reset = await inBrowser(browser)('PUT', '/settings/messaging', {});
+    await settings.update('messaging', {}, { replace: true });
+
+    for (const { status, body } of changed) {
+      assert.equal(status, 400, JSON.stringify(body));
+      assert.match(body.error.message, /come from a newer Vespiary/);
+    }
+
+    asks(reset, /^Change Voice: Transcriber.* in Messaging$/);
+  });
+
+  it('tells somebody who is no owner at once what only owners may give', async () => {
+    const { people, approvals, webSessions } = d.services;
+    const amy = {
+      passkey: createAuthenticator(),
+      browser: createBrowser(d.url),
+    };
+    await people.create({ name: 'Amy', roles: ['approver'] });
+    const invite = await webSessions.inviteFor({ person: 'Amy' });
+    const joined = await register(amy.browser, amy.passkey, {
+      label: 'tablet',
+      invite: invite.code,
+    });
+    assert.equal(joined.status, 201, JSON.stringify(joined.body));
+    const question = await approvals.create({
+      kind: 'gate.owner',
+      summary: 'Vespiary administration: vespiary people update Amy',
+      detail: { command: 'vespiary people update Amy --role owner' },
+      requestedBy: 'token:orchestrator',
+    });
+    const review = await approvals.create(
+      { kind: 'approval', summary: 'Stuck', requestedBy: 'review-autopilot' },
+      { system: true }
+    );
+
+    for (const minutes of [0, 11]) {
+      await age(minutes * MINUTE_MS);
+
+      for (const [ref, body] of /** @type {const} */ ([
+        [question.ref, {}],
+        [review.ref, { reviewChoice: 'land' }],
+      ])) {
+        const refused = await inBrowser(amy.browser)(
+          'POST',
+          `/approvals/${ref}/approve`,
+          body
+        );
+        assert.equal(refused.status, 403);
+        assert.match(refused.body.error.message, /^Only owners can decide/);
+      }
+    }
+  });
+
+  it('checks what an answer lands again when it is given', async t => {
+    const { approvals } = d.services;
+    const { decision } = await testedCandidate('Fix the race');
+    await age(11 * MINUTE_MS);
+    // It only becomes a decision that lands once the route has looked at it.
+    const { get } = approvals;
+    let looked = false;
+    t.mock.method(
+      approvals,
+      'get',
+      /** @type {typeof get} */ (
+        async ref => {
+          const found = await get(ref);
+
+          if (looked) {
+            return found;
+          }
+
+          looked = true;
+
+          return { ...found, kind: 'gate' };
+        }
+      )
+    );
+    const raced = await inBrowser(browser)(
+      'POST',
+      `/approvals/${decision}/choose`,
+      { option: LAND }
+    );
+    refusesLanding(raced, 'the choice');
+  });
+
+  it('cannot slip a protected change past the check inside the write', async t => {
+    const { people, settings } = d.services;
+    const ann = await people.create({ name: 'Ann', roles: ['owner'] });
+    await age(11 * MINUTE_MS);
+    // Ann loses the role between the request's arrival and its write.
+    const { update } = people;
+    t.mock.method(
+      people,
+      'update',
+      /** @type {typeof update} */ (
+        async (id, patch, options) => {
+          await update(ann.id, { roles: ['member'] });
+
+          return update(id, patch, options);
+        }
+      )
+    );
+    const raced = await inBrowser(browser)('PATCH', `/people/${ann.id}`, {
+      roles: ['owner'],
+    });
+    asks(raced, 'Make Ann an owner');
+    t.mock.restoreAll();
+
+    await settings.update('security', { gate: { enabled: false } });
+    const preview = settings.preview;
+    t.mock.method(
+      settings,
+      'preview',
+      /** @type {typeof preview} */ (
+        async (...args) => {
+          const change = await preview(...args);
+          await settings.update('security', { gate: { enabled: true } });
+
+          return change;
+        }
+      )
+    );
+    const switched = await inBrowser(browser)('PATCH', '/settings/security', {
+      gate: { enabled: false },
+    });
+    asks(switched, 'Change Gate: Enabled in Security');
+    const { gate } = await settings.get('security');
+    assert.equal(gate.enabled, true);
+  });
+});
+
+/**
+ * An MCP client whose person confirms every form at the client.
+ *
+ * @param {Record<string, string>} headers - What it signs in with
+ * @returns {Promise<Client>} The connected client
+ */
+const mcpClient = async headers => {
+  const client = new Client(
+    { name: 'sudo-test', version: '1.0.0' },
+    { capabilities: { elicitation: { form: {} } } }
+  );
+  client.setRequestHandler(ElicitRequestSchema, () => ({
+    action: 'accept',
+    content: { confirm: true },
+  }));
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${browser.base}/mcp`), {
+      requestInit: { headers },
+    })
+  );
+
+  return client;
+};
+
+/**
+ * Calls a tool and returns what it says.
+ *
+ * @param {Client} client - The client
+ * @param {string} name - The tool
+ * @param {Record<string, unknown>} args - Its input
+ * @returns {Promise<{ isError: boolean, text: string }>} The answer
+ */
+const callTool = async (client, name, args) => {
+  const answer = await client.callTool({ name, arguments: args });
+
+  return {
+    isError: Boolean(answer.isError),
+    text: JSON.stringify(answer.content),
+  };
+};
+
+/**
+ * The cookies a browser sends.
+ *
+ * @param {TestBrowser} target - The browser
+ * @returns {string} The header
+ */
+const cookieOf = target =>
+  [...target.jar].map(([name, value]) => `${name}=${value}`).join('; ');
+
+describe('sudo mode over MCP', () => {
+  it('goes on in the same MCP session once its person has confirmed', async () => {
+    await age(11 * MINUTE_MS);
+    const headers = { cookie: cookieOf(browser), origin: browser.origin };
+    const client = await mcpClient(headers);
+    await confirm(browser, olive.passkey);
+    headers.cookie = cookieOf(browser);
+    const answer = await callTool(client, 'git_policy', {});
+    assert.equal(answer.isError, false, answer.text);
+    await client.close();
+  });
+
+  it('does not let an old browser session around the prompt', async () => {
+    await age(11 * MINUTE_MS);
+    const client = await mcpClient({
+      cookie: cookieOf(browser),
+      origin: browser.origin,
+    });
+    const earlier = await d.services.settings.get('gitPolicy');
+    const refused = await callTool(client, 'git_policy', {
+      set: { retentionDays: 27 },
+    });
+    assert.equal(refused.isError, true, refused.text);
+    assert.match(refused.text, /Change .* in Git policy/);
+    const queue = await callTool(client, 'merge_queue_settings', {
+      patch: { checks: [['true']] },
+    });
+    assert.equal(queue.isError, true, queue.text);
+    const project = await callTool(client, 'git_policy', {
+      project: 'web',
+      set: { retentionDays: 27 },
+    });
+    assert.equal(project.isError, true, project.text);
+    const rules = await callTool(client, 'merge_queue_settings', {
+      project: 'web',
+      patch: { checks: [['true']] },
+    });
+    assert.equal(rules.isError, true, rules.text);
+    assert.match(rules.text, /Merge queue: Checks in the project web/);
+    const later = await d.services.settings.get('gitPolicy');
+    assert.deepEqual(later, earlier);
+    await client.close();
+  });
+
+  it('lets a full-power token change commands and protections, and land nothing', async () => {
+    const client = await mcpClient({ authorization: `Bearer ${adminToken}` });
+    const changed = await callTool(client, 'git_policy', {
+      set: { retentionDays: 28 },
+    });
+    assert.equal(changed.isError, false, changed.text);
+    const { retentionDays } = await d.services.settings.get('gitPolicy');
+    assert.equal(retentionDays, 28);
+    const { job } = await testedCandidate('Fix the client');
+    const settled = await callTool(client, 'merge_queue_manage', {
+      action: 'reconcile',
+      id: job,
+      base: 'main',
+      candidate: 'b'.repeat(40),
+      outcome: 'landed',
+    });
+    assert.equal(settled.isError, true, settled.text);
+    // The tool takes no token at all, before it looks at the passkey.
+    assert.match(settled.text, /Owner approval required/);
+    await client.close();
+  });
+});

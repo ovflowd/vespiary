@@ -3,9 +3,13 @@ import { z } from 'zod';
 import { VespiaryError, conflict, isVespiaryError } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
 
+import { checkName } from './check-name.mjs';
 import { forPerson, passing } from './failure-cause.mjs';
 import { rawReport, unconfirmed } from './summary.mjs';
 import { assertJudged, withoutReport } from './unjudged.mjs';
+
+export { checkName } from './check-name.mjs';
+
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry} from './merge.mjs' */
 /** @import {policyFor} from './policy.mjs' */
@@ -64,6 +68,25 @@ function assertRan([results = [], baseline = []], problems, checks) {
  * @param {string[]} result - Same commands on the proposed commit */
 export const regressions = (baseline, result) =>
   result.flatMap((v, i) => (v === 'ok' || baseline[i] === v ? [] : [i + 1]));
+
+/** The exit codes of a shell that could not start a command. */
+const UNABLE = new Map([
+  ['126', 'not executable'],
+  ['127', 'command not found'],
+]);
+
+/** @param {string} result - Fingerprint of a check
+ * @returns {string|undefined} Why its command did not run, if it did not */
+export const notRun = result => UNABLE.get(result.split('-', 1)[0]);
+
+/** @param {string[][]} checks - Proposed checks
+ * @param {string[]} results - One fingerprint per check
+ * @returns {string[]} Why each of them did not run */
+export const unable = (checks, results) =>
+  results.flatMap((result, i) => {
+    const cause = notRun(result);
+    return cause ? [`${checkName(checks[i])} could not run: ${cause}`] : [];
+  });
 
 /** @param {import('#services/types.d.ts').Job} job - Finished integration
  * @returns {string} Why it left no candidate, without its raw report */

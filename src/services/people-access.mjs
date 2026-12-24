@@ -8,8 +8,9 @@
 
 /**
  * The people service with listeners of changes of people's access: every
- * change of a person's roles or permissions, and their removal, from the
- * dashboard, chat or the CLI alike, so what they authorized can follow them.
+ * change of a person's roles, permissions or groups, of a group they are in,
+ * and their removal, from the dashboard, chat or the CLI alike, so what they
+ * authorized can follow them.
  * Listeners are called once the change is committed; one that fails is
  * logged, as the change stands.
  *
@@ -42,8 +43,23 @@ export const withAccessFeed = (log, events, people) => {
     }
   };
 
+  /**
+   * Tells every listener, and what this person has open, that their access
+   * changed. An owner's stays open: they still may do everything.
+   *
+   * @param {Person} person - The person as they are now
+   * @returns {Promise<void>}
+   */
+  const accessChanged = async person => {
+    if (!person.roles.includes('owner')) {
+      events.revoke(`person:${person.id}`);
+    }
+    await announce(person.id);
+  };
+
   return {
     ...people,
+    accessChanged,
 
     /**
      * Changes a person, then tells the listeners.
@@ -55,10 +71,7 @@ export const withAccessFeed = (log, events, people) => {
     update: async (...args) => {
       const person = await people.update(...args);
 
-      if (!person.roles.includes('owner')) {
-        events.revoke(`person:${person.id}`);
-      }
-      await announce(person.id);
+      await accessChanged(person);
 
       return person;
     },
@@ -68,8 +81,8 @@ export const withAccessFeed = (log, events, people) => {
      *
      * @param {Parameters<PeopleOperations['remove']>} args - As the people
      * service takes them
-     * @returns {Promise<{ person: Person, passkeys: number, tokens: number }>}
-     * Who was removed, and how many passkeys and API tokens went with them
+     * @returns {ReturnType<PeopleOperations['remove']>} Who was removed, and
+     * what went with them
      */
     remove: async (...args) => {
       const removed = await people.remove(...args);

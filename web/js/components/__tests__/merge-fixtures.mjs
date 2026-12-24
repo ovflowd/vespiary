@@ -80,6 +80,22 @@ export const outcomes = [
   }),
 ];
 
+/** Approved work the queue did not take. */
+export const refused = [
+  {
+    id: 'j_manual',
+    title: 'Fix the flaky checkout total test',
+    reason: 'Enable automatic enrollment for this merge queue',
+    at: now - HOUR / 12,
+  },
+  {
+    id: 'j_dependent',
+    title: longTitle,
+    reason: 'Queue dependencies first',
+    at: now - 5 * HOUR,
+  },
+];
+
 /** @param {number} count - Retired entries
  * @returns {any[]} Rows whose review order differs from their retirement order */
 export const manyRetired = count =>

@@ -10,10 +10,10 @@ import {
   SECRET_MAX_BYTES,
 } from './constants.mjs';
 
-const label = z.string().trim().min(1).max(ACCOUNT_LABEL_MAX);
+export const label = z.string().trim().min(1).max(ACCOUNT_LABEL_MAX);
 const limits = z.record(z.string(), z.unknown());
 const secret = z.string().min(1).max(SECRET_MAX_BYTES).nullable().optional();
-const weight = z.number().int().min(0).max(MAX_ACCOUNT_WEIGHT);
+export const weight = z.number().int().min(0).max(MAX_ACCOUNT_WEIGHT);
 
 export const createSchema = z
   .strictObject({

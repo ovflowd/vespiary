@@ -98,8 +98,8 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
 
 **Control**
 
-- A **dashboard** that only takes passkeys, live over server-sent events, in
-  light and dark ([dashboard](docs/dashboard.md)).
+- A **dashboard** that only takes passkeys, live, in light and dark
+  ([dashboard](docs/dashboard.md)).
 - Manage a local or remote daemon from the [CLI](docs/cli.md).
 - One **Integrations** page for everything Vespiary connects to: agent and git
   accounts, file remotes, runner pools and chat channels

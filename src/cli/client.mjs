@@ -50,7 +50,15 @@ export const responseError = async (response, what) => {
       : (error?.message ??
         (text.trim() || `${response.status} ${response.statusText}`));
 
-  return new VespiaryError(code, message, { details: error?.details });
+  return new VespiaryError(
+    code,
+    // Only a dashboard session given with --session gets this answer, and no
+    // terminal can ask for its passkey. Confirming changes the session's id.
+    code === 'E_CONFIRM'
+      ? `${message}: this needs your passkey. Open the dashboard at /#/confirm in the browser this session is from, confirm there, then run this again with the new id of its session`
+      : message,
+    { details: error?.details }
+  );
 };
 
 /**

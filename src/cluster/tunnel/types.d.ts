@@ -136,3 +136,13 @@ export type ClientTunnelView = LinkStatsView & {
   lastError: { at: number; status: number | null; message: string } | null;
   inFlight: { requests: number; answering: number };
 };
+
+export interface PendingCall {
+  started: number;
+  bytesOut: number;
+  op: TunnelOp;
+  params: Record<string, unknown>;
+  resolve(value: any): void;
+  reject(error: unknown): void;
+  timer: NodeJS.Timeout;
+}

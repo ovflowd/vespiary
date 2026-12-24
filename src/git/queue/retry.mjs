@@ -187,3 +187,11 @@ export function retryTransient(lane, e, error, now) {
   });
   return true;
 }
+
+/** @param {Entry} entry - Next work, whose wait is over */
+export function assertReady(entry) {
+  delete entry.retryAt;
+  if (entry.unverified) {
+    throw conflict(entry.unverified);
+  }
+}

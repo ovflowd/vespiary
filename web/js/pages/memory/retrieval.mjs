@@ -130,6 +130,18 @@ const useRetrieval = ({ projects, project, revision }) => {
     )
   );
   const input = useRef(/** @type {HTMLTextAreaElement|null} */ (null));
+  /**
+   * Keeps the project shown with the text typed for it, since a project added
+   * elsewhere can become the first of the list.
+   *
+   * @param {string} text - Task description
+   */
+  const write = text => {
+    setBody(text);
+    if (projectId) {
+      setProject(projectId);
+    }
+  };
   const valid = Boolean(projectId && body.trim());
   const submit = useSubmit(async () => {
     if (!valid) {
@@ -163,7 +175,7 @@ const useRetrieval = ({ projects, project, revision }) => {
     input,
     valid,
     body,
-    setBody,
+    setBody: write,
     submit,
     enter,
     current,

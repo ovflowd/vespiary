@@ -20,6 +20,7 @@ const {
   DENIED,
   deniedReason,
   isAdmin,
+  isInNoGroup,
   isProjectLimited,
   wizardOpen,
   pageAllowed,
@@ -133,6 +134,18 @@ describe('dashboard rights', () => {
     assert.ok(paths(MEMBER).includes('/orchestrator'));
   });
 
+  it('knows somebody in no group from who is in one that gives nothing', () => {
+    assert.equal(isInNoGroup({ ...MEMBER, actions: [], groups: [] }), true);
+    const watches = { permissions: [], projects: null };
+    assert.equal(
+      isInNoGroup({ ...MEMBER, actions: [], groups: [watches] }),
+      false
+    );
+    // A server from before groups.
+    assert.equal(isInNoGroup(MEMBER), false);
+    assert.equal(isInNoGroup({ ...OWNER, groups: [] }), false);
+  });
+
   it('links visible projects by id and keeps missing or restricted ones plain', () => {
     const project = {
       id: 'p_1',
@@ -177,6 +190,27 @@ describe('dashboard rights', () => {
     );
   });
 
+  it('takes an action and its project from the same group', () => {
+    /** @type {Rights} */
+    const mixed = {
+      admin: false,
+      actions: ['ask', 'queue'],
+      projects: null,
+      groups: [
+        { permissions: ['ask'], projects: null },
+        { permissions: ['queue'], projects: ['p1', 'site'] },
+      ],
+    };
+    assert.equal(deniedReason('queue', undefined, mixed), null);
+    assert.equal(deniedReason('queue', { id: 'p1' }, mixed), null);
+    assert.match(
+      deniedReason('queue', { id: 'p2', name: 'api' }, mixed) ?? '',
+      /don’t cover api/
+    );
+    assert.equal(deniedReason('request', { id: 'p1' }, mixed), DENIED.request);
+    assert.equal(isProjectLimited(mixed), false);
+  });
+
   it("disables a job's queue controls with the reason, and hides deleting", () => {
     const job = { id: 'j1', title: 'Fix it', state: 'failed', projectId: 'p1' };
     const buttons = (/** @type {Rights} */ rights) => {
@@ -215,6 +249,13 @@ describe('Sidebar navigation', () => {
       for (const { path, icon } of items) {
         assert.ok(ICON_NAMES.includes(icon), `${path} requires a shared icon`);
       }
+    }
+  });
+
+  it('places Tasks after Queue, for a person of some projects as well', () => {
+    for (const rights of [OWNER, MEMBER, SCOPED]) {
+      const pages = paths(rights);
+      assert.equal(pages[pages.indexOf('/queue') + 1], '/tasks');
     }
   });
 

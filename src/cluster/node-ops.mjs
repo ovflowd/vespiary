@@ -4,6 +4,7 @@ import { JOB_LOG_FILE } from '#core/paths.mjs';
 import { VERSION } from '#core/version.mjs';
 import { nodeJanitorOps } from '#janitor/registry.mjs';
 import { nodeModelOps } from '#providers/local/registry.mjs';
+import { nodeLoginOps } from '#providers/primary-logins.mjs';
 import { nodeCiOps } from '#runners/github/node-ops.mjs';
 
 import { TUNNEL_LOG_BYTES } from './constants.mjs';
@@ -19,8 +20,8 @@ const DEFAULT_TAIL = 200;
  * The answers a node gives its primary over the tunnel: its health, its own
  * status, the output and stderr of jobs it ran, which stay on the node, the
  * folders its own config shares, its janitor, the GitHub Actions slots root
- * installed on it, and its local models. Every parameter was checked against `OP_PARAMS`
- * already.
+ * installed on it, its local models, and the sign-ins of its primary's
+ * accounts. Every parameter was checked against `OP_PARAMS` already.
  *
  * @param {ModuleContext} ctx - The node's module context
  * @returns {TunnelHandlers} The handlers
@@ -40,6 +41,7 @@ export const createNodeOps = ctx => {
     ...nodeJanitorOps(ctx),
     ...nodeCiOps(ctx),
     ...nodeModelOps(ctx),
+    ...nodeLoginOps(ctx),
 
     /**
      * The node's liveness, as seen from the inside.

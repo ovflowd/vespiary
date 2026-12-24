@@ -8,6 +8,7 @@ import {
 } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
+import { Notice } from './notice.mjs';
 import { Badge, DataTable, Time } from './ui.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -74,6 +75,12 @@ const DOWN = {
     detail:
       "None since the primary started: the node polls over HTTPS (or its tunnel is held by another member), and the primary can't call it.",
   },
+  reached: {
+    text: 'Down',
+    tone: 'warn',
+    detail:
+      "The primary's SSH connection to the machine is up, so the problem is on the machine. Is Vespiary running there?",
+  },
 };
 
 /**
@@ -98,15 +105,47 @@ export const tunnelDropped = ({ tunnel, health }) =>
   Boolean(tunnel?.version) && stateOf(tunnel) === 'down' && health !== 'asleep';
 
 /**
+ * The primary's SSH connection to a node that cannot open it, when that is why
+ * the tunnel is not up.
+ *
+ * @param {'connected' | 'reconnecting' | 'down'} state - The tunnel's state
+ * @param {any} [forward] - The connection, for a node that has one
+ * @returns {any} The connection, or null when it is not the cause
+ */
+const missingForward = (state, forward) => {
+  const isCause =
+    forward &&
+    forward.state !== 'connected' &&
+    (state === 'down' || (state === 'reconnecting' && forward.error));
+
+  return isCause ? forward : null;
+};
+
+/**
+ * A tunnel that waits for the primary's SSH connection to its node.
+ *
+ * @param {{ error: string | null, health?: string }} props - Why that is down,
+ * null while the primary first tries, and the node's health
+ * @returns {Markup} The badge
+ */
+const ForwardBadge = ({ error, health }) =>
+  html`<${Badge}
+    tone=${error && health !== 'asleep' ? 'warn' : 'neutral'}
+    detail=${error ?? 'The primary is connecting to the machine.'}
+    >${error ? 'SSH connection down' : 'Connecting'}<//
+  >`;
+
+/**
  * A satellite's tunnel on its card: connected with its last round trip,
  * reconnecting while calls wait for it, or why there is none, which is a
  * warning only for one that dropped.
  *
- * @param {{ tunnel: any, health?: string }} props - The node's `tunnel` from
- * /cluster/status, and its health
+ * @param {{ tunnel: any, health?: string, forward?: any }} props - The node's
+ * `tunnel` from /cluster/status, its health and its `forward` there: the
+ * primary's SSH connection to a node that cannot open it
  * @returns {Markup} The badge
  */
-export const TunnelBadge = ({ tunnel, health }) => {
+export const TunnelBadge = ({ tunnel, health, forward }) => {
   const state = stateOf(tunnel);
 
   if (state === 'connected') {
@@ -125,6 +164,12 @@ export const TunnelBadge = ({ tunnel, health }) => {
     >`;
   }
 
+  const missing = missingForward(state, forward);
+
+  if (missing) {
+    return html`<${ForwardBadge} error=${missing.error} health=${health} />`;
+  }
+
   if (state === 'reconnecting') {
     return html`<${Badge}
       tone="warn"
@@ -134,7 +179,8 @@ export const TunnelBadge = ({ tunnel, health }) => {
   }
 
   const quiet = health === 'asleep' ? 'asleep' : 'unseen';
-  const why = tunnelDropped({ tunnel, health }) ? 'dropped' : quiet;
+  const idle = tunnelDropped({ tunnel, health }) ? 'dropped' : quiet;
+  const why = forward && health === 'stale' ? 'reached' : idle;
   const { text, tone, detail } = DOWN[why];
 
   return html`<${Badge} tone=${tone} detail=${detail}>${text}<//>`;
@@ -288,26 +334,59 @@ const CallErrors = ({ failed, timedOut }) =>
     : 0;
 
 /**
+ * The way to a node: the primary's SSH connection to its machine, or else the
+ * address the node connects from.
+ *
+ * @param {{ view: any }} props - The tunnel's view
+ * @returns {Markup} The entry
+ */
+const WayEntry = ({ view }) => {
+  const { forward } = view;
+
+  if (!forward) {
+    return html`<${Entry} term="Address">${view.remoteAddress ?? DASH}<//>`;
+  }
+
+  const { target, state, since } = forward;
+
+  return html`<${Entry} term="SSH connection"
+    ><span class="break-anywhere">${target}</span>${
+      state === 'connected' ? html`, up since <${Time} at=${since} />` : null
+    }<//
+  >`;
+};
+
+/**
  * What the primary saw of a satellite's tunnel since it started: its state,
  * where the node connects from, round trips, heartbeat, reconnects and
  * traffic, then the recent disconnects and the calls both ways.
  *
- * @param {{ view: any, history?:Markup }} props - GET /nodes/:id/tunnel and retained history
+ * @param {{ view: any, health?: string, history?: Markup }} props - GET
+ * /nodes/:id/tunnel, the node's health and the retained history
  * @returns {Markup} The details
  */
-export const TunnelDetails = ({ view, history }) => {
-  const changedAt = view.state === 'connected' ? view.since : view.downSince;
+export const TunnelDetails = ({ view, health, history }) => {
+  const missing = missingForward(view.state, view.forward);
+  const ownChange = view.state === 'connected' ? view.since : view.downSince;
+  const changedAt = missing ? missing.since : ownChange;
   const { timings } = view;
 
   return html`<div class="card-flow">
+    ${
+      view.forward?.error
+        ? html`<${Notice} tone="warn">${view.forward.error}<//>`
+        : null
+    }
     <${KeyValues} small=${true}>
       <${Entry} term="State"
         ><${TunnelBadge}
           tunnel=${{ state: view.state, since: view.since, version: view.version, latencyMs: view.latency.lastMs }}
+          health=${health}
+          forward=${view.forward}
         />
         ${changedAt ? html` since <${Time} at=${changedAt} />` : null}<//
       >
-      <${Entry} term="Address">${view.remoteAddress ?? DASH}<//>
+      <${WayEntry} view=${view} />
       <${Entry} term="Vespiary">${view.version ?? DASH}<//>
       <${Entry} term="Announced ops">${opsText(view)}<//>
       <${Entry} term="Round trip">${latencyText(view.latency)}<//>

@@ -1,3 +1,7 @@
+import { readFile } from 'node:fs/promises';
+
+import { conflict } from '#core/errors.mjs';
+import { socketAnswers } from '#core/net.mjs';
 import { currentUserName } from '#core/process.mjs';
 import { truncate } from '#core/text.mjs';
 import { stripHomeWrites } from '#executor/home-writes.mjs';
@@ -6,11 +10,51 @@ import { wipeLeftoverEnvFiles } from '#orchestrator/tmux/launch.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 import { runsAgents } from '#services/nodes.mjs';
 
+/** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { HomeWrites } from '#executor/home-writes.mjs' */
 /** @import { ModuleContext } from './types.d.ts' */
 
 /** How many paths a message names. */
 const NAMED_MAX = 10;
+
+/**
+ * The pid in a pidfile.
+ *
+ * @param {string} pidfile - The pidfile path
+ * @returns {Promise<string>} Its trimmed content, empty when unreadable
+ */
+const readPid = async pidfile => {
+  try {
+    const content = await readFile(pidfile, 'utf8');
+
+    return content.trim();
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * Refuses a second daemon on the same home before it touches the store: the
+ * first one answers on the socket.
+ *
+ * @param {BootstrapConfig} config - The bootstrap configuration
+ * @param {string} pidfile - The pidfile path
+ * @returns {Promise<void>}
+ */
+export const assertNotRunning = async (config, pidfile) => {
+  const running = await socketAnswers(config.socket);
+
+  if (!running) {
+    return;
+  }
+
+  const pid = await readPid(pidfile);
+  const which = pid ? ` (pid ${pid})` : '';
+
+  throw conflict(
+    `a Vespiary daemon is already running for ${config.home}${which}`
+  );
+};
 
 /**
  * Logs a problem found at start and raises an alert about this node, which

@@ -22,6 +22,7 @@ import { pct } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
+import { useUpdates } from '../lib/resources.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { loadSection } from '../lib/settings.mjs';
@@ -135,7 +136,12 @@ const dialogCommands = (kind, node) => {
         ? [`vespiary nodes files ls ${node.id} <root>`]
         : [`vespiary nodes capabilities ${node.id} --enable files`];
     case 'tunnel':
-      return [`vespiary nodes tunnel ${node.id}`];
+      return [
+        `vespiary nodes tunnel ${node.id}`,
+        // Mends it when the machine moved or its key is gone there. Without the
+        // name, which the node chose: people run this in their own shell.
+        ...(node.forward ? ['vespiary nodes add --ssh <host>'] : []),
+      ];
     default:
       return [`vespiary updates ls --all --node ${node.id}`];
   }
@@ -213,9 +219,7 @@ const ReachBadge = ({ node, selfId }) => {
  * @returns {Map<string, number>} Node id to its count
  */
 const useUpdateCounts = () => {
-  const updates = useResource(signal => api.get('/updates', { signal }), [], {
-    events: ['node.*'],
-  });
+  const updates = useUpdates();
   /** @type {any[]} */
   const nodes = updates.data?.nodes ?? [];
 

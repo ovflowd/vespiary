@@ -34,7 +34,7 @@ const GIVEN = [
   'executor/git-jail/settings.mjs',
   'executor/git-jail/user.mjs',
   'executor/review-home.mjs',
-  'sources/diff.mjs',
+  'git/range-diff.mjs',
 ];
 
 it('lets no environment show replaced commits', () => {

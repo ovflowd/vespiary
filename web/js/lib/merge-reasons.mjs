@@ -75,6 +75,10 @@ const failures = [
     'New failures in checks $1. Open the candidate log, then queue a fix.',
   ],
   [
+    /^(`.+` could not run: (?:command not found|not executable))[\s\S]*/,
+    "$1. Fix the command or the project's setup command, then retry.",
+  ],
+  [
     /^Base checks failed/,
     'The checks already fail on the target branch. Repair it, then retry.',
   ],
@@ -141,7 +145,7 @@ const failures = [
   ],
 ];
 
-/** Why the queue itself dropped an entry.
+/** Why the queue itself dropped an entry, or did not take approved work.
  * @type {[RegExp, string][]} */
 const drops = [
   [/^Review no longer covers this head/, 'the work changed after its review'],
@@ -157,12 +161,23 @@ const drops = [
   [/^Missing read-only review/, 'its review no longer exists'],
   [
     /^(?:Latest review must approve|Review loop has no current approval).*/,
-    'its latest review does not approve this commit',
+    'its latest review has not approved this commit',
   ],
   [
     /^Expected pushed work from this remote/,
     'its branch is not pushed to this repository',
   ],
+  [
+    /^(?:Enable automatic enrollment|Review approval requires manual).*/,
+    'automatic queuing was off',
+  ],
+  [/^Queue dependencies first/, 'work it depends on is not in the queue'],
+  [
+    /^Source branch or reviewed commit already queued/,
+    'another job in the queue has the same branch or commit',
+  ],
+  // Only an entry that left the queue still counts as queued here.
+  [/^Already queued/, 'it was removed from the queue before'],
 ];
 
 /** @param {[RegExp, string][]} rules - Known texts and their plain wording
@@ -226,8 +241,8 @@ const failedReason = e => {
   return known ?? `${plain}.${adviceOn(e, plain)}`;
 };
 
-/** @param {string} [reason] - Stored reason of a retirement
- * @returns {string} Why the queue dropped the entry, to follow a colon */
+/** @param {string} [reason] - Stored reason of a retirement or refusal
+ * @returns {string} Why the queue does not have the work, to follow a colon */
 export const dropReason = reason => {
   const text = bareReason(reason);
   return translate(drops, text) ?? text;

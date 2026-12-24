@@ -7,6 +7,7 @@ import {
   decisionAnswer,
   isDecision,
   isReviewAction,
+  opensOwnerDialog,
 } from './decision-input.mjs';
 import {
   assertReviewStopScope,
@@ -66,7 +67,15 @@ const authorizeAction = (action, decision) => {
     );
   }
   if (
-    (action?.type === 'reauthorize' || action?.type === 'accept_terms') &&
+    action?.type === 'add_checks' &&
+    (!decision.passkeyConfirmed ||
+      decision.via !== 'web' ||
+      !can(decision, 'instance.owner'))
+  ) {
+    throw forbidden('Only an owner can add checks, with their passkey');
+  }
+  if (
+    opensOwnerDialog(action) &&
     (decision.via !== 'web' ||
       !can(decision, 'decision.authorize') ||
       !personPrincipal(decision.principal))
@@ -117,6 +126,25 @@ const verifyWorkflow = async (deps, approval, action, person) => {
     );
     if (!verified) {
       throw conflict('Complete the credential workflow for this account first');
+    }
+  }
+  if (action?.type === 'connect_channel') {
+    const saved = await deps.store.all(
+      `SELECT target, data FROM audit WHERE action = ? AND actor_person_id = ? AND via = 'web' AND at >= ?`,
+      [
+        `messaging.channel.${action.channel ? 'update' : 'create'}`,
+        person,
+        approval.createdAt,
+      ]
+    );
+    if (
+      !saved.some(row =>
+        action.channel
+          ? row.target === action.channel
+          : fromJson(row.data, {}).platform === action.platform
+      )
+    ) {
+      throw conflict('Save the channel in its form first');
     }
   }
 };
@@ -170,20 +198,22 @@ const enact = async (
  * @param {ApprovalsDeps} deps - Store and clock
  * @param {Approval} approval - Decision
  * @param {{option:string,note?:string}|null} answer - Human selection or expiry default
- * @param {{by:string,via:string,mayChangeAccount?:boolean,principal?:string,onlyApprover?:boolean,reviewSeriesId?:string|null}} actor - Decider and source of the answer
+ * @param {{by:string,via:string,mayChangeAccount?:boolean,principal?:string,personId?:string,tokenId?:string,onlyApprover?:boolean,reviewSeriesId?:string|null}} actor - Decider and source of the answer
  */
-export const applyChoice = async (
-  deps,
-  approval,
-  answer,
-  { by, via, principal, onlyApprover, reviewSeriesId, mayChangeAccount = false }
-) => {
+export const applyChoice = async (deps, approval, answer, actor) => {
+  const {
+    by,
+    via,
+    onlyApprover,
+    reviewSeriesId,
+    mayChangeAccount = false,
+  } = actor;
   const detail = decisionDetail(approval);
   const action = detail.options.find(
     option => option.label === answer?.option
   )?.action;
   if (via !== 'expiry') {
-    await verifyWorkflow(deps, approval, action, principal ?? '');
+    await verifyWorkflow(deps, approval, action, actor.principal ?? '');
     await enact(deps, approval, action, {
       by,
       reviewSeriesId,
@@ -191,12 +221,19 @@ export const applyChoice = async (
     });
   }
   await deps.store.run('UPDATE approvals SET detail = ? WHERE id = ?', [
-    toJson({ ...detail, choice: answer?.option, note: answer?.note }),
+    toJson({
+      ...detail,
+      choice: answer?.option,
+      note: answer?.note,
+      // An older Vespiary records this choice without a passkey.
+      ...(action?.type === 'add_checks' && { confirmed: true }),
+    }),
     approval.id,
   ]);
   await record(deps, {
     actor: by,
-    actorPersonId: personPrincipal(principal),
+    actorPersonId: actor.personId,
+    tokenId: actor.tokenId,
     via,
     action: 'decision.answer',
     target: approval.ref,

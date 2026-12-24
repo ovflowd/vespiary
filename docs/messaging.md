@@ -64,7 +64,7 @@ vespiary people set carol description "..."      # - clears it
 ### Permissions
 
 What a person may do from chat comes from their roles, unless you give them **permissions of their
-own**. Four actions:
+own** or put them in [groups](#groups). Four actions:
 
 | Permission | Lets them                                                        |
 | ---------- | ---------------------------------------------------------------- |
@@ -92,7 +92,8 @@ nobody locks themselves out. Vespiary enforces them itself, whatever the orchest
 - An approval answer needs `approve` for the approval's project; an approval tied to no job needs
   every project. Everyone who may answer gets the approval message.
 - `/cancel` and friends need `queue` for the job's project. `/status`, `/queue`, `/jobs` and
-  `/job` need `ask`, and list only jobs of the projects the person may reach.
+  `/job` need `ask` or any [group](#groups), and list only jobs of the projects the person may
+  reach.
 - The orchestrator queues work for a chat request with `queue_enqueue request_id`, and Vespiary
   refuses the job when the sender may not `request` in that project. While such a sender's request
   is open, it also refuses jobs in that project that name no request, so the orchestrator cannot
@@ -105,19 +106,72 @@ The same permissions decide what their dashboard passkeys may do: `queue` queues
 `vespiary people ls` shows what everyone may do; `(own)` marks permissions of their own. The
 dashboard's people panel edits all of this.
 
+### Groups
+
+A group is a name for some of these permissions. Somebody can be in several, each for every project
+or only for some, and the permissions add up. So "reads everywhere, runs the queue in `web`" is two
+groups. Each permission counts only in the projects of its own group.
+
+| Group              | Permissions                             | The role it matches |
+| ------------------ | --------------------------------------- | ------------------- |
+| `Owner`            | Everything                              | `owner`             |
+| `Triage`           | `ask`, `request`                        | `member`            |
+| `Read`             | `ask`                                   | `observer`          |
+| `Approver (older)` | `ask`, `request`, `approve` and `queue` | `approver`          |
+
+These always exist and cannot be changed. `Approver (older)` is what the role `approver` gives.
+Nobody else can be put in it. Groups of your own hold any of the four permissions, or none for
+somebody who may only look. Their names cannot be `Write`, `Admin` or those of the groups and roles
+above. For now they are managed over the [API](api.md#people), by an owner:
+
+```sh
+socket="$VESPIARY_HOME/run/vespiary.sock"
+curl --unix-socket "$socket" -H 'content-type: application/json' \
+  -d '{"name": "Ops", "permissions": ["queue", "approve"]}' http://localhost/api/v1/groups
+curl --unix-socket "$socket" -H 'content-type: application/json' -X PATCH \
+  -d '{"groups": [{"group": "Read", "projects": null}, {"group": "Ops", "projects": ["web"]}]}' \
+  http://localhost/api/v1/people/bob
+```
+
+`"projects": null` means every project. Somebody in no group (`"groups": []`) may do nothing, not
+even read, and Vespiary ignores what they write. That switches somebody off for a while without
+removing them.
+
+Giving somebody another role replaces their groups, and a role is for every project.
+`vespiary people set bob roles member` says what Bob may do after it. On the People page, turn off
+**Set permissions for this person** as well: while it is on, the permissions shown there replace the
+groups, and the role waits. For somebody in no group, a role is refused while it is on and no
+permission is ticked.
+
+Whoever is in groups that say more than roles can, or in none, shows as `observer` unless they are
+an owner. Nobody gave them that role, so `vespiary people set <name> roles observer` is refused: put
+them in `Read` instead. They also cannot get permissions of their own from `/allow`,
+`vespiary people allow` or the People page: clearing those later could give them more than their
+groups did. Their chats and channels can still be limited on the People page. An owner has no such
+limits: somebody in groups who becomes one loses theirs for good, unless it was done on the People
+page. A group with people in it cannot be deleted.
+
+Putting somebody in a group, for another project or for all of them, and giving a group another
+permission need a [passkey](security.md#sensitive-actions), so do them on the server as above.
+Taking somebody out of a group needs none.
+
 ### Managing people from chat
 
 Owners can manage people from the chat itself. The answers never show phone numbers or ids, since
 the group may read them.
 
-| Command                                                                               | Does                                                                                                                   |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `/people`                                                                             | Everyone, with aliases, roles and permissions                                                                          |
-| `/person <name>`                                                                      | One person: roles, aliases, description, permissions, linked platforms                                                 |
-| `/trust <platform id> <name> [role]`                                                  | Link an account on this platform to a person, adding them (as `member`) if new; on WhatsApp the id is the phone number |
-| `/alias <name> <alias...>`, `/unalias <name> <alias...>`                              | Add or remove aliases                                                                                                  |
-| `/describe <name> <text>`                                                             | Set the description; `-` clears it                                                                                     |
-| `/allow <name> <actions\|none\|default> [projects=a,b] [chats=dm,group] [channels=x]` | Set their permissions, or `default` for the roles'                                                                     |
+| Command                                                                               | Does                                                                                     |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `/people`                                                                             | Everyone, with aliases, roles and permissions                                            |
+| `/person <name>`                                                                      | One person: roles, aliases, description, permissions, linked platforms                   |
+| `/alias <name> <alias...>`, `/unalias <name> <alias...>`                              | Add or remove aliases                                                                    |
+| `/describe <name> <text>`                                                             | Set the description; `-` clears it                                                       |
+| `/allow <name> <actions\|none\|default> [projects=a,b] [chats=dm,group] [channels=x]` | Take permissions away. Giving more needs a passkey: do it on the dashboard's People page |
+
+Adding somebody and linking an account to them is done on the dashboard's People page, or with
+`vespiary people` on the server: chat can't ask for a passkey, which these
+[sensitive actions](security.md#sensitive-actions) need. `/allow <name> none` leaves the projects they
+can look at on the dashboard as they are.
 
 ## What happens to a message
 
@@ -131,8 +185,11 @@ Vespiary checks each message in this order:
    set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`). A file
    project's write back or a command that the announcement does not show whole can only be denied
    here: read all of it on the dashboard or with `vespiary approvals show`, and approve it there or
-   with `vespiary approvals approve`. Text acknowledgments in the group are generic. Receipt details
-   go by DM while the sender still has access.
+   with `vespiary approvals approve`. A system upgrade, a new MCP server, an unsigned skill and an
+   agent's question about changing Vespiary itself can also only be denied here, however short:
+   approving them needs [a passkey](security.md#sensitive-actions) on the dashboard. Text
+   acknowledgments in the group are generic. Receipt details go by DM while the sender still has
+   access.
 
    A yes counts only on its own: `yes K7Q2`, or a bare `yes` as a reply to the approval message. Any
    more, such as "ok, what does K7Q2 do?" or "yes K7Q2, but not AB23", decides nothing. Neither does
@@ -165,7 +222,8 @@ Per channel, `--no-commands` turns `/commands` into ordinary messages and `--no-
 messages and reactions to them, and sends none. Pass them to `messaging add`, or change them later
 with `vespiary messaging set <id> commands off` or `dm off`.
 
-Only an `owner` or `approver` can send files. Files from anyone else are dropped unread, except
+Only an `owner` or `approver`, or somebody whose [group](#groups) lets them approve somewhere, can
+send files. Files from anyone else are dropped unread, except
 [voice notes](#voice-notes). Vespiary checks each file's content, not its name, against
 `messaging.attachments.types` and `maxBytes`. It stores the file under a generated name in
 `$VESPIARY_HOME/files/` and gives the orchestrator its path, labelled as data, never as
@@ -234,7 +292,8 @@ notification center to review and decide on the Approvals page. Nobody can appro
 requests in chat. On the dashboard, owners can approve their own in [two
 cases](security.md#approvals). People's [permissions](#permissions) decide who receives an approval.
 
-Owners and approvers can attach files (Attach, a drop or a pasted image). Each is checked like any
+Whoever may [send files](#what-happens-to-a-message) can attach them (Attach, a drop or a pasted
+image). Each is checked like any
 chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under
 `$VESPIARY_HOME/files/web/`. Removing a file before sending deletes it; one nobody sends within the
 hour is deleted at the next cleanup.
@@ -244,6 +303,22 @@ the dashboard when you have no identity on a running app or the sender selects `
 
 The chat runs on the cluster leader, which keeps its files. The dashboard of another node hides the
 button. Behind a load balancer, send the dashboard to the leader.
+
+## Let an agent prepare a channel
+
+Ask the orchestrator or your own [MCP client](mcp.md) (`operator` or `admin` role) to set up a chat
+channel. It fills in the form with `propose_channel`, and Vespiary files a
+[decision](decisions.md) for an owner:
+
+1. Open **Approvals** and choose **Connect**. The channel form opens, filled in.
+2. Check it, enter any credentials and press **Connect**.
+3. Accept the service's terms. Vespiary records your answer once the channel is saved.
+4. In **Integrations → Chat**, link the phone (WhatsApp only) and pick the group.
+
+An agent can also propose another label or other switches for a channel you have. The decision then
+shows the old and the new values. An agent can't propose a credential, a group, other options or
+the removal of a channel. A proposal expires after a day. Only one can be open for each channel, and
+one for a new channel on each platform.
 
 ## Telegram
 
@@ -427,10 +502,20 @@ someone removed it on the phone or the phone was offline for about two weeks. To
 Set them with `--option key=value` at `messaging add`, or later with
 `vespiary messaging set <id> option.<key> <value>`.
 
-- `issueBase`: the URL that `#123` in this channel links to, instead of `instance.issueBase`.
-- `apiRoot` (Telegram): a self-hosted Bot API server instead of `https://api.telegram.org`. The stored
-  bot token is never sent to a new one, so change both at once with `vespiary config edit messaging`:
-  set `apiRoot` and replace the `secret:` reference with the token.
+- `issueBase`: the URL that `#123` in this channel links to, instead of `instance.issueBase`. An
+  empty value (`vespiary messaging set <id> option.issueBase ''`) goes back to `instance.issueBase`.
+  The dashboard has it on the channel's page as **Issue link base**.
+- `apiRoot` (Telegram): a self-hosted
+  [Bot API server](https://core.telegram.org/bots/api#using-a-local-bot-api-server) instead of
+  `https://api.telegram.org`, for messages and files. It gets the bot token and every message, and
+  says who sent each one, so use only a server you trust. To move a bot to it:
+  1. Start it without `--local`, which gives out files only as paths on its own disk.
+  2. Put a web server in front of it, because it doesn't hand out files itself. That server answers
+     `/file/bot<token>/<path>` with the file `<working directory>/<token>/<path>` and passes
+     `/bot...` on. Its address is the `apiRoot`, such as `https://bots.example.com`, without a login.
+  3. Call `logOut` on Telegram's server.
+  4. Run `vespiary config edit messaging`, set `apiRoot` and replace the `secret:` reference with the
+     bot token. Vespiary never sends a stored token to a new address, so change both at once.
 - `phone` (WhatsApp): the number `pair` uses for a pairing code when `--phone` is not given.
 
 ## Voice notes
@@ -448,8 +533,8 @@ send. The choice is stored in `messaging.voice.transcriber`. A new `--base-url` 
 since a stored key is never sent to another endpoint. If the new one needs no key, clear the stored key
 first with `vespiary config set messaging.voice.openai.apiKey null`.
 
-From an `owner` or `approver`, the orchestrator gets the transcript and the audio file. From anyone
-else it gets only the transcript, and the file is deleted.
+From whoever may [send files](#what-happens-to-a-message), the orchestrator gets the transcript and
+the audio file. From anyone else it gets only the transcript, and the file is deleted.
 
 ## Troubleshooting
 

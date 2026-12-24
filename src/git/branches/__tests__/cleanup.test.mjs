@@ -15,7 +15,7 @@ import { cleanup, sweepBranches } from '#git/branches/cleanup.mjs';
 import { batchSize } from '#git/branches/plan.mjs';
 import { cleanupDestination } from '#git/github-repository.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
-import { finishedWork, saveFinished } from '#git/queue/finished-work.mjs';
+import { registerGitRoutes } from '#git/routes.mjs';
 import { activeSeries } from '#services/review/state.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -25,6 +25,8 @@ import { DRIVERS } from '#test/stores.mjs';
 const source = 'https://github.com/acme/demo.git';
 const root = 'GET https://api.github.com/repos/acme/demo';
 const graphql = 'POST https://api.github.com/graphql';
+/** An owner's program, as the log has to name it. */
+const behind = { actorPersonId: 'pe_owner', tokenId: 't_script' };
 /** @param {string[]} patterns - Classic protections */
 function classic(patterns) {
   return {
@@ -141,7 +143,33 @@ async function setup(t) {
   }
   /** @param {{confirm?:string,restore?:string}} [request] - Cleanup operation */
   const scan = (request = {}) =>
-    cleanup(ctx, { project: project.id, ...request }, 'owner', remote);
+    cleanup(
+      ctx,
+      { project: project.id, behind, ...request },
+      'token:n8n',
+      remote
+    );
+  /** Restore over the API, where Git is told to reach the test remote.
+   * @param {string} name - Deleted branch */
+  const restore = async name => {
+    const local = await archive(cwd, project, {});
+    await git(['config', `url.${remote}.insteadOf`, source], local);
+    /** @type {any[]} */
+    const mounted = [];
+    const app = { route: (/** @type {any} */ spec) => mounted.push(spec) };
+    await registerGitRoutes(/** @type {any} */ (app), /** @type {any} */ (ctx));
+    const { handler } = mounted.find(({ url }) => url === '/git/cleanup');
+    await handler({
+      body: { project: project.id, restore: name },
+      auth: {
+        role: 'admin',
+        actor: 'token:n8n',
+        via: 'token',
+        personId: behind.actorPersonId,
+        tokenId: behind.tokenId,
+      },
+    });
+  };
   /** @param {string} parent - Commit to build on
    * @param {Record<string,string|null>} files - New content, or null to delete
    * @returns {Promise<string>} New commit */
@@ -195,6 +223,7 @@ async function setup(t) {
     ctx,
     sha,
     scan,
+    restore,
     settle,
     add,
     publish,
@@ -246,6 +275,8 @@ for (const round of ['', '-r1']) {
     assert.equal(absent, null);
     const audit = await t.services.audit.list({ action: 'git.branch.deleted' });
     assert.equal(audit[0].data.reason, 'already on the target');
+    assert.equal(audit[0].actorPersonId, behind.actorPersonId);
+    assert.equal(audit[0].tokenId, behind.tokenId);
     f.branches.length = 0;
     const archived = await f.scan();
     assert.equal(archived.backups?.[0].name, name);
@@ -253,7 +284,12 @@ for (const round of ['', '-r1']) {
       body: [],
     };
     f.routes[graphql] = classic([]);
-    await f.scan({ restore: name });
+    await f.restore(name);
+    const [back] = await t.services.audit.list({
+      action: 'git.branch.restored',
+    });
+    assert.equal(back.actorPersonId, behind.actorPersonId);
+    assert.equal(back.tokenId, behind.tokenId);
     f.branches.push(branch);
     const grace = await f.scan();
     assert.equal(grace.remove?.length, 0);

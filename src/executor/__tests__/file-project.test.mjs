@@ -205,6 +205,12 @@ describe('executor with a file project', () => {
         { project: 'site', title: 't', prompt: 'p', provider: 'claude' },
         { by: 'test' }
       );
+      await h.services.nodes.register({
+        id: 'sat',
+        name: 'sat',
+        role: 'satellite',
+        version: '1',
+      });
       const forSatellite = await h.services.queue.lease({
         nodeId: 'sat',
         noFileProjects: true,

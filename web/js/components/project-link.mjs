@@ -6,7 +6,7 @@ import { IntegrationIcon } from './integration-icon.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-/** @typedef {{id:string,name:string,source:string,sourceKind:string}} Project */
+/** @typedef {{id:string,name:string,source:string,sourceKind:string,commitRoot?:string|null}} Project */
 
 /**
  * Link only a current, readable project. A historical name alone is not

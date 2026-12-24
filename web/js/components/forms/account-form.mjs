@@ -1,8 +1,9 @@
 import { api } from '../../lib/api.mjs';
 import { ACCOUNT_PROVIDERS, AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { numberInput } from '../../lib/format.mjs';
-import { useResource, useSubmit } from '../../lib/hooks.mjs';
+import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useAccounts } from '../../lib/resources.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { SelectField, TextField } from '../fields.mjs';
@@ -64,35 +65,49 @@ const SecretField = ({ kind, value, onInput, error }) => {
   />`;
 };
 
-/** @typedef {{ label: string, secret: string, weight: string }} AccountDraft */
-
 /**
- * The label and weight of a new account.
+ * How much of the automatic runs an account gets.
  *
  * @param
- * {{ draft: AccountDraft, set: (key: keyof AccountDraft) => (value: string) => void, errors: Record<string, string>, suggested: string }}
+ * {{ value: string, onInput: (value: string) => void, required?: boolean, error?: string }}
+ * props - The weight, its change handler, whether it must be filled in, and
+ * its error
+ * @returns {Markup} The field
+ */
+export const WeightField = props =>
+  html`<${TextField}
+    ...${props}
+    label="Weight"
+    type="number"
+    min=${0}
+    max=${1000}
+    hint="Automatic runs are divided by weight and by the usage each account has left. Use 0 for pinned runs only."
+  />`;
+
+/**
+ * The label and weight of an account.
+ *
+ * @param
+ * {{ draft: Record<string, any>, set: (key: 'label' | 'weight') => (value: string) => void, errors: Record<string, string>, suggested?: string }}
  * props - Field values, a setter factory, field errors and the label an
- * empty one takes
+ * empty one takes, for a new account
  * @returns {Markup} The fields
  */
-const LabelAndWeight = ({ draft, set, errors, suggested }) =>
+export const LabelAndWeight = ({ draft, set, errors, suggested }) =>
   html`<div class="form-grid">
     <${TextField}
       label="Label"
       value=${draft.label}
       onInput=${set('label')}
+      required=${!suggested}
       placeholder=${suggested}
-      hint="Left empty, it takes the name shown."
+      hint=${suggested && 'Left empty, it takes the name shown.'}
       error=${errors.label}
     />
-    <${TextField}
-      label="Weight"
-      type="number"
-      min=${0}
-      max=${1000}
+    <${WeightField}
       value=${draft.weight}
       onInput=${set('weight')}
-      hint="Accounts with a higher weight get more runs. Use 0 for pinned runs only."
+      required=${!suggested}
       error=${errors.weight}
     />
   </div>`;
@@ -160,7 +175,7 @@ export const AccountForm = ({
   const info = accountProvider(provider);
   const kinds = Object.keys(info?.auth ?? {});
   const kind = kinds.includes(authKind) ? authKind : (kinds[0] ?? 'api_key');
-  const existing = useResource(signal => api.get('/accounts', { signal }), []);
+  const existing = useAccounts();
   const suggested = freeLabel(
     `${info?.label ?? provider} ${AUTH_KIND_LABELS[kind]}`,
     (existing.data?.accounts ?? []).map((/** @type {any} */ item) => item.label)

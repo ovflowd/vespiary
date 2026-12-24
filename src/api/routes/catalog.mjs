@@ -1,11 +1,13 @@
 import { z } from 'zod';
 
+import { quoted } from '#access/sensitive.mjs';
 import { forbidden } from '#core/errors.mjs';
 import {
   acceptance,
   requireTerms,
   recordTerms,
   termsBody,
+  readWithoutTerms,
 } from '#integrations/terms.mjs';
 import {
   catalogBody,
@@ -21,7 +23,9 @@ import { connectionKind } from '#web/lib/terms.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
 import { authOf, audit, mountRoutes, validate } from '../helpers.mjs';
 
-/** @import {FastifyInstance} from 'fastify' */
+/** @import {FastifyInstance, FastifyRequest} from 'fastify' */
+/** @import {SensitiveAction} from '#access/sensitive.mjs' */
+/** @import {Action} from '#services/hub-index.mjs' */
 /** @import {RouteContext,RouteSpec} from '../types.d.ts' */
 
 export const catalogRequest = z.union(
@@ -31,6 +35,52 @@ export const catalogRequest = z.union(
       : schema
   )
 );
+
+/**
+ * The actions of the catalog that install and trust nothing: reading a list
+ * again, exporting, showing or hiding a source and removing something.
+ */
+const QUIET = new Set(['source', 'sync', 'refresh', 'export', 'remove']);
+
+/**
+ * What an action of the catalog does. Agents run its servers and follow its
+ * skills.
+ *
+ * @param {Action} input - The action
+ * @returns {string} The sentence
+ */
+const catalogSentence = input => {
+  switch (input.action) {
+    case 'save':
+      return `Install the MCP server ${quoted(input.server.name)}`;
+    case 'install':
+      return `Install ${quoted(input.name)} from the catalog ${quoted(input.hub)}`;
+    case 'scope':
+      return `Change where the skill ${quoted(input.name)} is used`;
+    case 'hub':
+      return `Trust the catalog ${quoted(input.hub.name)}`;
+    case 'import':
+      return `Replace the content of the catalog ${quoted(input.name)}`;
+    default:
+      return 'Change the catalog of MCP servers and skills';
+  }
+};
+
+/**
+ * What a catalog action does that is on the list of sensitive actions,
+ * before the review of terms that comes with it is used up.
+ *
+ * @param {RouteContext} _ctx - Services
+ * @param {FastifyRequest} request - Owner request
+ * @returns {SensitiveAction | null} The action
+ */
+const installs = (_ctx, request) => {
+  const input = readWithoutTerms(catalogBody, request);
+
+  return QUIET.has(input.action)
+    ? null
+    : { line: 'commands', sentence: catalogSentence(input) };
+};
 
 const admin = requireAdmin();
 /** @type {RouteSpec[]} */
@@ -68,6 +118,7 @@ const routes = [
     method: 'POST',
     url: '/mcp-servers',
     preHandler: admin,
+    sensitive: { lines: ['commands'], action: installs },
     handler:
       /**
        * Apply one owner action.

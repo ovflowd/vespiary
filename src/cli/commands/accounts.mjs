@@ -282,6 +282,10 @@ const registerLogin = (io, accounts) => {
       '--method <method>',
       'the sign-in method (see --print), e.g. console or setup-token for Claude'
     )
+    .option(
+      '--node <node>',
+      'sign it in on this satellite, by id or name, over its tunnel (default: the node that answers)'
+    )
     .option('--print', 'only print the login command and the methods')
     .option('--qr', 'also draw the link as a QR code, to open it on a phone')
     .option(
@@ -296,10 +300,19 @@ const registerLogin = (io, accounts) => {
     'vespiary accounts login codex/default',
     'vespiary accounts login claude/team --method setup-token',
     'vespiary accounts login codex/default --qr',
-    'vespiary accounts login acc_123 --url https://vespiary.example',
+    'vespiary accounts login codex/default --node gpu-box',
+    'vespiary --url https://vespiary.example accounts login acc_123',
     'vespiary accounts login codex/default --cancel',
   ]);
   bind(io, clientOptions(login), async (ctx, ref) => {
+    const { method, node } = ctx.opts;
+
+    if (ctx.opts.print && node !== undefined) {
+      throw invalid(
+        '--print shows the command for the node that answers: sign in on another with --node alone'
+      );
+    }
+
     const client = await ctx.client();
     const id = await accountId(client, ref);
 
@@ -312,12 +325,12 @@ const registerLogin = (io, accounts) => {
     }
 
     if (ctx.opts.cancel) {
-      await cancelLogin(ctx, client, id);
+      await cancelLogin(ctx, client, { id, node });
 
       return;
     }
 
-    await runGuidedLogin(ctx, client, { id, method: ctx.opts.method });
+    await runGuidedLogin(ctx, client, { id, method, node });
   });
 };
 

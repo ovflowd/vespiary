@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { proposeChannel } from '#messaging/channel-proposal.mjs';
+import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 
@@ -109,6 +111,14 @@ describe('dashboard rights', () => {
       admin: true,
       actions: ['ask', 'request', 'approve', 'queue'],
       projects: null,
+      groups: [
+        {
+          group: 'owner',
+          name: 'Owner',
+          permissions: ['ask', 'request', 'approve', 'queue'],
+          projects: null,
+        },
+      ],
     });
     assert.equal(asOwner.body.user.role, 'admin');
     const asMember = await send(member.headers, 'GET', '/api/v1/auth/state');
@@ -116,6 +126,14 @@ describe('dashboard rights', () => {
       admin: false,
       actions: ['ask', 'request'],
       projects: null,
+      groups: [
+        {
+          group: 'triage',
+          name: 'Triage',
+          permissions: ['ask', 'request'],
+          projects: null,
+        },
+      ],
     });
     assert.equal(asMember.body.user.role, 'observer');
     const asScoped = await send(scoped.headers, 'GET', '/api/v1/auth/state');
@@ -136,6 +154,14 @@ describe('dashboard rights', () => {
       admin: false,
       actions: ['queue'],
       projects: [site.id, 'site'],
+      groups: [
+        {
+          group: null,
+          name: null,
+          permissions: ['queue'],
+          projects: [site.id, 'site'],
+        },
+      ],
     });
   });
 
@@ -299,8 +325,8 @@ describe('dashboard rights', () => {
     });
     assert.equal(posted.status, 201, JSON.stringify(posted.body));
     await d.services.people.update(id, { roles: ['owner'] });
-    const tokens = await send(headers, 'GET', '/api/v1/tokens');
-    assert.equal(tokens.status, 200);
+    const trail = await send(headers, 'GET', '/api/v1/audit');
+    assert.equal(trail.status, 200);
     await d.services.people.update(id, { roles: ['member'] });
   });
 });
@@ -406,7 +432,7 @@ describe('lockout guards', () => {
     });
     assert.equal(fromCli.status, 200);
     await fromCli.body?.cancel();
-    const nowObserver = await send(olga.headers, 'GET', '/api/v1/tokens');
+    const nowObserver = await send(olga.headers, 'GET', '/api/v1/audit');
     assert.equal(nowObserver.status, 403);
     await d.services.people.update(olga.id, { roles: ['owner'] });
     await d.services.people.remove(nobody.id);
@@ -636,6 +662,73 @@ it('applies a shared option only where it has the same effect', async () => {
   assert.equal(response.body.skipped[0].id, decisions[1].id);
 });
 
+it('connects a proposed channel only once its owner saved the form', async () => {
+  const { approvals, settings, tokens } = d.services;
+  const owner = await signIn('channel-owner', { roles: ['owner'] });
+  const admin = await tokens.create({ label: 'channel-admin', role: 'admin' });
+  const by = 'token:orchestrator';
+  const approval = await proposeChannel(
+    d.services,
+    { platform: 'telegram', label: 'Home', reason: 'Reach me on the phone.' },
+    { by }
+  );
+  const path = `/api/v1/approvals/${approval.ref}/choose`;
+  const choice = { option: 'Connect' };
+  const overToken = await d.httpFetch(path, {
+    method: 'POST',
+    token: admin.token,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(choice),
+  });
+  assert.equal(overToken.status, 403);
+  const overSocket = await d.adminFetch(path, { method: 'POST', body: choice });
+  assert.equal(overSocket.status, 403);
+  const bulk = await send(
+    owner.headers,
+    'POST',
+    '/api/v1/approvals/bulk-decide',
+    { action: 'choose', ids: [approval.id], ...choice }
+  );
+  assert.deepEqual(bulk.body.decided, []);
+  assert.match(bulk.body.skipped[0].reason, /individual card/);
+  const early = await send(owner.headers, 'POST', path, choice);
+  assert.equal(early.status, 409);
+  const open = await approvals.get(approval.id);
+  assert.equal(open.state, 'pending');
+
+  const challenge = await send(
+    owner.headers,
+    'POST',
+    '/api/v1/integrations/terms/challenge',
+    { kind: 'telegram' }
+  );
+  const { challengeId, termsVersion } = challenge.body;
+  const created = await send(
+    owner.headers,
+    'POST',
+    '/api/v1/messaging/channels',
+    {
+      challengeId,
+      termsVersion,
+      accepted: true,
+      platform: 'telegram',
+      label: 'Home',
+      secrets: { botToken: '123:plain' },
+    }
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const chosen = await send(owner.headers, 'POST', path, choice);
+  assert.equal(chosen.status, 200);
+  const answers = await approvals.decisionAnswers(by);
+  assert.deepEqual(
+    answers.map(answer => [answer.ref, answer.choice]),
+    [[approval.ref, 'Connect']]
+  );
+  const [entry] = await d.services.audit.list({ action: 'decision.answer' });
+  assert.doesNotMatch(JSON.stringify(entry), /123:plain/);
+  await settings.update('messaging', { channels: [] });
+});
+
 it('keeps an owner-chosen account when someone else changes the provider', async () => {
   const { queue, projects, git, secrets } = d.services;
   assert.ok(git && secrets);
@@ -714,25 +807,22 @@ for (const method of ['POST', 'PATCH', 'decision']) {
           approve: true,
           via: 'web',
           option: 'Switch',
-          by: 'Admin',
-          roles: ['admin'],
+          by: 'Approver',
+          roles: ['approver'],
         };
-        if (job === pinned) {
-          await assert.rejects(approvals.decide(choice.ref, answer), {
-            code: 'E_FORBIDDEN',
-          });
-          const pending = await approvals.get(choice.ref);
-          assert.equal(pending.state, 'pending');
-          const unchanged = await jobs.get(job.id);
-          assert.deepEqual(unchanged, beforeEdit);
-          await approvals.decide(choice.ref, {
-            ...answer,
-            by: 'Owner',
-            roles: ['owner'],
-          });
-        } else {
-          await approvals.decide(choice.ref, answer);
-        }
+        // Only owners answer decisions, so nobody else gets as far as the pin.
+        await assert.rejects(approvals.decide(choice.ref, answer), {
+          code: 'E_FORBIDDEN',
+        });
+        const pending = await approvals.get(choice.ref);
+        assert.equal(pending.state, 'pending');
+        const unchanged = await jobs.get(job.id);
+        assert.deepEqual(unchanged, beforeEdit);
+        await approvals.decide(choice.ref, {
+          ...answer,
+          by: 'Owner',
+          roles: ['owner'],
+        });
       } else {
         const member = await signIn('Model editor', {
           roles: ['member'],

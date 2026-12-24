@@ -4,7 +4,9 @@ import { expect, userEvent, waitFor } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import {
   ChangeCounts,
+  ChangedFiles,
   ChangesDialog,
+  ChangesSkeleton,
   WriteChanges,
 } from '../changes-dialog.mjs';
 import { DiffView, PatchTable } from '../diff-view.mjs';
@@ -169,6 +171,8 @@ export default {
   subcomponents: {
     WriteChanges,
     ChangeCounts,
+    ChangedFiles,
+    ChangesSkeleton,
     TreeView,
     StatusMark,
     DiffView,

@@ -47,8 +47,7 @@ for (const driver of DRIVERS) {
       () => fileRemotes.update(id, { host: 'new.example', password: 'new' }),
       () => fileRemotes.update(id, { host: 'old.example', user: 'other' })
     );
-    const remote = await fileRemotes.get(id);
-    const credentials = await fileRemotes.revealCredentials(id);
+    const { remote, credentials } = await fileRemotes.getWithCredentials(id);
     assert.deepEqual(
       [remote.host, credentials.password],
       ['new.example', 'new']

@@ -1,5 +1,6 @@
-import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
 
+import { ownBuild } from '#core/build.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
@@ -13,7 +14,7 @@ import {
   SANDBOX_REASON_MAX,
   STALE_AFTER_MS,
 } from './constants.mjs';
-import { recentPool } from './pool-reading.mjs';
+import { forwardOf, forwardViews } from './forward-state.mjs';
 
 /** @import { JobCapacity } from '#executor/types.d.ts' */
 /** @import { NodeInfo } from '#services/types.d.ts' */
@@ -33,6 +34,9 @@ import { recentPool } from './pool-reading.mjs';
  * sleep.
  */
 const ALWAYS_ON = new Set(['agents', 'runners']);
+
+/** A build id as a satellite reports it in its heartbeat's stats. */
+const reportedBuild = z.string().regex(/^[0-9a-f]{12}$/);
 
 /**
  * Whether a node still heartbeats.
@@ -85,9 +89,26 @@ const jobCapacities = async (ctx, nodes) => {
 };
 
 /**
- * Every node with its health, the jobs it holds, the job limit it applies and
- * whether it holds the leader lease (by the lease row, so it reads the same
- * from any member).
+ * The build a node runs, and whether this node runs the same. An older
+ * satellite and a member sharing the store report none, and are not known to
+ * differ.
+ *
+ * @param {NodeInfo} node - The node row
+ * @param {string} selfId - This node
+ * @param {string | null} own - This node's build
+ * @returns {Pick<NodeView, 'build' | 'sameBuild'>} Both null when not known
+ */
+const nodeBuild = (node, selfId, own) => {
+  const reported = reportedBuild.safeParse(node.stats?.build);
+  const build = node.id === selfId ? own : (reported.data ?? null);
+
+  return { build, sameBuild: own && build ? build === own : null };
+};
+
+/**
+ * Every node with its health, the jobs it holds, the job limit it applies,
+ * its build and whether it holds the leader lease (by the lease row, so it
+ * reads the same from any member).
  *
  * @param {Pick<ModuleContext, 'services' | 'clock' | 'nodeId'>} ctx - The
  * services, clock and this node
@@ -101,6 +122,7 @@ export const clusterView = async (ctx, options = {}) => {
   const nodes = await ctx.services.nodes.list();
   const held = await ctx.services.nodes.held();
   const capacities = await jobCapacities(ctx, nodes);
+  const own = await ownBuild();
   const lease = await ctx.services.leases.get(options.leaseName ?? 'leader');
   const leader =
     lease && lease.expiresAt > now
@@ -120,6 +142,7 @@ export const clusterView = async (ctx, options = {}) => {
         leader: leader?.nodeId === node.id,
         running: held.get(node.id) ?? 0,
         jobCapacity: /** @type {JobCapacity} */ (capacities.get(node.id)),
+        ...nodeBuild(node, ctx.nodeId, own),
       };
     }),
   };
@@ -228,14 +251,19 @@ const checkNodes = async (ctx, staleAfterMs) => {
     node => nodeHealth(node, now, staleAfterMs) === 'stale'
   );
   const staleIds = new Set(stale.map(node => node.id));
+  const forwards = await forwardViews(ctx);
 
   for (const node of stale.filter(item => !knownIds.has(item.id))) {
     const minutes = Math.round((now - node.lastSeenAt) / MINUTE_MS);
+    const { forward } = forwardOf(forwards, node.id);
+    const why = forward?.error
+      ? ` The SSH connection to it is down. ${forward.error}`
+      : '';
 
     await alertAbout(ctx, node, {
       level: 'warn',
       kind: 'node.stale',
-      text: `Node ${node.name} stopped heartbeating (last seen ${minutes} min ago); its jobs are requeued once their leases expire.`,
+      text: `Node ${node.name} stopped heartbeating (last seen ${minutes} min ago); its jobs are requeued once their leases expire.${why}`,
     });
   }
 

@@ -3,16 +3,23 @@ import { join } from 'node:path';
 import { GIT_GRANTS_FEATURE } from '#cluster/constants.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
+import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { GIT_SIGN_PROGRAM } from '#git/constants.mjs';
 import { buildGrant, releaseGrants } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { writeGitSignProgram } from '#git/sign-client.mjs';
+import { signWithProfile } from '#git/signing.mjs';
 import { requestSignature } from '#security/signer.mjs';
+import { leavesDrafts } from '#services/job-model.mjs';
 
 import { localApiUrl } from './agent-access.mjs';
 import { signingConfig } from './commit-signing.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { isSignedCandidate } from './integration-job.mjs';
+import { keepTrying } from './settle.mjs';
+import { keyBlob, sshsigKey } from './sshsig.mjs';
+
+export { keyBlob, sshsigKey } from './sshsig.mjs';
 
 /** @import { GitModuleOptions } from '#git/host-deps.mjs' */
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
@@ -38,9 +45,6 @@ const EMPTY_GRANT = Object.freeze({
 /** What the signer key check asks the local signer to sign. */
 const SIGNER_PROBE = Buffer.from('vespiary signer key probe\n');
 
-/** The magic an SSH signature blob starts with. */
-const SSHSIG_MAGIC = 'SSHSIG';
-
 /** How long the token the executor's own commit signs with lives. */
 const COMMIT_TOKEN_TTL_MS = 10 * MINUTE_MS;
 
@@ -48,6 +52,9 @@ const COMMIT_TOKEN_TTL_MS = 10 * MINUTE_MS;
  * @typedef {object} GitGrants
  * @property {(item: TrackedJob, purpose: GrantPurpose) => Promise<GitGrant>}
  * grant - The job's grant from the store, or from the primary on a satellite
+ * @property {(item: TrackedJob, kind: 'ssh' | 'gpg', data: Buffer) => Promise<string>}
+ * sign - Signs a final commit with the key of the job's profile, on a node with
+ * the store
  * @property {(item: TrackedJob) => Promise<void>} release - Revokes the
  * tokens minted for the job
  */
@@ -111,6 +118,28 @@ export const createGitGrants = (ctx, hostOptions = {}) => {
     },
 
     /**
+     * Signs a final commit with the key Vespiary holds.
+     *
+     * @param {TrackedJob} item - The job
+     * @param {'ssh' | 'gpg'} kind - The profile's kind of key
+     * @param {Buffer} data - The commit
+     * @returns {Promise<string>} The armored signature
+     */
+    async sign(item, kind, data) {
+      const { signature } = await signWithProfile(
+        deps(),
+        {
+          jobId: item.id,
+          projectId: item.state.job.projectId,
+          via: 'executor',
+          candidate: isSignedCandidate(item.state.job),
+        },
+        { format: kind === 'gpg' ? 'openpgp' : 'ssh', data }
+      );
+      return signature;
+    },
+
+    /**
      * Revokes the tokens minted for the job.
      *
      * @param {TrackedJob} item - The job
@@ -167,36 +196,6 @@ const heldKeyConfig = async (runtime, signing) => {
 };
 
 /**
- * The public key an SSH signature (SSHSIG) was made with, as the base64 blob
- * an `ssh-ed25519 AAAA…` line carries.
- *
- * @param {Buffer | string} armored - The armored signature
- * @returns {string | null} The key blob, or null for anything else
- */
-export const sshsigKey = armored => {
-  const body = String(armored)
-    .replaceAll(/-----[A-Z ]+-----/g, '')
-    .replaceAll(/\s+/g, '');
-  const raw = Buffer.from(body, 'base64');
-  // "SSHSIG", a uint32 version, then the public key as a length-prefixed
-  // string.
-  const keyStart = SSHSIG_MAGIC.length + 8;
-  if (
-    raw.length < keyStart ||
-    raw.subarray(0, SSHSIG_MAGIC.length).toString('latin1') !== SSHSIG_MAGIC
-  ) {
-    return null;
-  }
-
-  const length = raw.readUInt32BE(SSHSIG_MAGIC.length + 4);
-  if (raw.length < keyStart + length) {
-    return null;
-  }
-
-  return raw.subarray(keyStart, keyStart + length).toString('base64');
-};
-
-/**
  * The key this node's signer signs with.
  *
  * @param {string} socket - The signer socket
@@ -211,14 +210,6 @@ export const signerKey = async socket => {
     return null;
   }
 };
-
-/**
- * The key of a public key line, as {@link sshsigKey} finds it in a signature.
- *
- * @param {string | null} publicKey - The profile's public key
- * @returns {string | undefined} The key blob
- */
-export const keyBlob = publicKey => publicKey?.trim().split(/\s+/)[1];
 
 /**
  * A merge queue candidate lands exactly as it was tested, so if the project
@@ -309,6 +300,100 @@ export const grantSigningConfig = async (runtime, grant, legacy) => {
   return config;
 };
 
+/** Drafts stay unsigned, also when the user's own Git config signs. */
+export const UNSIGNED = /** @type {GitConfigPair[]} */ ([
+  ['commit.gpgsign', 'false'],
+  ['tag.gpgsign', 'false'],
+]);
+
+/**
+ * Whether Vespiary signs the commits of a job: its profile when the grant names
+ * one, else the node's `executor.signing`.
+ *
+ * @param {GitGrant} grant - The job's grant
+ * @param {SigningSettings} legacy - `executor.signing`
+ * @returns {boolean} False when the profile or the settings do not sign
+ */
+export const vespiarySigns = ({ identity, signing }, legacy) => {
+  if (!identity) {
+    return legacy.enabled && legacy.publicKey !== null;
+  }
+  return Boolean(
+    signing && (signing.kind !== 'signer' || signing.publicKey !== null)
+  );
+};
+
+/**
+ * The signing config of a read-write job's agent. Where Vespiary writes the
+ * final commits, the agent's own are drafts and it gets nothing to sign with.
+ * Elsewhere they are signed like the one the executor makes at the end.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {GitGrant} grant - The job's grant
+ * @param {SigningSettings} legacy - `executor.signing`
+ * @returns {Promise<GitConfigPair[] | null>} The config, or null
+ */
+export const agentSigning = async (runtime, item, grant, legacy) => {
+  if (item.state.job.mode !== 'rw') {
+    return null;
+  }
+  if (leavesDrafts(item.state.job)) {
+    return vespiarySigns(grant, legacy) ? UNSIGNED : null;
+  }
+
+  const config = await grantSigningConfig(runtime, grant, legacy);
+
+  return config;
+};
+
+/**
+ * Signs the final commits from this process, with the same key as
+ * `grantSigningConfig`.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {GitGrant} grant - The job's grant
+ * @param {SigningSettings} legacy - `executor.signing`
+ * @returns {Promise<((data: Buffer) => Promise<string>) | null>} Makes a
+ * signature, or null for unsigned commits
+ */
+export const commitSigner = async (runtime, item, grant, legacy) => {
+  if (!vespiarySigns(grant, legacy)) {
+    return null;
+  }
+  const { signing } = grant;
+  const kind = signing?.kind === 'signer' ? undefined : signing?.kind;
+  const socket = signing?.socket ?? legacy.socket;
+  if (signing && !kind) {
+    await checkSignerKey(runtime, socket, signing.publicKey);
+  }
+  return async data => {
+    let signature = '';
+    /**
+     * Needs the signer, or for a key Vespiary holds the store: it reads the key
+     * and writes the audit log.
+     */
+    const sign = async () => {
+      if (!kind) {
+        const answer = await requestSignature(socket, data);
+        signature = answer.toString('utf8');
+        return;
+      }
+      try {
+        signature = await runtime.git.sign(item, kind, data);
+      } catch (error) {
+        // The program that signs is missing. No later try finds it.
+        throw hasErrorCode(error, 'E_UNAVAILABLE')
+          ? conflict(/** @type {Error} */ (error).message, undefined, error)
+          : error;
+      }
+    };
+    await keepTrying(runtime, item, sign, { what: 'sign the final commits' });
+    return signature;
+  };
+};
+
 /**
  * Keep CLI credentials out even for grants from older primaries.
  * @param {GitGrant} grant - The job's grant
@@ -344,8 +429,8 @@ const NO_ACCESS = Object.freeze({
 /**
  * The API access the executor's own commit signs with, for a key Vespiary
  * holds: the job's agent token on a satellite, else a short-lived job token.
- * The token of the lease goes with it, because the signer of another node
- * signs a candidate only for the node that holds the job.
+ * Only a job leased before 0.4 needs the latter, so it can go in a later
+ * release.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job

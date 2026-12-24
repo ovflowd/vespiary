@@ -1,4 +1,4 @@
-import { MINUTE_MS } from '#core/constants.mjs';
+import { MAX_COMMAND_OUTPUT_BYTES, MINUTE_MS } from '#core/constants.mjs';
 
 export const HOST_TYPES = /** @type {const} */ ([
   'github',
@@ -92,6 +92,12 @@ export const KEYGEN_TIMEOUT_MS = 60_000;
 export const MAX_SIGN_BYTES = 512 * 1024;
 
 /**
+ * How many commits of one job Vespiary writes again. With an OpenPGP key they
+ * take about half a minute.
+ */
+export const MAX_FINAL_COMMITS = 1000;
+
+/**
  * How long a public key listing that has the key, or the login of a GitHub
  * user id, is reused. A listing without the key is read again, so a key just
  * registered shows at once.
@@ -155,3 +161,13 @@ export const DEFAULT_SCOPES = {
 
 export const WORKFLOW_PERMISSION =
   'Grant the project account Workflows read and write on GitHub (classic PAT or OAuth scope: workflow).';
+
+/** The longest patch of one file a diff returns, cut beyond it. */
+export const MAX_PATCH_BYTES = 512 * 1024;
+
+/**
+ * Both versions of a file together above this are not compared at all. A
+ * patch can be twice its input, a sign on every line, and git's output must
+ * fit in `MAX_COMMAND_OUTPUT_BYTES`.
+ */
+export const MAX_DIFF_INPUT_BYTES = MAX_COMMAND_OUTPUT_BYTES / 4;

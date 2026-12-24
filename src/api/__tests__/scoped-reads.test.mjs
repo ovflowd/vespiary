@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { poolReading } from '#cluster/pool-reading.mjs';
+import { saveLane } from '#git/queue-state.mjs';
 import { OUTBOX_NAMESPACE } from '#messaging/constants.mjs';
 import { notifyMentions } from '#messaging/mentions.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -28,6 +28,19 @@ import { OPERATIONS } from '../openapi/operations/index.mjs';
  * @type {Record<string, string>}
  */
 const GLOBAL = {
+  'GET /api/v1/auth/profile/git': 'their own Git accounts',
+  'POST /api/v1/auth/profile/git/accounts': 'their own Git accounts',
+  'PATCH /api/v1/auth/profile/git/accounts/:id': 'their own Git accounts',
+  'DELETE /api/v1/auth/profile/git/accounts/:id': 'their own Git accounts',
+  'POST /api/v1/auth/profile/git/accounts/:id/test': 'their own Git accounts',
+  'POST /api/v1/auth/profile/git/device': 'their own Git accounts',
+  'POST /api/v1/auth/profile/git/device/:id/poll': 'their own Git accounts',
+  'GET /api/v1/auth/profile/git/device/:id/qr': 'their own Git accounts',
+  'DELETE /api/v1/auth/profile/git/device/:id': 'their own Git accounts',
+  'POST /api/v1/auth/profile/git/profiles': 'their own Git accounts',
+  'PATCH /api/v1/auth/profile/git/profiles/:id': 'their own Git accounts',
+  'DELETE /api/v1/auth/profile/git/profiles/:id': 'their own Git accounts',
+  'POST /api/v1/integrations/terms/challenge': 'the terms of a service',
   'GET /api/docs': 'the API reference',
   'GET /api/docs/openapi.json': 'the API reference',
   'GET /api/docs/redoc.standalone.js': 'the API reference',
@@ -64,6 +77,8 @@ const GLOBAL = {
   'GET /api/v1/updates': 'versions of Vespiary and the agent CLIs',
   'GET /api/v1/updates/releases/:component': 'public upstream release notes',
   'GET /api/v1/usage/limits': "accounts' usage windows",
+  'GET /api/v1/live':
+    'an empty answer; live.test.mjs checks that each stream on the socket is scoped as its route',
 };
 
 /** The reads that stream until the caller leaves; checked on their own. */
@@ -520,11 +535,11 @@ describe('reads of a person limited to some projects', () => {
 
       const answer = await get(sessions.scoped, pathFor(op.path, 'alpha'));
 
-      // A job file or result the test never wrote is missing either way, and
-      // only a file project has a snapshot and writes back.
+      // A job file, result or commit the test never wrote is missing either
+      // way, and only a file project has a snapshot and writes back.
       if (
         answer.status !== 200 &&
-        !/output|log|result|snapshot|writes/.test(op.path)
+        !/output|log|result|changes|diff|snapshot|writes/.test(op.path)
       ) {
         failed.push(`${op.path} answered ${answer.status}`);
       }
@@ -727,6 +742,37 @@ describe('reads of a person limited to some projects', () => {
     );
     assert.deepEqual(leaks(earlier.text), []);
     assert.deepEqual(leaks(recentDeleted.text), []);
+  });
+
+  it('hears of the merge queues of their projects only', async () => {
+    const marker = await d.services.eventsLog.maxId();
+    for (const project of [ids.bravo, ids.alpha]) {
+      const lane = {
+        project,
+        name: 'queue',
+        base: 'main',
+        key: `events ${project}`,
+        terms: 'terms',
+        paused: false,
+        entries: [],
+      };
+      await saveLane(d.daemon.ctx, lane, { ...lane, paused: true });
+    }
+    /** @param {Record<string, string>} headers - The caller */
+    const heard = async headers => {
+      const { body } = await get(
+        headers,
+        '/api/v1/events/recent?limit=10&types=merge.updated'
+      );
+
+      return body.events
+        .filter((/** @type {any} */ event) => event.id > marker)
+        .map((/** @type {any} */ event) => event.subject);
+    };
+    const all = await heard(sessions.member);
+    assert.equal(all.length, 2);
+    const own = await heard(sessions.scoped);
+    assert.deepEqual(own, [{ kind: 'project', id: ids.alpha }]);
   });
 
   it('reads only the log entries about their projects, never the audit log', async () => {

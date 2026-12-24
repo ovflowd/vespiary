@@ -1,7 +1,12 @@
 import { useState } from 'preact/hooks';
 
-import { DialogActions, useDialogSubmit } from '../../components/dialog.mjs';
+import {
+  DialogActions,
+  Modal,
+  useDialogSubmit,
+} from '../../components/dialog.mjs';
 import { TextField } from '../../components/fields.mjs';
+import { WeightField } from '../../components/forms/account-form.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -57,6 +62,37 @@ export const ReplaceSecret = ({ account, onDone, onCancel }) => {
 };
 
 /**
+ * Replaces an account's credential in a dialog.
+ *
+ * @param {{ account: any, onClose: () => void, onDone: () => void }} props
+ * - The account, or nothing when closed, and what is called when the dialog
+ * closes and once the credential is replaced
+ * @returns {Markup} The dialog
+ */
+export const ReplaceSecretDialog = ({ account, onClose, onDone }) =>
+  html`<${Modal}
+    open=${Boolean(account)}
+    title=${`Replace the credential of ${account?.label ?? ''}`}
+    onClose=${onClose}
+  >
+    ${account ? html`<${ReplaceSecret} account=${account} onDone=${onDone} onCancel=${onClose} />` : null}
+  <//>`;
+
+/**
+ * Saves the label, the weight or both as typed.
+ *
+ * @param {any} account - The account
+ * @param {{ label?: string, weight?: string }} edited - What changes
+ * @returns {Promise<any>} The changed account
+ */
+export const saveAccount = (account, { label, weight }) =>
+  api.patch(`/accounts/${encodeURIComponent(account.id)}`, {
+    label: label?.trim(),
+    weight:
+      weight === undefined ? undefined : numberInput(weight, account.weight),
+  });
+
+/**
  * Changes how much of the automatic runs an account gets.
  *
  * @param {{ account: any, onDone: () => void, onCancel: () => void }} props
@@ -66,10 +102,7 @@ export const ReplaceSecret = ({ account, onDone, onCancel }) => {
 export const ChangeWeight = ({ account, onDone, onCancel }) => {
   const [weight, setWeight] = useState(String(account.weight));
   const form = useDialogSubmit(
-    () =>
-      api.patch(`/accounts/${encodeURIComponent(account.id)}`, {
-        weight: numberInput(weight, account.weight),
-      }),
+    () => saveAccount(account, { weight }),
     saved => {
       toast(`Weight of ${account.label} set to ${saved.weight}.`, 'ok');
       onDone();
@@ -77,15 +110,10 @@ export const ChangeWeight = ({ account, onDone, onCancel }) => {
   );
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <${TextField}
-      label="Weight"
-      type="number"
-      min=${0}
-      max=${1000}
+    <${WeightField}
       value=${weight}
       onInput=${setWeight}
       required=${true}
-      hint="Automatic runs are divided by weight and by the usage each account has left. Use 0 for pinned runs only."
       error=${form.errors.weight}
     />
     <${FormFooter}

@@ -15,7 +15,7 @@ import {
   PERSON_ACTIONS,
   PERSON_ROLES,
   SYSTEM_APPROVAL_KINDS,
-  TOKEN_ROLES,
+  TOKEN_PERMISSIONS,
   USAGE_GROUPS,
 } from '#services/constants.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
@@ -415,7 +415,7 @@ describe('dashboard constants mirror the server', () => {
         role
       );
     }
-    assert.deepEqual(web.TOKEN_ROLES, [...TOKEN_ROLES]);
+    assert.deepEqual(web.TOKEN_PERMISSIONS, [...TOKEN_PERMISSIONS]);
     assert.deepEqual(
       web.SYSTEM_APPROVAL_KINDS.toSorted(),
       [...SYSTEM_APPROVAL_KINDS].toSorted()

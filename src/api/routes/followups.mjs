@@ -13,7 +13,9 @@ import {
   mountRoutes,
   validate,
 } from '../helpers.mjs';
+import { queuerOf } from './queue-links.mjs';
 
+/** @import {JobOptions} from '#services/review/followup-jobs.mjs' */
 /** @import {RouteContext,Auth} from '../types.d.ts' */
 /** @import {FastifyInstance} from 'fastify' */
 const audience = z
@@ -79,6 +81,15 @@ export async function scopeFor(services, auth) {
   const projects = await readScope(services, auth);
   return followupScope(auth, projects);
 }
+
+/** The audit log keeps the token, so only the job names its person.
+ * @param {RouteContext} ctx - Routes
+ * @param {Auth} auth - Requester
+ * @returns {NonNullable<JobOptions['enqueue']>} Queues a job as its person */
+const enqueueAs =
+  ({ services }, auth) =>
+  (input, actor) =>
+    services.queue.enqueue(input, queuerOf(auth, actor));
 
 /** @param {FastifyInstance} app - API
  * @param {RouteContext} ctx - Daemon */
@@ -185,10 +196,12 @@ const registryRoutes = [
     /** @param context - Services
      * @param request - HTTP request */
     async handler(context, request) {
-      const scope = await scopeFor(context.services, authOf(request));
+      const auth = authOf(request);
+      const scope = await scopeFor(context, auth);
       const { ids, note } = validate(jobInput, request.body);
       return context.services.followups.queueJob(scope, ids, actorOf(request), {
         note,
+        enqueue: enqueueAs(context, auth),
       });
     },
   },
@@ -199,12 +212,14 @@ const registryRoutes = [
     /** @param context - Services
      * @param request - HTTP request */
     async handler(context, request) {
-      const scope = await scopeFor(context.services, authOf(request));
+      const auth = authOf(request);
+      const scope = await scopeFor(context, auth);
       const { project } = validate(cleanUpInput, request.body);
       return context.services.followups.cleanUp(
         scope,
         project,
-        actorOf(request)
+        actorOf(request),
+        { enqueue: enqueueAs(context, auth) }
       );
     },
   },

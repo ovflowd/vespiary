@@ -1,0 +1,259 @@
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+
+import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { authState } from '../../lib/session.mjs';
+import { ProfilePage } from '../../pages/profile.mjs';
+import { TokensPanel } from '../../pages/security/tokens-panel.mjs';
+
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const now = Date.now();
+const frank = { id: 'pe_01ma4x5v3pxxekvtdmf97q', name: 'Frank Pereira' };
+const lea = { id: 'pe_01ma4x5v3pxxekvtdmf97r', name: 'Lea' };
+
+/**
+ * A listed token.
+ *
+ * @param {string} label - What it is for
+ * @param {Record<string, unknown>} fields - What is special about it
+ * @returns {Record<string, unknown>} The token
+ */
+const token = (label, fields) => ({
+  id: `t_${label}`,
+  label,
+  role: null,
+  scope: null,
+  permissions: null,
+  createdAt: now - 20 * DAY,
+  lastUsedAt: now - 2 * HOUR,
+  expiresAt: null,
+  revoked: false,
+  ...fields,
+});
+
+const OWN = [
+  token('home-assistant', {
+    person: frank,
+    permissions: ['approve'],
+    expiresAt: now + 70 * DAY,
+  }),
+  token('n8n', {
+    person: frank,
+    permissions: ['request', 'queue'],
+    expiresAt: now + 5 * DAY,
+  }),
+  token('laptop', { person: frank, permissions: ['owner'] }),
+  token('grafana', { person: frank, permissions: [], lastUsedAt: null }),
+];
+
+const ALL = [
+  ...OWN,
+  token('phone', {
+    person: lea,
+    permissions: ['approve'],
+    expiresAt: now + 88 * DAY,
+  }),
+  token('deploys', { person: frank, role: 'admin' }),
+  token('backup script', { role: 'observer', createdBy: 'cli' }),
+  token('runner arm/1', { role: 'runner', scope: 'runner:rn_1/1' }),
+  token('gpu-box', { role: 'node' }),
+  // Made by hand, as the dashboard could before.
+  token('old ci', { role: 'agent' }),
+  token('retired', { role: 'observer', revoked: true }),
+  // Its person is no longer on People.
+  token('old laptop', { permissions: ['owner'], revoked: true }),
+];
+
+/**
+ * Signs somebody in for a story, and answers with some tokens.
+ *
+ * @param {{ actions: string[], admin?: boolean, tokens?: unknown[] }} options -
+ * What they may do, and the tokens they are shown
+ * @returns {() => void} Puts everything back
+ */
+const signedIn = ({ actions, admin = false, tokens = [] }) => {
+  const before = authState.value;
+  authState.value = /** @type {any} */ ({
+    ...before,
+    user: {
+      actor: 'passkey:laptop',
+      person: frank,
+      rights: { admin, actions, projects: null, groups: [] },
+    },
+  });
+  const get = spyOn(api, 'get').mockResolvedValue({ tokens, people: [] });
+  const post = spyOn(api, 'post').mockResolvedValue({
+    id: 't_new',
+    token: 'vsp_t_01ma4x5v3pxxekvtdmf97q_K3dXl0pYc7QmVbNz5sTfRg2hJw8uEo1a',
+  });
+
+  return () => {
+    get.mockRestore();
+    post.mockRestore();
+    authState.value = before;
+  };
+};
+
+const OWNER = { admin: true, actions: ['ask', 'request', 'approve', 'queue'] };
+
+/** @type {Meta<typeof TokensPanel>} */
+export default {
+  title: 'Security/Tokens',
+  component: TokensPanel,
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const Everybodys = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => signedIn({ ...OWNER, tokens: ALL }),
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() => expect(root).toHaveTextContent('home-assistant'));
+    const allows = [...root.querySelectorAll('[data-label="Allows"]')];
+    await expect(allows.map(cell => cell.textContent)).toEqual([
+      'Decide approvals',
+      'Ask for work, run the queue',
+      'Everything an owner can do',
+      'Only reads',
+      'Decide approvals',
+      'Old token, admin',
+      'Old token, observer',
+      'Runner',
+      'Node',
+      'Old token, agent',
+      'Old token, observer',
+      'Everything an owner can do',
+    ]);
+    const whose = [...root.querySelectorAll('[data-label="Whose"]')];
+    await expect(
+      whose.slice(-6, -1).map(cell => cell.textContent?.includes('Nobody'))
+    ).toEqual([true, false, false, true, true]);
+    await expect(whose.at(-1)).toHaveTextContent('Removed person');
+    const nobody = within(root).getAllByText('Nobody', { selector: '.badge' });
+    // Not the revoked one, which needs nothing any more.
+    await expect(nobody).toHaveLength(2);
+    await expect(nobody[0]).toHaveTextContent(
+      /stops working with .* sign in instead/
+    );
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const InProfile = {
+  // With the margins of the page.
+  render: () => html`<main class="main"><${ProfilePage} tokens /></main>`,
+  beforeEach: () =>
+    signedIn({
+      ...OWNER,
+      // Owners are told of all of them; the profile shows one's own.
+      tokens: ALL,
+    }),
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() => expect(root).toHaveTextContent('home-assistant'));
+    const names = [...root.querySelectorAll('.token-name')];
+    await expect(names.map(name => name.textContent)).toEqual([
+      'home-assistant',
+      'n8n',
+      'laptop',
+      'grafana',
+      'deploys',
+    ]);
+    await expect(root.querySelector('[data-label="Whose"]')).toBeNull();
+
+    // The last tab of the row, which a phone has no room for.
+    const tab = within(root).getByRole('tab', { selected: true });
+    const row = within(root).getByRole('tablist');
+    const right = tab.getBoundingClientRect().right;
+    await expect(right).toBeLessThanOrEqual(
+      Math.ceil(row.getBoundingClientRect().right)
+    );
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const None = {
+  render: () => html`<${TokensPanel} personId=${frank.id} />`,
+  beforeEach: () => signedIn({ actions: ['ask', 'request'] }),
+  play: async ({ canvasElement: root }) => {
+    const empty = await within(root).findByText('You have no tokens');
+    await expect(empty).toBeVisible();
+  },
+};
+
+/**
+ * Opens the dialog of the panel.
+ *
+ * @param {HTMLElement} root - The story
+ * @returns {Promise<ReturnType<typeof within>>} The dialog
+ */
+const openDialog = async root => {
+  const create = await within(root).findByRole('button', {
+    name: 'Create token',
+  });
+  await userEvent.click(create);
+  const dialog = await within(root).findByRole('dialog');
+
+  return within(dialog);
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const CreateAsMember = {
+  render: () => html`<${TokensPanel} personId=${frank.id} />`,
+  beforeEach: () => signedIn({ actions: ['ask', 'request', 'approve'] }),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openDialog(root);
+    const ticks = dialog.getAllByRole('checkbox');
+    await expect(ticks).toHaveLength(2);
+    await expect(
+      ticks.some((/** @type {Element} */ tick) => tick.matches(':checked'))
+    ).toBe(false);
+    await expect(dialog.queryByRole('checkbox', { name: /owner/ })).toBeNull();
+    await expect(
+      dialog.getByText(/only reads what you can read, .* MCP clients can only/s)
+    ).toBeVisible();
+    await userEvent.type(
+      dialog.getByRole('textbox', { name: 'What is it for?' }),
+      'home-assistant'
+    );
+    await userEvent.click(
+      dialog.getByRole('checkbox', { name: 'Decide approvals' })
+    );
+    await userEvent.click(dialog.getByRole('button', { name: 'Create' }));
+    await expect(api.post).toHaveBeenCalledWith('/tokens', {
+      label: 'home-assistant',
+      permissions: ['approve'],
+      ttlSec: 90 * 86_400,
+    });
+    const copy = await dialog.findByRole('button', { name: 'Copy commands' });
+    await expect(copy).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TokensPanel>} */
+export const CreateAsOwner = {
+  render: () => html`<${TokensPanel} />`,
+  beforeEach: () => signedIn(OWNER),
+  play: async ({ canvasElement: root }) => {
+    const dialog = await openDialog(root);
+    const full = dialog.getByRole('checkbox', {
+      name: 'Everything an owner can do',
+    });
+    await userEvent.type(
+      dialog.getByRole('textbox', { name: 'What is it for?' }),
+      'laptop'
+    );
+    const reads = dialog.getByText(/MCP clients can only read/);
+    await expect(reads).toHaveTextContent(/not the owners' pages/);
+    await userEvent.click(full);
+    await expect(reads).toHaveTextContent(/It also reads what you can read/);
+    const others = dialog
+      .getAllByRole('checkbox')
+      .filter((/** @type {Element} */ tick) => tick !== full);
+    for (const tick of others) {
+      await expect(tick).toBeChecked();
+      await expect(tick).toBeDisabled();
+    }
+  },
+};

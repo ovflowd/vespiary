@@ -1,3 +1,4 @@
+import { grantedIn, isGranted } from '#access/groups.mjs';
 import { can, historyGrants, projectResource } from '#access/index.mjs';
 
 import { digestBatch, digestLine } from './notifications.mjs';
@@ -90,6 +91,27 @@ const digestVisible = {
 };
 
 /**
+ * SQL for a list of projects. Each part uses the parameters once.
+ * @param {string[]} projects - Ids or names
+ * @param {string} driver - Store dialect
+ */
+const projectList = (projects, driver) => {
+  const required =
+    driver === 'postgres'
+      ? 'jsonb_array_elements_text(required_projects) AS needed(value)'
+      : 'json_each(required_projects)';
+  const allowed = projects.length
+    ? `SELECT id FROM projects WHERE id IN ${sqlList(projects)} OR name IN ${sqlList(projects)}`
+    : 'SELECT id FROM projects WHERE 1=0';
+  return {
+    allowed,
+    // A combined post needs every project it mentions.
+    mentioned: `NOT EXISTS (SELECT 1 FROM ${required} WHERE value NOT IN (${allowed}))`,
+    params: [...projects, ...projects],
+  };
+};
+
+/**
  * A combined post needs continuing access to every project it mentions.
  * @param {string[] | null} projects - Allowed ids or names
  * @param {string} driver - Store dialect
@@ -98,13 +120,11 @@ const digestVisible = {
  */
 const restrictProjects = (projects, driver, conditions, params) => {
   if (projects) {
-    const required =
-      driver === 'postgres'
-        ? 'jsonb_array_elements_text(required_projects) AS needed(value)'
-        : 'json_each(required_projects)';
-    const allowed = projects.length
-      ? `SELECT id FROM projects WHERE id IN ${sqlList(projects)} OR name IN ${sqlList(projects)}`
-      : 'SELECT id FROM projects WHERE 1=0';
+    const {
+      allowed,
+      mentioned,
+      params: bindings,
+    } = projectList(projects, driver);
     conditions.push(
       'legacy_aggregate = 0',
       `((project_id IS NULL AND kind <> 'approval') OR project_id IN (${allowed}))`,
@@ -118,9 +138,8 @@ const restrictProjects = (projects, driver, conditions, params) => {
               AND matched.platform_message_id = CAST(web_chat_messages.id AS TEXT)
           ))
       ))`,
-      `NOT EXISTS (SELECT 1 FROM ${required} WHERE value NOT IN (${allowed}))`
+      mentioned
     );
-    const bindings = [...projects, ...projects];
     params.push(...bindings, ...bindings, ...bindings);
   }
 };
@@ -173,33 +192,60 @@ const receivable = async ({ store }, person) => {
   return pairs;
 };
 
+/** What a reply can need, and the permission that gives it. */
+const REPLY_NEEDS = /** @type {const} */ ([
+  ['job.approve', 'approve'],
+  ['queue', 'queue'],
+]);
+
 /**
- * Reject legacy replies with unknown permissions along with revoked capabilities.
+ * Reject legacy replies with unknown permissions along with revoked
+ * capabilities. A permission counts in the projects it was given for: a reply
+ * about another one stays hidden, though the person may see that project.
  * @param {ChatDeps} deps - Services
  * @param {Person} person - Current thread owner
- * @param {ReturnType<typeof historyGrants>['actions']} actions - The owner's effective actions
  * @param {{conditions: string[], params: string[]}} query - Visibility predicates and their parameters
  */
-const restrictReplyPermissions = async (deps, person, actions, query) => {
-  const permissions = [];
+const restrictReplyPermissions = async (deps, person, query) => {
+  const allowed = ['required_permission IS NULL'];
   if (can(person, 'job.view')) {
-    permissions.push('job.view');
+    allowed.push("required_permission = 'job.view'");
   }
-  if (can(person, 'job.approve')) {
-    permissions.push('job.approve');
-  }
-  if (actions.includes('queue')) {
-    permissions.push('queue');
+  for (const [need, permission] of REPLY_NEEDS) {
+    const projects = grantedIn(person, permission);
+    if (projects === null) {
+      allowed.push(`required_permission = '${need}'`);
+    } else if (isGranted(person, permission)) {
+      const own = projectList(projects, deps.store.driver);
+      allowed.push(
+        `(required_permission = '${need}' AND (project_id IS NULL OR project_id IN (${own.allowed})) AND ${own.mentioned})`
+      );
+      query.params.push(...own.params, ...own.params);
+    }
   }
   const pairs = await receivable(deps, person);
-  const direct = permissions.length
-    ? ` OR required_permission IN ${sqlList(permissions)}`
-    : '';
-  const kinds = pairs.length
-    ? ` OR (required_permission LIKE '${RECEIVE}%' AND required_permission || '|' || COALESCE(project_id, '') IN ${sqlList(pairs)})`
-    : '';
-  query.conditions.push(`(required_permission IS NULL${direct}${kinds})`);
-  query.params.push(...permissions, ...pairs);
+  if (pairs.length) {
+    allowed.push(
+      `(required_permission LIKE '${RECEIVE}%' AND required_permission || '|' || COALESCE(project_id, '') IN ${sqlList(pairs)})`
+    );
+    query.params.push(...pairs);
+  }
+  query.conditions.push(`(${allowed.join(' OR ')})`);
+};
+
+/**
+ * Show approvals of the projects where the person may decide them.
+ * @param {ChatDeps} deps - Services
+ * @param {Person} person - Current thread owner
+ * @param {{conditions: string[], params: string[]}} query - Visibility predicates and their parameters
+ */
+const restrictApprovals = ({ store }, person, { conditions, params }) => {
+  const projects = grantedIn(person, 'approve');
+  if (projects) {
+    const own = projectList(projects, store.driver);
+    conditions.push(`(kind <> 'approval' OR project_id IN (${own.allowed}))`);
+    params.push(...own.params);
+  }
 };
 
 /**
@@ -250,10 +296,8 @@ const visibility = async (deps, personId, view = 'all') => {
     return 'required_roles LIKE ?';
   });
   conditions.push(`(${['required_roles IS NULL', ...matches].join(' OR ')})`);
-  await restrictReplyPermissions(deps, person, actions, { conditions, params });
-  if (!can(person, 'job.approve')) {
-    conditions.push("kind <> 'approval'");
-  }
+  await restrictReplyPermissions(deps, person, { conditions, params });
+  restrictApprovals(deps, person, { conditions, params });
   conditions.push(
     "(kind <> 'approval' OR EXISTS (SELECT 1 FROM approvals a WHERE a.id = web_chat_messages.approval_id))"
   );

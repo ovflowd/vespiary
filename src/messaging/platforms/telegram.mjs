@@ -1,8 +1,9 @@
 import { forbidden, invalid, unavailable } from '#core/errors.mjs';
+import { scrubError } from '#core/scrub.mjs';
 import { redactUserinfo } from '#core/url.mjs';
 
 import { SUBMISSION_TIMEOUT_MS, TELEGRAM_API_ROOT } from '../constants.mjs';
-import { runDetached } from '../utils.mjs';
+import { runDetached, telegramApiRoot } from '../utils.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import {
   decodeId,
@@ -14,7 +15,7 @@ import {
   plain,
 } from './telegram-events.mjs';
 
-/** @import { Bot, BotError, Context } from 'grammy' */
+/** @import { Bot, BotError, Context, Transformer } from 'grammy' */
 /**
  * @import {
  *   Chat,
@@ -53,6 +54,7 @@ const REACTION_MAP = new Map([['📨', '👀']]);
 const ALLOWED_REACTIONS = new Set(['👍', '👎', '👀', '👌', '🔥', '🎉']);
 const PARSE_ERROR = /parse entities/i;
 const MENTION_UNSAFE = /[<>&"]/g;
+const HTTP_ADDRESS = /^https?:\/\//i;
 
 /**
  * A native signal for grammY, which accepts it but types signals using
@@ -63,6 +65,27 @@ const MENTION_UNSAFE = /[<>&"]/g;
  */
 const asGrammySignal = signal =>
   /** @type {Parameters<Bot['init']>[0]} */ (/** @type {unknown} */ (signal));
+
+/**
+ * Masks the address in the error of a failed request: it holds the bot token
+ * and maybe a login, and such errors are logged.
+ *
+ * @type {Transformer}
+ */
+const maskAddress = async (call, method, payload, signal) => {
+  try {
+    const answer = await call(method, payload, signal);
+
+    return answer;
+  } catch (error) {
+    const failure = /** @type {{ error: unknown }} */ (error);
+
+    // The same error, since grammY retries only its own class.
+    failure.error = scrubError(failure.error);
+
+    throw failure;
+  }
+};
 
 /**
  * Telegram through grammY, long polling (no public URL). The bot must be a
@@ -109,11 +132,7 @@ export class TelegramPlatform extends PlatformBase {
        */
       bot: () => this.#bot,
       token: secrets.botToken ?? '',
-      // grammY refuses a trailing slash.
-      apiRoot: String(channel.options?.apiRoot ?? TELEGRAM_API_ROOT).replace(
-        /\/+$/,
-        ''
-      ),
+      apiRoot: telegramApiRoot(channel.options),
     };
   }
 
@@ -123,20 +142,34 @@ export class TelegramPlatform extends PlatformBase {
    * @returns {Promise<void>}
    */
   async start() {
+    const { apiRoot, token } = this.#files;
     let library = this.#lib;
+
+    if (!HTTP_ADDRESS.test(apiRoot)) {
+      this.setStatus('error', 'apiRoot must start with http:// or https://');
+
+      return;
+    }
+
+    this.setStatus('connecting');
 
     if (!library) {
       library = await import('grammy');
     }
 
-    this.setStatus('connecting');
+    // Stopped while grammY loaded.
+    if (this.status().status !== 'connecting') {
+      return;
+    }
 
     /** @type {Bot} */
-    const bot = new library.Bot(this.#files.token, {
-      client: { apiRoot: this.#files.apiRoot },
+    const bot = new library.Bot(token, {
+      // A redirect would take the token and the messages to another server.
+      client: { apiRoot, baseFetchConfig: { redirect: 'error' } },
     });
 
     this.#bot = bot;
+    bot.api.config.use(maskAddress);
     bot.catch((/** @type {BotError} */ error) =>
       this.#log.warn({ err: error.error ?? error }, 'telegram update failed')
     );
@@ -321,8 +354,8 @@ export class TelegramPlatform extends PlatformBase {
    * gave no usable answer, or the channel was stopped meanwhile
    */
   async #init(bot) {
-    // grammY retries without end, and the hub restarts one channel at a time:
-    // a wrong address would hold up the others.
+    // grammY retries without end, and only a start that ends shows an error and
+    // is tried again.
     const limit = AbortSignal.timeout(SUBMISSION_TIMEOUT_MS);
 
     try {
@@ -373,17 +406,24 @@ export class TelegramPlatform extends PlatformBase {
    * @returns {void}
    */
   #poll(bot) {
+    const { apiRoot } = this.#files;
+    const server =
+      apiRoot === TELEGRAM_API_ROOT
+        ? null
+        : `through ${redactUserinfo(apiRoot)}`;
+
     runDetached(
       () =>
         bot.start({
           allowed_updates: ALLOWED_UPDATES,
           drop_pending_updates: false,
           /**
-           * Reports the connection once polling runs.
+           * Reports the connection once polling runs, and a server that is not
+           * Telegram's.
            *
            * @returns {void}
            */
-          onStart: () => this.setStatus('connected'),
+          onStart: () => this.setStatus('connected', server),
         }),
       error => {
         const detail =

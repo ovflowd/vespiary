@@ -37,6 +37,11 @@ export interface LeaseRequest {
    * snapshots need the remote's credentials, stay for nodes with the store.
    */
   noFileProjects?: boolean;
+  /**
+   * Set for a node without an agent user, which cannot run Git hooks: writing
+   * jobs of projects that have them stay for a node that can.
+   */
+  noGitHooks?: boolean;
 }
 
 export interface JobFailure {

@@ -9,6 +9,7 @@ import { scrubText } from '#services/logs.mjs';
 import { hasChanges, stageLeftovers } from './base-freshness.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
 import { errorKind } from './failure-kind.mjs';
+import { position, writeFinalCommits } from './final-commits.mjs';
 import { integrationBase } from './integration-job.mjs';
 import { named } from './landing-rule.mjs';
 import { UnresolvedMerge } from './merge-work.mjs';
@@ -435,6 +436,7 @@ async function readMessages(context, options, base) {
  * @param {FinalizeResult} result - Evidence */
 async function saveIntegration(context, input, options, result) {
   const { workspace } = input;
+  const before = await position(context, options);
   if (
     input.job.createdBy === 'merge-queue' &&
     input.job.metadata?.replayChange === true
@@ -450,8 +452,7 @@ async function saveIntegration(context, input, options, result) {
       result.committed = true;
     }
   }
-  const head = await context.run(['rev-parse', 'HEAD'], options);
-  result.commit = head.trim();
+  result.commit = await writeFinalCommits(context, input, options, before);
   const baseCommit = integrationBase(input.job) ?? workspace.baseCommit;
   if (result.replay) {
     result.committed = result.commit !== baseCommit;

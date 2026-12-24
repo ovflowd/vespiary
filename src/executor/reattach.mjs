@@ -1,6 +1,8 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { settingsInForce } from '#cluster/primary-rules.mjs';
+import { hasErrorCode } from '#core/errors.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
@@ -137,7 +139,7 @@ const stopIfStale = async (runtime, item) => {
         })
       : null,
   });
-  const messaging = await runtime.ctx.services.settings.get('messaging');
+  const { messaging } = await settingsInForce(runtime.ctx);
   const problem = await hookProblem(
     join(runtime.paths.job(job.id).dir, 'claude-settings.json'),
     {
@@ -313,14 +315,26 @@ const stopOrphans = async (runtime, held) => {
 
 /**
  * After a restart: picks up the jobs this node held, and stops what is left of
- * the ones it no longer holds.
+ * the ones it no longer holds. That is all of them once the primary refuses
+ * the node token, as it does after the node was removed: no lease can be
+ * renewed or settled with it.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {Promise<void>}
  */
 export const reattach = async runtime => {
   /** @type {ExecJob[]} */
-  const jobs = await runtime.queue.leasedBy(runtime.ctx.nodeId);
+  let jobs;
+  try {
+    jobs = await runtime.queue.leasedBy(runtime.ctx.nodeId);
+  } catch (error) {
+    if (hasErrorCode(error, 'E_UNAUTHENTICATED')) {
+      await stopOrphans(runtime, new Set());
+    }
+
+    throw error;
+  }
+
   const fresh = jobs.filter(
     job => !runtime.tracked.has(job.id) && !runtime.deferred.has(job.id)
   );

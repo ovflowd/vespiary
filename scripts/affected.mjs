@@ -86,7 +86,7 @@ const MENTIONS =
 const scansOf = path => SCANS[path.split('/')[0] ?? ''] ?? [];
 
 /** @param {string[]} args - Read history from the checkout backing a review export. */
-function git(...args) {
+export function git(...args) {
   return execFileSync('git', args, {
     cwd: process.env.VESPIARY_GATE_REPO || process.cwd(),
     encoding: 'utf8',
@@ -95,14 +95,27 @@ function git(...args) {
   });
 }
 
-/** Include staged, unstaged and newly created files. */
-function changes() {
-  const base = git(
+/** Changes on main after this branch left it are not this branch's. */
+export const base = () =>
+  git(
     'merge-base',
     'HEAD',
     process.env.VESPIARY_TEST_BASE || 'origin/main'
   ).trim();
-  const tracked = git('diff', '--name-only', '--no-renames', '-z', base, '--');
+
+/**
+ * Include staged, unstaged and newly created files.
+ * @param {string} commit - Commit to compare the working tree with
+ */
+export function changes(commit) {
+  const tracked = git(
+    'diff',
+    '--name-only',
+    '--no-renames',
+    '-z',
+    commit,
+    '--'
+  );
   const added = git('ls-files', '--others', '--exclude-standard', '-z');
   return (tracked + added).split('\0').filter(Boolean);
 }
@@ -278,7 +291,7 @@ export function selection() {
     return null;
   }
   try {
-    return affected(changes());
+    return affected(changes(base()));
   } catch {
     return null;
   }

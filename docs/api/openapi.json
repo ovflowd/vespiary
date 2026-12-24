@@ -3,7 +3,7 @@
   "info": {
     "title": "Vespiary API",
     "version": "0.1.0",
-    "description": "Anything the dashboard or the CLI does, a script can do through this API. It lives under `/api/v1` on the daemon's port and on its unix socket, speaks JSON, and checks every body against the schemas shown here.\n\n## Signing in\n\n| Via             | How                                             | Role                                                                    |\n| --------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |\n| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | `admin`                                                               |\n| Token           | `Authorization: Bearer vsp_...`               | The token's role                                                        |\n| Passkey session | The dashboard's cookie                          | `admin` for an owner's passkey, else `observer` and the person's actions |\n\nCreate a token with `vespiary tokens create --role <role> --label <label> [--ttl 30d]`. It is shown once. A passkey session must also send an `Origin` from `dashboard.origins` on every change; with none set, changes are accepted only from loopback, with the page's own origin.\n\nEach route says which roles may call it. A passkey session of someone who is not an owner reads what an `observer` reads, of their projects only when their permissions name some (each route says whether it is cut to them or refused), and may call a route that names a person action (`queue`, `approve` or `request`) when that person's roles or own permissions give it, in their projects only, as in chat. The read roles are `admin`, `operator`, `orchestrator` and `observer`; an `operator` is a person's own MCP client, which reads here and steers the work through MCP. An `agent` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and sign the job's commits. A `node` token reaches only the cluster routes, and a `runner` token only the MCP server, as does a token an MCP client got by signing in with OAuth.\n\n## Errors\n\nAn error is `{ \"error\": { \"code\": \"E_NOT_FOUND\", \"message\": \"...\" } }` with the HTTP status of its code. A body or query that fails its schema is an `E_INVALID` (400) with the issues in `details`.\n\n## Limits and records\n\nTCP clients may make 600 requests a minute per address; the socket has no limit. A JSON body may be up to 1 MiB. Every change an admin makes goes to the audit log (`GET /api/v1/audit`), and every state change is an event (`GET /api/v1/events`).",
+    "description": "Anything the dashboard or the CLI does, a script can do through this API. It lives under `/api/v1` on the daemon's port and on its unix socket, speaks JSON, and checks every body against the schemas shown here.\n\n## Signing in\n\n| Via             | How                                             | Role                                                                    |\n| --------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |\n| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | `admin`                                                               |\n| Token           | `Authorization: Bearer vsp_...`               | What its list allows of what its person may, or its role                |\n| Passkey session | The dashboard's cookie                          | `admin` for an owner's passkey, else `observer` and the person's actions |\n\nEverybody makes tokens for themselves on the dashboard, under Profile; on the server, `vespiary tokens create --for <name> --allow <permissions>` makes one. It is shown once. A passkey session must also send an `Origin` from `dashboard.origins` on every change; with none set, changes are accepted only from loopback, with the page's own origin.\n\nA token acts as its person: it can never do more than they can at that moment, nor what its list leaves out. The list limits what is done with it; what it reads is what its person may, but for their private notes and the pages of owners. With `owner` in its list it does what an owner's session does. Tokens from before 0.4.0 have a role instead, and stop working with 0.5.0.\n\nEach route says which roles may call it. A passkey session of someone who is not an owner reads what an `observer` reads, of their projects only when their permissions name some (each route says whether it is cut to them or refused), and may call a route that names a person action (`queue`, `approve` or `request`) when that person's roles or own permissions give it, in their projects only, as in chat. A token of theirs that has the action may as well. The read roles are `admin`, `operator`, `orchestrator` and `observer`; an `operator` is a person's own MCP client, which reads here and steers the work through MCP. An `agent` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and, on a satellite, sign the job's commits. A `node` token reaches only the cluster routes, and a `runner` token only the MCP server, as does a token an MCP client got by signing in with OAuth.\n\n## Sensitive actions\n\nSome actions need more than being signed in: who may do what, sign-in links and passkeys, Git accounts and signing keys, tokens and MCP clients, landing, approvals only owners may give, commands and protections, updates, and backups. A passkey session gets `E_CONFIRM` (403) for them unless its passkey was used in the last ten minutes. The message says what would happen, and nothing has happened yet. Confirm with `POST /api/v1/auth/login/options` and `POST /api/v1/auth/login/verify`, both with `\"confirm\": true`, and send the request again with the new session cookie of that answer.\n\nA token cannot confirm. One with `owner` in its list, like an `admin` token, may change commands and protections, start updates and download backups. For the others it gets `E_FORBIDDEN`, with where to do them on the dashboard. The unix socket is never asked, but only a passkey session of an owner approves a landing.\n\n## Errors\n\nAn error is `{ \"error\": { \"code\": \"E_NOT_FOUND\", \"message\": \"...\" } }` with the HTTP status of its code. A body or query that fails its schema is an `E_INVALID` (400) with the issues in `details`.\n\n## Limits and records\n\nTCP clients may make 600 requests a minute per address; the socket has no limit. A JSON body may be up to 1 MiB. Every change an admin makes goes to the audit log (`GET /api/v1/audit`), and every state change is an event (`GET /api/v1/events`).",
     "license": {
       "name": "BUSL-1.1",
       "identifier": "BUSL-1.1"
@@ -70,11 +70,11 @@
     },
     {
       "name": "People",
-      "description": "Who Vespiary knows: roles, permissions and chat identities."
+      "description": "Who Vespiary knows: groups, roles, permissions and chat identities."
     },
     {
       "name": "Tokens",
-      "description": "API tokens. A token has one role and, for jobs and runners, a scope."
+      "description": "API tokens. One acts as its person, with what its list allows; older ones and those of machines have a role instead."
     },
     {
       "name": "Orchestrators",
@@ -194,8 +194,8 @@
         "tags": [
           "Status"
         ],
-        "summary": "Show node memory pools and admission decisions",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nReturns the node pool snapshot with byte counts, PSI, slots, admission reason and project-scoped job segments, plus counts of learned and stale profiles. Each node includes its job limit and scoped jobs; where that limit is zero, `limitReason` is `paused` (set to zero on purpose) or `runners` (runners take every slot), else null, as it is on a node that runs no agents. Missing or stale pool readings are null.",
+        "summary": "Show the local memory pool and admission decision",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nReturns the node pool snapshot with byte counts, PSI, slots, admission reason and project-scoped job segments, plus counts of learned and stale profiles. The pool is null before the first scheduler reading.",
         "responses": {
           "200": {
             "description": "OK",
@@ -251,7 +251,7 @@
           "Status"
         ],
         "summary": "Search, export, import or manage memories",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nUse action list with search, tags, scope or jobId. Scopes are shared (Shared), project (Projects) and person (Mine). For project scope, list covers all accessible projects unless projectId is supplied. Creating a project memory requires projectId. People can request facets for counts and tags. Owners can use retrieve with projectId and a task in body to preview job context and its conservative token count. For Markdown, preview then import files with name and text into one scope for review. Export with format markdown for heading sections. Writes require ownership or admin access. Agents and orchestrators suggest memories, which a person approves or rejects. Approve needs the revision that list shows, so it covers the text that was read. A note that nearly repeats an earlier one in its place lists it under repeats. Merge needs the id and revision of the note and, in into, those of the earlier one. It appends the text of the note to the earlier one and archives the note. A job can leave out projectId for its own project. Use history with an id for the texts edits replaced (newest first, at most 20), and restore with that id and a version to put one back. Restore without a version makes an archived memory active again. Both need write access.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nUse action list with search, tags, scope or jobId. Scopes are shared (Shared), project (Projects) and person (Mine). For project scope, list covers all accessible projects unless projectId is supplied. Creating a project memory requires projectId. People can request facets for counts and tags. Owners can use retrieve with projectId and a task in body to preview job context and its conservative token count. For Markdown, preview then import files with name and text into one scope for review. Export with format markdown for heading sections. Writes require ownership or admin access. Agents and orchestrators suggest memories, which a person approves or rejects. Approve needs the revision that list shows, so it covers the text that was read. A note that nearly repeats an earlier one in its place lists it under repeats. Merge needs the id and revision of the note and, in into, those of the earlier one. It appends the text of the note to the earlier one and archives the note. A job can leave out projectId for its own project. Use history with an id for the texts edits replaced (newest first, at most 20), and restore with that id and a version to put one back. Restore without a version makes an archived memory active again. Both need write access.",
         "requestBody": {
           "required": true,
           "content": {
@@ -540,7 +540,7 @@
           "Status"
         ],
         "summary": "List personal notifications and action counts",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nAdmins receive `requestedBy` and, when available, `requesterPersonId` for pending approvals. Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAdmins receive `requestedBy` and, when available, `requesterPersonId` for pending approvals. Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded.",
         "parameters": [
           {
             "name": "kind",
@@ -643,7 +643,7 @@
           "Status"
         ],
         "summary": "Manage personal notifications and test delivery",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nUse readSelected with up to 1000 visible keys and a read boolean to mark them read or undo that change. Required reviews are excluded.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nUse readSelected with up to 1000 visible keys and a read boolean to mark them read or undo that change. Required reviews are excluded.",
         "parameters": [
           {
             "name": "kind",
@@ -982,7 +982,7 @@
           "Status"
         ],
         "summary": "Show the instance at a glance",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names the jobs that wait for one node, as in `GET /queue`. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. `eventLoop` has the median, 99th percentile and longest delay of the daemon's event loop over the last 10 seconds (`p50`, `p99` and `max`, in ms), or `null` before the first reading. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1012,7 +1012,7 @@
           "Status"
         ],
         "summary": "Read the status board and each orchestrator's section",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nThe whole board, and in `sections` each orchestrator's own part of it with when it last wrote it, `main` first. `sections` is empty when the board was written whole.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nThe whole board, and in `sections` each orchestrator's own part of it with when it last wrote it, `main` first. `sections` is empty when the board was written whole.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1087,7 +1087,7 @@
           "Status"
         ],
         "summary": "Report tokens and cost",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nGrouped by provider, account, model or day, with totals. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nGrouped by provider, account, model or day, with totals. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.",
         "parameters": [
           {
             "name": "by",
@@ -1183,7 +1183,7 @@
           "Status"
         ],
         "summary": "Read the audit log",
-        "description": "Roles: `admin`.\n\nAdmin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. Search actor, action or target. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.",
+        "description": "Roles: `admin`.\n\nAdmin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. `tokenId` is the API token it was done with. Search actor, action, target or token id. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.",
         "parameters": [
           {
             "name": "area",
@@ -1394,7 +1394,7 @@
           "Status"
         ],
         "summary": "Read the log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nEvents and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Audit actors include `personId` when recorded. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nEvents and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Audit actors include `personId` when recorded. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.",
         "parameters": [
           {
             "name": "limit",
@@ -1564,7 +1564,7 @@
           "Events"
         ],
         "summary": "Follow the events",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nServer-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets. The stream of a person limited to some projects ends once their permissions change, and the browser reconnects under the new ones.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nServer-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets. A dashboard session also gets `data.changed`, which is not stored and has no id: something in the area it names changed, so an open page reads that again. The stream of a person limited to some projects ends once their permissions change, and the browser reconnects under the new ones.",
         "parameters": [
           {
             "name": "since",
@@ -1680,6 +1680,35 @@
         ]
       }
     },
+    "/api/v1/live": {
+      "get": {
+        "operationId": "openLiveSocket",
+        "tags": [
+          "Events"
+        ],
+        "summary": "Open the dashboard's live socket",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.\n\nThe dashboard's own, and it changes without notice: scripts follow `GET /events` and the other streams instead. A WebSocket upgrade of this path carries the live streams of one browser tab. It needs an `Origin` from `dashboard.origins`, though it is a GET. A plain request only answers whether the page may open it.",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
     "/api/v1/events/recent": {
       "get": {
         "operationId": "listRecentEvents",
@@ -1687,7 +1716,7 @@
           "Events"
         ],
         "summary": "List the newest events",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, in the shape the stream sends. `types` takes exact types or prefixes such as `job.`. `alerts=open` lists only alerts that still hold, `alerts=history` notices and alerts that are over. An alert is `stale` once it is old, and `resolved` with its `resolution` once it is over. Pass opaque `next` as `before` with the same filters even on empty pages until `next` is null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. 20 by default, at most 100.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nNewest first, in the shape the stream sends. `types` takes exact types or prefixes such as `job.`. `alerts=open` lists only alerts that still hold, `alerts=history` notices and alerts that are over. An alert is `stale` once it is old, and `resolved` with its `resolution` once it is over. Pass opaque `next` as `before` with the same filters even on empty pages until `next` is null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. 20 by default, at most 100.",
         "parameters": [
           {
             "name": "before",
@@ -1770,7 +1799,7 @@
           "Queue"
         ],
         "summary": "List the queue",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names up to five jobs that wait for one node: `signedOut` when their provider is signed out there, `bound` when their work is saved only there, and `movable` when another node could run them. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names up to five jobs that wait for one node: `signedOut` when their provider is signed out there, `bound` when their work is saved only there, and `movable` when another node could run them. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.",
         "parameters": [
           {
             "name": "state",
@@ -1883,7 +1912,7 @@
           "Queue"
         ],
         "summary": "Queue a job",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nReviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `parentId` or `metadata`.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nReviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `parentId` or `metadata`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2200,7 +2229,7 @@
           "Queue"
         ],
         "summary": "Cancel a job",
-        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.\n\nA queued, leased, running or parked job.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `queue`.\n\nA queued, leased, running or parked job.",
         "parameters": [
           {
             "name": "id",
@@ -2259,7 +2288,7 @@
           "Queue"
         ],
         "summary": "Park a job",
-        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `queue`.",
         "parameters": [
           {
             "name": "id",
@@ -2299,7 +2328,7 @@
         ],
         "deprecated": true,
         "summary": "Resume a parked or cancelled job (deprecated, use run-again)",
-        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.\n\nFrom an admin, it also releases a job held for a runner approval.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `queue`.\n\nFrom an admin, it also releases a job held for a runner approval.",
         "parameters": [
           {
             "name": "id",
@@ -2366,7 +2395,7 @@
         ],
         "deprecated": true,
         "summary": "Retry a job (deprecated, use run-again)",
-        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.\n\nFrom an admin, it also releases a job held for a runner approval.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `queue`.\n\nFrom an admin, it also releases a job held for a runner approval.",
         "parameters": [
           {
             "name": "id",
@@ -2432,7 +2461,7 @@
           "Queue"
         ],
         "summary": "Run again",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nReturns mode and job. Parked jobs and cancellations while waiting are resumed in place (resumed). Failed jobs and other cancellations with attempts left go to the back of their priority (retried). Otherwise a new job is queued (new). Successful jobs follow the current default branch for moving bases. Set sameCommit to use the recorded base commit instead. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). From an admin, it also releases a job held for a runner approval.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nReturns mode and job. Parked jobs and cancellations while waiting are resumed in place (resumed). Failed jobs and other cancellations with attempts left go to the back of their priority (retried). Otherwise a new job is queued (new). Successful jobs follow the current default branch for moving bases. Set sameCommit to use the recorded base commit instead. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). From an admin, it also releases a job held for a runner approval.",
         "parameters": [
           {
             "name": "id",
@@ -2503,7 +2532,7 @@
         ],
         "deprecated": true,
         "summary": "Queue a finished job again as a new job (deprecated, use run-again)",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nCopies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; `metadata.rerunOf` names the original. It keeps a branch the original asked for, but not the `vespiary/<id>` (or `vespiary-<id>`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool `job_rerun` uses Automatic unless an account is specified.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A job held for such an approval that was never granted can be rerun only by an admin.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nCopies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; `metadata.rerunOf` names the original. It keeps a branch the original asked for, but not the `vespiary/<id>` (or `vespiary-<id>`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool `job_rerun` uses Automatic unless an account is specified.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A job held for such an approval that was never granted can be rerun only by an admin.",
         "parameters": [
           {
             "name": "id",
@@ -2570,7 +2599,7 @@
           "Queue"
         ],
         "summary": "Move a job up or down the queue",
-        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.\n\nMoving a job past a job of another priority gives it that priority.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `queue`.\n\nMoving a job past a job of another priority gives it that priority.",
         "parameters": [
           {
             "name": "id",
@@ -2634,7 +2663,7 @@
           "Queue"
         ],
         "summary": "Set a job's model",
-        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `queue`.",
         "parameters": [
           {
             "name": "id",
@@ -2744,7 +2773,7 @@
           "Queue"
         ],
         "summary": "Change fields of a queued job's target",
-        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.\n\nIf-Match accepts the job updatedAt value. A stale revision returns 409 and the current target.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `queue`.\n\nIf-Match accepts the job updatedAt value. A stale revision returns 409 and the current target.",
         "parameters": [
           {
             "name": "id",
@@ -2919,7 +2948,7 @@
           "Queue"
         ],
         "summary": "Set a job's priority",
-        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `queue`.",
         "parameters": [
           {
             "name": "id",
@@ -2988,7 +3017,7 @@
           "Jobs"
         ],
         "summary": "List job comments",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.",
         "parameters": [
           {
             "name": "id",
@@ -3037,7 +3066,7 @@
           "Jobs"
         ],
         "summary": "Post a job comment",
-        "description": "Roles: `admin`, or a dashboard session whose person may `request`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `request`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.",
         "parameters": [
           {
             "name": "id",
@@ -3098,7 +3127,7 @@
           "Chat"
         ],
         "summary": "Resolve a reference",
-        "description": "Roles: `admin`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nReturns repository metadata only for readable projects with configured forge grants, or a public mention profile.",
+        "description": "Roles: `admin`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nReturns repository metadata only for readable projects with configured forge grants, or a public mention profile.",
         "parameters": [
           {
             "name": "ref",
@@ -3149,7 +3178,7 @@
           "Chat"
         ],
         "summary": "Search for references",
-        "description": "Roles: `admin`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nSearches readable repositories or the Vespiary people and orchestrator directory.",
+        "description": "Roles: `admin`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nSearches readable repositories or the Vespiary people and orchestrator directory.",
         "parameters": [
           {
             "name": "q",
@@ -3479,7 +3508,7 @@
           "Jobs"
         ],
         "summary": "Manage reviewed work and landing grants",
-        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
+        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3590,7 +3619,7 @@
           "Jobs"
         ],
         "summary": "List jobs in every state",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first. Jobs queued by a person include `requesterPersonId` when available. Pass `offset` to skip matching jobs. `before=<id>` gives the jobs older than that one, `after=<id>` the newer ones. `total` is how many jobs match the filters and `offset` how many of those are newer than the page, so a page shows jobs `offset + 1` to `offset + jobs.length`. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case, and combines with the other filters and the cursors.\n\n`view=summary` leaves out what a list does not show: `prompt`, `resultSummary`, `error`, `relatedJobs`, `followUps`, the rounds of the review loop and most of `metadata`; `GET /jobs/{id}` has them. `ids` keeps the jobs named (comma-separated, at most 200). The answer has an `ETag`: send it as `If-None-Match` for a 304 when nothing changed.\n\nCounting costs one extra query per call, and a second one for a page asked for with `before` or `after`. With `q` each of these reads every job the other filters leave, prompts included, so a search is slower on a long history.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nNewest first. Jobs queued by a person include `requesterPersonId` when available. Pass `offset` to skip matching jobs. `before=<id>` gives the jobs older than that one, `after=<id>` the newer ones. `total` is how many jobs match the filters and `offset` how many of those are newer than the page, so a page shows jobs `offset + 1` to `offset + jobs.length`. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case, and combines with the other filters and the cursors.\n\n`view=summary` leaves out what a list does not show: `prompt`, `resultSummary`, `error`, `relatedJobs`, `followUps`, the rounds of the review loop and most of `metadata`; `GET /jobs/{id}` has them. `ids` keeps the jobs named (comma-separated, at most 200). The answer has an `ETag`: send it as `If-None-Match` for a 304 when nothing changed.\n\nCounting costs one extra query per call, and a second one for a page asked for with `before` or `after`. With `q` each of these reads every job the other filters leave, prompts included, so a search is slower on a long history.",
         "parameters": [
           {
             "name": "state",
@@ -3764,6 +3793,102 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/tasks": {
+      "get": {
+        "operationId": "listTasks",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "List the issues jobs work on",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne task per issue and project, latest activity first. `state` is `in-progress` while a linked job, its review or its merge queue entry is under way, `needs-attention` when the newest work failed, was cancelled or parked, or its review or its landing stopped, or when any of the work waits for a decision or to be resumed, and else `finished`. For finished work `landed` says whether the merge queue landed it; it is null when the project has no merge queue, the job was read-only, or a later job landed and was deleted, so that nobody can tell whether this work landed with it. `jobs` has up to 5 as `{ id, title, state, reviewStatus, landing }`, first the one the state comes from, then the newest, and `jobCount` counts them all; a review, an automatic fix or a merge queue job counts as the job it serves. Pull requests are left out. An issue found only in commit text joins a task but does not make one.\n\n`landing` is where the merge queue has a job: `moving`, `paused` with its queue, `undecided` until somebody approves the landing, `unverified` when the queue could not tell whether it landed, `failed`, `landed`, or null when no queue has it or the job or its review goes on.\n\n`counts` has the tasks in each state under the other filters, and `total` those that match all of them. `q` looks in the issue's number and address and in the titles of its jobs, not in its own title. `truncated` is true when more than 1,000 jobs have links: older jobs are then not included.\n\n`title` and `issueState` (`open` or `closed`) are read from the Git host for each page, for at most two seconds, and are null when it gave no answer or an error. An issue it no longer shows to the project's account is left out of `tasks`, though still counted. An `orchestrator` token always gets null. With `titles=0` the host is not asked: both are null, and issues it would not show are in `tasks` too.",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "in-progress",
+                "needs-attention",
+                "finished"
+              ]
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "titles",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
     "/api/v1/jobs/{id}": {
       "get": {
         "operationId": "getJob",
@@ -3771,7 +3896,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it, and the text names that node, the cause and the next step. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. For readers other than job-scoped agents, a stored 500-character `resultSummary` can include one extra character when the report continues. Read the full Markdown with `GET /jobs/{id}/result`. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -3850,7 +3975,7 @@
           "Jobs"
         ],
         "summary": "Read a job's output",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -3945,7 +4070,7 @@
           "Jobs"
         ],
         "summary": "Read a job's stderr log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's stderr. Jobs that ran before the setup log existed have the setup command's output here too. The last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe agent's stderr. Jobs that ran before the setup log existed have the setup command's output here too. The last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -4040,7 +4165,7 @@
           "Jobs"
         ],
         "summary": "Read a job's setup log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe project's setup command's output, run before the agent: the command, what it printed and how it ended (`[vespiary] setup exited with code 0 after 12.3 s`). Empty when the attempt ran no setup. The last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe project's setup command's output, run before the agent: the command, what it printed and how it ended (`[vespiary] setup exited with code 0 after 12.3 s`). Empty when the attempt ran no setup. The last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -4135,7 +4260,7 @@
           "Jobs"
         ],
         "summary": "Read a job's result report",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's `result.md`, with a notice when the project kept the branch local. Any node serves a succeeded job's result, up to 64 KB. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nThe agent's `result.md`, with a notice when the project kept the branch local. Any node serves a succeeded job's result, up to 64 KB. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -4173,6 +4298,100 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/jobs/{id}/changes": {
+      "get": {
+        "operationId": "getJobChanges",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "List the commits and files a job changed",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nReturns `{ base, head, note, commits, commitsTruncated, files, filesTruncated }`. `commits` has the 100 newest as `{ sha, subject, author, at }`, without merges. `files` has the first 1,000 as `{ path, status, oldPath?, additions, deletions, binary }`, where `status` is `add`, `modify`, `delete` or `rename`. An automatic fix shows its own round. Once it merged a newer target it is compared with that instead, so earlier rounds can show too; `note` says so. When the agent itself merged or rebased onto a newer target during its run, the changes that came with it are listed as well; `note` says so when there is a merge commit. Stored values of 8 characters or more and known token formats are replaced by asterisks. A 404 for a job without recorded commits, and for merge queue and review jobs. A 409 when this node cannot read the commits, naming the node that ran the job, and for a SHA-256 repository.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/jobs/{id}/diff": {
+      "get": {
+        "operationId": "getJobDiff",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Read the diff of one file a job changed",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\n`path` must be one that `GET /jobs/:id/changes` compares, as it shows it; any other is a 404. Returns `{ path, status, oldPath?, binary, truncated, patch }`: `patch` is the unified diff, empty for a binary file, cut at 512 KiB with `truncated`, and empty with `truncated` for a file too large to compare. Stored values of 8 characters or more and known token formats are replaced by as many asterisks. A 409 when this node cannot read the commits.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
     "/api/v1/jobs/{id}/usage": {
       "get": {
         "operationId": "getJobUsage",
@@ -4180,7 +4399,7 @@
           "Jobs"
         ],
         "summary": "Report a job's token usage",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nIn total and per model, including the latest running attempt. Add `inputTokens`, `outputTokens` and `reasoningTokens` for the total. Cache reads and writes are separate. `reportedRecords` counts rows contributing to `costUsd`. For `subscriptionRecords`, `estimatedCostUsd` gives the approximate API equivalent when all model prices are known. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nIn total and per model, including the latest running attempt. Add `inputTokens`, `outputTokens` and `reasoningTokens` for the total. Cache reads and writes are separate. `reportedRecords` counts rows contributing to `costUsd`. For `subscriptionRecords`, `estimatedCostUsd` gives the approximate API equivalent when all model prices are known. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -4223,7 +4442,7 @@
           "Jobs"
         ],
         "summary": "Read a job's CPU and memory samples",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nA job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nA job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -4546,7 +4765,7 @@
           "Jobs"
         ],
         "summary": "List registered review follow-ups",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nWith `for`, only what needs a person (`person`), what agents can do (`agents`) or known failed checks (`checks`). Every answer has the open counts and the clean-up jobs that run.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nWith `for`, only what needs a person (`person`), what agents can do (`agents`) or known failed checks (`checks`). Every answer has the open counts and the clean-up jobs that run.",
         "parameters": [
           {
             "name": "for",
@@ -4705,7 +4924,7 @@
           "Jobs"
         ],
         "summary": "Read one review follow-up",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.",
         "parameters": [
           {
             "name": "id",
@@ -4861,7 +5080,7 @@
           "Jobs"
         ],
         "summary": "Read work item progress and convergence metrics",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.",
         "responses": {
           "200": {
             "description": "OK",
@@ -4930,7 +5149,7 @@
           "Requests"
         ],
         "summary": "List requests",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nFilter by status or queue group. Waiting groups are oldest first. Use `offset` or `before` with `limit`. `total` counts the filtered matches and `groups` counts each visible queue before paging.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nFilter by status or queue group. Waiting groups are oldest first. Use `offset` or `before` with `limit`. `total` counts the filtered matches and `groups` counts each visible queue before paging.",
         "parameters": [
           {
             "name": "group",
@@ -5017,7 +5236,7 @@
           "Requests"
         ],
         "summary": "Ask the orchestrator",
-        "description": "Roles: `admin`, `orchestrator`, `agent`, or a dashboard session whose person may `request`.\n\nAt most 100 open requests per caller. An agent's request is filed under its token with a priority capped at 0, raised to 1 for a blocker. Only admins, orchestrators and agents can file blockers or approvals. Approval options are the yes and no labels, in order. A dashboard session that is not an owner's also gets a priority of at most 0, and its `sessionId` is dropped.",
+        "description": "Roles: `admin`, `orchestrator`, `agent`, or a dashboard session or a token of somebody who may `request`.\n\nAt most 100 open requests per caller. An agent's request is filed under its token with a priority capped at 0, raised to 1 for a blocker. Only admins, orchestrators and agents can file blockers or approvals. Approval options are the yes and no labels, in order. A dashboard session that is not an owner's also gets a priority of at most 0, and its `sessionId` is dropped.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5123,7 +5342,7 @@
           "Requests"
         ],
         "summary": "Read a request and its replies",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.",
         "parameters": [
           {
             "name": "id",
@@ -5320,7 +5539,7 @@
           "Approvals"
         ],
         "summary": "List approvals",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. `landingDenied` says why the caller cannot approve the landing that a pending decision asks for. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. `landingDenied` says why the caller cannot approve the landing that a pending decision asks for. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.",
         "parameters": [
           {
             "name": "jobId",
@@ -5538,7 +5757,7 @@
           "Approvals"
         ],
         "summary": "Read an approval",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.",
         "parameters": [
           {
             "name": "ref",
@@ -5637,7 +5856,7 @@
           "Approvals"
         ],
         "summary": "Reject, withdraw or decide selected approvals",
-        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. Landing a tested candidate requires a fresh dashboard passkey.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. Landing a tested candidate requires a fresh dashboard passkey.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6039,7 +6258,7 @@
           "Approvals"
         ],
         "summary": "Approve",
-        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nOnly an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nOnly an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.",
         "parameters": [
           {
             "name": "ref",
@@ -6105,7 +6324,7 @@
           "Approvals"
         ],
         "summary": "Deny",
-        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nOnly an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nOnly an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.",
         "parameters": [
           {
             "name": "ref",
@@ -6209,7 +6428,7 @@
           "Approvals"
         ],
         "summary": "Answer a decision by choosing an option",
-        "description": "Roles: `admin`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nAnswers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice also requires a fresh owner passkey session. The response includes the recorded option and any note.",
+        "description": "Roles: `admin`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAnswers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice and one that adds checks also require a fresh owner passkey session. The response includes the recorded option and any note.",
         "parameters": [
           {
             "name": "ref",
@@ -6273,7 +6492,7 @@
           "Settings"
         ],
         "summary": "Read every settings section",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach section with its version. `unreadable: true` marks chat settings that a newer Vespiary saved and this version cannot read: `value` then holds the defaults, and changes are refused.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach section with its version. On a satellite, `fromPrimary` is what its primary sets of a section, which holds for its jobs too. `unreadable: true` marks chat settings that a newer Vespiary saved and this version cannot read: `value` then holds the defaults, and changes are refused.",
         "responses": {
           "200": {
             "description": "OK",
@@ -6391,7 +6610,7 @@
           "Settings"
         ],
         "summary": "Read a settings section",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe section with its version, which the `ETag` header carries too. An unknown section is a 400. `unreadable: true` marks chat settings that a newer Vespiary saved and this version cannot read: `value` then holds the defaults, and changes are refused.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe section with its version, which the `ETag` header carries too. An unknown section is a 400. On a satellite, `fromPrimary` is what its primary sets of a section, which holds for its jobs too. `unreadable: true` marks chat settings that a newer Vespiary saved and this version cannot read: `value` then holds the defaults, and changes are refused.",
         "parameters": [
           {
             "name": "section",
@@ -9538,7 +9757,7 @@
           "Projects"
         ],
         "summary": "List projects",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nAdmins can include legacy CI values in provider overrides with `includeLegacyCi=true` when exporting settings.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAdmins can include legacy CI values in provider overrides with `includeLegacyCi=true` when exporting settings.",
         "parameters": [
           {
             "name": "includeLegacyCi",
@@ -10377,7 +10596,7 @@
           "Projects"
         ],
         "summary": "Read a project",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy id or name. `installCommand` installs its packages, or is null if the clone on this node has no `package.json`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nBy id or name. A commit's page on the Git host is at `commitRoot` followed by its hash; `commitRoot` is null for a project without one. The address assumes that the host has web pages; a plain SSH server has none. `installCommand` installs its packages, or is null if the clone on this node has no `package.json`.",
         "parameters": [
           {
             "name": "id",
@@ -10653,7 +10872,7 @@
           "People"
         ],
         "summary": "List people",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nWith their roles, `aliases`, `description`, chat identities and `permissions` (`null` for those of their roles). Chat identities are phone numbers and account ids, so only an admin gets `identities`, and `identityNames`, the display name and username behind each by `platform:id`; anyone else gets `platforms`, the chat platforms that reach the person.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nWith what they may do in `groups`: each with its permissions and the projects they have them in, by id and in `projectNames` by name, `null` for every one. Without a `group`, it is a list of actions from before groups. `roles` and `permissions` are what a version before groups reads: less where roles cannot say it. Also with their `aliases`, `description` and chat identities. Chat identities are phone numbers and account ids, so only an admin gets `identities`, and `identityNames`, the display name and username behind each by `platform:id`; anyone else gets `platforms`, the chat platforms that reach the person.",
         "responses": {
           "200": {
             "description": "OK",
@@ -10681,7 +10900,7 @@
           "People"
         ],
         "summary": "Add a person",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nA `member` unless `roles` or `groups` say otherwise. `groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. `roles` are groups for every project: `member` is Triage, `observer` is Read. `permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, and the `roles` they are shown with only together with such a list or with `permissions: null`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10696,9 +10915,6 @@
                     "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'-]*$"
                   },
                   "roles": {
-                    "default": [
-                      "member"
-                    ],
                     "minItems": 1,
                     "maxItems": 4,
                     "type": "array",
@@ -10710,6 +10926,42 @@
                         "member",
                         "observer"
                       ]
+                    }
+                  },
+                  "groups": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "group": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "projects": {
+                          "anyOf": [
+                            {
+                              "minItems": 1,
+                              "maxItems": 64,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "group",
+                        "projects"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "aliases": {
@@ -10798,9 +11050,6 @@
                             ]
                           }
                         },
-                        "required": [
-                          "actions"
-                        ],
                         "additionalProperties": false
                       },
                       {
@@ -10868,7 +11117,7 @@
           "People"
         ],
         "summary": "Read a person",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nBy id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nBy id or name. As in the list, only an admin gets `identities`; anyone else gets `platforms`. An admin also gets `git`: the host and login of each Git account the person connected for themselves.",
         "parameters": [
           {
             "name": "id",
@@ -10908,7 +11157,7 @@
           "People"
         ],
         "summary": "Change a person",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\n`groups` replaces all of them, and an empty list leaves nothing, not even reading. `groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. `roles` are groups for every project: `member` is Triage, `observer` is Read. `permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, and the `roles` they are shown with only together with such a list or with `permissions: null`.",
         "parameters": [
           {
             "name": "id",
@@ -10946,6 +11195,42 @@
                         "member",
                         "observer"
                       ]
+                    }
+                  },
+                  "groups": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "group": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "projects": {
+                          "anyOf": [
+                            {
+                              "minItems": 1,
+                              "maxItems": 64,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "group",
+                        "projects"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "aliases": {
@@ -11031,9 +11316,6 @@
                             ]
                           }
                         },
-                        "required": [
-                          "actions"
-                        ],
                         "additionalProperties": false
                       },
                       {
@@ -11094,7 +11376,7 @@
           "People"
         ],
         "summary": "Remove a person",
-        "description": "Roles: `admin`.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites and the API tokens they made. A passkey session cannot remove the person who holds the last passkeys (409).",
+        "description": "Roles: `admin`.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites, their own Git accounts and their API tokens. A passkey session cannot remove the person who holds the last passkeys (409).",
         "parameters": [
           {
             "name": "id",
@@ -11104,6 +11386,49 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/people/{id}/git/{item}": {
+      "delete": {
+        "operationId": "removePersonGit",
+        "tags": [
+          "People"
+        ],
+        "summary": "Remove a person's own Git account",
+        "description": "Roles: `admin`.\n\nBy the ids of both, with its credential. Only the person can connect or change one.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
             }
           }
         ],
@@ -11313,7 +11638,7 @@
           "Tokens"
         ],
         "summary": "List API tokens",
-        "description": "Roles: `admin`.\n\nNever their values. `all=1` lists revoked ones too. `createdBy` is the name of the person who made the token, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they stop being an owner or are removed, except a `node` token a machine has joined with.",
+        "description": "Role `admin`, or anybody's dashboard session for what is their own.\n\nNever their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it; `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays.",
         "parameters": [
           {
             "name": "all",
@@ -11350,7 +11675,7 @@
           "Tokens"
         ],
         "summary": "Create an API token",
-        "description": "Roles: `admin`.\n\nThe answer has the token, once. A scope starting with `oauth:` is refused: only MCP clients that sign in have one.",
+        "description": "Role `admin`, or anybody's dashboard session for what is their own.\n\nNo token can make one, whatever it may do. The answer has the token, once. It acts as the signed-in person, wherever they may go, and can never do more than they can at that moment. A permission they do not have is refused. A scope starting with `oauth:` is refused: only MCP clients that sign in have one.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11361,21 +11686,42 @@
                   "label": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{C}\\p{Zl}\\p{Zp}]*$"
+                  },
+                  "permissions": {
+                    "description": "What it may do of what its person may; with none it only reads. `owner` is everything an owner can do.",
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ask",
+                        "request",
+                        "approve",
+                        "queue",
+                        "owner"
+                      ]
+                    }
+                  },
+                  "person": {
+                    "description": "Whose it is, by id or name. On the server only, where the one owner is meant unless given: everybody makes their own.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "role": {
+                    "description": "Instead of `permissions`: a token that belongs to nobody. `node` is for a machine; the others are made on the server only, and stop working with 0.5.0.",
                     "type": "string",
                     "enum": [
                       "admin",
-                      "orchestrator",
-                      "agent",
+                      "operator",
                       "observer",
-                      "node",
-                      "runner",
-                      "operator"
+                      "node"
                     ]
                   },
                   "ttlSec": {
+                    "description": "How long it lives; null for good. Unless given, 90 days for a person's, for good for one with a role.",
                     "anyOf": [
                       {
                         "type": "integer",
@@ -11394,8 +11740,7 @@
                   }
                 },
                 "required": [
-                  "label",
-                  "role"
+                  "label"
                 ],
                 "additionalProperties": false
               }
@@ -11427,7 +11772,198 @@
           "Tokens"
         ],
         "summary": "Revoke an API token",
+        "description": "Role `admin`, or anybody's dashboard session for what is their own.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/groups": {
+      "get": {
+        "operationId": "listGroups",
+        "tags": [
+          "People"
+        ],
+        "summary": "List groups",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nWhat each group allows. Those with `builtIn` always exist and never change. In which groups somebody is, and for which projects, is in `GET /people`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "whole"
+      },
+      "post": {
+        "operationId": "createGroup",
+        "tags": [
+          "People"
+        ],
+        "summary": "Make a group",
         "description": "Roles: `admin`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "permissions": {
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ask",
+                        "request",
+                        "approve",
+                        "queue"
+                      ]
+                    },
+                    "description": "With none, whoever is in the group may only look."
+                  }
+                },
+                "required": [
+                  "name",
+                  "permissions"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/groups/{id}": {
+      "patch": {
+        "operationId": "updateGroup",
+        "tags": [
+          "People"
+        ],
+        "summary": "Change a group",
+        "description": "Roles: `admin`.\n\nIt counts at once for everybody in it, and ends what they have open. A built-in group is a 409.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "permissions": {
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ask",
+                        "request",
+                        "approve",
+                        "queue"
+                      ]
+                    },
+                    "description": "With none, whoever is in the group may only look."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "deleteGroup",
+        "tags": [
+          "People"
+        ],
+        "summary": "Delete a group",
+        "description": "Roles: `admin`.\n\nA group with people in it is a 409 that names them. So is a built-in one.",
         "parameters": [
           {
             "name": "id",
@@ -12234,7 +12770,7 @@
           "Projects"
         ],
         "summary": "Queue a reviewed fix for a failing default branch commit",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.",
         "parameters": [
           {
             "name": "id",
@@ -12294,7 +12830,7 @@
           "Projects"
         ],
         "summary": "Read a file project's last snapshot",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nWhat the last pull from its remote brought in and what it left out, `null` before the first. Any other kind of project is a 400.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nWhat the last pull from its remote brought in and what it left out, `null` before the first. Any other kind of project is a 400.",
         "parameters": [
           {
             "name": "id",
@@ -12659,7 +13195,7 @@
           "File remotes"
         ],
         "summary": "List file remotes",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nSFTP, SCP and Samba remotes, each with the projects using it. Never a key or password.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nSFTP, SCP and Samba remotes, each with the projects using it. Never a key or password.",
         "responses": {
           "200": {
             "description": "OK",
@@ -13005,7 +13541,7 @@
           "File remotes"
         ],
         "summary": "Read a file remote",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy id or name, with the projects using it.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nBy id or name, with the projects using it.",
         "parameters": [
           {
             "name": "id",
@@ -13384,7 +13920,7 @@
           "File remotes"
         ],
         "summary": "List writes back to file remotes",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first. Continue with the last write id as `before`. States include `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nNewest first. Continue with the last write id as `before`. States include `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.",
         "parameters": [
           {
             "name": "before",
@@ -13462,7 +13998,7 @@
           "File remotes"
         ],
         "summary": "List the files of a write back",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nEach file the write changes as `{ path, status, oldPath?, additions, deletions, binary }`, where `status` is `add`, `modify`, `delete` or `rename`: a delete and an add git pairs as a move are one `rename` from `oldPath`. With `skipped`, the paths it leaves out and why. A 409 when the write was proposed on another node, which keeps its commits.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nEach file the write changes as `{ path, status, oldPath?, additions, deletions, binary }`, where `status` is `add`, `modify`, `delete` or `rename`: a delete and an add git pairs as a move are one `rename` from `oldPath`. With `skipped`, the paths it leaves out and why. A 409 when the write was proposed on another node, which keeps its commits.",
         "parameters": [
           {
             "name": "id",
@@ -13504,7 +14040,7 @@
           "File remotes"
         ],
         "summary": "Read the diff of one file of a write back",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`path` must be one the write changes, exactly; any other is a 404. Returns `{ path, status, oldPath?, binary, truncated, patch }`: `patch` is the unified diff, empty for a binary file, cut at 512 KiB with `truncated`, and empty with `truncated` for a file too large to compare. Text Markdown files within the preview budget also return `markdown: { source, truncated }` for the resulting revision (or the base revision for a deletion).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\n`path` must be one the write changes, exactly; any other is a 404. Returns `{ path, status, oldPath?, binary, truncated, patch }`: `patch` is the unified diff, empty for a binary file, cut at 512 KiB with `truncated`, and empty with `truncated` for a file too large to compare. Text Markdown files within the preview budget also return `markdown: { source, truncated }` for the resulting revision (or the base revision for a deletion).",
         "parameters": [
           {
             "name": "id",
@@ -13796,6 +14332,81 @@
         ]
       }
     },
+    "/api/v1/providers/{id}/conform": {
+      "post": {
+        "operationId": "conformProvider",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Run one conformance check",
+        "description": "Roles: `admin`.\n\nRuns the provider for real on this node, as the daemon's user, with fixed prompts in a temporary folder, and spends the account's tokens. `accountId` uses only that account. The answer comes within 5 minutes and has `ok` (null when the provider does not support the check), `detail`, the time in `ms` and the CLI's `version`. A failed check is a 200, and does not count against the account. A 409 when a job could not run either, or while another check of the provider runs. Dropping the request stops the check. Audited as `provider.conform`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "check": {
+                    "type": "string",
+                    "enum": [
+                      "answers",
+                      "writes",
+                      "read-only",
+                      "tools",
+                      "resumes",
+                      "gate"
+                    ]
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "check"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/models/catalogue": {
       "get": {
         "operationId": "searchModelCatalogue",
@@ -13869,7 +14480,7 @@
           "Providers"
         ],
         "summary": "List the nodes' local models",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nEach node that runs agents, or the `node` asked for (an id or a name): the models its Ollama and MLX have, with their size, when they were pulled, whether they are in memory now (`loaded`) and when a job last used them (`lastUsedAt`), its memory and GPUs, platform and architecture (`platformArch`), estimated free bytes on the data disk or root mount (`freeDiskBytes`, null if unknown, model storage may differ), and its pulls, running and recent. A satellite answers over its tunnel; a node that cannot be asked has an `error` instead.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nEach node that runs agents, or the `node` asked for (an id or a name): the models its Ollama and MLX have, with their size, when they were pulled, whether they are in memory now (`loaded`) and when a job last used them (`lastUsedAt`), its memory and GPUs, platform and architecture (`platformArch`), estimated free bytes on the data disk or root mount (`freeDiskBytes`, null if unknown, model storage may differ), and its pulls, running and recent. A satellite answers over its tunnel; a node that cannot be asked has an `error` instead.",
         "parameters": [
           {
             "name": "node",
@@ -14441,7 +15052,7 @@
           "Providers"
         ],
         "summary": "Start a guided sign-in",
-        "description": "Roles: `admin`.\n\nRuns the CLI's sign-in on this node for the account (see \"Signing in on a headless server\" in the providers guide). Follow it with the login-session routes. The answer is never cached.",
+        "description": "Roles: `admin`.\n\nRuns the CLI's sign-in on this node for the account (see \"Signing in on a headless server\" in the providers guide), or on the satellite `node` names (an id or a name) over its tunnel, where the login then stays; the answer names that `node`. A 409 when the node is too old or has a folder or an account of its own in the way, a 503 when it has no tunnel to this node. Follow it with the login-session routes. The answer is never cached.",
         "parameters": [
           {
             "name": "id",
@@ -14465,6 +15076,11 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 64
+                  },
+                  "node": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
                   }
                 },
                 "additionalProperties": false
@@ -14495,7 +15111,7 @@
           "Providers"
         ],
         "summary": "Cancel an account's running sign-in",
-        "description": "Roles: `admin`.\n\nWhoever started it. A 404 when none runs.",
+        "description": "Roles: `admin`.\n\nWhoever started it, on this node or on the satellite `node` names. A 404 when none runs.",
         "parameters": [
           {
             "name": "id",
@@ -14505,6 +15121,16 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            }
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
             }
           }
         ],
@@ -14717,7 +15343,7 @@
           "Orchestrators"
         ],
         "summary": "Read the state of the `main` orchestrator",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.",
         "responses": {
           "200": {
             "description": "OK",
@@ -14747,7 +15373,7 @@
           "Orchestrators"
         ],
         "summary": "Read the automatic recovery state of the `main` orchestrator",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.",
         "responses": {
           "200": {
             "description": "OK",
@@ -14777,7 +15403,7 @@
           "Orchestrators"
         ],
         "summary": "Read the tmux pane of the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or the latest headless turn. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
+        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
         "parameters": [
           {
             "name": "lines",
@@ -15001,7 +15627,7 @@
           "Orchestrators"
         ],
         "summary": "List the orchestrators",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nEvery orchestrator with its state, claims and usage today, and the routing.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nEvery orchestrator with its state, claims and usage today, and the routing.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15352,7 +15978,7 @@
           "Orchestrators"
         ],
         "summary": "Read the state of an orchestrator",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.",
         "parameters": [
           {
             "name": "id",
@@ -15393,7 +16019,7 @@
           "Orchestrators"
         ],
         "summary": "Read the automatic recovery state of an orchestrator",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.",
         "parameters": [
           {
             "name": "id",
@@ -15434,7 +16060,7 @@
           "Orchestrators"
         ],
         "summary": "Read the tmux pane of an orchestrator",
-        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or the latest headless turn. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
+        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
         "parameters": [
           {
             "name": "id",
@@ -16699,7 +17325,7 @@
           "Chat"
         ],
         "summary": "Preview the daily brief",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nAs it would be sent now.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nAs it would be sent now.",
         "responses": {
           "200": {
             "description": "OK",
@@ -16815,7 +17441,7 @@
           "Chat"
         ],
         "summary": "Write to the orchestrator from the dashboard",
-        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nGoes the way a private chat message does: commands answer at once, anything else becomes a request. `uploads` are ids from the upload route; only owners and approvers may send files. 429 past 120 messages an hour. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
+        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nGoes the way a private chat message does: commands answer at once, anything else becomes a request. `uploads` are ids from the upload route; only owners, approvers and people whose group may approve may send files. 429 past 120 messages an hour. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
         "requestBody": {
           "required": false,
           "content": {
@@ -16960,7 +17586,7 @@
           "Chat"
         ],
         "summary": "Attach a file to your next message",
-        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nThe `application/octet-stream` body, with its `Content-Length`, up to `messaging.attachments.maxBytes`. Its type is detected from the content and must be one of `messaging.attachments.types`. Owners and approvers only, checked before the body is read; 409 while you have 50 files waiting. An upload no message takes within the hour is deleted. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
+        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nThe `application/octet-stream` body, with its `Content-Length`, up to `messaging.attachments.maxBytes`. Its type is detected from the content and must be one of `messaging.attachments.types`. Only for owners, approvers and people whose group may approve, checked before the body is read; 409 while you have 50 files waiting. An upload no message takes within the hour is deleted. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
         "parameters": [
           {
             "name": "X-File-Name",
@@ -17097,7 +17723,7 @@
           "Integrations"
         ],
         "summary": "Request a single-use terms challenge",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nReturns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). For software installs, acknowledgedVersion identifies an existing owner review when available. Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.",
+        "description": "Any dashboard session or the local owner socket. Bearer tokens are refused.\n\nReturns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). For software installs, acknowledgedVersion identifies an existing owner review when available. Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17137,7 +17763,10 @@
           }
         ],
         "x-vespiary-roles": [
-          "admin"
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
         ]
       }
     },
@@ -17286,7 +17915,7 @@
           "Integrations"
         ],
         "summary": "List every integration",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nProvider accounts and the local model runtimes in use (`agent`), Git accounts (`git`), file remotes (`file`), runner pools (`ci`) and chat channels (`chat`), each as `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable, acceptance }`. A current receipt includes the person, time in milliseconds, kind and terms version. Admins also receive `personId` for personal acknowledgements. Missing and superseded receipts appear as null. `status` is `ok`, `failing`, `needs_pairing` (a WhatsApp channel with no phone linked yet), `needs_setup` (a step left to do: an SSH remote's host key to pin, a connected channel's group to pick, a runner pool's slots to install), `untested` or `disabled`. Runner pools, and runner pools among `users`, are listed to admins only; `usedBy` still counts them.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nProvider accounts and the local model runtimes in use (`agent`), Git accounts (`git`), file remotes (`file`), runner pools (`ci`) and chat channels (`chat`), each as `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable, acceptance }`. A current receipt includes the person, time in milliseconds, kind and terms version. Admins also receive `personId` for personal acknowledgements. Missing and superseded receipts appear as null. `status` is `ok`, `failing`, `needs_pairing` (a WhatsApp channel with no phone linked yet), `needs_setup` (a step left to do: an SSH remote's host key to pin, a connected channel's group to pick, a runner pool's slots to install), `untested` or `disabled`. Runner pools, and runner pools among `users`, are listed to admins only; `usedBy` still counts them.",
         "parameters": [
           {
             "name": "group",
@@ -17362,7 +17991,7 @@
           "Integrations"
         ],
         "summary": "Read an integration",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\n`id` is `<group>:<id>`, `<group>:<name>` or `<group>:<kind>/<name>`. A name that fits several is a 409 whose `details` are `{ code: 'INTEGRATION_AMBIGUOUS', ids }`, never a guess. A runner pool is a 404 to anyone but an admin.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\n`id` is `<group>:<id>`, `<group>:<name>` or `<group>:<kind>/<name>`. A name that fits several is a 409 whose `details` are `{ code: 'INTEGRATION_AMBIGUOUS', ids }`, never a guess. A runner pool is a 404 to anyone but an admin.",
         "parameters": [
           {
             "name": "id",
@@ -17543,7 +18172,7 @@
           "Git"
         ],
         "summary": "Read the git overview",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nAccounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`). `jobTools` belongs to a retired feature: jobs get no `gh` or `glab` login.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nAccounts, profiles, and the account and profile each project resolves to (`mapping`, `host-default` or `default`). `jobTools` belongs to a retired feature: jobs get no `gh` or `glab` login.",
         "responses": {
           "200": {
             "description": "OK",
@@ -17573,7 +18202,7 @@
           "Git"
         ],
         "summary": "List git accounts",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nNever a secret: public keys, fingerprints, expiry and the last check. `expiresAt` is null for a sign-in that renews itself. `jobTools` belongs to a retired feature: jobs get no `gh` or `glab` login.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nNever a secret: public keys, fingerprints, expiry and the last check. `expiresAt` is null for a sign-in that renews itself. `jobTools` belongs to a retired feature: jobs get no `gh` or `glab` login.",
         "responses": {
           "200": {
             "description": "OK",
@@ -18682,7 +19311,7 @@
           "Git"
         ],
         "summary": "List the project mappings",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nEach project's account and profile. `tools` and `jobTools` belong to a retired feature: jobs get no `gh` or `glab` login.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nEach project's account and profile. `tools` and `jobTools` belong to a retired feature: jobs get no `gh` or `glab` login.",
         "responses": {
           "200": {
             "description": "OK",
@@ -18853,7 +19482,7 @@
           "Git"
         ],
         "summary": "Sign a commit or tag for a job",
-        "description": "Roles: `admin`, `agent`.\n\nWith the key of the job's profile; `data` is the base64 payload git hands its signer. For a merge queue candidate that this node's signer signs, `leaseToken` proves the job's lease and `data` must be the commit the queue prepared.",
+        "description": "Roles: `admin`, `agent`.\n\nWith the key of the job's profile; `data` is the base64 payload git hands its signer. Only for a job on a satellite: elsewhere Vespiary signs a job's final commits itself and refuses.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19504,6 +20133,127 @@
         ]
       }
     },
+    "/api/v1/nodes/forwards": {
+      "get": {
+        "operationId": "listNodeForwards",
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "List the SSH connections to nodes",
+        "description": "Roles: `admin`.\n\nThe connections this primary holds to machines that cannot open it, which `vespiary nodes add --ssh` sets up. Each has the `id` of the token it belongs to, the `nodeId` (null until the machine joined), the token’s label as `name`, the `target` such as `me@203.0.113.7`, its `state` (`connecting`, `connected` or `down`), `since` when, and as `error` why it is down and what to do about it. Never a key.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/forward": {
+      "patch": {
+        "operationId": "setNodeForward",
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "Move or end the SSH connection to a node",
+        "description": "Roles: `admin`.\n\nWith where the machine is now as `forward`, in the shape of `POST /nodes/join-tokens`, the primary tries it at once, also if nothing changed. The answer has the `publicKey` the machine has to let in, which stays the same. With null the connection ends and its key is deleted, for a node that can open the primary itself. A 404 for a node without such a connection. Audited as `node.forward`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "forward": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "host": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 253,
+                            "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|[0-9A-Fa-f:.]+)$"
+                          },
+                          "port": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 65535
+                          },
+                          "user": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128,
+                            "pattern": "^[A-Za-z0-9_.$][A-Za-z0-9_.$@-]*$"
+                          },
+                          "hostKey": {
+                            "type": "string",
+                            "maxLength": 500,
+                            "pattern": "^ssh-ed25519 [A-Za-z0-9+/]+={0,2}$"
+                          }
+                        },
+                        "required": [
+                          "host",
+                          "port",
+                          "user",
+                          "hostKey"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "forward"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/nodes/{id}": {
       "get": {
         "operationId": "getNode",
@@ -19549,8 +20299,8 @@
         "tags": [
           "Nodes"
         ],
-        "summary": "Forget a node",
-        "description": "Roles: `admin`.",
+        "summary": "Remove a node",
+        "description": "Roles: `admin`.\n\nAlso revokes the `node` tokens the node joined with, so a satellite needs a new token to come back. A 409 while it holds jobs, and then its tokens stay valid.",
         "parameters": [
           {
             "name": "id",
@@ -19685,7 +20435,7 @@
           "Nodes"
         ],
         "summary": "Read a satellite's tunnel",
-        "description": "Roles: `admin`.\n\nWhat this node saw of the satellite's tunnel since it started, kept in memory only: its `state` (`connected`, `reconnecting` within the grace period, or `down`), since when, the address it connects from, its version and the ops it announced (null for a node not seen since this node started), the ping round trips (`latency`: last, average and 95th percentile of the last 40), the last pong, the calls in flight, `reconnects` and the last 10 `disconnects` with a short `reason`, `traffic` (frames and bytes each way), the calls this node made by op (`calls`) and the satellite's own by path (`requests`), each with how many got an error answer (4xx included) or timed out, and the `cluster.tunnel` `timings` in force. Never a payload or a token. A member or standalone node is a 409, and a node that holds no tunnels (a satellite) a 503.",
+        "description": "Roles: `admin`.\n\nWhat this node saw of the satellite's tunnel since it started, kept in memory only: its `state` (`connected`, `reconnecting` within the grace period, or `down`), since when, the address it connects from, its version and the ops it announced (null for a node not seen since this node started), the ping round trips (`latency`: last, average and 95th percentile of the last 40), the last pong, the calls in flight, `reconnects` and the last 10 `disconnects` with a short `reason`, `traffic` (frames and bytes each way), the calls this node made by op (`calls`) and the satellite's own by path (`requests`), each with how many got an error answer (4xx included) or timed out, the `cluster.tunnel` `timings` in force, and as `forward` the SSH connection the tunnel goes through, if there is one, as `GET /cluster/status` has it. Never a payload or a token. A member or standalone node is a 409, and a node that holds no tunnels (a satellite) a 503.",
         "parameters": [
           {
             "name": "id",
@@ -19876,7 +20626,7 @@
           "Nodes"
         ],
         "summary": "Create a token for a new node, with its join command",
-        "description": "Roles: `admin`.\n\nA `node` token audited as `token.create` and the `vespiary init --join` command for the new machine, with the token in it, one option a line. Set `name` for both the token label and node name. Omit it for a generated token label and a node name based on the joining machine’s hostname. The token is in this answer only. The URL is `url`, else `instance.publicUrl`, else the first dashboard origin, else the address the request came to; `warnings` says when other machines could not use it. A satellite takes no nodes (409).",
+        "description": "Roles: `admin`.\n\nA `node` token audited as `token.create` and the `vespiary init --join` command for the new machine, with the token in it, one option a line. The token is a code for one machine: `init` swaps it for the node’s own token (`POST /cluster/node-token`), the first join ends it, and unused it stops after 24 hours. `ttlSec` is how long the node works, counted from its join. With an API token, code and node end when that token does at the latest, and a code nobody has joined with yet stops when the token is revoked. Set `name` for both the token label and node name. Omit it for a generated token label and a node name based on the joining machine’s hostname. The token is in this answer only. The URL is `url`, else `instance.publicUrl`, else the first dashboard origin, else the address the request came to; `warnings` says when other machines could not use it, and when the API token ends the node sooner than asked. For a machine that cannot open this primary, `forward` says where it is over SSH: `host`, `port`, `user` and its ed25519 `hostKey`. This primary then connects to it and keeps the connection open, the URL is the machine’s own end of it, `http://127.0.0.1:17700`, and the answer has the `publicKey` that the machine has to let in as `forward`. A satellite takes no nodes (409).",
         "requestBody": {
           "required": false,
           "content": {
@@ -19921,6 +20671,40 @@
                     "type": "string",
                     "maxLength": 500,
                     "format": "uri"
+                  },
+                  "forward": {
+                    "type": "object",
+                    "properties": {
+                      "host": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 253,
+                        "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|[0-9A-Fa-f:.]+)$"
+                      },
+                      "port": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535
+                      },
+                      "user": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_.$][A-Za-z0-9_.$@-]*$"
+                      },
+                      "hostKey": {
+                        "type": "string",
+                        "maxLength": 500,
+                        "pattern": "^ssh-ed25519 [A-Za-z0-9+/]+={0,2}$"
+                      }
+                    },
+                    "required": [
+                      "host",
+                      "port",
+                      "user",
+                      "hostKey"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -19953,7 +20737,7 @@
           "Nodes"
         ],
         "summary": "Read this node's executor",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nIts launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nIts launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.",
         "responses": {
           "200": {
             "description": "OK",
@@ -19983,7 +20767,7 @@
           "Nodes"
         ],
         "summary": "Read a node's last disk report",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nThis node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nThis node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer).",
         "parameters": [
           {
             "name": "node",
@@ -20077,7 +20861,7 @@
           "Nodes"
         ],
         "summary": "Read host and job metrics",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nWhat the dashboard and `vespiary metrics` show for the node that answers.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nWhat the dashboard and `vespiary metrics` show for the node that answers.",
         "responses": {
           "200": {
             "description": "OK",
@@ -20732,7 +21516,7 @@
           "Cluster"
         ],
         "summary": "Read the cluster",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe nodes, their health and the leader, with each satellite's tunnel. Each node's `capacity` is the `cluster.capacity` its config sets, or null; `jobCapacity` is the limit it applies (`limit`) and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`), less `runnerSlots`. A satellite reads its own settings and reports this in its heartbeat; from an older one `limit` is null unless its `cluster.capacity` is set.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe nodes, their health and the leader, with each satellite's tunnel. A satellite that cannot open this node has as `forward` the SSH connection this node holds to it: its `target`, its `state` (`connecting`, `connected` or `down`), `since` when, and as `error` why it is down and what to do about it. Each node's `capacity` is the `cluster.capacity` its config sets, or null; `jobCapacity` is the limit it applies (`limit`) and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`), less `runnerSlots`. A satellite reads its own settings and reports this in its heartbeat; from an older one `limit` is null unless its `cluster.capacity` is set. `build` is a short id of the code a node runs, and `sameBuild` whether it is this node's; both are null for a node that does not report it, such as an older satellite or a member sharing PostgreSQL. Other code is a warning only and never stops leasing. On a satellite, its own node has the rules of its primary as `primaryRules`, in the shape of the settings, or null if it has none, and `stats.rulesProblem` says why it could not apply the last ones.",
         "responses": {
           "200": {
             "description": "OK",
@@ -20761,7 +21545,7 @@
           "Cluster"
         ],
         "summary": "Read this instance",
-        "description": "Roles: `node`, `admin`, `orchestrator`, `observer`, `operator`.\n\nIts name, version, node id and mode, whether it leads, and a `node` token's own node.",
+        "description": "Roles: `node`, `admin`, `orchestrator`, `observer`, `operator`.\n\nIts name, version, build id, node id and mode, whether it leads, and a `node` token's own node.",
         "responses": {
           "200": {
             "description": "OK",
@@ -20871,7 +21655,7 @@
           "Cluster"
         ],
         "summary": "Read the local tunnel endpoint",
-        "description": "Roles: `admin`.\n\nOn a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, `transport: hub` gives the listening state, WebSocket URL, authentication method, connected count, satellites with latency and last reconnect, recent connection events and in-memory traffic since startup for the last hour, day and week. Traffic includes startedAt (Unix ms) for the in-memory tracker. Each traffic window (hour, day, week) includes from (Unix ms) and intervalMs (3 minutes, 1 hour or 6 hours respectively). Each calls (operation) or requests (METHOD /path) row includes series (completion counts from oldest interval to current), lastSeen (Unix ms), bytesIn and bytesOut (associated hub frame bytes including retries), and p50Ms and p95Ms (nearest rank of up to 40 recent durations including waits, null without samples). Window errors include failed and timedOut calls. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
+        "description": "Roles: `admin`.\n\nOn a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, `transport: hub` gives the listening state, WebSocket URL, authentication method, connected count, satellites with latency, last reconnect and `forward` as in `GET /cluster/status`, recent connection events and in-memory traffic since startup for the last hour, day and week. Traffic includes startedAt (Unix ms) for the in-memory tracker. Each traffic window (hour, day, week) includes from (Unix ms) and intervalMs (3 minutes, 1 hour or 6 hours respectively). Each calls (operation) or requests (METHOD /path) row includes series (completion counts from oldest interval to current), lastSeen (Unix ms), bytesIn and bytesOut (associated hub frame bytes including retries), and p50Ms and p95Ms (nearest rank of up to 40 recent durations including waits, null without samples). Window errors include failed and timedOut calls. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
         "responses": {
           "200": {
             "description": "OK",
@@ -20887,6 +21671,49 @@
         },
         "x-vespiary-roles": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/cluster/node-token": {
+      "post": {
+        "operationId": "swapJoinCode",
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "Swap a join code for the node's token",
+        "description": "Roles: `node`.\n\nCalled with the code from `POST /nodes/join-tokens`. Answers `{ \"token\": \"...\" }`, with the same label and the same maker, audited as `token.create` with the caller’s address. The code works until a machine joins, so a lost answer can be asked for again, which ends the token of the swap before. The first join ends the code. Until it joins, the new token ends with the code. For any other `node` token the answer is `{ \"token\": null }`: the machine keeps the one it has.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "node"
         ]
       }
     },
@@ -21029,7 +21856,7 @@
           "Cluster"
         ],
         "summary": "Report a satellite's stats",
-        "description": "Roles: `node`.\n\nIts host stats, and under `jobCapacity` the job limit it applies, which comes from its own settings.",
+        "description": "Roles: `node`.\n\nIts host stats, under `jobCapacity` the job limit it applies, which comes from its own settings, under `build` the id of the code it runs, under `agentUser` whether it can run Git hooks, under `rulesProblem` why it could not apply this node's rules, or null, and under `logins` the accounts it signed in from this node: each `id`, whether it is `signedIn` there, and as `problem` why it does not follow this node's in everything, or null. The answer carries the rules as `rules`, in the shape of the settings: the command gate, the approval timeout and the job time limit. For each reported account, `accounts.byId` has its label, weight, switch and accepted terms, `deleted`, or null for one this node does not know. `accounts.primary` is the id the node keeps them under.",
         "requestBody": {
           "required": false,
           "content": {
@@ -21080,7 +21907,7 @@
           "Cluster"
         ],
         "summary": "Lease a job",
-        "description": "Roles: `node`.\n\nAnswers `{ \"job\": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends. A retry with the same `requestId` gets the lease the lost answer carried.",
+        "description": "Roles: `node`.\n\nAnswers `{ \"job\": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends, and a node that reported no agent user gets no writing job that runs Git hooks. The project carries the checks and pre-push hooks its jobs run, those from the settings also as `gitRules`, and `rules` are those `reportNode` answers. A retry with the same `requestId` gets the lease the lost answer carried.",
         "requestBody": {
           "required": false,
           "content": {
@@ -24261,7 +25088,7 @@
           "Sign-in"
         ],
         "summary": "Read your People profile, passkeys and sessions",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nRequires a dashboard session linked to a person. Returns 404 for other callers with read access.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nWith the open links that add a passkey for you (`invites`). Requires a dashboard session linked to a person. Returns 404 for other callers with read access.",
         "responses": {
           "200": {
             "description": "OK",
@@ -24291,7 +25118,7 @@
           "Sign-in"
         ],
         "summary": "Read the sign-in state",
-        "description": "No sign-in needed.\n\nWhether setup is complete, whether the caller is signed in and as whom, what the dashboard lets them do (`user.rights`: `admin`, the person `actions` and the `projects` those are limited to, each by both its id and its name), and the instance's name. Never cached.",
+        "description": "No sign-in needed.\n\nWhether setup is complete, whether the caller is signed in and as whom, what the dashboard lets them do (`user.rights`: `admin`, the person `actions` and `projects` of all their groups, and `groups` with those of each, as an action counts in the projects of its own group; each project by both its id and its name), and the instance's name. Never cached.",
         "responses": {
           "200": {
             "description": "OK",
@@ -24408,7 +25235,24 @@
           "Sign-in"
         ],
         "summary": "Start a passkey sign-in",
-        "description": "No sign-in needed.\n\nThe WebAuthn options for the browser, and the ceremony id to finish with. Has a lower rate limit of its own than the rest of the API, per client address.",
+        "description": "No sign-in needed.\n\nThe WebAuthn options for the browser, and the ceremony id to finish with. With `confirm`, the passkey confirms in the session that asks instead of starting another. That session must finish it, with a passkey of the same person. Has a lower rate limit of its own than the rest of the API, per client address.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -24433,7 +25277,7 @@
           "Sign-in"
         ],
         "summary": "Finish a passkey sign-in",
-        "description": "No sign-in needed.\n\nSets the session cookie. Has a lower rate limit of its own than the rest of the API, per client address.",
+        "description": "No sign-in needed.\n\nSets the session cookie. With `confirm`, gives the caller's session a new cookie, with which it takes sensitive actions for ten minutes, and ends the old one. Has a lower rate limit of its own than the rest of the API, per client address.",
         "requestBody": {
           "required": true,
           "content": {
@@ -24493,6 +25337,10 @@
                       "response"
                     ],
                     "additionalProperties": {}
+                  },
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -24868,7 +25716,7 @@
           "Sign-in"
         ],
         "summary": "Create an invite",
-        "description": "Roles: `admin`.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give.",
+        "description": "Roles: `admin`.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give. Used, a link that somebody else made for a person removes the Git accounts they connected.",
         "requestBody": {
           "required": true,
           "content": {
@@ -24893,9 +25741,6 @@
                             "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'-]*$"
                           },
                           "roles": {
-                            "default": [
-                              "member"
-                            ],
                             "minItems": 1,
                             "maxItems": 4,
                             "type": "array",
@@ -25025,7 +25870,7 @@
           "Sign-in"
         ],
         "summary": "Rename or move a passkey",
-        "description": "Roles: `admin`.\n\nA new `label`, or `person` by id or name to give it to.",
+        "description": "Roles: `admin`.\n\nA new `label`, or `person` by id or name to give it to, which removes the Git accounts they connected.",
         "parameters": [
           {
             "name": "id",
@@ -25084,7 +25929,7 @@
           "Sign-in"
         ],
         "summary": "Remove a passkey",
-        "description": "Roles: `admin`.\n\nEnds its sessions. A passkey session cannot remove the last passkey (409).",
+        "description": "Roles: `admin`.\n\nEnds its sessions, and withdraws the open links its person made for themselves. A passkey session cannot remove the last passkey (409).",
         "parameters": [
           {
             "name": "id",
@@ -25194,6 +26039,686 @@
         ]
       }
     },
+    "/api/v1/auth/profile/git": {
+      "get": {
+        "operationId": "getOwnGit",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Read your own Git accounts and names",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.\n\nNever a secret. `accounts` with the addresses their hosts confirmed, `profiles` with the name and address you commit as (`onlyOn` is the only host an address counts on, null for everywhere), the `hosts` you can connect to, and `shared`: whether anybody else can start work here.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/accounts": {
+      "post": {
+        "operationId": "connectOwnGitAccount",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Connect a Git account of your own",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.\n\nWith its `token`, which the host is asked about before anything is stored, or for `ssh` a `privateKey`; without one Vespiary makes a key. The host is one of `hosts`: GitHub, GitLab or one Vespiary itself has an account for. Its type and API address come from there. Answers what `GET` does, with the `id` of the account.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "host": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "token",
+                      "ssh"
+                    ]
+                  },
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "privateKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768,
+                    "pattern": "^-----BEGIN [A-Z ]+-----(?:(?!-----)[\\s\\S])+-----END [A-Z ]+-----$"
+                  },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accepted": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "label",
+                  "host",
+                  "method",
+                  "challengeId",
+                  "accepted",
+                  "termsVersion"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/accounts/{id}": {
+      "patch": {
+        "operationId": "changeOwnGitAccount",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Renew a token, or make an account your default",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.\n\nEither a new `token` of the same user, or `default: true` to use this account on its host.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "default": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      },
+      "delete": {
+        "operationId": "removeOwnGitAccount",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Remove a Git account of your own",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.\n\nWith its credential, and the names that no other account of yours confirms for the same place.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/accounts/{id}/test": {
+      "post": {
+        "operationId": "testOwnGitAccount",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Ask the host about a Git account of your own",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/device": {
+      "post": {
+        "operationId": "startOwnGitSignIn",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Sign in to a Git account of your own with a code",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.\n\nWith `gh` or `glab` on this node. The `label` of an account signs that one in again. A new sign-in ends the one you left waiting. The host is one of `hosts`: GitHub, GitLab or one Vespiary itself has an account for. Its type and API address come from there.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "host": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
+                  },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accepted": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "label",
+                  "host",
+                  "challengeId",
+                  "accepted",
+                  "termsVersion"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/device/{id}/poll": {
+      "post": {
+        "operationId": "pollOwnGitSignIn",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Poll your sign-in once",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/device/{id}/qr": {
+      "get": {
+        "operationId": "getOwnGitSignInQr",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Draw your sign-in's link as a QR code",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "svg",
+              "type": "string",
+              "enum": [
+                "svg",
+                "terminal"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/device/{id}": {
+      "delete": {
+        "operationId": "cancelOwnGitSignIn",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Cancel your sign-in",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/profiles": {
+      "post": {
+        "operationId": "addOwnGitName",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Add a name you commit as",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.\n\nWith an `email` the host of that `account` confirmed as yours. A plain Git host cannot be asked, so there any address will do, and it counts there only. An address of somebody else here is refused.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  "account": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "name",
+                  "email",
+                  "account"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/git/profiles/{id}": {
+      "patch": {
+        "operationId": "preferOwnGitName",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Make a name the one you commit as",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "default": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "default"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      },
+      "delete": {
+        "operationId": "removeOwnGitName",
+        "tags": [
+          "Sign-in"
+        ],
+        "summary": "Remove a name you commit as",
+        "description": "Any dashboard session, and nothing else. Tokens and the unix socket are refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
     "/healthz": {
       "get": {
         "operationId": "getHealth",
@@ -25259,7 +26784,7 @@
           "Health"
         ],
         "summary": "Read the Prometheus metrics",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, or no token at all from a client on this host. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nNeeds a read token, except over the unix socket or straight from loopback: no `listen.trustProxy`, no public address in `instance.publicUrl` or `dashboard.origins`, no forwarding header and a loopback `Host`. Any process on the host, agents included, can read it then. It holds counts and resource use, no secrets. Where it is open without a token, a person limited to some projects reads it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, or no token at all from a client on this host. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nNeeds a read token, except over the unix socket or straight from loopback: no `listen.trustProxy`, no public address in `instance.publicUrl` or `dashboard.origins`, no forwarding header and a loopback `Host`. Any process on the host, agents included, can read it then. It holds counts and resource use, no secrets. Where it is open without a token, a person limited to some projects reads it too.",
         "responses": {
           "200": {
             "description": "OK",
@@ -25291,7 +26816,7 @@
           "MCP"
         ],
         "summary": "Send a message to the MCP server",
-        "description": "Roles: `admin`, `orchestrator`, `agent`, `observer`, `runner`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nStreamable HTTP: each POST carries one JSON-RPC message. Most calls are stateless and get their answer as JSON from any node. An `initialize` from an `operator` or `admin` client that can answer a form elicitation opens a session on the node it reached instead: its id comes back in `Mcp-Session-Id`, its answers stream as server-sent events so a destructive step can be confirmed on the call's own stream, and `DELETE /mcp` with the id ends it. A POST that carries only notifications or responses, such as the `notifications/initialized` every client sends, gets a 202 with no body. The tools a caller sees depend on its role; the MCP guide lists them. Without a token, the 401's `WWW-Authenticate` header names the OAuth protected resource metadata.",
+        "description": "Roles: `admin`, `orchestrator`, `agent`, `observer`, `runner`, `operator`. Somebody who is limited to some projects is refused (403), and so are their tokens: this covers every project.\n\nStreamable HTTP: each POST carries one JSON-RPC message. Most calls are stateless and get their answer as JSON from any node. An `initialize` from an `operator` or `admin` client that can answer a form elicitation opens a session on the node it reached instead: its id comes back in `Mcp-Session-Id`, its answers stream as server-sent events so a destructive step can be confirmed on the call's own stream, and `DELETE /mcp` with the id ends it. A POST that carries only notifications or responses, such as the `notifications/initialized` every client sends, gets a 202 with no body. The tools a caller sees depend on its role; the MCP guide lists them. Without a token, the 401's `WWW-Authenticate` header names the OAuth protected resource metadata.",
         "parameters": [
           {
             "name": "Mcp-Session-Id",
@@ -25791,7 +27316,7 @@
           "OAuth"
         ],
         "summary": "Show the consent page",
-        "description": "No sign-in needed.\n\nWhere a client sends the browser: with a passkey session, the page where a person picks the role and approves; without one, a page that asks to sign in to the dashboard first. A request it cannot answer (no PKCE, another response type or resource) gets a 400 page, never a redirect to the client. The answer goes back to the client with a code, which only it can redeem.",
+        "description": "No sign-in needed.\n\nWhere a client sends the browser: with a passkey session, the page where a person picks the role and approves; when its passkey was used more than ten minutes ago, a page that asks to use it first; without a session, a page that asks to sign in to the dashboard first. A request it cannot answer (no PKCE, another response type or resource) gets a 400 page, never a redirect to the client. The answer goes back to the client with a code, which only it can redeem.",
         "parameters": [
           {
             "name": "client_id",
@@ -26042,6 +27567,7 @@
                   "E_INVALID_CONTINUATION",
                   "E_UNAUTHENTICATED",
                   "E_FORBIDDEN",
+                  "E_CONFIRM",
                   "E_NOT_FOUND",
                   "E_CONFLICT",
                   "E_RATE_LIMITED",
@@ -26102,7 +27628,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "vsp_…",
-        "description": "An API token from `vespiary tokens create`, with the role it was created with."
+        "description": "An API token, from Profile or `vespiary tokens create`. It acts as its person, with what its list allows; one from before 0.4.0 has a role instead."
       },
       "passkeySession": {
         "type": "apiKey",

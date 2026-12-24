@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
 import { can } from '#access/index.mjs';
+import { PLATFORMS } from '#config/constants.mjs';
+import { slug } from '#config/fields.mjs';
+import { displayCommand } from '#security/call-text.mjs';
 
 import { DECISION_KIND } from './constants.mjs';
 import { modelSchema } from './queue/model.mjs';
@@ -11,8 +14,50 @@ const reference = z
   .max(100);
 const choice = z.string().trim().min(1).max(120);
 const workItem = z.strictObject({ workItem: reference });
+const channelValues = z.strictObject({
+  label: z.string().trim().min(1).max(120).optional(),
+  enabled: z.boolean().optional(),
+  progress: z.boolean().optional().describe('post job and approval updates'),
+  commands: z.boolean().optional().describe('accept commands like /status'),
+  dm: z.boolean().optional().describe('allow direct messages'),
+});
 
-export const decisionAction = z.discriminatedUnion('type', [
+export const channelAction = z.strictObject({
+  type: z.literal('connect_channel'),
+  platform: z.enum(PLATFORMS),
+  channel: slug.optional(),
+  values: channelValues,
+  // An owner's channel may have no label, or one with spaces around it.
+  current: channelValues.extend({ label: z.string().optional() }).optional(),
+  reason: z.string().trim().min(1).max(500),
+});
+
+/** @param {number} max - Its longest length
+ * @returns {z.ZodString} Text of an agent that reads as it is stored */
+const visible = max =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine(
+      text => displayCommand(text) === text,
+      'must be one line without invisible characters or extra spaces'
+    );
+
+export const checksAction = z.strictObject({
+  type: z.literal('add_checks'),
+  project: reference,
+  commands: z
+    .array(z.array(visible(2048)).min(1).max(100))
+    .min(1)
+    .max(10),
+  setup: visible(4000).optional(),
+  source: visible(200),
+  quote: visible(200).optional(),
+});
+
+/** What an agent may put behind a choice it words itself. */
+const agentAction = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('request_clarification') }),
   workItem.extend({ type: z.literal('extend_review_cap') }),
   workItem.extend({ type: z.literal('cancel_review') }),
@@ -31,27 +76,46 @@ export const decisionAction = z.discriminatedUnion('type', [
   }),
 ]);
 
+export const decisionAction = z.discriminatedUnion('type', [
+  agentAction,
+  channelAction,
+  checksAction,
+]);
+
+/**
+ * Whether the choice only counts once an owner finished its own dialog.
+ * @param {z.output<typeof decisionAction> | undefined} action - Decision action */
+export const opensOwnerDialog = action =>
+  action?.type === 'reauthorize' ||
+  action?.type === 'accept_terms' ||
+  action?.type === 'connect_channel';
+
 /** @param {z.output<typeof decisionAction> | undefined} action - Decision action */
 export const isReviewAction = action =>
   action?.type === 'cancel_review' || action?.type === 'extend_review_cap';
 
+const decisionOption = z.strictObject({
+  label: choice,
+  consequence: z.string().trim().min(1).max(500),
+  action: agentAction.optional(),
+});
+
 export const decisionInput = z.strictObject({
   title: z.string().trim().min(1).max(200),
   context: z.string().trim().min(1).max(12_000),
-  options: z
-    .array(
-      z.strictObject({
-        label: choice,
-        consequence: z.string().trim().min(1).max(500),
-        action: decisionAction.optional(),
-      })
-    )
-    .min(2)
-    .max(8),
+  options: z.array(decisionOption).min(2).max(8),
   recommendation: choice.nullable().optional(),
   default: choice.nullable().optional(),
   expires_in: z.number().int().min(5).max(86_400).default(86_400),
   work_ref: reference.optional().describe('Job id or request id'),
+});
+
+/** What propose_channel and propose_checks file. Vespiary words it, so no other
+ * text can mislead about what the button does. */
+export const proposalDecision = decisionInput.extend({
+  options: z.array(
+    decisionOption.extend({ action: decisionAction.optional() })
+  ),
 });
 
 export const decisionAnswer = z.strictObject({
@@ -63,6 +127,19 @@ export const STALE_DECISION_MS = 60 * 60_000;
 
 /** @param {{kind:string}} approval - Approval category */
 export const isDecision = approval => approval.kind === DECISION_KIND;
+
+/**
+ * Whether a decision is a proposal of checks. Work goes on without an answer,
+ * so nobody is reminded of it and it is never overdue.
+ * @param {{kind:string, detail:Record<string,any>}} approval - The approval */
+export const isChecksProposal = ({ kind, detail }) =>
+  isDecision({ kind }) &&
+  Boolean(
+    detail.options?.some(
+      (/** @type {{action?:{type:string}}} */ { action }) =>
+        action?.type === 'add_checks'
+    )
+  );
 
 /** @param {{roles:readonly string[]}} actor - Trusted roles */
 export const mayChoose = actor => can(actor, 'decision.answer');

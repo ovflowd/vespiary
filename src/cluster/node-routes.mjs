@@ -1,20 +1,23 @@
+import { shown } from '#access/sensitive.mjs';
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { dashboardBaseUrl } from '#api/auth/relying-party.mjs';
-import { idParams, validate } from '#api/helpers.mjs';
+import { audit, idParams, validate } from '#api/helpers.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 
+import { forwardOf, forwardViews, targetText } from './forward-state.mjs';
 import { nodeHealth } from './health.mjs';
 import { createNodeOps } from './node-ops.mjs';
 import { getRemoteQueue } from './queue.mjs';
-import { tunnelQuery } from './schemas.mjs';
-import { bareUrl } from './tunnel/client-state.mjs';
-import { tunnelUrl } from './tunnel/client.mjs';
-import { getTunnelHub } from './tunnel/hub.mjs';
+import { forwardBody, tunnelQuery } from './schemas.mjs';
+import { bareUrl } from './tunnel-client-state.mjs';
+import { tunnelUrl } from './tunnel-client.mjs';
+import { getTunnelHub } from './tunnel-hub.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { HubTunnelView } from './types.d.ts' */
+/** @import { ForwardView, HubTunnelView, NodeView } from './types.d.ts' */
 
 /**
  * Asks a node how it is, live: this node answers itself, a satellite over
@@ -56,11 +59,13 @@ const liveNode = async (ctx, request) => {
 
 /**
  * What this node holds of a satellite's tunnel: its state, round trips,
- * disconnects, traffic and calls since this daemon started.
+ * disconnects, traffic and calls since this daemon started, and the SSH
+ * connection it goes through, if any.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<HubTunnelView>} The tunnel's view
+ * @returns {Promise<HubTunnelView & Pick<NodeView, 'forward'>>} The tunnel's
+ * view
  */
 const nodeTunnel = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
@@ -79,7 +84,70 @@ const nodeTunnel = async (ctx, request) => {
     );
   }
 
-  return hub.stats(id);
+  const stats = await hub.stats(id);
+  const forwards = await forwardViews(ctx);
+
+  return { ...stats, ...forwardOf(forwards, id) };
+};
+
+/**
+ * The SSH connections this primary holds, also to machines that have not
+ * joined yet.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @returns {Promise<{ forwards: ForwardView[] }>} The connections
+ */
+const listForwards = async ctx => {
+  const forwards = await forwardViews(ctx);
+
+  return { forwards };
+};
+
+/**
+ * Connecting to another machine, which gets the node's jobs and what they need.
+ * Ending the connection needs no passkey.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction | null>} The action
+ */
+const movesForward = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const { forward: target } = validate(forwardBody, request.body, 'body');
+
+  if (!target) {
+    return null;
+  }
+
+  const { name } = await ctx.services.nodes.get(id);
+
+  return {
+    line: 'commands',
+    sentence: `Connect to the node ${shown(name)} at ${shown(targetText(target))}`,
+  };
+};
+
+/**
+ * Moves the SSH connection of a node to where its machine is now and tries it
+ * at once, or ends it for a node that has another way to this primary.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ forward: { publicKey: string } | null }>} The key that
+ * the machine has to let in
+ */
+const setForward = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const { forward: target } = validate(forwardBody, request.body, 'body');
+  const { publicKey } = await ctx.services.forwards.update(id, target);
+
+  await audit(ctx.services, request, {
+    action: 'node.forward',
+    target: id,
+    data: { sshTo: target && targetText(target) },
+  });
+
+  return { forward: target && { publicKey } };
 };
 
 /**
@@ -102,6 +170,7 @@ const ownTunnel = async (ctx, request) => {
       port: ctx.config.listen.port,
     });
     const nodes = await ctx.services.nodes.list();
+    const forwards = await forwardViews(ctx);
     const now = ctx.clock.now();
     const hub = getTunnelHub(ctx);
     const summary = await hub?.summary();
@@ -114,6 +183,7 @@ const ownTunnel = async (ctx, request) => {
         state: 'down',
         ...hub?.info(node.id),
         lastReconnect: hub?.lastReconnect(node.id) ?? null,
+        ...forwardOf(forwards, node.id),
       }));
     return {
       transport: 'hub',
@@ -154,6 +224,19 @@ export const nodeRoutes = () => [
     url: '/nodes/:id/tunnel',
     preHandler: requireAdmin(),
     handler: nodeTunnel,
+  },
+  {
+    method: 'GET',
+    url: '/nodes/forwards',
+    preHandler: requireAdmin(),
+    handler: listForwards,
+  },
+  {
+    method: 'PATCH',
+    url: '/nodes/:id/forward',
+    preHandler: requireAdmin(),
+    sensitive: { lines: ['commands'], action: movesForward },
+    handler: setForward,
   },
   {
     method: 'GET',

@@ -28,7 +28,7 @@ export const NodeTunnel = ({ node }) => {
 
   return html`<div class="card-flow">
     <${ErrorNotice} error=${tunnel.error} retry=${tunnel.reload} />
-    ${tunnel.data ? html`<${TunnelDetails} view=${tunnel.data} history=${html`<${Connections} key=${node.id} fixed=${node.id} nodes=${[node]} />`} />` : null}
+    ${tunnel.data ? html`<${TunnelDetails} view=${tunnel.data} health=${node.health} history=${html`<${Connections} key=${node.id} fixed=${node.id} nodes=${[node]} />`} />` : null}
     ${tunnel.loading && !tunnel.data ? html`<${SkeletonRow} />` : null}
   </div>`;
 };

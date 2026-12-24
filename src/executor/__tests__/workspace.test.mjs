@@ -263,6 +263,16 @@ describe('job workspaces', () => {
       manager.prepare(job('j_plain2'), project(folder)),
       PermanentJobError
     );
+    // Their setup command would run in the owner's own folder.
+    const checks = {
+      mode: /** @type {const} */ ('ro'),
+      createdBy: 'merge-queue',
+      metadata: { checks: [['true']] },
+    };
+    await assert.rejects(
+      manager.prepare(job('j_plain3', checks), project(folder)),
+      { name: 'PermanentJobError', message: /not a git repository: checks/ }
+    );
   });
 
   it('picks another job branch when a `vespiary` branch blocks the default one', async t => {

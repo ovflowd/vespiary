@@ -37,9 +37,10 @@ and a VM that only hosts runners are the same thing with different capabilities.
 ## Joining (step 2)
 
 `vespiary nodes add <name> [--capabilities agents,files]` on the primary, or Add node on the
-Nodes page, creates a `node` token and prints the one command to run on the machine, once. As
-built, the token is not bound up front: the first node that joins with it binds it, as any node
-token does, since the joining machine picks its own node id. The node agent
+Nodes page, prints the one command to run on the machine, once. As built, the command carries a
+join code: `init --join` swaps it for the node's own `node` token, and the code ends when the node
+first joins, or after 24 hours. The token is not bound up front: the first node that joins with it
+binds it, as any node token does, since the joining machine picks its own node id. The node agent
 is the same package on all three platforms. On Windows it runs only the `files` capability, and
 on macOS `files` and `agents` for local-model jobs only (built later, for MLX). `runners` stays
 Linux-only because the runner supervisor relies on systemd and POSIX users, and other providers'
@@ -48,9 +49,9 @@ jobs stay on Linux, where the executor has the agent user and systemd units.
 ## The tunnel (step 2)
 
 Each node keeps **one outbound WebSocket over HTTPS** to the primary (`/cluster/tunnel`),
-authenticated with its node token, the same token `init --join` stores today. Nothing listens on
-the node, so it needs no open port, VPN or tailnet, and it works behind NAT. The tunnel multiplexes
-numbered streams:
+authenticated with its node token, the one `init --join` got for the join code and stored. Nothing
+listens on the node, so it needs no open port, VPN or tailnet, and it works behind NAT. The tunnel
+multiplexes numbered streams:
 
 - `api`: the calls a satellite makes today over plain HTTPS (join, lease, heartbeat, results). They
   move onto the tunnel, and the HTTPS routes stay for older nodes during one minor version.
@@ -84,7 +85,7 @@ What the first build of the tunnel does, and where it differs from the plan abov
 - Resuming: the node's session id survives reconnects, and the primary's calls (all reads) wait
   out a drop within 60 seconds and are sent again. The node's own calls in flight fail as a dropped
   HTTPS request would, and their callers retry as before.
-- Not yet: `mcp` (workers still reach `instance.publicUrl`, which a satellite already reaches),
+- Not yet: `mcp` (workers reach the primary directly, at the address the node joined with),
   `files` (step 3), and forwarding between PostgreSQL members (a call to a satellite tunnelled to
   another member fails with `E_UNAVAILABLE`).
 

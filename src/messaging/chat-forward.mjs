@@ -135,7 +135,7 @@ const collectOne = async (deps, sent, attachment) => {
       data: { kind: attachment.kind },
     });
 
-    return `[attachment from ${person.name} discarded: only owners and approvers can send files]`;
+    return `[attachment from ${person.name} discarded: only owners, approvers and people whose group may approve can send files]`;
   }
 
   const stored = await keep(deps, attachment);

@@ -18,7 +18,7 @@ import {
 
 const auth = {
   via: 'web',
-  sessionHash: 'session1',
+  sessionKey: 'session1',
   personId: 'p1',
   personName: 'Rae',
   actor: 'owner',
@@ -143,7 +143,7 @@ it('checks session, kind and expiry before consuming a challenge', async () => {
   await assert.rejects(
     requireTerms(
       services,
-      { ...request, auth: { ...auth, sessionHash: 'other' }, body },
+      { ...request, auth: { ...auth, sessionKey: 'other' }, body },
       '',
       'codex'
     ),

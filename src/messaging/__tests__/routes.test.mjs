@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
+import { MINUTE_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { openStore } from '#store/index.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
+import { ageSessions } from '#test/sessions.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -184,7 +187,10 @@ describe('messaging routes', () => {
       identities: { telegram: ['42'] },
     });
     const post = await ownerPost(d, owner.id);
-    const issued = await post('/tokens', { role: 'agent', label: 'worker' });
+    const issued = await post('/tokens', {
+      permissions: ['owner'],
+      label: 'worker',
+    });
     assert.equal(issued.status, 201);
     const asked = await d.httpFetch('/api/v1/approvals', {
       token: issued.body.token,
@@ -272,6 +278,64 @@ describe('messaging routes', () => {
     const up = await call('/channels/telegram/connect', { method: 'POST' });
     assert.equal(up.status, 200);
     await statusIs('telegram', 'connected');
+  });
+
+  it('shows the code that links a phone only after a fresh passkey', async t => {
+    const owner = await d.services.people.create({
+      name: 'Linker',
+      roles: ['owner'],
+    });
+    await d.services.webSessions.addCredential({
+      id: 'cred-linker',
+      userLabel: 'laptop',
+      personId: owner.id,
+      publicKey: new Uint8Array([1]),
+    });
+    const session = await d.services.webSessions.create({
+      credentialId: 'cred-linker',
+      ttlMs: 3_600_000,
+    });
+    /** Reads the code as the dashboard does while it waits for the phone. */
+    const read = async () => {
+      const response = await d.httpFetch(`${API}/channels/wa/qr`, {
+        headers: { cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}` },
+      });
+      const body = await response.json();
+
+      return { status: response.status, body: /** @type {any} */ (body) };
+    };
+    const review = await acknowledge(d, 'whatsapp');
+    await call('/channels', {
+      method: 'POST',
+      body: {
+        ...review,
+        id: 'wa',
+        platform: 'whatsapp',
+        options: { needsPairing: true },
+      },
+    });
+    await statusIs('wa', 'needs_pairing');
+    await call('/channels/wa/pair', { method: 'POST', body: {} });
+    const fresh = await read();
+    assert.match(fresh.body.qr, /^memory-qr-/);
+    await ageSessions(d, 11 * MINUTE_MS);
+    const old = await read();
+    assert.equal(old.status, 403);
+    assert.equal(old.body.error.code, 'E_CONFIRM');
+    assert.equal(old.body.error.message, 'Link a WhatsApp phone to “wa”');
+    // One to type in, for a phone that cannot scan.
+    const platform = platforms.get('wa');
+    assert.ok(platform);
+    t.mock.method(platform, 'pairingState', () => ({
+      status: 'needs_pairing',
+      qr: null,
+      code: 'ABCD-1234',
+      expiresInSec: null,
+    }));
+    const typed = await read();
+    assert.equal(typed.status, 403);
+    assert.equal(typed.body.error.code, 'E_CONFIRM');
+    await call('/channels/wa', { method: 'DELETE' });
   });
 
   it('pairs a channel and renders its QR code for the dashboard and the terminal', async () => {

@@ -83,32 +83,18 @@ it('resolves feature, project, system and person grants against the current dire
   assert.ok(!current.some(person => person.id === member.id));
 });
 
-it('limits administrators to their grant scope', () => {
-  const admin = {
-    id: 'admin',
-    roles: ['admin'],
-    permissions:
-      /** @type {import('#services/types.d.ts').PersonPermissions} */ ({
-        actions: [],
-        projects: ['app'],
-        chats: ['dm'],
-        channels: null,
-      }),
-  };
-  assert.ok(can(admin, 'job.approve', { scope: 'project', id: 'app' }));
-  assert.ok(!can(admin, 'job.approve', { scope: 'project', id: 'other' }));
-  assert.ok(!can(admin, 'settings.edit', { scope: 'system' }));
+it('gives a role it does not know nothing', () => {
+  for (const permission of ['job.approve', 'job.view', 'settings.edit']) {
+    assert.ok(!can({ roles: ['admin'] }, permission), permission);
+  }
 });
 
-it('lets owners and admins choose decision options but only owners authorize their actions', () => {
-  for (const { roles, answer, authorize } of [
-    { roles: ['owner'], answer: true, authorize: true },
-    { roles: ['admin'], answer: true, authorize: false },
-    { roles: ['approver'], answer: false, authorize: false },
-    { roles: ['member'], answer: false, authorize: false },
-  ]) {
-    assert.equal(can({ roles }, 'decision.answer'), answer, roles.join());
-    assert.equal(can({ roles }, 'decision.authorize'), authorize, roles.join());
+it('lets only owners choose decision options and authorize their actions', () => {
+  for (const role of ['owner', 'approver', 'member', 'observer']) {
+    for (const permission of ['decision.answer', 'decision.authorize']) {
+      const allowed = can({ roles: [role] }, permission);
+      assert.equal(allowed, role === 'owner', `${role} ${permission}`);
+    }
   }
 });
 

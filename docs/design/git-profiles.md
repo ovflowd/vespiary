@@ -69,16 +69,19 @@ project URL of the other transport is rewritten with `url.<base>.insteadOf` for 
 
 ## Signing
 
-`ssh` and `gpg` profiles sign on the node that holds the store. Jobs point git at
-`vespiary git-sign` (`gpg.ssh.program` or `gpg.program`), which posts the payload to
-`POST /api/v1/git/sign` with the job's own agent token; the daemon signs with the profile of the
-job's project and returns the signature (and, for OpenPGP, the status lines git expects). The
-executor's own final commit does the same: locally with a short-lived job token, on a satellite
-with the job's agent token, so satellites sign with the primary's keys and never hold them. Only a
-leased or running read-write job can sign. Each signature is audited. `signer` profiles keep using
-a signer socket on the node itself, so every node that runs the project's jobs needs the same key
-in its signer; a node whose signer answers with another key logs a warning. The primary's signer
-signs the merge queue's candidates for such a node if the project requires signatures.
+`ssh` and `gpg` profiles sign on the node that holds the store. For the jobs that run there, the
+executor writes the [final commits](../architecture.md#final-commits) and signs them itself
+(`src/git/seal.mjs`). Git runs no signing program for that, and the job cannot ask for a signature.
+
+Jobs on a satellite point git at `vespiary git-sign` (`gpg.ssh.program` or `gpg.program`), which
+posts the payload to `POST /api/v1/git/sign` with the job's own agent token; the daemon signs with
+the profile of the job's project and returns the signature (and, for OpenPGP, the status lines git
+expects). The satellite's own final commit does the same with that token, so satellites sign with
+the primary's keys and never hold them. Only a leased or running read-write job can sign. Each
+signature is audited. `signer` profiles keep using a signer socket on the node itself, so every node
+that runs the project's jobs needs the same key in its signer; a node whose signer answers with
+another key logs a warning. The primary's signer signs the merge queue's candidates for such a node
+if the project requires signatures.
 
 ## Checks
 

@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { z } from 'zod';
 
 import { categoryOf, levelName, levelOf } from '#services/log-levels.mjs';
@@ -6,7 +8,11 @@ import { publicEventData } from '#services/logs.mjs';
 import { callerFilter, PRIVATE_PREFIX } from '../auth/event-filter.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { accessHolds, eventScope } from '../auth/scope.mjs';
-import { RECENT_SCAN_PAGES, REPLAY_PAGE } from '../constants.mjs';
+import {
+  RECENT_SCAN_PAGES,
+  REPLAY_PAGE,
+  REPLAY_WAIT_MS,
+} from '../constants.mjs';
 import { continuation } from '../continuation.mjs';
 import {
   audit,
@@ -15,7 +21,7 @@ import {
   queryList,
   validate,
 } from '../helpers.mjs';
-import { closeWhenAccessEnds, openSse } from '../sse.mjs';
+import { closeWhenAccessEnds, liveCall, openSse } from '../sse.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -203,6 +209,19 @@ const resumeFrom = (request, since) => {
 };
 
 /**
+ * Waits until a stream takes another event, or closed. Without a pause Node
+ * sends nothing, and a long replay would only fill the connection and end it.
+ *
+ * @param {SseStream} stream - The stream
+ * @returns {Promise<void>}
+ */
+const room = async stream => {
+  while (!stream.closed() && !stream.ready()) {
+    await sleep(REPLAY_WAIT_MS);
+  }
+};
+
+/**
  * Sends the stored events after `since`, page by page, as the caller may hear
  * of them.
  *
@@ -235,6 +254,7 @@ const replayStored = async (ctx, { stream, since, types, filter }) => {
       const shown = await filter(event);
 
       if (shown) {
+        await room(stream);
         stream.send(frame(shown));
       }
     }
@@ -316,7 +336,21 @@ const streamEvents = async (ctx, request, reply) => {
   const scope = await eventScope(ctx.services, auth);
   const filter = callerFilter(auth, ctx.services, scope);
   const holds = await accessHolds(ctx.services, auth);
+  /** @type {number | undefined} */
+  let newest;
+
+  // A page that hears of nothing before the daemon restarts then asks for what
+  // came after this one. One limited to some projects may not know its id.
+  if (since === undefined && !scope && liveCall.getStore()) {
+    newest = await ctx.services.eventsLog.maxId();
+  }
+
   const stream = openSse(request, reply, { streams: ctx.streams });
+
+  if (newest !== undefined) {
+    stream.send({ id: newest, event: 'start', data: undefined });
+  }
+
   /**
    * Ends the stream when a lookup of the caller's access or scope fails.
    *

@@ -1,8 +1,7 @@
 import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
-import { truncate } from '#core/text.mjs';
-import { isDecision } from '#services/decision-input.mjs';
+import { isChecksProposal, isDecision } from '#services/decision-input.mjs';
 
 import { chatView } from './chat-view.mjs';
 import { newestReply } from './pane.mjs';
@@ -123,7 +122,10 @@ export const detectDecision = async (runtime, { text, turn }) => {
   }
   try {
     const pending = await runtime.services.approvals.pending();
-    if (!pending.some(a => isDecision(a) && a.requestedBy === by)) {
+    const waits = pending.some(
+      a => isDecision(a) && !isChecksProposal(a) && a.requestedBy === by
+    );
+    if (!waits) {
       await runtime.kvSet('unfiledDecision', true);
       await runtime.services.approvals.createDecision(
         {

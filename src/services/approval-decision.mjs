@@ -1,11 +1,29 @@
 import { can } from '#access/index.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 
-import { SYSTEM_UPDATE_KIND } from './constants.mjs';
+import {
+  ISSUE_WRITE_KIND,
+  OWNER_APPROVAL_KINDS,
+  SYSTEM_UPDATE_KIND,
+} from './constants.mjs';
 import { isDecision } from './decision-input.mjs';
 import { decisionDetail } from './decisions.mjs';
+import { peopleBehind } from './tokens.mjs';
 
-/** @import { Approval, ApprovalDecision } from './types.d.ts' */
+/** @import { Approval, ApprovalDecision, ServiceDeps } from './types.d.ts' */
+
+/** What a review files when it is stuck, or out of rounds. */
+const REVIEW_KINDS = ['approval', 'review-cap'];
+
+/**
+ * Whether an approval's kind leaves it to owners, whoever else may approve in
+ * its project.
+ *
+ * @param {Pick<Approval, 'kind'>} approval - The approval
+ * @returns {boolean} True when only an owner may decide it
+ */
+export const isForOwners = ({ kind }) =>
+  [...OWNER_APPROVAL_KINDS, ...REVIEW_KINDS, ISSUE_WRITE_KIND].includes(kind);
 
 /**
  * Checks the requester ban and flags the one exception for the audit log.
@@ -32,7 +50,7 @@ export const checkSelfDecision = (approval, row, decision) => {
     row.requester_id === decision.principal;
   if (selfDecision && ownUpgrade && !decision.passkeyConfirmed) {
     throw forbidden(
-      'Sign in again with a passkey after requesting the upgrade and confirm its reference within five minutes.'
+      'To approve your own upgrade, use your passkey after requesting it and confirm its reference.'
     );
   }
   if (selfDecision && !ownUpgrade && !answersOwn(approval, decision)) {
@@ -41,15 +59,51 @@ export const checkSelfDecision = (approval, row, decision) => {
 
   return selfDecision;
 };
+
+/**
+ * Refuses the answer of a person's token to what that person asked for, or
+ * another of their programs did: two of them could agree with each other. In
+ * person they may answer their programs. Once the token that asked is gone,
+ * nobody knows whose it was, so only somebody in person may answer.
+ *
+ * @param {ServiceDeps} deps - The store, inside the transaction
+ * @param {import('#store/types.d.ts').Row} row - The approval, with who asked
+ * @param {ApprovalDecision} decision - Who answers
+ * @returns {Promise<void>}
+ */
+export const assertNotOwnProgram = async (deps, row, decision) => {
+  const { personId, tokenId } = decision;
+
+  if (!tokenId || !personId) {
+    return;
+  }
+
+  for (const asker of [row.requester_id, row.escalated_by]) {
+    const people = await peopleBehind(deps, asker);
+
+    if (!people) {
+      throw forbidden(
+        'the token that asked for this is gone: answer in person, on the dashboard or in chat'
+      );
+    }
+
+    if (asker === personId) {
+      throw forbidden(
+        'you asked for this yourself, so no program of yours may answer it'
+      );
+    }
+
+    if (people.includes(personId)) {
+      throw forbidden(
+        'another of your programs asked for this: answer in person, on the dashboard or in chat'
+      );
+    }
+  }
+};
+
 /** @param {Approval} approval - Pending action
  * @param {ApprovalDecision} decision - Authenticated choice */
 function checkReviewDecision(approval, decision) {
-  if (
-    ['approval', 'review-cap'].includes(approval.kind) &&
-    !can(decision, 'instance.owner')
-  ) {
-    throw forbidden('Only owners can decide review escalations');
-  }
   if (
     decision.reviewChoice &&
     (!decision.approve || approval.kind !== 'approval')

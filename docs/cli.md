@@ -21,7 +21,7 @@ login. To reach a daemon with another home or socket, pass `--home` or `--socket
 From any other machine, use a URL and an API token:
 
 ```sh
-vespiary tokens create --role admin --label laptop --ttl 30d     # on the server; shown once
+vespiary tokens create --for alice --allow owner --label laptop   # on the server; shown once
 # save the token it prints in ~/.config/vespiary-token (mode 0600) on this machine, then:
 export VESPIARY_URL=https://vespiary.example.com
 export VESPIARY_TOKEN="$(cat ~/.config/vespiary-token)"
@@ -29,8 +29,12 @@ vespiary status
 ```
 
 `--url` and `--token` work on every command that talks to a daemon. `--token` takes a secret like
-any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the token itself. An
-`observer` token can read. An `admin` token can do everything.
+any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the token itself. A token
+acts as its person and does what `--allow` lists: `request`, `approve` and `queue`, or `none` to only
+read. `ask` does nothing with a token yet, as only the dashboard has [chat](dashboard.md#chat).
+`owner` can do everything but some [sensitive actions](security.md#sensitive-actions), such as adding
+people, making tokens or adding Git accounts. Those need the dashboard, or the CLI on the server.
+Everybody can also make their own on the dashboard, under **Profile → API tokens**.
 
 ## Conventions
 
@@ -144,6 +148,7 @@ The rest are groups of subcommands:
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
   `clean-up`, `job`, `dismiss`, `export`, `metrics`
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
+- `tasks`, [the issues jobs work on](issues.md#tasks): `ls` with `--state`, `--project` and `--search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
   `add --kind question|info|blocker|approval`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`, `choose` for a [human decision](decisions.md).
@@ -158,15 +163,19 @@ The rest are groups of subcommands:
   commands below
 - `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage and its share of
   the next automatic runs), `show`, `add`, `login`, `update` (`--weight` sets that
-  [share](providers.md#account-weights)), `enable`, `disable`, `rm`, `test`. `accounts login <id>`
+  [share](providers.md#account-weights)), `enable`, `disable`, `rm`, `test`. `rm` also deletes the
+  account's login on every satellite it was signed in on from here. `accounts login <id>`
   signs an account in through the daemon's node: it prints a link and a code to open on any device, reads a pasted code
   (a hidden prompt, or stdin), and works against a remote daemon with `--url`
   ([providers.md](providers.md#signing-in-on-a-headless-server)); `--qr` also draws the link as a
   QR code, `--print` only prints the command to run by hand, `--cancel` stops the account's running
-  sign-in, whoever started it.
+  sign-in, whoever started it. `--node <node>` signs it in on that satellite instead, which gets a
+  login of its own ([providers.md](providers.md#signing-in-on-a-satellite)).
   `accounts add ... --login` signs the new account in right away
 - `providers`, the agent CLIs on this node (installed, logged in with the default home or an
-  account, roles): `ls`, `show`, and `models` for configured or locally installed models
+  account, roles): `ls`, `show`, `models` for configured or locally installed models, and
+  `conform <provider[:model]>`, which [runs a provider for real](providers.md#checking-a-provider-for-real)
+  to check that it works with Vespiary (`--account`, `--yes`), admin only
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`,
   `ci` for [GitHub CI](ci-observe.md), `import` from a
   [Git account](#importing-from-git-accounts) (with `repos` and `branches`) or a
@@ -178,20 +187,24 @@ The rest are groups of subcommands:
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
   `link`, `unlink`, `link-code`, `names` (looks up the names behind chat identities with the
-  connected bots), `rm` (their passkeys, invites and API tokens go too), and their dashboard
-  passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's and their
-  open invites, `invite <name>` makes a one-time link that adds a passkey for them (`--role` adds
-  them first, `--ttl`, `--label`)
+  connected bots), `rm` (their passkeys, invites, Git accounts and API tokens go too), and their
+  dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's
+  and their open invites, `invite <name>` makes a one-time link that adds a passkey for them
+  (`--role` adds them first, `--ttl`, `--label`)
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`
-  (a `node` token and the command that joins a machine, printed once:
-  `nodes add [name] [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`),
+  (the command that joins one machine, printed once, which [stops after 24
+  hours](cluster.md#satellites); `--ttl` is how long the node works:
+  `nodes add [name] [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`; `--script` prints
+  a script that [sets up a new cloud machine](deployment/cloud.md) instead, and `--ssh <host>` sets a
+  Linux machine up over your own `ssh`, or updates it, also one that cannot open the primary
+  ([cluster.md](cluster.md#adding-a-machine-over-ssh))),
   `capabilities` (what a node does: `agents`, `runners`, `files`), `tunnel` (a satellite's tunnel:
   `nodes tunnel` for the local listener or a satellite's own end,
   `nodes tunnel <id>` for one satellite on the primary;
-  [cluster.md](cluster.md#tunnel-status)), `drain`, `undrain`, `rm`, and
+  [cluster.md](cluster.md#tunnel-status)), `drain`, `undrain`, `rm` (ends the node's token too), and
   `files` for the folders nodes share: `list`, and per node `roots`, `ls`, `stat`, `fetch`, `put`,
   `policy`, `queue` and `unqueue` (drops waiting for a node that is asleep), and on the node itself
   `held`, `accept` and `reject` (drops and fetches that wait for you)
@@ -208,9 +221,11 @@ The rest are groups of subcommands:
 - `models`, local models ([providers.md](providers.md#local-models-ollama-and-mlx)): `search` the
   catalogue (`--runtime`, `--tag`), `ls` what each node has, `pull <model>` and `rm <model>` on a
   node (`--node`, `--runtime mlx`), admin only; `pull` follows the download unless `--no-wait`
-- `tokens`, API tokens: `ls` (`by` is who made it: a person, `cli` for the CLI on the server, or
-  `-` when unknown), `create`, `revoke`. A person's tokens end when they are no longer an owner
-  ([security.md](security.md#who-can-do-what))
+- `tokens`, [API tokens](security.md#tokens): `ls` (whose each is and what it may do), `revoke`, and
+  `create --for <name> --allow <permissions>` with `--label` and `--ttl 30d|never` (90 days unless
+  given). `--for` can be left out while there is one owner. `--role node|operator|observer|admin`
+  instead makes one that belongs to nobody, on the server only: `node` for a machine, the others for
+  MCP clients until 0.5.0
 - `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another
   person), `revoke`, `invite --person <name>` (as `people invite`), `invites`, `uninvite`,
   `sessions`, `logout`, `logout-all`
@@ -269,6 +284,10 @@ Most pages match the group of the same name.
   `jobs result|usage|samples <id>`. Use `jobs logs <id> --pretty -f` to follow Claude Code or Codex
   messages, commands and exit statuses. The transcript masks common credentials. Raw output may
   contain secrets.
+  `jobs diff <id>` lists the commits and files a job changed, and `jobs diff <id> <path>` prints one
+  file's diff. Run it against the node that ran the job: others may not have the commits.
+  If the agent itself merged or rebased onto a newer target, the changes that came with it are
+  listed as well.
 - Orchestrators: `orchestrators ...` (or `orchestrator ...` for `main`), and `board show|set` for
   the board.
 - Use `integrations ls|test|rm` for connections on Integrations → Installed. The other tabs
@@ -293,8 +312,8 @@ For `projects repos`, pass the last repository path to `--after` and the returne
 
 ## Audit log
 
-`vespiary audit --search deploy --since 2026-12-01 --until 2026-12-07` matches actor, action
-or target across both UTC dates and the days between them. Use `--actor` and `--action` for
+`vespiary audit --search deploy --since 2026-12-01 --until 2026-12-07` matches actor, action,
+target or token id across both UTC dates and the days between them. Use `--actor` and `--action` for
 exact matches. Pass the last entry's ID to `--before` to read older entries.
 Use `--follow <id>` to stream matching entries after that ID, oldest first, or
 `--follow 0` to start at the oldest retained entry. Stop with Ctrl-C or set `--limit`.
@@ -514,9 +533,10 @@ Write-backs tab show each write and its outcome; approve or deny with `vespiary 
 
 ## Orchestrators
 
-`orchestrator nudge` and `orchestrators nudge` require an admin token. The same control can
-type arbitrary text into a session as an administrator, including another orchestrator's
-session. Orchestrator tokens rely on automatic wakes and cannot use this control.
+`orchestrator nudge` and `orchestrators nudge` are for owners: over `--url` they need a token that can
+do everything an owner can. The same control can type arbitrary text into a session as an
+administrator, including another orchestrator's session. Orchestrator tokens rely on automatic wakes
+and cannot use this control.
 
 `main` is the orchestrator the `orchestrator` section configures; `vespiary orchestrator …` acts on
 it. Add more, each with its own provider, model and account, to share the work and the usage limits
@@ -532,6 +552,9 @@ vespiary orchestrators restart work
 vespiary orchestrators attach work           # its tmux session; Ctrl-b d detaches
 vespiary orchestrators rm night              # ends its session and revokes its token
 ```
+
+A headless orchestrator has no session to attach to. `vespiary orchestrators pane night` prints what its
+turn says so far ([headless turns](architecture.md#headless-turns)).
 
 `main` cannot be removed, only disabled.
 

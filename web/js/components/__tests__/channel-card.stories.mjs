@@ -99,7 +99,7 @@ const shows =
 export default {
   title: 'Channels/ChannelCard',
   component: ChannelCard,
-  args: { channel: WHATSAPP, allIds: ['team'], onChanged: () => {} },
+  args: { channel: WHATSAPP, onChanged: () => {}, onEdit: () => {} },
   beforeEach: () => {
     const get = spyOn(api, 'get').mockImplementation(async () => ({
       groups: [

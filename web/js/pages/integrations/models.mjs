@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
@@ -26,9 +26,10 @@ import {
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
-import { usePoll, useResource } from '../../lib/hooks.mjs';
+import { usePoll } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { browse } from '../../lib/marketplace.mjs';
+import { useModelLibrary, useModels } from '../../lib/resources.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location } from '../../lib/router.mjs';
 import { loadSection, patchSection } from '../../lib/settings.mjs';
@@ -217,9 +218,6 @@ function eligibleTags(model, nodes, node, query) {
   return browse(entries, query)[0]?.sizes?.map(size => size.id) ?? [];
 }
 
-/** @param {AbortSignal} signal - Cancellation signal */
-const loadCatalogue = signal => api.get('/models/catalogue', { signal });
-
 /**
  * @param {{ nodes:any[], reload:()=>Promise<void>, name?:string }} props - Inventory and selected family
  * @returns {Markup} Catalogue or family details
@@ -228,7 +226,7 @@ const Catalogue = ({ nodes, reload, name }) => {
   const raw = location.value.query;
   const query = browseQuery(raw, RUNTIME_LABELS, FILTERS);
 
-  const catalogue = useResource(loadCatalogue, []);
+  const catalogue = useModelLibrary();
   const { error, reload: retry } = catalogue;
   const reachable = nodes.filter(entry => !entry.error);
   const node = query.has('node')
@@ -287,7 +285,7 @@ const Catalogue = ({ nodes, reload, name }) => {
 
 /** Merge in newer reports while transfers are running. */
 export const useModelInventory = () => {
-  const answer = useResource(signal => api.get('/models', { signal }), []);
+  const answer = useModels();
   const [fresh, setFresh] = useState(
     /** @type {Record<string, PullReport>} */ ({})
   );
@@ -300,15 +298,8 @@ export const useModelInventory = () => {
       entry.pulls.some((/** @type {any} */ pull) => pull.state === 'running')
     )
     .map(entry => entry.node.id);
-  /**
-   * Asks every node again, dropping the pulling nodes' newer answers.
-   *
-   * @returns {Promise<void>}
-   */
-  const reload = async () => {
-    await answer.reload();
-    setFresh({});
-  };
+  // The last answer of a pulling node must not hide what every node says now.
+  useLayoutEffect(() => setFresh({}), [answer.data]);
 
   usePoll(
     async (/** @type {AbortSignal} */ signal) => {
@@ -347,7 +338,7 @@ export const useModelInventory = () => {
     [pulling.join(' ')]
   );
 
-  return { answer, nodes, reload, fresh };
+  return { answer, nodes, fresh };
 };
 /** @param {{nodes:any[],fresh:Record<string, PullReport>}} props - Pull polling reports */
 const PullErrors = ({ nodes, fresh }) =>
@@ -368,7 +359,8 @@ const PullErrors = ({ nodes, fresh }) =>
  * @returns {Markup} The panel
  */
 export const ModelsPanel = ({ name }) => {
-  const { answer, nodes, reload, fresh } = useModelInventory();
+  const { answer, nodes, fresh } = useModelInventory();
+  const { reload } = answer;
   const [dialog, show] = useState(
     /** @type {{action:string,row?:InventoryRow}|null} */ (null)
   );

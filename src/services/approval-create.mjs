@@ -14,11 +14,14 @@ import {
   APPROVAL_SHORT_REF_ATTEMPTS,
   APPROVAL_SHORT_REF_LENGTH,
   DECISION_KIND,
+  GATE_OWNER_KIND,
+  MAX_OPEN_ASKS,
   SYSTEM_APPROVAL_KINDS,
 } from './constants.mjs';
 import { forUpdate, parseInput, toJson } from './utils.mjs';
 
 /** @import { z } from 'zod' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Approval, ApprovalsDeps, ServiceDeps } from './types.d.ts' */
 
 /**
@@ -97,13 +100,63 @@ const scrubRequest = data => {
   }
   if (
     data.detail.command !== command ||
-    (data.kind === 'gate' && MASKED_TOKEN.test(command))
+    (['gate', GATE_OWNER_KIND].includes(data.kind) &&
+      MASKED_TOKEN.test(command))
   ) {
     throw invalid(
       `an approver would not see the whole command, only: ${data.detail.command}. Leave out what looks like a secret`
     );
   }
   data.detail.command = displayCommand(command);
+};
+
+/**
+ * Refuses one more approval when a job's agent, or a person's token, has
+ * `MAX_OPEN_ASKS` open. What Vespiary files itself and what the orchestrator
+ * asks is not counted: the eleventh landing that waits would fail its job, and
+ * one talkative person would block everybody.
+ *
+ * @param {ServiceDeps} deps - The store and clock, inside the transaction
+ * @param {string | undefined} asker - Who asks
+ * @param {{ system?: boolean, escalatedBy?: string }} origin - Whether
+ * Vespiary files it, and who passed it on
+ * @returns {Promise<void>}
+ * @throws {VespiaryError} `E_CONFLICT`
+ */
+const assertFewOpen = async ({ store, clock }, asker, origin) => {
+  if (origin.system || origin.escalatedBy) {
+    return;
+  }
+
+  // Locked, or two at the same time would both see the ninth.
+  const token = await store.get(
+    `SELECT id, role, scope, person_id FROM api_tokens WHERE id = ?${forUpdate(store)}`,
+    [asker ?? '']
+  );
+  const ofJob = token?.role === 'agent' && token.scope?.startsWith('job:');
+
+  if (!ofJob && !token?.person_id) {
+    return;
+  }
+
+  // Each run of a job has a token of its own.
+  const [askers, value] = ofJob
+    ? ['SELECT id FROM api_tokens WHERE scope = ?', token.scope]
+    : ['?', token.id];
+  const own = [...SYSTEM_KINDS];
+  const row = await store.get(
+    `SELECT COUNT(*) AS n FROM approvals
+      WHERE state = 'pending' AND expires_at > ? AND escalated_by IS NULL
+        AND requester_id IN (${askers})
+        AND kind NOT IN (${own.map(() => '?').join(', ')})`,
+    [clock.now(), value, ...own]
+  );
+
+  if (Number(row?.n) >= MAX_OPEN_ASKS) {
+    throw conflict(
+      `${MAX_OPEN_ASKS} approvals ${ofJob ? 'this job' : 'this token'} asked for are still open: wait for an answer first`
+    );
+  }
 };
 
 /** @param {ServiceDeps} deps - Transaction and audit
@@ -184,7 +237,9 @@ export const create = async (deps, input, origin = {}) => {
   const storedId = await tx.run(async () => {
     const ref = await uniqueRef(deps);
     const now = clock.now();
+    const expiresAt = now + timeoutMs;
     await expireDecisionKey(deps, origin.decisionKey, now);
+    await assertFewOpen(deps, data.requesterId, origin);
 
     const inserted = await store.run(
       `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, requester_id, escalated_by, session_id, job_id, state, created_at,
@@ -202,7 +257,7 @@ export const create = async (deps, input, origin = {}) => {
         data.sessionId ?? null,
         data.jobId ?? null,
         now,
-        now + timeoutMs,
+        expiresAt,
         origin.decisionKey ?? null,
         origin.reviewSeriesId ?? null,
         origin.decisionRecipient ?? null,
@@ -216,11 +271,7 @@ export const create = async (deps, input, origin = {}) => {
       return String(existing?.id);
     }
     if (!origin.silent) {
-      await announceRequest(deps, data, {
-        id,
-        ref,
-        expiresAt: now + timeoutMs,
-      });
+      await announceRequest(deps, data, { id, ref, expiresAt });
     }
     return id;
   });

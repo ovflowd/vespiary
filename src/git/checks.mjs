@@ -126,10 +126,10 @@ const lsRemote = async (deps, account, repo) => {
 /**
  * What an account needs to clone and push, for a test that found it missing.
  *
- * @param {GitAccountRecord} account - The account
+ * @param {Pick<GitAccountRecord, 'hostType' | 'method'>} account - The account
  * @returns {string[]} The permissions to grant
  */
-const requiredFor = account => {
+export const requiredFor = account => {
   /** @type {string} */
   let key = account.hostType;
   if (account.method === 'github-app') {
@@ -144,6 +144,25 @@ const requiredFor = account => {
     ],
   ];
 };
+
+/**
+ * Whether the scopes of a token rule out a push. A host that names none says
+ * nothing about it.
+ *
+ * @param {GitAccountRecord['hostType']} hostType - The host's type
+ * @param {string[] | null} scopes - The scopes it names
+ * @returns {boolean} True when they do
+ */
+export const lacksWriteScope = (hostType, scopes) =>
+  (hostType === 'github' &&
+    scopes !== null &&
+    scopes.length > 0 &&
+    !scopes.includes('repo') &&
+    !scopes.includes('public_repo')) ||
+  (hostType === 'gitlab' &&
+    scopes !== null &&
+    !scopes.includes('write_repository') &&
+    !scopes.includes('api'));
 
 /**
  * Tests a GitHub App: who it is, and that it is installed on each repository.
@@ -237,15 +256,7 @@ const testToken = async (deps, account, served) => {
   const scopes = user.scopes;
   const lacksWrite =
     results.some(result => !result.ok) ||
-    (account.hostType === 'github' &&
-      scopes !== null &&
-      scopes.length > 0 &&
-      !scopes.includes('repo') &&
-      !scopes.includes('public_repo')) ||
-    (account.hostType === 'gitlab' &&
-      scopes !== null &&
-      !scopes.includes('write_repository') &&
-      !scopes.includes('api'));
+    lacksWriteScope(account.hostType, scopes);
 
   return {
     login: user.login,

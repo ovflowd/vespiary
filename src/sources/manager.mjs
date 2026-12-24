@@ -64,10 +64,8 @@ export const projectRemote = async (deps, project) => {
     throw invalid(`project ${project.name} is not a file project`);
   }
 
-  const remote = await deps.services.fileRemotes.get(project.remoteId);
-  const credentials = await deps.services.fileRemotes.revealCredentials(
-    remote.id
-  );
+  const { remote, credentials } =
+    await deps.services.fileRemotes.getWithCredentials(project.remoteId);
 
   return {
     remote: { ...remote, root: projectRoot(remote, project) },
@@ -152,10 +150,8 @@ export const snapshotState = (deps, project) =>
  * @returns {Promise<RemoteEntry[]>} The folder's entries
  */
 export const browseRemote = async (deps, idOrName, path) => {
-  const remote = await deps.services.fileRemotes.get(idOrName);
-  const credentials = await deps.services.fileRemotes.revealCredentials(
-    remote.id
-  );
+  const { remote, credentials } =
+    await deps.services.fileRemotes.getWithCredentials(idOrName);
   const folder = path ? checkPath(path) : '';
   const files = await writeRunFiles(deps.paths.home, remote, credentials);
 

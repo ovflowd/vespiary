@@ -1,4 +1,4 @@
-import { bytes, duration, pct } from '../lib/format.mjs';
+import { bytes, duration, pct, plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { jobsText, nodeMetrics } from '../lib/node-stats.mjs';
 import { href, jobPath } from '../lib/router.mjs';
@@ -113,6 +113,76 @@ const HealthBadge = ({ health }) => {
 const tunnelDown = node => node.health !== 'stale' && tunnelDropped(node);
 
 /**
+ * Whether the header's "Tunnel down" says all there is about a node's tunnel.
+ * It does not when the primary's SSH connection to the node is why.
+ *
+ * @param {any} node - The node
+ * @returns {boolean} True when the tunnel's own entry would only repeat it
+ */
+const tunnelSaid = node =>
+  tunnelDown(node) && (!node.forward || node.forward.state === 'connected');
+
+/**
+ * What a satellite's primary sets for its jobs. The node's own settings may be
+ * stricter, so this never says that it is what holds.
+ *
+ * @param {any} rules - The rules, in the shape of the settings
+ * @returns {string} The limits and the command gate
+ */
+const rulesText = ({ security: { gate }, messaging, swarm }) => {
+  const { timeoutSec } = messaging.approvals;
+  const patterns = gate.extraAsk.length + gate.extraDeny.length;
+
+  const parts = [
+    `jobs stop after ${plural(swarm.jobTimeoutMin, 'minute')}`,
+    `approvals expire after ${timeoutSec % 60 ? plural(timeoutSec, 'second') : plural(timeoutSec / 60, 'minute')}`,
+    `command gate ${gate.enabled ? 'on' : 'off'}`,
+    ...(patterns ? [plural(patterns, 'extra gate pattern')] : []),
+  ];
+
+  return `The primary sets: ${parts.join(', ')}. Where this node's own settings are stricter, they hold.`;
+};
+
+/**
+ * Whose rules a satellite's jobs follow. Its own dashboard has the primary's
+ * at hand; the primary knows only what the satellite reports.
+ *
+ * @param {{ node: any }} props - The node
+ * @returns {Markup} The entry, or nothing for nodes that share the settings
+ */
+const RulesEntry = ({ node }) => {
+  if (node.role !== 'satellite') {
+    return null;
+  }
+
+  const { primaryRules, stats } = node;
+  let text = 'From the primary';
+  let detail = primaryRules && rulesText(primaryRules);
+
+  if (stats?.rulesProblem) {
+    text = 'Not applied';
+    detail = null;
+  } else if (primaryRules === null) {
+    text = 'Only its own';
+    detail = 'The primary sends none. Update it if its version is older.';
+  } else if (!primaryRules && stats?.rulesProblem === undefined) {
+    text = 'Checks and Git hooks only';
+    detail =
+      "This version does not take the primary's command rules, approval timeout and time limit. Update the node.";
+  }
+
+  return html`<${Entry} term="Rules"
+    >${
+      detail
+        ? html`<${Tooltip} content=${detail}
+            ><span class="meter-detail">${text}</span><//
+          >`
+        : text
+    }<//
+  >`;
+};
+
+/**
  * A drained node takes no new jobs. It is still draining while some run on
  * it; with none left, that word would read as if it hung.
  *
@@ -125,8 +195,8 @@ const DrainBadge = ({ node }) =>
   >`;
 
 /**
- * Leader, draining and reachability badges of a node, after any its page
- * adds. A node whose tunnel is down says so instead of being online.
+ * Leader, draining, build and reachability badges of a node, after any its
+ * page adds. A node whose tunnel is down says so instead of being online.
  *
  * @param {{ node: any, status?: Markup }} props - The node, and badges of
  * the page's own
@@ -138,6 +208,15 @@ const NodeBadges = ({ node, status }) =>
     ${node.leader ? html`<${Badge} tone="info" plain=${true}>Leader<//>` : null}
     ${node.draining ? html`<${DrainBadge} node=${node} />` : null}
     ${runsNoJobs(node) ? html`<${Badge} plain=${true} detail="Agents are off on this node">No jobs<//>` : null}
+    ${
+      node.sameBuild === false
+        ? html`<${Badge}
+            tone="warn"
+            detail="Runs different code from this node, even if the version is the same."
+            >Other build<//
+          >`
+        : null
+    }
     ${tunnelDown(node) ? html`<${Badge} tone="warn" detail="Out of reach from here until its tunnel reconnects">Tunnel down<//>` : html`<${HealthBadge} health=${node.health} />`}
   </div>`;
 
@@ -175,8 +254,7 @@ export const NodeReadings = ({ node, headed }) => {
   const metrics = nodeMetrics(node.stats);
   const load = metrics.load.filter(value => value !== null);
 
-  return html`<${PoolReadings} node=${node} />
-    ${load.length ? html`<${Entry} term="Load">${load.map(value => value.toFixed(2)).join(' · ')}<//>` : null}
+  return html`${load.length ? html`<${Entry} term="Load">${load.map(value => value.toFixed(2)).join(' · ')}<//>` : null}
     ${metrics.tempC === null ? null : html`<${Entry} term="Temperature">${Math.round(metrics.tempC)} °C<//>`}
     ${metrics.uptimeSec === null ? null : html`<${Entry} term="Uptime">${duration(metrics.uptimeSec * 1000)}<//>`}
     ${
@@ -190,7 +268,9 @@ export const NodeReadings = ({ node, headed }) => {
           >`
     }
     ${node.lastSeenAt ? html`<${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>` : null}
-    ${node.tunnel && !(headed && tunnelDown(node)) ? html`<${Entry} term="Tunnel"><${TunnelBadge} tunnel=${node.tunnel} health=${node.health} /><//>` : null}
+    ${node.tunnel && !(headed && tunnelSaid(node)) ? html`<${Entry} term="Tunnel"><${TunnelBadge} tunnel=${node.tunnel} health=${node.health} forward=${node.forward} /><//>` : null}
+    <${RulesEntry} node=${node} />
+    ${node.stats?.agentUser === false ? html`<${Entry} term="Agent user">None, so no Git hooks<//>` : null}
     ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}`;
 };
 
@@ -254,6 +334,7 @@ export const NodeCard = ({ node, brief, reload, status, children }) => {
     </div>
     <div class="stack node-card-stats">
       ${typeof node.stats?.memoryWarning === 'string' ? html`<p role="alert">${node.stats.memoryWarning}</p>` : null}
+      ${typeof node.stats?.rulesProblem === 'string' ? html`<p role="alert">Takes no jobs: it cannot apply the primary's rules. ${node.stats.rulesProblem}</p>` : null}
       ${typeof node.stats?.eventLoop?.cause === 'string' ? html`<p role="alert">Slow to respond. ${node.stats.eventLoop.cause}</p>` : null}
       <${NodeMeters} metrics=${metrics} />
       <${KeyValues} small>

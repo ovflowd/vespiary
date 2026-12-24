@@ -467,7 +467,7 @@ export const Converging = {
     await expect(canvas.getByText('Fixed in next round')).toBeVisible();
     await userEvent.click(canvas.getByText('Data loss in save'));
     await expect(canvas.getByText(/Save an edit/)).toBeVisible();
-    await expect(canvas.getAllByText('View diff')[0]).toHaveAttribute(
+    await expect(canvas.getAllByText('View commit')[0]).toHaveAttribute(
       'href',
       `https://example.org/commit/${head}`
     );

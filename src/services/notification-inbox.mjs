@@ -1,12 +1,17 @@
 import { can, recipientsFor } from '#access/index.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { gitHostNotices } from '#src/githosts/notices.mjs';
+import { gitHostNotices, ownGitNotices } from '#src/githosts/notices.mjs';
 import { senderText } from '#web/lib/actors.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
+import { isForOwners } from './approval-decision.mjs';
 import { DECISION_KIND } from './constants.mjs';
-import { mayChoose, STALE_DECISION_MS } from './decision-input.mjs';
+import {
+  isChecksProposal,
+  mayChoose,
+  STALE_DECISION_MS,
+} from './decision-input.mjs';
 import { changeNotice } from './landing-notice.mjs';
 import { retained } from './notification-groups.mjs';
 import { alertNotices, recoveries, webNotices } from './notification-posts.mjs';
@@ -17,6 +22,7 @@ import {
   approvalsInDmNotice,
   storeNotices,
   termsNotices,
+  tokenNotices,
 } from './notification-sources.mjs';
 
 /** @import {Services} from './types.d.ts' */
@@ -165,6 +171,26 @@ const allows = (scope, kind, project) =>
   ).length > 0;
 
 /**
+ * @param {import('./types.d.ts').Approval} approval - Pending approval
+ * @param {number} now - Snapshot time
+ */
+const isOverdue = (approval, now) =>
+  approval.kind === DECISION_KIND &&
+  !isChecksProposal(approval) &&
+  approval.createdAt <= now - STALE_DECISION_MS;
+
+/**
+ * @param {import('./types.d.ts').Approval} approval - Pending approval
+ * @param {Scope['person']} person - Whose inbox, if a person's
+ * @returns {boolean} Whether that person may not answer it
+ */
+const isHidden = (approval, person) =>
+  person
+    ? (approval.kind === DECISION_KIND && !mayChoose(person)) ||
+      (isForOwners(approval) && !can(person, 'instance.owner'))
+    : false;
+
+/**
  * @param {Services} s - Live sources
  * @param {Scope} scope - Inbox identity
  * @param {Awaited<ReturnType<Services['approvals']['list']>>} approvals - Pending approvals
@@ -174,14 +200,7 @@ const approvalItems = async (s, scope, approvals, now) => {
   /** @type {Item[]} */
   const rows = [];
   for (const approval of approvals) {
-    if (approval.expiresAt <= now) {
-      continue;
-    }
-    if (
-      approval.kind === DECISION_KIND &&
-      scope.person &&
-      !mayChoose(scope.person)
-    ) {
+    if (approval.expiresAt <= now || isHidden(approval, scope.person)) {
       continue;
     }
     const project = await s.approvals.projectOf(approval);
@@ -192,10 +211,7 @@ const approvalItems = async (s, scope, approvals, now) => {
     rows.push({
       ...item('approval', approval.id, [
         approval.summary,
-        approval.kind === DECISION_KIND &&
-        approval.createdAt <= now - STALE_DECISION_MS
-          ? 'Decision overdue'
-          : approval.kind,
+        isOverdue(approval, now) ? 'Decision overdue' : approval.kind,
         approval.createdAt,
         `/approvals?ref=${encodeURIComponent(approval.ref)}`,
         'warning',
@@ -245,8 +261,12 @@ const otherSources = async (s, scope, now, rows) => {
     }
   }
   await alertNotices(s, now, rows, { recovered, scope });
+  if (scope.person) {
+    await ownGitNotices(s, scope.person.id, now, rows);
+  }
   if (scope.recipientId) {
     await webNotices(s, scope.recipientId, rows, recovered);
+    await tokenNotices(s, scope.recipientId, now, rows);
   }
 };
 

@@ -1,9 +1,19 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { every } from '#core/schedule.mjs';
 
 import { EVENT_SCOPE_RECHECK_MS, SSE_KEEPALIVE_MS } from './constants.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { SseEvent, SseStream } from './types.d.ts' */
+/** @import { LiveCall, SseEvent, SseStream, StreamOutput } from './types.d.ts' */
+
+/**
+ * What the dashboard's socket (`live.mjs`) runs a route for. A stream route
+ * opens its stream as ever, and with an `output` here it goes there.
+ *
+ * @type {AsyncLocalStorage<LiveCall>}
+ */
+export const liveCall = new AsyncLocalStorage();
 
 const LINE_BREAKS = /[\r\n]/g;
 
@@ -137,8 +147,41 @@ const connect = (req, res, io) => {
 };
 
 /**
+ * The response as a stream's output.
+ *
+ * @param {FastifyRequest['raw']} req - Request
+ * @param {FastifyReply['raw']} res - Response
+ * @param {Options} options - Output bounds
+ * @param {{close:()=>void,ended:()=>boolean}} lifecycle - Stream lifecycle
+ * @returns {StreamOutput} The output
+ */
+const responseOutput = (req, res, options, lifecycle) => {
+  const io = transport(req, res, options, lifecycle);
+
+  return {
+    closed: io.closed,
+    ready: io.ready,
+    stop: io.stop,
+    /** Sends the headers. */
+    start: () => connect(req, res, io),
+    /** @param {SseEvent} event - The event to write */
+    send(event) {
+      if (!io.ready()) {
+        // Ordered event feeds must reconnect and resume instead of losing data.
+        io.abort();
+        return false;
+      }
+      return io.write(formatFrame(event));
+    },
+    /** @param {string} text - The comment to write */
+    comment: text =>
+      void io.write(`: ${text.replaceAll(LINE_BREAKS, ' ')}\n\n`),
+  };
+};
+
+/**
  * Hijacks the reply and turns it into a text/event-stream with keep-alive
- * comments.
+ * comments, or, when the dashboard's socket asked, into frames there.
  *
  * @param {FastifyRequest} request - The request, whose close ends the stream
  * @param {FastifyReply} reply - The reply to hijack
@@ -164,14 +207,7 @@ export const openSse = (request, reply, options = {}) => {
      * @param {SseEvent} event - The event to send
      * @returns {boolean} False once closed or when the socket buffer is full
      */
-    send(event) {
-      if (!io.ready()) {
-        // Ordered event feeds must reconnect and resume instead of losing data.
-        io.abort();
-        return false;
-      }
-      return io.write(formatFrame(event));
-    },
+    send: event => io.send(event),
 
     /**
      * Writes a comment line, which clients ignore.
@@ -181,7 +217,7 @@ export const openSse = (request, reply, options = {}) => {
      */
     comment(text) {
       if (!done) {
-        io.write(`: ${text.replaceAll(LINE_BREAKS, ' ')}\n\n`);
+        io.comment(text);
       }
     },
 
@@ -232,12 +268,17 @@ export const openSse = (request, reply, options = {}) => {
     ready: () => io.ready(),
   };
 
-  const io = transport(request.raw, res, options, {
-    close: stream.close,
-    ended,
-  });
+  const output = liveCall.getStore()?.output;
+  const lifecycle = { close: stream.close, ended };
+  const io = output
+    ? output(lifecycle)
+    : responseOutput(request.raw, res, options, lifecycle);
   options.streams?.add(stream);
-  connect(request.raw, res, io);
+  if (output) {
+    // Nothing more comes this way, and the socket waits for the answer.
+    res.end();
+  }
+  io.start();
   return stream;
 };
 

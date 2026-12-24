@@ -4,11 +4,10 @@ import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { NodeReadings } from '../../components/node-card.mjs';
 import { SkeletonRow } from '../../components/skeleton.mjs';
 import { ErrorNotice, Time } from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { jobLimitText } from '../../lib/node-stats.mjs';
+import { useUpdates } from '../../lib/resources.mjs';
 import { href } from '../../lib/router.mjs';
 import {
   AvailableUpdates,
@@ -23,9 +22,6 @@ import {
  * @type {Record<string, string>} */
 const PLATFORMS = { linux: 'Linux', darwin: 'macOS', win32: 'Windows' };
 
-/** How often an open dialog reloads, to follow a pending update. */
-const REFRESH_MS = 5000;
-
 /**
  * One node's row of GET /updates, kept fresh while the dialog is open.
  *
@@ -35,10 +31,7 @@ const REFRESH_MS = 5000;
  * know), and the load's state
  */
 const useNodeUpdates = nodeId => {
-  const updates = useResource(signal => api.get('/updates', { signal }), [], {
-    events: ['node.*'],
-    intervalMs: REFRESH_MS,
-  });
+  const updates = useUpdates();
   /** @type {any[]} */
   const nodes = updates.data?.nodes ?? [];
 
@@ -96,8 +89,8 @@ export const NodeUpdatesPanel = ({ node }) => {
 };
 
 /**
- * Who a node is: its id, role, platform, version, what it does, since when
- * it runs and what it reports.
+ * Who a node is: its id, role, platform, version and build, what it does,
+ * since when it runs and what it reports.
  *
  * @param {{ node: any }} props - The node (a /cluster/status entry)
  * @returns {Markup} The key-value list
@@ -109,6 +102,11 @@ const NodeFacts = ({ node }) =>
       >${sentenceCase(node.role)}${node.leader ? ', leader' : ''}<//
     >
     <${Entry} term="Vespiary">${node.version}<//>
+    ${
+      node.build
+        ? html`<${Entry} term="Build"><code>${node.build}</code><//>`
+        : null
+    }
     ${node.platform ? html`<${Entry} term="Platform">${PLATFORMS[node.platform] ?? node.platform}<//>` : null}
     ${node.address ? html`<${Entry} term="Address">${node.address}<//>` : null}
     <${Entry} term="Capabilities"

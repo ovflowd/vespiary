@@ -553,4 +553,9 @@ it('settles the issues and the alert of the original once its repair lands', asy
     .filter(e => e.data.resolves === 'review.autopilot')
     .map(e => e.data.jobId);
   assert.deepEqual(cleared, [ids.bad]);
+  const { tasks } = await t.services.issues.tasks({ scope: null });
+  assert.deepEqual(
+    tasks.map(task => [task.state, task.landed, task.jobs.map(job => job.id)]),
+    [['finished', true, [ids.bad]]]
+  );
 });

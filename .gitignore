@@ -1,6 +1,9 @@
 node_modules/
 coverage/
 .terraform/
+*.tfstate*
+*.tfvars
+deploy/terraform/*/*.sh
 .build/
 .dev/
 master.key

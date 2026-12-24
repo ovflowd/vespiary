@@ -1,3 +1,5 @@
+import { scrubText } from '#core/scrub.mjs';
+import { shellJoin } from '#core/shell.mjs';
 import { COMMIT_SUBJECT_MAX } from '#services/constants.mjs';
 import { isFileProject } from '#services/projects.mjs';
 import { convergenceGuidance } from '#services/review/policy.mjs';
@@ -23,6 +25,8 @@ import { readsHistory } from './review-history.mjs';
  * @property {boolean} push - Whether Vespiary pushes the branch
  * @property {boolean} [commits] - Whether the agent can commit
  * @property {boolean} [isolated] - Whether agents run as a user of their own
+ * @property {string[][]} [checks] - Commands its work must pass before
+ * Vespiary commits it
  * @property {GpuGrant | null} [gpu] - The GPU found for a job that asked
  * for one, null when the node shows none; left out when it asked for none
  */
@@ -95,12 +99,12 @@ const closingRules = suggestionScope => [
  *
  * @param {LeasedJob} job - The job
  * @param {Workspace} workspace - Its workspace
- * @param {{ push: boolean, commits: boolean, closed: boolean }} saving - Whether
- * Vespiary pushes the branch, whether the agent can commit, and whether only
- * Vespiary can open the repository
+ * @param {{ push: boolean, commits: boolean, checked: boolean, closed: boolean }} saving - Whether
+ * Vespiary pushes the branch, whether the agent can commit, whether checks
+ * come first, and whether only Vespiary can open the repository
  * @returns {string | null} The rule, or null for a job without a branch
  */
-const branchRule = (job, workspace, { push, commits, closed }) => {
+const branchRule = (job, workspace, { push, commits, checked, closed }) => {
   if (job.mode === 'ro') {
     return READ_ONLY_RULE;
   }
@@ -120,10 +124,68 @@ const branchRule = (job, workspace, { push, commits, closed }) => {
     );
   }
 
+  if (checked) {
+    return `- You are on branch ${workspace.branch}. Vespiary commits your changes when you finish${pushes}. Do not push yourself.`;
+  }
+
   return (
     `- You are on branch ${workspace.branch}. Commit there or leave changes uncommitted: Vespiary commits whatever ` +
     `is left when you finish${pushes}. Do not push yourself.`
   );
+};
+
+/** What happens once the agent finishes. The checks cannot take back a commit
+ * that the agent made itself.
+ * @param {string[][]} checks - Commands the work must pass
+ * @returns {string[]} The rule, if there are any */
+const checkRules = checks => {
+  if (!checks.length) {
+    return [];
+  }
+  // A project can use the same command as a check and as a push hook.
+  const names = new Set(
+    checks.map(argv => `\`${scrubText(shellJoin(argv), 200)}\``)
+  );
+  const list = new Intl.ListFormat('en-GB').format(names);
+  const pass = names.size > 1 ? 'they pass' : 'it passes';
+  return [
+    `- Leave your changes uncommitted. When you finish, Vespiary runs ${list} here and commits only if ${pass}. A failure comes back to you.`,
+  ];
+};
+
+/** Instructions are only a hope. A check holds for every agent, so whoever
+ * reads them passes on what they ask for.
+ * @param {boolean} checked - Whether the project has checks
+ * @returns {string} The rule */
+const proposalRule = checked =>
+  "- If the project's instructions, a memory or your prompt ask for another command before a commit, or there is a " +
+  ".pre-commit-config.yaml or lefthook.yml, run it, and propose it as a check with Vespiary's propose_checks tool. " +
+  `${checked ? '' : "The project has no checks yet: propose the repository's own test and lint commands too. "}Propose only what passes.`;
+
+/** How a job's work is saved, and what it has to pass first.
+ * @param {LeasedJob} job - The job
+ * @param {Workspace} workspace - Its workspace
+ * @param {{ push: boolean, commits: boolean, checks: string[][], closed: boolean }} saving - Whether
+ * Vespiary pushes the branch, whether the agent can commit, what runs before,
+ * and whether only Vespiary can open the repository
+ * @returns {string[]} The rules, none for a job without a branch */
+const savingRules = (job, workspace, { push, commits, checks, closed }) => {
+  const checked = checks.length > 0;
+  const branch = branchRule(job, workspace, {
+    push,
+    commits,
+    checked,
+    closed,
+  });
+  if (!branch) {
+    return [];
+  }
+  const proposes = job.mode === 'rw' && !integrationJob(job);
+  return [
+    branch,
+    ...checkRules(checks),
+    ...(proposes ? [proposalRule(checked)] : []),
+  ];
 };
 
 /**
@@ -165,6 +227,7 @@ export const promptText = (
     push,
     commits = true,
     isolated,
+    checks = [],
     gpu,
     issueData,
     suggestionScope,
@@ -173,6 +236,7 @@ export const promptText = (
 ) => {
   const review = parentReview(job) && workspace.isGit;
   const closed = isClosed({ isolated, project, job });
+  const saving = { push, commits, checks, closed };
   const lines = [
     `You are running Vespiary job ${job.id} ("${job.title}") in project ${project.name}.`,
     review
@@ -183,14 +247,13 @@ export const promptText = (
   lines.push(...projectRules(project, workspace, review));
   lines.push(...baseNotes(job, workspace));
 
-  const branch = branchRule(job, workspace, { push, commits, closed });
   if (review) {
     lines.push(
       `- Run checks and npm ci if needed in the writable export at ${reviewCwd(workspace, scratch)} (your working directory). The npm cache is in private scratch. All scratch files are deleted after review. Your final message is the result.`,
       REVIEW_EXPORT_RULE
     );
-  } else if (branch) {
-    lines.push(branch);
+  } else {
+    lines.push(...savingRules(job, workspace, saving));
   }
 
   if (job.kind === 'review') {

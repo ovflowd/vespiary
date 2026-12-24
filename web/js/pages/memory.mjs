@@ -27,6 +27,7 @@ import {
   statuses,
   writableScope,
 } from '../lib/memory-filters.mjs';
+import { useProjects } from '../lib/resources.mjs';
 import { location, href } from '../lib/router.mjs';
 import { refreshStatus } from '../lib/status.mjs';
 import { confirmChange, Editor, ProjectPicker } from './memory/dialogs.mjs';
@@ -47,7 +48,7 @@ const useMemoryData = filters => {
     []
   );
   const { admin, personal, facets } = summary.data ?? {};
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   const query = memoryQuery(filters);
   const list = useCursorList(
     JSON.stringify(query),

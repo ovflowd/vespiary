@@ -30,6 +30,35 @@ import {
 const POLL_MS = 3000;
 
 /**
+ * The calls that go on with a sign-in. A person's own account has others.
+ *
+ * @typedef {object} SignInCalls
+ * @property {(id: string, signal: AbortSignal) => Promise<any>} poll - Where it is
+ * @property {(id: string, signal: AbortSignal) => Promise<any>} qr - Its link as a QR code
+ * @property {(id: string) => Promise<any>} cancel - Ends it
+ */
+
+/** @type {SignInCalls} */
+const SHARED = {
+  /**
+   * @param {string} id - The sign-in
+   * @param {AbortSignal} signal - Cancels the request
+   */
+  poll: (id, signal) =>
+    api.post(`/git/device/${encodeURIComponent(id)}/poll`, undefined, {
+      signal,
+    }),
+  /**
+   * @param {string} id - The sign-in
+   * @param {AbortSignal} signal - Cancels the request
+   */
+  qr: (id, signal) =>
+    api.get(`/git/device/${encodeURIComponent(id)}/qr?format=svg`, { signal }),
+  /** @param {string} id - The sign-in */
+  cancel: id => api.del(`/git/device/${encodeURIComponent(id)}`),
+};
+
+/**
  * Lists device flows for both new accounts and reauthorization.
  *
  * @param {string} [cliLabel] - Label for the node's CLI flow
@@ -45,17 +74,14 @@ export const signInMethods = (cliLabel = 'Device code') => [
  *
  * @param {any} session - The started session, or null
  * @param {(session: any) => void} update - Stores the latest state
+ * @param {SignInCalls} calls - Where it is asked for
  * @returns {void}
  */
-const useFollow = (session, update) => {
+const useFollow = (session, update, calls) => {
   usePoll(
     async signal => {
       try {
-        const next = await api.post(
-          `/git/device/${encodeURIComponent(session.id)}/poll`,
-          undefined,
-          { signal }
-        );
+        const next = await calls.poll(session.id, signal);
         update(next);
 
         return next?.state === 'waiting';
@@ -76,21 +102,18 @@ const useFollow = (session, update) => {
  * The code to enter, while the sign-in waits, with the link's QR code for a
  * phone, and its outcome.
  *
- * @param {{ session: any, onDone: () => void, onRetry: () => void }} props - The
- * session, the close handler and what starts over
+ * @param {{ session: any, calls: SignInCalls, onDone: () => void, onRetry: () => void }} props - The
+ * session, its calls, the close handler and what starts over
  * @returns {Markup} The status
  */
-const Waiting = ({ session, onDone, onRetry }) => {
+const Waiting = ({ session, calls, onDone, onRetry }) => {
   const qr = useQrCode(
     session.state === 'waiting' ? session.verificationUri : null,
-    signal =>
-      api.get(`/git/device/${encodeURIComponent(session.id)}/qr?format=svg`, {
-        signal,
-      })
+    signal => calls.qr(session.id, signal)
   );
   const cancel = useDialogSubmit(async () => {
     try {
-      await api.del(`/git/device/${encodeURIComponent(session.id)}`);
+      await calls.cancel(session.id);
     } catch (error) {
       toastError(error);
     }
@@ -151,16 +174,23 @@ export const ClientIdField = ({ method, hostType, value, onInput }) => {
  * A started sign-in, followed until it ends: the code to enter, then how it
  * ended.
  *
- * @param {{ session: any, setSession: (session: null) => void, onDone: () => void }} props - The
- * started session, its setter to start over, and the close handler
+ * @param {{ session: any, setSession: (session: null) => void, calls?: SignInCalls, onDone: () => void }} props - The
+ * started session, its setter to start over, its calls (those of Vespiary's
+ * accounts by default) and the close handler
  * @returns {Markup} The status
  */
-export const DeviceProgress = ({ session, setSession, onDone }) => {
+export const DeviceProgress = ({
+  session,
+  setSession,
+  calls = SHARED,
+  onDone,
+}) => {
   const [current, setCurrent] = useState(session);
-  useFollow(current, setCurrent);
+  useFollow(current, setCurrent, calls);
 
   return html`<${Waiting}
     session=${current}
+    calls=${calls}
     onDone=${onDone}
     onRetry=${() => setSession(null)}
   />`;

@@ -15,12 +15,14 @@ import {
   SectionHeader,
 } from '../components/ui.mjs';
 import { useWindowsByAccount } from '../components/usage-windows.mjs';
-import { api } from '../lib/api.mjs';
 import { PROVIDERS } from '../lib/constants.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
-import { ChangeWeight, ReplaceSecret } from './accounts/account-dialogs.mjs';
+import { useAccounts } from '../lib/resources.mjs';
+import {
+  ChangeWeight,
+  ReplaceSecretDialog,
+} from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
 import { SignIn } from './accounts/sign-in.mjs';
 
@@ -87,13 +89,11 @@ const AccountDialogs = ({
     >
       ${adding ? html`<${AccountForm} onDone=${added} onCancel=${close} />` : null}
     <//>
-    <${Modal}
-      open=${Boolean(replacing)}
-      title=${`Replace the credential of ${replacing?.label ?? ''}`}
+    <${ReplaceSecretDialog}
+      account=${replacing}
       onClose=${close}
-    >
-      ${replacing ? html`<${ReplaceSecret} account=${replacing} onDone=${changed} onCancel=${close} />` : null}
-    <//>
+      onDone=${changed}
+    />
     <${Modal}
       open=${Boolean(weighing)}
       title=${`Weight of ${weighing?.label ?? ''}`}
@@ -110,17 +110,6 @@ const AccountDialogs = ({
       ${loggingIn ? html`<${SignIn} account=${loggingIn} onClose=${close} onDone=${() => void reload()} />` : null}
     <//>`;
 };
-
-/**
- * Every account, kept fresh: limits reset and shares move while the page is
- * open.
- *
- * @returns {import('../types.d.ts').Resource<any>} The accounts
- */
-const useAccounts = () =>
-  useResource(signal => api.get('/accounts', { signal }), [], {
-    intervalMs: 30_000,
-  });
 
 /**
  * Credentials the agents run with, grouped by provider, and the CLIs installed
@@ -168,6 +157,7 @@ export const AccountsPanel = () => {
         ${items.map(
           account =>
             html`<${AccountRow}
+              key=${account.id}
               account=${account}
               windows=${windows.get(account.id)}
               reload=${accounts.reload}

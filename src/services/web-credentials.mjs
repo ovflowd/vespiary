@@ -2,10 +2,16 @@ import { z } from 'zod';
 
 import { conflict, notFound } from '#core/errors.mjs';
 
-import { keepingOwnerAccess, lockPeople } from './people-checks.mjs';
+import { guardNewPasskey } from './git-personal.mjs';
+import {
+  assertPerson,
+  keepingOwnerAccess,
+  lockPeople,
+} from './people-checks.mjs';
 import { fromJson, num, parseInput, toBuffer, toJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
+/** @import { GitGone } from './git-personal.mjs' */
 /** @import { ServiceDeps, WebAuthnCredential } from './types.d.ts' */
 
 const passkeyLabel = z.string().trim().min(1).max(100);
@@ -84,21 +90,6 @@ export const getCredential = async ({ store }, id) => {
 };
 
 /**
- * Throws unless a person exists.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string} id - The person's id
- * @returns {Promise<void>}
- */
-const assertPerson = async ({ store }, id) => {
-  const row = await store.get('SELECT id FROM people WHERE id = ?', [id]);
-
-  if (!row) {
-    throw notFound(`person ${id} not found`);
-  }
-};
-
-/**
  * Stores a newly registered passkey of a person.
  *
  * @param {ServiceDeps} deps - The store and clock
@@ -131,18 +122,40 @@ export const addCredential = async (deps, input) => {
 };
 
 /**
+ * Withdraws the open links a person made for themselves once one of their
+ * passkeys goes. Its holder may have made them to come back, and the passkey
+ * such a link adds would count as the person's own. Links somebody else made
+ * stay: they are how a lost passkey is replaced.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string | null} holder - The person whose passkey goes
+ * @returns {Promise<void>}
+ */
+const withdrawOwnLinks = async ({ store }, holder) => {
+  if (holder) {
+    await store.run(
+      'DELETE FROM registration_invites WHERE person_id = ? AND created_by = ?',
+      [holder, holder]
+    );
+  }
+};
+
+/**
  * Renames a passkey, or gives it to another person, whose roles then decide
  * what it may do. With `keepLast`, the last owner's passkey stays an owner's.
+ * Whoever gets one from somebody else loses their stored Git accounts.
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} id - The credential id
  * @param {z.input<typeof credentialUpdateSchema>} patch - The new name, the
  * new person, or both
- * @param {{ keepLast?: boolean }} [options] - Refuse to leave no owner with a
- * passkey
+ * @param {{ keepLast?: boolean, by?: string | null }} [options] - Refuse to
+ * leave no owner with a passkey, and who changes it: a person, or `cli` on the
+ * server
  * @returns
- * {Promise<{ before: WebAuthnCredential, after: WebAuthnCredential }>} The
- * credential as it was, for the audit log, and as it is now
+ * {Promise<{ before: WebAuthnCredential, after: WebAuthnCredential, git: GitGone }>}
+ * The credential as it was, for the audit log, and as it is now, and what went
+ * of the Git accounts of whoever got it
  */
 export const updateCredential = (deps, id, patch, options = {}) => {
   const data = parseInput(credentialUpdateSchema, patch, 'passkey update');
@@ -175,10 +188,22 @@ export const updateCredential = (deps, id, patch, options = {}) => {
     );
 
     const after = await getCredential(deps, id);
+    /** @type {GitGone} */
+    let git = { accounts: 0, logins: [] };
+
+    if (after?.personId && after.personId !== current.personId) {
+      await withdrawOwnLinks(deps, current.personId);
+      git = await guardNewPasskey(deps, {
+        personId: after.personId,
+        by: options.by,
+        passkey: after.userLabel,
+      });
+    }
 
     return {
       before: current,
       after: /** @type {WebAuthnCredential} */ (after),
+      git,
     };
   });
 };
@@ -263,7 +288,8 @@ export const removeAccessOf = async (deps, person, options) => {
 };
 
 /**
- * Removes a passkey and ends its sessions. With `keepLast`, the last passkey
+ * Removes a passkey, ends its sessions and withdraws the links its person made
+ * for themselves. With `keepLast`, the last passkey
  * stays, and so does the last one an owner holds: that would lock everybody
  * out of the dashboard, or out of managing it.
  *
@@ -300,6 +326,7 @@ export const removeCredential = async (deps, id, options = {}) => {
         await deps.store.run('DELETE FROM webauthn_credentials WHERE id = ?', [
           id,
         ]);
+        await withdrawOwnLinks(deps, credential.personId);
       }
     );
 

@@ -1,7 +1,14 @@
+import { assertConfirmed } from '#access/sensitive.mjs';
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
-import { actorOf, audit, validate } from '#api/helpers.mjs';
+import { actorOf, audit, authOf, validate } from '#api/helpers.mjs';
+import { channelSentence, settingsAction } from '#api/sensitive-words.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
-import { requireTerms, recordTerms } from '#integrations/terms.mjs';
+import {
+  requireTerms,
+  recordTerms,
+  readWithoutTerms,
+} from '#integrations/terms.mjs';
+import { protectedChannelOptions } from '#services/settings-owners.mjs';
 
 import { channelsWithWeb } from '../web-chat.mjs';
 import {
@@ -13,6 +20,7 @@ import {
 import { channelParams, createBody, groupBody, patchBody } from './schemas.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { z } from 'zod' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ChannelConfig, MessagingRouteContext } from '../types.d.ts' */
@@ -85,6 +93,25 @@ const listChannels = async ctx => {
   }
 
   return { channels };
+};
+
+/**
+ * Adding a channel that talks to a server of its own, or has an option
+ * nobody has looked at, before the review of terms that comes with it is
+ * used up.
+ *
+ * @param {MessagingRouteContext} _ctx - Route context
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction | null} The action
+ */
+const addsServer = (_ctx, request) => {
+  const input = readWithoutTerms(createBody, request);
+  const names = protectedChannelOptions(undefined, input);
+  const channel = { ...input, id: input.id ?? input.platform };
+
+  return names.length
+    ? { line: 'commands', sentence: channelSentence(channel, names) }
+    : null;
 };
 
 /**
@@ -189,7 +216,8 @@ const patchChannel = async (ctx, request) => {
 
         return list;
       },
-      actorOf(request).by
+      actorOf(request).by,
+      changes => assertConfirmed(ctx, authOf(request), settingsAction(changes))
     );
     const { secrets, ...visible } = patch;
 
@@ -278,6 +306,7 @@ export const CHANNEL_ROUTES = [
     method: 'POST',
     url: '/messaging/channels',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['commands'], action: addsServer },
     handler: createChannel,
   },
   {
@@ -290,6 +319,8 @@ export const CHANNEL_ROUTES = [
     method: 'PATCH',
     url: '/messaging/channels/:id',
     preHandler: requireAdmin(),
+    // Compared with the channel as it is, inside the write.
+    sensitive: { lines: ['commands'] },
     handler: patchChannel,
   },
   {

@@ -17,6 +17,7 @@ import {
   manyRetired,
   openQueue,
   outcomes,
+  refused,
   retired,
 } from './merge-fixtures.mjs';
 
@@ -384,6 +385,26 @@ export const History = tab('history', outcomes, async ({ canvasElement }) => {
 });
 
 /** @type {StoryObj} */
+export const Refused = {
+  parameters: { entries: waiting },
+  render: () => page([lane(waiting, { refused })]),
+  play: async ({ canvas, canvasElement }) => {
+    const list = within(
+      canvas.getByRole('list', { name: 'Approved, but not queued' })
+    );
+    const [manual, dependent] = list.getAllByRole('listitem');
+    await expect(manual).toHaveTextContent('Automatic queuing was off');
+    await expect(
+      within(manual).getByRole('link', { name: refused[0].title })
+    ).toHaveAttribute('href', '#/jobs/j_manual');
+    await expect(dependent).toHaveTextContent(
+      'Work it depends on is not in the queue'
+    );
+    await expectNoOverflow(canvasElement);
+  },
+};
+
+/** @type {StoryObj} */
 export const HistoryWithoutAudit = {
   parameters: { entries: outcomes, query: '&state=history' },
   beforeEach: () => {
@@ -542,12 +563,19 @@ export const SeparateQueues = {
   render: (_, { parameters }) =>
     page([
       lane(parameters.entries),
-      lane(parameters.entries, { key: 'next', base: 'next' }),
+      lane(parameters.entries, {
+        key: 'next',
+        base: 'next',
+        automatic: undefined,
+      }),
     ]),
   play: async ({ canvasElement }) => {
     const [first, second] = [
       ...canvasElement.querySelectorAll('.merge-lane'),
     ].map(card => within(/** @type {HTMLElement} */ (card)));
+    const automatic = { name: 'Queue reviewed work' };
+    await expect(first.getByRole('switch', automatic)).toBeVisible();
+    await expect(second.queryByRole('switch', automatic)).toBeNull();
     await open(first, 'History');
     await first.findByText('1–50 of 60');
     await userEvent.click(first.getByRole('button', { name: 'Next' }));

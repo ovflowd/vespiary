@@ -27,7 +27,8 @@ export interface PublicSite {
 export type CeremonyPurpose = 'setup' | 'invite' | 'session';
 
 export interface Ceremony {
-  kind: 'register' | 'login';
+  /** `confirm` renews the session it was started in, and signs nobody in. */
+  kind: 'register' | 'login' | 'confirm';
   challenge: string;
   rpId: string;
   origins: string[];
@@ -35,6 +36,8 @@ export interface Ceremony {
   /** The setup or invite code, re-checked when the ceremony completes. */
   secret: string | null;
   label: string | null;
+  /** The session a confirmation is for. */
+  sessionKey?: string;
   /** Whose passkey a registration adds: an id, or the owner to add. */
   person?: import('#services/types.d.ts').PersonTarget | null;
   expiresAt: number;

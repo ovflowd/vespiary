@@ -353,21 +353,25 @@ describe('security, signer, janitor and MCP', () => {
     );
     assert.equal(added.code, 0, added.stderr);
     const command = added.stdout.trim().split(' \\\n  ');
-    assert.match(String(command[0]), /^VESPIARY_NODE_TOKEN=vsp_\S+$/);
+    assert.match(String(command[0]), /^VESPIARY_JOIN_CODE=vsp_\S+$/);
     assert.deepEqual(command.slice(1), [
       'vespiary init',
       '--join https://vespiary.example.com',
-      '--token env:VESPIARY_NODE_TOKEN',
+      '--token env:VESPIARY_JOIN_CODE',
       '--node-name gpu-box',
       '--capabilities agents,files',
     ]);
-    assert.match(added.stderr, /not shown again/);
+    assert.match(
+      added.stderr,
+      /run this on one new machine \(ends in \w+\); token t_\w+ is not shown again/
+    );
     const tokens = await json(['tokens', 'ls']);
     const created = tokens.tokens.find(
       (/** @type {any} */ token) => token.label === 'gpu-box'
     );
     assert.equal(created.role, 'node');
     assert.ok(created.expiresAt > Date.now());
+    assert.ok(created.expiresAt <= Date.now() + 86_400_000, 'not 7 days');
     const local = await cli(['nodes', 'add', 'laptop'], {
       env: { VESPIARY_SOCKET: d.socket },
     });

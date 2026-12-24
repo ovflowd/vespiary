@@ -1,6 +1,9 @@
-import { TOKEN_ROLES } from '#services/constants.mjs';
+import { InvalidArgumentError } from 'commander';
 
-import { choice, enc } from '../arguments.mjs';
+import { invalid } from '#core/errors.mjs';
+import { HAND_TOKEN_ROLES, TOKEN_PERMISSIONS } from '#services/constants.mjs';
+
+import { choice, enc, list } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { formatTime } from '../format.mjs';
 import { parseDurationSec } from '../values.mjs';
@@ -17,18 +20,97 @@ import { parseDurationSec } from '../values.mjs';
 const expiresCell = row =>
   row.expiresAt ? formatTime(row.expiresAt) : 'never';
 
+/**
+ * Whose a token is. The ones Vespiary makes, for jobs and machines, are said
+ * by their scope and role.
+ *
+ * @param {any} row - The token
+ * @returns {string} The person, or that it belongs to nobody
+ */
+const whoseCell = ({ person, scope, role }) => {
+  if (person) {
+    return person.name;
+  }
+
+  return scope || role === 'node' ? '' : 'nobody';
+};
+
+/**
+ * What a token may do: its list, or the role of one that has no person.
+ *
+ * @param {any} row - The token
+ * @returns {string} e.g. `approve,queue`
+ */
+const mayCell = ({ permissions, role }) =>
+  permissions ? permissions.join(',') || 'only read' : `role ${role}`;
+
 /** @type {Column[]} */
 const TOKEN_COLUMNS = [
   { key: 'id' },
   { key: 'label' },
-  { key: 'role' },
+  { key: 'whose', get: whoseCell },
+  { key: 'may', get: mayCell },
   { key: 'scope' },
   { key: 'created', from: 'createdAt', format: 'time' },
-  { key: 'by', from: 'createdBy' },
   { key: 'lastUsed', label: 'last used', from: 'lastUsedAt', format: 'time' },
   { key: 'expires', get: expiresCell },
   { key: 'revoked', format: 'flag' },
 ];
+
+/**
+ * A commander argParser for what a token may do.
+ *
+ * @param {string} value - Permissions, or `none`
+ * @param {string[] | undefined} previous - Those so far
+ * @returns {string[]} The permissions
+ */
+const permissionList = (value, previous) => {
+  const names = list(value, previous).filter(name => name !== 'none');
+
+  for (const name of names) {
+    choice(TOKEN_PERMISSIONS, 'permission')(name);
+  }
+
+  return names;
+};
+
+/**
+ * A commander argParser for how long a token lives.
+ *
+ * @param {string} value - A duration, or `never`
+ * @returns {number} The seconds, 0 for good: commander turns a null into an
+ * empty text
+ */
+const lifetime = value => {
+  if (value === 'never') {
+    return 0;
+  }
+
+  const seconds = parseDurationSec(value);
+
+  if (seconds < 60) {
+    throw new InvalidArgumentError('a token lives a minute at least');
+  }
+
+  return seconds;
+};
+
+/**
+ * What a new token is to be: somebody's, or one with a role. The server
+ * refuses what does not go together, so nothing given is left out here.
+ *
+ * @param {Record<string, any>} opts - The options
+ * @returns {Record<string, unknown>} That part of the request
+ */
+const kindOf = ({ role, allow, for: person, scope }) => {
+  if (Boolean(role) === Boolean(allow)) {
+    throw invalid(
+      `say what it may do with --allow ${TOKEN_PERMISSIONS.join('|')}|none (or --role ${HAND_TOKEN_ROLES.join('|')}, for one that belongs to nobody)`
+    );
+  }
+
+  return { role, permissions: allow, person, scope };
+};
 
 /**
  * Creates a token and prints it once, its note on stderr so stdout holds
@@ -38,18 +120,23 @@ const TOKEN_COLUMNS = [
  * @returns {Promise<void>}
  */
 const createToken = async ctx => {
+  const { label, role, ttl } = ctx.opts;
+  const kind = kindOf(ctx.opts);
   const client = await ctx.client();
   const created = await client.post('/tokens', {
-    label: ctx.opts.label ?? `${ctx.opts.role} token`,
-    role: ctx.opts.role,
-    ...(ctx.opts.ttl ? { ttlSec: ctx.opts.ttl } : {}),
-    ...(ctx.opts.scope ? { scope: ctx.opts.scope } : {}),
+    label: label ?? (role ? `${role} token` : 'made on the server'),
+    ...kind,
+    ...(ttl !== undefined && { ttlSec: ttl || null }),
   });
 
   ctx.out.result(created, data => {
+    const what = data.person ? `acts as ${data.person.name}` : data.role;
+    const ends = data.expiresAt
+      ? `, ends ${formatTime(data.expiresAt)}`
+      : ', never ends';
     const note = ctx.out.style(
       'dim',
-      `token ${data.id} (${data.role}); it is not shown again`,
+      `token ${data.id} (${what}${ends}); it is not shown again`,
       ctx.io.stderr
     );
 
@@ -87,18 +174,24 @@ export const registerTokenCommands = (io, program) => {
 
   const create = tokens
     .command('create')
-    .requiredOption(
-      '--role <role>',
-      TOKEN_ROLES.join('|'),
-      choice(TOKEN_ROLES, 'role')
+    .option('--for <name>', 'whose it is (default: the owner, if only one)')
+    .option(
+      '--allow <permissions>',
+      `what it may do as them: ${TOKEN_PERMISSIONS.join(',')} (ask: nothing with a token yet; owner: everything an owner can do) or none to only read`,
+      permissionList
     )
     .option('--label <label>', 'what it is for')
     .option(
       '--ttl <duration>',
-      'expiry such as 30d (default: never)',
-      parseDurationSec
+      'how long it lives, such as 30d, or never (default: 90d with --allow, never with --role)',
+      lifetime
     )
-    .option('--scope <scope>', 'optional scope, e.g. job:<id>')
+    .option(
+      '--role <role>',
+      `instead of --allow, one that belongs to nobody: ${HAND_TOKEN_ROLES.join('|')} (node: for a machine; the others stop working with 0.5.0)`,
+      choice(HAND_TOKEN_ROLES, 'role')
+    )
+    .option('--scope <scope>', 'optional scope with --role, e.g. node:<id>')
     .description('create a token (shown once)');
 
   bind(io, clientOptions(create), createToken);

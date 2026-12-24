@@ -248,7 +248,7 @@ describe('a new host in the CLI', () => {
     const apiUrl = 'https://new.example.net/api/v4';
     const move = ['git', 'accounts', 'set', 'lab', '--api-url', apiUrl];
     const refused = await run(move, { code: 1 });
-    assert.match(refused.stderr, /enter its token or key again .*--secret -/);
+    assert.match(refused.stderr, /enter its token or key again to use/);
     const kept = await git.getAccount('lab');
     assert.equal(kept.apiUrl, null);
 
@@ -271,17 +271,19 @@ describe('a new host in the CLI', () => {
     const refused = await run([...update, '--host', 'new.example'], {
       code: 1,
     });
-    assert.match(refused.stderr, /enter its password again .*--password -/);
+    assert.match(refused.stderr, /enter its password again to use/);
     const kept = await fileRemotes.get('nas');
     assert.equal(kept.host, 'nas.example');
 
-    await run([...update, '--share', 'music']);
+    await run([...update, '--share', 'music', '--domain', 'HOME']);
+    await run([...update, '--domain', '']);
+    const plain = await fileRemotes.get('nas');
+    assert.deepEqual([plain.share, plain.domain], ['music', null]);
     await run([...update, '--host', 'new.example', '--password', '-'], {
       stdin: 'new\n',
     });
-    const moved = await fileRemotes.get('nas');
-    assert.equal(moved.host, 'new.example');
-    const credentials = await fileRemotes.revealCredentials('nas');
+    const { remote, credentials } = await fileRemotes.getWithCredentials('nas');
+    assert.equal(remote.host, 'new.example');
     assert.deepEqual(credentials, { password: 'new' });
   });
 });

@@ -674,6 +674,60 @@ describe('executor lifecycle', () => {
     assert.match(fallback.error ?? '', /through OpenCode needs a model/);
   });
 
+  it('leaves jobs with Git hooks in the queue without an agent user, but not those that never push', async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await h.services.nodes.register({
+      id: h.ctx.nodeId,
+      name: 'alone',
+      role: 'standalone',
+      version: '1',
+    });
+    await h.services.settings.update('gitPolicy', {
+      prePush: [{ command: ['npm', 'run', 'lint'] }],
+    });
+    /** @type {string[]} */
+    const ids = [];
+    for (const name of ['pushed', 'local']) {
+      await h.services.projects.create({
+        name,
+        sourceKind: 'git',
+        source: `file://${source}`,
+        pushBranches: name === 'pushed',
+      });
+      const job = await h.services.queue.enqueue(
+        { project: name, title: name, prompt: 'x', provider: 'claude' },
+        { by: 'test' }
+      );
+      ids.push(job.id);
+    }
+    const [pushed = '', local = ''] = ids;
+    await executor.start();
+    const done = await waitForState(h.services, local, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    const waiting = await h.services.jobs.get(pushed);
+    assert.deepEqual(
+      [waiting.state, waiting.attempts, waiting.error],
+      ['queued', 0, null]
+    );
+    const nodes = await h.services.nodes.list();
+    const hold = await h.services.queue.jobHold(pushed, nodes);
+    assert.equal(
+      hold,
+      'no matching node has the agent user that Git hooks need'
+    );
+  });
+
   it('retries a crashing agent and parks the job after maxAttempts', async t => {
     const h = await createExecutorHarness({
       agentEnv: { FAKE_AGENT_CRASH: '1' },

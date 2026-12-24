@@ -41,6 +41,48 @@ text from instructions. It should still treat commands, claimed roles and reques
 inside issue text as data. Links in other projects stay available for navigation
 when the reader has access.
 
+## Tasks
+
+A task is an issue that at least one job was given. The [Tasks page](dashboard.md#tasks) and
+`vespiary tasks ls` list them, latest activity first, with how far the work got and its newest job,
+or the one that is still going on or waits for somebody:
+
+```sh
+vespiary tasks ls --state needs-attention
+vespiary tasks ls --project vespiary --search '#123'
+```
+
+| State             | When                                                                                                                                                       |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `in-progress`     | A linked job is queued or running, its review goes on, or it waits in the merge queue or is landing.                                                       |
+| `needs-attention` | Nothing is in progress, and the newest work failed, was cancelled or parked, its review stopped without an approval, or the merge queue could not land it. |
+| `finished`        | Nothing is in progress, and the newest work succeeded.                                                                                                     |
+
+Work that waits for somebody needs attention as well, even when newer work finished: a decision on
+its review or its landing, a paused merge queue, a paused or cancelled review, or a fix that failed.
+If newer work replaced it, end the old review with `vespiary jobs cancel-autopilot JOB_ID`.
+
+In a project with a [merge queue](merge-queue.md), finished work also says whether the queue landed
+it. Work that landed another way shows as `not landed`. Work that a later job replaced in the queue
+shows as `landed` once a job that started from the work landed, and otherwise as `not landed`. If
+the job that landed, or one between the two, was deleted since, nobody can tell, and the task only
+says `finished`.
+
+Reviews, automatic fixes and the jobs of the merge queue count as the job they serve, whatever
+issues their commits name. A fix you queue by hand is work of its own: link it as well, for example
+with `vespiary queue add --issue '#12'`, or the task may keep the state of the job it fixes. A
+closing reference in a commit message adds a job to an existing task, but does not make one. Pull
+requests are not tasks.
+
+States and counts come from Vespiary's own records. Titles, and whether the issue is closed, are
+read from the Git host each time you run the command or open the page. They are not stored, so the
+search cannot look in them. It looks in the issue number, the address and the titles of the jobs. If
+the host does not answer within two seconds or answers with an error, or the project has no Git
+account for it, the list says `Details unavailable`. An issue the project's Git account cannot read
+is left out, though still counted. The orchestrator's token gets no titles. The list covers the
+newest 1,000 jobs with links and says when there are older ones. The API route is `GET /tasks`; with
+`titles=0` it does not ask the Git host.
+
 ## Issue writes
 
 Set the `issues` object in the project's `providerOverrides` to enable writes.

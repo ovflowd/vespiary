@@ -408,10 +408,11 @@ jobs:
           done
           helm template vespiary deploy/helm/vespiary -f deploy/helm/vespiary/review-values.yaml > /dev/null
       - name: Check the Terraform formatting
-        run: terraform fmt -check -recursive deploy/coder
-      - name: Validate the Coder templates
+        run: terraform fmt -check -recursive deploy
+      - name: Test the Terraform templates
         run: |
-          for dir in deploy/coder/docker deploy/coder/vm-azure; do
+          for dir in deploy/coder/* deploy/terraform/*; do
             terraform -chdir="$dir" init -backend=false -input=false
-            terraform -chdir="$dir" validate
+            terraform -chdir="$dir" validate # test skips the provider block
+            terraform -chdir="$dir" test
           done

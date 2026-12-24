@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+
 import { needsSignIn } from '../../components/account-status.mjs';
 import { ActionMenu } from '../../components/action-menu.mjs';
 import { ActionButton } from '../../components/buttons.mjs';
@@ -6,6 +8,8 @@ import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
+import { ProviderListSetting } from '../../components/model-picker.mjs';
+import { RowActions } from '../../components/row-actions.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
 import { Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
@@ -18,15 +22,9 @@ import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { TERMS } from '../../lib/terms.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
-import { AgentDefault, AgentSettings } from './agent-default.mjs';
-import {
-  GROUP_TITLES,
-  sectionOf,
-  sectionPath,
-  usersText,
-} from './sections.mjs';
+import { integrationPath, usersText } from './sections.mjs';
 
-/** @import { Markup, UsageWindow } from '../../types.d.ts' */
+/** @import { Markup, Tone, UsageWindow } from '../../types.d.ts' */
 
 /**
  * Runs an integration's own test and says how it went.
@@ -35,7 +33,7 @@ import {
  * @param {() => void} reload - Reloads the list
  * @returns {Promise<void>}
  */
-const runTest = async (item, reload) => {
+export const runTest = async (item, reload) => {
   try {
     const outcome = await api.post(
       `/integrations/${encodeURIComponent(item.id)}/test`
@@ -65,10 +63,11 @@ const detachable = error =>
  * users that can be detached, asks again before detaching them.
  *
  * @param {any} item - The integration
- * @param {() => void} reload - Reloads the list
+ * @param {{ reload: () => void, onRemoved: () => void }} after - Reloads the
+ * list after a refusal, and what to do once disconnected
  * @returns {Promise<void>}
  */
-const disconnect = async (item, reload) => {
+const disconnect = async (item, { reload, onRemoved }) => {
   // WhatsApp has only a session, which goes with the channel.
   const kept =
     ['agent', 'chat'].includes(item.group) && item.kind !== 'whatsapp'
@@ -110,26 +109,28 @@ const disconnect = async (item, reload) => {
     }
 
     toast(`${item.name} disconnected.`, 'ok');
+    onRemoved();
   } catch (error) {
     toastError(error);
+    reload();
   }
-
-  reload();
 };
 
 /**
  * Disconnect, or for what ships with Vespiary (a local model runtime), the
  * settings that turn it off: it has no record to remove.
  *
- * @param {{ item: any, reload: () => void }} props - The integration and a
- * reload
+ * @param
+ * {{ item: any, reload: () => void, onRemoved?: () => void }}
+ * props - The integration, a reload, and what to do instead of the reload once
+ * it is removed
  * @returns {Markup} The entry of its menu
  */
-export const RemoveAction = ({ item, reload }) =>
+export const RemoveAction = ({ item, reload, onRemoved = reload }) =>
   item.removable
     ? html`<${ActionButton}
         class="small ghost danger"
-        onClick=${() => disconnect(item, reload)}
+        onClick=${() => disconnect(item, { reload, onRemoved })}
         ><${Icon} name="trash" />Disconnect<//
       >`
     : html`<a
@@ -171,13 +172,13 @@ export const pairsHere = item =>
 
 /**
  * The step an integration has left, as its card's first action: Pair, or
- * Set up in its section.
+ * Set up on its own page.
  *
- * @param {{ item: any, manage: string, onPair: (item: any) => void }} props
- * The integration, its section's path, and what opens its pairing
+ * @param {{ item: any, onPair: (item: any) => void }} props - The integration
+ * and what opens its pairing
  * @returns {Markup} The action, or nothing when no step is left
  */
-const NextStep = ({ item, manage, onPair }) => {
+const NextStep = ({ item, onPair }) => {
   if (pairsHere(item)) {
     return html`<button
       type="button"
@@ -192,7 +193,7 @@ const NextStep = ({ item, manage, onPair }) => {
   return item.status === 'needs_setup'
     ? html`<a
         class="button small"
-        href=${href(manage)}
+        href=${href(integrationPath(item))}
         aria-label=${`Set up ${item.name}`}
         >Set up</a
       >`
@@ -206,25 +207,100 @@ export const needsReview = item =>
   !item.acceptance && Object.hasOwn(TERMS, item.kind);
 
 /**
+ * An integration's status, or that its terms need a review first.
+ *
+ * @param {any} item - The integration
+ * @returns {{ label: string, tone: Tone, icon?: string }} Words, a tone and
+ * an icon
+ */
+export const itemStatus = item =>
+  needsReview(item) && item.status !== 'disabled'
+    ? { label: 'Needs terms review', tone: 'warn', icon: 'alert' }
+    : integrationStatus(item.status);
+
+/**
+ * What uses an integration, and when it was last checked.
+ *
+ * @param {{ item: any }} props - The integration
+ * @returns {Markup} The line
+ */
+export const UsageLine = ({ item }) =>
+  html`<p class="muted small">
+    ${item.usedBy > 0 ? `Used by ${usersText(item.users)}` : 'Not in use yet'}
+    ${item.checkedAt ? html` · checked <${Time} at=${item.checkedAt} />` : null}
+  </p>`;
+
+/**
+ * Whether an integration can be signed in now: one with a sign-in that is on
+ * and whose current terms are accepted.
+ *
+ * @param {any} item - The integration
+ * @returns {boolean} True to offer it
+ */
+export const offersSignIn = item =>
+  item.signIn && !needsReview(item) && item.status !== 'disabled';
+
+/**
+ * Signs an integration in, or in again, once its current terms are accepted.
+ *
+ * @param {{ item: any, onSignIn: (item: any) => void }} props - The
+ * integration and what opens its sign-in
+ * @returns {Markup} The button, or nothing where there is no sign-in
+ */
+export const SignInAction = ({ item, onSignIn }) =>
+  offersSignIn(item)
+    ? html`<button type="button" class="small" onClick=${() => onSignIn(item)}>
+        <${Icon}
+          name="login"
+        />${needsSignIn(item) ? 'Sign in' : 'Sign in again'}
+      </button>`
+    : null;
+
+/**
+ * Opens the preferred models of an agent account's provider.
+ *
+ * @param {{ provider: string }} props - The provider
+ * @returns {Markup} The button and its dialog
+ */
+const ModelsAction = ({ provider }) => {
+  const [open, setOpen] = useState(false);
+
+  return html`<${ActionButton}
+      class="small"
+      opensDialog=${true}
+      onClick=${() => setOpen(true)}
+      ><${Icon} name="sparkles" />Models<//
+    >${open ? html`<${ProviderListSetting} setting="preferredModels" provider=${provider} close=${() => setOpen(false)} />` : null}`;
+};
+
+/** Why Test and Manage wait for a terms review. */
+const REVIEW_FIRST =
+  'Review the current terms before testing or managing this integration.';
+
+/**
  * @typedef {object} ItemProps
  * @property {any} item - The integration
  * @property {UsageWindow[]} [windows] - An agent account's usage windows
  * @property {() => void} reload - Reloads the list
  * @property {(item: any) => void} onSignIn - Opens the integration's sign-in
- * @property {(item: any) => void} onPair - Opens a chat channel's pairing
+ * @property {(item: any) => void} [onPair] - Opens a chat channel's pairing
+ * @property {() => void} [onRemoved] - Set on the integration's own page:
+ * what to do once it is disconnected
+ * @property {Markup} [step] - On its own page, the action of the step left
+ * @property {Markup} [more] - On its own page, what only its group can do
  */
 
 /**
- * Optional credential changes and removal, in a menu at the card's gear.
- * @param {Omit<ItemProps,'onPair'|'windows'>} props - Integration and actions
+ * Its own page, a new sign-in and removal, in a menu at the card's gear.
+ *
+ * @param {Pick<ItemProps, 'item' | 'reload' | 'onSignIn'>} props - The
+ * integration and its actions
  * @returns {Markup} The gear and its menu
  */
-const Manage = ({ item, onSignIn, reload }) => {
-  const label = `Manage ${item.name}`;
-  const actions = html` <a
-      class="button small ghost"
-      href=${href(sectionPath(sectionOf(item.group)))}
-      ><${Icon} name="link" />Open ${GROUP_TITLES[item.group]}</a
+const Manage = ({ item, onSignIn, reload }) =>
+  html`<${ActionMenu} label=${`Manage ${item.name}`} icon="settings">
+    <a class="button small ghost" href=${href(integrationPath(item))}
+      ><${Icon} name="link" />Open ${item.name}</a
     >
     ${
       item.signIn && !needsSignIn(item) && item.status !== 'disabled'
@@ -250,62 +326,81 @@ const Manage = ({ item, onSignIn, reload }) => {
 };
 
 /**
- * One integration as a card: its kind, status, what uses it, and its
- * actions, the step it has left first. Its detail comes from the server, with
- * commands as code.
+ * An integration's actions in a list, the step it has left first.
  *
- * @param {ItemProps} props - The integration, its usage, a reload, the
- * sign-in and the pairing
+ * @param {Omit<ItemProps, 'windows'>} props - The integration and its actions
+ * @returns {Markup} The action row
+ */
+const ItemActions = ({ item, reload, onSignIn, onPair }) => {
+  const reason = needsReview(item) ? REVIEW_FIRST : null;
+
+  return html`<${CardActions}
+    leading=${
+      reason
+        ? null
+        : html`<${NextStep} item=${item} onPair=${onPair} />
+            ${needsSignIn(item) ? html`<${SignInAction} item=${item} onSignIn=${onSignIn} />` : null}`
+    }
+  >
+    ${reason ? html`<${CardAction} label="Manage" icon="settings" denied=${reason} />` : html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} />`}
+    ${item.group === 'agent' && isAdmin() ? html`<${CardAction} label="Models" icon="sparkles" dialog=${(/** @type {()=>void} */ close) => html`<${ProviderListSetting} setting="preferredModels" provider=${item.kind} close=${close} />`} />` : null}
+    <${CardAction}
+      label="Test"
+      icon="check"
+      denied=${reason}
+      onClick=${() => runTest(item, reload)}
+    />
+  <//>`;
+};
+
+/**
+ * An integration's actions on its own page, by name as on the other pages.
+ *
+ * @param {Omit<ItemProps, 'windows'>} props - The integration and its actions
+ * @returns {Markup} The action row
+ */
+const PageActions = ({ item, reload, onSignIn, onRemoved, step, more }) => {
+  const reason = needsReview(item) ? REVIEW_FIRST : null;
+
+  return html`<${RowActions}>
+    ${reason ? null : step}
+    ${item.group === 'agent' && isAdmin() ? html`<${ModelsAction} provider=${item.kind} />` : null}
+    <${ActionButton}
+      class="small"
+      denied=${reason}
+      onClick=${() => runTest(item, reload)}
+      >Test<//
+    >
+    <${SignInAction} item=${item} onSignIn=${onSignIn} />
+    ${more}
+    <${ActionMenu} label=${`More actions for ${item.name}`}>
+      <${RemoveAction} item=${item} reload=${reload} onRemoved=${onRemoved} />
+    <//>
+  <//>`;
+};
+
+/**
+ * One integration as a card: its kind, status, what uses it, and its
+ * actions. Its detail comes from the server, with commands as code.
+ *
+ * @param {ItemProps} props - The integration, its usage, and what its actions
+ * need
  * @returns {Markup} The card
  */
-export const IntegrationItem = ({
-  item,
-  windows,
-  reload,
-  onSignIn,
-  onPair,
-}) => {
-  const manage = sectionPath(sectionOf(item.group));
-  const blocked = needsReview(item);
-  const reason = blocked
-    ? 'Review the current terms before testing or managing this integration.'
-    : null;
-
-  return html`<${IntegrationCard}
+export const IntegrationItem = ({ item, windows, reload, ...actions }) =>
+  html`<${IntegrationCard}
     kind=${item.kind}
     group=${item.group}
     name=${item.name}
     description=${html`<${InlineCode} text=${describeIntegration(item)} />`}
-    status=${blocked && item.status !== 'disabled' ? { label: 'Needs terms review', tone: 'warn', icon: 'alert' } : integrationStatus(item.status)}
+    status=${itemStatus(item)}
   >
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
-    <p class="muted small">
-      ${item.usedBy > 0 ? `Used by ${usersText(item.users)}` : 'Not in use yet'}
-      ${item.checkedAt ? html` · checked <${Time} at=${item.checkedAt} />` : null}
-    </p>
-    ${item.group === 'agent' && html`<${AgentDefault} provider=${item.kind} />`}
+    <${UsageLine} item=${item} />
     <${TermsStatus} item=${item} reload=${reload} />
-    <${CardActions}
-      leading=${html` ${blocked ? null : html`<${NextStep} item=${item} manage=${manage} onPair=${onPair} />`}
-      ${
-        !blocked && needsSignIn(item)
-          ? html`<button
-              type="button"
-              class="small"
-              onClick=${() => onSignIn(item)}
-            >
-              <${Icon} name="login" />Sign in
-            </button>`
-          : null
-      }`}
-    >
-      ${blocked ? html`<${CardAction} label="Manage" icon="settings" denied=${reason} />` : html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} />`}
-      <${CardAction}
-        label="Test"
-        icon="check"
-        denied=${reason}
-        onClick=${() => runTest(item, reload)}
-      />
-    <//>
+    <${actions.onRemoved ? PageActions : ItemActions}
+      item=${item}
+      reload=${reload}
+      ...${actions}
+    />
   <//>`;
-};

@@ -49,6 +49,11 @@ export interface FileRemote {
   updatedAt: number;
 }
 
+/** What ssh needs to know of a server. */
+export type SshServer = Pick<FileRemote, 'id' | 'name' | 'user' | 'port'> & {
+  hostKey: Pick<HostKey, 'type' | 'key'> | null;
+};
+
 /** A remote's secrets, in memory only while one operation runs. */
 export interface RemoteCredentials {
   privateKey?: string | null;

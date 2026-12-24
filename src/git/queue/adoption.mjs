@@ -129,12 +129,16 @@ async function leftBehind(ctx, p, { base, formerKey }) {
   );
 }
 
-/** What a decision about the queue takes back in an earlier one. A pause, a new
- * grant and the choice of automatic enrollment win there by themselves.
+/** What a decision about the queue takes back in an earlier one. A pause and a
+ * new grant win there by themselves. The choice of automatic enrollment is a
+ * setting of the project now, which a choice that 0.3 stored in a queue would
+ * win over.
  * @type {Record<string,Partial<Lane>|undefined>} */
 const OVERRULED = {
   resume: { paused: false, pauseReason: undefined },
   revoke: { grant: undefined },
+  automatic: { automatic: undefined },
+  manual: { automatic: undefined },
 };
 
 /** Somebody can decide about a queue in the first seconds after an update,
@@ -235,7 +239,9 @@ export async function adoptQueues(ctx, p, base) {
       }
     }
     await dismissWorkers(ctx, stored ? [stored, ...rows] : rows, next);
-    await eventsLog.append('merge.updated');
+    await eventsLog.append('merge.updated', {
+      subject: { kind: 'project', id: p.id },
+    });
   });
 }
 

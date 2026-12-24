@@ -1,3 +1,4 @@
+import { ownBuild } from '#core/build.mjs';
 import { VERSION } from '#core/version.mjs';
 
 import { CHECK_MARKS, STATUS_LABEL_WIDTH } from '../constants.mjs';
@@ -339,9 +340,14 @@ const registerSetupAndVersion = (io, program) => {
     .description('print the version');
 
   bind(io, version, async ctx => {
-    ctx.out.result({ version: VERSION, node: process.versions.node }, data =>
-      ctx.out.line(data.version)
-    );
+    if (!ctx.out.json) {
+      ctx.out.line(VERSION);
+      return;
+    }
+
+    const build = await ownBuild();
+
+    ctx.out.result({ version: VERSION, build, node: process.versions.node });
   });
 };
 

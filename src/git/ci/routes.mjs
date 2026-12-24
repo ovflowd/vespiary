@@ -4,6 +4,7 @@ import { requireAdmin, requireAction } from '#api/auth/guard.mjs';
 import { assertMayIn } from '#api/auth/rights.mjs';
 import { visibleProject } from '#api/auth/scope.mjs';
 import { actorOf, audit, authOf, idParams, validate } from '#api/helpers.mjs';
+import { assertAsMcp } from '#api/routes/queue-links.mjs';
 import { invalid, conflict, unavailable } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
 import { fingerprint, settingsFor } from '#services/ci.mjs';
@@ -104,6 +105,7 @@ const fix = async (ctx, request, reply) => {
   const { services } = ctx;
   const p = await visibleProject(services, auth, id);
   assertMayIn(auth, 'queue', p);
+  await assertAsMcp(ctx, auth, p.id);
   const { sha } = validate(fixBody, request.body, 'body');
   const { snapshot, current } = await currentFailure(services, p, sha);
   const prompt = await evidence(ctx, p, snapshot, current).catch(() => {
@@ -121,7 +123,7 @@ const fix = async (ctx, request, reply) => {
       throw conflict('Project changed. Refresh CI before creating a fix job.');
     }
     const actor = auth.personId
-      ? { by: `person:${auth.personId}` }
+      ? { by: `person:${auth.personId}`, tokenId: auth.tokenId }
       : actorOf(request);
     const { job, approvalRef } = await enqueueFor(
       services,

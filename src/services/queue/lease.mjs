@@ -1,4 +1,5 @@
 import { GPU_LABEL, PROVIDER_IDS } from '#config/constants.mjs';
+import { notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 
@@ -11,11 +12,12 @@ import {
 import { toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { runsAgents, runsProviderJobs } from '../nodes.mjs';
-import { withPreviousReview } from '../review/context.mjs';
-import { forUpdate, sqlList, toJson } from '../utils.mjs';
+import { withPreviousReview } from '../review-context.mjs';
+import { forUpdate, fromJson, sqlList, toJson } from '../utils.mjs';
 import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
-import { avoidsNode, reviewHold } from './holds.mjs';
+import { hookProjects } from './git-hooks.mjs';
+import { reviewHold } from './holds.mjs';
 import { freeNodes } from './job-node.mjs';
 import { leaseTurns, PLACE } from './lease-turns.mjs';
 import { estimateMemory } from './memory.mjs';
@@ -95,17 +97,19 @@ const replayedLease = async (deps, { nodeId, requestId }) => {
 };
 
 /**
- * What leasing needs of the node's row: whether it drains, its capabilities
- * and its platform. Undefined for a node that never registered.
+ * What leasing needs of the node's row: whether it drains, its capabilities,
+ * its platform and its role. Undefined for a node that never registered or was
+ * removed.
  *
  * @param {QueueDeps} deps - The store
  * @param {string} nodeId - The node
  * @returns {Promise<Row | undefined>} The row
  */
 const nodeRow = ({ store }, nodeId) =>
-  store.get('SELECT draining, capabilities, platform FROM nodes WHERE id = ?', [
-    nodeId,
-  ]);
+  store.get(
+    'SELECT draining, capabilities, platform, role FROM nodes WHERE id = ?',
+    [nodeId]
+  );
 
 /**
  * Whether a node may take another job: it runs agents, is not draining and is
@@ -209,16 +213,16 @@ const gpuFull = async ({ store }, { nodeId, gpuCapacity }) => {
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
- * @param {{ now: number, skip: string[], gpuWaits: boolean, routing: boolean, order: string, offset:number }} filter - The
+ * @param {{ now: number, skip: string[], gpuWaits: boolean, hooked: string[], routing: boolean, offset:number }} filter - The
  * current time, providers the node may not take now (its platform never
- * runs them, or they are at their limit), whether GPU jobs must wait, and
- * what goes before the priority
+ * runs them, or they are at their limit), whether GPU jobs must wait, and the
+ * projects whose writing jobs it cannot run
  * @returns {Promise<Row[]>} The candidates
  */
 const findCandidates = (
   { store },
   request,
-  { now, skip, gpuWaits, routing, order, offset }
+  { now, skip, gpuWaits, hooked, routing, offset }
 ) => {
   /** @type {SqlValue[]} */
   const params = [
@@ -239,6 +243,12 @@ const findCandidates = (
   if (request.noFileProjects) {
     fileFilter = `AND project_id NOT IN (SELECT id FROM projects WHERE source_kind IN ${sqlList(FILE_REMOTE_KINDS)})`;
     params.push(...FILE_REMOTE_KINDS);
+  }
+
+  let hookFilter = '';
+  if (hooked.length > 0) {
+    hookFilter = `AND (mode <> 'rw' OR project_id NOT IN ${sqlList(hooked)})`;
+    params.push(...hooked);
   }
 
   let providerFilter = '';
@@ -265,6 +275,7 @@ const findCandidates = (
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}
        ${fileFilter}
+       ${hookFilter}
        ${providerFilter}
        ${routing ? '' : `AND ${NOT_LIMITED}`}
        ${gpuFilter}
@@ -375,7 +386,7 @@ const claimFitting = async (deps, request, routed, turns) => {
  * Claim in queue order, paging past unavailable targets without starving later jobs.
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
- * @param {{now:number,skip:string[],gpuWaits:boolean,turns:Turns}} filter - Capacity, time and whose turn it is
+ * @param {{now:number,skip:string[],gpuWaits:boolean,hooked:string[]}} filter - Capacity and time
  * @returns {Promise<Row|undefined>} Claimed job
  */
 const claimFirst = async (deps, request, filter) => {
@@ -431,42 +442,27 @@ const claimFirst = async (deps, request, filter) => {
 };
 
 /**
+ * Notes that the leasing node writes the job's final commits itself. A job
+ * leased before the update has no such note and still signs its own.
+ *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
- * @param {Row | undefined} node - The node's row
- * @returns {Promise<boolean>} Whether the node may take any job
+ * @param {Row | undefined} row - The leased job
+ * @returns {Promise<Row>} The job, with the note unless a satellite runs it
  */
-const roomFor = async (deps, request, node) => {
-  if (request.signedOnly) {
-    return false;
+const noteFinalCommits = async ({ store }, request, row) => {
+  const leased = /** @type {Row} */ (row);
+  if (request.noFileProjects || leased.mode !== 'rw') {
+    return leased;
   }
-  const room = await hasRoom(deps, request, node);
-
-  return room;
-};
-
-/**
- * Claims the first job a node with room can take.
- *
- * @param {QueueDeps} deps - Services
- * @param {LeaseRequest} request - Node
- * @param {{ node: Row | undefined, now: number }} at - The node's row and the
- * current time
- * @returns {Promise<Row | undefined>} Claimed job
- */
-const claimWithRoom = async (deps, request, { node, now }) => {
-  const full = await fullProviders(deps, request);
-  const skip = [...new Set([...platformSkips(node), ...full])];
-  const gpuWaits = await gpuFull(deps, request);
-  const turns = await leaseTurns(deps, request.nodeId);
-  const row = await claimFirst(deps, request, { now, skip, gpuWaits, turns });
-  await turns.save(row);
-  const blocked = turns.blocked();
-  if (!row && blocked) {
-    request.memoryBlocked?.(blocked);
-  }
-
-  return row;
+  const metadata = fromJson(leased.metadata, {});
+  metadata.finalCommits = { ...metadata.finalCommits, node: request.nodeId };
+  leased.metadata = toJson(metadata);
+  await store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+    leased.metadata,
+    leased.id,
+  ]);
+  return leased;
 };
 
 /**
@@ -498,12 +494,30 @@ const leaseInTx = async (deps, request) => {
 
   await recordOffer(deps, request);
   const node = await nodeRow(deps, request.nodeId);
-  const room = await roomFor(deps, request, node);
+
+  // A satellite joins before it asks, so one without a row was removed after
+  // its request was let in, and could neither renew nor settle a job.
+  if (!node && request.noFileProjects) {
+    throw notFound(`node ${request.nodeId} not found`);
+  }
+
+  const room = await hasRoom(deps, request, node);
+
+  if (!room) {
+    return null;
+  }
+
   const now = clock.now();
-  const claiming = room
-    ? claimWithRoom(deps, request, { node, now })
-    : claimSignedCandidate(deps, request, now);
-  const row = await claiming;
+  const full = await fullProviders(deps, request);
+  const skip = [...new Set([...platformSkips(node), ...full])];
+  const gpuWaits = await gpuFull(deps, request);
+  /** @type {string[]} */
+  let hooked = [];
+  if (request.noGitHooks) {
+    hooked = await hookProjects(deps, node?.role);
+  }
+
+  const row = await claimFirst(deps, request, { now, skip, gpuWaits, hooked });
 
   if (!row) {
     return null;
@@ -518,7 +532,8 @@ const leaseInTx = async (deps, request) => {
     nodeId: request.nodeId,
   });
 
-  const leased = await store.get('SELECT * FROM jobs WHERE id = ?', [row.id]);
+  const current = await store.get('SELECT * FROM jobs WHERE id = ?', [row.id]);
+  const leased = await noteFinalCommits(deps, request, current);
 
   if (request.requestId) {
     await setValue(deps, {
@@ -528,7 +543,7 @@ const leaseInTx = async (deps, request) => {
     });
   }
 
-  return toLeasedJob(/** @type {Row} */ (leased));
+  return toLeasedJob(leased);
 };
 
 /**

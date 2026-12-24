@@ -148,7 +148,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Read the audit log',
     description:
-      'Admin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. Search actor, action or target. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.',
+      'Admin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. `tokenId` is the API token it was done with. Search actor, action, target or token id. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.',
     roles: ADMIN,
     query: auditQuery,
   },
@@ -201,7 +201,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Events',
     summary: 'Follow the events',
     description:
-      'Server-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets. The stream of a person limited to some projects ends once their permissions change, and the browser reconnects under the new ones.',
+      'Server-sent events: replays the stored events after `since` (or `Last-Event-ID`), then streams new ones. `types` takes exact types or prefixes such as `job.` and `approval.`. Events carry ids, never secrets. A dashboard session also gets `data.changed`, which is not stored and has no id: something in the area it names changed, so an open page reads that again. The stream of a person limited to some projects ends once their permissions change, and the browser reconnects under the new ones.',
     roles: READ,
     projects: 'scoped',
     query: streamQuery,
@@ -224,6 +224,18 @@ export const STATUS_OPERATIONS = [
       'Closes the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert.',
     roles: ADMIN,
     body: dismissBody,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/live`,
+    id: 'openLiveSocket',
+    tag: 'Events',
+    summary: "Open the dashboard's live socket",
+    description:
+      "The dashboard's own, and it changes without notice: scripts follow `GET /events` and the other streams instead. A WebSocket upgrade of this path carries the live streams of one browser tab. It needs an `Origin` from `dashboard.origins`, though it is a GET. A plain request only answers whether the page may open it.",
+    roles: READ,
+    sessionOnly: true,
+    status: 204,
   },
   {
     method: 'GET',

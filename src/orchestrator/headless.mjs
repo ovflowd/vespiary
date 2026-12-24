@@ -1,11 +1,14 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { KeyMask } from '#core/key-mask.mjs';
 import { inputFailureCode, npmEnv } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { withoutGroupWrite } from '#core/umask.mjs';
+import { REAP_POLL_MS } from '#executor/constants.mjs';
+import { groupAlive, processExists, signalGroup } from '#executor/proc.mjs';
 import { environmentKeys, loginKeys } from '#providers/job-keys.mjs';
 import { refusedSignIn } from '#providers/sign-in-refusal.mjs';
 import {
@@ -14,13 +17,14 @@ import {
   readWrittenWindows,
 } from '#providers/usage-windows.mjs';
 import { createUsageAccumulator, usageSince } from '#providers/usage.mjs';
+import { maskPane } from '#web/lib/pane-lines.mjs';
 
 import {
   KILL_GRACE_MS,
+  OUTPUT_GRACE_MS,
   OUTPUT_TAIL_LINES,
   STDERR_TAIL_CHARS,
 } from './constants.mjs';
-import { endAlerts } from './start-backoff.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
 /**
@@ -32,7 +36,14 @@ import { endAlerts } from './start-backoff.mjs';
  *   UsageEntry,
  * } from '#providers/types.d.ts'
  */
-/** @import { SavedSession, Spawner, TurnResult } from './types.d.ts' */
+/**
+ * @import {
+ *   OrchestratorStatus,
+ *   SavedSession,
+ *   Spawner,
+ *   TurnResult,
+ * } from './types.d.ts'
+ */
 
 /**
  * @typedef {object} TurnState
@@ -40,21 +51,63 @@ import { endAlerts } from './start-backoff.mjs';
  * reported so far
  * @property {string[]} text - The assistant's text and tool calls, one entry
  * each
+ * @property {boolean} inChunks - The last entry of `text` is a message still
+ * arriving in chunks
  * @property {string | null} sessionId - The session the provider reported
  * @property {string | null} error - Why the turn failed, once known
  * @property {boolean} completed - Saw the provider's final success event
  * @property {string | null} providerError - An error from the output stream
  * @property {import('#providers/sign-in-refusal.mjs').Said} said - The same,
  * by what kind of event said it
+ * @property {string} [inputCode] - Why the prompt could not be written
  * @property {NodeJS.Signals | null} signal - Signal that ended the child
  * @property {string} stderr - The end of the provider's stderr, longer than
  * what is used of it until its keys are masked
  * @property {ObservedWindow[]} windows - The usage windows reported so far
+ * @property {boolean} leftover - It gave up waiting for a command the CLI
+ * started
  */
 
 /**
+ * Adds an entry to the turn's text. A chunk continues the last entry when
+ * that is made of chunks too, because entries are joined with a newline.
+ *
+ * @param {TurnState} turn - The turn, updated in place
+ * @param {string} text - The text
+ * @param {boolean} [chunk] - It is a piece of a longer message
+ * @returns {void}
+ */
+const addText = (turn, text, chunk = false) => {
+  const start = chunk && turn.inChunks ? turn.text.pop() : '';
+  turn.text.push(`${start}${text}`);
+  turn.inChunks = chunk;
+};
+
+/**
+ * The end of the turn's text.
+ *
+ * @param {TurnState} turn - The turn
+ * @returns {string} Its last entries, one per line
+ */
+const textOf = turn => turn.text.slice(-OUTPUT_TAIL_LINES).join('\n');
+
+/**
+ * The text of a turn that still runs, without the last word of a message that
+ * arrives in chunks: masking does not recognise half a secret.
+ *
+ * @param {TurnState} turn - The turn
+ * @returns {string} The end of its text so far
+ */
+const textSoFar = turn => {
+  const text = textOf(turn);
+
+  return turn.inChunks ? (/^.*\s/su.exec(text)?.[0] ?? '') : text;
+};
+
+/**
  * Keeps what a failed event says, and whether the CLI itself or a result that
- * can quote others says it.
+ * can quote others says it. Copilot gives the reason in an error event, then
+ * ends with a failed result that has none.
  *
  * @param {TurnState} turn - The turn, updated in place
  * @param {ProviderEvent} event - The event
@@ -62,7 +115,8 @@ import { endAlerts } from './start-backoff.mjs';
 const noteFailure = (turn, { type, message, text }) => {
   const own = type === 'error';
   const said = own ? message : text;
-  turn.providerError = said?.trim() || 'the turn ended in an error';
+  turn.providerError =
+    said?.trim() || turn.providerError || 'the turn ended in an error';
   Object.assign(
     turn.said,
     own ? { error: said } : { isError: true, resultText: said }
@@ -79,6 +133,8 @@ const noteFailure = (turn, { type, message, text }) => {
 const applyEvent = (turn, event) => {
   if (event.usage) {
     turn.usage.add(event.usage);
+    // Usage comes once per response, so the next chunk is another message.
+    turn.inChunks = false;
   }
 
   if (event.sessionId) {
@@ -93,11 +149,11 @@ const applyEvent = (turn, event) => {
   }
 
   if (event.type === 'text' && event.text) {
-    turn.text.push(event.text);
+    addText(turn, event.text, event.chunk);
   }
 
   if (event.type === 'tool' && event.name) {
-    turn.text.push(`[tool ${event.name}]`);
+    addText(turn, `[tool ${event.name}]`);
   }
 
   if (event.type === 'error' || event.isError) {
@@ -134,48 +190,107 @@ const collectOutput = (child, turn, parseLine) => {
 };
 
 /**
- * A rejected signal must leave escalation and the close listener in place.
- * @param {ChildProcess} child - The running provider
- * @param {NodeJS.Signals} signal - The termination signal
+ * Whether the CLI exited, which frees its pid for another process.
+ *
+ * @param {ChildProcess} child - The provider's process
+ * @returns {boolean} False while it runs, or when it never started
  */
-const signalChild = (child, signal) => {
-  try {
-    child.kill(signal);
-  } catch (error) {
-    child.emit('error', error);
+const hasExited = child => child.exitCode !== null || child.signalCode !== null;
+
+/**
+ * Whether the CLI's process group exists, zombies included. The system does
+ * not reuse the pid of a CLI that exited while its group has members, so a
+ * process with that pid means the group is gone and the pid is someone else's.
+ *
+ * @param {ChildProcess} child - The provider's process, a group leader
+ * @returns {boolean} True while the group exists
+ */
+const groupExists = child => {
+  const { pid } = child;
+  if (!pid || (hasExited(child) && processExists(pid))) {
+    return false;
+  }
+
+  return processExists(-pid);
+};
+
+/**
+ * Whether a command of the CLI still runs in its process group.
+ *
+ * @param {ChildProcess} child - The provider's process, which exited
+ * @returns {Promise<boolean>} True while one runs
+ */
+const commandsRun = async child => {
+  if (!child.pid || !groupExists(child)) {
+    return false;
+  }
+
+  return groupAlive(child.pid);
+};
+
+/**
+ * Signals the CLI and every command in its process group.
+ *
+ * @param {ChildProcess} child - The provider's process, a group leader
+ * @param {NodeJS.Signals} signal - The termination signal
+ * @returns {void}
+ */
+const signalTurn = (child, signal) => {
+  if (groupExists(child)) {
+    signalGroup(child.pid, signal);
   }
 };
 
 /**
- * Stops the child when the turn runs too long or is aborted: SIGTERM, then
- * SIGKILL after a grace period.
+ * Stops the process group when the turn runs too long or is aborted: SIGTERM,
+ * then SIGKILL after a grace period. A command that holds the output of a CLI
+ * that exited or was killed cannot keep the turn open for long.
  *
  * @param {ChildProcess} child - The provider's process
  * @param {TurnState} turn - The turn, whose error says why it stopped
  * @param {{ timeoutMs: number, signal?: AbortSignal, onUncertain?: (pid?: number) => void }} limits - The turn's time
  * limit and abort signal
- * @returns {() => void} Stops watching
+ * @returns {() => Promise<void>} Waits for the commands of a stopped turn, then
+ * stops watching
  */
 const enforceLimits = (child, turn, { timeoutMs, signal, onUncertain }) => {
   /** @type {NodeJS.Timeout | undefined} */
-  let escalation;
+  let next;
+  let stopped = false;
+  let killed = false;
   const timeout = AbortSignal.timeout(timeoutMs);
   const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  /** Closes the output, so the turn ends without the command that holds it. */
+  const giveUp = () => {
+    turn.leftover = true;
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  };
+  /** Bounds the wait once the CLI exited and no signal is due any more. */
+  const drain = () => {
+    if (hasExited(child) && (killed || !stopped)) {
+      next = setTimeout(giveUp, OUTPUT_GRACE_MS).unref();
+    }
+  };
+  child.once('exit', drain);
   /**
    * Records why the turn stopped and kills it.
    *
    * @returns {void}
    */
   const onStop = () => {
+    clearTimeout(next);
+    stopped = true;
     turn.error = timeout.aborted
       ? `turn timed out after ${Math.round(timeoutMs / 60_000)} min`
       : 'turn aborted';
     onUncertain?.(child.pid);
-    signalChild(child, 'SIGTERM');
-    escalation = setTimeout(
-      () => signalChild(child, 'SIGKILL'),
-      KILL_GRACE_MS
-    ).unref();
+    signalTurn(child, 'SIGTERM');
+    next = setTimeout(() => {
+      signalTurn(child, 'SIGKILL');
+      killed = true;
+      drain();
+    }, KILL_GRACE_MS).unref();
   };
   if (stop.aborted) {
     onStop();
@@ -183,8 +298,16 @@ const enforceLimits = (child, turn, { timeoutMs, signal, onUncertain }) => {
     stop.addEventListener('abort', onStop, { once: true });
   }
 
-  return () => {
-    clearTimeout(escalation);
+  return async () => {
+    if (stopped) {
+      // A command that does not hold the CLI's output can outlive its close.
+      let running = await commandsRun(child);
+      while (running && !turn.leftover) {
+        await sleep(REAP_POLL_MS);
+        running = await commandsRun(child);
+      }
+    }
+    clearTimeout(next);
     stop.removeEventListener('abort', onStop);
   };
 };
@@ -200,7 +323,7 @@ const enforceLimits = (child, turn, { timeoutMs, signal, onUncertain }) => {
  * or was killed by a signal
  */
 const exited = async (child, turn, { command, env }, { cwd, onUncertain }) => {
-  // A failed kill can emit error while the child is still running.
+  // An error alone does not confirm that the child is gone.
   child.on('error', error => {
     onUncertain?.(child.pid);
     turn.error = cliMissing(
@@ -295,12 +418,67 @@ const spawnTurn = (spawner, invocation, cwd, onSubmit) => {
   const child = spawner(...line, {
     cwd,
     env: npmEnv(invocation.env),
+    detached: true,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   if (child.pid !== undefined) {
     onSubmit?.();
   }
   return child;
+};
+
+/**
+ * Hands the prompt to the CLI.
+ *
+ * @param {ChildProcess} child - The provider's process
+ * @param {TurnState} turn - The turn, which keeps why it could not be written
+ * @param {'prompt' | 'ignore'} stdin - What the CLI reads
+ * @param {string} prompt - The turn's prompt
+ * @returns {void}
+ */
+const sendPrompt = (child, turn, stdin, prompt) => {
+  child.stdin?.on('error', error => {
+    if (stdin === 'prompt') {
+      turn.inputCode = inputFailureCode(error);
+    }
+  });
+  child.stdin?.end(stdin === 'prompt' ? prompt : undefined);
+};
+
+/**
+ * @returns {TurnState} A turn that has said nothing yet
+ */
+const newTurn = () => ({
+  usage: createUsageAccumulator(),
+  text: [],
+  inChunks: false,
+  sessionId: null,
+  error: null,
+  completed: false,
+  providerError: null,
+  said: {},
+  signal: null,
+  stderr: '',
+  windows: [],
+  leftover: false,
+});
+
+/**
+ * Lets the console show a turn's text while it runs, without the keys known
+ * at its start. A login renewed meanwhile is hidden once the turn ends.
+ *
+ * @param {import('./headless-console.mjs').HeadlessConsole | undefined} shownOn
+ * - The console, if the turn has one
+ * @param {TurnState} turn - The turn
+ * @param {Record<string, string>} env - The provider's environment
+ * @param {Promise<string[]>} login - The tokens of its login from the start
+ * @returns {Promise<void>} Settles once those tokens are hidden too
+ */
+const showLive = async (shownOn, turn, env, login) => {
+  const live = new KeyMask(environmentKeys(env));
+  shownOn?.follow(() => live.mask(textSoFar(turn)));
+  const keys = await login;
+  live.add(keys);
 };
 
 /**
@@ -327,6 +505,8 @@ const spawnTurn = (spawner, invocation, cwd, onSubmit) => {
  * @param {(pid?: number) => void} [options.onUncertain] - Child termination is unconfirmed
  * @param {Spawner} [options.spawn] - Starts the process, for tests
  * @param {() => void} [options.onSubmit] - Records provider dispatch
+ * @param {import('./headless-console.mjs').HeadlessConsole} [options.console]
+ * - Shows the turn's text, while it runs and after
  * @returns {Promise<TurnResult>} What the turn produced
  */
 export const runHeadlessTurn = async ({
@@ -341,54 +521,40 @@ export const runHeadlessTurn = async ({
   spawn: spawner = spawn,
   onUncertain,
   onSubmit,
+  console: shownOn,
 }) => {
   const child = spawnTurn(spawner, { ...invocation, isolated }, cwd, onSubmit);
-  /** @type {TurnState} */
-  const turn = {
-    usage: createUsageAccumulator(),
-    text: [],
-    sessionId: null,
-    error: null,
-    completed: false,
-    providerError: null,
-    said: {},
-    signal: null,
-    stderr: '',
-    windows: [],
-  };
+  const turn = newTurn();
   const login = loginKeys(invocation.env, adapter);
+  const shown = showLive(shownOn, turn, invocation.env, login);
   const exit = exited(child, turn, invocation, { cwd, onUncertain });
   const limits = { timeoutMs, signal, onUncertain };
   const release = enforceLimits(child, turn, limits);
   collectOutput(child, turn, parseLine);
-  /** @type {string | undefined} */
-  let inputCode;
-  child.stdin?.on('error', error => {
-    if (invocation.stdin === 'prompt') {
-      inputCode = inputFailureCode(error);
-    }
-  });
-  child.stdin?.end(invocation.stdin === 'prompt' ? prompt : undefined);
+  sendPrompt(child, turn, invocation.stdin, prompt);
   const exitCode = await exit;
-  release();
+  await release();
   const written = await readWrittenWindows(adapter ?? null, invocation.env);
 
   if (cliMissing({ code: exitCode }, invocation.command, invocation.env, cwd)) {
     turn.error = missingCliMessage(invocation.command);
   }
+  await shown;
   await hideKeys(turn, invocation.env, adapter, login);
-  const error = turnError(turn, exitCode, inputCode);
+  shownOn?.keep(textOf(turn));
+  const error = turnError(turn, exitCode, turn.inputCode);
   return {
     exitCode,
     completed: turn.completed && error === null,
     sessionId: turn.sessionId,
     usage: turn.usage.result(),
-    text: turn.text.slice(-OUTPUT_TAIL_LINES).join('\n'),
+    text: textOf(turn),
     error: error
-      ? scrubText(error, Infinity, invocation.env?.VESPIARY_TOKEN)
+      ? maskPane(scrubText(error, Infinity, invocation.env?.VESPIARY_TOKEN))
       : null,
-    signedOut: signedOut(turn, adapter?.id ?? '', inputCode),
+    signedOut: signedOut(turn, adapter?.id ?? '', turn.inputCode),
     windows: newestWindows(turn.windows, written),
+    leftover: turn.leftover,
   };
 };
 
@@ -415,90 +581,13 @@ export const turnUsage = (result, resumedId, saved) => {
 };
 
 /**
- * The prompt of a turn woken by events.
+ * What the orchestrator's status says about its headless turns.
  *
- * @param {string[]} lines - What changed, one line each
- * @returns {string} The prompt
+ * @param {import('./headless-driver.mjs').HeadlessDriver} driver - The driver
+ * @returns {Pick<OrchestratorStatus, 'turnStartedAt' | 'lastTurn'>} The running
+ * turn and the last one, each only when there is one
  */
-export const wakePrompt = lines =>
-  [
-    'Vespiary woke you because something changed:',
-    ...lines.map(line => `- ${line}`),
-    'Handle it within your loop (requests, finished jobs, approvals, the queue and your board), then end the turn.',
-  ].join('\n');
-
-/**
- * Ends the alert about a child that would not stop once it is gone.
- * @param {Promise<TurnResult | null>} turn - The turn it runs
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
- * @param {string} kind - The alert's kind
- */
-const endOnExit = async (turn, runtime, kind) => {
-  try {
-    await turn;
-    await endAlerts(runtime, kind, 'The old session ended');
-  } catch (err) {
-    runtime.log.warn({ err }, 'could not end the alert');
-  }
-};
-
-/** Tracks a single turn until close, even after its caller stops waiting. */
-export class HeadlessTermination {
-  controller = new AbortController();
-
-  /** @type {number | undefined} */
-  #pid;
-
-  uncertain = false;
-
-  /** @type {string | null} */
-  error = null;
-
-  /** @param {boolean} running - Whether a turn is preparing or running */
-  halt(running) {
-    if (running) {
-      this.uncertain = true;
-      this.controller.abort();
-    }
-  }
-
-  /** @param {number} [pid] - Child whose exit is unconfirmed */
-  mark = pid => {
-    this.#pid = pid;
-    this.uncertain = true;
-  };
-
-  /**
-   * Bound the caller's wait without resolving the underlying turn.
-   * @param {Promise<TurnResult | null> | null} turn - The running turn
-   * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
-   * @returns {Promise<boolean>} Whether the turn ended before the deadline
-   */
-  async wait(turn, runtime) {
-    if (!turn || this.error) {
-      return !turn;
-    }
-    const since = new Date(runtime.clock.now()).toISOString().slice(11, 16);
-    this.uncertain = true;
-    this.error = `old session not confirmed dead since ${since} UTC`;
-    const deadline = Promise.withResolvers();
-    const timer = setTimeout(() => deadline.resolve(false), 30_000);
-    try {
-      const stopped = await Promise.race([
-        turn.then(() => true),
-        deadline.promise,
-      ]);
-      if (stopped) {
-        return true;
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-    const target = this.#pid ? `pid ${this.#pid}` : 'headless process';
-    this.error = `termination failed: ${target} still alive. ${this.error}. Confirm the process is gone, then run vespiary orchestrator restart.`;
-    const kind = 'orchestrator.termination_failed';
-    await runtime.alert(kind, 'warn', this.error);
-    void endOnExit(turn, runtime, kind);
-    return false;
-  }
-}
+export const turnStatus = ({ lastTurn, termination: { startedAt } }) => ({
+  ...(startedAt !== null && { turnStartedAt: startedAt }),
+  ...(lastTurn && { lastTurn }),
+});

@@ -127,7 +127,16 @@ describe('git signing keys', () => {
       { code: 'E_FORBIDDEN' },
       'a queued job is not running yet'
     );
-    const leased = await t.services.queue.lease({ nodeId: 'n1' });
+    await t.services.nodes.register({
+      id: 'n1',
+      name: 'n1',
+      role: 'satellite',
+      version: '1',
+    });
+    const leased = await t.services.queue.lease({
+      nodeId: 'n1',
+      noFileProjects: true,
+    });
     assert.equal(leased?.id, job.id);
     await assert.rejects(
       signForJob(
@@ -161,7 +170,43 @@ describe('git signing keys', () => {
     assert.equal(audit.length, 1);
   });
 
-  it("lends the primary's signer only to candidates of the merge queue, for a commit it prepared", async test => {
+  it('refuses a job whose commits Vespiary writes, but not one leased before the update', async () => {
+    await using t = await createTestServices();
+    const pair = await generateSshKey(tools, 'bot@example.com');
+    await t.services.projects.create({
+      name: 'web',
+      sourceKind: 'git',
+      source: 'https://github.com/acme/web',
+    });
+    await t.services.git.createProfile({
+      name: 'bot',
+      userName: 'Bot',
+      userEmail: 'bot@example.com',
+      signing: 'ssh',
+      secret: pair.privateKey,
+      publicKey: pair.publicKey,
+      isDefault: true,
+    });
+    const { id } = await t.services.queue.enqueue(
+      { project: 'web', title: 'x', prompt: 'y', provider: 'claude' },
+      { by: 'test' }
+    );
+    await t.services.queue.lease({ nodeId: 'n1' });
+    const sign = () =>
+      signForJob(
+        { services: t.services },
+        { jobId: id, format: 'ssh', data: Buffer.from('tree 0\n') }
+      );
+    await assert.rejects(sign(), {
+      code: 'E_FORBIDDEN',
+      message: `Vespiary signs the commits of job ${id} itself`,
+    });
+    await t.store.run("UPDATE jobs SET metadata = '{}' WHERE id = ?", [id]);
+    const { signature } = await sign();
+    assert.match(signature, /SSH SIGNATURE/);
+  });
+
+  it("lends the primary's signer only to candidates of the merge queue", async test => {
     await using t = await createTestServices();
     const { home } = t.paths;
     const key = await ensureSigningKey({
@@ -176,8 +221,14 @@ describe('git signing keys', () => {
       sourceKind: 'git',
       source: 'https://github.com/acme/web',
     });
-    await t.services.git.createProfile({
-      name: 'bot',
+    await t.services.nodes.register({
+      id: 'n1',
+      name: 'n1',
+      role: 'satellite',
+      version: '1',
+    });
+    const other = await generateSshKey(tools, 'other');
+    const profile = /** @type {const} */ ({
       userName: 'Bot',
       userEmail: 'bot@example.com',
       signing: 'signer',
@@ -199,7 +250,11 @@ describe('git signing keys', () => {
         { project: 'web', title: 'x', prompt: 'y', metadata },
         { by }
       );
-      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      // Where Vespiary writes the final commits, no job gets a signature.
+      const leased = await t.services.queue.lease({
+        nodeId: 'n1',
+        noFileProjects: true,
+      });
       return signForJob(
         { services: t.services, clock: t.clock },
         {

@@ -5,7 +5,7 @@ import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
-import { refToId } from './secrets.mjs';
+import { decrypt, refToId } from './secrets.mjs';
 import {
   bindOperations,
   forUpdate,
@@ -27,7 +27,7 @@ const remoteName = z
 
 // A DNS name, IPv4 or IPv6 literal. Never starting with '-', which ssh and
 // smbclient could read as an option.
-const host = z
+export const host = z
   .string()
   .min(1)
   .max(253)
@@ -36,7 +36,7 @@ const host = z
     'not a host name or address'
   );
 
-const user = z
+export const user = z
   .string()
   .min(1)
   .max(128)
@@ -367,12 +367,10 @@ const update = async (deps, idOrName, patch) => {
     // The stored credential must never reach a server it was not entered for.
     if (!credentials && movesServer(data, current)) {
       const needed =
-        current.kind === 'smb'
-          ? 'password again (API: password, CLI: --password -)'
-          : 'private key or password again (API: privateKey or password, CLI: --key @file or --password -)';
+        current.kind === 'smb' ? 'password' : 'private key or password';
 
       throw invalid(
-        `file remote ${current.name}: enter its ${needed} to use it with a new host or port`
+        `file remote ${current.name}: enter its ${needed} again to use it with a new host or port`
       );
     }
 
@@ -431,17 +429,34 @@ const pin = async (deps, idOrName, { key, by }) => {
 };
 
 /**
- * In-process only: a remote's private key or password.
+ * In-process only: a remote with its private key or password. One statement
+ * reads both, or a move in between would pair the old server with the new
+ * server's credential.
  *
- * @param {FileRemotesDeps} deps - The store and secrets
+ * @param {FileRemotesDeps} deps - The store and master key
  * @param {string} idOrName - The id or name
- * @returns {Promise<RemoteCredentials>} Its credentials
+ * @returns {Promise<{ remote: FileRemote, credentials: RemoteCredentials }>}
+ * The remote and its credentials
  */
-const revealCredentials = async (deps, idOrName) => {
-  const row = await getRow(deps, idOrName);
-  const text = await deps.secretsService.resolve(row.secret_ref ?? null);
+const getWithCredentials = async (deps, idOrName) => {
+  const row = await deps.store.get(
+    `SELECT r.*, s.id AS secret_id, s.nonce, s.ciphertext, s.tag
+     FROM file_remotes r LEFT JOIN secrets s ON r.secret_ref = 'secret:' || s.id
+     WHERE r.id = ? OR r.name = ?`,
+    [idOrName, idOrName]
+  );
 
-  return fromJson(text, {});
+  if (!row) {
+    throw notFound(`file remote ${idOrName} not found`);
+  }
+
+  if (!row.secret_id) {
+    throw notFound(`file remote ${row.name}: its credential is missing`);
+  }
+
+  const text = decrypt(deps, { ...row, id: row.secret_id }).toString('utf8');
+
+  return { remote: toRemote(row), credentials: fromJson(text, {}) };
 };
 
 /**
@@ -510,7 +525,7 @@ export const createFileRemotesService = deps =>
     create,
     update,
     pin,
-    revealCredentials,
+    getWithCredentials,
     usedBy,
     remove,
   });

@@ -6,6 +6,11 @@ import { ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  useCatalog,
+  useModelLibrary,
+  useUpdates,
+} from '../../lib/resources.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location } from '../../lib/router.mjs';
 import { Activity } from './activity.mjs';
@@ -81,9 +86,7 @@ export const Controls = ({ nodes, activity }) => {
 /** Share health data across the tabs and installed inventory. */
 export function useInventory() {
   const list = useIntegrations(null);
-  const reports = useResource(signal => api.get('/updates', { signal }), [], {
-    events: ['node.*'],
-  });
+  const reports = useUpdates();
   return { list, reports };
 }
 
@@ -92,11 +95,7 @@ export function Store({ marketplace, list, reports }) {
   const owner = isAdmin();
   const query = location.value.query;
 
-  const catalog = useResource(
-    signal =>
-      owner ? api.get('/mcp-servers', { signal }) : Promise.resolve({}),
-    [owner]
-  );
+  const catalog = useCatalog(owner);
   const { answer: models, nodes } = useModelInventory();
   const { families, kinds } = useOffers(marketplace);
   const data = catalog.data ?? {};
@@ -169,13 +168,7 @@ function available({ kinds, items, nodes, query, families, data, pins }) {
 
 /** @param {boolean} [marketplace] - Load discovery metadata */
 function useOffers(marketplace) {
-  const families = useResource(
-    signal =>
-      marketplace
-        ? api.get('/models/catalogue', { signal })
-        : Promise.resolve({}),
-    [marketplace]
-  );
+  const families = useModelLibrary(Boolean(marketplace));
   const kinds = useResource(
     signal =>
       marketplace
@@ -203,7 +196,8 @@ function Inventory({
 
   const pools = useResource(
     signal => (owner ? api.get('/runners', { signal }) : Promise.resolve({})),
-    [owner]
+    [owner],
+    { events: ['runner.updated'] }
   );
   const updates = reports.data?.nodes ?? [];
   const known = inventoryNodes(nodes, updates);

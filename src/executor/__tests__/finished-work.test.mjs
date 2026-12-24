@@ -323,9 +323,12 @@ const signedRun = async (t, prepare) => {
   const key = await ensureSigningKey({ keyDir: keys, comment: 'test' });
   const socket = socketPath(h.paths.home, 'sign.sock');
   const signer = await serveSigner({ socket, keyFile: key.keyFile });
-  cleanup.defer(() => signer.close());
-  const executor = h.executor();
-  cleanup.defer(() => executor.stop());
+  const executor = h.executor({ retryMs: 1 });
+  t.after(async () => {
+    await executor.stop();
+    await signer.close();
+    await h.cleanup();
+  });
   await h.services.settings.update('executor', {
     gitUser: { name: 'Ada', email: 'ada@example.com' },
     signing: { enabled: true, socket, publicKey: key.publicKey },
@@ -460,6 +463,7 @@ for (const prepare of [undefined, checkRepair]) {
     assert.ok(
       job.error?.startsWith('The work is finished but could not be signed: ')
     );
+    assert.doesNotMatch(job.error ?? '', /could not sign/);
     assert.ok(job.error?.includes(ref), job.error ?? '');
     assert.equal(git(repo, ['show', `${ref}:work.txt`]), 'work');
     assert.equal(git(repo, ['rev-parse', `vespiary/${id}`]), start);

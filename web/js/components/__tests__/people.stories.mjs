@@ -1,9 +1,11 @@
-import { expect, spyOn, waitFor, within } from 'storybook/test';
+import { expect, mocked, spyOn, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
 import { MessagingPage } from '../../pages/messaging.mjs';
+import { ConfirmHost } from '../dialog.mjs';
+import { PersonGit } from '../people/git.mjs';
 import { ProfileIdentities } from '../people/identities.mjs';
 import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
 
@@ -20,7 +22,7 @@ const person = {
 export default {
   title: 'Pages/People',
   component: MessagingPage,
-  subcomponents: { ProfileIdentities },
+  subcomponents: { ProfileIdentities, PersonGit },
 };
 
 /**
@@ -59,6 +61,74 @@ const showPeople = (query, platforms = [], count = 0) => {
     get.mockRestore();
     post.mockRestore();
   };
+};
+
+/**
+ * What an owner sees of the Git accounts somebody else connected.
+ *
+ * @type {StoryObj<typeof MessagingPage>}
+ */
+export const OwnGitAccounts = {
+  beforeEach: () => {
+    const previous = location.value;
+    const other = { ...person, id: 'person_other', roles: ['member'] };
+    location.value = {
+      path: '/people',
+      query: new URLSearchParams(`person=${other.id}`),
+    };
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === `/people/${other.id}`
+        ? {
+            ...other,
+            git: [
+              { id: 'ga_1', host: 'github.com', login: 'raekim' },
+              { id: 'ga_2', host: 'git.example.com', login: null },
+            ],
+          }
+        : {
+            people: [other],
+            channels: [{ platform: 'telegram' }],
+            passkeys: [],
+            invites: [],
+          }
+    );
+    const del = spyOn(api, 'del').mockResolvedValue(null);
+    return () => {
+      location.value = previous;
+      get.mockRestore();
+      del.mockRestore();
+    };
+  },
+  render: () => html`<${MessagingPage} /><${ConfirmHost} />`,
+  play: async ({ canvas, userEvent }) => {
+    const list = await canvas.findByRole('region', {
+      name: 'Git accounts of Rae Kim',
+    });
+    await expect(list).toHaveTextContent('raekim');
+    await userEvent.click(
+      within(list).getByRole('button', {
+        name: 'Remove the github.com account of Rae Kim',
+      })
+    );
+    const dialog = await canvas.findByRole('alertdialog');
+    await expect(dialog).toHaveTextContent('Only Rae Kim can connect it again');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Remove' })
+    );
+    await waitFor(() =>
+      expect(api.del).toHaveBeenCalledWith('/people/person_other/git/ga_1')
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: /^Remove person/ })
+    );
+    const removal = await canvas.findByRole('alertdialog');
+    await expect(removal).toHaveTextContent(
+      'deletes the Git accounts they connected'
+    );
+    await userEvent.click(
+      within(removal).getByRole('button', { name: 'Cancel' })
+    );
+  },
 };
 
 /** @type {StoryObj<typeof MessagingPage>} */
@@ -115,6 +185,166 @@ export const Directory = {
     await canvas.findByText('No matching people');
     await userEvent.clear(search);
     await canvas.findByRole('link', { name: person.name });
+  },
+};
+
+/**
+ * Changes the person in their dialog. Saving reads the session again, which
+ * the stub ends, so a story saves once.
+ *
+ * @param {Parameters<NonNullable<StoryObj<typeof MessagingPage>['play']>>[0]} context - The story
+ * @param {(dialog: ReturnType<typeof within>) => Promise<void>} change - What
+ * to do in the dialog
+ * @returns {Promise<any>} The body that was sent
+ */
+const edit = async ({ canvas, userEvent }, change) => {
+  const button = await canvas.findByRole('button', {
+    name: `Edit person ${person.name}`,
+  });
+  await userEvent.click(button);
+  const dialog = await canvas.findByRole('dialog', {
+    name: `Edit ${person.name}`,
+  });
+  const form = within(dialog);
+  await change(form);
+  await userEvent.click(form.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledOnce());
+  return mocked(api.patch).mock.calls[0]?.[1];
+};
+
+/**
+ * Shows the person's page, where an edit is saved to nowhere.
+ *
+ * @returns {() => void} Restores the route and API
+ */
+const showEdited = () => {
+  const restore = showPeople(`person=${person.id}`);
+  const patch = spyOn(api, 'patch').mockResolvedValue(person);
+  return () => {
+    restore();
+    patch.mockRestore();
+  };
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const EditedName = {
+  beforeEach: showEdited,
+  render: Directory.render,
+  play: async context => {
+    const sent = await edit(context, form =>
+      context.userEvent.type(form.getByLabelText(/^Name/), ' Jr')
+    );
+    await expect(sent.name).toBe(`${person.name} Jr`);
+    // Sent back, the roles would replace groups this form does not show.
+    await expect(sent).not.toHaveProperty('roles');
+    await expect(sent).not.toHaveProperty('permissions');
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const EditedRoles = {
+  beforeEach: showEdited,
+  render: Directory.render,
+  play: async context => {
+    const sent = await edit(context, form =>
+      context.userEvent.click(form.getByRole('checkbox', { name: /^Approver/ }))
+    );
+    await expect(sent.roles).toEqual(['owner', 'approver']);
+    await expect(sent).not.toHaveProperty('permissions');
+  },
+};
+
+/** Reads everywhere, and works in one project. */
+const inGroups = {
+  ...person,
+  roles: ['observer'],
+  permissions: {
+    actions: ['ask'],
+    projects: null,
+    chats: ['dm', 'group'],
+    channels: null,
+  },
+  groups: [
+    { group: 'read', name: 'Read', permissions: ['ask'], projects: null },
+    {
+      group: 'gr_ops',
+      name: 'Ops',
+      permissions: ['approve', 'queue'],
+      projects: ['p_web'],
+      projectNames: ['web'],
+    },
+  ],
+};
+
+/**
+ * Shows the page of somebody in groups, where an edit is saved to nowhere.
+ *
+ * @param {any} member - The person
+ * @returns {() => void} Restores the route and API
+ */
+const showInGroups = member => {
+  const restore = showEdited();
+  mocked(api.get).mockResolvedValue({
+    people: [member],
+    channels: [],
+    passkeys: [],
+    invites: [],
+  });
+  return restore;
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const EditedChats = {
+  beforeEach: () => showInGroups(inGroups),
+  render: Directory.render,
+  play: async context => {
+    await context.canvas.findByText(
+      'Can ask questions in every project; decide approvals and steer the queue for the project web.'
+    );
+    const sent = await edit(context, form =>
+      context.userEvent.click(form.getByRole('checkbox', { name: /^Groups/ }))
+    );
+    // The list this form shows is not all they may do, and must not become it.
+    await expect(sent.permissions).toEqual({ chats: ['dm'], channels: null });
+    await expect(sent).not.toHaveProperty('roles');
+  },
+};
+
+/** Reads one project only. */
+const limited = {
+  ...inGroups,
+  permissions: { ...inGroups.permissions, projects: ['p_web'] },
+  groups: [
+    {
+      group: 'read',
+      name: 'Read',
+      permissions: ['ask'],
+      projects: ['p_web'],
+      projectNames: ['web'],
+    },
+  ],
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const RoleForLimitedPerson = {
+  beforeEach: () => showInGroups(limited),
+  render: Directory.render,
+  play: async context => {
+    const sent = await edit(context, async form => {
+      const projects = within(
+        form.getByRole('list', { name: 'Only these projects' })
+      );
+      await expect(projects.getByText('web')).toBeVisible();
+      await expect(
+        projects.getByRole('button', { name: 'Remove web' })
+      ).toBeVisible();
+      await context.userEvent.click(
+        form.getByRole('checkbox', { name: /^Member/ })
+      );
+    });
+    await expect(sent.roles).toEqual(['observer', 'member']);
+    // Alone, the roles would count in every project.
+    await expect(sent.permissions).toEqual(limited.permissions);
   },
 };
 
@@ -213,10 +443,10 @@ export const EditPerson = {
   render: Directory.render,
   play: async ({ canvas, userEvent }) => {
     const patch = spyOn(api, 'patch').mockResolvedValue(person);
-    const edit = await canvas.findByRole('button', {
+    const button = await canvas.findByRole('button', {
       name: `Edit person ${person.name}`,
     });
-    await userEvent.click(edit);
+    await userEvent.click(button);
     const shown = await canvas.findByRole('dialog');
     const dialog = within(shown);
     await userEvent.type(dialog.getByLabelText(/^Name/), ' Jr');
@@ -229,7 +459,6 @@ export const EditPerson = {
       'description',
       'identities',
       'name',
-      'roles',
     ]);
     patch.mockRestore();
   },

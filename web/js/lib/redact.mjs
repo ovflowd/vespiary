@@ -264,14 +264,20 @@ const valueEnd = (text, start) => {
  * @param {string} text - Command text
  * @param {number} opening - Offset before the header name
  * @param {number} start - Value offset
+ * @param {Record<string, number>} ends - End of the last string for each quote
  * @returns {number} End of the value, or zero for a separately quoted key or value
  */
-const quotedHeaderEnd = (text, opening, start) => {
+const quotedHeaderEnd = (text, opening, start, ends) => {
   const quote = text[opening];
   if (quote !== '"' && quote !== "'") {
     return 0;
   }
-  const end = valueEnd(text, opening);
+  // The same quote inside the last string is escaped, and a string read from
+  // there ends at the same place. Scan each string only once.
+  if (opening >= ends[quote] - 1) {
+    ends[quote] = valueEnd(text, opening);
+  }
+  const end = ends[quote];
   if (end <= start) {
     return 0;
   }
@@ -294,6 +300,11 @@ const sensitiveAssignment = (key, separator) =>
 const assignments = (text, spans, removed, pane) => {
   const keys = /\b([\w-]+)(?:["']?[ \t]*([=:])[ \t]*)?/g;
   let covered = 0;
+  // Kept apart from covered, which would extend the assignments inside a
+  // quoted header past its closing quote.
+  let quotedCovered = 0;
+  let cookieEnd = 0;
+  const quoteEnds = { '"': 0, "'": 0 };
   for (const match of text.matchAll(keys)) {
     const [, key, separator] = match;
     const header = separator === ':' && credentialHeader.test(key);
@@ -305,17 +316,21 @@ const assignments = (text, spans, removed, pane) => {
     if (removed[start] === USERINFO) {
       continue;
     }
-    const quoted = header && quotedHeaderEnd(text, match.index - 1, start);
+    const quoted =
+      header && quotedHeaderEnd(text, match.index - 1, start, quoteEnds);
     if (quoted) {
-      spans.fill(MASK, start, quoted);
+      spans.fill(MASK, Math.max(start, quotedCovered), quoted);
+      quotedCovered = Math.max(quotedCovered, quoted);
       continue;
     }
     let end = assignmentEnd(text, start, covered, pane);
-    if (header && /^cookie$/i.test(key)) {
+    // No pair follows where the last cookie header already ended.
+    if (header && /^cookie$/i.test(key) && end > cookieEnd) {
       cookiePair.lastIndex = end;
       while (text[end - 1] === ';' && cookiePair.test(text)) {
         end = cookiePair.lastIndex;
       }
+      cookieEnd = end;
     }
     spans.fill(MASK, Math.max(start, covered), end);
     covered = end;
@@ -372,14 +387,20 @@ const collect = (text, pane) => {
 };
 
 /**
- * Detect a continued header before assignment masking hides its scheme.
+ * Detect a continued header before assignment masking hides its scheme. Match
+ * backwards from the end, since a forward search reads the rest of a word
+ * again for every header name in it. Rule out other lines first, since a last
+ * word of millions of characters can overflow the stack of that match.
  * @param {string} line - Raw provider line
  * @returns {boolean} Whether the credential can follow on the next line
  */
-export const awaitsCredential = line =>
-  /\b(?:bearer|basic|authorization[ \t]*:[ \t]*\S+)\s*$/iu.test(
-    printableText(line).text
+export const awaitsCredential = line => {
+  const { text } = printableText(line);
+  return (
+    /(?:bearer|basic)\s*$|authorization[ \t]*:/iu.test(text) &&
+    /$(?<=\b(?:bearer|basic|authorization[ \t]*:[ \t]*\S+)\s*)/iu.test(text)
   );
+};
 
 /**
  * Union the original and terminal-cleaned matches before emitting any text.

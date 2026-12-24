@@ -303,7 +303,7 @@ export const fleetTools = [
     title: 'Audit log',
     description:
       'The audit log, newest first: who did what, through which surface (mcp, token, web, socket) and from which MCP ' +
-      'client. Search actor, action or target, filter by actor, action or inclusive UTC dates (since, until), and pass next as before.',
+      'client. Search actor, action, target or token id, filter by actor, action or inclusive UTC dates (since, until), and pass next as before.',
     access: 'admin',
     input: z.strictObject({
       action: z.string().min(1).max(100).optional(),

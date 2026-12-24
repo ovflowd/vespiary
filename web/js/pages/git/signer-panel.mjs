@@ -70,7 +70,7 @@ export const SignerPanel = () => {
     >
       <p class="muted">
         Profiles set to sign with the commit signer use it on each node. It
-        holds the signing key, so agents get signatures but never the key.
+        holds the signing key, so agents never get it.
       </p>
       <${ErrorNotice} error=${signer.error} retry=${signer.reload} />
       ${state}

@@ -14,8 +14,9 @@ import {
 import { mergeBases, resolveCommit } from './branches.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
+import { startOf } from './final-commits.mjs';
 import { finalizeWorkspace } from './finalize.mjs';
-import { isIntegration } from './integration-job.mjs';
+import { isCheckRun, isIntegration } from './integration-job.mjs';
 import { loadMerge } from './merge-work.mjs';
 import {
   assertLockedDown,
@@ -40,6 +41,7 @@ import {
  * @import {
  *   FinalizeInput,
  *   FinalizeResult,
+ *   FinalNote,
  *   GuardSnapshot,
  *   RepairInput,
  *   Workspace,
@@ -205,9 +207,11 @@ const folderWorkspace = async (context, job, project) => {
     if (job.kind === 'review' && job.parentId) {
       throw new PermanentJobError('review commit unavailable outside Git');
     }
-    if (job.mode === 'rw') {
+    const checks = isCheckRun(job);
+    // Checks and their setup may change files, here the owner's own.
+    if (job.mode === 'rw' || checks) {
       throw new PermanentJobError(
-        `project ${project.name} is a plain folder, not a git repository: only read-only jobs can run there`
+        `project ${project.name} is a plain folder, not a git repository: ${checks ? 'checks need one' : 'only read-only jobs can run there'}`
       );
     }
 
@@ -296,6 +300,16 @@ export const createWorkspaceManager = deps => {
         const workspace = await folderWorkspace(context, job, project);
         return integrateBase(context, workspace, job);
       });
+    },
+
+    /**
+     * What a checkout has before its job's agent starts.
+     *
+     * @param {Workspace} workspace - Prepared checkout
+     * @returns {Promise<FinalNote>} Commits that are not the job's
+     */
+    start(workspace) {
+      return startOf(context, workspace);
     },
 
     /** Check the target after fetching remote changes, and load what

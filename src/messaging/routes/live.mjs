@@ -1,3 +1,4 @@
+import { quoted } from '#access/sensitive.mjs';
 import { requireAdmin } from '#api/auth/guard.mjs';
 import { audit, validate } from '#api/helpers.mjs';
 import { drawQr } from '#core/qr.mjs';
@@ -5,6 +6,7 @@ import { drawQr } from '#core/qr.mjs';
 import { channelParams, pairBody, qrQuery, testBody } from './schemas.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { MessagingRouteContext, PairingInfo } from '../types.d.ts' */
 
@@ -47,6 +49,38 @@ const sendTest = async (ctx, request) => {
   });
 
   return result;
+};
+
+/**
+ * Linking a phone: whoever holds it reads what is written to the bot, and
+ * names the senders.
+ *
+ * @param {MessagingRouteContext} _ctx - Route context
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction} The action
+ */
+const linksPhone = (_ctx, request) => {
+  const { id } = validate(channelParams, request.params, 'params');
+
+  return {
+    line: 'commands',
+    sentence: `Link a WhatsApp phone to ${quoted(id)}`,
+  };
+};
+
+/**
+ * Reading the code that links a phone, which a new channel shows without
+ * being asked. Without one there is nothing to protect.
+ *
+ * @param {MessagingRouteContext} ctx - Route context
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction | null} The action
+ */
+const readsCode = (ctx, request) => {
+  const { id } = validate(channelParams, request.params, 'params');
+  const info = ctx.hub().qr(id);
+
+  return info.qr || info.code ? linksPhone(ctx, request) : null;
 };
 
 /**
@@ -155,12 +189,14 @@ export const LIVE_ROUTES = [
     method: 'POST',
     url: '/messaging/channels/:id/pair',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['commands'], action: linksPhone },
     handler: pair,
   },
   {
     method: 'GET',
     url: '/messaging/channels/:id/qr',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['commands'], action: readsCode },
     handler: qr,
   },
   {

@@ -16,7 +16,7 @@ import { Markdown } from './markdown.mjs';
 import { catalogueHref, Results, Tags } from './market-results.mjs';
 import { useRecords } from './pagination.mjs';
 import { SkeletonCard } from './skeleton.mjs';
-import { SkillFiles } from './skill-files.mjs';
+import { SkillBrowser } from './skill-browser.mjs';
 import { Tabs, TabPanel } from './tabs.mjs';
 import { Toggletip } from './tooltip.mjs';
 import { Badge, Card, Empty, Loaded } from './ui.mjs';
@@ -300,7 +300,7 @@ export function MarketplaceDetail({
     overview: overview
       ? html`${readme && html`<${Markdown} source=${readme} />`}${children}`
       : html`<p>${item.description}</p>`,
-    files: html`<${SkillFiles} files=${item.files} />`,
+    files: html`<${SkillBrowser} files=${item.files} />`,
     versions,
     requirements,
     permissions,

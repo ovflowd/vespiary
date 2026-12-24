@@ -7,9 +7,22 @@ import { forbidden, invalid } from '#core/errors.mjs';
 import { controls, control, lanes } from '#git/queue/merge.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';
+import { confirmedProject, confirmedSettings } from './sensitive.mjs';
 import { audit, defineTool, result } from './shared.mjs';
 
 const jobId = z.string().min(1).max(100);
+
+/**
+ * The person and the token behind a call, for the audit log and for whose work
+ * it is: what a token queues counts as the work of its person.
+ *
+ * @param {import('../types.d.ts').ToolCall} call - Authenticated caller
+ * @returns {{ actorPersonId?: string | null, tokenId?: string }} Both
+ */
+const behind = ({ auth }) => ({
+  actorPersonId: auth.personId,
+  tokenId: auth.tokenId,
+});
 
 export const mergeTools = [
   defineTool({
@@ -84,7 +97,7 @@ export const mergeTools = [
           }
           await control(
             call.ctx,
-            command,
+            { ...command, behind: behind(call) },
             command.action === 'reconcile'
               ? `person:${call.auth.personId}`
               : call.actor.by,
@@ -129,13 +142,23 @@ export const mergeTools = [
           value = p.providerOverrides.mergeQueue ?? {};
           if (patch) {
             value = { ...value, ...patch };
-            await projects.update(p.id, {
-              providerOverrides: { ...p.providerOverrides, mergeQueue: value },
-            });
+            await projects.update(
+              p.id,
+              {
+                providerOverrides: {
+                  ...p.providerOverrides,
+                  mergeQueue: value,
+                },
+              },
+              { check: confirmedProject(call) }
+            );
           }
         } else {
           if (patch) {
-            await settings.update('mergeQueue', patch, call.actor);
+            await settings.update('mergeQueue', patch, {
+              ...call.actor,
+              check: confirmedSettings(call),
+            });
           }
           value = await settings.get('mergeQueue');
         }
@@ -196,7 +219,12 @@ export const mergeTools = [
       const { wait_sec, approval_ref, ...command } = args;
       /** Apply the confirmed command in the caller's project. */
       const act = async () => {
-        await control(call.ctx, command, call.actor.by, false);
+        await control(
+          call.ctx,
+          { ...command, behind: behind(call) },
+          call.actor.by,
+          false
+        );
         return result('Merge queue updated');
       };
       if (command.action !== 'remove') {

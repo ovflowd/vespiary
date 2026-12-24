@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
 
 import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
@@ -17,10 +17,10 @@ import {
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries, queueViews } from '../lib/merge-queue.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
+import { useProjects } from '../lib/resources.mjs';
 import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
@@ -390,6 +390,9 @@ function queueTabs(merging, view, lanes) {
   />`;
 }
 
+/** Closes the queue form. */
+const closeForm = () => setQuery({ enqueue: null });
+
 /**
  * Jobs for the swarm, in the order they will run, and the finished ones.
  *
@@ -397,19 +400,22 @@ function queueTabs(merging, view, lanes) {
  */
 export const QueuePage = () => {
   const query = readQuery();
-  const [enqueueing, setEnqueueing] = useState(false);
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const { view } = query;
+  const projects = useProjects();
   /** @type {any[]} */
   const projectList = projects.data?.projects ?? [];
   const queueable = projectList.filter(item => !deniedReason('queue', item));
   const merging = isAdmin() && location.value.query.get('view') === 'merge';
+  // At `?enqueue=1`, so a link from elsewhere can open the form.
+  const enqueueing =
+    location.value.query.get('enqueue') === '1' && queueable.length > 0;
   const { key, jobs } = useJobs(query, merging);
   const merges = useMergeQueue();
   const entries = mergeEntries(merges.data);
   const selection = useSelection([key]);
   /** Closes the dialog and reloads. */
   const queued = () => {
-    setEnqueueing(false);
+    closeForm();
     void jobs.reload();
   };
 
@@ -424,7 +430,24 @@ export const QueuePage = () => {
     description = limited ? 'Your projects’ finished jobs.' : 'Finished jobs.';
   }
 
-  return html`<${PageHeader} title="Queue" description=${description} />
+  return html`<${PageHeader}
+      title="Queue"
+      description=${
+        isProjectLimited()
+          ? 'Jobs of your projects, in the order they will run.'
+          : 'Jobs for the swarm, in the order they will run.'
+      }
+    >
+      <${HeaderActions} ...${actions} />
+      <${ActionButton}
+        class="primary"
+        onClick=${() => setQuery({ enqueue: '1' })}
+        disabled=${queueable.length === 0}
+        denied=${deniedReason('queue')}
+      >
+        <${Icon} name="plus" />Queue job
+      <//>
+    <//>
     <${HeldJobs} />
     ${queueTabs(merging, query.view, merges.data)}
     ${
@@ -452,7 +475,7 @@ export const QueuePage = () => {
     <${EnqueueDialog}
       open=${enqueueing}
       projects=${queueable}
-      onClose=${() => setEnqueueing(false)}
+      onClose=${closeForm}
       onQueued=${queued}
     />`;
 };

@@ -1,9 +1,11 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
+import { jobDiffQuery } from '#api/routes/job-changes.mjs';
 import { recoverySchema } from '#api/routes/job-push.mjs';
 import { reviewControl } from '#api/routes/job-review.mjs';
 import { stackBody } from '#api/routes/job-stack.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
-import { controls } from '#git/queue/merge.mjs';
+import { tasksQuery } from '#api/routes/tasks.mjs';
+import { controls } from '#git/merge.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 
 import { V1 } from '../constants.mjs';
@@ -107,7 +109,7 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'Manage reviewed work and landing grants',
     description:
-      'Use the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.',
+      'Use the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.',
     roles: ADMIN,
     body: controls,
   },
@@ -126,6 +128,23 @@ Counting costs one extra query per call, and a second one for a page asked for w
     roles: READ,
     projects: 'scoped',
     query: listQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/tasks`,
+    id: 'listTasks',
+    tag: 'Jobs',
+    summary: 'List the issues jobs work on',
+    description: `One task per issue and project, latest activity first. \`state\` is \`in-progress\` while a linked job, its review or its merge queue entry is under way, \`needs-attention\` when the newest work failed, was cancelled or parked, or its review or its landing stopped, or when any of the work waits for a decision or to be resumed, and else \`finished\`. For finished work \`landed\` says whether the merge queue landed it; it is null when the project has no merge queue, the job was read-only, or a later job landed and was deleted, so that nobody can tell whether this work landed with it. \`jobs\` has up to 5 as \`{ id, title, state, reviewStatus, landing }\`, first the one the state comes from, then the newest, and \`jobCount\` counts them all; a review, an automatic fix or a merge queue job counts as the job it serves. Pull requests are left out. An issue found only in commit text joins a task but does not make one.
+
+\`landing\` is where the merge queue has a job: \`moving\`, \`paused\` with its queue, \`undecided\` until somebody approves the landing, \`unverified\` when the queue could not tell whether it landed, \`failed\`, \`landed\`, or null when no queue has it or the job or its review goes on.
+
+\`counts\` has the tasks in each state under the other filters, and \`total\` those that match all of them. \`q\` looks in the issue's number and address and in the titles of its jobs, not in its own title. \`truncated\` is true when more than 1,000 jobs have links: older jobs are then not included.
+
+\`title\` and \`issueState\` (\`open\` or \`closed\`) are read from the Git host for each page, for at most two seconds, and are null when it gave no answer or an error. An issue it no longer shows to the project's account is left out of \`tasks\`, though still counted. An \`orchestrator\` token always gets null. With \`titles=0\` the host is not asked: both are null, and issues it would not show are in \`tasks\` too.`,
+    roles: READ,
+    projects: 'scoped',
+    query: tasksQuery,
   },
   {
     method: 'GET',
@@ -160,6 +179,31 @@ Counting costs one extra query per call, and a second one for a page asked for w
     projects: 'scoped',
     params: idParams,
     produces: 'markdown',
+  },
+  {
+    method: 'GET',
+    path: `${V1}/jobs/:id/changes`,
+    id: 'getJobChanges',
+    tag: 'Jobs',
+    summary: 'List the commits and files a job changed',
+    description:
+      'Returns `{ base, head, note, commits, commitsTruncated, files, filesTruncated }`. `commits` has the 100 newest as `{ sha, subject, author, at }`, without merges. `files` has the first 1,000 as `{ path, status, oldPath?, additions, deletions, binary }`, where `status` is `add`, `modify`, `delete` or `rename`. An automatic fix shows its own round. Once it merged a newer target it is compared with that instead, so earlier rounds can show too; `note` says so. When the agent itself merged or rebased onto a newer target during its run, the changes that came with it are listed as well; `note` says so when there is a merge commit. Stored values of 8 characters or more and known token formats are replaced by asterisks. A 404 for a job without recorded commits, and for merge queue and review jobs. A 409 when this node cannot read the commits, naming the node that ran the job, and for a SHA-256 repository.',
+    roles: READ,
+    projects: 'scoped',
+    params: idParams,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/jobs/:id/diff`,
+    id: 'getJobDiff',
+    tag: 'Jobs',
+    summary: 'Read the diff of one file a job changed',
+    description:
+      '`path` must be one that `GET /jobs/:id/changes` compares, as it shows it; any other is a 404. Returns `{ path, status, oldPath?, binary, truncated, patch }`: `patch` is the unified diff, empty for a binary file, cut at 512 KiB with `truncated`, and empty with `truncated` for a file too large to compare. Stored values of 8 characters or more and known token formats are replaced by as many asterisks. A 409 when this node cannot read the commits.',
+    roles: READ,
+    projects: 'scoped',
+    params: idParams,
+    query: jobDiffQuery,
   },
   {
     method: 'GET',

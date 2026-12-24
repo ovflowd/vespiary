@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { api } from '../../lib/api.mjs';
+import { api, ApiError } from '../../lib/api.mjs';
 import { PAIRING_POLL_MS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { subscribe } from '../../lib/live.mjs';
@@ -15,7 +15,8 @@ import { ErrorNotice } from '../ui.mjs';
 
 /**
  * Starts pairing and keeps the QR code fresh, polling and on status events,
- * until `signal` aborts.
+ * until `signal` aborts or the person declines the passkey it needs: asking
+ * again with every poll would leave no way out of the prompt.
  *
  * @param
  * {{ channelId: string, signal: AbortSignal, show: (pairing: any) => void, fail: (error: Error) => void }}
@@ -27,6 +28,7 @@ export const followPairing = ({ channelId, signal, show, fail }) => {
   const path = encodeURIComponent(channelId);
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
+  let declined = false;
   signal.addEventListener('abort', () => clearTimeout(timer));
 
   /**
@@ -43,6 +45,8 @@ export const followPairing = ({ channelId, signal, show, fail }) => {
         show(next);
       }
     } catch (caught) {
+      declined = caught instanceof ApiError && caught.code === 'E_CONFIRM';
+
       if (!signal.aborted) {
         fail(/** @type {Error} */ (caught));
       }
@@ -59,7 +63,7 @@ export const followPairing = ({ channelId, signal, show, fail }) => {
   };
   /** Fetches the current QR code, then schedules the next poll. */
   const poll = async () => {
-    if (signal.aborted) {
+    if (signal.aborted || declined) {
       return;
     }
 

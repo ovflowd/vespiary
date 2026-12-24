@@ -497,6 +497,33 @@ export const DecidingDenied = {
   },
 };
 
+/**
+ * A change to an issue, for somebody who may approve but is no owner.
+ *
+ * @type {StoryObj<typeof ApprovalCard>}
+ */
+export const IssueChangeForAnApprover = {
+  parameters: {
+    rights: { admin: false, actions: ['approve'], projects: null },
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText('Only an owner can decide', { selector: '.badge' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: /^Approve/ })
+    ).toHaveAttribute('aria-disabled', 'true');
+  },
+  args: {
+    approval: approval({
+      kind: 'issue.write',
+      summary: 'Post comment on acme-web#214\n\nThe fix is in v4.18.1.',
+      detail: {},
+    }),
+    withdraw: false,
+  },
+};
+
 /** @type {StoryObj<typeof ApprovalCard>} */
 export const ToolCall = {
   args: {
@@ -537,6 +564,38 @@ export const GatedCommand = {
     await expect(
       canvas.getByRole('region', { name: 'Command' }).textContent?.trim()
     ).toBe(COMMAND);
+  },
+};
+
+const OWNER_COMMAND = `vespiary people add Eve --role owner ${'--alias "Eve of the platform team" '.repeat(12)}--project acme-web`;
+
+/**
+ * An agent's question about Vespiary itself. An approver reads the whole
+ * command too, but only an owner answers.
+ *
+ * @type {StoryObj<typeof ApprovalCard>}
+ */
+export const GatedOwnerCommand = {
+  parameters: {
+    rights: { admin: false, actions: ['approve'], projects: null },
+  },
+  args: {
+    approval: approval({
+      kind: 'gate.owner',
+      requestedBy: 'token:orchestrator',
+      summary: `Vespiary administration: ${OWNER_COMMAND.slice(0, 300)}… (+${OWNER_COMMAND.length - 300} more characters in the detail)`,
+      detail: { scope: 'orchestrator', tool: 'Bash', command: OWNER_COMMAND },
+    }),
+    withdraw: false,
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('Details'));
+    await expect(
+      canvas.getByRole('region', { name: 'Command' }).textContent?.trim()
+    ).toBe(OWNER_COMMAND);
+    await expect(
+      canvas.getByText('Only an owner can decide', { selector: '.badge' })
+    ).toBeVisible();
   },
 };
 

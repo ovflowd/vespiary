@@ -4,7 +4,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { CONFLICT_RETRIES } from './constants.mjs';
 
 /** @import { Path } from '#core/value-path.mjs' */
-/** @import { Client, SettingsEntry } from './types.d.ts' */
+/** @import { Client, Output, SettingsEntry } from './types.d.ts' */
 
 /**
  * The route of one settings section.
@@ -142,4 +142,18 @@ export const sectionSchema = async (client, section) => {
   const body = await client.get('/settings/schema');
 
   return body.sections?.[section] ?? null;
+};
+
+/**
+ * Says what a satellite's primary sets beside the values just printed. On
+ * stderr, so a script still reads only the node's own value.
+ *
+ * @param {Pick<Output, 'warn'>} out - The output
+ * @param {unknown} value - The primary's value, undefined without one
+ * @returns {void}
+ */
+export const notePrimary = (out, value) => {
+  if (value !== undefined) {
+    out.warn(`the primary sets ${JSON.stringify(value)}`);
+  }
 };

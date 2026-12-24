@@ -153,3 +153,48 @@ it('leaves a plain question for a requester alone but files an owner question at
   assert.ok(filed);
   assert.equal(filed.detail.detected, true);
 });
+
+it('files an owner question while its own proposal of checks waits', async () => {
+  await using t = await createTestServices();
+  const { approvals, kv } = t.services;
+  const identity = { actor: 'token:orchestrator' };
+  const runtime = /** @type {OrchestratorRuntime} */ (
+    /** @type {unknown} */ ({
+      id: 'main',
+      identity,
+      services: t.services,
+      log: console,
+      kvSet: (/** @type {string} */ key, /** @type {unknown} */ value) =>
+        kv.set('orchestrator', key, value),
+    })
+  );
+  await approvals.createDecision(
+    {
+      title: 'Add checks to demo',
+      context: 'An agent asks.',
+      options: [
+        {
+          label: 'Add checks',
+          consequence: 'They run.',
+          action: {
+            type: 'add_checks',
+            project: 'p_demo',
+            commands: [['npm', 'test']],
+            source: 'AGENTS.md',
+          },
+        },
+        { label: 'No', consequence: 'Nothing changes.' },
+      ],
+    },
+    { by: identity.actor, proposal: true }
+  );
+  await detectDecision(runtime, {
+    text: 'The checks are green.\n\nShould I land the tested commit?',
+    turn: 'turn-1',
+  });
+  const pending = await approvals.pending();
+  assert.deepEqual(
+    pending.map(({ detail }) => detail.detected),
+    [false, true]
+  );
+});

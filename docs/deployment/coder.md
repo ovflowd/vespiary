@@ -1,7 +1,8 @@
 # Coder
 
 Two [Coder](https://coder.com) templates in [`deploy/coder`](../../deploy/coder) give each workspace
-its own Vespiary. They need Terraform 1.9 or later and the `coder` Terraform provider 2.20 or later.
+its own Vespiary, or make it [a node of the one you already run](#join-a-vespiary-you-already-run).
+They need Terraform 1.9 or later and the `coder` Terraform provider 2.20 or later.
 
 | Template                                  | Where it runs                                | Data                      | Pick it for                                                               |
 | ----------------------------------------- | -------------------------------------------- | ------------------------- | ------------------------------------------------------------------------- |
@@ -45,6 +46,7 @@ Both templates run `vespiary init` with the workspace's parameters and start the
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Orchestrator and swarm providers and models, orchestrator mode, jobs at once           | Seeded: they fill only settings nobody has written, so later changes stay      |
 | Owner name (empty: your Coder name), dashboard URL, projects (`name=git-url[@branch]`) | The first start only                                                           |
+| Address of your primary, join code                                                     | The first start only ([below](#join-a-vespiary-you-already-run))               |
 | WhatsApp channel, chat groups (`telegram=<id> slack=<id>`)                             | Every start: a channel is added when it is new                                 |
 | Claude Code credential (OAuth token or API key), OpenAI, xAI and Perplexity API keys   | Only the build you give them in, which adds them as `default` accounts         |
 | Telegram and Discord bot tokens, Slack bot and app tokens                              | Only the build you give them in, which adds the channels                       |
@@ -95,6 +97,64 @@ each Git host ([git.md](../git.md)). In the terminal, use a key of your own in `
 Coder's [user secrets](https://coder.com/docs/user-guides/user-secrets) still go into every workspace
 of yours. In the Docker template jobs can read them: disable them, or use another Coder user for this
 workspace.
+
+## Join a Vespiary you already run
+
+A workspace can be a node of the Vespiary you already run, instead of having its own. It must be able
+to open your primary at an `https://` address, and needs no open port itself. On the primary, print a
+command for each workspace:
+
+```sh
+vespiary nodes add --join-url https://vespiary.example.com
+```
+
+Create the workspace with that address as **Address of your primary**, and the value of
+`VESPIARY_JOIN_CODE` in the command as **Join code**. On its first start it joins as a node with the
+workspace's name. Use the primary's dashboard for it: it needs no setup code and no passkey.
+
+**Joining has not been tried on a real Coder yet.** What is tried is the scripts the templates make,
+against a test primary.
+
+- **To run jobs**, the workspace needs an agent CLI and a provider account of its own. The Azure
+  template installs the CLIs you pick. On Docker, run `vespiary install agents claude,codex` in the
+  workspace's terminal; the node notices them within ten minutes. Give the account's credential as a
+  parameter, or run `vespiary accounts add` in that terminal.
+- **The code** joins one workspace, once, [within 24 hours](../cluster.md#satellites). Coder keeps it
+  in that build's Terraform state, where it opens nothing after the join. The workspace needs a
+  Vespiary newer than 0.3: an older one would keep the code as the node's token, so the startup script
+  stops before it joins. On Docker, `latest` can be such an old one ([Upgrades](#upgrades)).
+- **Later starts** need no code. The volume or the data disk keeps the node's own token, so the
+  workspace is the same node again.
+- **What the other parameters do.** The orchestrator, the owner, the dashboard URL, the projects and
+  the chat channels are the primary's, and the ones you give here are not used. The primary also picks
+  each job's provider and model. Of the swarm settings, only the jobs at once apply to the node; its
+  swarm provider just tells `vespiary doctor` there which agent CLI to expect.
+- **Git.** The workspace gets the Git login of each project it works on, like any
+  [cloud machine](cloud.md#before-you-start). On Docker, jobs have no user of their own, so they
+  can read the node's token. With it, a job can take any other job your primary lets this node run,
+  of any project, and its Git login ([security.md](../security.md#agent-user)). On Azure, jobs cannot
+  read the token.
+
+If a workspace cannot join, its Vespiary does not start. The log of the startup script on the
+workspace's page says why (**Vespiary** on Docker, **Vespiary node** on Azure). Print a new command
+and start again with its code:
+
+```sh
+CODER_EPHEMERAL_PARAMETER=join_code=<code> coder restart <workspace>
+```
+
+Don't use its `--ephemeral-parameter` option: other users of your computer could read the code with `ps`.
+
+If the address was wrong, a new code does not help, because Coder cannot change the address of a
+workspace. Join from its terminal, as below, or create the workspace again.
+
+Both parameters count only while the workspace has no Vespiary yet. One that runs its own keeps it, and
+the same log says that a code was not used. To join with another address, or again after you removed
+the node, run this in the workspace's terminal, paste a new code, and restart the workspace:
+
+```sh
+vespiary init --join https://vespiary.example.com --code -
+```
 
 ## Docker template
 
@@ -152,7 +212,9 @@ become root on the VM and undo what the agent user protects
 jobs would land on a node where they can't use the GPU yet.
 
 Credentials skip cloud-init. Once the daemon answers, a startup script in the Coder agent runs
-`vespiary init` as `vespiary` with them, passed by `sudo --preserve-env`.
+`vespiary init` as `vespiary` with them, passed by `sudo --preserve-env`. On the first boot of a
+workspace that joins a primary, cloud-init waits for that script instead: it joins with the code, and
+only then does Vespiary start.
 
 In the terminal, `vespiary` is a shell function that runs the CLI as the `vespiary` user, so the
 socket and the data stay theirs, with `vespiary.service`'s `PATH` (the agent CLIs are in

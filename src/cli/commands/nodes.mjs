@@ -1,12 +1,25 @@
+import { Option } from 'commander';
+
+import { JOIN_CODES_FEATURE } from '#cluster/constants.mjs';
+import { forwardUrl } from '#cluster/forward-state.mjs';
 import { NODE_CAPABILITIES } from '#config/constants.mjs';
-import { hasErrorCode } from '#core/errors.mjs';
+import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { jobCapacityText } from '#executor/capacity.mjs';
 
 import { capabilityList, enc, examples, intArg } from '../arguments.mjs';
 import { SAMPLE_COLUMNS } from '../columns.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { formatTime } from '../format.mjs';
+import { isOnlyHere } from '../node-forward.mjs';
+import {
+  GIT_LOGIN_WARNING,
+  nodeSetupScript,
+  setupOptions,
+  setupUrl,
+} from '../node-setup.mjs';
 import { parseDurationSec } from '../values.mjs';
 import { registerNodeFileCommands } from './node-files.mjs';
+import { createJoinCode, provisionNode } from './node-provision.mjs';
 import { registerNodeTunnel } from './node-tunnel.mjs';
 
 /** @import { Command } from 'commander' */
@@ -29,16 +42,22 @@ const leaderCell = row => (row.leader ? '*' : '');
 
 /**
  * The tunnel column: a satellite's tunnel to the primary, blank for nodes
- * without one.
+ * without one. When the tunnel is down because the primary's SSH connection to
+ * the node is, or is not up yet, it says that.
  *
  * @param {any} row - The node
- * @returns {string} `connected (12 ms)`, `reconnecting`, `down` or empty
+ * @returns {string} `connected (12 ms)`, `reconnecting`, `down`,
+ * `SSH connection down`, `connecting` or empty
  */
 const tunnelCell = row => {
-  const { tunnel } = row;
+  const { tunnel, forward } = row;
 
   if (!tunnel) {
     return '';
+  }
+
+  if (!tunnel.connected && forward && forward.state !== 'connected') {
+    return forward.error ? 'SSH connection down' : 'connecting';
   }
 
   const state = tunnel.state ?? (tunnel.connected ? 'connected' : 'down');
@@ -59,6 +78,16 @@ const capacityCell = row =>
     ? jobCapacityText(row.jobCapacity)
     : String(row.capacity ?? '-');
 
+/**
+ * The version column, which says when a node runs other code than the daemon
+ * asked: versions alone can be the same.
+ *
+ * @param {any} row - The node
+ * @returns {string} Such as `0.4.0 (other build)`
+ */
+const versionCell = row =>
+  row.sameBuild === false ? `${row.version} (other build)` : row.version;
+
 /** @type {Column[]} */
 const NODE_COLUMNS = [
   { key: 'id' },
@@ -71,7 +100,7 @@ const NODE_COLUMNS = [
   { key: 'draining', format: 'yesNo' },
   { key: 'capabilities' },
   { key: 'tunnel', get: tunnelCell },
-  { key: 'version' },
+  { key: 'version', get: versionCell },
   { key: 'lastSeen', label: 'last seen', from: 'lastSeenAt', format: 'time' },
   { key: 'labels' },
 ];
@@ -234,42 +263,92 @@ const registerCapabilities = (io, nodes) => {
 };
 
 /**
- * Creates a node token and prints the command that joins the new machine,
- * once: the command on stdout, notes on stderr.
+ * The primary a setup script joins. Clouds keep the script, so an older
+ * primary, whose token would stay the node's own, is refused.
+ *
+ * @param {Client} client - The primary
+ * @returns {Promise<any>} Its info
+ */
+const setupPrimary = async client => {
+  const primary = await client.get('/cluster/info');
+
+  if (!primary.features?.includes(JOIN_CODES_FEATURE)) {
+    throw conflict(
+      'a script of this primary would hold a token that never ends: update the primary first'
+    );
+  }
+
+  return primary;
+};
+
+/**
+ * Creates a join code and prints the command that joins the new machine, or
+ * with `--script` the script that sets it up, once: that on stdout, notes on
+ * stderr.
  *
  * @param {CommandContext} ctx - The command context
  * @param {string} [name] - The new node's name
  * @returns {Promise<void>}
  */
 const addNode = async (ctx, name) => {
+  const { opts } = ctx;
+
+  // Before a code is made. An address from the settings is in its answer.
+  if (opts.script && opts.joinUrl) {
+    setupUrl(opts.joinUrl);
+  }
+
   const client = await ctx.client();
-  const created = await client.post('/nodes/join-tokens', {
-    name,
-    capabilities: ctx.opts.capabilities ?? ['agents'],
-    ...(ctx.opts.ttl ? { ttlSec: ctx.opts.ttl } : {}),
-    ...(ctx.opts.joinUrl ? { url: ctx.opts.joinUrl } : {}),
-  });
+  const target = opts.script ? setupPrimary(client) : null;
+  const primary = await target;
+  const created = await createJoinCode(ctx, name);
+
+  if (primary) {
+    const waits = !opts.joinUrl && isOnlyHere(created.url);
+
+    if (waits) {
+      created.warnings = [
+        `a new machine cannot join at ${created.url}, so the script sets it up and then waits. Finish with: vespiary nodes add ${name ?? '<name>'} --ssh <user>@<address>`,
+      ];
+    }
+
+    created.warnings.push(GIT_LOGIN_WARNING);
+    created.script = await nodeSetupScript({
+      url: waits ? forwardUrl() : setupUrl(created.url),
+      code: created.token.token,
+      version: primary.version,
+      options: setupOptions(name, opts.capabilities),
+    });
+  }
 
   ctx.out.result(created, data => {
     for (const warning of data.warnings) {
       ctx.out.warn(warning);
     }
 
+    // An older primary gives a token that has no end.
+    const end = data.token.expiresAt
+      ? ` (ends ${formatTime(data.token.expiresAt)})`
+      : '';
+    const where = primary
+      ? 'run this once, as root, on one new Ubuntu 24.04 machine'
+      : 'run this on one new machine';
     const note = ctx.out.style(
       'dim',
-      `run this on the new machine; token ${data.token.id} is not shown again`,
+      `${where}${end}; token ${data.token.id} is not shown again`,
       ctx.io.stderr
     );
 
     ctx.io.stderr.write(`${note}\n`);
-    for (const line of data.command.split('\n')) {
+    for (const line of (data.script ?? data.command).split('\n')) {
       ctx.out.line(line);
     }
   });
 };
 
 /**
- * Registers `nodes add`: a token for a new machine and its join command.
+ * Registers `nodes add`: a join code for a new machine and its command, or
+ * the machine set up over SSH.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} nodes - The `nodes` command
@@ -286,23 +365,37 @@ const registerAdd = (io, nodes) => {
     )
     .option(
       '--ttl <duration>',
-      "the token's expiry, such as 30d; the node stops working then (default: never)",
+      'how long the node works once it joined, such as 30d (default: for good)',
       parseDurationSec
     )
     .option(
       '--join-url <url>',
       'the address the machine reaches this primary at (default: instance.publicUrl)'
     )
+    .option(
+      '--script',
+      'print a script that sets up a new Ubuntu 24.04 machine and joins it, such as a cloud VM on its first boot'
+    )
+    .addOption(
+      new Option(
+        '--ssh <host>',
+        'set this Linux machine up over your own ssh instead, or update it when it is a node already'
+      ).conflicts('script')
+    )
     .description(
-      'create a node token and print the command that joins a machine'
+      'add a machine: print the command that joins it, which stops after 24 hours, or set it up with --ssh'
     );
 
   examples(add, [
     'vespiary nodes add gpu-box',
+    'vespiary nodes add gpu-box --ssh me@gpu-box',
     'vespiary nodes add laptop --capabilities files --join-url https://vespiary.example.com',
+    'vespiary nodes add cloud-1 --script > cloud-1.sh',
   ]);
 
-  bind(io, clientOptions(add), addNode);
+  bind(io, clientOptions(add), (ctx, name) =>
+    ctx.opts.ssh ? provisionNode(ctx, name) : addNode(ctx, name)
+  );
 };
 
 /**
@@ -343,16 +436,20 @@ export const registerNodeCommands = (io, program) => {
     .command('rm')
     .alias('remove')
     .argument('<id>', NODE_ID)
-    .description('forget a node');
+    .description('remove a node and end its token');
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, id) => {
-    await ctx.confirm(`Remove node ${id} from the registry?`);
+    await ctx.confirm(
+      `Remove node ${id}? A satellite's token ends with it, so it needs a new one to join again.`
+    );
 
     const client = await ctx.client();
 
     await client.delete(`/nodes/${enc(id)}`);
     ctx.out.result({ id, deleted: true }, () =>
-      ctx.out.success(`removed ${id}`)
+      ctx.out.success(
+        `removed ${id}; provider sign-ins on that machine stay there`
+      )
     );
   });
 };

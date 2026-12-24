@@ -1,14 +1,8 @@
-import { hasErrorCode } from '#core/errors.mjs';
-import { cutText } from '#core/text.mjs';
-import {
-  CHAT_KINDS,
-  PERSON_ACTIONS,
-  PERSON_ROLES,
-} from '#services/constants.mjs';
-import {
-  describePermissions,
-  effectivePermissions,
-} from '#services/permissions.mjs';
+import { refuseElsewhere } from '#access/sensitive.mjs';
+import { personAction } from '#api/sensitive-words.mjs';
+import { truncate } from '#core/text.mjs';
+import { CHAT_KINDS, PERSON_ACTIONS } from '#services/constants.mjs';
+import { describeRights } from '#services/permissions.mjs';
 
 import { auditCommand, CommandError } from './command-utils.mjs';
 import { platformLabel } from './model.mjs';
@@ -19,10 +13,9 @@ import { platformLabel } from './model.mjs';
  *   Person,
  *   PersonAction,
  *   PersonPermissions,
- *   PersonRole,
- *   Platform,
  * } from '#services/types.d.ts'
  */
+/** @import { PersonCheck } from '#services/people.mjs' */
 /** @import { CommandContext, CommandSpec } from './types.d.ts' */
 
 const OWNER_ONLY = /** @type {const} */ (['owner']);
@@ -40,9 +33,8 @@ const personLine = person => {
   const aliases = person.aliases.length
     ? ` (aka ${person.aliases.join(', ')})`
     : '';
-  const granted = describePermissions(effectivePermissions(person));
 
-  return `- **${person.name}**${aliases}: ${person.roles.join(', ')}; may ${granted}`;
+  return `- **${person.name}**${aliases}: ${person.roles.join(', ')}; may ${describeRights(person)}`;
 };
 
 /**
@@ -62,37 +54,6 @@ const personArg = async (ctx, name, usage) => {
 };
 
 /**
- * Reads a person by name or alias, or null when nobody has it.
- *
- * @param {CommandContext} ctx - Who runs it
- * @param {string} name - The name or alias
- * @returns {Promise<Person | null>} The person, or null
- */
-const findPerson = async (ctx, name) => {
-  try {
-    return await ctx.services.people.get(name);
-  } catch (error) {
-    if (hasErrorCode(error, 'E_NOT_FOUND')) {
-      return null;
-    }
-
-    throw error;
-  }
-};
-
-/**
- * Links an identity to a person.
- *
- * @param {CommandContext} ctx - Who runs it
- * @param {Person} person - The person
- * @param {Platform} platform - This channel's platform
- * @param {string} platformId - The id to link
- * @returns {Promise<Person>} The person, linked
- */
-const linkTo = (ctx, person, platform, platformId) =>
-  ctx.services.people.link(person.id, platform, platformId);
-
-/**
  * Splits `a,b` into its words, lower case.
  *
  * @param {string} value - The list as typed
@@ -106,17 +67,21 @@ const words = value =>
 
 /**
  * Reads `/allow` arguments into permissions: actions, then optional
- * `projects=a,b`, `chats=dm,group` and `channels=x,y`.
+ * `projects=a,b`, `chats=dm,group` and `channels=x,y`. `none` keeps the
+ * projects: they still say what the dashboard shows, and taking every action
+ * away must not open the others.
  *
  * @param {string[]} args - The arguments after the name
+ * @param {Person} person - Who gets them
  * @returns {PersonPermissions} The permissions
  */
-const parsePermissions = args => {
+const parsePermissions = (args, person) => {
   const [actions = '', ...options] = args;
   /** @type {PersonPermissions} */
   const permissions = {
     actions: [],
-    projects: null,
+    projects:
+      actions === 'none' ? (person.permissions?.projects ?? null) : null,
     chats: [...CHAT_KINDS],
     channels: null,
   };
@@ -149,8 +114,23 @@ const parsePermissions = args => {
 };
 
 /**
- * Owner commands that manage people from chat, so a trusted user can be added
- * from the phone. Identities are never echoed: the group may read the answer.
+ * The check inside a change of a person from chat: it may take something
+ * away, and sends whoever wants to give more to the dashboard.
+ *
+ * @param {CommandContext} ctx - Who runs it
+ * @returns {PersonCheck} The check
+ */
+const refuseMore = ctx => async (before, after, changes) => {
+  const action = personAction(before, after, changes);
+
+  if (action) {
+    await refuseElsewhere(ctx.services, action);
+  }
+};
+
+/**
+ * Owner commands that manage people from chat. Identities are never echoed:
+ * the group may read the answer.
  *
  * @type {Record<string, CommandSpec>}
  */
@@ -197,48 +177,6 @@ export const PEOPLE_COMMANDS = {
           : 'No description.',
         `Linked on: ${platforms.join(', ') || 'nothing yet'}`,
       ].join('\n');
-    },
-  },
-
-  trust: {
-    usage: '/trust <platform id> <name> [role]',
-    help: 'link an account on this platform to a person (added as member)',
-    roles: OWNER_ONLY,
-    /**
-     * Links a platform id (a phone number on WhatsApp) to a person on this
-     * channel's platform, adding the person when they are new.
-     *
-     * @param {CommandContext} ctx - Who runs it, where
-     * @param {string[]} args - The platform id, the name and an optional role
-     * @returns {Promise<string>} The answer
-     */
-    async run(ctx, [platformId, name, role = 'member']) {
-      if (!platformId || !name) {
-        throw new CommandError(
-          'Usage: `/trust <platform id> <name> [role]`, e.g. `/trust +4915112345678 bob`'
-        );
-      }
-
-      if (!PERSON_ROLES.includes(/** @type {PersonRole} */ (role))) {
-        throw new CommandError(`Unknown role \`${role}\`.`);
-      }
-
-      const platform = /** @type {Platform} */ (ctx.platform);
-      const existing = await findPerson(ctx, name);
-      const linked = await (existing
-        ? linkTo(ctx, existing, platform, platformId)
-        : ctx.services.people.create({
-            name,
-            roles: [/** @type {PersonRole} */ (role)],
-            identities: { [platform]: [platformId] },
-          }));
-
-      await auditCommand(ctx, 'person.link', linked.id, {
-        platform,
-        created: !existing,
-      });
-
-      return `${existing ? 'Linked' : 'Added'} **${linked.name}** on ${platformLabel(platform)}: ${linked.roles.join(', ')}.`;
     },
   },
 
@@ -330,10 +268,11 @@ export const PEOPLE_COMMANDS = {
 
   allow: {
     usage: ALLOW_USAGE,
-    help: 'set what a person may do, or give them back their roles',
+    help: 'take away what a person may do (giving more needs the dashboard)',
     roles: OWNER_ONLY,
     /**
-     * Sets a person's own permissions, or `default` to clear them.
+     * Sets a person's own permissions, or `default` to clear them. Only what
+     * takes something away: giving somebody more needs a passkey.
      *
      * @param {CommandContext} ctx - Who runs it
      * @param {string[]} args - The person, the actions, then options
@@ -347,10 +286,14 @@ export const PEOPLE_COMMANDS = {
       }
 
       const permissions =
-        args[0]?.toLowerCase() === 'default' ? null : parsePermissions(args);
-      const updated = await ctx.services.people.update(person.id, {
-        permissions,
-      });
+        args[0]?.toLowerCase() === 'default'
+          ? null
+          : parsePermissions(args, person);
+      const updated = await ctx.services.people.update(
+        person.id,
+        { permissions },
+        { check: refuseMore(ctx) }
+      );
 
       await auditCommand(ctx, 'person.permissions', updated.id, {
         permissions,
@@ -360,7 +303,7 @@ export const PEOPLE_COMMANDS = {
         ? ' (an owner may always do everything)'
         : '';
 
-      return `**${updated.name}** may ${describePermissions(effectivePermissions(updated))}${note}.`;
+      return `**${updated.name}** may ${describeRights(updated)}${note}.`;
     },
   },
 };

@@ -146,9 +146,12 @@ The daemon cannot consent at startup.
 
 Use `seed:` to declare settings, projects, people and accounts in the config file, for GitOps or
 unattended installs. On every start, the daemon adds only what is missing: settings sections nobody
-has written yet, and projects, people and accounts (by provider and label) that do not exist. It
-never overwrites later changes. To apply a seed over what exists, run
-`vespiary config import <file> --force`.
+has written yet, and projects and people that do not exist. It never overwrites later changes. To
+apply a seed over what exists, run `vespiary config import <file> --force`.
+
+The daemon does not add accounts from a seed; `init` and `config import` do. An account is found by
+its provider and label. If you rename or remove one, change the seed too: until then, every start
+logs a warning that names it, and applying the seed again adds it again.
 
 ```yaml
 seed:
@@ -171,6 +174,8 @@ Secrets in a seed (account secrets, channel secrets, the voice API key) take `en
 an `env:VESPIARY_...` placeholder, so the file imports on another instance. `--with-secret-refs`
 keeps this instance's `secret:<id>` references instead. Projects with a file remote are left out and
 named in a warning: add their remote and the projects on the other instance before the import.
+[Groups](messaging.md#groups) are not in the file yet. The export names everybody whose groups it
+leaves out.
 
 ## Settings
 
@@ -257,8 +262,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.memorySuggestionModels`     | `{}`                    | Map of project IDs to local Ollama generation models for [pending suggestions](memories.md#suggestions-from-jobs) |
 | `swarm.maxAttempts`                | `3`                     | Tries before a failing job is parked                                                                              |
 | `swarm.defaultMode`                | `rw`                    | `rw` (worktree on a branch) or `ro` (read-only)                                                                   |
-| `swarm.jobTimeoutMin`              | `240`                   | A job running longer is stopped and fails                                                                         |
-| `swarm.stallTimeoutMin`            | `45`                    | Quiet minutes before a [hung job](architecture.md#jobs-that-hang) is stopped and tried again, `0` for never       |
+| `swarm.jobTimeoutMin`              | `240`                   | A job running longer is stopped and fails, [on satellites](cluster.md#rules-from-the-primary) too                 |
 | `swarm.review.paused`              | `false`                 | Pause all review loops and hold queued reviews and fixes, even on projects with overrides                         |
 | `swarm.review.enabled`             | `true`                  | The daemon starts [review autopilot](review-autopilot.md) for finished work                                       |
 | `swarm.review.provider`            | `null`                  | Provider for review jobs. `null` inherits the swarm provider.                                                     |
@@ -333,6 +337,8 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `messaging.web.enabled`             | `true`                                                                          | The dashboard's own chat                                                                 |
 | `messaging.web.retentionDays`       | `90`                                                                            | Days the dashboard chat keeps messages and files                                         |
 
+`messaging.approvals.timeoutSec` holds [on satellites](cluster.md#rules-from-the-primary) too.
+
 The rate limit counts progress and other messages separately. Extra messages wait for a free slot;
 alerts and approvals never wait.
 
@@ -361,7 +367,7 @@ A channel looks like this. [messaging.md](messaging.md) has the setup for each p
 | `dashboard.origins`                 | `[]`       | Origins the dashboard is served from, like `https://vespiary.example.com`                                |
 | `dashboard.paneStreamsPerPrincipal` | `3`        | Maximum live consoles per person, API token or local socket principal                                    |
 | `dashboard.paneStreamsTotal`        | `20`       | Maximum live consoles on this server                                                                     |
-| `dashboard.sessionTtlHours`         | `168`      | A session ends after this long without use, and 30 days after sign-in at the latest                      |
+| `dashboard.sessionTtlHours`         | `168`      | A session ends after this long without use, and 30 days after its passkey was last used at the latest    |
 
 With `dashboard.origins` empty, only the request's own origin is allowed, and only from loopback.
 Behind a reverse proxy, a Kubernetes ingress or Docker's port mapping, connections don't come from
@@ -376,9 +382,9 @@ need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 | `executor.limits.memoryMax`  | `null`                           | Optional hard ceiling per job in MiB (`M`) or GiB (`G`)                                                                                       |
 | `executor.limits.tasksMax`   | `2048`                           | Maximum tasks per job, including threads                                                                                                      |
 | `executor.limits.cpuQuota`   | `null`                           | Optional CPU time cap, such as `150%` for one and a half cores                                                                                |
-| `executor.gitUser.name`      | `Vespiary`                       | Author of the commit the executor makes from a job's leftover changes, when no [git profile](cli.md#git) applies                              |
+| `executor.gitUser.name`      | `Vespiary`                       | When no [git profile](cli.md#git) applies: author of a job's leftovers and, if signing (not on satellites), committer of all its commits      |
 | `executor.gitUser.email`     | `null`                           | Its email; `null` uses `vespiary@localhost`, which no forge verifies: set a verified one when signing is on                                   |
-| `executor.signing.enabled`   | `false`                          | Sign those commits; set up signing first ([bare-metal.md](deployment/bare-metal.md#commit-signing))                                           |
+| `executor.signing.enabled`   | `false`                          | Sign a job's commits; set up signing first ([bare-metal.md](deployment/bare-metal.md#commit-signing))                                         |
 | `executor.signing.socket`    | `/run/vespiary-signer/sign.sock` | The signer's unix socket. Jobs never see the key.                                                                                             |
 | `executor.signing.publicKey` | `null`                           | The signer's public key, printed by `vespiary signer setup`; required when signing is on                                                      |
 
@@ -406,7 +412,8 @@ The project override `providerOverrides.ci` accepts `observe` and `notify` (both
 - `gitPolicy.prePush`, `gitPolicy.preMerge` and `gitPolicy.postMerge` default to empty lists.
   Pre-push hooks require Bubblewrap with user namespaces. Each gets an empty home and scratch
   directory. Only configured commands can opt into network access with `network: true`.
-  `gitPolicy.repoPrePush` defaults off. Landing hooks are inactive.
+  `gitPolicy.repoPrePush` defaults off. Pre-push hooks hold
+  [on satellites](cluster.md#rules-from-the-primary) too. Landing hooks are inactive.
 
 See [issue settings](issues.md#issue-writes) for per-project forge writes and lifecycle updates.
 
@@ -419,15 +426,14 @@ base.
 Set `mergeQueue.preparationConcurrency` from 1 to 16 (default 2) to control how many
 candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 
+- A change of its checks, merge method, signature or approval settings
+  [starts unsettled work over](merge-queue.md#change-the-settings).
 - Enrollment and authorization include `mergeQueue.enabled`, `mergeQueue.queueReviewedWork`,
   `mergeQueue.approvalMode`, `mergeQueue.approvalHours` and `mergeQueue.requireSignature`.
 - Integration and checks include `mergeQueue.mergeMethod`, `mergeQueue.speculativeGroupSize`,
   `mergeQueue.checks`, `mergeQueue.allowBaselineFailures`, `mergeQueue.waitForRequiredCI`
-  and `mergeQueue.pauseOnRedBase`.
-- `mergeQueue.jobChecks` (not set by default) is a [shorter list of
-  checks](merge-queue.md#run-fewer-checks-in-jobs) for jobs, for example `npm run test:changed` where
-  `mergeQueue.checks` has `npm test`. Only jobs whose work can land through the queue alone run it.
-  Without it, jobs run `mergeQueue.checks`.
+  and `mergeQueue.pauseOnRedBase`. The checks hold
+  [on satellites](cluster.md#rules-from-the-primary) too.
 - Batches use `mergeQueue.batchSize` (1 to 16, default 1, which turns them off) and
   `mergeQueue.batchWaitSeconds` (0 to 3600, default 60).
 - Repair of failed checks uses `mergeQueue.gateRepairAttempts` (0 to 5, default 0, which
@@ -456,6 +462,9 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 | `security.gate.extraAsk`    | `[]`    | Extra regular expressions on commands that need a human's approval                       |
 | `security.gate.extraDeny`   | `[]`    | Extra regular expressions on commands that are always refused                            |
 | `security.gitHostAllowList` | `[]`    | Exact hostnames or CIDRs for on-premises [git host connections](git-hosts.md)            |
+
+The primary's gate settings [hold on its satellites](cluster.md#rules-from-the-primary) too, next to
+the satellite's own.
 
 ### janitor
 

@@ -1,9 +1,11 @@
 import { z } from 'zod';
 
+import { approvesByGroup } from '#access/groups.mjs';
 import { can } from '#access/index.mjs';
 import { NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
 import { TRUSTED_ROLES } from '#services/constants.mjs';
 
+/** @import { Principal } from '#access/groups.mjs' */
 /** @import { Person } from '#services/types.d.ts' */
 
 const PLATFORM_LABELS = Object.freeze({
@@ -104,13 +106,15 @@ export const notifySchema = z.strictObject({
 });
 
 /**
- * Tells whether a person may answer approvals, send files and manage the
- * queue from chat.
+ * Tells whether a person may send files: owners, and whoever may approve
+ * somewhere. For a list of actions from before groups it stays the role that
+ * decides.
  *
- * @param {{ roles: readonly string[] }} person - Person with their roles
- * @returns {boolean} True for owners and approvers
+ * @param {Principal} person - The person
+ * @returns {boolean} True when they may
  */
 export const isTrusted = person =>
+  approvesByGroup(person) ||
   person.roles.some(role =>
     /** @type {readonly string[]} */ (TRUSTED_ROLES).includes(role)
   );

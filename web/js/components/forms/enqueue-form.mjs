@@ -1,3 +1,5 @@
+import { useRef } from 'preact/hooks';
+
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { jobDefaults } from '../../lib/default-model.mjs';
@@ -246,6 +248,9 @@ const JOB_DEFAULTS = {
   mode: '',
   priority: '0',
   baseRef: '',
+  labels: [],
+  issues: [],
+  gpu: false,
 };
 
 /**
@@ -407,13 +412,10 @@ function useEnqueueSubmit(edits, onDone, projects, blocked) {
 
 /** @param {any[]} projects - Available projects */
 function useJobDraft(projects) {
-  const initial = {
-    project: projects[0]?.name ?? '',
-    ...JOB_DEFAULTS,
-    labels: [],
-    issues: [],
-    gpu: false,
-  };
+  // A project added elsewhere can become the first one while the form is open.
+  const first = useRef('');
+  first.current ||= projects[0]?.name ?? '';
+  const initial = { project: first.current, ...JOB_DEFAULTS };
   return useDraftForm({
     key: 'enqueue',
     retainDefault: 'project',

@@ -30,6 +30,10 @@ export const callerFilter = (auth, services, scope) => {
         ? event
         : null;
     }
+    // It only refreshes open pages: scripts and the CLI would print it.
+    if (event.type === 'data.changed') {
+      return auth.via === 'web' ? event : null;
+    }
     if (event.type === 'alert' && auth.personId) {
       const person = await services.people.get(auth.personId, { idOnly: true });
       const allowed = await canReadAlert(services, event, person);

@@ -774,6 +774,61 @@ it('verifies the live tip and queues an audited normal job with scrubbed evidenc
   );
   const audit = await d.services.audit.list({ action: 'ci.fix' });
   assert.equal(audit[0].target, job.id);
+
+  // Its person may land a fix a program of theirs asked for.
+  const person = await d.services.people.create({
+    name: 'Olga',
+    roles: ['owner'],
+  });
+  const { id: tokenId, token } = await d.services.tokens.createFor({
+    personId: person.id,
+    label: 'n8n',
+    permissions: ['queue'],
+  });
+  const asked = await d.httpFetch(`${path}fix`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(request.body),
+  });
+  const theirs = await expectJson(asked, 201);
+  assert.equal(theirs.createdBy, `person:${person.id}`);
+  assert.equal(theirs.metadata.tokenId, tokenId);
+
+  // The orchestrator is held to what `queue_enqueue` allows it.
+  const observer = await d.services.people.create({
+    name: 'Otto',
+    roles: ['observer'],
+  });
+  const chat = await d.services.requests.post({
+    title: 'CI is red',
+    text: 'fix it',
+    source: 'chat',
+    fromLabel: 'chat:Otto',
+    personId: observer.id,
+  });
+  const orchestrator = await d.services.tokens.create({
+    label: 'orchestrator',
+    role: 'orchestrator',
+    scope: 'orchestrator:main',
+  });
+  const passedOn = {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${orchestrator.token}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(request.body),
+  };
+  const refused = await d.httpFetch(`${path}fix`, passedOn);
+  const { error } = await expectJson(refused, 403);
+  assert.match(error.message, /may not request jobs in demo/);
+  await d.services.requests.close(chat.id, { by: 'cli' });
+  const own = await d.httpFetch(`${path}fix`, passedOn);
+  await expectJson(own, 201);
+
   state.sha = a;
   const moved = await d.adminFetch(`${path}fix`, request);
   await expectJson(moved, 409);

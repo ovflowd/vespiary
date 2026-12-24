@@ -5,7 +5,6 @@ import { invalid } from '#core/errors.mjs';
 import { pathExists, readTextFile, writeJsonAtomic } from '#core/fs.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
-import { effectivePolicy } from '#git/policy.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
 import {
@@ -80,6 +79,12 @@ const lockfileFirst = (command, { generateFrom, regenerate, prior } = {}) => {
   return rule ? `${shellJoin(rule.command)} || exit; ${command}` : command;
 };
 
+/** Accepted checks are tried before the project gets their setup command.
+ * @param {Job} job - Any job
+ * @returns {string|undefined} The command an owner accepted with them */
+const acceptedSetup = ({ createdBy, metadata }) =>
+  createdBy === 'merge-queue' ? metadata?.setup : undefined;
+
 /**
  * The setup the wrapper runs first, as the agent's user (it runs the
  * repository's code): only in a new worktree, or when the setup command changed
@@ -93,7 +98,8 @@ const lockfileFirst = (command, { generateFrom, regenerate, prior } = {}) => {
  */
 export const setupSpec = async (runtime, { job, project, workspace }) => {
   const jobId = job.id;
-  let command = project.setupCommand;
+  const configured = project.setupCommand ?? acceptedSetup(job);
+  let command = configured;
   if (
     !command &&
     project.reviewInstall === true &&
@@ -119,13 +125,13 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
     return null;
   }
 
-  if (!project.setupCommand) {
+  if (!configured) {
     await checkInstallTree(workspace.root, workspace.cwd);
   }
 
   return {
     command,
-    reviewInstall: !project.setupCommand,
+    reviewInstall: !configured,
     env: [...Object.keys(minimalEnv(runtime.baseEnv)), ...SETUP_ENV],
     timeoutMs: SETUP_TIMEOUT_MS,
   };
@@ -201,7 +207,7 @@ export const writeLaunchSpec = async (runtime, item, input) => {
     shared: runtime.isolated,
     setup: input.setup,
   };
-  await configureHooks(runtime, item, input, spec);
+  configureHooks(runtime, item, input, spec);
   await writeJsonAtomic(
     join(runtime.paths.job(job.id).dir, LAUNCH_FILE),
     spec,
@@ -308,46 +314,21 @@ export const agentEnv = async (runtime, input) => {
   return jobEnvironment(env);
 };
 
-/** Configure pre-push commands only for writable Git jobs.
+/** Let the wrapper run the pre-push commands in their sandbox.
  * @param {ExecutorRuntime} runtime - Executor runtime
  * @param {TrackedJob} item - The job
  * @param {LaunchSpecInput} input - Launch options
  * @param {LaunchSpec} spec - Wrapper configuration
  */
-async function configureHooks(runtime, item, input, spec) {
-  const { job, guard } = item.state;
-  if (item.state.push && job.mode === 'rw' && input.workspace.isGit) {
-    const defaults = await runtime.ctx.services.settings.get('gitPolicy');
-    const policy = effectivePolicy(
-      defaults,
-      job.project?.providerOverrides ?? {}
-    );
-    const hooks = [...policy.prePush];
-    if (policy.repoPrePush) {
-      hooks.push({
-        command: [
-          'git',
-          'hook',
-          'run',
-          '--ignore-missing',
-          'pre-push',
-          '--',
-          'origin',
-          job.project?.source ?? 'origin',
-        ],
-        cwd: '.',
-        timeoutSeconds: 300,
-        failure: 'block',
-      });
-    }
-    if (hooks.length) {
-      if (!runtime.isolated) {
-        throw invalid('Git hooks require an isolated agent user');
-      }
-      const { root, commonDir } = input.workspace;
-      const hooksPath = guard?.config.findLast(isHooksPath)?.[1];
-      spec.hookWorkspace = { root, commonDir, hooksPath };
-      spec.prePush = hooks;
-    }
+function configureHooks(runtime, item, input, spec) {
+  if (!input.prePush.length) {
+    return;
   }
+  if (!runtime.isolated) {
+    throw invalid('Git hooks require an isolated agent user');
+  }
+  const { root, commonDir } = input.workspace;
+  const hooksPath = item.state.guard?.config.findLast(isHooksPath)?.[1];
+  spec.hookWorkspace = { root, commonDir, hooksPath };
+  spec.prePush = input.prePush;
 }

@@ -18,21 +18,22 @@ The Review panel saves `providerOverrides.review`. From the CLI, include any oth
 overrides when replacing this object. For example, on a project with no other overrides run
 
 ```sh
-vespiary projects set demo providerOverrides '{"review":{"enabled":true,"maxRounds":4,"reviewer":{"provider":"codex","effort":"high"},"fix":{"provider":"claude","model":"sonnet"},"autoFix":true,"autoQueue":false,"checks":"npm test"}}'
+vespiary projects set demo providerOverrides '{"review":{"enabled":true,"maxRounds":4,"reviewer":{"provider":"codex","effort":"high"},"fix":{"provider":"claude","model":"sonnet"},"autoFix":true,"checks":"npm test"}}'
 ```
 
 Only administrators and owners can change project review settings. Project guidance
 (`template`), triage notes (`triage`) and checks (`checks`) supplement the
 [versioned review prompt](review-prompt.md). The daemon never edits these rules or
 the configured cap. Set `autoFix` to false to leave blockers for a manual fix.
-Set `autoQueue` to false for manual enrollment.
+To add approved work to the merge queue yourself, turn off its
+[switch](merge-queue.md#queue-and-review). An `autoQueue` of false still does the same.
 
 ## Follow a work item
 
 Open **Work** and follow the review loop badge to the original job. Each attempt links to
 its report and records the reviewed SHA, findings, fix outcomes and independent rulings.
 The daemon saves each transition, its audit entry and any queued job together. The
-dashboard follows `job.review` events over SSE. A paused or blocked item leaves other
+dashboard follows `job.review` events live. A paused or blocked item leaves other
 branches free to advance.
 
 - **Pause loop** holds queued children and future rounds. Running jobs can finish.
@@ -135,8 +136,9 @@ the current round and whether the daemon extended it.
 Approval applies only to the reviewed SHA. The daemon dismisses it when it observes a
 branch change or a new review. The [merge queue](merge-queue.md#queue-and-review)
 rechecks the source tip before landing. Automatic enrollment requires pushed work,
-an enabled queue and no explicit manual enrollment setting on the project or lane. Otherwise the owner
-gets a **ready to land** notification and can use the recorded commit.
+an enabled queue and a project that does not turn off its
+[switch](merge-queue.md#queue-and-review). Otherwise the owner gets a **ready to land**
+notification and can use the recorded commit.
 A fresh manual review can approve the current pushed commit after a loop stops or
 waits for manual fixes.
 

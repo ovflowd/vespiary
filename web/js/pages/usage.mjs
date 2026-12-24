@@ -28,10 +28,11 @@ import {
 } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { useLimits } from '../lib/resources.mjs';
 import { isProjectLimited } from '../lib/rights.mjs';
 import { href, jobPath, location, setQuery } from '../lib/router.mjs';
 
-/** @import { Markup } from '../types.d.ts' */
+/** @import { Markup, ResourceOptions } from '../types.d.ts' */
 
 const RANGES = [
   { value: '24h', label: 'Last 24 hours' },
@@ -59,6 +60,20 @@ const NUMBER_COLUMNS = [
   { label: 'Total', class: 'num' },
   { label: 'Cost', class: 'num' },
 ];
+
+/**
+ * How a period is kept fresh. Running jobs report usage all the time, and each
+ * reload adds up the whole period: a long one, which that hardly changes,
+ * follows once a minute only.
+ *
+ * @param {string} since - The period
+ * @returns {ResourceOptions} What reloads it
+ */
+const freshness = since => ({
+  events: ['24h', '7d'].includes(since) ? ['changed.usage'] : [],
+  whenShown: true,
+  intervalMs: 60_000,
+});
 
 /**
  * Token and cost totals of the period.
@@ -94,7 +109,8 @@ const CACHE = 'Cache read';
 const PerDay = ({ since }) => {
   const daily = useResource(
     signal => api.get(`/usage?by=day&since=${since}`, { signal }),
-    [since]
+    [since],
+    freshness(since)
   );
   const [hidden, setHidden] = useState([CACHE]);
   /** @param {string} name - Line of the legend */
@@ -152,11 +168,7 @@ const PerDay = ({ since }) => {
  * @returns {Markup} The card
  */
 const Limits = () => {
-  const limits = useResource(
-    signal => api.get('/usage/limits', { signal }),
-    [],
-    { intervalMs: 15_000 }
-  );
+  const limits = useLimits();
   /** @type {any[]} */
   const records = limits.data?.limits ?? [];
 
@@ -278,7 +290,8 @@ export const UsagePage = () => {
     : '7d';
   const grouped = useResource(
     signal => api.get(`/usage?by=${by}&since=${since}`, { signal }),
-    [by, since]
+    [by, since],
+    freshness(since)
   );
   /** @type {any[]} */
   const rows = grouped.data?.rows ?? [];

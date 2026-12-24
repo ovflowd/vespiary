@@ -1,8 +1,8 @@
 # Dashboard
 
 The dashboard is served by the daemon at `/`, on the same port as the API. Sign-in is by passkey
-only. It updates live over server-sent events, works on a phone, and follows the system's light or
-dark theme unless you pick one. Use the terminal button in a page, card or dialog header to open
+only. It updates live, works on a phone, and follows the system's light or dark theme unless you
+pick one. Use the terminal button in a page, card or dialog header to open
 **CLI commands** and copy a command ([cli.md](cli.md#the-dashboard-in-commands)). A status badge with a dotted underline has more to
 say: hover over it or tap it. The keyboard reaches those that report a problem.
 
@@ -49,6 +49,7 @@ change with daylight saving time. You can let critical alerts through during qui
 | Follow-ups   | Defects that reviews left open, and what to do with them ([guide](review-convergence.md#follow-ups))                              |
 | Queue        | Active jobs and a paged history, with every queue action ([below](#queue-and-jobs))                                               |
 | Job          | One job's log, result, timeline, cost and resources ([below](#queue-and-jobs))                                                    |
+| Tasks        | The issues that jobs work on, by how far the work got ([below](#tasks))                                                           |
 | Orchestrator | A tab per orchestrator (`#/orchestrator/<id>`): state, limits, controls, board and pane                                           |
 | Requests     | Requests from people and agents, who needs to reply, and conversation history ([below](#requests))                                |
 | Approvals    | Pending approvals and the history of decisions ([below](#approvals))                                                              |
@@ -69,8 +70,9 @@ change with daylight saving time. You can let critical alerts through during qui
 The chat button, at the foot of the sidebar or in the top bar on a phone, opens a panel beside the
 page where you talk to the orchestrator: Ctrl+Shift+. (⌘⇧. on a Mac) opens and closes it, and Escape
 closes it. Its badge counts the answers you have not read. Answers are formatted text, an approval
-notice shows the approval with its buttons, and a leading `/` lists the commands you may run. Owners
-and approvers can attach files with Attach, drag and drop, or paste, including screenshots.
+notice shows the approval with its buttons, and a leading `/` lists the commands you may run. Owners,
+approvers and people whose group may approve can attach files with Attach, drag and drop, or paste,
+including screenshots.
 Pasting more than 1,000 UTF-16 code units (an emoji such as 😀 counts as two) or 20 lines creates a
 removable `.txt` attachment. Preview it and choose **Edit in message** to insert the text at the cursor.
 Drag the panel's edge, or focus it and use the arrow keys, to resize it. On a narrow screen it
@@ -84,14 +86,14 @@ It is one more chat channel, **Dashboard chat** under Integrations → Chat
 
 ## What each person sees
 
-What the dashboard lets you do follows your roles on the People page, as in chat
+What the dashboard lets you do follows your roles or [groups](messaging.md#groups), as in chat
 ([security.md](security.md#the-dashboard)). An owner sees and does everything. Anyone else sees
-Overview, Memory, Follow-ups, Queue and its jobs, Orchestrators (state and board), Requests,
+Overview, Memory, Follow-ups, Queue and its jobs, Tasks, Orchestrators (state and board), Requests,
 Approvals, Logs (without
-daemon errors or the audit log), Usage, Nodes (their Info) and Projects, and takes the actions their roles or own permissions give:
+daemon errors or the audit log), Usage, Nodes (their Info) and Projects, and takes the actions their roles, groups or own permissions give:
 
 - **`queue`** (approvers, by default): queue a job, and move, reprioritize, park, resume, retry,
-  rerun and cancel jobs, in the projects their permissions name. Only an owner picks the account,
+  rerun and cancel jobs, in the projects they have it for. Only an owner picks the account,
   node, node labels or GPU a job runs with.
 - **`approve`** (approvers): approve and deny approvals.
 - **`request`** (approvers and members): request work from the orchestrator.
@@ -105,14 +107,14 @@ and a link to one of them shows that you don't have access. `GET /api/v1/auth/st
 the signed-in person may do as `user.rights`.
 
 When their permissions limit them to some projects, the dashboard shows them those only, as chat
-does: the Queue and its history, job pages, Approvals, Logs, Usage, Projects and the Overview's
+does: the Queue and its history, job pages, Tasks, Approvals, Logs, Usage, Projects and the Overview's
 counters and live activity leave every other project out, and its jobs and approvals open as not found.
 Requests shows their own requests only, since the orchestrator's answers may mention any project.
 The Orchestrator page, with its board, covers every project, so the sidebar leaves it out for them
 and a link to it shows that they have no access, and they can't connect an MCP client. Someone
 whose permissions name no project reads every project's jobs, approvals and requests. The Queue job
-dialog offers only the projects they may queue in. Members can view their own passkeys and
-sessions in Profile. Owners manage passkeys and sessions and send new-device invites
+dialog offers only the projects they may queue in. Members can view their own passkeys, sessions and
+API tokens in Profile. Owners manage passkeys and sessions and send new-device invites
 ([security](security.md#the-dashboard)).
 
 ## Status label typography
@@ -123,7 +125,7 @@ eyebrows, using the `.eyebrow` and `.setup-eyebrow` styles.
 
 ## Lists
 
-Use numbered pages for records you compare or return to, including Queue history, the merge
+Use numbered pages for records you compare or return to, including Queue history, tasks, the merge
 queue, open and closed requests, tokens, people, accounts, runner pools, passkeys, sessions and
 model catalogue results. Choose 10, 25, 50 or 100 rows per page. The address remembers the page
 and size, so links and Back work. In Queue history, the header checkbox selects the current page.
@@ -200,6 +202,13 @@ its settings. If the target [moved while the job ran](review-convergence.md#comp
 the page names the commit the work was checked on, the newer target and any files in conflict. An owner can choose **Push branch** to publish that job's commit once. This works
 for earlier jobs too, provided the node still has the commit.
 
+**Changes** on that page lists the commits a finished job made and the files it changed, with the
+diff of each in the viewer that [Projects](#projects) describes. A note above them says when changes
+from earlier rounds or from another branch are listed too. Stored secret values and known token
+formats are masked. The tab is there when the node that serves the dashboard ran the job. **Details**
+shows the last commit of every job that succeeded with commits, except the merge queue's own, with a
+link to the Git host once it is pushed.
+
 When importing a repository, **Automatic** enables pushing only after a fresh write check.
 A repository listing alone cannot verify the token’s write access. The Projects row shows when
 automatic pushing is off.
@@ -207,6 +216,29 @@ automatic pushing is off.
 For Claude Code and Codex jobs, **Output** shows a live transcript. Expand a command to see its
 output or **Reasoning** to read the agent's notes. **Raw** shows the original log, which may contain
 credentials that the transcript masks.
+
+## Tasks
+
+A task is an [issue that at least one job was given](issues.md#tasks). The page opens on **In
+progress**. **Needs attention**, **Finished** and **All** are beside it, each with its count. Each
+row shows the issue with its number and whether it is open or closed, a job and where it stands, the
+project and the last activity. The job is the newest one, unless another one still goes on or waits
+for somebody. The number beside it, such as **+2**, lists the other jobs. When the merge queue holds
+the work up, the row says why, such as **Landing failed** or **Merge queue is paused**. In a project
+with a merge queue, finished work shows **Landed** or **Not landed**. It only says **Finished** if the
+job was read-only, or if [the job that landed was deleted](issues.md#tasks).
+
+Filter by project, or search the issue number, the address and the titles of the jobs. The address
+keeps the tab, the filters and the page.
+
+The states update by themselves. Titles, and whether an issue is open, are read from the Git host
+when you open the page, change the tab, a filter or the page number, and for an issue that comes up
+later. A slow host fills them in a few at a time. **Details unavailable** means that the host gave no
+answer ([reasons](issues.md#tasks)). An issue the project's Git account cannot read is left out: the
+tab still counts it, and a line under the table says how many there are.
+
+**Queue job** opens the form on the Queue page. Find the issue under **Linked issues** to give it
+to the job.
 
 ## Orchestrator
 
@@ -222,8 +254,9 @@ The terminal icon opens full screen directly. Press Escape to return.
 Click **LIVE** to pause and **PAUSED** to resume. Hiding the tab or closing the console also
 suspends updates. Scroll up to read older output and choose **Jump to live** to follow the end.
 The copy icon copies the selection or the whole capture, including scrollback. The console keeps
-up to 2,000 lines and masks credentials like the job transcript. If streaming is unavailable,
-use **Refresh** for a snapshot or **Retry live** to reconnect.
+up to 2,000 lines and masks credentials like the job transcript. When the connection is lost, as
+while Vespiary restarts, the badge says **Reconnecting…** and the last screen stays until it is
+back. If streaming is unavailable, use **Refresh** for a snapshot or **Retry live** to reconnect.
 
 Use **A−** and **A+** to change the font. **Fit** measures the viewport again. The latest live
 viewer sets the detached tmux window size, between 80×24 and 240×80 cells. Scroll horizontally
@@ -232,6 +265,9 @@ After the last viewer leaves, the detached window returns to 160×50 by default.
 In Settings → Orchestrator → Console, turn off **Resize to fit the viewer** to keep the
 configured default size. To type from the server, run `vespiary orchestrators attach main`,
 substituting the orchestrator name for `main`.
+
+For a headless orchestrator the console shows the text of the running turn, or of the last one, and
+wraps long lines to the viewport ([headless turns](architecture.md#headless-turns)).
 
 The [snapshot API](api.md) still supports both the complete pane (`view=raw`) and a conversation
 view (`view=chat`) that hides the input box and status hints.
@@ -288,9 +324,9 @@ made by standing rule and the audit log records the owner, rule and request.
 
 On **Approvals → Pending**, select individual requests or use **Select all**
 to include the other pages. Choose **Approve selected** and confirm with one
-passkey sign-in. Requests use their default options. The page lists any
-skipped requests and why they were skipped. Decisions without a default
-need an explicit choice.
+passkey sign-in, which counts for this one selection. Requests use their default options.
+The page lists any skipped requests and why they were skipped. Decisions
+without a default need an explicit choice.
 
 ## Logs
 
@@ -313,10 +349,10 @@ their own requests, and nobody but an owner sees the daemon's errors and the aud
 the description stands below the rest of its row, and category and node are only in the details.
 What the log keeps and for how long is in [security.md](security.md#the-log).
 
-In **Security → Audit log**, search who did it, the action or its target across all entries, and
-filter by action and by inclusive UTC dates. Each filter applies as you change it and stays in the
-address. Logs and the audit log name an action in the same words, and its details show the code. The
-search takes either. Select **Live** to pause
+In **Security → Audit log**, search who did it, the action, its target or a token id across all
+entries, and filter by action and by inclusive UTC dates. Each filter applies as you change it and
+stays in the address. Logs and the audit log name an action in the same words, and its details show
+the code. The search takes either. Select **Live** to pause
 and resume. Here, in Logs and
 in approval history, Tab reaches **Load older** for keyboard paging.
 
@@ -335,8 +371,12 @@ and which one leads. Each node has:
   disconnects with why each happened, traffic, and the calls both ways by op or path
   ([cluster.md](cluster.md#tunnel-status)). Its card shows the state and the last round trip as a
   badge. For full details on the satellite itself, run `vespiary nodes tunnel`.
-- **Drain** and, for a satellite, **Remove**. A drained node takes no new jobs: its card says
-  **Draining** while it still runs some, then **Drained**, until you choose **Resume**. A
+- **Rules**, for a satellite: whether its jobs follow
+  [the primary's rules](cluster.md#rules-from-the-primary).
+- **Agent user**, only for a satellite without one: it runs no Git hooks.
+- **Drain** and, for every node but the one you are on, **Remove**. A drained node takes no new
+  jobs: its card says **Draining** while it still runs some, then **Drained**, until you choose
+  **Resume**. Removing a satellite also ends its token ([cluster.md](cluster.md#capacity)). A
   satellite's pages go through its tunnel.
 
 **Response delay** is how long requests waited for the daemon in the last ten seconds, for the
@@ -347,7 +387,8 @@ CPU, or the daemon's own work takes long. A second alert says when it is over. A
 getting slow alerts at most every six hours. `vespiary metrics`, `/metrics` and `GET /api/v1/status`
 show the delay too.
 
-**Add node** creates a node token and shows, once, the command that joins a machine.
+**Add node** shows, once, the command that joins one machine. It
+[stops after 24 hours](cluster.md#satellites) if you do not use it.
 
 ## Tunnel
 
@@ -402,7 +443,7 @@ connection are listed under **Not connected yet**. Choose **Connect** there or w
 installations match your filters to browse Marketplace for that kind. **Clear filters** restores
 the full inventory.
 Choose **Installation** for shared connections and pins. The gear on a card opens a menu
-that leads to the kind's section, signs in again and disconnects.
+that opens the integration's own page, signs in again and disconnects.
 
 Owners can open **Activity** to follow installation and removal events, failures, version changes
 and returns to previous pins. Activity survives audit cleanup. Scroll or choose **Load older
@@ -414,6 +455,15 @@ independently of audit retention.
 **Marketplace** shows source and publisher information on each detail page. Review licenses,
 permissions and versions before installing. Use **Add hub** for a custom index. Open **Manage hubs**
 to see installed hubs, follow their web links and review [signature settings](skills.md).
+A skill has a **Files** tab: its files as a tree, beside or above the source of the one you pick with
+the mouse or the arrow keys and Enter. On a phone the tree folds away. While a skill waits for your
+approval, the **Install** card above the tabs shows every file to its end, right above the button
+that approves it. Read them before you approve: **Overview** shows the README if there
+is one, and formats the text, which hides notes such as `[//]: # (note)` that an agent reads.
+In both places a character that does not show, such as one that reverses the text after it, appears
+as `�`, as in a [command to approve](security.md#approvals). **Copy code** copies it as `�` too.
+Many emoji contain such a character, so a single `�` in or after an emoji is usually harmless. The
+declaration of an MCP server has the same marks.
 The default model list uses the bundled [Ollama Library](https://ollama.com/library) snapshot
 with each node's [Ollama API](https://docs.ollama.com/api/tags) inventory. Disabling a default
 hides its offers in Marketplace. Existing installations remain available.
@@ -423,40 +473,74 @@ The management pages cover these groups.
 - **Agents:** provider accounts, Ollama and MLX, including disabled runtimes. Add, test, enable and remove
   accounts, see the usage limits left, and **Sign in**, which runs the provider's login on the node
   and shows its link and code. Select an account's **Weight** to change it. The percentage below it
-  is its [share of the next automatic runs](providers.md#account-weights).
+  is its [share of the next automatic runs](providers.md#account-weights). An account's name opens
+  its page.
 - **Models:** the local models each node has, with their pulls' progress, and a catalogue of
   popular Ollama and MLX models showing which nodes each size fits, with **Install**, **Remove**
   and **Use for swarm** for owners ([providers.md](providers.md#local-models-ollama-and-mlx)).
 - **Git:** accounts, commit profiles, whether the node reaches the commit signer, each
   repository's account and profile, and the checks. Choose **Add account** for GitHub or GitLab, then
   **Sign in with device code** to get a link and code from gh or glab on the node. To supply a
-  client id, choose **Device code with your own app (client ID)** ([CLI](cli.md#git)).
-- **File remotes:** SFTP, SCP and Samba servers.
+  client id, choose **Device code with your own app (client ID)** ([CLI](cli.md#git)). An account's
+  name opens its page.
+- **File remotes:** SFTP, SCP and Samba servers. A remote's name opens its page.
 - **Runners:** runner pools of every kind on your nodes ([runners.md](runners.md)). **Add pool**
-  (Claude Code, Codex, GitHub Actions) and **Configure** (size, label, MCP access, the kind's
-  options, its secret or GitHub credential); start, drain and restart, with configure, stop and
-  remove in the menu; each pool's slots, runners or instances and their live work, a GitHub pool's
-  recent jobs, Codex sign-in and pairing, and the runner checks of this node.
+  (Claude Code, Codex, GitHub Actions) and **Configure**, which opens the pool's page (size, label,
+  MCP access, the kind's options, its secret or GitHub credential); start, drain and restart, with
+  configure, stop and remove in the menu; each pool's slots, runners or instances and their live
+  work, a GitHub pool's recent jobs, Codex sign-in and pairing, and the runner checks of this node.
 - **Chat:** channels with guided setup per platform, the WhatsApp QR code, groups and test
-  messages.
+  messages. **Edit** opens the channel's page.
+
+What applies to every account of a provider, every chat channel or every runner pool is in Settings,
+in the **Integrations** group: **Providers**, **Messaging** and **Runners**.
+
+Each account, file remote, runner pool and chat channel has a page of its own below its section, such
+as `#/integrations/chat/<id>`. It shows the integration's card with its status, its test and sign-in
+if it has them, and its removal, its own settings, and a link to the settings it shares with others
+of its kind, if there are any. The settings are:
+
+- **Agent account:** label and weight. **Disable**, **Enable** and **Replace key** are on its card.
+  For an enabled Claude Code, Codex, Grok or Copilot account with a CLI login, once its terms are
+  accepted, **Other nodes** lists the other nodes that run jobs of its provider. Each has **Sign in**
+  for [a login of its own](providers.md#signing-in-on-a-satellite), or says why it can't be signed in
+  on from here. A node that reports its logins also says whether it is signed in, and what is wrong
+  with the login.
+- **Git account:** label and whether it is the default for its host. An account added with a token or
+  a GitHub App key also has a field for a new one and, except on a generic host, its API URL. When
+  Vespiary manages its permissions, **Edit permissions** on its card replaces the token instead.
+- **File remote:** host, port, user, root folder and credential, and for Samba also the share, the
+  domain and the protection. **Pin** on its card pins the host key.
+- **Runner pool:** its size and options. **Test** on a GitHub Actions pool's page checks its
+  credential and permissions; other pools have no test. The page says why a test failed and, while a
+  pool's slots are not installed, shows the command that installs them.
+- **Chat channel:** label, token, issue link base and what it does. **Disable** and **Enable** are on
+  its card.
+
+A stored token, key or password only goes to the address it was entered for. Enter it again with a
+new API URL, host or port. An SFTP or SCP remote on a new server also needs its host key pinned again.
+
+Removing an integration goes back to its section: **Disconnect** for an agent account, a Git account
+or a file remote, **Remove** for a chat channel or a stopped runner pool. **Disconnect** on a chat
+channel only ends its connection. The page of an integration that was removed says that it no longer
+exists.
 
 The **Installed** section shows each integration as a box: its kind's icon, its name, what it is (the
 kind, then its credential or host, with any command in it as code), its status, what uses it, and an
 agent account's usage windows. Each group lists its boxes by name, so a box never moves when its
 status changes, and on a wider screen every box of a group is as tall as the tallest, its buttons
-lined up. Use Marketplace to add a connection. Open the gear on an agent card or in the **Agents** table
-to change the default model and effort. For Ollama and MLX the gear also offers **Enable** or
-**Disable**. Turning a runtime off keeps its model and server settings.
+lined up. Use Marketplace to add a connection. A local model runtime has no record to disconnect and
+no page: the gear's menu leads to Settings → Agents, where it is turned off.
 
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
 **Disabled** (`ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and `disabled` in the API
 and `integrations ls`), each with an icon of its own. The buttons are **Test**, **Sign in** (an
 agent's login, or a git account's device code, by gh or glab or with its host and client id
-filled in) and the gear's menu with **Disconnect**.
+filled in) and the gear's menu, which opens the integration's page and has **Disconnect**.
 
 Needs pairing and needs setup are steps left to do, not errors. A WhatsApp channel with no phone
 linked yet has **Pair**, which shows its QR code in a dialog right there; the others have **Set
-up**, which opens their section.
+up**, which opens their page.
 
 **Add integration** opens Marketplace. Pick a listing to review the detail page and start setup.
 
@@ -693,8 +777,13 @@ owners open this page.
   with a name and roles, and makes a link that adds one passkey for them, once, within 1 hour to 7
   days. It is shown once. `vespiary people invite <name>` does the same, `--role` adds them first.
 - **Edit** renames a passkey or moves it to another person, whose roles then decide what it may do;
-  the trash button removes it and ends its sessions. Removing a person removes their passkeys and
-  open invites too, and ends the [API tokens they made](security.md#who-can-do-what).
+  the trash button removes it, ends its sessions and withdraws the invite links its person made for
+  themselves. Removing a person removes their passkeys, open invites and the
+  [Git accounts they connected](security.md#peoples-own-git-accounts) too, and ends their
+  [API tokens](security.md#tokens).
+- **A passkey you give somebody else,** by a link or by moving one, removes the
+  [Git accounts they connected](security.md#peoples-own-git-accounts). Their page lists those accounts,
+  with a button to remove one.
 
 Each person's chat identities show with their platform's mark: a WhatsApp number formatted for
 dialling from abroad, such as +49 1511 2345678, though it is stored as its digits; a username
@@ -709,6 +798,27 @@ leaves no owner with a passkey, whether by removing or moving the owner's last p
 the owner role from them: nobody could sign in, or manage the dashboard, afterwards.
 `vespiary auth revoke`, `vespiary auth move` and `vespiary people` on the server can, as can an
 owner in chat or an admin MCP client, and `vespiary people invite` lets you back in.
+
+### Tokens for your programs
+
+**Profile → API tokens** makes a token that lets a program act as you: a phone, a home automation, the
+CLI on another machine. Tick only what the program needs. With nothing ticked, it only reads. It ends
+after 90 days unless you choose otherwise, and a notification tells you a week before. The token is
+shown once. [What a token can and can't do](security.md#tokens) lists the rest. Owners see everybody's
+under **Security → API tokens** and can revoke any.
+
+### When it asks for your passkey
+
+Some actions ask for your passkey even though you are signed in, such as adding a person, making a
+token or changing a command that runs on the server. The dialog says what is about to
+happen, for example "Make Bob an owner". Nothing has changed until you confirm. If you cancel,
+nothing does.
+
+One confirmation covers every such action for ten minutes, in this browser only. Signing in counts
+as one. Using the dashboard doesn't make it last longer. Taking away rights, tokens, sessions or
+connections never asks. The full list is in [Sensitive actions](security.md#sensitive-actions).
+Landing work and approving a selection of requests are apart from it: each takes a passkey
+sign-in of its own ([merge queue](merge-queue.md#authorize-landing)).
 
 ## Reaching it
 
@@ -750,8 +860,15 @@ vespiary.example.com {
 }
 ```
 
-Live updates are server-sent events: the proxy must not buffer them. Vespiary sends
-`X-Accel-Buffering: no`, which nginx honours, and Caddy streams them as is.
+Each open tab gets its live updates over one WebSocket at `/api/v1/live`, so the proxy has to pass
+WebSocket upgrades. Caddy, Traefik and `tailscale serve` do that as they are. With nginx, add
+`proxy_http_version 1.1` and the `Upgrade` and `Connection` headers to the location. If a page
+cannot open its first socket within five seconds, it uses server-sent events until you load it
+again, and the proxy must not buffer those: Vespiary sends `X-Accel-Buffering: no`, which nginx
+honours, and Caddy streams them as is. Everything still updates then, but each tab holds a
+connection for its events and one for each open log or console. A browser opens only six to a host
+over HTTP/1.1, so with about six tabs open the dashboard stops loading. A page that already had a
+socket keeps trying to open another: if the proxy stops passing upgrades, load the open pages again.
 
 Pick a proxy that speaks HTTP/2, as Caddy and `tailscale serve` do. The dashboard is some 470 small
 files, which the browser fetches at once over HTTP/2 but six at a time over HTTP/1.1. It keeps them

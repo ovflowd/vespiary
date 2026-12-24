@@ -55,7 +55,7 @@ const PANELS = /** @type {Record<string, (props: any) => Markup>} */ ({
  */
 export const GitPanel = () => {
   const git = useResource(signal => api.get('/git', { signal }), [], {
-    events: ['git.updated'],
+    events: ['git.updated', 'changed.project'],
   });
   useGitOAuthReturn(git.reload);
   const { path, query } = location.value;

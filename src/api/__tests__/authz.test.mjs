@@ -3,14 +3,14 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
+import { SENSITIVE } from '#access/sensitive.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
-import { routeModules } from '#test/route-modules.mjs';
+import { routesOnly } from '#test/routes-only.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
 import { OPERATIONS } from '../openapi/operations/index.mjs';
 
-/** @import { Module } from '#src/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /**
@@ -119,12 +119,15 @@ const READS = new Set([
   'GET /api/v1/git/doctor',
   'GET /api/v1/git/mappings',
   'GET /api/v1/git/profiles',
+  'GET /api/v1/groups',
   'GET /api/v1/integrations',
   'GET /api/v1/integrations/:id',
   'GET /api/v1/integrations/kinds',
   'GET /api/v1/janitor/report',
   'GET /api/v1/jobs',
   'GET /api/v1/jobs/:id',
+  'GET /api/v1/jobs/:id/changes',
+  'GET /api/v1/jobs/:id/diff',
   'GET /api/v1/jobs/:id/log',
   'GET /api/v1/jobs/:id/comments',
   'GET /api/v1/references/resolve',
@@ -175,6 +178,7 @@ const READS = new Set([
   'GET /api/v1/sources/writes/:id/diff',
   'GET /api/v1/sources/writes/:id/files',
   'GET /api/v1/status',
+  'GET /api/v1/tasks',
   'GET /api/v1/capacity',
   'GET /api/v1/updates',
   'GET /api/v1/updates/releases/:component',
@@ -184,6 +188,9 @@ const READS = new Set([
   // Streams until the caller leaves, so it is not called; it serves the
   // same events as GET /api/v1/events/recent.
   'GET /api/v1/events',
+  // The dashboard's live socket: any session, and refused to every token
+  // (live.test.mjs). Each stream on it has the checks of its own route.
+  'GET /api/v1/live',
 ]);
 
 /**
@@ -224,6 +231,18 @@ const ACTIONS = {
 };
 
 /**
+ * What anybody signed in to the dashboard does with what is their own, and an
+ * owner with everybody's. No token of a person who is no owner gets there.
+ *
+ * @type {Record<string, string>}
+ */
+const OWN_TOKENS = {
+  'GET /api/v1/tokens': 'lists their tokens',
+  'POST /api/v1/tokens': 'makes one, which may no more than they',
+  'DELETE /api/v1/tokens/:id': 'ends one',
+};
+
+/**
  * OAuth routes whose caller is not a dashboard session: the client signs in
  * to them itself, or the session that saw a consent page answers it, giving
  * no more than its own rights allow.
@@ -235,6 +254,233 @@ const OAUTH = {
   'POST /oauth/revoke': 'the client authenticates itself',
   'POST /oauth/authorize':
     'answers the consent page this session saw; a session that is no admin gives observer only',
+};
+
+/**
+ * Gives some routes one reason.
+ *
+ * @param {string} reason - Why
+ * @param {string[]} keys - The routes, as `METHOD /pattern`
+ * @returns {Record<string, string>} The reason by route
+ */
+function reasons(reason, keys) {
+  return Object.fromEntries(keys.map(key => [key, reason]));
+}
+
+/**
+ * The routes for owners that ask for no fresh passkey
+ * (`src/access/sensitive.mjs`), each with why. Every other one names its line
+ * of the list in its spec, and `sudo-mode.test.mjs` tries each line. A new
+ * route belongs here only with a reason a reviewer agrees with.
+ *
+ * @type {Record<string, string>}
+ */
+const NOT_SENSITIVE = {
+  ...reasons('reads, and changes nothing', [
+    'GET /api/v1/secrets',
+    'GET /api/v1/secrets/:id',
+    'GET /api/v1/mcp-servers',
+    'GET /api/v1/merge-queue',
+    'GET /api/v1/standing-approvals',
+    'GET /api/v1/environment',
+    'GET /api/v1/audit',
+    'GET /api/v1/audit/stream',
+    'GET /api/v1/login-sessions/:id',
+    'GET /api/v1/security/gate/audit',
+    'GET /api/v1/auth/passkeys',
+    'GET /api/v1/auth/sessions',
+    'GET /api/v1/auth/invites',
+    'GET /api/v1/mcp/clients',
+    'GET /api/v1/nodes/:id/tunnel',
+    'GET /api/v1/nodes/forwards',
+    'GET /api/v1/nodes/files',
+    'GET /api/v1/nodes/:id/files',
+    'GET /api/v1/nodes/:id/files/ls',
+    'GET /api/v1/nodes/:id/files/stat',
+    'GET /api/v1/nodes/:id/files/content',
+    'GET /api/v1/nodes/:id/files/queue',
+    'GET /api/v1/files/held',
+    'GET /api/v1/runners',
+    'GET /api/v1/runners/doctor',
+    'GET /api/v1/runners/:pool',
+    'GET /api/v1/runners/:pool/logs',
+    'GET /api/v1/sources/remotes/:id/browse',
+    'GET /api/v1/sources/git',
+    'GET /api/v1/sources/git/:account/repos',
+    'GET /api/v1/sources/git/:account/branches',
+    'GET /api/v1/messaging/channels/:id/groups',
+    'GET /api/v1/messaging/channels/:id/members',
+    'GET /api/v1/orchestrator/pane',
+    'GET /api/v1/orchestrator/pane/stream',
+    'GET /api/v1/orchestrators/:id/pane',
+    'GET /api/v1/orchestrators/:id/pane/stream',
+  ]),
+  ...reasons('takes something away, which must be quick', [
+    'DELETE /api/v1/secrets/:id',
+    'DELETE /api/v1/accounts/:id',
+    'DELETE /api/v1/accounts/:id/login',
+    'DELETE /api/v1/login-sessions/:id',
+    'DELETE /api/v1/projects/:id',
+    'DELETE /api/v1/standing-approvals/:ref',
+    'POST /api/v1/approvals/:ref/cancel',
+    'DELETE /api/v1/people/:id',
+    'DELETE /api/v1/people/:id/identities/:platform/:platformId',
+    'DELETE /api/v1/people/:id/git/:item',
+    'DELETE /api/v1/nodes/:id',
+    'DELETE /api/v1/nodes/:id/files/queue/:drop',
+    'POST /api/v1/files/held/:hold/reject',
+    'DELETE /api/v1/auth/passkeys/:id',
+    'DELETE /api/v1/auth/sessions/:id',
+    'POST /api/v1/auth/sessions/revoke-all',
+    'DELETE /api/v1/auth/invites/:id',
+    'DELETE /api/v1/mcp/clients/:id',
+    'DELETE /api/v1/git/accounts/:id',
+    'DELETE /api/v1/git/device/:id',
+    'DELETE /api/v1/git/profiles/:id',
+    'DELETE /api/v1/git/mappings/:project',
+    'DELETE /api/v1/runners/:pool',
+    'DELETE /api/v1/updates/requests/:id',
+    'DELETE /api/v1/sources/remotes/:id',
+    'DELETE /api/v1/integrations/:id',
+    'DELETE /api/v1/messaging/channels/:id',
+    'POST /api/v1/messaging/channels/:id/disconnect',
+    'POST /api/v1/messaging/channels/:id/logout',
+    'DELETE /api/v1/orchestrators/:id',
+    'POST /api/v1/models/remove',
+  ]),
+  ...reasons('deletes a group nobody is in, so nobody gains or loses a right', [
+    'DELETE /api/v1/groups/:id',
+  ]),
+  ...reasons('closes alerts people have seen, and the audit log keeps it', [
+    'POST /api/v1/alerts/dismiss',
+  ]),
+  ...reasons('handles jobs and requests: it lands nothing', [
+    'POST /api/v1/capacity/reset',
+    'POST /api/v1/followups/job',
+    'POST /api/v1/followups/clean-up',
+    'POST /api/v1/followups/:id/dismiss',
+    'POST /api/v1/followups/:id/export',
+    'POST /api/v1/queue/clear',
+    'POST /api/v1/jobs/:id/review-loop',
+    'POST /api/v1/jobs/:id/stop-autopilot',
+    'POST /api/v1/jobs/:id/stack',
+    'POST /api/v1/jobs/:id/node',
+    'DELETE /api/v1/jobs/:id',
+    'POST /api/v1/jobs/delete',
+    'POST /api/v1/requests/close-obsolete',
+    'POST /api/v1/requests/:id/reply',
+    'POST /api/v1/requests/:id/close',
+    'POST /api/v1/requests/:id/reopen',
+    'PUT /api/v1/board',
+    'POST /api/v1/approvals',
+    'POST /api/v1/projects/:id/ci/refresh',
+    'POST /api/v1/projects/:id/pull',
+    'POST /api/v1/janitor/run',
+    'POST /api/v1/security/gate/audit',
+    'POST /api/v1/git/sign',
+    'POST /api/v1/messaging/notify',
+    'POST /api/v1/messaging/brief',
+  ]),
+  ...reasons("pushes a job's own branch: protected branches are refused", [
+    'POST /api/v1/jobs/:id/push',
+    'POST /api/v1/jobs/:id/recover-push',
+  ]),
+  ...reasons('deletes landed branches from a confirmed plan, or restores one', [
+    'POST /api/v1/git/cleanup',
+  ]),
+  ...reasons('starts or stops what an owner set up before', [
+    'POST /api/v1/nodes/:id/drain',
+    'POST /api/v1/nodes/:id/undrain',
+    'PATCH /api/v1/nodes/:id/capabilities',
+    'POST /api/v1/runners/:pool/:action',
+    'POST /api/v1/messaging/channels/:id/connect',
+    'POST /api/v1/orchestrator/start',
+    'POST /api/v1/orchestrator/stop',
+    'POST /api/v1/orchestrator/restart',
+    'POST /api/v1/orchestrator/nudge',
+    'POST /api/v1/orchestrators/:id/start',
+    'POST /api/v1/orchestrators/:id/stop',
+    'POST /api/v1/orchestrators/:id/restart',
+    'POST /api/v1/orchestrators/:id/nudge',
+  ]),
+  ...reasons(
+    'connects a service: it gives nobody a way in, and takes no command',
+    [
+      'POST /api/v1/accounts',
+      'PATCH /api/v1/accounts/:id',
+      'POST /api/v1/accounts/:id/login',
+      'GET /api/v1/login-sessions/:id/qr',
+      'POST /api/v1/login-sessions/:id/code',
+      'POST /api/v1/sources/remotes',
+      'PATCH /api/v1/sources/remotes/:id',
+      'POST /api/v1/sources/remotes/:id/pin',
+      'POST /api/v1/messaging/channels/:id/group',
+      'POST /api/v1/orchestrators',
+      'PATCH /api/v1/orchestrators/:id',
+    ]
+  ),
+  ...reasons('installs one of a fixed list of sign-in tools', [
+    'POST /api/v1/login-tools/:id',
+  ]),
+  ...reasons('picks among Git accounts and profiles added before', [
+    'PUT /api/v1/git/mappings/:project',
+  ]),
+  ...reasons('goes on with a sign-in that was confirmed when it started', [
+    'POST /api/v1/git/device/:id/poll',
+    'GET /api/v1/git/device/:id/qr',
+    'POST /api/v1/git/hosts/oauth/finish',
+    'GET /api/v1/runners/:pool/login',
+  ]),
+  ...reasons('moves files within folders a node shares, by its own config', [
+    'PUT /api/v1/nodes/:id/files/content',
+    'PATCH /api/v1/nodes/:id/files/policy',
+    'POST /api/v1/files/held/:hold/accept',
+  ]),
+  ...reasons('checks something, and changes no right or command', [
+    'POST /api/v1/accounts/:id/test',
+    'POST /api/v1/git/accounts/:id/test',
+    'POST /api/v1/providers/:id/conform',
+    'POST /api/v1/git/accounts/:id/verify-grants',
+    'POST /api/v1/git/profiles/:id/check',
+    'POST /api/v1/git/hosts/discover',
+    'POST /api/v1/git/hosts/permissions',
+    'POST /api/v1/sources/remotes/:id/scan',
+    'POST /api/v1/sources/remotes/:id/test',
+    'POST /api/v1/integrations/:id/test',
+    'POST /api/v1/messaging/channels/:id/test',
+    'POST /api/v1/people/identity-names',
+    'POST /api/v1/updates/check',
+  ]),
+  ...reasons('records that a person read something', [
+    'POST /api/v1/integrations/terms/install',
+    'POST /api/v1/integrations/:id/terms',
+    'POST /api/v1/auth/wizard',
+  ]),
+};
+
+/**
+ * What a dashboard session of anybody who may read reaches of their own, and
+ * no token and no agent: nobody else can connect Git for a person.
+ *
+ * @type {Record<string, string>}
+ */
+const OWN = {
+  ...reasons('their own Git accounts and names', [
+    'GET /api/v1/auth/profile/git',
+    'POST /api/v1/auth/profile/git/accounts',
+    'PATCH /api/v1/auth/profile/git/accounts/:id',
+    'DELETE /api/v1/auth/profile/git/accounts/:id',
+    'POST /api/v1/auth/profile/git/accounts/:id/test',
+    'POST /api/v1/auth/profile/git/device',
+    'POST /api/v1/auth/profile/git/device/:id/poll',
+    'GET /api/v1/auth/profile/git/device/:id/qr',
+    'DELETE /api/v1/auth/profile/git/device/:id',
+    'POST /api/v1/auth/profile/git/profiles',
+    'PATCH /api/v1/auth/profile/git/profiles/:id',
+    'DELETE /api/v1/auth/profile/git/profiles/:id',
+  ]),
+  'POST /api/v1/integrations/terms/challenge':
+    'the terms of the account they connect',
 };
 
 /** The origin dashboard sessions send, set as `dashboard.origins`. */
@@ -250,8 +496,8 @@ const isRead = key => READS.has(key);
 
 /**
  * The right a dashboard session needs for a route: none for a public one,
- * `read` for what an observer token reaches, the person action `ACTIONS`
- * lists, or `admin` for anything else.
+ * `read` for what an observer token reaches, `own` for what is one's own, the
+ * person action `ACTIONS` lists, or `admin` for anything else.
  *
  * @param {string} key - The route, as `METHOD /pattern`
  * @returns {string} The right
@@ -261,8 +507,16 @@ const rightOf = key => {
     return 'public';
   }
 
-  if (isRead(key) || Object.hasOwn(OBSERVER, key)) {
+  if (
+    isRead(key) ||
+    Object.hasOwn(OBSERVER, key) ||
+    Object.hasOwn(OWN_TOKENS, key)
+  ) {
     return 'read';
+  }
+
+  if (Object.hasOwn(OWN, key)) {
+    return 'own';
   }
 
   return ACTIONS[key] ?? 'admin';
@@ -521,6 +775,30 @@ describe('route authorization', () => {
     assert.deepEqual(reached, [], 'routes a node token got through');
   });
 
+  it('gives every route for owners a line of the list of sensitive actions, or a reason to be on none', () => {
+    const lines = new Map(
+      d.daemon.server.routes.flatMap(({ method, url, sensitive }) =>
+        method.map(one => [`${one} ${url}`, sensitive])
+      )
+    );
+    const forOwners = routeKeys().filter(
+      key => rightOf(key) === 'admin' && !key.includes(` ${CLUSTER_API}`)
+    );
+    assert.ok(forOwners.length > 100, `only ${forOwners.length} were found`);
+    const unexplained = forOwners.filter(
+      key => !lines.get(key) && !Object.hasOwn(NOT_SENSITIVE, key)
+    );
+    assert.deepEqual(unexplained, [], 'routes for owners without either');
+    const both = Object.keys(NOT_SENSITIVE).filter(
+      key => lines.get(key) || !forOwners.includes(key)
+    );
+    assert.deepEqual(both, [], 'reasons nobody needs');
+    const unknown = [...lines.values()]
+      .flatMap(names => names ?? [])
+      .filter(name => !Object.hasOwn(SENSITIVE, name));
+    assert.deepEqual(unknown, []);
+  });
+
   it('lists no allowed route that no longer exists', () => {
     const served = new Set(routeKeys());
     const stale = [
@@ -529,6 +807,8 @@ describe('route authorization', () => {
       ...Object.keys(OBSERVER),
       ...Object.keys(ACTIONS),
       ...Object.keys(OAUTH),
+      ...Object.keys(OWN_TOKENS),
+      ...Object.keys(OWN),
       ...READS,
     ].filter(key => !served.has(key));
     assert.deepEqual(stale, []);
@@ -636,6 +916,7 @@ describe('dashboard sessions by role', () => {
         return (
           right === 'public' ||
           right === 'read' ||
+          right === 'own' ||
           actions.includes(/** @type {any} */ (right))
         );
       };
@@ -660,6 +941,17 @@ describe('dashboard sessions by role', () => {
       [403]
     );
     assert.deepEqual(reached, []);
+  });
+
+  it('refuses somebody in no group everything, reading too', async () => {
+    const headers = await sessionOf('authz-nobody', { groups: [] });
+    const { reached, count } = await callEveryRoute(
+      headers,
+      key => rightOf(key) === 'public',
+      [403]
+    );
+    assert.ok(count > 200, `only ${count} routes were called`);
+    assert.deepEqual(reached, [], 'routes somebody in no group got through');
   });
 
   it('never returns another person’s memory to an owner', async () => {
@@ -737,7 +1029,7 @@ const mint = async headers => {
     method: 'POST',
     url: '/api/v1/tokens',
     headers,
-    payload: { label: 'script', role: 'admin' },
+    payload: { label: 'script', permissions: ['owner'] },
   });
   assert.equal(response.statusCode, 201, response.body);
 
@@ -758,12 +1050,18 @@ describe('the API tokens of someone who is no longer an owner', () => {
     for (const [name, change] of changes) {
       const session = await sessionOf(`token-${name}`, { roles: ['owner'] });
       const own = await mint(session);
-      const through = await mint({ authorization: `Bearer ${own}` });
-
-      for (const token of [own, through]) {
-        const status = await statusOf(token);
-        assert.equal(status, 200, name);
-      }
+      const machine = await d.daemon.server.app.inject({
+        method: 'POST',
+        url: '/api/v1/nodes/join-tokens',
+        headers: { authorization: `Bearer ${own}` },
+        payload: { name },
+      });
+      assert.equal(machine.statusCode, 201, machine.body);
+      const through = machine.json().token.token;
+      const works = await d.services.tokens.verify(through);
+      assert.equal(works?.role, 'node');
+      const status = await statusOf(own);
+      assert.equal(status, 200, name);
 
       const person = await d.services.people.get(`token-${name}`);
       const changed = await d.adminFetch(`/api/v1/people/${person.id}`, change);
@@ -771,8 +1069,8 @@ describe('the API tokens of someone who is no longer an owner', () => {
       await changed.body?.cancel();
 
       for (const token of [own, through]) {
-        const status = await statusOf(token);
-        assert.equal(status, 401, name);
+        const ended = await d.services.tokens.verify(token);
+        assert.equal(ended, null, name);
       }
     }
 
@@ -785,7 +1083,7 @@ describe('the API tokens of someone who is no longer an owner', () => {
   });
 
   it('are not made by a request the demotion overtakes, nor posing as an MCP client', async t => {
-    const { people, tokens } = d.services;
+    const { people, tokens, joinCodes } = d.services;
     const session = await sessionOf('token-racer', { roles: ['owner'] });
     const person = await people.get('token-racer');
     /**
@@ -805,27 +1103,26 @@ describe('the API tokens of someone who is no longer an owner', () => {
 
     const posing = await post('/api/v1/tokens', {
       label: 'posing',
-      role: 'admin',
+      role: 'node',
       scope: 'oauth:oc_1',
     });
     assert.equal(posing.statusCode, 400);
     assert.match(posing.json().error.message, /sign in/);
 
-    const { create } = tokens;
-    t.mock.method(
-      tokens,
-      'create',
-      /** @type {typeof create} */ (
-        async input => {
-          await people.update(person.id, { roles: ['member'] });
+    for (const [service, method] of /** @type {[any, string][]} */ ([
+      [tokens, 'createFor'],
+      [joinCodes, 'create'],
+    ])) {
+      const create = service[method];
+      t.mock.method(service, method, async (/** @type {any} */ input) => {
+        await people.update(person.id, { roles: ['member'] });
 
-          return create(input);
-        }
-      )
-    );
+        return create(input);
+      });
+    }
 
     for (const [url, payload] of /** @type {const} */ ([
-      ['/api/v1/tokens', { label: 'late', role: 'admin' }],
+      ['/api/v1/tokens', { label: 'late', permissions: ['owner'] }],
       ['/api/v1/nodes/join-tokens', { name: 'late' }],
     ])) {
       await people.update(person.id, { roles: ['owner'] });

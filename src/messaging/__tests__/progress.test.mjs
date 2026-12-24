@@ -422,6 +422,34 @@ describe('progress reporter', () => {
     assert.match(notices[0]?.text ?? '', /From Bob/);
     assert.doesNotMatch(notices[0]?.text ?? '', /Mine/);
   });
+
+  it('reminds an owner of what a program of theirs asked with their token', async () => {
+    h = await createHarness();
+    const { requests } = h.services;
+    const people = await h.services.people.list();
+    const alice = people.find(person => person.name === 'Alice');
+    assert.ok(alice);
+    const { id } = await requests.post({
+      title: 'Which branch?',
+      text: 'Pick one',
+      source: 'cli',
+      personId: alice.id,
+      fromLabel: 'token:n8n',
+    });
+    h.clock.advance(31 * 60_000);
+    await h.hub.progress.checkUnanswered();
+    await h.hub.drainOutbox();
+    assert.deepEqual(privateNotices(h), [], 'the orchestrator still has it');
+
+    await requests.handOff(id, 'Needs human', { by: 'orch' });
+    h.clock.advance(31 * 60_000);
+    await h.hub.progress.checkUnanswered();
+    await h.hub.drainOutbox();
+    const notices = privateNotices(h);
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0]?.to, PHONES.alice);
+    assert.match(notices[0]?.text ?? '', /Which branch\?/);
+  });
 });
 
 describe('daily brief', () => {

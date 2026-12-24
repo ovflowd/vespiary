@@ -288,10 +288,10 @@ describe('dashboard chat', () => {
     assert.doesNotMatch(current.at(-1).text, /Build two/);
   });
 
-  it('lets an owner decide requests from their agent token on the dashboard', async () => {
+  it('lets an owner decide requests from their own token on the dashboard', async () => {
     const owner = await signIn('Self', { roles: ['owner'] });
     const issued = await send(owner.headers, 'POST', '/api/v1/tokens', {
-      json: { role: 'agent', label: 'worker' },
+      json: { permissions: ['owner'], label: 'worker' },
     });
     assert.equal(issued.status, 201);
     const agent = { authorization: `Bearer ${issued.body.token}` };

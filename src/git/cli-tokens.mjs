@@ -245,7 +245,7 @@ export const refreshCliAccounts = async deps => {
   }
   passes.add(deps.services.git);
   try {
-    const list = await deps.services.git.listAccounts();
+    const list = await deps.services.git.listAllAccounts();
     const accounts = list.values();
     /** Share one iterator across at most four workers. */
     const worker = async () => {

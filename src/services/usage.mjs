@@ -195,7 +195,12 @@ const record = async (deps, input) => {
   const data = parseInput(usageSchema, input, 'usage');
   const { snapshot, jobId } = data;
   if (!snapshot) {
-    return insert(deps, data);
+    return deps.tx.run(async () => {
+      const id = await insert(deps, data);
+      await deps.tx.changed('usage');
+
+      return id;
+    });
   }
 
   if (!jobId || !/^[\w.-]{1,100}$/.test(jobId) || data.role !== 'swarm') {
@@ -225,6 +230,7 @@ const record = async (deps, input) => {
     for (const [index, entry] of snapshot.entries.entries()) {
       await insert(deps, { ...data, ...entry, key: `${prefix}${index}`, at });
     }
+    await deps.tx.changed('usage');
   });
 
   return `${start}0`;

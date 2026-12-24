@@ -1,0 +1,34 @@
+import { z } from 'zod';
+
+import { visibleProject } from '#api/auth/scope.mjs';
+import { authOf, queryFlag, validate } from '#api/helpers.mjs';
+
+/** @import { FastifyRequest } from 'fastify' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+
+export const detectQuery = z.strictObject({ refresh: queryFlag });
+
+export const providerListQuery = detectQuery.extend({
+  project: z.string().min(1).optional(),
+  nodeAffinity: z.string().min(1).optional(),
+});
+
+/**
+ * @param {ModuleContext} ctx - Daemon services
+ * @param {FastifyRequest} request - Provider list request
+ */
+export const listOptions = async (ctx, request) => {
+  const { refresh, project, nodeAffinity } = validate(
+    providerListQuery,
+    request.query
+  );
+  if (!project) {
+    return { refresh };
+  }
+  const { providerOverrides } = await visibleProject(
+    ctx.services,
+    authOf(request),
+    project
+  );
+  return { refresh, target: { overrides: providerOverrides, nodeAffinity } };
+};

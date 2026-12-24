@@ -7,9 +7,10 @@ import { changeFilter } from '../../components/marketplace.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { SkillFiles } from '../../components/skill-files.mjs';
 import { Card } from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useProjects } from '../../lib/resources.mjs';
+import { visibleText } from '../../lib/visible-text.mjs';
+import { ReviewLock } from './catalog-review.mjs';
 import { Editor, unsignedWarning } from './hubs.mjs';
 import { removalFor, starters } from './listings.mjs';
 import { Policies } from './policies.mjs';
@@ -28,27 +29,35 @@ export const declaration = (item, initial) =>
       item.server ??
       initial.server);
 
+/** Moves to the top of the card, to go on with another declaration there. */
+export const review = () => document.getElementById('review-pin')?.focus();
+
 /**
  * Where an item is installed, turned on or off, and removed. What it contains
  * is in the tabs below.
- * @param {{item:any,initial:any,apply:(input:any)=>void}} props - Selected item and its settings
+ * @param {{item:any,initial:any,apply:(input:any)=>void,changed:boolean,onShow:()=>void}} props - Selected item and its settings, whether another version was saved since, and how to show that one
  */
-export const InstallCard = ({ item, initial, apply }) =>
+export const InstallCard = ({ item, initial, apply, changed, onShow }) =>
   html`<${Card}
     class="stack"
-    title=${item.entry ? 'Installed' : 'Install'}
+    title=${html`<span id="review-pin" tabindex="-1"
+      >${item.entry ? 'Installed' : 'Install'}</span
+    >`}
     actions=${
       item.entry &&
       html`<${ActionButton}
         class="small danger"
+        disabled=${changed}
         onClick=${() => apply(removalFor(item))}
         ><${Icon} name="trash" />Remove<//
       >`
     }
   >
     <${TrustNote} item=${item} />
-    <${PinApproval} item=${item} initial=${initial} apply=${apply} />
-    <${InstallControls} item=${item} initial=${initial} apply=${apply} />
+    <${ReviewLock} changed=${changed} onShow=${onShow}>
+      <${PinApproval} item=${item} initial=${initial} apply=${apply} />
+      <${InstallControls} item=${item} initial=${initial} apply=${apply} />
+    <//>
   <//>`;
 
 /**
@@ -107,7 +116,7 @@ const PinApproval = ({ item, initial, apply }) => {
       >Untrusted content. Review instructions, access and scope before
       approval.</strong
     >
-    ${server ? html`<pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>` : html`<${SkillFiles} files=${item.files ?? {}} />`}
+    ${server ? html`<pre>${visibleText(JSON.stringify(declaration(item, initial), null, 2))}</pre>` : html`<${SkillFiles} files=${item.files ?? {}} />`}
     <div class="row control-row">
       <${ActionButton}
         class="primary"
@@ -158,7 +167,7 @@ const toggleLabel = (initial, active, moves) => {
 
 /** @param {{scope?:any,initial:any,pending:boolean,apply:(input:any)=>void}} props - Reviewed pin or server, and whether its approval comes first */
 const Scope = ({ scope, initial, pending, apply }) => {
-  const { data } = useResource(signal => api.get('/projects', { signal }), []);
+  const { data } = useProjects();
   const [project, set] = useState('');
   const target = initial.server ?? scope ?? initial;
   const active = project

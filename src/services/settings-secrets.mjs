@@ -1,7 +1,8 @@
 import { secretPaths } from '#config/settings.mjs';
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
-import { TELEGRAM_API_ROOT, VOICE_OPENAI_BASE } from '#messaging/constants.mjs';
+import { VOICE_OPENAI_BASE } from '#messaging/constants.mjs';
+import { telegramApiRoot } from '#messaging/utils.mjs';
 
 import { isSecretRef, refToId } from './secrets.mjs';
 
@@ -38,8 +39,7 @@ const secretTarget = ({ voice, channels }, [area, index]) => {
     const { platform, options } = channels[Number(index)];
 
     owner = platform;
-    url =
-      platform === 'telegram' ? (options?.apiRoot ?? TELEGRAM_API_ROOT) : '';
+    url = platform === 'telegram' ? telegramApiRoot(options) : '';
   }
 
   return `${owner} ${String(url).replace(/\/+$/, '')}`;

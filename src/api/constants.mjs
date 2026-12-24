@@ -55,6 +55,53 @@ export const RATE_LIMIT = { max: 600, timeWindow: '1 minute' };
 
 export const SSE_KEEPALIVE_MS = 15_000;
 
+/** Where a dashboard page opens the one socket its live streams share. */
+export const LIVE_PATH = '/api/v1/live';
+
+/** The largest frame a page may send: it only names a route. */
+export const LIVE_FRAME_MAX = 16 * 1024;
+
+/** The streams one socket holds. A page opens a handful. */
+export const LIVE_MAX_STREAMS = 64;
+
+/** The sockets one session holds: one per open tab. */
+export const LIVE_MAX_SOCKETS = 20;
+
+/**
+ * The characters in a piece of a large frame. A stream that sent about as much
+ * lets the others have their turn.
+ */
+export const LIVE_PIECE_CHARS = 8 * 1024;
+
+/**
+ * How far a page may be behind, in time: what is under way to it takes about
+ * this long, and an event has to wait for that.
+ */
+export const LIVE_BEHIND_MS = 1000;
+
+/**
+ * The least and the most that may be under way to a page: enough to find out
+ * how fast its line is, and to fill a fast one. A slow one looks fast for a
+ * moment when its answers come late and all at once, so the most stays small.
+ */
+export const LIVE_WINDOW_BYTES = { min: 16 * 1024, max: 64 * 1024 };
+
+/** What may wait on one socket before its largest stream is ended. */
+export const LIVE_QUEUE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Heartbeats in a row a page may leave unanswered. One that lost its network
+ * says nothing, and would count as an open socket until TCP gives up on it.
+ * It has some minutes, as a phone's network may come back.
+ */
+export const LIVE_MISSED_PONGS = 20;
+
+/**
+ * How much of a log a stream on the socket starts with. It has to fit in
+ * `LIVE_QUEUE_BYTES`, and a control character takes six bytes in a frame.
+ */
+export const LIVE_TAIL_BYTES = 512 * 1024;
+
 /**
  * When a client may ask again for something that is not available yet, such
  * as the chat of a node that just started.
@@ -69,6 +116,9 @@ export const DEFAULT_TAIL_LINES = 200;
 
 /** Events replayed per page before a stream goes live. */
 export const REPLAY_PAGE = 500;
+
+/** How often a replay looks whether its connection takes more. */
+export const REPLAY_WAIT_MS = 10;
 
 /**
  * How many pages of `REPLAY_PAGE` events `GET /events/recent` reads back for
@@ -88,6 +138,12 @@ export const EVENT_SCOPE_CACHE = 5000;
  * closes once they changed, so the browser reconnects under the new ones.
  */
 export const EVENT_SCOPE_RECHECK_MS = 15_000;
+
+/**
+ * How much earlier than that a check may come. The timers of the streams take
+ * just as long, and a tick a moment early would leave it to the next one.
+ */
+export const EVENT_SCOPE_EARLY_MS = 1000;
 
 /** The longest `?wait` an approval request may hold the response. */
 export const MAX_APPROVAL_WAIT_SEC = 3600;

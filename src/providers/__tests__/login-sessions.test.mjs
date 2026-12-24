@@ -47,9 +47,11 @@ import { createAccountTester } from '../testers.mjs';
 const FAKE_LOGIN = fileURLToPath(import.meta.resolve('#test/fake-login.mjs'));
 
 const OWNER = /** @type {LoginOwner} */ ({
-  actor: 'admin',
-  via: 'socket',
-  key: 'socket:admin',
+  actor: 'token:script',
+  personId: 'pe_1',
+  tokenId: 't_1',
+  via: 'token',
+  key: 'token:t_1',
 });
 
 /** @type {string} */
@@ -367,8 +369,10 @@ describe('guided sign-in', () => {
       try {
         await waitUntil(() => pathExists(beat));
         const cancelled = t.logins.cancel(started.id, OWNER);
-        await assert.rejects(t.start(account), /already running/);
+        await assert.rejects(t.start(account), /still being stopped/);
+        assert.equal(t.logins.holds(account.id), true, 'it may still write');
         await cancelled;
+        assert.equal(t.logins.holds(account.id), false);
         const beforeStop = await stat(beat);
         await sleep(120);
         const afterStop = await stat(beat);
@@ -391,7 +395,12 @@ describe('guided sign-in', () => {
     try {
       await waitUntil(() => pathExists(join(dir, 'heartbeat')));
       await t.until(started.id, ['expired']);
-      await assert.rejects(t.start(account), /already running/);
+      await assert.rejects(t.start(account), /still being stopped/);
+      await assert.rejects(
+        t.logins.cancelAccount(account.id),
+        error => hasErrorCode(error, 'E_NOT_FOUND'),
+        'it ended by itself'
+      );
     } finally {
       await t.logins.stopAll();
     }
@@ -560,7 +569,11 @@ describe('guided sign-in', () => {
     );
     const cancelled = await t.logins.cancel(started.id, OWNER);
     assert.equal(cancelled.state, 'cancelled');
-    assert.equal(t.audits.at(-1).action, 'account.login.fail');
+    const { action, actorPersonId, tokenId } = t.audits.at(-1);
+    assert.deepEqual(
+      [action, actorPersonId, tokenId],
+      ['account.login.fail', OWNER.personId, OWNER.tokenId]
+    );
 
     const again = await t.start(account);
     await t.logins.cancel(again.id, OWNER);

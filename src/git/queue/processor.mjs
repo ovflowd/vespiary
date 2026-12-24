@@ -4,8 +4,7 @@ import { adoptQueues, closeForgotten } from './adoption.mjs';
 import { saveOutcome, deliver } from './audit.mjs';
 import { advanceBatch, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
-import { judge } from './check-jobs.mjs';
-import { flushDigest } from './digest.mjs';
+import { advanceProposals } from './check-proposal.mjs';
 import { eachQueue } from './each-queue.mjs';
 import { discover } from './enrollment.mjs';
 import { sweep } from './equivalence.mjs';
@@ -20,8 +19,23 @@ import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
 import { requestLanding } from './landing-decision.mjs';
 import { leaseKey, leased } from './lease.mjs';
 import { nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
-import { announce, notify } from './notify.mjs';
-import { digest, laneFor, policyFor } from './policy.mjs';
+import { adoptQueues, closeForgotten } from './queue-adoption.mjs';
+import { saveOutcome, deliver } from './queue-audit.mjs';
+import { flushDigest } from './queue-digest.mjs';
+import { retire } from './queue-hygiene.mjs';
+import { leaseKey, leased } from './queue-lease.mjs';
+import { announce, notify } from './queue-notify.mjs';
+import { digest, laneFor, policyFor } from './queue-policy.mjs';
+import {
+  assertReady,
+  requeue,
+  retryTransient,
+  settledWith,
+  transient,
+} from './queue-retry.mjs';
+import { saveTerms } from './queue-state.mjs';
+import { failureText } from './queue-summary.mjs';
+import { SettingsChanged, settingsChanged } from './queue-terms.mjs';
 import { assertPolicy, retryRepair, verifyRepair } from './repair.mjs';
 import { requeue, retryTransient, settledWith, transient } from './retry.mjs';
 import { landingMethod } from './reviewed-range.mjs';
@@ -166,6 +180,7 @@ export async function processProject(ctx, p, base) {
     processLane(ctx, p, { base: target, id })
   );
 }
+
 /** @param {Pick<QueueWork,'lane'|'entry'>} work - Failed work
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Lane safety
  * @param {unknown} error - Cause */
@@ -356,6 +371,8 @@ async function drain(ctx, signal) {
     return;
   }
   await deliver(ctx);
+  const projects = await ctx.services.projects.list();
+  await advanceProposals(ctx, projects);
   // Reviewed work must find the entries it replaces.
   await eachQueue(ctx, adoptQueues, signal);
   try {
@@ -365,15 +382,6 @@ async function drain(ctx, signal) {
   }
   await discover(ctx);
   await eachQueue(ctx, processProject, signal);
-}
-
-/** @param {Entry} entry - Next work
- */
-function assertReady(entry) {
-  delete entry.retryAt;
-  if (entry.unverified) {
-    throw conflict(entry.unverified);
-  }
 }
 
 /** @param {ModuleContext} ctx - Leader

@@ -75,13 +75,17 @@ export const isAdmin = () => rights.value.admin;
 
 /**
  * Whether a request that waits for a person waits for the signed-in caller:
- * an owner, but never the one who wrote it.
+ * an owner, but never the one who wrote it. What a program of theirs asked
+ * with a token is still theirs to answer.
  *
- * @param {{ personId?: string | null }} request - The request
+ * @param {{ personId?: string | null, source?: string }} request - The request
  * @returns {boolean} True when they may owe the reply
  */
-export const owesReply = ({ personId }) =>
-  isAdmin() && (!personId || personId !== authState.value?.user?.person?.id);
+export const owesReply = ({ personId, source = 'web' }) =>
+  isAdmin() &&
+  (!personId ||
+    personId !== authState.value?.user?.person?.id ||
+    !['chat', 'web'].includes(source));
 
 /**
  * Whether the signed-in caller reads only some projects: the dashboard shows
@@ -92,6 +96,15 @@ export const owesReply = ({ personId }) =>
  */
 export const isProjectLimited = (current = rights.value) =>
   !current.admin && current.projects !== null;
+
+/**
+ * Whether the signed-in caller is in no group, and so may not even read.
+ *
+ * @param {Rights} [current] - The rights to check, the caller's by default
+ * @returns {boolean} True when they are
+ */
+export const isInNoGroup = (current = rights.value) =>
+  !current.admin && current.groups?.length === 0;
 
 /**
  * Why a page is closed to the signed-in caller: `owner` for an owner's page,
@@ -128,9 +141,10 @@ export const pageAllowed = (path, current = rights.value) =>
   pageRefusal(path, current) === null;
 
 /**
- * Whether a project is among those a caller's actions are limited to.
+ * Whether a project is among those a caller's actions, or those of one of
+ * their groups, are limited to.
  *
- * @param {Rights} current - The rights
+ * @param {Pick<Rights, 'projects'>} current - The rights, or the group
  * @param {{ id?: string, name?: string }} project - The project
  * @returns {boolean} True when it is, or when they are not limited
  */
@@ -157,7 +171,17 @@ export const deniedReason = (right, project, current = rights.value) => {
     return DENIED[right];
   }
 
-  if (project && !inProjects(current, project)) {
+  // Added up, the groups would claim every action in every project.
+  const groups = current.groups ?? [
+    { permissions: current.actions, projects: current.projects },
+  ];
+
+  if (
+    project &&
+    !groups.some(
+      group => group.permissions.includes(right) && inProjects(group, project)
+    )
+  ) {
     return `Your permissions don’t cover ${project.name ?? project.id ?? 'this project'}. An owner can change them on the People page.`;
   }
 

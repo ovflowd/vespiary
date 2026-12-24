@@ -14,6 +14,18 @@ const settle = async () => {
   }
 };
 
+/**
+ * Lets time pass in small steps, so a timer set by another one runs too.
+ *
+ * @param {import('node:test').TestContext} t - The test
+ * @param {number} ms - How long, a multiple of 50
+ */
+const pass = (t, ms) => {
+  for (let passed = 0; passed < ms; passed += 50) {
+    t.mock.timers.tick(50);
+  }
+};
+
 describe('pollLoop', () => {
   it('waits for each run to end before timing the next', async () => {
     mock.timers.enable({ apis: ['setTimeout'] });
@@ -75,25 +87,33 @@ describe('pollLoop', () => {
   });
 });
 
+let mounts = 0;
+
 /**
- * Loads the hooks with a component that renders once, and live events the test
- * sends.
+ * Mounts one resource, by default listening to `job.queued`, on stand-ins for
+ * Preact's hooks and the live stream.
  *
  * @param {import('node:test').TestContext} t - The test
- * @param {string} name - Makes the module fresh for this test
- * @returns {Promise<{ useResource: any, state: unknown[], handlers: (() => void)[] }>}
- * The hook, the state it set and its live event handlers
+ * @param {(signal: AbortSignal) => Promise<unknown>} loader - Loads the data
+ * @param {import('../../types.d.ts').ResourceOptions} [options] - Its options
+ * @returns {Promise<{ state: unknown[], replace: (value: unknown) => void, event: () => void, reopen: () => void, unmount: () => void }>}
+ * Its state in the order of its `useState` calls, and what can happen to it;
+ * `event` is one `job.queued`
  */
-const loadHooks = async (t, name) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+const mountResource = async (t, loader, options) => {
   /** @type {unknown[]} */
   const state = [];
-  /** @type {(() => void)[]} */
-  const handlers = [];
+  /** @type {Map<() => void, string[]>} */
+  const handlers = new Map();
+  /** @type {Set<() => void>} */
+  const reopened = new Set();
+  /** @type {(void | (() => void))[]} */
+  const cleanups = [];
   t.mock.module('preact/hooks', {
     namedExports: {
       useCallback: (/** @type {Function} */ callback) => callback,
-      useEffect: (/** @type {() => void} */ effect) => effect(),
+      useEffect: (/** @type {() => void | (() => void)} */ effect) =>
+        cleanups.push(effect()),
       useRef: (/** @type {unknown} */ current) => ({ current }),
       useMemo: (/** @type {() => unknown} */ factory) => factory(),
       useLayoutEffect: () => {},
@@ -109,47 +129,55 @@ const loadHooks = async (t, name) => {
   t.mock.module(new URL('../live.mjs', import.meta.url), {
     namedExports: {
       subscribe: (
-        /** @type {string[]} */ _events,
+        /** @type {string[]} */ events,
         /** @type {() => void} */ listener
       ) => {
-        handlers.push(listener);
-        return () => handlers.pop();
+        handlers.set(listener, events);
+        return () => handlers.delete(listener);
+      },
+      onReopen: (/** @type {() => void} */ listener) => {
+        reopened.add(listener);
+        return () => reopened.delete(listener);
       },
     },
   });
-  const { useResource } = await import(`../use-resource.mjs?test=${name}`);
-  return { useResource, state, handlers };
-};
+  mounts += 1;
+  const { useResource } = await import(`../hooks.mjs?test=${mounts}`);
+  const { replace } = useResource(
+    loader,
+    [],
+    options ?? { events: ['job.queued'] }
+  );
 
-it('keeps refreshing after a replaced value interrupts a load', async t => {
-  const { useResource, state, handlers } = await loadHooks(t, 'replace');
-  const loader = t.mock.fn(async () => 'listed');
-  const { replace } = useResource(loader, [], {
-    events: ['ci.updated'],
-    debounceMs: 1,
-  });
-  replace('saved');
-  await settle();
-  assert.equal(state[0], 'saved');
-  handlers[0]?.();
-  t.mock.timers.tick(1);
-  await settle();
-  assert.equal(loader.mock.callCount(), 2);
-  assert.equal(state[0], 'listed');
-});
+  return {
+    state,
+    replace,
+    event: () =>
+      handlers.forEach((events, handler) => {
+        if (events.includes('job.queued')) {
+          handler();
+        }
+      }),
+    reopen: () => reopened.forEach(listener => listener()),
+    unmount: () => cleanups.forEach(cleanup => cleanup?.()),
+  };
+};
 
 for (const burst of [1, 4]) {
   it(`renders the in-flight response and coalesces ${burst} live refreshes`, async t => {
-    const { useResource, state, handlers } = await loadHooks(t, String(burst));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const first = Promise.withResolvers();
     const next = Promise.withResolvers();
     let loads = 0;
     const loader = t.mock.fn((/** @type {AbortSignal} */ _signal) =>
       loads++ ? next.promise : first.promise
     );
-    useResource(loader, [], { events: ['job.queued'], debounceMs: 1 });
+    const { state, event } = await mountResource(t, loader, {
+      events: ['job.queued'],
+      debounceMs: 1,
+    });
     for (let index = 0; index < burst; index++) {
-      handlers[0]?.();
+      event();
       t.mock.timers.tick(1);
     }
     assert.equal(loader.mock.callCount(), 1);
@@ -164,3 +192,101 @@ for (const burst of [1, 4]) {
     assert.equal(state[0], 'refreshed');
   });
 }
+
+describe('live reloads', () => {
+  it('reloads every 2 s while events keep coming', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const loader = t.mock.fn(async () => 'data');
+    const { event } = await mountResource(t, loader);
+    await settle();
+    for (let passed = 100; passed <= 10_000; passed += 100) {
+      event();
+      t.mock.timers.tick(100);
+      await settle();
+      assert.equal(loader.mock.callCount(), 1 + Math.floor(passed / 2000));
+    }
+  });
+
+  it('reloads after the quiet time that follows one event', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const loader = t.mock.fn(async () => 'data');
+    const { event } = await mountResource(t, loader, {
+      events: ['job.failed', 'job.queued'],
+    });
+    await settle();
+    event();
+    t.mock.timers.tick(299);
+    assert.equal(loader.mock.callCount(), 1);
+    t.mock.timers.tick(1);
+    assert.equal(loader.mock.callCount(), 2);
+  });
+
+  it('reloads once after a reopening, behind a running load', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    t.mock.method(Math, 'random', () => 0.9);
+    const first = Promise.withResolvers();
+    const loader = t.mock.fn((/** @type {AbortSignal} */ _signal) =>
+      loader.mock.callCount() ? Promise.resolve('fresh') : first.promise
+    );
+    const { state, reopen } = await mountResource(t, loader);
+    reopen();
+    pass(t, 5000);
+    assert.equal(loader.mock.callCount(), 1);
+    assert.equal(loader.mock.calls[0]?.arguments[0].aborted, false);
+
+    first.resolve('listed');
+    await settle();
+    pass(t, 5000);
+    await settle();
+    assert.equal(loader.mock.callCount(), 2);
+    assert.equal(state[0], 'fresh');
+  });
+
+  it('starts a running load over when a write replaces the data', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const loader = t.mock.fn((/** @type {AbortSignal} */ _signal) =>
+      loader.mock.callCount()
+        ? Promise.resolve('fresh')
+        : Promise.withResolvers().promise
+    );
+    const { state, replace, event } = await mountResource(t, loader);
+    replace('written');
+    assert.equal(state[0], 'written');
+    assert.equal(loader.mock.calls[0]?.arguments[0].aborted, true);
+    await settle();
+    assert.equal(loader.mock.callCount(), 2);
+    assert.equal(state[0], 'fresh');
+
+    replace('written again');
+    await settle();
+    assert.equal(loader.mock.callCount(), 2, 'no load was running');
+
+    event();
+    pass(t, 1000);
+    assert.equal(loader.mock.callCount(), 3, 'events still reload it');
+  });
+
+  it('does nothing once unmounted', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const loader = t.mock.fn(async () => 'data');
+    const { event, reopen, unmount } = await mountResource(t, loader);
+    await settle();
+    reopen();
+    event();
+    unmount();
+    reopen();
+    event();
+    pass(t, 5000);
+    assert.equal(loader.mock.callCount(), 1);
+  });
+
+  it('leaves a resource without events alone after a reopening', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const loader = t.mock.fn(async () => 'data');
+    const { reopen } = await mountResource(t, loader, {});
+    await settle();
+    reopen();
+    pass(t, 5000);
+    assert.equal(loader.mock.callCount(), 1);
+  });
+});

@@ -126,7 +126,7 @@ const controlsOf = row =>
       rect: control.getBoundingClientRect(),
       font: control.ownerDocument.defaultView?.getComputedStyle(control)
         .fontSize,
-      badge: control.classList.contains('badge'),
+      badge: control.matches('.badge, .live-indicator'),
     }));
 
 /** @typedef {ReturnType<typeof controlsOf>[number]} Control */

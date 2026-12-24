@@ -35,8 +35,13 @@ async function approved(ctx, p, e) {
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {{old:Lane,lane:Lane}} queue - Snapshot and updated copy
- * @param {{input:z.infer<typeof controls> & {batch?:{id:string,requested:number}},actor:string}} command - Owner request */
-export async function changeFailed(ctx, p, { old, lane }, { input, actor }) {
+ * @param {{input:z.infer<typeof controls> & {batch?:{id:string,requested:number}},actor:string,behind?:{actorPersonId?:string|null,tokenId?:string}}} command - Owner request, with the person and token behind it for the audit log */
+export async function changeFailed(
+  ctx,
+  p,
+  { old, lane },
+  { input, actor, behind }
+) {
   const action = input.action === 'retry-failed' ? 'retry' : 'remove';
   const failed = [];
   for (const e of lane.entries.filter(row => row.state === 'failed')) {
@@ -63,6 +68,7 @@ export async function changeFailed(ctx, p, { old, lane }, { input, actor }) {
   for (const { id } of failed) {
     await ctx.services.audit.record({
       actor,
+      ...behind,
       via: 'merge-queue',
       action: `merge.${action}`,
       target: id,

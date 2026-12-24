@@ -30,15 +30,8 @@ export const ROLE_ACTIONS = /** @type {Record<string, string[]>} */ ({
   member: ['ask', 'request'],
   observer: ['ask'],
 });
-export const TOKEN_ROLES = [
-  'admin',
-  'orchestrator',
-  'agent',
-  'observer',
-  'node',
-  'runner',
-  'operator',
-];
+/** What a person's token may be allowed; `owner` is everything one can do. */
+export const TOKEN_PERMISSIONS = [...PERSON_ACTIONS, 'owner'];
 export const AUTH_KINDS = ['api_key', 'oauth_token', 'cli_login'];
 export const USAGE_GROUPS = [
   'provider',
@@ -270,6 +263,7 @@ export const EVENT_TYPES = [
   'ci.updated',
   'source.updated',
   'settings.changed',
+  'data.changed',
   'messaging.status',
   'messaging.inbound',
   'messaging.notify',
@@ -359,11 +353,38 @@ export const DEADLINE_HOURS_MS = 48 * 60 * 60 * 1000;
 /** Prefix of every path the dashboard calls. */
 export const API_BASE = '/api/v1';
 
-/** Pause before reopening the event stream after the browser gave up on it. */
+/** Pause before a lost socket or an ended stream is opened again. */
 export const LIVE_RETRY_MS = 5000;
+
+/** An event stream that first opens later than this missed something. */
+export const LIVE_LATE_MS = 1000;
+
+/** How long the page's socket may take to open. */
+export const LIVE_OPEN_TIMEOUT_MS = 5000;
+
+/**
+ * A socket silent for this long is dead. The daemon sends something every 15 s,
+ * but a poor link can hold it up.
+ */
+export const LIVE_SILENCE_MS = 120_000;
+
+/** How often a page looks for that silence. */
+export const LIVE_CHECK_MS = 15_000;
 
 /** Debounce of reloads triggered by live events. */
 export const LIVE_RELOAD_DEBOUNCE_MS = 300;
+
+/**
+ * The longest a reload waits for live events to pause. Not shorter, or a busy
+ * stream would keep every open list loading.
+ */
+export const LIVE_RELOAD_MAX_WAIT_MS = 2000;
+
+/**
+ * After a restart of the daemon the pages come back, and reload, spread over
+ * this long, so it does not get them all at once.
+ */
+export const LIVE_REOPEN_SPREAD_MS = 1000;
 
 /** Quiet time after typing in a search before it asks the server. */
 export const SEARCH_DEBOUNCE_MS = 250;

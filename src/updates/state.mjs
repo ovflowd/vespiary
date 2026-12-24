@@ -1,6 +1,7 @@
 import { KV_NAMESPACE } from './constants.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
+/** @import { Behind } from './rollout-plan.mjs' */
 /**
  * @import {
  *   ApplyResult,
@@ -9,6 +10,22 @@ import { KV_NAMESPACE } from './constants.mjs';
  *   UpdateRequest,
  * } from './types.d.ts'
  */
+
+/**
+ * Tells open pages to read the updates again, unless nothing changed: a
+ * satellite repeats its report and its request with every sync. In the
+ * transaction of the write, so a write that was made never counts as failed.
+ *
+ * @param {Services} services - The service layer
+ * @param {unknown} before - What was stored
+ * @param {unknown} after - What is stored now
+ * @returns {Promise<void>}
+ */
+const signal = async (services, before, after) => {
+  if (JSON.stringify(before) !== JSON.stringify(after)) {
+    await services.eventsLog.changed('updates');
+  }
+};
 
 /**
  * A node's last report.
@@ -30,9 +47,12 @@ export const getReport = async (services, nodeId) => {
  * @param {NodeReport} report - The report
  * @returns {Promise<void>}
  */
-export const saveReport = async (services, report) => {
-  await services.kv.set(KV_NAMESPACE, `report:${report.nodeId}`, report);
-};
+export const saveReport = (services, report) =>
+  services.kv.transaction(async () => {
+    const previous = await getReport(services, report.nodeId);
+    await services.kv.set(KV_NAMESPACE, `report:${report.nodeId}`, report);
+    await signal(services, previous, report);
+  });
 
 /**
  * A node's pending update request.
@@ -54,9 +74,11 @@ export const getRequest = async (services, nodeId) => {
  * @param {UpdateRequest} request - The request
  * @returns {Promise<void>}
  */
-export const saveRequest = async (services, request) => {
-  await services.kv.set(KV_NAMESPACE, `request:${request.nodeId}`, request);
-};
+export const saveRequest = (services, request) =>
+  services.kv.transaction(async () => {
+    await services.kv.set(KV_NAMESPACE, `request:${request.nodeId}`, request);
+    await services.eventsLog.changed('updates');
+  });
 
 /**
  * Saves a new update request unless the node already has one, so two
@@ -87,12 +109,20 @@ export const addRequest = (services, request) =>
  * @returns {Promise<boolean>} Whether it was written
  */
 export const replaceRequest = (services, previous, next) =>
-  services.kv.compareAndSet(
-    KV_NAMESPACE,
-    `request:${previous.nodeId}`,
-    previous,
-    next
-  );
+  services.kv.transaction(async () => {
+    const written = await services.kv.compareAndSet(
+      KV_NAMESPACE,
+      `request:${previous.nodeId}`,
+      previous,
+      next
+    );
+
+    if (written) {
+      await signal(services, previous, next);
+    }
+
+    return written;
+  });
 
 /**
  * Drops a node's update request.
@@ -101,9 +131,11 @@ export const replaceRequest = (services, previous, next) =>
  * @param {string} nodeId - The node
  * @returns {Promise<void>}
  */
-export const deleteRequest = async (services, nodeId) => {
-  await services.kv.delete(KV_NAMESPACE, `request:${nodeId}`);
-};
+export const deleteRequest = (services, nodeId) =>
+  services.kv.transaction(async () => {
+    await services.kv.delete(KV_NAMESPACE, `request:${nodeId}`);
+    await services.eventsLog.changed('updates');
+  });
 
 /**
  * Marks a node's request as cancelled by the owner, for the process that
@@ -238,7 +270,7 @@ export const auditLateResult = async (services, nodeId, result) => {
  * request (the primary's for a satellite)
  * @param {UpdateRequest} request - The request as stored
  * @param {ApplyResult | null} result - The outcome, null when cancelled
- * @param {string} [by] - Who cancelled it
+ * @param {{ actor: string } & Behind} [by] - Who cancelled it
  * @returns {Promise<boolean>} Whether this call closed it
  */
 export const closeRequest = async (services, request, result, by) => {
@@ -262,7 +294,8 @@ export const closeRequest = async (services, request, result, by) => {
     }
 
     await services.audit.record({
-      actor: by ?? request.requestedBy,
+      actor: request.requestedBy,
+      ...by,
       via: 'updates',
       action: result ? 'updates.applied' : 'updates.cancel',
       target: `${request.nodeId}:${request.target}`,

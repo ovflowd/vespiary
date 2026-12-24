@@ -11,7 +11,7 @@ import { html } from '../../lib/html.mjs';
 import { transcriptRows } from '../../lib/transcript.mjs';
 
 /** @import { Entry } from '../../lib/transcript.mjs' */
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { LiveStream, Markup } from '../../types.d.ts' */
 
 /** @typedef {'output' | 'log' | 'setup'} JobFile */
 
@@ -55,7 +55,7 @@ const requestTail = (kind, jobId, signal, before) => {
  *
  * @param {JobFile} kind - Which file
  * @param {string} id - The job's encoded id
- * @returns {EventSource} The stream
+ * @returns {LiveStream} The stream
  */
 const openStream = (kind, id) => {
   switch (kind) {
@@ -69,7 +69,7 @@ const openStream = (kind, id) => {
 };
 
 /**
- * Follows a job file over SSE. A page in the back/forward cache must not hold a
+ * Follows a job file. A page in the back/forward cache must not hold a
  * connection, so it closes on `pagehide` and asks to be reopened on `pageshow`.
  *
  * @param {FollowOptions} options - The file and the callbacks
@@ -461,7 +461,7 @@ export const LogPanel = ({
 };
 
 /**
- * Tail of a job file. While the job is active it follows over SSE
+ * Tail of a job file. While the job is active it is followed live
  * (`?follow=1`), otherwise it is fetched once.
  *
  * @param {{ jobId: string, kind: JobFile, provider?: string, active: boolean, gateEvidence?: string }} props - The job,

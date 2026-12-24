@@ -37,10 +37,13 @@ const BARE_VALUE = /[^\s&;,]+/y;
 /** A Telegram bot token in a URL path. */
 const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
 
-/** Token formats known by their prefix: GitHub, Anthropic, OpenAI, Perplexity,
- * Slack, JWTs. */
-const KNOWN_TOKENS =
-  /(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|(?:sk|pplx)-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
+/**
+ * Token formats known by their prefix: GitHub, Anthropic, OpenAI, Perplexity,
+ * Slack, JWTs. A Telegram bot token has none: it is the bot's id and 35
+ * characters.
+ */
+export const KNOWN_TOKENS =
+  /(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|(?:sk|pplx)-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+|\d{8,12}:[\w-]{35}(?![\w-]))/g;
 
 /** @typedef {string | null | undefined} Credential */
 
@@ -366,14 +369,13 @@ export const secretMatcher = secrets => {
 export const containsSecret = (value, secret) => secretMatcher([secret])(value);
 
 /**
- * Mask whole blocks before terminal controls can erase their opening markers.
+ * Mask private keys. Only their first line tells what they are, so call this
+ * before cutting off the start of a text.
  * @param {string} text - Raw diagnostic
- * @param {number} [limit] - Maximum input length
- * @returns {string} Diagnostic without private keys or header values
+ * @returns {string} Diagnostic without private keys
  */
-export const maskDiagnosticBlocks = (text, limit = MAX_DIAGNOSTIC) =>
+export const maskPrivateKeys = text =>
   text
-    .slice(0, limit)
     .replaceAll(
       /PuTTY-User-Key-File[\s\S]*?(?:Private-MAC:[^\r\n]*|$)/gi,
       '[redacted]'
@@ -381,8 +383,16 @@ export const maskDiagnosticBlocks = (text, limit = MAX_DIAGNOSTIC) =>
     .replaceAll(
       /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----|$)/g,
       '[redacted]'
-    )
-    .replace(HEADER, '$1 [redacted]');
+    );
+
+/**
+ * Mask whole blocks before terminal controls can erase their opening markers.
+ * @param {string} text - Raw diagnostic
+ * @param {number} [limit] - Maximum input length
+ * @returns {string} Diagnostic without private keys or header values
+ */
+export const maskDiagnosticBlocks = (text, limit = MAX_DIAGNOSTIC) =>
+  maskPrivateKeys(text.slice(0, limit)).replace(HEADER, '$1 [redacted]');
 
 /**
  * Mask the value after each name of a credential, also after a name inside

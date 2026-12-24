@@ -230,7 +230,7 @@ describe('a Telegram channel whose server does not answer', () => {
     let waiting = 0;
     class Bot {
       botInfo = { id: 1, username: 'bot' };
-      api = {};
+      api = { config: { use() {} } };
       /** @param {string} _token @param {{ client: { apiRoot: string } }} config */
       constructor(_token, { client }) {
         this.answers = client.apiRoot !== wrong.apiRoot;

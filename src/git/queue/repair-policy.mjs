@@ -1,4 +1,4 @@
-import { landPolicy } from '#config/sections/merge-queue.mjs';
+import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 
@@ -94,11 +94,7 @@ export const hunkJob = job =>
  * @param {Project} project - Latest project
  * @param {Settings} settings - Current defaults */
 export function checkWorker(job, project, settings) {
-  const policy = landPolicy.parse({
-    ...settings.mergeQueue,
-    .../** @type {object} */ (project.providerOverrides.land),
-    .../** @type {object} */ (project.providerOverrides.mergeQueue),
-  });
+  const policy = resolveQueue(settings.mergeQueue, project.providerOverrides);
   const target = job.provider + (job.model ? `:${job.model}` : '');
   if (
     !policy.enabled ||

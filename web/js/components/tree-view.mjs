@@ -171,7 +171,7 @@ const treeKeys =
 
 /**
  * One row of the tree: a folder with its chevron and file count, or a file
- * with its status, each with its line counts.
+ * with its status, or an icon when nothing changed, each with its line counts.
  *
  * @param
  * {{ row: TreeRow, open: boolean, selected: boolean, focusable: boolean, onClick: () => void, onFocus: () => void }}
@@ -204,9 +204,9 @@ const TreeItem = ({ row, open, selected, focusable, onClick, onFocus }) => {
         () => html`<span class="tree-indent" aria-hidden="true"></span>`
       )}
       ${
-        dir
-          ? html`<${Icon} name="down" />`
-          : html`<${StatusMark} status=${node.file?.status ?? ''} />`
+        node.file?.status
+          ? html`<${StatusMark} status=${node.file.status} />`
+          : html`<${Icon} name=${dir ? 'down' : 'file'} />`
       }
       <span class="tree-name">${node.name}</span>
       ${dir ? html`<span class="muted small">${node.files}</span>` : null}
@@ -215,6 +215,47 @@ const TreeItem = ({ row, open, selected, focusable, onClick, onFocus }) => {
         deletions=${node.deletions}
       /></li
   ><//>`;
+};
+
+/** No folder closed. */
+const ALL_OPEN = /** @type {Set<string>} */ (new Set());
+
+/**
+ * Folders open by default: the set of those closed, and what flips one.
+ * The tree and each filter's results keep sets of their own; a new filter
+ * starts with every folder open.
+ *
+ * @param {string} filter - The filter, empty for the whole tree
+ * @returns {[Set<string>, (path: string) => void]} The closed folders and
+ * the toggle
+ */
+export const useClosedFolders = filter => {
+  const [all, setAll] = useState(ALL_OPEN);
+  const [found, setFound] = useState({ filter: '', closed: ALL_OPEN });
+  let closed = all;
+
+  if (filter) {
+    closed = found.filter === filter ? found.closed : ALL_OPEN;
+  }
+
+  /** @param {string} path - A folder to open or close */
+  const toggle = path => {
+    const next = new Set(closed);
+
+    if (next.has(path)) {
+      next.delete(path);
+    } else {
+      next.add(path);
+    }
+
+    if (filter) {
+      setFound({ filter, closed: next });
+    } else {
+      setAll(next);
+    }
+  };
+
+  return [closed, toggle];
 };
 
 /**

@@ -1,16 +1,20 @@
 import { z } from 'zod';
 
-import { principalOf } from '#access/principal.mjs';
-import { MINUTE_MS, REF_ALPHABET } from '#core/constants.mjs';
-import { conflict, forbidden } from '#core/errors.mjs';
+import {
+  approvalAction,
+  isConfirmed,
+  STEP_UP_MAX_AGE_MS,
+} from '#access/sensitive.mjs';
+import { REF_ALPHABET } from '#core/constants.mjs';
+import { conflict } from '#core/errors.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
 import {
   APPROVAL_LONG_REF_LENGTH,
   APPROVAL_SHORT_REF_LENGTH,
+  SYSTEM_UPDATE_KIND,
 } from '#services/constants.mjs';
 import { decisionAnswer, isDecision } from '#services/decision-input.mjs';
 import { listView, viewApprovals } from '#services/list-view.mjs';
-import { ruleInput } from '#services/standing-approvals.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import {
@@ -20,23 +24,34 @@ import {
   requireRead,
   requireRole,
 } from '../auth/guard.mjs';
+import { askerOf } from '../auth/rights.mjs';
 import { readScope, visibleApproval } from '../auth/scope.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '../constants.mjs';
 import { actorOf, audit, authOf, mountRoutes, validate } from '../helpers.mjs';
 import {
-  assertOwner,
+  approvesMany,
   bulkApprove,
   bulkDecide,
   deciderOf,
   decisionBody,
   answerDecision,
+  landsMany,
 } from './approval-batch.mjs';
 import { viewLanding } from './approval-view.mjs';
+import { optionAction } from './landing-action.mjs';
+import {
+  readRules,
+  refParams,
+  standsIn,
+  withdrawRule,
+  writeRule,
+} from './standing-rules.mjs';
+
+export { refParams, standingRuleBody } from './standing-rules.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
-
-const STEP_UP_MAX_AGE_MS = 5 * MINUTE_MS;
 
 export const approvalNoticeParams = z.strictObject({
   ref: z
@@ -48,50 +63,6 @@ export const approvalNoticeParams = z.strictObject({
       )
     ),
 });
-
-export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
-
-export const standingRuleBody = ruleInput.extend({
-  ownerId: z.string().min(1).max(100).optional(),
-});
-
-/** @type {RouteSpec['handler']} */
-const readRules = (ctx, request) => {
-  assertOwner(authOf(request));
-  return ctx.services.approvals.listRules();
-};
-
-/** @param {boolean} edit - Replace an existing rule
- * @returns {RouteSpec['handler']} Owner rule authoring handler */
-const writeRule = edit => (ctx, request) => {
-  const auth = authOf(request);
-  assertOwner(auth);
-  const { ownerId, ...body } = validate(standingRuleBody, request.body, 'body');
-  const owner = auth.via === 'socket' ? ownerId : auth.personId;
-  if (!owner || (auth.via === 'web' && ownerId && ownerId !== owner)) {
-    throw forbidden('A standing approval must identify its authorizing owner');
-  }
-  const id = edit
-    ? validate(refParams, request.params, 'params').ref
-    : undefined;
-  return ctx.services.approvals.saveRule(
-    { id: owner, via: auth.via },
-    body,
-    id
-  );
-};
-
-/** @type {RouteSpec['handler']} */
-const withdrawRule = (ctx, request) => {
-  const { actor, personId, via } = authOf(request);
-  assertOwner(authOf(request));
-  const { ref } = validate(refParams, request.params, 'params');
-  return ctx.services.approvals.revokeRule(ref, {
-    actor,
-    actorPersonId: personId ?? undefined,
-    via,
-  });
-};
 
 export const createBody = createApprovalSchema.omit({
   requesterId: true,
@@ -132,12 +103,12 @@ const listApprovals = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
   const auth = authOf(request);
   const projectIds = await readScope(ctx.services, auth);
-  const listed = await ctx.services.approvals.list({
+  const found = await ctx.services.approvals.list({
     ...query,
     projectIds,
   });
   const approvals = [];
-  for (const approval of listed) {
+  for (const approval of found) {
     const viewed = await viewLanding(ctx, auth, approval);
     approvals.push(viewed);
   }
@@ -181,7 +152,7 @@ const requestApproval = async (ctx, request, reply) => {
     ...body,
     jobId: jobFor(auth, body.jobId),
     requestedBy: auth.actor,
-    requesterId: principalOf(auth),
+    requesterId: askerOf(auth),
   });
 
   await audit(services, request, {
@@ -205,6 +176,50 @@ const requestApproval = async (ctx, request, reply) => {
 };
 
 /**
+ * What approving a request does that is on the list of sensitive actions.
+ * One's own system upgrade needs a confirmation newer than the request, so
+ * that asking for it and approving it are two decisions.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction | null>} The action
+ */
+const approves = async (ctx, request) => {
+  const { ref } = validate(refParams, request.params, 'params');
+  const { reviewChoice } = validate(decisionBody, request.body ?? {}, 'body');
+  const auth = authOf(request);
+  const pending = await visibleApproval(ctx.services, auth, ref);
+  const action = approvalAction(pending, {
+    approve: true,
+    reviewChoice,
+    owner: auth.role === 'admin',
+  });
+  const own =
+    pending.kind === SYSTEM_UPDATE_KIND &&
+    auth.personId &&
+    pending.requesterPersonId === auth.personId;
+
+  return action && own ? { ...action, since: pending.createdAt } : action;
+};
+
+/**
+ * What choosing an option of a decision does that is on the list. An option
+ * that lands is not: a landing has its own rule, in `answerDecision`.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction | null>} The action
+ */
+const chooses = async (ctx, request) => {
+  const { ref } = validate(refParams, request.params, 'params');
+  const { option } = validate(decisionAnswer, request.body, 'body');
+  const auth = authOf(request);
+  const pending = await visibleApproval(ctx.services, auth, ref);
+
+  return isDecision(pending) ? optionAction(ctx, pending, option) : null;
+};
+
+/**
  * A handler that approves or denies an approval, as an owner or as the
  * signed-in person.
  *
@@ -222,26 +237,20 @@ const decide = action =>
       request.body ?? {},
       'body'
     );
-    const now = ctx.clock.now();
+    const { createdAt } = pending;
     const passkey =
       action === 'approve' &&
-      auth.via === 'web' &&
-      auth.credentialId &&
-      auth.personId &&
-      auth.authenticatedAt !== undefined &&
-      auth.authenticatedAt > pending.createdAt &&
-      auth.authenticatedAt <= now &&
-      now - auth.authenticatedAt <= STEP_UP_MAX_AGE_MS &&
+      isConfirmed(auth, ctx.clock.now(), createdAt, STEP_UP_MAX_AGE_MS) &&
       confirm === pending.ref;
 
     const { selfDecision, ...approval } = await ctx.services.approvals.decide(
       pending.id,
       {
         reviewChoice,
-        passkeyConfirmed: Boolean(passkey),
+        passkeyConfirmed: passkey,
         approve: action === 'approve',
         by: auth.actor,
-        principal: principalOf(auth),
+        principal: askerOf(auth),
         via: auth.via,
         ...deciderOf(auth),
       }
@@ -300,12 +309,14 @@ const ROUTES = [
     method: 'POST',
     url: '/approvals/bulk-approve',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['approvals'], action: approvesMany },
     handler: bulkApprove,
   },
   {
     method: 'POST',
     url: '/approvals/bulk-decide',
     preHandler: requireAction('approve'),
+    sensitive: { lines: ['landing'], action: landsMany },
     handler: bulkDecide,
   },
   {
@@ -318,12 +329,14 @@ const ROUTES = [
     method: 'POST',
     url: '/standing-approvals',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['approvals'], action: standsIn },
     handler: writeRule(false),
   },
   {
     method: 'POST',
     url: '/standing-approvals/:ref',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['approvals'], action: standsIn },
     handler: writeRule(true),
   },
   {
@@ -355,6 +368,10 @@ const ROUTES = [
     method: 'POST',
     url: '/approvals/:ref/approve',
     preHandler: requireAction('approve'),
+    sensitive: {
+      lines: ['approvals', 'landing', 'updates'],
+      action: approves,
+    },
     handler: decide('approve'),
   },
   {
@@ -367,6 +384,7 @@ const ROUTES = [
     method: 'POST',
     url: '/approvals/:ref/choose',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['landing', 'commands'], action: chooses },
     handler: choose,
   },
   {

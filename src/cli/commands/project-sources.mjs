@@ -111,7 +111,7 @@ const connectionFields = opts => ({
   ...(opts.user ? { user: opts.user } : {}),
   ...(opts.root ? { root: opts.root } : {}),
   ...(opts.share ? { share: opts.share } : {}),
-  ...(opts.domain ? { domain: opts.domain } : {}),
+  ...(opts.domain === undefined ? {} : { domain: opts.domain || null }),
   ...(opts.protection ? { protection: opts.protection } : {}),
   ...(opts.label ? { labels: opts.label } : {}),
 });

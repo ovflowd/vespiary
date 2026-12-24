@@ -25,6 +25,7 @@ import { createLane, trimOldest } from './utils.mjs';
 
 /** @import { EventBus } from '#core/events.mjs' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { HumanRequest } from '#services/types.d.ts' */
 /** @import { ProgressLine } from './progress-lines.mjs' */
 /** @import { HubDeps } from './types.d.ts' */
 
@@ -188,6 +189,16 @@ const flush = async ({ hub }, state) => {
 };
 
 /**
+ * The person who wrote a request themselves. One that a program of theirs
+ * posted with a token names them too, but they may not have seen it.
+ *
+ * @param {HumanRequest} request - The request
+ * @returns {string | null} The person's id
+ */
+const writerOf = ({ personId, source }) =>
+  ['chat', 'web'].includes(source) ? personId : null;
+
+/**
  * Lists requests waiting for human follow-up, with people's messages the
  * orchestrator is late with.
  *
@@ -200,7 +211,7 @@ const waitingRequests = async ({ services, clock }, announced) => {
   const human = await services.requests.unanswered(CHAT_WAIT_MS, 'human');
   const late = await services.requests.unanswered(CHAT_WAIT_MS, 'agent');
 
-  return [...human, ...late.filter(request => request.personId)]
+  return [...human, ...late.filter(writerOf)]
     .filter(
       request =>
         !request.approvalRef &&
@@ -210,7 +221,7 @@ const waitingRequests = async ({ services, clock }, announced) => {
     )
     .map(request => ({
       id: request.id,
-      personId: request.personId,
+      personId: writerOf(request),
       line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${senderById(request.fromLabel, short)})_`,
     }));
 };

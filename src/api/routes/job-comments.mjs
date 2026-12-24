@@ -3,11 +3,11 @@ import { z } from 'zod';
 import { notifyMentions } from '#messaging/mentions.mjs';
 
 import { requireAction, requireRead } from '../auth/guard.mjs';
-import { assertMayIn } from '../auth/rights.mjs';
+import { assertMayIn, isPersonToken } from '../auth/rights.mjs';
 import { visibleJob } from '../auth/scope.mjs';
 import { authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
 
-/** @import {RouteSpec} from '../types.d.ts' */
+/** @import {Auth, RouteSpec} from '../types.d.ts' */
 
 export const commentsQuery = z.strictObject({
   before: z
@@ -18,6 +18,19 @@ export const commentsQuery = z.strictObject({
 export const commentsBody = z.strictObject({
   text: z.string().trim().min(1).max(6000),
 });
+
+/**
+ * Who a comment is by. What a program wrote must not read as if its person had.
+ * @param {Auth} auth - The caller
+ * @returns {string} e.g. `Lea`, or `Lea via n8n`
+ */
+const authorOf = auth => {
+  const name = auth.personName ?? auth.actor;
+
+  return isPersonToken(auth)
+    ? `${name} via ${auth.actor.replace(/^token:/, '')}`
+    : name;
+};
 
 /** @type {RouteSpec[]} */
 const routes = [
@@ -60,7 +73,7 @@ const routes = [
       assertMayIn(auth, 'request', project);
       const comment = await ctx.services.jobComments.add(
         job,
-        auth.personName ?? auth.actor,
+        authorOf(auth),
         text
       );
       await notifyMentions(ctx, comment.text, auth.personId, project.id);

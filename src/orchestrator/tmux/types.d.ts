@@ -1,4 +1,10 @@
-import type { SetupScreen, UsageLimit } from '#providers/types.d.ts';
+import type {
+  ProviderAdapter,
+  SetupScreen,
+  UsageLimit,
+} from '#providers/types.d.ts';
+
+import type { TranscriptCursor } from './types.d.ts';
 
 /** Runs one tmux command (arguments after `-L <socket>`); rejects on a non-zero exit. */
 /** `input` is written to the client's stdin (`load-buffer -`). */
@@ -79,4 +85,12 @@ export interface PanePrompt {
   title: string;
   /** Its option labels, as far as the pane shows them. */
   options: string[];
+}
+
+/** Where a tmux session's usage is counted from. */
+export interface UsageSource {
+  provider: string;
+  accountId: string | null;
+  parseLine: ProviderAdapter['parseOutputLine'];
+  cursor: TranscriptCursor;
 }

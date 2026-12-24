@@ -98,7 +98,8 @@ export const isRequestSender = (action, via) =>
   action === 'approval.request' && via === 'daemon';
 
 /**
- * Token and passkey actors contain arbitrary labels, even on agent calls.
+ * Token and passkey actors contain arbitrary labels, even on agent calls. Who
+ * is behind one is only what was recorded with it.
  *
  * @param {string} value - Actor or approver
  * @param {string} [action] - Terms receipts also recorded bare person ids
@@ -106,7 +107,7 @@ export const isRequestSender = (action, via) =>
  * @returns {string | null} Typed principal id
  */
 export const actorId = (value, action, personId) => {
-  if (typeof value !== 'string' || value.startsWith('token:')) {
+  if (typeof value !== 'string') {
     return null;
   }
   const person =
@@ -114,6 +115,9 @@ export const actorId = (value, action, personId) => {
     (action === 'integration.terms' && checked(value, 'pe'));
   if (person) {
     return person;
+  }
+  if (value.startsWith('token:')) {
+    return null;
   }
   const match = /^(job|person):(.+)$/.exec(value);
   return match ? checked(match[2], ACTORS.get(match[1])) : null;

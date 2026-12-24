@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { effort as level } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
-import { landPolicy } from '#config/sections/merge-queue.mjs';
+import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { jobChecksFor } from '#git/job-checks.mjs';
 import { roleProblem } from '#providers/roles.mjs';
@@ -131,21 +131,7 @@ async function childSpec(ctx, kind) {
   }
   if (kind === 'fix') {
     const defaults = await deps.settings.get('mergeQueue');
-    const { mergeQueue, land } = project.providerOverrides;
-    const { checks } = landPolicy.parse({
-      ...defaults,
-      .../** @type {object} */ (land),
-      .../** @type {object} */ (mergeQueue),
-    });
-    const jobs = {
-      get: getJob.bind(null, deps),
-      hasPull: hasPull.bind(null, deps),
-    };
-    const shorter = await jobChecksFor(
-      { settings: deps.settings, jobs },
-      project,
-      { branch: work.branch, baseRef: fixBase(work) ?? null, metadata: {} }
-    );
+    const { checks } = resolveQueue(defaults, project.providerOverrides);
     return {
       prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
       target: policy.fix,

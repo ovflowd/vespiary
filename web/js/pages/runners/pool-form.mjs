@@ -110,12 +110,12 @@ const SizeFields = ({ draft, set, kind, errors }) =>
  * its kind's options and credential. The CLI does the same with
  * `vespiary runners add|set`.
  *
- * @param {{ pool: any, kinds: RunnerKind[], onDone: () => void }} props
- * - The pool to change (null to add one), the kinds the API lists, and what
- * to do once done
+ * @param {{ pool: any, kinds: RunnerKind[], onDone: () => void,
+ * onCancel?: () => void }} props - The pool to change (null to add one), the
+ * kinds the API lists, what to do once done, and what closes a dialog
  * @returns {Markup} The form
  */
-export const PoolForm = ({ pool, kinds, onDone }) => {
+export const PoolForm = ({ pool, kinds, onDone, onCancel }) => {
   const usable = kinds.filter(item => item.enabled || item.id === pool?.kind);
   const fields = usePoolDraft(pool, usable[0]?.id ?? 'claude');
   const { draft } = fields;
@@ -150,6 +150,7 @@ export const PoolForm = ({ pool, kinds, onDone }) => {
         toast(restart, 'info');
       }
 
+      fields.saved(draft);
       onDone();
     }
   });
@@ -170,7 +171,7 @@ export const PoolForm = ({ pool, kinds, onDone }) => {
     <${FormFooter}
       busy=${submit.busy}
       label=${pool === null ? 'Add pool' : 'Save'}
-      onCancel=${onDone}
+      onCancel=${onCancel}
       error=${submit.error}
     />
   </form>`;

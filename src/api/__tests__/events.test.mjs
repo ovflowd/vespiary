@@ -9,6 +9,7 @@ import { cli } from '#cli/__tests__/fixtures/cli.mjs';
 import { createServices } from '#services/index.mjs';
 import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { waitUntil } from '#test/wait.mjs';
 import { transcriptRows } from '#web/lib/transcript.mjs';
 
 import {
@@ -356,6 +357,26 @@ describe('SSE events', () => {
     assert.equal(events[0]?.data.type, 'alert');
   });
 
+  it('replays more than a connection takes at once', async () => {
+    const since = await d.services.eventsLog.maxId();
+    const count = 400;
+
+    for (let n = 1; n <= count; n++) {
+      await d.services.eventsLog.append('alert', {
+        data: { level: 'info', kind: 'test', text: `${n} ${'x'.repeat(500)}` },
+      });
+    }
+
+    const response = await d.adminFetch(
+      `/api/v1/events?since=${since}&types=alert`
+    );
+    const events = await readEvents(response, count);
+    assert.deepEqual(
+      events.map(event => Number.parseInt(event.data.data.text, 10)),
+      Array.from({ length: count }, (_, index) => index + 1)
+    );
+  });
+
   it('accepts Last-Event-ID and type prefixes, and needs read access', async () => {
     await d.services.projects.create({
       name: 'sse',
@@ -444,6 +465,60 @@ const streamAcross = async (t, init, change) => {
 
   return response.text();
 };
+
+describe('change signals', () => {
+  it('reach dashboard sessions, and no token or CLI', async () => {
+    const env = { VESPIARY_SOCKET: d.socket };
+    const { cookie } = await signIn('Watcher');
+    const limited = await signIn('Limited Watcher', {
+      roles: ['member'],
+      permissions: { actions: ['ask'], projects: [] },
+    });
+    const { token } = await d.services.tokens.create({
+      label: 'signals',
+      role: 'observer',
+    });
+    const account = await d.services.accounts.create({
+      provider: 'claude',
+      label: 'signals',
+      authKind: 'api_key',
+      secret: 'test',
+    });
+    const since = await d.services.eventsLog.maxId();
+    // A session that resumes after an event, as a browser does.
+    const session = await d.httpFetch('/api/v1/events', {
+      headers: { cookie, 'last-event-id': String(since) },
+    });
+    const limitedSession = await d.httpFetch('/api/v1/events', {
+      headers: { cookie: limited.cookie },
+    });
+    const script = await d.httpFetch('/api/v1/events', { token });
+    const bus = d.daemon.ctx.events;
+    const listening = bus.listenerCount('*');
+    const following = cli(['events', '--json', '--limit', '1'], { env });
+    await waitUntil(() => bus.listenerCount('*') > listening);
+
+    const disabled = await cli(['accounts', 'disable', account.id], { env });
+    assert.equal(disabled.code, 0, disabled.stderr);
+    const [signal] = await readEvents(session, 1);
+    assert.equal(signal?.event, 'data.changed');
+    assert.deepEqual(signal?.data.data, { area: 'account' });
+    assert.equal(signal?.data.subject, null);
+    // An id would make a reconnecting browser resume from it.
+    assert.equal(signal?.id, undefined);
+    assert.equal(signal?.data.id, undefined);
+    const [toLimited] = await readEvents(limitedSession, 1);
+    assert.deepEqual(toLimited, signal);
+
+    await d.services.eventsLog.append('alert', {
+      data: { level: 'info', kind: 'test', text: 'after the change' },
+    });
+    const [heard] = await readEvents(script, 1);
+    assert.equal(heard?.event, 'alert');
+    const printed = await following;
+    assert.equal(printed.json().type, 'alert');
+  });
+});
 
 describe('an open stream ends once its caller may no longer read it', () => {
   it('ends at sign-out, at logout-all, and once the person is removed', async t => {

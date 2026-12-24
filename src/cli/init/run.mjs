@@ -4,6 +4,7 @@ import { stringify as stringifyYaml } from 'yaml';
 
 import { prepareJoin } from '#cluster/join.mjs';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
+import { readFileOrNull } from '#core/fs.mjs';
 import { ensureNodeId } from '#core/node-id.mjs';
 import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { loadMasterKey } from '#core/secrets.mjs';
@@ -53,12 +54,13 @@ import { seedThroughDaemon, seedThroughStore } from './store.mjs';
 const ignoreStep = () => {};
 
 /**
- * Checks the primary a satellite joins, which also normalizes its URL.
+ * Checks the primary a satellite joins, which also normalizes its URL and
+ * swaps a join code for the node's own token.
  *
  * @param {InitInput} input - The init input
  * @param {(text: string) => void} onStep - Reports progress
  * @returns {Promise<{ input: InitInput, warnings: string[] }>} The input with
- * the primary's URL, and what the check warned about
+ * the primary's URL and that token, and what the check warned about
  */
 const checkJoin = async (input, onStep) => {
   if (!input.join) {
@@ -76,8 +78,10 @@ const checkJoin = async (input, onStep) => {
     capacity: input.capacity,
   });
 
+  const { primaryUrl: url, nodeToken: token } = plan.cluster;
+
   return {
-    input: { ...input, join: { ...input.join, url: plan.cluster.primaryUrl } },
+    input: { ...input, join: { ...input.join, url, token } },
     warnings: plan.warnings,
   };
 };
@@ -314,6 +318,9 @@ const setUpNode = async (initial, { env, onStep }) => {
   const { input, warnings } = await checkJoin(initial, onStep);
   const childEnv = { ...env, VESPIARY_HOME: home };
 
+  const tokenFile = join(home, 'node-token');
+  const tokenBefore = await readFileOrNull(tokenFile);
+
   onStep(`writing ${configFile}`);
 
   const configState = await writeConfig({
@@ -337,6 +344,14 @@ const setUpNode = async (initial, { env, onStep }) => {
     paths,
     nodeId: node.nodeId,
   });
+
+  const tokenAfter = await readFileOrNull(tokenFile);
+
+  if (node.running && tokenAfter !== tokenBefore) {
+    warnings.push(
+      'restart the daemon within 24 hours so it uses the new token'
+    );
+  }
 
   if (data.seed.kept.length > 0) {
     warnings.push(

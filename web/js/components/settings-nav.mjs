@@ -94,8 +94,9 @@ export const SettingsSearch = ({ query, onQuery, matches }) => {
 };
 
 const AREAS = {
-  General: ['instance', 'dashboard', 'messaging'],
-  Agents: ['orchestrator', 'swarm', 'providers', 'executor', 'runners'],
+  General: ['instance', 'dashboard'],
+  Agents: ['orchestrator', 'swarm', 'executor'],
+  Integrations: ['providers', 'messaging', 'runners'],
   Git: ['gitPolicy', 'mergeQueue'],
   Access: ['security', 'requests', 'standingApprovals'],
   Maintenance: ['janitor', 'updates', 'cluster'],

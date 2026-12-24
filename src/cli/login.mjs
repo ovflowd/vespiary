@@ -159,19 +159,40 @@ const follow = async (ctx, client, started, signal) => {
 };
 
 /**
+ * Names the node of a sign-in that ran on another one.
+ *
+ * @param {any} session - The sign-in
+ * @returns {string} ` on <node>`, or nothing for the daemon's own node
+ */
+const onNode = session => (session.node ? ` on ${session.node.name}` : '');
+
+/**
  * Cancels a sign-in this command stops following, so it does not hold the
  * account until it times out. One that ended meanwhile is fine.
  *
+ * @param {CommandContext} ctx - The command context
  * @param {Client} client - The daemon
- * @param {string} id - The session id
- * @returns {Promise<void>}
+ * @param {any} session - The sign-in
+ * @returns {Promise<boolean>} False when it goes on, on a node that did not
+ * hear it
  */
-const abandon = async (client, id) => {
+const abandon = async (ctx, client, session) => {
   try {
-    await client.delete(`/login-sessions/${enc(id)}`);
-  } catch {
+    await client.delete(`/login-sessions/${enc(session.id)}`);
+  } catch (error) {
+    const { code } = /** @type {{ code?: string }} */ (error);
+
+    if (session.node && code === 'E_UNAVAILABLE') {
+      ctx.out.warn(
+        `the sign-in${onNode(session)} could not be stopped: it ends by itself within 15 minutes`
+      );
+
+      return false;
+    }
     // It ended, expired or the daemon went away: nothing is left to stop.
   }
+
+  return true;
 };
 
 /**
@@ -179,14 +200,15 @@ const abandon = async (client, id) => {
  *
  * @param {CommandContext} ctx - The command context
  * @param {Client} client - The daemon
- * @param {string} id - The account
+ * @param {{ id: string, node?: string }} target - The account and the node
  * @returns {Promise<void>}
  */
-export const cancelLogin = async (ctx, client, id) => {
-  const session = await client.delete(`/accounts/${enc(id)}/login`);
+export const cancelLogin = async (ctx, client, { id, node }) => {
+  const query = node !== undefined ? `?node=${enc(node)}` : '';
+  const session = await client.delete(`/accounts/${enc(id)}/login${query}`);
 
   ctx.out.result(session, () => {
-    ctx.out.success(`cancelled the sign-in of ${id}`);
+    ctx.out.success(`cancelled the sign-in of ${id}${onNode(session)}`);
   });
 };
 
@@ -198,20 +220,19 @@ export const cancelLogin = async (ctx, client, id) => {
  *
  * @param {CommandContext} ctx - The command context
  * @param {Client} client - The daemon
- * @param {{ id: string, method?: string }} target - The account and method
+ * @param {{ id: string, method?: string, node?: string }} target - The
+ * account, the method and the satellite to sign it in on
  * @returns {Promise<void>}
  */
-export const runGuidedLogin = async (ctx, client, { id, method }) => {
-  const started = await client.post(
-    `/accounts/${enc(id)}/login`,
-    method ? { method } : {}
-  );
+export const runGuidedLogin = async (ctx, client, { id, method, node }) => {
+  const started = await client.post(`/accounts/${enc(id)}/login`, {
+    ...(method && { method }),
+    ...(node !== undefined && { node }),
+  });
+  const where = onNode(started) || ` on ${client.describe()}`;
   tell(
     ctx,
-    ctx.out.style(
-      'dim',
-      `Signing ${id} in on ${client.describe()} (${started.method})…`
-    )
+    ctx.out.style('dim', `Signing ${id} in${where} (${started.method})…`)
   );
   using interrupt = onInterrupt();
   let session;
@@ -219,13 +240,16 @@ export const runGuidedLogin = async (ctx, client, { id, method }) => {
   try {
     session = await follow(ctx, client, started, interrupt.signal);
   } catch (error) {
-    await abandon(client, started.id);
+    const stopped = await abandon(ctx, client, started);
 
     if (!interrupt.signal.aborted) {
       throw error;
     }
 
-    tell(ctx, 'Sign-in cancelled.');
+    if (stopped) {
+      tell(ctx, 'Sign-in cancelled.');
+    }
+
     throw new CliExit(INTERRUPTED);
   }
 
@@ -233,7 +257,7 @@ export const runGuidedLogin = async (ctx, client, { id, method }) => {
     const detail = data.detail ? `: ${data.detail}` : '';
 
     if (data.state === 'done') {
-      ctx.out.success(`${id} is signed in${detail}`);
+      ctx.out.success(`${id} is signed in${onNode(started)}${detail}`);
     } else {
       ctx.out.error(`sign-in ${data.state}${detail}`);
     }

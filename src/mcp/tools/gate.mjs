@@ -1,4 +1,4 @@
-import { principalOf } from '#access/principal.mjs';
+import { askerOf } from '#api/auth/rights.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
@@ -71,18 +71,24 @@ export const askedByCaller = async (call, approval) => {
 
 /**
  * Throws unless an approval is the one Vespiary filed for exactly this
- * operation, by this caller.
+ * operation, by this caller: labels do not tell, as two programs may have the
+ * same one.
  *
+ * @param {ToolCall} call - The caller and the services
  * @param {Approval} approval - The approval presented
  * @param {string} kind - The kind it must be
  * @param {Record<string, unknown>} match - What it must have been granted for
- * @param {boolean} own - Whether this caller asked for it
- * @returns {void}
+ * @returns {Promise<void>}
  */
-const assertMatches = (approval, kind, match, own) => {
+const assertMatches = async (call, approval, kind, match) => {
   if (approval.kind !== kind) {
     throw forbidden(`approval ${approval.ref} is not a ${kind} approval`);
   }
+
+  const own = await call.services.approvals.isAskedBy(
+    approval.id,
+    askerOf(call.auth)
+  );
 
   if (!own) {
     throw forbidden(`approval ${approval.ref} was requested by someone else`);
@@ -111,8 +117,12 @@ export const approvalFor = async (call, request) => {
 
   if (request.ref) {
     approval = await call.services.approvals.get(request.ref);
-    const own = await askedByCaller(call, approval);
-    assertMatches(approval, request.kind, request.match ?? request.detail, own);
+    await assertMatches(
+      call,
+      approval,
+      request.kind,
+      request.match ?? request.detail
+    );
   } else {
     // Never authorize an operation by matching two redacted inputs.
     const detail = scrubRecord(request.detail);
@@ -125,7 +135,7 @@ export const approvalFor = async (call, request) => {
         summary: scrubText(request.summary ?? request.kind, Infinity),
         detail,
         requestedBy: call.auth.actor,
-        requesterId: principalOf(call.auth),
+        requesterId: askerOf(call.auth),
       },
       { system: true }
     );

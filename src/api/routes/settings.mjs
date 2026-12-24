@@ -1,21 +1,27 @@
 import { z } from 'zod';
 
+import { assertConfirmed } from '#access/sensitive.mjs';
+import { primaryRules } from '#cluster/primary-rules.mjs';
 import { SECTION_SCHEMAS, SETTINGS_SECTIONS } from '#config/settings.mjs';
-import { invalid } from '#core/errors.mjs';
-import { reviewSettings } from '#integrations/terms.mjs';
+import { hasErrorCode, invalid } from '#core/errors.mjs';
+import { reviewSettings, withoutTerms } from '#integrations/terms.mjs';
 import { refuseCodexOffWhileLive } from '#runners/codex/settings-guard.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import {
   actorOf,
   audit,
+  authOf,
   mountRoutes,
   queryFlag,
   validate,
 } from '../helpers.mjs';
 import { expectedVersion } from '../revision.mjs';
+import { settingsAction } from '../sensitive-words.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
+/** @import { SettingsChange } from '#services/types.d.ts' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const sectionParams = z.strictObject({
@@ -81,6 +87,17 @@ const bySection = entries => ({
 });
 
 /**
+ * What a satellite's primary sets of a section, beside its own value, which
+ * the rules do not change.
+ *
+ * @param {{ section: string }} entry - The node's own entry
+ * @param {Record<string, unknown> | null} rules - The primary's rules, if any
+ * @returns {{ fromPrimary?: unknown }} The primary's part
+ */
+const fromPrimary = ({ section }, rules) =>
+  rules && Object.hasOwn(rules, section) ? { fromPrimary: rules[section] } : {};
+
+/**
  * Every settings section with its version.
  *
  * @param {RouteContext} ctx - The route context
@@ -88,8 +105,11 @@ const bySection = entries => ({
  */
 const listSettings = async ctx => {
   const entries = await ctx.services.settings.entries();
+  const rules = await primaryRules(ctx);
 
-  return bySection(entries);
+  return bySection(
+    entries.map(entry => ({ ...entry, ...fromPrimary(entry, rules) }))
+  );
 };
 
 /**
@@ -103,11 +123,77 @@ const listSettings = async ctx => {
 const getSection = async (ctx, request, reply) => {
   const { section } = validate(sectionParams, request.params, 'params');
   const entry = await ctx.services.settings.entry(section);
+  const rules = await primaryRules(ctx);
 
   reply.header('etag', `"${entry.version}"`);
 
-  return entry;
+  return { ...entry, ...fromPrimary(entry, rules) };
 };
+
+/**
+ * What a write of settings does that is for owners, before the review of
+ * terms that comes with it is used up. The write checks again for itself
+ * (`confirmedWrite`).
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {[string, unknown][]} writes - The sections and their new values
+ * @param {{ replace?: boolean }} [mode] - Whether they are replaced
+ * @returns {Promise<SensitiveAction | null>} The action; null for one the
+ * write will refuse as invalid
+ */
+const previewAction = async (ctx, writes, mode) => {
+  const changes = [];
+
+  try {
+    for (const [section, value] of writes) {
+      const change = await ctx.services.settings.preview(section, value, mode);
+
+      changes.push(change);
+    }
+  } catch (error) {
+    if (hasErrorCode(error, 'E_INVALID')) {
+      return null;
+    }
+
+    throw error;
+  }
+
+  return settingsAction(changes);
+};
+
+/**
+ * What a patch of several sections does that is for owners.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction | null>} The action
+ */
+const patches = (ctx, request) =>
+  previewAction(ctx, Object.entries(withoutTerms(request.body) ?? {}));
+
+/**
+ * What a write of one section does that is for owners.
+ *
+ * @param {{ replace: boolean }} mode - Whether the body replaces the section
+ * @returns {NonNullable<RouteSpec['sensitive']>['action']} The action's
+ * reader
+ */
+const writes = mode => (ctx, request) => {
+  const { section } = validate(sectionParams, request.params, 'params');
+
+  return previewAction(ctx, [[section, withoutTerms(request.body)]], mode);
+};
+
+/**
+ * The check inside a write of settings: the old and new values are compared
+ * there, so nothing slips in between.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {(changes: SettingsChange[]) => Promise<void>} The check
+ */
+const confirmedWrite = (ctx, request) => changes =>
+  assertConfirmed(ctx, authOf(request), settingsAction(changes));
 
 /**
  * Patches several sections at once.
@@ -118,10 +204,10 @@ const getSection = async (ctx, request, reply) => {
  * sections
  */
 const patchSettings = async (ctx, request) => {
-  const patches = validate(objectBody, request.body, 'body');
+  const values = validate(objectBody, request.body, 'body');
   const { force } = validate(writeQuery, request.query, 'query');
-  const save = await reviewSettings(ctx.services, request, patches);
-  const sections = Object.keys(patches);
+  const save = await reviewSettings(ctx.services, request, values);
+  const sections = Object.keys(values);
 
   if (sections.length === 0) {
     throw invalid('nothing to change');
@@ -130,22 +216,23 @@ const patchSettings = async (ctx, request) => {
   for (const section of sections) {
     await refuseCodexOffWhileLive(ctx.services, {
       section,
-      value: patches[section],
+      value: values[section],
       replace: false,
       force,
     });
   }
 
-  const entries = await ctx.services.settings.updateMany(patches, {
+  const entries = await ctx.services.settings.updateMany(values, {
     ...actorOf(request),
     versions: expectedVersions(request, sections),
+    check: confirmedWrite(ctx, request),
   });
 
   await save();
   await audit(ctx.services, request, {
     action: 'settings.update',
     target: sections.join(','),
-    data: patches,
+    data: values,
   });
 
   return bySection(entries);
@@ -175,6 +262,7 @@ const writeSection = ({ replace }) =>
       ...actorOf(request),
       expectedVersion: expectedVersion(request),
       ...(replace ? { replace: true } : {}),
+      check: confirmedWrite(ctx, request),
     });
 
     await save();
@@ -229,18 +317,21 @@ export const registerSettingsRoutes = async (app, ctx) => {
       method: 'PATCH',
       url: '/settings',
       preHandler: requireAdmin(),
+      sensitive: { lines: ['commands'], action: patches },
       handler: patchSettings,
     },
     {
       method: 'PATCH',
       url: '/settings/:section',
       preHandler: requireAdmin(),
+      sensitive: { lines: ['commands'], action: writes({ replace: false }) },
       handler: writeSection({ replace: false }),
     },
     {
       method: 'PUT',
       url: '/settings/:section',
       preHandler: requireAdmin(),
+      sensitive: { lines: ['commands'], action: writes({ replace: true }) },
       handler: writeSection({ replace: true }),
     },
   ]);

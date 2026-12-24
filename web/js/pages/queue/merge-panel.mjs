@@ -1,18 +1,21 @@
-import { FilterChips } from '../../components/filter-chips.mjs';
-import { RowAction } from '../../components/row-actions.mjs';
-import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Empty, Card, ErrorNotice, Loaded } from '../../components/ui.mjs';
-import { api } from '../../lib/api.mjs';
-import { batchOptions } from '../../lib/bulk.mjs';
-import { useResource } from '../../lib/hooks.mjs';
-import { html } from '../../lib/html.mjs';
-import { afterRow } from '../../lib/list-focus.mjs';
-import { mergeEntries } from '../../lib/merge-queue.mjs';
-import { beingFixed } from '../../lib/merge-reasons.mjs';
-import { useMergeQueue } from '../../lib/queue-resource.mjs';
-import { href, location, setQuery } from '../../lib/router.mjs';
-import { signIn } from '../../lib/session.mjs';
-import { needsReconciliation } from './merge-actions.mjs';
+import { Disclosure } from '../components/disclosure.mjs';
+import { FilterChips } from '../components/filter-chips.mjs';
+import { RowAction } from '../components/row-actions.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
+import { JobTitle } from '../components/truncated-text.mjs';
+import { Empty, Card, ErrorNotice, Loaded, Time } from '../components/ui.mjs';
+import { api } from '../lib/api.mjs';
+import { batchOptions } from '../lib/bulk.mjs';
+import { sentenceCase } from '../lib/format.mjs';
+import { html } from '../lib/html.mjs';
+import { afterRow } from '../lib/list-focus.mjs';
+import { mergeEntries } from '../lib/merge-queue.mjs';
+import { beingFixed, dropReason } from '../lib/merge-reasons.mjs';
+import { useMergeQueue } from '../lib/queue-resource.mjs';
+import { useProjects } from '../lib/resources.mjs';
+import { href, jobPath, location, setQuery } from '../lib/router.mjs';
+import { signIn } from '../lib/session.mjs';
+import { needsReconciliation } from './queue/merge-actions.mjs';
 import {
   confirmFailed,
   confirmLanding,
@@ -26,7 +29,7 @@ import { LANE_TABS, lanePrefix, laneView, tabChange } from './merge-view.mjs';
 /** @param {{approvals?:boolean}} props - Show project grants on Approvals. */
 export function MergeQueue({ approvals = false }) {
   const resource = useMergeQueue();
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   return html`<${MergeList}
     resource=${resource}
     projects=${projects.data?.projects}
@@ -135,17 +138,42 @@ function MergeLane({ lane, project, prefix, approvals, reload }) {
     ${
       !approvals &&
       html`<div class="row merge-toolbar control-row" data-size="small">
-        <${FilterChips}
-          label="Queue status"
-          chips=${chips}
-          value=${tab}
-          onChange=${(/** @type {string} */ next) => setQuery(tabChange(next, prefix, target))}
-        />
-        ${tab === 'Failed' && html`<${FailedActions} ...${{ entries, run }} />`}
-      </div>`
+          <${FilterChips}
+            label="Queue status"
+            chips=${chips}
+            value=${tab}
+            onChange=${(/** @type {string} */ next) => setQuery(tabChange(next, prefix, target))}
+          />
+          ${tab === 'Failed' && html`<${FailedActions} ...${{ entries, run }} />`}
+        </div>
+        ${tab === 'Active' && html`<${Refused} refused=${lane.refused ?? []} />`}`
     }
-    ${entries.length ? html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />` : !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && !lane.automatic && html`<p>Turn on “Queue reviewed work” to add work as soon as its review approves it.</p>`}<//>`}
+    ${entries.length ? html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />` : !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && lane.automatic === false && html`<p>Turn on “Queue reviewed work” to add work as soon as its review approves it.</p>`}<//>`}
   <//>`;
+}
+/** Approved work the queue did not take. A manual queue can have many.
+ * @param {{refused:{id:string,title:string,reason:string,at:number}[]}} props - Newest first */
+function Refused({ refused }) {
+  const title = 'Approved, but not queued';
+  return refused.length
+    ? html`<${Disclosure}
+        class="merge-refused"
+        label=${`${title} (${refused.length})`}
+        open=${refused.length < 4}
+      >
+        <ul class="bar-list" aria-label=${title}>
+          ${refused.map(
+            r =>
+              html`<li key=${r.id} class="merge-work">
+                <${JobTitle} job=${r} href=${href(jobPath(r.id))} />
+                <span class="small muted"
+                  >${sentenceCase(dropReason(r.reason))} · <${Time} at=${r.at}
+                /></span>
+              </li>`
+          )}
+        </ul>
+      <//>`
+    : null;
 }
 /** @param {{resource:any,projects:any[]}} props - Shared queue data */
 export const MergePanel = ({ resource, projects }) =>

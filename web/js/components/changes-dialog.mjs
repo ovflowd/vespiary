@@ -11,7 +11,7 @@ import { DiffView } from './diff-view.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { SearchField } from './fields.mjs';
 import { SkeletonCard } from './skeleton.mjs';
-import { TreeView } from './tree-view.mjs';
+import { TreeView, useClosedFolders } from './tree-view.mjs';
 import { Empty, ErrorNotice } from './ui.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -104,58 +104,17 @@ export const ChangeCounts = ({ changes, skipped = [] }) => {
   </span>`;
 };
 
-/** No folder closed. */
-const ALL_OPEN = /** @type {Set<string>} */ (new Set());
-
-/**
- * Folders open by default: the set of those closed, and what flips one.
- * The tree and each filter's results keep sets of their own; a new filter
- * starts with every folder open.
- *
- * @param {string} filter - The filter, empty for the whole tree
- * @returns {[Set<string>, (path: string) => void]} The closed folders and
- * the toggle
- */
-const useClosedFolders = filter => {
-  const [all, setAll] = useState(ALL_OPEN);
-  const [found, setFound] = useState({ filter: '', closed: ALL_OPEN });
-  let closed = all;
-
-  if (filter) {
-    closed = found.filter === filter ? found.closed : ALL_OPEN;
-  }
-
-  /** @param {string} path - A folder to open or close */
-  const toggle = path => {
-    const next = new Set(closed);
-
-    if (next.has(path)) {
-      next.delete(path);
-    } else {
-      next.add(path);
-    }
-
-    if (filter) {
-      setFound({ filter, closed: next });
-    } else {
-      setAll(next);
-    }
-  };
-
-  return [closed, toggle];
-};
-
 /**
  * The file pane: a filter, the tree and what is not written. On a phone it
  * sits above the diff and folds away.
  *
  * @param
- * {{ write: any, root: TreeNode, skipped: { path: string, reason: string }[], selected: string | null, onSelect: (path: string) => void }}
- * props - The write, its tree, the paths it leaves out, the file shown and
- * what shows one
+ * {{ label: string, root: TreeNode, skipped: { path: string, reason: string }[], selected: string | null, onSelect: (path: string) => void }}
+ * props - The tree's name, the tree, the paths a write leaves out, the file
+ * shown and what shows one
  * @returns {Markup} The pane
  */
-const FilesPane = ({ write, root, skipped, selected, onSelect }) => {
+const FilesPane = ({ label, root, skipped, selected, onSelect }) => {
   const [filter, setFilter] = useState('');
   const [closed, toggle] = useClosedFolders(filter.trim());
   const rows = useMemo(
@@ -182,7 +141,7 @@ const FilesPane = ({ write, root, skipped, selected, onSelect }) => {
             onToggle=${toggle}
             selected=${selected}
             onSelect=${onSelect}
-            label=${`Files of write ${write.id}`}
+            label=${label}
           />`
         : html`<p class="muted small">No file matches.</p>`
     }
@@ -201,8 +160,62 @@ const FilesPane = ({ write, root, skipped, selected, onSelect }) => {
 };
 
 /**
- * The dialog's content, loaded when it opens: the files beside the selected
- * file's diff, the first file shown to begin with.
+ * Changed files as a tree beside the diff of the one selected, the first one
+ * to begin with.
+ *
+ * @param
+ * {{ id: string, label: string, files: TreeFile[], skipped?: { path: string, reason: string }[], load: ChangesLoader['diff'] }}
+ * props - The id of what changed them, the tree's name, the files, the paths
+ * a write leaves out, and what loads a file's diff
+ * @returns {Markup} The tree and the diff
+ */
+export const ChangedFiles = ({ id, label, files, skipped = [], load }) => {
+  const [selected, setSelected] = useState(/** @type {string | null} */ (null));
+  const root = useMemo(() => buildTree(files), [files]);
+  const shown =
+    files.find(file => file.path === selected) ??
+    treeFiles(root)[0]?.file ??
+    null;
+
+  return html`<div class="changes">
+    <${FilesPane}
+      label=${label}
+      root=${root}
+      skipped=${skipped}
+      selected=${shown?.path ?? null}
+      onSelect=${setSelected}
+    />
+    ${
+      shown
+        ? html`<${DiffView} id=${id} file=${shown} load=${load} />`
+        : html`<p class="muted">Every file of this write is left out.</p>`
+    }
+  </div>`;
+};
+
+/**
+ * Changed files and a diff that still load.
+ *
+ * @returns {Markup} The placeholder
+ */
+export const ChangesSkeleton = () =>
+  html`<div class="changes">
+    <${SkeletonCard}
+      shape="list"
+      rows=${18}
+      class="changes-files"
+      label="Loading the files…"
+    />
+    <${SkeletonCard}
+      shape="table"
+      columns=${4}
+      rows=${14}
+      label="Preparing the diff"
+    />
+  </div>`;
+
+/**
+ * The dialog's content, loaded when it opens.
  *
  * @param {{ write: any, loader: ChangesLoader }} props - The write and where
  * to load from
@@ -213,30 +226,11 @@ const ChangesBody = ({ write, loader }) => {
     signal => loader.files(write.id, signal),
     [write.id]
   );
-  const [selected, setSelected] = useState(/** @type {string | null} */ (null));
   const list = files.data?.files ?? [];
   const skipped = files.data?.skipped ?? [];
-  const root = useMemo(() => buildTree(list), [files.data]);
-  const shown =
-    list.find(file => file.path === selected) ??
-    treeFiles(root)[0]?.file ??
-    null;
 
   if (files.loading) {
-    return html`<div class="changes">
-      <${SkeletonCard}
-        shape="list"
-        rows=${18}
-        class="changes-files"
-        label="Loading the files…"
-      />
-      <${SkeletonCard}
-        shape="table"
-        columns=${4}
-        rows=${14}
-        label="Preparing the diff"
-      />
-    </div>`;
+    return html`<${ChangesSkeleton} />`;
   }
 
   if (files.error) {
@@ -251,24 +245,13 @@ const ChangesBody = ({ write, loader }) => {
     return html`<${Empty} title="No files">This write changes no files.<//>`;
   }
 
-  return html`<div class="changes">
-    <${FilesPane}
-      write=${write}
-      root=${root}
-      skipped=${skipped}
-      selected=${shown?.path ?? null}
-      onSelect=${setSelected}
-    />
-    ${
-      shown
-        ? html`<${DiffView}
-            write=${write.id}
-            file=${shown}
-            load=${loader.diff}
-          />`
-        : html`<p class="muted">Every file of this write is left out.</p>`
-    }
-  </div>`;
+  return html`<${ChangedFiles}
+    id=${write.id}
+    label=${`Files of write ${write.id}`}
+    files=${list}
+    skipped=${skipped}
+    load=${loader.diff}
+  />`;
 };
 
 /**

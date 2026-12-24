@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -94,6 +93,21 @@ async function enqueueJob(h, agentEnv) {
     { by: 'test' }
   );
 }
+
+const sandboxed =
+  spawnSync(
+    '/usr/bin/bwrap',
+    [
+      '--unshare-all',
+      ...['/usr', '/bin', '/lib', '/lib64'].flatMap(dir => [
+        '--ro-bind-try',
+        dir,
+        dir,
+      ]),
+      '/usr/bin/true',
+    ],
+    { timeout: 5000, env: {} }
+  ).status === 0;
 
 // A job can read its own descriptors even when /proc uses host PIDs.
 const fdInfo = await readFile('/proc/self/fdinfo/0', 'utf8').catch(() => null);
@@ -189,6 +203,107 @@ describe('isolated executor (executor.agentUser)', () => {
       "the agent's group may pass through the home, not list it"
     );
   });
+
+  for (const outcome of ['repaired', 'exhausted']) {
+    it(
+      `publishes nothing until the push hook passes: ${outcome}`,
+      { skip: !sandboxed && 'requires Bubblewrap with user namespaces' },
+      async t => {
+        const h = await createExecutorHarness();
+        const socket = socketPath(h.paths.home, 'launch.sock');
+        const server = await startAgentLauncher(socket, h.paths.home);
+        const source = await createSourceRepo();
+        h.track(source);
+        const umask = process.umask(0o007);
+        const executor = h.executor({ isolation: { socket, uid } });
+        t.after(async () => {
+          await executor.stop();
+          server.close();
+          process.umask(umask);
+          await h.cleanup();
+        });
+        const command = join(h.paths.home, 'bin/provider');
+        const log = join(h.paths.home, 'log');
+        await writeFile(
+          command,
+          `#!/bin/sh
+case "$1" in
+  --version) echo '9.9.9 (fake)'; exit ;;
+  auth) echo '{"loggedIn": true}'; exit ;;
+esac
+cat >> '${log}'
+echo turn >> work
+if grep -q 'hook says no' '${log}'; then
+  ${outcome === 'repaired' ? 'touch ready' : 'true'}
+fi
+cat '${h.linesFile}'
+`,
+          { mode: 0o700 }
+        );
+        await h.services.settings.update('providers', { claude: { command } });
+        const hook = [
+          'sh',
+          '-c',
+          'test -f ready || { echo hook says "no"; false; }',
+        ];
+        await h.services.projects.create({
+          name: 'hooks',
+          sourceKind: 'git',
+          source: `file://${source}`,
+          pushBranches: true,
+          providerOverrides: {
+            gitPolicy: {
+              prePush: [
+                { command: hook },
+                { command: ['false'], failure: 'warn' },
+              ],
+            },
+          },
+        });
+        const job = await h.services.queue.enqueue(
+          {
+            project: 'hooks',
+            title: 'Work',
+            prompt: 'x',
+            provider: 'claude',
+            maxAttempts: 1,
+          },
+          { by: 'test' }
+        );
+        await executor.start();
+        const done = await waitForState(h.services, job.id, [
+          'succeeded',
+          'failed',
+          'parked',
+        ]);
+        const branch = `vespiary/${job.id}`;
+        const pushed = git(source, ['branch', '--list', branch]);
+        const root = h.paths.worktree('hooks', job.id);
+        const commits = git(root, ['rev-list', '--count', 'HEAD']);
+        if (outcome === 'exhausted') {
+          assert.equal(done.state, 'failed');
+          assert.match(
+            done.error ?? '',
+            /blocked: gate failing.*hook says no/s
+          );
+          assert.equal(pushed, '');
+          assert.equal(commits, '1');
+          return;
+        }
+        assert.equal(done.state, 'succeeded', done.error ?? '');
+        assert.ok(pushed);
+        assert.equal(commits, '2');
+        assert.equal(git(source, ['show', `${branch}:work`]), 'turn\nturn');
+        const seen = await readFile(log, 'utf8');
+        assert.match(
+          seen,
+          /runs `sh -c '.*'` here and commits only if it passes/
+        );
+        // Hooks are no project checks, which a review may count on.
+        assert.equal(done.metadata.gatePassed, false);
+      }
+    );
+  }
 
   it('gives the review of a file project its own repository until it ends', async t => {
     const h = await createExecutorHarness();

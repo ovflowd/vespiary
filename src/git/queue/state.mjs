@@ -11,12 +11,11 @@ import {
   joined,
   recordRetirement,
   resolveApproval,
-} from './alerts.mjs';
-import { sendDigest, stamp, stampLandings, tally } from './digest.mjs';
-import { dismiss } from './gate-workers.mjs';
-import { digest, laneFor } from './policy.mjs';
-import { group } from './summary.mjs';
-import { settingsChanged, underTerms } from './terms.mjs';
+} from './queue-alerts.mjs';
+import { sendDigest, stamp, stampLandings, tally } from './queue-digest.mjs';
+import { digest, joinsByItself, laneFor } from './queue-policy.mjs';
+import { group } from './queue-summary.mjs';
+import { settingsChanged, underTerms } from './queue-terms.mjs';
 /** @import {Project, Job, Services} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Entry,Enrollment} from './merge.mjs' */
@@ -89,17 +88,11 @@ export async function readLane(ctx, p, target, enrollment) {
   const { key, terms, base, policy } = await laneFor(ctx, p, target);
   const stored = await ctx.services.kv.get(ns, key);
   const lane = stored && underTerms(stored, terms);
-  if (enrollment) {
-    const overrides = /** @type {{queueReviewedWork?:boolean}|undefined} */ (
-      p.providerOverrides.mergeQueue
-    );
-    const requested =
-      enrollment.autopilot && overrides?.queueReviewedWork !== false;
-    const automatic =
-      lane?.automatic ?? (requested || policy.queueReviewedWork);
-    if (!automatic) {
-      throw conflict('Enable automatic enrollment for this merge queue');
-    }
+  if (
+    enrollment &&
+    !(lane?.automatic ?? joinsByItself(p, policy, enrollment.autopilot))
+  ) {
+    throw conflict('Enable automatic enrollment for this merge queue');
   }
   return (
     lane ?? {
@@ -199,7 +192,10 @@ export async function saveLane(ctx, old, next) {
       ctx,
       requestsOf(stored ?? old).difference(requestsOf(next))
     );
-    await ctx.services.eventsLog.append('merge.updated');
+    // The project decides who may hear of it.
+    await ctx.services.eventsLog.append('merge.updated', {
+      subject: { kind: 'project', id: next.project },
+    });
   });
 }
 

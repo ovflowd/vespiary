@@ -9,21 +9,45 @@ import fs, {
 } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { it } from 'node:test';
+import { join } from 'node:path';
+import { it, mock } from 'node:test';
 
+import { gitPolicySchema } from '#config/sections/git-policy.mjs';
+import { mergeQueueSchema } from '#config/sections/merge-queue.mjs';
 import { readJson, writeJsonAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
-import {
+
+import { gateSpec, requirements } from '../completion-gate.mjs';
+import { LAUNCH_FILE } from '../constants.mjs';
+import * as supervisors from '../supervisor.mjs';
+
+// Runs push hooks without Bubblewrap, which needs user namespaces that some
+// CI hosts deny. The sandbox itself has its own tests. The fixtures load the
+// wrapper too, so they come after the mock.
+mock.module('../supervisor.mjs', {
+  namedExports: {
+    /** @param {Parameters<typeof supervisors.createSupervisor>[0]} options */
+    createSupervisor(options) {
+      const supervisor = supervisors.createSupervisor(options);
+      const { run } = supervisor;
+      supervisor.run = (command, args, ...rest) => {
+        const inner = args.slice(args.indexOf('--') + 1);
+        return command === '/usr/bin/bwrap'
+          ? run(inner[0], inner.slice(1), ...rest)
+          : run(command, args, ...rest);
+      };
+      return supervisor;
+    },
+  },
+});
+const {
   claudeStream,
   createExecutorHarness,
   createSourceRepo,
+  git,
   waitForState,
-} from '#test/executor.mjs';
-
-import { gateSpec } from '../completion-gate.mjs';
-import { LAUNCH_FILE } from '../constants.mjs';
-import { runExecWrapper } from '../wrapper.mjs';
+} = await import('#test/executor.mjs');
+const { runExecWrapper } = await import('../wrapper.mjs');
 
 for (const outcome of [
   'pass',
@@ -60,7 +84,7 @@ for (const outcome of [
     test "$GIT_CONFIG_VALUE_2" = /dev/null
     GIT_TEST_ASSUME_DIFFERENT_OWNER=1 git status --porcelain
     echo checked >> attempts
-    test -f ready || { echo insufficient_quota; exit 1; }`;
+    test -f ready || { seq 2000; echo insufficient"_"quota; exit 1; }`;
     const repair = outcome === 'repair' ? 'touch ready' : script;
     const resume = outcome === 'exhaust' ? 'true' : repair;
     const provider = `#!/bin/sh
@@ -119,6 +143,321 @@ function count(outcome) {
     return 3;
   }
   return outcome === 'repair' ? 2 : 1;
+}
+
+// The masking takes the word "basic" for a login header and hides everything
+// after it. The quotes keep it, and what the hook says, out of the command.
+const refuse = 'echo a ba"sic" test; seq 2000; echo hook says "no"; exit 1';
+const stop = 'touch ../jobs/push/stop; exec sleep 5';
+/** A check, a push hook, and who ran until the job ended.
+ * @type {{name:string,quiet?:boolean,check?:string,hook:string,failure?:string,seconds?:number,ran:string,passes?:boolean,stopped?:boolean,says?:RegExp}[]} */
+const pushes = [
+  {
+    name: 'repaired',
+    hook: `test -f ready || { ${refuse}; }`,
+    ran: 'agent check hook agent check hook',
+    passes: true,
+  },
+  {
+    name: 'never repaired',
+    hook: refuse,
+    ran: 'agent check hook agent check hook agent check hook',
+  },
+  {
+    name: 'after two failed checks',
+    check: 'test "$(grep -c agent order)" -gt 2',
+    hook: refuse,
+    ran: 'agent check agent check agent check hook',
+  },
+  {
+    name: 'only a warning',
+    hook: refuse,
+    failure: 'warn',
+    ran: 'agent check hook',
+    passes: true,
+  },
+  {
+    name: 'emptying the log',
+    hook: 'test -f ready || { echo hook says "no" > /dev/stderr; exit 1; }',
+    ran: 'agent check hook agent check hook',
+    passes: true,
+  },
+  {
+    // Each turn leaves the log as long as the one before.
+    name: 'emptying a log that the agent left empty',
+    quiet: true,
+    hook: 'echo hook says "no" > /dev/stderr; exit 1',
+    ran: 'agent check hook agent check hook agent check hook',
+  },
+  {
+    name: 'a long command',
+    hook: `: ${'x'.repeat(1400)}; ${refuse}`,
+    ran: 'agent check hook agent check hook agent check hook',
+  },
+  {
+    name: 'printing a private key',
+    hook: 'cat key; echo hook says "no"; exit 1',
+    ran: 'agent check hook agent check hook agent check hook',
+  },
+  {
+    name: 'after a check that prints the start of a private key',
+    check: 'head -n 400 key; exit 1',
+    hook: 'true',
+    ran: 'agent check agent check agent check',
+    says: /\[redacted\]/,
+  },
+  {
+    // Only the part before the value says that it is a secret.
+    name: 'after a check that prints a long secret',
+    check: `printf 'DEPLOY_KEY="'; sed '1d;$d' key | tr '\\n' ' '; echo '"'; echo check says "no"; exit 1`,
+    hook: 'true',
+    ran: 'agent check agent check agent check',
+    says: /check says no/,
+  },
+  {
+    name: 'out of time',
+    hook: 'test -f ready || exec sleep 5',
+    seconds: 1,
+    ran: 'agent check hook agent check hook',
+    passes: true,
+    // What the agent itself printed is not part of the hook's output.
+    says: /timed out after 1 s\): .*\n\[vespiary\] pre-push failed/,
+  },
+  {
+    name: 'stopped during the check',
+    check: stop,
+    hook: 'true',
+    ran: 'agent check',
+    stopped: true,
+  },
+  {
+    name: 'stopped during the hook',
+    hook: stop,
+    ran: 'agent check hook',
+    stopped: true,
+  },
+];
+for (const { name, quiet, check = 'true', hook, ran, ...end } of pushes) {
+  it(`sends a failing push hook back to the agent: ${name}`, async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-push-'));
+    const home = dir.path;
+    const jobId = 'push';
+    const cwd = join(home, 'work');
+    await mkdir(cwd);
+    // Longer than the part of the output that the agent gets.
+    await writeFile(
+      join(cwd, 'key'),
+      `-----BEGIN PRIVATE KEY-----\n${'leaked\n'.repeat(500)}-----END PRIVATE KEY-----\n`
+    );
+    const files = createPaths(home).job(jobId);
+    await mkdir(files.scratch, { recursive: true });
+    const env = { PATH: process.env.PATH, HOME: home };
+    const command = join(home, 'provider');
+    await writeFile(
+      command,
+      `#!/bin/sh
+set -e
+echo agent >> order
+${quiet ? '' : 'seq 2000 >&2'}
+if test "$#" -gt 0; then
+  test "$1" = sess-1
+  cat >> feedback
+  touch ready
+fi
+cat <<'END'
+${claudeStream('done')}
+END
+`,
+      { mode: 0o700 }
+    );
+    await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+      version: 1,
+      jobId,
+      attempt: 'first',
+      provider: 'claude',
+      parser: 'claude',
+      model: null,
+      command,
+      args: [],
+      cwd,
+      stdin: 'ignore',
+      timeoutMs: 5000,
+      shared: true,
+      gate: gateSpec(
+        [['/bin/sh', '-c', `echo check >> order; ${check}`]],
+        ['VESPIARY_RESUME_SESSION'],
+        env,
+        cwd
+      ),
+      prePush: [
+        {
+          command: ['/bin/sh', '-c', `echo hook >> order; ${hook}`],
+          timeoutSeconds: end.seconds,
+          failure: end.failure,
+        },
+      ],
+    });
+    const mask = process.umask();
+    try {
+      await runExecWrapper({ home, jobId, env });
+    } finally {
+      process.umask(mask);
+    }
+    const status = await readJson(files.status, null);
+    const order = await readFile(join(cwd, 'order'), 'utf8');
+    assert.equal(order.trim().replaceAll('\n', ' '), ran);
+    assert.equal(status.exitCode, end.passes ? 0 : 1);
+    assert.equal(status.gatePassed, Boolean(end.passes));
+    if (end.stopped) {
+      // The queue retries a stopped job, but not one that failed its checks.
+      assert.equal(status.reason, 'cancelled');
+      assert.equal(status.error, null);
+      return;
+    }
+    if (!end.passes) {
+      assert.match(status.error, /^blocked: gate failing\n/);
+    }
+    if (end.failure !== 'warn') {
+      const feedback = await readFile(join(cwd, 'feedback'), 'utf8');
+      const last = end.passes ? feedback : status.error;
+      if (ran.endsWith('hook')) {
+        assert.match(last, /pre-push failed \(block, .*\["\/bin\/sh","-c",/);
+      }
+      assert.match(last, end.says ?? /hook says no/);
+      assert.doesNotMatch(`${feedback}${status.error}`, /leaked/);
+    }
+  });
+}
+
+it('requires the push hooks only for work that Vespiary pushes', () => {
+  const project = {
+    source: 'https://example.org/demo.git',
+    providerOverrides: { mergeQueue: { checks: [['npm', 'test']] } },
+  };
+  const settings = /** @type {import('#config/types.d.ts').Settings} */ (
+    /** @type {unknown} */ ({
+      mergeQueue: mergeQueueSchema.parse(undefined),
+      gitPolicy: gitPolicySchema.parse({
+        repoPrePush: true,
+        prePush: [{ command: ['lint'], failure: 'warn' }],
+      }),
+    })
+  );
+  /** @param {boolean} push - Whether Vespiary pushes the branch */
+  const required = push => {
+    const job = { mode: 'rw', kind: 'agent', metadata: {}, project };
+    const item = /** @type {any} */ ({ state: { job, push } });
+    const workspace = /** @type {any} */ ({ isGit: true });
+    return requirements(item, workspace, settings);
+  };
+  const pushed = required(true);
+  const hook = `git hook run --ignore-missing pre-push -- origin ${project.source}`;
+  assert.deepEqual(
+    pushed.prePush.map(row => [row.command.join(' '), row.failure]),
+    [
+      ['lint', 'warn'],
+      [hook, 'block'],
+    ]
+  );
+  assert.deepEqual(
+    pushed.blocking.map(command => command.join(' ')),
+    ['npm test', hook]
+  );
+  assert.deepEqual(required(false), {
+    commands: [['npm', 'test']],
+    prePush: [],
+    blocking: [['npm', 'test']],
+  });
+});
+
+for (const outcome of ['repaired', 'exhausted']) {
+  it(`checks a merge queue repair before its commit: ${outcome}`, async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const base = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['switch', '-q', '-c', 'topic']);
+    await writeFile(join(source, 'bad'), 'bad');
+    git(source, ['add', 'bad']);
+    git(source, ['commit', '-qm', 'approved change']);
+    const candidate = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['switch', '-q', 'main']);
+    const command = join(h.paths.home, 'provider');
+    const log = join(h.paths.home, 'log');
+    await writeFile(
+      command,
+      `#!/bin/sh
+case "$1" in
+  --version) echo '9.9.9 (fake)'; exit ;;
+  auth) echo '{"loggedIn": true}'; exit ;;
+esac
+cat >> '${log}'
+echo turn >> attempt
+if grep -q 'needs the fix' '${log}'; then
+  ${outcome === 'repaired' ? 'touch fix' : 'true'}
+fi
+cat '${h.linesFile}'
+`,
+      { mode: 0o700 }
+    );
+    await h.services.settings.update('providers', { claude: { command } });
+    const check = [
+      '/bin/sh',
+      '-c',
+      'test -f fix || { echo needs "the" fix; exit 1; }',
+    ];
+    const inherited = ['/bin/sh', '-c', 'echo broken on the target; exit 1'];
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      pushBranches: true,
+      providerOverrides: { mergeQueue: { checks: [check, inherited] } },
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        provider: 'claude',
+        title: 'Repair checks',
+        prompt: 'Repair it',
+        mode: 'rw',
+        maxAttempts: 1,
+        baseRef: candidate,
+        metadata: { mergeHead: candidate, repairFrom: base, checks: [check] },
+      },
+      { by: 'merge-queue' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    const branch = `vespiary/${job.id}`;
+    const pushed = git(source, ['branch', '--list', branch]);
+    const seen = await readFile(log, 'utf8');
+    if (outcome === 'exhausted') {
+      assert.equal(pushed, '');
+      assert.equal(done.state, 'failed');
+      assert.match(done.error ?? '', /blocked: gate failing.*needs the fix/s);
+      return;
+    }
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.ok(pushed);
+    assert.match(seen, /here and commits only if it passes/);
+    assert.doesNotMatch(seen, /broken on the target/);
+    const changed = git(source, ['diff', '--name-only', base, branch]);
+    assert.deepEqual(changed.split('\n'), ['attempt', 'bad', 'fix']);
+    assert.equal(
+      git(source, ['rev-list', '--count', `${base}..${branch}`]),
+      '1'
+    );
+  });
 }
 
 it('settles quota text from a failing check without provider failover', async t => {

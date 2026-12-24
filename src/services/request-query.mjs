@@ -23,6 +23,13 @@ const groups = {
   closed: `status = 'closed' AND NOT (${answered})`,
 };
 
+/**
+ * A request somebody else than a person wrote. What a program of theirs asked
+ * with a token counts too: nobody else may be there to answer it.
+ */
+export const WRITTEN_BY_OTHERS =
+  "(person_id IS NULL OR person_id <> ? OR source NOT IN ('chat', 'web'))";
+
 /** @param {RequestQuery} query - Visibility and status filters */
 export const requestFilter = query =>
   whereClause([
@@ -30,10 +37,7 @@ export const requestFilter = query =>
     query.waitingOn && ['waiting_on = ?', query.waitingOn],
     query.status && ['status = ?', query.status],
     query.personId && ['person_id = ?', query.personId],
-    query.exceptPersonId && [
-      '(person_id IS NULL OR person_id <> ?)',
-      query.exceptPersonId,
-    ],
+    query.exceptPersonId && [WRITTEN_BY_OTHERS, query.exceptPersonId],
     query.before && [
       query.group && ['human', 'agent', 'waiting'].includes(query.group)
         ? 'id > ?'

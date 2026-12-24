@@ -1,3 +1,4 @@
+import { isBeyondRoles } from '#access/groups.mjs';
 import { bootstrapFileSchema } from '#config/bootstrap-schema.mjs';
 import { secretPaths, SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { isPlainObject } from '#config/utils.mjs';
@@ -115,20 +116,52 @@ const projectSeed = project => ({
 });
 
 /**
- * A person as a seed entry.
+ * A person as a seed entry, their projects by name and without deleted ones:
+ * an import refuses a project the instance does not have.
  *
  * @param {any} person - The person
+ * @param {any[]} projects - Every project
  * @returns {Record<string, unknown>} The seed entry
  */
-const personSeed = person => ({
+const personSeed = (person, projects) => ({
   name: person.name,
   roles: person.roles,
   aliases: person.aliases,
   description: person.description,
-  permissions: person.permissions,
+  permissions: person.permissions?.projects
+    ? {
+        ...person.permissions,
+        projects: person.permissions.projects.flatMap(
+          (/** @type {string} */ idOrName) =>
+            projects.find(({ id }) => id === idOrName)?.name ??
+            projects.find(({ name }) => name === idOrName)?.name ??
+            []
+        ),
+      }
+    : person.permissions,
   identities: person.identities,
   preferDm: person.preferDm,
 });
+
+/**
+ * Says whose groups the document leaves out, and what an import makes of
+ * them: it has room for one role and one list of actions.
+ *
+ * @param {any[]} people - The people
+ * @param {ExportOptions['warn']} [warn] - Who hears of it
+ * @returns {void}
+ */
+const warnOfGroups = (people, warn) => {
+  for (const { name, groups } of people) {
+    if (groups && isBeyondRoles(groups)) {
+      warn?.(
+        groups.length > 0
+          ? `${name} is in groups, which are left out: imported elsewhere, they may do only what holds in all their projects`
+          : `${name} is in no group, which the file cannot say: imported elsewhere, they may read what belongs to no project`
+      );
+    }
+  }
+};
 
 /**
  * An account as a seed entry, its secret an `env:` placeholder.
@@ -180,12 +213,16 @@ export const exportSeed = async (client, options) => {
     );
   }
 
+  warnOfGroups(people.people, options.warn);
+
   return {
     settings,
     projects: projects.projects
       .filter((/** @type {any} */ project) => !isFileProject(project))
       .map(projectSeed),
-    people: people.people.map(personSeed),
+    people: people.people.map((/** @type {any} */ person) =>
+      personSeed(person, projects.projects)
+    ),
     accounts: accounts.accounts.map(accountSeed),
   };
 };

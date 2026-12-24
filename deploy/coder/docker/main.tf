@@ -181,6 +181,19 @@ data "coder_parameter" "public_url" {
   }
 }
 
+data "coder_parameter" "primary_url" {
+  name         = "primary_url"
+  display_name = "Address of your primary (optional)"
+  description  = "Makes this workspace a node of the Vespiary you already run: its https:// address, which the workspace must be able to open. Needs a join code. The orchestrator, owner, dashboard URL, projects and chat channels you give here are then not used: that Vespiary has its own. It also picks each job's provider and model, so of the swarm settings only the jobs at once count. Used on the first start only."
+  type         = "string"
+  default      = ""
+  mutable      = false
+  validation {
+    regex = "^(https://\\S+)?$"
+    error = "An https:// URL, or leave it empty."
+  }
+}
+
 data "coder_parameter" "projects" {
   name         = "projects"
   display_name = "Projects (optional)"
@@ -275,6 +288,16 @@ data "coder_parameter" "perplexity_api_key" {
   ephemeral    = true
 }
 
+data "coder_parameter" "join_code" {
+  name         = "join_code"
+  display_name = "Join code (optional)"
+  description  = "The VESPIARY_JOIN_CODE that `vespiary nodes add` prints on your primary. It joins one workspace, within 24 hours. Used for this build only."
+  type         = "string"
+  default      = ""
+  mutable      = true
+  ephemeral    = true
+}
+
 data "coder_parameter" "telegram_bot_token" {
   name         = "telegram_bot_token"
   display_name = "Telegram bot token (optional)"
@@ -325,11 +348,13 @@ locals {
     "coder.workspace_name" = data.coder_workspace.me.name
     "coder.workspace_id"   = data.coder_workspace.me.id
   }
+  # A node of another Vespiary runs no orchestrator. Its swarm settings are its own: how many jobs it runs, for one.
+  joins = data.coder_parameter.primary_url.value != ""
   # The settings init has no flag for. The seed fills only empty settings, so changes made later in the dashboard or the
   # CLI survive every start.
   bootstrap = yamlencode({
     seed = {
-      settings = {
+      settings = { for section, values in {
         providers = {
           perplexity = {
             enabled = contains([data.coder_parameter.orchestrator.value, data.coder_parameter.swarm.value], "perplexity")
@@ -345,11 +370,12 @@ locals {
           model             = data.coder_parameter.swarm_model.value == "" ? null : data.coder_parameter.swarm_model.value
           maxConcurrentJobs = tonumber(data.coder_parameter.max_jobs.value)
         }
-      }
+      } : section => values if section != "orchestrator" || !local.joins }
     }
   })
   # Plain values go on init's command line; credentials only as env: references to the agent's environment.
   credentials = {
+    VESPIARY_INIT_JOIN_CODE  = data.coder_parameter.join_code.value
     VESPIARY_INIT_CLAUDE     = data.coder_parameter.claude_credential.value
     VESPIARY_INIT_OPENAI     = data.coder_parameter.openai_api_key.value
     VESPIARY_INIT_XAI        = data.coder_parameter.xai_api_key.value
@@ -360,12 +386,13 @@ locals {
     VESPIARY_INIT_SLACK_APP  = data.coder_parameter.slack_app_token.value
   }
   given_credentials = { for name, value in local.credentials : name => value if value != "" }
-  first_start_flags = concat(
+  first_start_flags = local.joins ? ["--join", data.coder_parameter.primary_url.value, "--token", "env:VESPIARY_INIT_JOIN_CODE"] : concat(
     ["--owner", coalesce(data.coder_parameter.owner.value, data.coder_workspace_owner.me.full_name, data.coder_workspace_owner.me.name)],
     data.coder_parameter.public_url.value == "" ? [] : ["--public-url", data.coder_parameter.public_url.value],
     flatten([for project in split(" ", replace(data.coder_parameter.projects.value, "/\\s+/", " ")) : ["--project", project] if project != ""]),
   )
-  chat_flags = concat(
+  # A node has no chat channels, and with one here init would ask for its terms.
+  chat_flags = local.joins ? [] : concat(
     data.coder_parameter.whatsapp.value == "true" ? ["--whatsapp"] : [],
     flatten([for group in split(" ", replace(data.coder_parameter.chat_groups.value, "/\\s+/", " ")) : ["--group", group] if group != ""]),
   )
@@ -375,9 +402,9 @@ locals {
     data.coder_parameter.openai_api_key.value == "" ? [] : ["--account", "codex=env:VESPIARY_INIT_OPENAI"],
     data.coder_parameter.xai_api_key.value == "" ? [] : ["--account", "grok=env:VESPIARY_INIT_XAI"],
     data.coder_parameter.perplexity_api_key.value == "" ? [] : ["--account", "perplexity=env:VESPIARY_INIT_PERPLEXITY"],
-    data.coder_parameter.telegram_bot_token.value == "" ? [] : ["--telegram-token", "env:VESPIARY_INIT_TELEGRAM"],
-    data.coder_parameter.discord_bot_token.value == "" ? [] : ["--discord-token", "env:VESPIARY_INIT_DISCORD"],
-    data.coder_parameter.slack_bot_token.value == "" ? [] : ["--slack-bot-token", "env:VESPIARY_INIT_SLACK_BOT", "--slack-app-token", "env:VESPIARY_INIT_SLACK_APP"],
+    data.coder_parameter.telegram_bot_token.value == "" || local.joins ? [] : ["--telegram-token", "env:VESPIARY_INIT_TELEGRAM"],
+    data.coder_parameter.discord_bot_token.value == "" || local.joins ? [] : ["--discord-token", "env:VESPIARY_INIT_DISCORD"],
+    data.coder_parameter.slack_bot_token.value == "" || local.joins ? [] : ["--slack-bot-token", "env:VESPIARY_INIT_SLACK_BOT", "--slack-app-token", "env:VESPIARY_INIT_SLACK_APP"],
   )
   first_start_args = join(" ", [for arg in local.first_start_flags : format("'%s'", replace(arg, "'", "'\\''"))])
   init_args        = join(" ", [for arg in concat(local.chat_flags, local.credential_flags) : format("'%s'", replace(arg, "'", "'\\''"))])
@@ -398,6 +425,10 @@ resource "coder_agent" "main" {
     precondition {
       condition     = (data.coder_parameter.slack_bot_token.value == "") == (data.coder_parameter.slack_app_token.value == "")
       error_message = "Slack needs both the bot token and the app token."
+    }
+    precondition {
+      condition     = data.coder_parameter.join_code.value == "" || local.joins
+      error_message = "A join code needs the address of your primary."
     }
   }
 
@@ -431,12 +462,14 @@ resource "coder_env" "credentials" {
   value    = each.value
 }
 
-# init runs on every start: the owner, dashboard URL and projects go in on the first one only, what the seed holds fills
-# only what is missing, and chat channels and credentials given in this build are added.
+# init runs on every start: the owner, dashboard URL and projects, or the primary to join, go in on the first one only,
+# what the seed holds fills only what is missing, and chat channels and credentials given in this build are added.
 # The daemon then runs in the background under a small restart loop, because the container's main process is the Coder
 # agent, not Vespiary. It starts without the credentials in its environment, so its agents don't inherit them. See
 # docs/deployment/coder.md#docker-template. Git asks nobody at Coder: neither the owner's key nor linked accounts come
 # into this workspace.
+# Before it joins: a release whose `nodes add` has no --script knows no join codes, and would keep this one as the
+# node's token.
 resource "coder_script" "vespiary" {
   agent_id           = coder_agent.main.id
   display_name       = "Vespiary"
@@ -444,7 +477,15 @@ resource "coder_script" "vespiary" {
   run_on_start       = true
   start_blocks_login = false
   script             = <<-EOT
-    set -eu
+    set -eu%{if local.joins}
+    if [ ! -e /var/lib/vespiary/config.yaml ]; then
+      vespiary nodes add --help | grep -q -e --script || {
+        echo 'This release of Vespiary is too old to join with a code: use a newer one' >&2
+        exit 1
+      }
+    elif [ -n "$${VESPIARY_INIT_JOIN_CODE:-}" ]; then
+      echo 'This workspace already has a Vespiary, so this start does not use the join code. To join again, run `vespiary init --join <address> --code -` in the terminal, then restart the workspace.'
+    fi%{endif}
     seed=$(mktemp)
     echo '${base64encode(local.bootstrap)}' | base64 -d >"$seed"
     set --
@@ -453,7 +494,7 @@ resource "coder_script" "vespiary" {
     rm -f "$seed"
     mkdir -p /var/lib/vespiary/logs
     nohup env -u CODER_AGENT_TOKEN -u GIT_ASKPASS -u GIT_SSH_COMMAND ${join(" ", [for name in keys(local.credentials) : "-u ${name}"])} sh -c 'while :; do vespiary daemon; sleep 5; done' >>/var/lib/vespiary/logs/daemon.log 2>&1 &
-    echo "Vespiary is starting. Get the setup code with: vespiary setup-code"
+    echo "Vespiary is starting.${local.joins ? "" : " Get the setup code with: vespiary setup-code"}"
   EOT
 }
 

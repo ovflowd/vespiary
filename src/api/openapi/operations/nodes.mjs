@@ -8,6 +8,7 @@ import {
   statQuery,
 } from '#cluster/files/routes.mjs';
 import { holdParams, queuedParams } from '#cluster/files/waiting-routes.mjs';
+import { forwardBody } from '#cluster/schemas.mjs';
 import { reportQuery, runBody } from '#janitor/index.mjs';
 import { capabilityChangeSchema } from '#services/nodes.mjs';
 
@@ -49,6 +50,28 @@ const NODES = [
   },
   {
     method: 'GET',
+    path: `${V1}/nodes/forwards`,
+    id: 'listNodeForwards',
+    tag: 'Nodes',
+    summary: 'List the SSH connections to nodes',
+    description:
+      'The connections this primary holds to machines that cannot open it, which `vespiary nodes add --ssh` sets up. Each has the `id` of the token it belongs to, the `nodeId` (null until the machine joined), the token’s label as `name`, the `target` such as `me@203.0.113.7`, its `state` (`connecting`, `connected` or `down`), `since` when, and as `error` why it is down and what to do about it. Never a key.',
+    roles: ADMIN,
+  },
+  {
+    method: 'PATCH',
+    path: `${V1}/nodes/:id/forward`,
+    id: 'setNodeForward',
+    tag: 'Nodes',
+    summary: 'Move or end the SSH connection to a node',
+    description:
+      'With where the machine is now as `forward`, in the shape of `POST /nodes/join-tokens`, the primary tries it at once, also if nothing changed. The answer has the `publicKey` the machine has to let in, which stays the same. With null the connection ends and its key is deleted, for a node that can open the primary itself. A 404 for a node without such a connection. Audited as `node.forward`.',
+    roles: ADMIN,
+    params: idParams,
+    body: forwardBody,
+  },
+  {
+    method: 'GET',
     path: `${V1}/nodes/:id`,
     id: 'getNode',
     tag: 'Nodes',
@@ -84,7 +107,7 @@ const NODES = [
     tag: 'Nodes',
     summary: "Read a satellite's tunnel",
     description:
-      "What this node saw of the satellite's tunnel since it started, kept in memory only: its `state` (`connected`, `reconnecting` within the grace period, or `down`), since when, the address it connects from, its version and the ops it announced (null for a node not seen since this node started), the ping round trips (`latency`: last, average and 95th percentile of the last 40), the last pong, the calls in flight, `reconnects` and the last 10 `disconnects` with a short `reason`, `traffic` (frames and bytes each way), the calls this node made by op (`calls`) and the satellite's own by path (`requests`), each with how many got an error answer (4xx included) or timed out, and the `cluster.tunnel` `timings` in force. Never a payload or a token. A member or standalone node is a 409, and a node that holds no tunnels (a satellite) a 503.",
+      "What this node saw of the satellite's tunnel since it started, kept in memory only: its `state` (`connected`, `reconnecting` within the grace period, or `down`), since when, the address it connects from, its version and the ops it announced (null for a node not seen since this node started), the ping round trips (`latency`: last, average and 95th percentile of the last 40), the last pong, the calls in flight, `reconnects` and the last 10 `disconnects` with a short `reason`, `traffic` (frames and bytes each way), the calls this node made by op (`calls`) and the satellite's own by path (`requests`), each with how many got an error answer (4xx included) or timed out, the `cluster.tunnel` `timings` in force, and as `forward` the SSH connection the tunnel goes through, if there is one, as `GET /cluster/status` has it. Never a payload or a token. A member or standalone node is a 409, and a node that holds no tunnels (a satellite) a 503.",
     roles: ADMIN,
     params: idParams,
   },
@@ -115,7 +138,9 @@ const NODES = [
     path: `${V1}/nodes/:id`,
     id: 'removeNode',
     tag: 'Nodes',
-    summary: 'Forget a node',
+    summary: 'Remove a node',
+    description:
+      'Also revokes the `node` tokens the node joined with, so a satellite needs a new token to come back. A 409 while it holds jobs, and then its tokens stay valid.',
     roles: ADMIN,
     params: idParams,
     status: 204,
@@ -127,7 +152,7 @@ const NODES = [
     tag: 'Nodes',
     summary: 'Create a token for a new node, with its join command',
     description:
-      'A `node` token audited as `token.create` and the `vespiary init --join` command for the new machine, with the token in it, one option a line. Set `name` for both the token label and node name. Omit it for a generated token label and a node name based on the joining machine’s hostname. The token is in this answer only. The URL is `url`, else `instance.publicUrl`, else the first dashboard origin, else the address the request came to; `warnings` says when other machines could not use it. A satellite takes no nodes (409).',
+      'A `node` token audited as `token.create` and the `vespiary init --join` command for the new machine, with the token in it, one option a line. The token is a code for one machine: `init` swaps it for the node’s own token (`POST /cluster/node-token`), the first join ends it, and unused it stops after 24 hours. `ttlSec` is how long the node works, counted from its join. With an API token, code and node end when that token does at the latest, and a code nobody has joined with yet stops when the token is revoked. Set `name` for both the token label and node name. Omit it for a generated token label and a node name based on the joining machine’s hostname. The token is in this answer only. The URL is `url`, else `instance.publicUrl`, else the first dashboard origin, else the address the request came to; `warnings` says when other machines could not use it, and when the API token ends the node sooner than asked. For a machine that cannot open this primary, `forward` says where it is over SSH: `host`, `port`, `user` and its ed25519 `hostKey`. This primary then connects to it and keeps the connection open, the URL is the machine’s own end of it, `http://127.0.0.1:17700`, and the answer has the `publicKey` that the machine has to let in as `forward`. A satellite takes no nodes (409).',
     roles: ADMIN,
     body: joinTokenBody,
     status: 201,

@@ -6,7 +6,7 @@ import {
   STATUS_EVENTS,
   STATUS_POLL_MS,
 } from './constants.mjs';
-import { subscribe } from './live.mjs';
+import { followLive } from './hooks.mjs';
 
 /** @import { Status } from '../types.d.ts' */
 
@@ -16,26 +16,29 @@ import { subscribe } from './live.mjs';
  */
 export const status = signal(/** @type {Status | null} */ (null));
 
-/** Bumped by `stopStatus`, so a reply that lands after it is dropped. */
-let generation = 0;
+/** How many times the status was asked for. */
+let asked = 0;
+/** The newest request whose reply was applied. Older replies are dropped. */
+let applied = 0;
 /** @type {(() => void) | undefined} */
-let unsubscribe;
-/** @type {ReturnType<typeof setTimeout> | undefined} */
-let timer;
+let unfollow;
 /** @type {ReturnType<typeof setInterval> | undefined} */
 let poll;
 
 /**
- * Fetches GET /status into `status`. Failures keep the last value: the overview
- * shows its own error.
+ * Fetches GET /status into `status`. Requests can overlap, and an older reply
+ * never replaces a newer one. Failures keep the last value: the overview shows
+ * its own error.
  *
  * @returns {Promise<void>}
  */
 export const refreshStatus = async () => {
-  const current = generation;
+  asked += 1;
+  const request = asked;
   try {
     const next = await api.get('/status');
-    if (current === generation) {
+    if (request > applied) {
+      applied = request;
       status.value = next;
     }
   } catch {
@@ -44,8 +47,8 @@ export const refreshStatus = async () => {
 };
 
 /**
- * Starts keeping `status` fresh: after matching live events (debounced) and on
- * a slow poll. Runs once until `stopStatus`.
+ * Starts keeping `status` fresh: after matching live events (debounced), after
+ * the stream opened again and on a slow poll. Runs once until `stopStatus`.
  *
  * @returns {void}
  */
@@ -55,10 +58,7 @@ export const trackStatus = () => {
   }
 
   void refreshStatus();
-  unsubscribe = subscribe(STATUS_EVENTS, () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => void refreshStatus(), STATUS_DEBOUNCE_MS);
-  });
+  unfollow = followLive(STATUS_EVENTS, STATUS_DEBOUNCE_MS, refreshStatus);
   poll = setInterval(() => {
     if (document.visibilityState === 'visible') {
       void refreshStatus();
@@ -73,10 +73,10 @@ export const trackStatus = () => {
  * @returns {void}
  */
 export const stopStatus = () => {
-  generation += 1;
-  unsubscribe?.();
-  unsubscribe = undefined;
-  clearTimeout(timer);
+  // Replies still on their way belong to who signed out.
+  applied = asked;
+  unfollow?.();
+  unfollow = undefined;
   clearInterval(poll);
   poll = undefined;
   status.value = null;

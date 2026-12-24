@@ -152,6 +152,9 @@ export const LOGIN_POLL_MS = 500;
 /** How long a finished sign-in stays readable, so a client sees its result. */
 export const LOGIN_RETAIN_MS = 10 * 60_000;
 
+/** The most accounts of its primary a node may report with a heartbeat. */
+export const MAX_NODE_LOGINS = 500;
+
 /** Sign-ins that may run at once on a node, each a CLI process. */
 export const LOGIN_MAX_ACTIVE = 4;
 

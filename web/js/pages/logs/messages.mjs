@@ -266,6 +266,7 @@ const TEMPLATES = [
     ({ by, d }) =>
       typeof d.text === 'string' && d.text ? [d.text] : changed(by),
   ],
+  ['data.changed', ({ d }) => [`${words(d.area || 'data')} changed`]],
   ['webchat.message', ({ person }) => ['For ', person]],
   ['notification.read', () => []],
   [

@@ -26,6 +26,7 @@ export const REASONS = Object.freeze({
   ghApiListing: 'gh api DELETE or change to org/repo settings, keys, secrets',
   rawGithubApi: 'raw GitHub API call with credentials',
   adminSocket: 'talking to the Vespiary admin socket',
+  administration: 'Vespiary administration',
 });
 
 const SECRET_ENV =
@@ -194,6 +195,8 @@ const VESPIARY_ADMIN = [
   'projects (?:add|import|remove|rm|set)',
   String.raw`projects policy\b[^|;&]*\s--(?:confirm|set)`,
   'projects sources (?:add|pin|remove|rm|update)',
+  // Spends an account's tokens.
+  'providers conform',
   'queue clear',
   'runners (?:add|login|pair|remove|rm|set)',
   'secrets',
@@ -254,7 +257,7 @@ export const ASK = [
     new RegExp(
       String.raw`\bvespiary(?:\.mjs)?["']?${GAP}(?:${VESPIARY_ADMIN.map(command => command.replaceAll(' ', GAP)).join('|')})\b`
     ),
-    'Vespiary administration',
+    REASONS.administration,
   ],
 ];
 

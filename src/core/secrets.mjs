@@ -242,6 +242,17 @@ const parseSealed = text => {
 };
 
 /**
+ * Derives a value for one use from the master key, without revealing the key.
+ *
+ * @param {Buffer} key - The 32-byte master key
+ * @param {string} use - What it is for
+ * @param {number} bytes - How long it is
+ * @returns {Buffer} The value
+ */
+const derive = (key, use, bytes) =>
+  Buffer.from(hkdfSync('sha256', key, Buffer.alloc(0), use, bytes));
+
+/**
  * AES-256-GCM with a random 96-bit nonce per message. `aad` binds a
  * ciphertext to its row so it cannot be swapped.
  *
@@ -254,18 +265,13 @@ export const createSecrets = key => {
   }
 
   const material = Buffer.from(key);
-  const fingerprintKey = Buffer.from(
-    hkdfSync(
-      'sha256',
-      material,
-      Buffer.alloc(0),
-      'vespiary:secret-fingerprint',
-      32
-    )
-  );
+  const fingerprintKey = derive(material, 'vespiary:secret-fingerprint', 32);
 
   return {
     keyId: hash('sha256', material, 'hex').slice(0, 8),
+    primaryId: derive(material, 'vespiary:primary-id', 16).toString(
+      'base64url'
+    ),
 
     /**
      * Fingerprints a value with a key derived from the master key.

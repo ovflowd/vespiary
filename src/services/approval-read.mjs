@@ -8,7 +8,7 @@ import {
   approvalInProjects,
   personId,
 } from './approval-query.mjs';
-import { DECISION_KIND, RUNNER_JOB_KIND } from './constants.mjs';
+import { CHECKS_KEY, DECISION_KIND, RUNNER_JOB_KIND } from './constants.mjs';
 import { STALE_DECISION_MS } from './decision-input.mjs';
 import { fromJson, num, clampLimit, whereClause } from './utils.mjs';
 
@@ -91,39 +91,18 @@ export const get = async (deps, idOrRef) => {
 };
 
 /**
- * Whether a caller is the one that asked for an approval, by the identity
- * stored with it (a person's, token's or session's id), never by a name: two
- * tokens may share a label. An OAuth client gets a new access token at every
- * refresh, so what one of its tokens asked is the client's: its scope names
- * the client, and no token made by hand may carry such a scope.
+ * Whether somebody is the one who asked for an approval. Labels do not tell:
+ * two people can give their tokens the same one.
  *
  * @param {ServiceDeps} deps - The store
- * @param {string} idOrRef - The id or ref
- * @param {{ principal: string, scope?: string | null }} caller - The caller's
- * own id, and the scope of its token
- * @returns {Promise<boolean | null>} Null for an approval stored without the
- * id of whoever asked
+ * @param {string} id - The approval
+ * @param {string} asker - A person, a token, an MCP client or an actor label
+ * @returns {Promise<boolean>} True when it is theirs
  */
-export const askedBy = async (deps, idOrRef, { principal, scope }) => {
-  const row = await getRow(deps, idOrRef);
+export const isAskedBy = async (deps, id, asker) => {
+  const row = await getRow(deps, id);
 
-  if (!row.requester_id) {
-    return null;
-  }
-
-  if (
-    row.requester_id === principal ||
-    !scope?.startsWith(OAUTH_SCOPE_PREFIX)
-  ) {
-    return row.requester_id === principal;
-  }
-
-  const earlier = await deps.store.get(
-    'SELECT 1 FROM api_tokens WHERE id = ? AND scope = ?',
-    [row.requester_id, scope]
-  );
-
-  return Boolean(earlier);
+  return row.requester_id === asker;
 };
 
 /**
@@ -211,9 +190,10 @@ export const countPending = async ({ store, clock }, query = {}) => {
   const { where, params } = whereClause([
     ["state = 'pending' AND expires_at > ?", clock.now()],
     query.staleDecisions && [
-      'kind = ? AND created_at <= ?',
+      "kind = ? AND created_at <= ? AND COALESCE(decision_key, '') NOT LIKE ?",
       DECISION_KIND,
       clock.now() - STALE_DECISION_MS,
+      `${CHECKS_KEY}%`,
     ],
     approvalInProjects(query.projectIds),
   ]);

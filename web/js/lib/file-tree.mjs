@@ -1,7 +1,8 @@
 /**
  * @typedef {object} TreeFile
  * @property {string} path - The path
- * @property {string} status - `add`, `modify`, `delete` or `rename`
+ * @property {string} [status] - `add`, `modify`, `delete` or `rename`, none for
+ * a file that is not a change
  * @property {string} [oldPath] - The path a rename moves it from
  * @property {number} [additions] - Lines added
  * @property {number} [deletions] - Lines removed

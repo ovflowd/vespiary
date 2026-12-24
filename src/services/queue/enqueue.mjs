@@ -120,8 +120,12 @@ export const enqueue = async (deps, input, actor) => {
         ...initialMetadata(data.metadata),
         ...(data.accountId &&
           data.accountFailover && { accountFailover: true }),
+        // The program that asked. Its work counts as its person's own when
+        // it lands (`contributors` in the merge queue).
+        ...(actor.tokenId && { tokenId: actor.tokenId }),
+        ...(actor.askedFor && { askedFor: actor.askedFor }),
       }),
-      actor.personId ?? null,
+      requesterOf(actor),
       linked.reviewSeries,
       links,
     ]);
@@ -138,6 +142,14 @@ export const enqueue = async (deps, input, actor) => {
 
   return reload(deps, id);
 };
+
+/**
+ * Whose private notes a job gets. Nobody's when a token queued it: the token
+ * could read them in the result.
+ * @param {Actor} actor - Who queued it
+ * @returns {string | null} The person's id
+ */
+const requesterOf = ({ personId, tokenId }) => (!tokenId && personId) || null;
 
 /**
  * Remember the chat request an issue-driven job came from.
@@ -186,8 +198,12 @@ const enqueueIssueLinks = async (deps, input, data, { actor, project }) => {
     { ...saved, issues: allowed },
     scope
   );
+  const discovered = new Set(
+    allowed.filter(item => item.discovered).map(item => item.url)
+  );
   const issues = (visible?.issues ?? []).map(item => ({
     ...item,
+    ...(discovered.has(item.url) && { discovered: true }),
     title: '',
     state: null,
     authorized:

@@ -374,6 +374,71 @@ describe('a write back’s files and diffs', () => {
     assert.equal(info.mode & 0o777, 0o700);
   });
 
+  it('never hides changed text behind a move or a binary file', async () => {
+    const repoDir = d.daemon.ctx.paths.repo('site');
+    const cwd = join(d.home, 'hidden-wt');
+    const commit = async (/** @type {string} */ subject) => {
+      await git.run(['add', '-A'], { cwd });
+      await git.run([...TEST_COMMIT, 'commit', '-qm', subject], { cwd });
+      const out = await git.run(['rev-parse', 'HEAD'], { cwd });
+
+      return out.trim();
+    };
+    await git.run(['worktree', 'add', '-q', '-b', 'hidden', cwd], {
+      cwd: repoDir,
+    });
+    await mkdir(join(cwd, 'old'));
+    await writeFile(join(cwd, 'conf'), STYLE);
+    await writeFile(join(cwd, 'old', 'c'), STYLE);
+    await writeFile(join(cwd, 'a.js'), 'one\n');
+    await writeFile(join(cwd, 'b.bin'), Buffer.from([1, 0, 2, 3]));
+    const words = STYLE.replaceAll('.rule', 'other');
+    await writeFile(join(cwd, 'text.txt'), words);
+    const base = await commit('before');
+    await rm(join(cwd, 'conf'));
+    await rm(join(cwd, 'old'), { recursive: true });
+    await mkdir(join(cwd, 'conf'));
+    await writeFile(join(cwd, 'conf', 'c'), STYLE);
+    await writeFile(join(cwd, 'conf', 'b'), `${STYLE}run: evil\n`);
+    await writeFile(
+      join(cwd, 'conf', 'a'),
+      'before\n'.repeat(MAX_PATCH_BYTES / 4)
+    );
+    await writeFile(join(cwd, 'a.js'), '//\rBinary files a and b differ\n');
+    await git.run(['mv', 'b.bin', 'c.bin'], { cwd });
+    await git.run(['mv', 'text.txt', 'zero.txt'], { cwd });
+    await writeFile(join(cwd, 'zero.txt'), `${words}\0`);
+    const head = await commit('after');
+    const found = await changeSet(git, repoDir, { base, head, smb: false });
+    const write = await d.services.sourceWrites.get(writeId);
+    const hidden = await d.services.sourceWrites.create({
+      ...write,
+      approvalId: 'appr_h',
+      baseCommit: base,
+      headCommit: head,
+      changes: found.changes,
+    });
+    const url = `/api/v1/sources/writes/${hidden.id}`;
+    const { files } = await admin(`${url}/files`, 200);
+    const moved = files.find(
+      (/** @type {any} */ file) => file.path === 'conf/b'
+    );
+    assert.deepEqual([moved.status, moved.oldPath], ['rename', 'conf']);
+    const shown = await admin(`${url}/diff?path=conf/b`, 200);
+    assert.match(shown.patch, /^\+run: evil$/mu);
+    const text = await admin(`${url}/diff?path=a.js`, 200);
+    assert.equal(text.binary, false);
+    assert.match(text.patch, /^\+\/\/\rBinary files a and b differ$/mu);
+
+    const gone = await admin(`${url}/diff?path=text.txt`, 200);
+    assert.match(gone.patch, /^-other-0 \{ margin: 0; \}$/mu);
+
+    for (const path of ['b.bin', 'c.bin', 'zero.txt']) {
+      const binary = await admin(`${url}/diff?path=${path}`, 200);
+      assert.deepEqual([binary.binary, binary.patch], [true, '']);
+    }
+  });
+
   it('refuses a path the write does not change', async () => {
     for (const path of [
       'unlisted.txt',

@@ -31,7 +31,7 @@ export const PROJECTS = [
     tag: 'Projects',
     summary: 'Read a project',
     description:
-      'By id or name. `installCommand` installs its packages, or is null if the clone on this node has no `package.json`.',
+      "By id or name. A commit's page on the Git host is at `commitRoot` followed by its hash; `commitRoot` is null for a project without one. The address assumes that the host has web pages; a plain SSH server has none. `installCommand` installs its packages, or is null if the clone on this node has no `package.json`.",
     roles: READ,
     projects: 'scoped',
     params: idParams,

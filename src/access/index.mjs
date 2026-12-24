@@ -1,7 +1,10 @@
+import { PERSON_ROLES } from '#services/constants.mjs';
 import { effectivePermissions, may } from '#services/permissions.mjs';
 
-/** @import { Person, PersonPermissions } from '#services/types.d.ts' */
-/** @typedef {{roles:readonly string[], permissions?:PersonPermissions|null, id?:string}} Principal */
+import { approvesByGroup, grantsOf, isGranted, isShown } from './groups.mjs';
+
+/** @import { Person, PersonAction } from '#services/types.d.ts' */
+/** @typedef {import('./groups.mjs').Principal} Principal */
 /** @typedef {{scope:'system'|'project'|'node'|'integration'|'person', id?:string, name?:string}} Resource */
 /** @typedef {{permission:string, resource:Resource, recipientIds?:readonly string[], requiredRoles?:readonly string[]}} AccessEvent */
 
@@ -55,21 +58,22 @@ const receives = (person, kind, resource) => {
   return can(person, 'settings.edit', resource);
 };
 
+/**
+ * The permission each operation needs, or null where seeing the project is
+ * enough. What is missing here is for owners only.
+ *
+ * @type {Map<string, PersonAction | null>}
+ */
 const operations = new Map([
-  ['project.view', 'ask'],
-  ['job.view', 'ask'],
+  ['project.view', null],
+  ['job.view', null],
   ['chat.ask', 'ask'],
   ['job.approve', 'approve'],
 ]);
-const administrative = new Set([
-  'request.answer',
-  'settings.edit',
-  'integration.manage',
-  'node.manage',
-]);
 
 /**
- * Temporary presets and personal grants, behind the feature-permission API.
+ * Whether somebody may do something. Notices, approvals and routes all ask
+ * here, so nobody is offered what they would then be refused.
  * @param {Principal} person - Current identity
  * @param {string} permission - Feature permission
  * @param {Resource} [resource] - Scope of the operation
@@ -85,6 +89,9 @@ export const can = (person, permission, resource) => {
   if (person.roles.includes('owner')) {
     return true;
   }
+  if (grantsOf(person).length === 0) {
+    return false;
+  }
   if (permission.startsWith('notifications.receive:')) {
     return receives(
       person,
@@ -92,44 +99,28 @@ export const can = (person, permission, resource) => {
       resource
     );
   }
-  if (permission === 'decision.answer') {
-    return person.roles.includes('admin');
+  const needed = operations.get(permission);
+  if (needed === undefined) {
+    return false;
   }
   const project = projectOf(resource);
-  const admin =
-    person.roles.includes('admin') && inAdministrativeScope(person, project);
-  if (administrative.has(permission)) {
-    return admin;
-  }
-  const action = operations.get(permission);
-  return Boolean(
-    action &&
-    (admin || may(person, /** @type {'ask'|'approve'} */ (action), { project }))
-  );
+  return needed === null
+    ? isShown(person, project)
+    : isGranted(person, needed, project);
 };
 
 /**
- * @param {Principal} person - Current identity
- * @param {ReturnType<typeof projectOf>} project - The affected project, if any
- */
-const inAdministrativeScope = (person, project) => {
-  const { projects } = effectivePermissions(person);
-  return (
-    projects === null ||
-    Boolean(
-      project &&
-      [project.id, project.name].some(name => projects.includes(name))
-    )
-  );
-};
-
-/**
- * Match persisted role selectors while migrating legacy chat access.
+ * Whether a role selects somebody, as in a message to `role:approver`. That
+ * one means everybody whose group lets them approve; owners have a role of
+ * their own.
  * @param {Principal} person - Current identity
  * @param {readonly string[]} roles - Required legacy roles
  */
 export const matchesRoles = (person, roles) =>
-  person.roles.some(role => roles.includes(role));
+  person.roles.some(role => roles.includes(role)) ||
+  (roles.includes('approver') &&
+    !person.roles.includes('owner') &&
+    approvesByGroup(person));
 
 /**
  * Resolve the live audience for a scoped event. The supplied directory or
@@ -169,7 +160,7 @@ export const accessFor = people => ({
  */
 export const historyGrants = person => ({
   owner: can(person, 'instance.owner'),
-  roles: person.roles,
+  roles: PERSON_ROLES.filter(role => matchesRoles(person, [role])),
   ...effectivePermissions(person),
 });
 

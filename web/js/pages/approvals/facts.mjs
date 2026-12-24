@@ -3,6 +3,7 @@ import { useRef } from 'preact/hooks';
 import { api } from '../../lib/api.mjs';
 import { vespiaryWorded } from '../../lib/approvals.mjs';
 import { useResource } from '../../lib/hooks.mjs';
+import { useProjects } from '../../lib/resources.mjs';
 
 /** @import { ApprovalFacts } from '../../components/approval-card.mjs' */
 
@@ -97,7 +98,7 @@ export const useApprovalFacts = (approvals, writes) => {
   if (jobs.data) {
     lastJobs.current = jobs.data;
   }
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   const nodes = useResource(signal => api.get('/nodes', { signal }), []);
   const covered = useResource(signal => loadWrites(writes, signal), [writes], {
     events: ['source.updated'],

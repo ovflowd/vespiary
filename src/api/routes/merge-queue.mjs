@@ -2,13 +2,17 @@ import { forbidden } from '#core/errors.mjs';
 import { control, controls, lanes } from '#git/queue/merge.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
+import { isPersonToken } from '../auth/rights.mjs';
 import { authOf, batchAudit, validate } from '../helpers.mjs';
 import { landingView } from './landing-view.mjs';
+
 /** @import {Auth,RouteSpec} from '../types.d.ts' */
+
 /** Whether a caller acts as an owner of the queue, over HTTP and MCP alike: a
  * passkey session or the server's own socket does, a token never.
  * @param {Pick<Auth,'via'>} auth - Request identity */
 export const ownsQueue = auth => auth.via !== 'token';
+
 /** @type {RouteSpec[]} */
 export const MERGE_ROUTES = [
   {
@@ -31,6 +35,7 @@ export const MERGE_ROUTES = [
         )
       );
       const labels = await ctx.services.jobs.mergeLabels([...new Set(ids)]);
+      const refused = await readRefusals(ctx, queues);
       /** @type {Map<string,import('./landing-view.mjs').Viewed>} */
       const views = new Map();
       for (const q of queues) {
@@ -41,8 +46,12 @@ export const MERGE_ROUTES = [
           }
         }
       }
-      return queues.map(q => ({
+      return queues.map((q, i) => ({
         ...q,
+        // Approved work goes to the first branch of its project.
+        refused: refused.filter(
+          r => i === queues.findIndex(other => other.project === r.project)
+        ),
         entries: q.entries.map(e => ({
           ...e,
           ...views.get(q.key + e.id),
@@ -58,6 +67,8 @@ export const MERGE_ROUTES = [
     method: 'POST',
     url: '/merge-queue',
     preHandler: requireAdmin(),
+    // A landing keeps its own rule (`consumePasskey`), with no second step.
+    sensitive: { lines: ['landing'] },
     /**
      * Changes the queue.
      * @param ctx - Daemon
@@ -69,10 +80,19 @@ export const MERGE_ROUTES = [
       if (['approve', 'grant', 'reconcile'].includes(input.action)) {
         await consumePasskey(ctx, auth);
       }
-      const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
+      // A program is named as itself. What it adds still counts as the work
+      // of its person (`contributors`), who may not approve landing it.
+      const actor =
+        auth.personId && !isPersonToken(auth)
+          ? `person:${auth.personId}`
+          : auth.actor;
       const inspection = await control(
         ctx,
-        { ...input, batch: batchAudit(request) },
+        {
+          ...input,
+          batch: batchAudit(request),
+          behind: { actorPersonId: auth.personId, tokenId: auth.tokenId },
+        },
         actor,
         ownsQueue(auth)
       );
@@ -80,6 +100,17 @@ export const MERGE_ROUTES = [
     },
   },
 ];
+/** @param {import('#src/types.d.ts').ModuleContext} ctx - Daemon
+ * @param {Awaited<ReturnType<typeof lanes>>} queues - Every queue
+ * @returns Approved work outside the queues, which must not hide them if it fails */
+async function readRefusals(ctx, queues) {
+  try {
+    return await ctx.services.jobs.refusals(queues);
+  } catch (err) {
+    ctx.log.warn({ err }, 'Could not read why the merge queue refused work');
+    return [];
+  }
+}
 /** Limit each fresh owner sign-in to one landing authorization, including
  * concurrent decisions on different nodes.
  * @param {import('#src/types.d.ts').ModuleContext} ctx - Daemon

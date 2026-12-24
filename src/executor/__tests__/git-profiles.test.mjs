@@ -88,12 +88,21 @@ const signServer = async (services, clock) => {
 };
 
 describe('git profiles in jobs', () => {
-  it("commits as the project's profile and signs with the key the daemon holds", async t => {
+  it('signs every commit of a job leased before 0.4 through the API', async t => {
     const h = await createExecutorHarness({
       agentEnv: { FAKE_AGENT_COMMIT: "agent's own commit" },
     });
     const source = await createSourceRepo();
     h.track(source);
+    const { queue, nodes } = h.services;
+    await nodes.register({
+      id: h.nodeId,
+      name: 'sat',
+      role: 'satellite',
+      version: '1',
+    });
+    const { lease } = queue;
+    queue.lease = request => lease({ ...request, noFileProjects: true });
     const signer = await signServer(h.services);
     const executor = h.executor({ apiUrl: signer.url });
     t.after(async () => {
@@ -165,6 +174,16 @@ describe('git profiles in jobs', () => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);
+    // Only a satellite signs its own commits, and asks the primary for it.
+    const { queue, nodes } = h.services;
+    await nodes.register({
+      id: h.nodeId,
+      name: 'sat',
+      role: 'satellite',
+      version: '1',
+    });
+    const { lease } = queue;
+    queue.lease = request => lease({ ...request, noFileProjects: true });
     const { home } = h.paths;
     /** @param {string} name - Whose signer
      * @returns A running signer with a key of its own */

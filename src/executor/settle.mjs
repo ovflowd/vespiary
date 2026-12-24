@@ -11,11 +11,11 @@ import {
 /** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
 /**
- * Whether recording a result failed for good: a retry would get the same
- * answer, the lease is gone, or the tries ran out.
+ * Whether a call to the store or the signer failed for good: a retry would get
+ * the same answer, the lease is gone, or the tries ran out.
  *
  * @param {TrackedJob} item - The job
- * @param {unknown} error - What recording it threw
+ * @param {unknown} error - What it threw
  * @param {number} attempt - Which try failed, from 1
  * @returns {boolean} True when it must not be tried again
  */
@@ -25,10 +25,55 @@ const settleFailedForGood = (item, error, attempt) =>
   attempt >= SETTLE_ATTEMPTS;
 
 /**
- * Records the result (complete/fail), retrying what may pass on a later try
- * with a doubling delay: a primary's database blip comes back as E_INTERNAL,
- * not E_UNAVAILABLE. The heartbeat keeps the lease meanwhile. When the daemon
- * stops first, the job stays on disk and the next start settles it.
+ * Repeats a call to the store or the signer that may pass on a later try, with
+ * a doubling delay: a primary's database blip comes back as E_INTERNAL, not
+ * E_UNAVAILABLE. The heartbeat keeps the lease meanwhile.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {() => Promise<void>} call - The call
+ * @param {{ what: string, until?: () => boolean }} options - What the log says
+ * is tried, and when to give up between two tries
+ * @returns {Promise<boolean>} True once it passed, false when it was given up
+ */
+export const keepTrying = async (
+  runtime,
+  item,
+  call,
+  { what, until = () => false }
+) => {
+  const { retryMs } = runtime.timings;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await call();
+
+      return true;
+    } catch (error) {
+      if (settleFailedForGood(item, error, attempt)) {
+        throw error;
+      }
+
+      if (until()) {
+        return false;
+      }
+
+      runtime.log.warn(
+        { jobId: item.id, err: error, attempt },
+        `could not ${what}; retrying`
+      );
+      const delay = Math.min(retryMs * 2 ** (attempt - 1), SETTLE_MAX_DELAY_MS);
+      await sleep(delay, undefined, { ref: false });
+
+      if (until()) {
+        return false;
+      }
+    }
+  }
+};
+
+/**
+ * Records the result (complete/fail). When the daemon stops first, the job
+ * stays on disk and the next start settles it.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -38,34 +83,16 @@ const settleFailedForGood = (item, error, attempt) =>
  * first
  */
 export const settle = async (runtime, item, call) => {
-  const { retryMs } = runtime.timings;
-  const { job, phase, attempt: wrapper } = item.state;
-  const usage = job.agent && phase === 'launched' ? { attempt: wrapper } : {};
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      await call(usage);
-      item.settled = true;
-
-      return true;
-    } catch (error) {
-      if (settleFailedForGood(item, error, attempt)) {
-        throw error;
-      }
-
-      if (!runtime.flags.running) {
-        return false;
-      }
-
-      runtime.log.warn(
-        { jobId: item.id, err: error, attempt },
-        "could not record the job's result; retrying"
-      );
-      const delay = Math.min(retryMs * 2 ** (attempt - 1), SETTLE_MAX_DELAY_MS);
-      await sleep(delay, undefined, { ref: false });
-
-      if (!runtime.flags.running) {
-        return false;
-      }
-    }
-  }
+  const { job, phase, attempt } = item.state;
+  const usage = job.agent && phase === 'launched' ? { attempt } : {};
+  /** Records it once. */
+  const record = async () => {
+    await call(usage);
+    item.settled = true;
+  };
+  /** Whether the daemon stopped. */
+  const until = () => !runtime.flags.running;
+  const what = "record the job's result";
+  const done = await keepTrying(runtime, item, record, { what, until });
+  return done;
 };

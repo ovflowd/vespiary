@@ -2,6 +2,11 @@ import { z } from 'zod';
 
 import { audit, authOf, idParams, validate } from '#api/helpers.mjs';
 import { accountView } from '#git/job-tools.mjs';
+import {
+  addsAccount,
+  replacesCredential,
+  waysIn,
+} from '#git/sensitive-actions.mjs';
 import { requireTerms } from '#integrations/terms.mjs';
 
 import {
@@ -39,7 +44,7 @@ export const replaceBody = z.strictObject({
 const browserOwner = request => {
   const auth = authOf(request);
   return {
-    key: JSON.stringify([auth.via, auth.sessionHash, auth.tokenId, auth.actor]),
+    key: JSON.stringify([auth.via, auth.sessionKey, auth.tokenId, auth.actor]),
     actor: auth.actor,
     web: auth.via === 'web',
   };
@@ -55,6 +60,7 @@ const browserRoutes = admin => [
     method: 'POST',
     url: '/git/hosts/oauth',
     preHandler: admin,
+    sensitive: waysIn(addsAccount(browserStart)),
     /**
      * Begin a browser sign-in.
      * @param ctx - Host services
@@ -152,6 +158,7 @@ export const gitHostRoutes = admin => [
     method: 'PATCH',
     url: '/git/accounts/:id/permissions',
     preHandler: admin,
+    sensitive: waysIn(replacesCredential(replaceBody, 'token')),
     /**
      * Verify and replace a PAT.
      * @param ctx - Integration services

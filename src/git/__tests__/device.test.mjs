@@ -31,6 +31,9 @@ const github = answers =>
     }),
   });
 
+/** @param {string} id - A person who signs in */
+const person = id => ({ key: id, actor: id, personId: id });
+
 describe('git device sign-in', () => {
   it('never forwards device grants on redirects', async () => {
     await hostRequest(
@@ -227,6 +230,48 @@ describe('git device sign-in', () => {
     const replaced = await signIn('new');
     assert.equal(replaced.clientSecret, 'new');
     devices.stop();
+  });
+
+  it('counts sign-ins asked for at once, and those of people apart', async () => {
+    await using t = await createTestServices();
+    const host = github([]);
+    const devices = createDeviceFlows({
+      services: t.services,
+      host: { fetch: host.fetch, now: () => NOW },
+      log: { warn() {} },
+    });
+    const input = /** @type {const} */ ({
+      label: 'me',
+      host: 'github.com',
+      hostType: 'github',
+      clientId: 'Iv1.abc',
+    });
+    try {
+      const own = await Promise.allSettled(
+        Array.from({ length: 12 }, (_, index) =>
+          devices.start(person(`pe_${index % 3}`), input)
+        )
+      );
+      assert.equal(own.filter(item => item.status === 'fulfilled').length, 3);
+      const shared = await Promise.allSettled(
+        Array.from({ length: 12 }, () => devices.start('admin', input))
+      );
+      const refused = shared.filter(item => item.status === 'rejected');
+      assert.equal(refused.length, 4);
+      assert.match(refused[0]?.reason.message, /too many device sign-ins/);
+      assert.equal(host.calls.length, 11, 'the refused ones ask no host');
+
+      // One that could not start leaves its place to the next.
+      const other = person('pe_other');
+      await assert.rejects(
+        devices.start(other, { ...input, clientId: undefined }),
+        { code: 'E_INVALID' }
+      );
+      const next = await devices.start(other, input);
+      assert.equal(next.state, 'waiting');
+    } finally {
+      devices.stop();
+    }
   });
 
   it('discards a grant that arrives after cancellation', async () => {

@@ -82,7 +82,8 @@ export const issueScope = async ({ auth, services }, sender) => {
   }
   let scope = await readableProjects(services.projects, sender.person);
 
-  for (const person of people) {
+  // Whoever is in no group reads nothing, and never hears this session.
+  for (const person of people.filter(({ groups }) => groups.length > 0)) {
     const named = await readableProjects(services.projects, person);
     scope = intersect(scope, named);
   }

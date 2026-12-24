@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
 import { Modal } from '../../components/dialog.mjs';
@@ -13,6 +13,7 @@ import { api } from '../../lib/api.mjs';
 import { ago, bytes } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useProjects } from '../../lib/resources.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { modelsOn } from './families.mjs';
 
@@ -25,13 +26,13 @@ import { modelsOn } from './families.mjs';
  */
 const Assign = ({ row, project, close }) => {
   const path = project ? 'projects' : 'orchestrators';
-  const answer = useResource(
+  const projects = useProjects(project);
+  const orchestrators = useResource(
     signal =>
-      project
-        ? api.get('/projects', { signal })
-        : api.get('/orchestrators', { signal }),
-    [path]
+      project ? Promise.resolve(null) : api.get('/orchestrators', { signal }),
+    [project]
   );
+  const answer = project ? projects : orchestrators;
   const [id, setId] = useState('');
   /** @type {any[]} */
   const items = answer.data?.[path] ?? [];
@@ -133,34 +134,52 @@ const eligibleNodes = (nodes, key, action) => {
     return !installed.has(key) && !pulling.has(key);
   });
 };
-/** Say why the picked node cannot take the model typed since.
+/** Stands in for the report of a node that left the cluster. */
+const GONE = 'gone';
+/** Say why the picked node cannot take or drop the model any more.
  * @param {any} entry - Node report
  * @param {string} runtime - Selected runtime
- * @param {string} model - Requested model */
-const refusal = (entry, runtime, model) => {
+ * @param {string} model - Requested model
+ * @param {boolean} removing - Whether the model leaves the node */
+const refusal = (entry, runtime, model, removing) => {
+  const { name } = entry.node;
+  if (entry.error === GONE) {
+    return `${name} is no longer in the cluster.`;
+  }
+  if (entry.error) {
+    return `Cannot reach ${name}.`;
+  }
+  if (removing) {
+    return `${name} no longer has ${model}.`;
+  }
   const { installed, pulling } = modelsOn(entry);
   const key = `${runtime}:${model}`;
   if (installed.has(key)) {
-    return `${entry.node.name} already has ${model}.`;
+    return `${name} already has ${model}.`;
   }
   return pulling.has(key)
-    ? `${entry.node.name} is already pulling ${model}.`
-    : `${entry.node.name} cannot take this model.`;
+    ? `${name} is already pulling ${model}.`
+    : `${name} cannot take this model.`;
 };
-/** Follow the first eligible node until one is picked.
+/** Keep the picked node, or the first one that could take or drop this model:
+ * another model may choose another first one, news from the nodes may not.
  * @param {any[]} nodes - Node reports
  * @param {any[]} targets - Eligible nodes
  * @param {string} nodeId - Node the page is filtered to
- * @param {boolean} typed - Whether the model can still change, which must not
- * send the download to another node than the picked one */
-const useTarget = (nodes, targets, nodeId, typed) => {
-  const [selected, select] = useState(
-    targets.some(entry => entry.node.id === nodeId) ? nodeId : ''
+ * @param {string} key - Runtime and model */
+const useTarget = (nodes, targets, nodeId, key) => {
+  const [picked, pick] = useState(() =>
+    targets.find(entry => entry.node.id === nodeId)
   );
-  const target = (typed ? nodes : targets).find(
-    entry => entry.node.id === selected
-  );
-  return { target: target ?? targets[0], select };
+  const first = useRef({ key, entry: targets[0] });
+  if (first.current.key !== key || !first.current.entry) {
+    first.current = { key, entry: targets[0] };
+  }
+  /** @param {string} id - Chosen node */
+  const select = id => pick(nodes.find(entry => entry.node.id === id));
+  const shown = picked ?? first.current.entry;
+  const target = nodes.find(entry => entry.node.id === shown?.node.id);
+  return { target: target ?? (shown && { ...shown, error: GONE }), select };
 };
 /** @param {ActionProps} props - Selected transfer */
 const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
@@ -169,8 +188,9 @@ const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
   const removing = action === 'Remove from a node…';
   const nodeLabel = nodeLabels(nodes);
   const model = name.trim();
-  const targets = eligibleNodes(nodes, `${runtime}:${model}`, action);
-  const { target, select } = useTarget(nodes, targets, nodeId, !row);
+  const key = `${runtime}:${model}`;
+  const targets = eligibleNodes(nodes, key, action);
+  const { target, select } = useTarget(nodes, targets, nodeId, key);
   const blocked = Boolean(target && !targets.includes(target));
   /** Start a transfer or ask for confirmation on the selected node. */
   const submit = async () => {
@@ -209,8 +229,8 @@ const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
             label=${removing ? 'Remove from' : 'Install on'}
             value=${target.node.id}
             onChange=${select}
-            options=${nodes.filter(entry => entry === target || targets.includes(entry)).map(({ node }) => ({ value: node.id, label: nodeLabel(node) }))}
-            error=${blocked ? refusal(target, runtime, model) : undefined}
+            options=${[...new Set([...nodes, target])].filter(entry => entry === target || targets.includes(entry)).map(({ node }) => ({ value: node.id, label: nodeLabel(node) }))}
+            error=${blocked ? refusal(target, runtime, model, removing) : undefined}
           />
           <${ActionButton}
             class="primary"

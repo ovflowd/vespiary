@@ -19,7 +19,7 @@ export const ClusterUpdate = () => {
     () =>
       api.post('/updates/cluster', { action: preview ? 'preview' : 'status' }),
     [preview],
-    { intervalMs: 5000 }
+    { events: ['changed.updates', 'node.*'], intervalMs: 60_000 }
   );
   const plan = status.data;
   if (!plan) {

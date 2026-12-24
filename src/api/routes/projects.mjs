@@ -2,9 +2,12 @@ import { stat } from 'node:fs/promises';
 
 import { z } from 'zod';
 
+import { assertConfirmed } from '#access/sensitive.mjs';
 import { invalid } from '#core/errors.mjs';
 import { installCommand } from '#git/install-command.mjs';
+import { commitRoot } from '#git/queue-policy.mjs';
 import { withCi } from '#services/ci.mjs';
+import { createSchema } from '#services/projects.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope, visibleProject } from '../auth/scope.mjs';
@@ -17,10 +20,13 @@ import {
   validate,
 } from '../helpers.mjs';
 import { expectedVersion } from '../revision.mjs';
+import { projectAction } from '../sensitive-words.mjs';
 import { followupScope } from './followups.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({ includeLegacyCi: queryFlag });
 
@@ -89,7 +95,7 @@ const listProjects = async (ctx, request) => {
 };
 
 /**
- * A project by id or name.
+ * A project by id or name, with where its commits are on its Git host.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -101,8 +107,23 @@ const getProject = async (ctx, request) => {
   const project = await visibleProject(ctx.services, authOf(request), id);
   const mains = await ctx.services.ci.mains(project.id);
   const install = await installCommand(ctx, project);
-  return { ...withCi(project, mains), installCommand: install };
+  return {
+    ...withCi(project, mains),
+    commitRoot:
+      project.sourceKind === 'git' ? commitRoot(project.source) : null,
+    installCommand: install,
+  };
 };
+
+/**
+ * Adding a folder of this server as a project, or one with rules of its own.
+ *
+ * @param {RouteContext} _ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction | null} The action
+ */
+const addsFolder = (_ctx, request) =>
+  projectAction(null, validate(createSchema, request.body, 'project'));
 
 /**
  * Creates a project; the service validates the body.
@@ -133,6 +154,18 @@ const createProject = async (ctx, request, reply) => {
 };
 
 /**
+ * The check inside a change of a project: what is for owners needs a fresh
+ * passkey, compared with the project as it is then.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {Auth} auth - The caller
+ * @returns {(before: Project, changes: Record<string, unknown>) => Promise<void>}
+ * The check
+ */
+const confirmedChange = (ctx, auth) => (before, changes) =>
+  assertConfirmed(ctx, auth, projectAction(before, changes));
+
+/**
  * Updates a project; the service validates the body.
  *
  * @param {RouteContext} ctx - The route context
@@ -148,11 +181,10 @@ const updateProject = async (ctx, request) => {
     await assertFolder(ctx.config, body.source);
   }
 
-  const project = await ctx.services.projects.update(
-    id,
-    body,
-    expectedVersion(request)
-  );
+  const project = await ctx.services.projects.update(id, body, {
+    revision: expectedVersion(request),
+    check: confirmedChange(ctx, authOf(request)),
+  });
 
   await audit(ctx.services, request, {
     action: 'project.update',
@@ -201,12 +233,15 @@ const ROUTES = [
     method: 'POST',
     url: '/projects',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['commands'], action: addsFolder },
     handler: createProject,
   },
   {
     method: 'PATCH',
     url: '/projects/:id',
     preHandler: requireAdmin(),
+    // Compared with the project as it is, inside the write.
+    sensitive: { lines: ['commands'] },
     handler: updateProject,
   },
   {

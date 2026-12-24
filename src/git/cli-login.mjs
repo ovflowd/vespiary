@@ -51,9 +51,11 @@ const CODE_POLL_MS = 100;
  * link instead of opening a browser.
  *
  * @param {string} host - The host
+ * @param {string | null} _apiHost - Not needed by gh
+ * @param {boolean} emails - Whether to ask for the user's addresses too
  * @returns {string[]} The arguments
  */
-const ghLoginArgs = host => [
+const ghLoginArgs = (host, _apiHost, emails) => [
   'auth',
   'login',
   '--hostname',
@@ -63,6 +65,7 @@ const ghLoginArgs = host => [
   'https',
   '--insecure-storage',
   '--skip-ssh-key',
+  ...(emails ? ['--scopes', 'user:email'] : []),
 ];
 
 /**
@@ -121,12 +124,18 @@ const cliFor = hostType => CLIS[hostType].cli;
  * @param {'github' | 'gitlab'} hostType - The host type
  * @param {string} host - The host
  * @param {string | null} [apiUrl] - The API, when not the default
+ * @param {boolean} [emails] - Whether to ask for the user's addresses too
  * @returns {LoginFlow} The flow
  */
-export const cliLoginFlow = (hostType, host, apiUrl = null) => ({
+export const cliLoginFlow = (
+  hostType,
+  host,
+  apiUrl = null,
+  emails = false
+) => ({
   method: CLIS[hostType].cli,
   label: `${CLIS[hostType].cli} auth login`,
-  args: CLIS[hostType].args(host, apiHostOf(host, apiUrl)),
+  args: CLIS[hostType].args(host, apiHostOf(host, apiUrl), emails),
   kind: 'device',
   authKind: 'cli_login',
   tty: false,
@@ -335,6 +344,19 @@ export const removeCliLoginDir = async dir => {
 };
 
 /**
+ * Removes the logins of accounts that are gone.
+ *
+ * @param {string} home - VESPIARY_HOME
+ * @param {string[]} names - Their directories' names
+ * @returns {Promise<void>}
+ */
+export const removeCliLogins = async (home, names) => {
+  for (const name of names) {
+    await removeCliLoginDir(cliLoginDir(home, name));
+  }
+};
+
+/**
  * The name of the sign-in directory a `cli` account's record names.
  *
  * @param {Pick<Services, 'secrets'>} services - The secrets
@@ -398,7 +420,7 @@ export const sweepCliLogins = async (services, home) => {
     return [];
   }
 
-  const accounts = await services.git.listAccounts();
+  const accounts = await services.git.listAllAccounts();
   const used = new Set();
   for (const account of accounts.filter(isCliAccount)) {
     try {
@@ -468,8 +490,9 @@ const setGlabClientId = async (bin, host, clientId, dir) => {
  * link and the code it shows.
  *
  * @param {HostDeps} host - The home and the binaries
- * @param {{ host: string, hostType: 'github' | 'gitlab', apiUrl?: string | null, clientId?: string | null }}
- * input - The host, its API and, for glab, an OAuth application's client id
+ * @param {{ host: string, hostType: 'github' | 'gitlab', apiUrl?: string | null, clientId?: string | null, emails?: boolean }}
+ * input - The host, its API, for glab an OAuth application's client id, and
+ * whether to ask for the user's addresses too
  * @param {{ waitMs?: number }} [options] - How long to wait for the code
  * @returns {Promise<{ run: CliRun, url: string, userCode: string }>} The
  * running CLI, the link and the code
@@ -494,7 +517,12 @@ export const startCliLogin = async (host, input, options = {}) => {
       `${missingCliMessage(cli, host.node)}. Run vespiary install tools ${cli}`
     );
   }
-  const flow = cliLoginFlow(input.hostType, input.host, input.apiUrl);
+  const flow = cliLoginFlow(
+    input.hostType,
+    input.host,
+    input.apiUrl,
+    input.emails
+  );
   const { name, dir } = await makeCliLoginDir(host.home);
   /** @type {LoginTerminal} */
   let terminal;

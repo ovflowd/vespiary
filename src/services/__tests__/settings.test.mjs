@@ -513,6 +513,7 @@ for (const driver of DRIVERS) {
         secrets,
         options: { apiRoot: 'https://api.telegram.org/', issueBase: 'x' },
       });
+      await save({ secrets, options: { apiRoot: '' } });
       const moved = await save({
         secrets: { botToken: '456:new' },
         options: { apiRoot },
@@ -712,13 +713,13 @@ for (const driver of DRIVERS) {
       const changed = await projects.update(
         project.id,
         { setupCommand: 'npm ci' },
-        project.revision
+        { revision: project.revision }
       );
       await assert.rejects(
         projects.update(
           project.id,
           { defaultBranch: 'trunk' },
-          project.revision
+          { revision: project.revision }
         ),
         {
           code: 'E_CONFLICT',
@@ -728,7 +729,7 @@ for (const driver of DRIVERS) {
       const retried = await projects.update(
         project.id,
         { defaultBranch: 'trunk' },
-        changed.revision
+        { revision: changed.revision }
       );
       assert.equal(retried.defaultBranch, 'trunk');
       assert.equal(retried.setupCommand, 'npm ci');
@@ -803,6 +804,10 @@ for (const driver of DRIVERS) {
         refused
       );
       await assert.rejects(
+        settings.preview('messaging', { channels: [] }),
+        refused
+      );
+      await assert.rejects(
         settings.updateMany({
           instance: { name: 'lab' },
           messaging: { progress: { level: 'verbose' } },
@@ -837,6 +842,35 @@ for (const driver of DRIVERS) {
         progress: { level: 'normal' },
       });
       assert.equal(saved.value.progress.level, 'normal');
+    });
+
+    it('tells the check of a change that it replaces settings it cannot read', async () => {
+      const { settings } = t.services;
+      const stored = { enabled: true, brandNew: 'x' };
+      await t.store.run(
+        'INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, 1, 1)',
+        ['mergeQueue', JSON.stringify(stored)]
+      );
+      /** @type {unknown[]} */
+      const olds = [];
+      const change = await settings.preview(
+        'mergeQueue',
+        {},
+        { replace: true }
+      );
+      await settings.update(
+        'mergeQueue',
+        {},
+        {
+          replace: true,
+          check: changes => {
+            olds.push(...changes.map(({ before }) => before));
+          },
+        }
+      );
+      assert.deepEqual([change.before, ...olds], [stored, stored]);
+      const next = await settings.preview('mergeQueue', {}, { replace: true });
+      assert.deepEqual(next.before, settings.defaults().mergeQueue);
     });
 
     it('resets messaging settings of a newer version, checked or not', async () => {

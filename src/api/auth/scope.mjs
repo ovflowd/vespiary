@@ -1,9 +1,21 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { forbidden, hasErrorCode, notFound } from '#core/errors.mjs';
 import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
-import { EVENT_SCOPE_CACHE, EVENT_SCOPE_RECHECK_MS } from '../constants.mjs';
+import {
+  EVENT_SCOPE_CACHE,
+  EVENT_SCOPE_EARLY_MS,
+  EVENT_SCOPE_RECHECK_MS,
+} from '../constants.mjs';
 import { issueKey, pageIssues } from './page-issues.mjs';
-import { authOfSession, rightsOf } from './rights.mjs';
+import {
+  authOfSession,
+  authOfToken,
+  isPerson,
+  principalOf,
+  rightsOf,
+} from './rights.mjs';
 
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -12,10 +24,10 @@ import { authOfSession, rightsOf } from './rights.mjs';
 
 /**
  * What a caller whose reads are limited may hear of besides what is about
- * its projects' jobs, approvals and source writes, its own requests and the
- * file remotes: the nodes and settings, which name no job, and that some alerts
- * ended. The alerts themselves, the board, the orchestrators and chat may
- * mention any project, so they stay out.
+ * its projects' jobs, approvals, merge queues and source writes, its own
+ * requests and the file remotes: the nodes and settings, which name no job, and
+ * that some alerts ended. The alerts themselves, the board, the orchestrators
+ * and chat may mention any project, so they stay out.
  */
 const OPEN_EVENTS = new Set([
   'node.joined',
@@ -28,15 +40,16 @@ const OPEN_EVENTS = new Set([
 ]);
 
 /**
- * Whether a caller's reads are limited to some projects: the dashboard
- * session of a person whose permissions name projects, as chat limits theirs.
- * Everyone else reads every project.
+ * Whether a caller's reads are limited to some projects: whoever acts as a
+ * person whose permissions name projects, as chat limits theirs. Everyone else
+ * reads every project.
  *
  * @param {Auth | null} auth - The caller
  * @returns {boolean} True when they are
  */
 export const isProjectLimited = auth =>
-  auth?.via === 'web' &&
+  auth !== null &&
+  isPerson(auth) &&
   auth.role !== 'admin' &&
   rightsOf(auth).projects !== null;
 
@@ -53,10 +66,7 @@ export const readScope = async (services, auth) => {
     return null;
   }
 
-  return readableProjects(services.projects, {
-    roles: auth.personRoles ?? [],
-    permissions: auth.personPermissions ?? null,
-  });
+  return readableProjects(services.projects, principalOf(auth));
 };
 
 /**
@@ -397,7 +407,8 @@ const subjectChecks = (services, { scope, poster }) => {
 
       case 'project': {
         return (
-          event.type === 'ci.updated' && seesProject(scope, event.subjectId)
+          ['ci.updated', 'merge.updated'].includes(event.type) &&
+          seesProject(scope, event.subjectId)
         );
       }
 
@@ -431,9 +442,29 @@ const sameScope = (one, other) =>
     : one.length === other.length && one.every(id => other.includes(id));
 
 /**
- * Whether a caller's access is still what it was: a dashboard session still
- * signed in, of the same person, with the same role and the same projects;
- * a token not revoked or expired. The unix socket always is.
+ * The caller as they would be let in now, or null once their session or token
+ * ended.
+ *
+ * @param {Services} services - Sessions and tokens
+ * @param {Auth} auth - The caller as it was let in
+ * @returns {Promise<Auth | null>} The caller now
+ */
+const callerNow = async (services, auth) => {
+  if (auth.via === 'web') {
+    const session = await services.webSessions.lookup(auth.sessionHash ?? '');
+
+    return session && authOfSession(session);
+  }
+
+  const token = await services.tokens.lookup(auth.tokenId ?? '');
+
+  return token && authOfToken(token);
+};
+
+/**
+ * Whether a caller's access is still what it was: its session or token not
+ * ended, and its person with the same role, rights and projects. The unix
+ * socket always is.
  *
  * @param {Services} services - Sessions, tokens, people and projects
  * @param {Auth} auth - The caller as it was let in
@@ -441,43 +472,40 @@ const sameScope = (one, other) =>
  * @returns {Promise<boolean>} True while it is
  */
 const accessUnchanged = async (services, auth, scope) => {
-  if (auth.via === 'web') {
-    const session = await services.webSessions.lookup(auth.sessionHash ?? '');
-
-    if (!session || session.personId !== (auth.personId ?? null)) {
-      return false;
-    }
-
-    const now = authOfSession(session);
-
-    if (now.role !== auth.role) {
-      return false;
-    }
-
-    const projects = await readScope(services, now);
-
-    return sameScope(projects, scope);
+  if (auth.via === 'socket') {
+    return true;
   }
 
-  if (auth.via === 'token') {
-    const token = await orNull(services.tokens.get(auth.tokenId ?? ''));
+  const now = await callerNow(services, auth);
 
-    return (
-      token !== null &&
-      !token.revoked &&
-      (token.expiresAt === null || token.expiresAt > Date.now())
-    );
+  if (
+    !now ||
+    now.role !== auth.role ||
+    (now.personId ?? null) !== (auth.personId ?? null)
+  ) {
+    return false;
   }
 
-  return true;
+  // An owner may do everything, whatever else changes.
+  if (
+    now.role !== 'admin' &&
+    !isDeepStrictEqual(rightsOf(now), rightsOf(auth))
+  ) {
+    return false;
+  }
+
+  const projects = await readScope(services, now);
+
+  return sameScope(projects, scope);
 };
 
 /**
  * A check of whether a streaming caller may still read what it was let in
  * to: its session or token and its person's roles and permissions are read
- * again at most every `EVENT_SCOPE_RECHECK_MS`, and it fails for good once
- * the session ends, the token is revoked, the person is removed, or their
- * role or projects change. A stream calls it on a timer, and before sending.
+ * again about every `EVENT_SCOPE_RECHECK_MS`, and it fails for good once
+ * the session ends, the token is revoked, the person is removed, or what
+ * they may do changes, by a group of theirs too. A stream calls it on a
+ * timer, and before sending.
  *
  * @param {Services} services - Sessions, tokens, people and projects
  * @param {Auth} auth - The caller
@@ -489,7 +517,9 @@ export const accessHolds = async (services, auth) => {
   let holding = true;
 
   return async () => {
-    if (!holding || Date.now() - checkedAt < EVENT_SCOPE_RECHECK_MS) {
+    const age = Date.now() - checkedAt;
+
+    if (!holding || age < EVENT_SCOPE_RECHECK_MS - EVENT_SCOPE_EARLY_MS) {
       return holding;
     }
 

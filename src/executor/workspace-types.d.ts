@@ -101,6 +101,26 @@ export interface FinalizeInput {
   pushEnv: Record<string, string>;
   /** Added to the commit's environment (the signing shim's API access). */
   commitEnv?: Record<string, string>;
+  /** Set when Vespiary writes the final commits itself. */
+  seal?: SealPlan;
+}
+
+export interface FinalNote {
+  /** Up to here a job's branch is final. */
+  commit: string;
+  /** In a folder: what its other branches had before the agent started. */
+  others?: string[];
+}
+
+export interface SealPlan {
+  /** Makes the armored signature of a commit, or null for none. */
+  sign: ((data: Buffer) => Promise<string>) | null;
+  /** The daemon fetched from the Git host after the agent was done. */
+  fetched: boolean;
+  /** Throws once the job was stopped. */
+  check(): void;
+  /** Notes the newest final commit before it is pushed. */
+  record(commit: string): Promise<void>;
 }
 
 export interface FinalizeResult {
@@ -167,13 +187,15 @@ export interface WorkspaceManager {
   snapshot(commonDir: string | null): Promise<GuardSnapshot | null>;
   repair(input: RepairInput): Promise<string[]>;
   finalize(input: FinalizeInput): Promise<FinalizeResult>;
+  start(workspace: Workspace): Promise<FinalNote>;
 }
 
 export interface GitOptions {
   /** The branch of the job, for a commit in its checkout. */
   branch?: string | null;
   allowNoMatch?: boolean;
-  input?: string;
+  input?: string | Uint8Array;
+  encoding?: 'utf8' | 'latin1';
   cwd?: string;
   env: Record<string, string>;
   timeoutMs?: number;

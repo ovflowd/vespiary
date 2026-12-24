@@ -3,7 +3,11 @@ import { actorName } from '#core/actors.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 
 import { create } from './approval-create.mjs';
-import { checkSelfDecision } from './approval-decision.mjs';
+import {
+  assertNotOwnProgram,
+  checkSelfDecision,
+  isForOwners,
+} from './approval-decision.mjs';
 import { expireRow, expireDue, waitFor } from './approval-expiry.mjs';
 import { projectOf } from './approval-query.mjs';
 import {
@@ -15,14 +19,10 @@ import {
   addMessage,
   findByMessage,
   countPending,
-  askedBy,
+  isAskedBy,
 } from './approval-read.mjs';
-import { personPrincipal, record } from './audit.mjs';
-import {
-  APPROVAL_POLL_MS,
-  CATALOG_APPROVAL_KINDS as catalog,
-  ISSUE_WRITE_KIND,
-} from './constants.mjs';
+import { personPrincipal, record, tokenPrincipal } from './audit.mjs';
+import { APPROVAL_POLL_MS } from './constants.mjs';
 import { createDecision } from './decision-create.mjs';
 import { isDecision, mayChoose } from './decision-input.mjs';
 import { applyChoice, choiceOf } from './decision-result.mjs';
@@ -33,9 +33,12 @@ import {
   staleDecisions,
 } from './decisions.mjs';
 import { assertLandDecision } from './land-decision.mjs';
+import { personById } from './people-read.mjs';
+import { limitTo } from './person-tokens.mjs';
 import { settleRequest } from './request-thread.mjs';
 import { assertOwnerChoice } from './review/owner.mjs';
 import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
+import { lookup as liveToken } from './tokens.mjs';
 import { bindOperations, toJson } from './utils.mjs';
 
 /**
@@ -45,6 +48,7 @@ import { bindOperations, toJson } from './utils.mjs';
  *   ApprovalDecision,
  *   ApprovalsDeps,
  *   ApprovalsService,
+ *   Person,
  *   ServiceDeps,
  *   QueueService,
  *   SettingsService,
@@ -70,7 +74,7 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
       state,
       decision.by,
       decision.via,
-      personPrincipal(decision.principal),
+      decision.personId ?? null,
       clock.now(),
       toJson(
         approval.kind === 'approval'
@@ -131,10 +135,7 @@ const assertMayDecide = async (deps, approval, decision) => {
   if (isDecision(approval) && !mayChoose(decision)) {
     throw forbidden('Only owners and admins can answer decisions');
   }
-  if (
-    (catalog.includes(approval.kind) || approval.kind === ISSUE_WRITE_KIND) &&
-    !can(decision, 'instance.owner')
-  ) {
+  if (isForOwners(approval) && !can(decision, 'instance.owner')) {
     throw forbidden('Only owners can decide this approval');
   }
   const project = await projectOf(deps, approval);
@@ -147,22 +148,85 @@ const assertMayDecide = async (deps, approval, decision) => {
 };
 
 /**
+ * The person who answers, or whose token does, with what is left of their
+ * rights at this moment.
+ *
+ * @param {ServiceDeps} deps - The store and clock, inside the transaction
+ * @param {ApprovalDecision} decision - Who decides
+ * @returns {Promise<Person | undefined>} The person; none for whoever is no
+ * person, such as the CLI or a token with a role
+ */
+const deciderNow = async (deps, { by, principal }) => {
+  const tokenId = tokenPrincipal(principal);
+
+  if (tokenId) {
+    const token = await liveToken(deps, tokenId);
+
+    if (!token) {
+      throw forbidden(`${by} has ended`);
+    }
+
+    return token.person && limitTo(token.person, token.permissions ?? []);
+  }
+
+  const id = personPrincipal(principal);
+
+  if (!id) {
+    return undefined;
+  }
+
+  const person = await personById(deps, id);
+
+  if (!person) {
+    throw forbidden(`${by} is no longer in People`);
+  }
+
+  return person;
+};
+
+/**
+ * A decision with the rights its person has at this moment. What the caller
+ * passed was read before the transaction, for a session, a token or a chat
+ * message, and may be older than a change of their groups.
+ *
+ * @param {ServiceDeps} deps - The store and clock, inside the transaction
+ * @param {ApprovalDecision} given - Who decides
+ * @returns {Promise<ApprovalDecision & Partial<Pick<Person, 'groups'>>>} The
+ * decision; with the rights it was given for whoever is no person
+ */
+const withCurrentRights = async (deps, given) => {
+  const person = await deciderNow(deps, given);
+  const tokenId = tokenPrincipal(given.principal) ?? undefined;
+  const decision = { ...given, personId: person?.id, tokenId };
+
+  if (!person) {
+    return decision;
+  }
+
+  const { roles, permissions, groups } = person;
+
+  return { ...decision, roles, permissions, groups };
+};
+
+/**
  * Approves or denies an approval. Only a pending, unexpired approval can be
  * decided, and only by someone allowed to approve for its project (owners,
- * approvers, or whoever their own permissions allow); one found expired is
+ * or whoever a group or their own permissions allow); one found expired is
  * marked so and refused.
  *
  * @param {ApprovalsDeps} deps - The approvals and queue dependencies
  * @param {string} ref - The ref (any case) or id
- * @param {ApprovalDecision} decision - The decision and who took it
+ * @param {ApprovalDecision} given - The decision and who took it
  * @returns {Promise<Approval & { selfDecision: boolean }>} The decision and its audit flag
  */
-const decide = async (deps, ref, decision) => {
-  if (!can(decision, 'job.approve')) {
-    throw forbidden('only owners and approvers can decide approvals');
-  }
-
+const decide = async (deps, ref, given) => {
   const decided = await deps.tx.run(async () => {
+    const decision = await withCurrentRights(deps, given);
+
+    if (!can(decision, 'job.approve')) {
+      throw forbidden('only people who may approve can decide approvals');
+    }
+
     const row = await getRow(deps, ref);
     const approval = toApproval(row);
 
@@ -179,6 +243,7 @@ const decide = async (deps, ref, decision) => {
     }
 
     const selfDecision = checkSelfDecision(approval, row, decision);
+    await assertNotOwnProgram(deps, row, decision);
 
     await assertOwnerChoice(deps, approval, decision);
     await recordDecision(deps, approval, decision, row.review_series_id);
@@ -335,6 +400,7 @@ export const createApprovalsService = (
       addMessage,
       findByMessage,
       countPending,
+      isAskedBy,
       projectOf,
     }
   );

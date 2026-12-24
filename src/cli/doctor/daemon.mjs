@@ -297,6 +297,36 @@ const readDaemon = async (client, config, state) => {
       detail: `${count} excluded from automatic context. Review flagged notes in the Memory tab.`,
     });
   }
+
+  const tokens = await optional(client.get('/tokens'), body => body.tokens);
+
+  state.checks.push(...oldTokensCheck(tokens ?? []));
+};
+
+/**
+ * Warns about tokens with a role instead of a person, of which nobody knows
+ * whose they are. The scoped ones and those of machines are Vespiary's own.
+ *
+ * @param {any[]} tokens - `GET /tokens`
+ * @returns {Check[]} The warning, if there are any
+ */
+const oldTokensCheck = tokens => {
+  const labels = tokens
+    .filter(
+      ({ role, scope, person }) => role && role !== 'node' && !scope && !person
+    )
+    .map(({ label }) => label);
+
+  return labels.length > 0
+    ? [
+        {
+          id: 'old-tokens',
+          label: 'API tokens',
+          status: 'warn',
+          detail: `${labels.length} with a role belong to nobody and stop working with 0.5.0: ${labels.join(', ')}. Make a new one for each program (vespiary tokens create --for <name> --allow <permissions>) and revoke the old. Let MCP clients that run the queue sign in instead: a new token only reads there.`,
+        },
+      ]
+    : [];
 };
 
 /**

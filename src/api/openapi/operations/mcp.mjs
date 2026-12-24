@@ -141,7 +141,7 @@ const OAUTH = [
     tag: 'OAuth',
     summary: 'Show the consent page',
     description:
-      'Where a client sends the browser: with a passkey session, the page where a person picks the role and approves; without one, a page that asks to sign in to the dashboard first. A request it cannot answer (no PKCE, another response type or resource) gets a 400 page, never a redirect to the client. The answer goes back to the client with a code, which only it can redeem.',
+      'Where a client sends the browser: with a passkey session, the page where a person picks the role and approves; when its passkey was used more than ten minutes ago, a page that asks to use it first; without a session, a page that asks to sign in to the dashboard first. A request it cannot answer (no PKCE, another response type or resource) gets a 400 page, never a redirect to the client. The answer goes back to the client with a code, which only it can redeem.',
     roles: PUBLIC,
     query: authorizeQuery,
     status: [200, 400],

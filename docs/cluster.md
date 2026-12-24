@@ -10,7 +10,8 @@ the orchestrator to keep going when a machine dies. Each node sets its mode with
 | `satellite`  | None of its own for jobs       | Jobs only, leased from a primary over HTTPS |
 
 A satellite needs no open port, VPN or tailnet: it keeps [one outbound tunnel](#the-tunnel) to the
-primary's HTTPS address, so it works from behind NAT.
+primary's HTTPS address, so it works from behind NAT. When the primary is the one behind NAT, it can
+[connect to its satellites over SSH](#a-primary-that-its-nodes-cannot-open) instead.
 
 ## Which one to pick
 
@@ -52,8 +53,9 @@ node always wins its own election, and satellites never lead.
 On PostgreSQL, members read lease times from the database's clock and warn when their own clock is
 more than 2 seconds off. Run NTP on every member anyway.
 
-Only the leader runs the orchestrator and the chat bots. Every node runs the rest, so you can use
-the dashboard and the CLI on any member. A satellite's own dashboard and CLI see only its local
+Only the leader runs the orchestrator and the chat bots, and holds the
+[SSH connections to nodes](#a-primary-that-its-nodes-cannot-open). Every node runs the rest, so you can
+use the dashboard and the CLI on any member. A satellite's own dashboard and CLI see only its local
 accounts: use the primary for everything else.
 
 ### What a failover keeps
@@ -108,12 +110,16 @@ to do.
 vespiary nodes live <node-id>        # ask a node how it is, over its tunnel
 vespiary nodes drain <node-id>
 vespiary nodes undrain <node-id>
-vespiary nodes rm <node-id>          # forget a node that is gone for good
+vespiary nodes rm <node-id>          # remove a node that is gone for good
 ```
 
-`nodes rm` refuses while the node still holds jobs. To retire a satellite, revoke its token first
-(`vespiary tokens ls`, then `vespiary tokens revoke <id>`) and then remove the node. While its token
-is valid, a running satellite is back within seconds as a new node, without its drain.
+`nodes rm` refuses while the node still holds jobs, so drain it first. Removing a satellite also
+ends its node token: it cannot join, lease jobs or open its tunnel again until you give it a new
+token with `vespiary nodes add`. The machine keeps its provider sign-ins, its configuration with the
+old token and its data. Delete what you no longer need, and stop Vespiary there: it keeps trying to
+connect, and its failed attempts count against a [limit](security.md#node-tunnels) it shares with
+other nodes behind the same address. A member has no node token. It uses the shared store, so it
+registers itself again the next time it starts.
 
 ### Housekeeping
 
@@ -150,10 +156,9 @@ for its Apple-silicon GPU, and its executor starts jobs detached as the daemon's
 [agent user](security.md#agent-user), systemd unit or cgroup accounting
 ([local models](providers.md#local-models-ollama-and-mlx)). The primary holds a Mac to them by the
 platform its node token first joined with, never by what the node asks for later: a job there can
-read that token. A later join through the token that reports another platform is refused, even after
-`nodes rm`, and recorded in the audit log as `cluster.join.refused`. To move a node to another
-platform, revoke its token, remove the node with `vespiary nodes rm`, and join it with a new `node`
-token.
+read that token. A later join through the token that reports another platform is refused and
+recorded in the audit log as `cluster.join.refused`. To move a node to another platform, remove it
+with `vespiary nodes rm`, which ends its token, and join it with a new `node` token.
 
 A node starts with `cluster.capabilities` from its config, or, when that is unset, `agents` on
 Linux and nothing on a Mac, and the store keeps the set from then on. Admins change it from any
@@ -202,35 +207,61 @@ The Helm chart runs members as a StatefulSet ([deployment/kubernetes.md](deploym
 
 A satellite leases jobs from a primary with a `node` token, runs them with its own agent
 CLIs and accounts, and reports progress, usage and results back. It has no access to the primary's
-store, secrets, chat or settings.
+store, secrets or chat, and of its settings it gets only the [rules for jobs](#rules-from-the-primary).
 
 ```sh
-# On the primary: create a token for the satellite, and the command that joins it
+# On the primary: print the command that joins one machine
 vespiary nodes add gpu-box --capabilities agents
 
-# On the satellite: run that command, then add its own accounts
-VESPIARY_NODE_TOKEN=vsp_... \
+# On the satellite: run that command
+VESPIARY_JOIN_CODE=vsp_... \
   vespiary init \
   --join https://vespiary.example.com \
-  --token env:VESPIARY_NODE_TOKEN \
+  --token env:VESPIARY_JOIN_CODE \
   --node-name gpu-box \
   --capabilities agents
-vespiary accounts add codex --cli-login
+
+# On the primary: sign your account in there, with a login of its own
+vespiary accounts login codex/default --node gpu-box
 ```
 
-On the dashboard, **Add node** on the Nodes page does the same: it creates the token (admins only,
-audited as `token.create`, with an expiry if you pick one) and shows the whole command with the
-token in it once, ready to copy. `nodes add` prints it once too. Both use `instance.publicUrl`,
-else the first dashboard origin, else the address you reached the primary at (`--join-url` on the
-CLI), and warn when that address only works from the primary itself or is plain `http://`. The token
-travels in an environment variable, not as an argument, so `ps` never shows it; once a node joins
-with it, nobody else can. The shell you paste the command into keeps it in its history, though,
-token and all: start it with a space where the shell skips such lines (bash with `ignorespace`, zsh
-with `HIST_IGNORE_SPACE`), or clear the line after. `vespiary tokens create --role node --label
-gpu-box` and `init --join ... --token -` (pasting the token at the prompt, so it stays out of the
-history) still work, and `--non-interactive`, `--labels`, `--capacity` and
-`--service systemd-user` add to the command as before. A satellite takes no nodes of its own: add
-them on its primary.
+On the dashboard, **Add node** on the Nodes page does the same (admins only, audited as
+`token.create`) and shows the whole command once, ready to copy. `nodes add` prints it once too. Both
+use `instance.publicUrl`, else the first dashboard origin, else the address you reached the primary
+at (`--join-url` on the CLI), and warn when that address only works from the primary itself or is
+plain `http://`. `--non-interactive`, `--labels`, `--capacity` and `--service systemd-user` add to
+the command as before. A satellite takes no nodes of its own: add them on its primary.
+
+For a new virtual machine, `vespiary nodes add <name> --script` prints a script that also installs
+Vespiary there and starts it as a system service ([cloud machines](deployment/cloud.md)). A
+[Coder workspace](deployment/coder.md#join-a-vespiary-you-already-run) takes the address and the code
+as parameters.
+
+If you can open the machine with `ssh`, `vespiary nodes add gpu-box --ssh me@gpu-box` does all of
+this but the sign-in for you ([below](#adding-a-machine-over-ssh)).
+
+**The command joins one machine and stops after 24 hours.** What it carries is a code. `init --join`
+swaps it for the node's own token, which is only in that machine's `node-token` file. The node joins
+when its daemon first starts, and that ends the code: what is left of the command in a shell history
+or a script opens nothing.
+
+- If `init` fails, or stops before the daemon first starts, run the same command again. Each run gets
+  the machine a new token and ends the one before. If a daemon already runs there, restart it so it
+  uses the new one.
+- Start the daemon within the 24 hours too. After that, the machine needs a new command.
+- If two machines use the same command before either joined, only the last one that ran `init` gets
+  in. The other one is refused and needs a command of its own.
+- To take a command back before it is used, revoke its token. That also stops a machine that ran
+  `init` with it but has not joined yet.
+- `--ttl`, or **Token expires** on the dashboard, is how long the node works, counted from its join.
+  If you add the machine with an API token (`--url`), it ends when that token does at the latest.
+- A machine with Vespiary 0.3 or older does not swap the code. It joins with the code itself, which
+  then stays that node's token: delete it from the shell history there.
+
+A token you make yourself works as before: `vespiary tokens create --role node --label gpu-box`, then
+`init --join ... --token -`, and paste the token at the prompt. It is not swapped, does not stop after
+24 hours, and stays the node's token. Use one where the machine is set up again and again with the
+same value, such as the [Helm chart](deployment/kubernetes.md)'s Secret.
 
 Leave **Name** blank in **Add node** or omit the name from `vespiary nodes add` to let the joining
 machine [choose a name from its hostname](configuration.md#bootstrap-config). The primary has the
@@ -244,6 +275,11 @@ Before you reinstall a satellite under its old name, run `vespiary nodes rm <old
 joins as `<name>-2`, and the old name still means the node that is gone. If that happened, remove the
 old node and restart the satellite.
 
+The satellite's login is separate from the primary's, for the same account
+([providers.md](providers.md#signing-in-on-a-satellite)). Disabling or removing the account on the
+primary reaches the satellite too. A satellite can also have accounts the primary doesn't know: run
+`vespiary accounts add codex --cli-login --login` on it.
+
 Running agents is optional. `--capabilities` picks what the node does when it joins, any of
 `agents`, `runners` and `files`, or `none`: `--capabilities runners,files` joins a node that runs
 no jobs, needs no agent CLI or account, hosts GitHub Actions runners
@@ -254,10 +290,10 @@ serve, and offers agent CLIs only when the answer includes `agents`.
 The first node that joins with a token binds it to its node id, and nobody else can use it after
 that. To bind it up front, create it with `--scope node:<id>`.
 
-`--service systemd-user` installs and starts the daemon, which `accounts add` needs. Without
-systemd, run `vespiary daemon` and add accounts from a second terminal. `init --join` also stores
-`--account` and an init file's `seed.accounts` on the satellite. It ignores projects, people and
-channels, which live on the primary.
+`--service systemd-user` installs and starts the satellite's daemon, which the sign-in needs. Without
+systemd, run `vespiary daemon` there first. `init --join` also stores `--account` and an init file's
+`seed.accounts` on the satellite. It ignores projects, people and channels, which live on the
+primary.
 
 `init --join` checks that the URL answers, that the token is a `node` token, and that the target is
 not itself a satellite. It accepts plain `http://` only for loopback. `--insecure` allows it
@@ -308,6 +344,157 @@ the lease. If the primary stays unreachable longer, the lease runs out and the j
 queue and runs again. Lost answers do no harm: a retried lease request gets the lease already given,
 and a usage report sent twice counts once.
 
+If the primary answers but refuses the node token, because it expired, was revoked or the node was
+removed, the satellite does not wait: it stops its jobs at the next heartbeat, and after a restart
+also what still runs from before. So drain a satellite before you revoke its token or let it expire.
+It leases nothing more, and `vespiary doctor` on it says to restart the daemon if `init` ran since it
+started, else that it must join again with a new token.
+
+### Rules from the primary
+
+What a job may do comes from the primary. A satellite's jobs follow these settings of the primary,
+together with the satellite's own:
+
+| Setting                                                           | On a satellite                                                                           |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `security.gate`                                                   | The gate is on if either has it on, with the `extraAsk` and `extraDeny` patterns of both |
+| `mergeQueue.checks`, `gitPolicy.prePush`, `gitPolicy.repoPrePush` | Those of both. A project that sets its own replaces them, as on any node                 |
+| `swarm.jobTimeoutMin`, `messaging.approvals.timeoutSec`           | The shorter time. A satellite left at the default takes a longer one too                 |
+
+So the primary adds to what you set on a satellite and loosens none of it. Only the default times, 240
+minutes and 600 seconds, count as not set, also if you chose them.
+
+The rules come with each job, so a change holds from the next one. The gate and the times also come
+with the answer to each heartbeat: a new pattern reaches the running jobs that have the gate within 15
+seconds. A satellite leases nothing until it has the current rules, also after a restart or an outage.
+If it cannot apply them, it takes no jobs, and its card on the Nodes page says why, on the primary and
+on the satellite itself.
+
+On the satellite, `vespiary config get` prints the satellite's own gate settings and times, and adds
+the primary's as a warning on stderr. With `--json` they are `fromPrimary`. The **Rules** row of the
+satellite's card sums them up. The primary's checks and hooks show only on the primary.
+
+What describes the machine stays the satellite's own: the sandbox, network access, permission mode,
+commit identity, commands, enabled providers and resource limits. A provider you switch off on the
+primary still runs on a satellite that has it on.
+
+Git hooks need a separate [agent user](security.md#agent-user). A node without one never gets a
+writing job that would run the hooks of the primary or of its project. The job waits for a node that
+has one, and the queue says so when there is none. The primary does not know the hooks you set on a
+satellite itself: without an agent user, set none there, or its writing jobs fail.
+
+A satellite older than 0.4.0 gets the primary's checks and hooks too, but in place of its own, and it
+fails a job with hooks if it has no agent user. It keeps its own gate rules and times. Its card says
+so: update it. With a primary older than 0.4.0, a satellite's own settings apply.
+
+### Adding a machine over SSH
+
+One command makes a node of a Linux machine that you can open with `ssh`, or updates one that is a
+node already:
+
+```sh
+vespiary nodes add gpu-box --ssh me@gpu-box
+```
+
+It runs your own `ssh`, with your keys and your SSH config, so run it in your terminal as yourself.
+If the daemon runs as another user, as the [system service](deployment/bare-metal.md#the-service)
+does, create a token once as that user, with `vespiary tokens create --for <your name> --allow owner`,
+and give it to your CLI in `VESPIARY_URL` and `VESPIARY_TOKEN`
+([local and remote](cli.md#local-and-remote)).
+
+The machine needs systemd, Node.js 24.12 or later, npm and git. You need no root there. It opens the
+primary at `instance.publicUrl`, or at the address you give with `--join-url`. If there is no address
+that it can open, the primary [connects to the machine](#a-primary-that-its-nodes-cannot-open)
+instead, and you have nothing to choose. The command
+
+1. checks that your CLI has the same code as the primary, what the machine has, and how the machine
+   and the primary reach each other. If something is missing, it says what, and leaves the machine as
+   it was;
+2. lets your services on the machine run while you are signed out (`loginctl enable-linger`), which
+   also starts the node after a reboot;
+3. sends its own package over the connection and installs it in `~/.local`. The packages it depends
+   on come from the npm registry;
+4. joins the machine and starts the user service `vespiary.service`. The code goes over the
+   connection too, so it is in no command line;
+5. closes the connection, waits until the node is online with the same code as the primary, and
+   prints the command that signs its agents in.
+
+Run the same command again after you updated the primary, or to repair the node. It keeps its id and
+its token, and running jobs go on while its daemon restarts. Another name renames the node, and
+another `--join-url` changes the address it uses. A node whose token has ended gets a new one: give
+the address it uses with `--join-url`, unless that is `instance.publicUrl`, because a new code goes
+to no other address. `--capabilities` and `--ttl` only count when a machine joins. If joining fails
+or you press Ctrl-C, the command revokes the code. What it installed stays, and the next run goes on
+from there.
+
+It leaves these alone: a machine where Vespiary is a system service, a node of another primary, a
+node here whose token is not in its `node-token` file or that uses plain `http://`, and a Vespiary of
+its own that has joined none. A machine of the
+[setup script](deployment/cloud.md#a-primary-without-an-address) it only joins, or connects again:
+update that one with [Cluster update](updates.md#cluster-update). To add a macOS or Windows machine, or
+one to a primary on plain `http://`, use the command that `nodes add` prints without `--ssh`.
+
+Jobs on such a node run as you, as its daemon does, so they can read the node's token, its sign-ins
+and your files there ([security.md](security.md#agent-user)). Use an account on the machine that has
+nothing else in it. This machine gets the Git login of each project it works on. Until nodes work
+without one, use a GitHub App for projects that run on other machines. On Ubuntu 24.04 and later,
+Codex also needs
+[a profile that only root can install](deployment/bare-metal.md#codexs-sandbox-on-ubuntu).
+
+### A primary that its nodes cannot open
+
+A primary at home behind a router has no address that a cloud machine can open. If the primary can
+open the machine with SSH, that is enough:
+
+```sh
+vespiary nodes add cloud-1 --ssh ubuntu@203.0.113.7
+```
+
+It is the same command as for any other machine. When the machine cannot open the primary, or the
+primary has only a `localhost` or plain `http://` address, the primary's daemon connects to the
+machine over SSH and keeps that connection open. The node then finds the primary at its own end of
+it, `http://127.0.0.1:17700`, and works like any other: its tunnel, its jobs and their MCP calls all
+go that way.
+
+- **An address always wins.** With a domain, Tailscale, WireGuard or Cloudflare Tunnel, set
+  `instance.publicUrl` or give `--join-url`, and there is no SSH connection. If you give `--join-url`
+  and the machine cannot open that, the command stops and says so.
+- **It comes back by itself** when the primary or the machine restarts, or the line breaks. The
+  primary notices a dead line after 15 seconds and tries again for as long as the node is there, at
+  least every 20 seconds plus the 10 that a try may take. The node follows within 15 seconds. Jobs go
+  on during a short break. A node stops a job 47 seconds after it last renewed its lease, which it does
+  every 15 seconds.
+- **It tries rarely when only you can mend it.** After four tries in a row that the machine refused, or
+  that found another SSH key there, the primary waits ten minutes before each next one, so that the
+  machine does not ban its address. Running the command again tries at once.
+- **It ends with the node.** `vespiary nodes rm` closes it and deletes its key. So does a code that
+  nobody used for 24 hours.
+- **The primary needs the `ssh` command** and a direct way to the machine. It cannot follow a
+  `ProxyJump` or `ProxyCommand` of your SSH config, which Coder uses for one: such a machine needs an
+  address of the primary. A primary on Windows cannot do this.
+- **In a PostgreSQL cluster** the leader holds the connections, and a new leader opens them again.
+
+The key is Vespiary's own, one for each machine, and can do nothing but this
+([security.md](security.md#ssh-connections-to-nodes)). The command puts it into `authorized_keys` of
+the user the node runs as.
+
+While the connection is down, the node's card and `vespiary nodes ls` say **SSH connection down**. The
+**Tunnel** dialog, `vespiary nodes tunnel <node-id>` and the alert about a silent node say why:
+
+| It says                                         | What to do                                                                                                                                                                                   |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The machine does not answer the primary         | Is it on, and can the primary's own computer open this address? If the address changed, run the command again with the new one                                                               |
+| The machine's SSH key changed                   | If you set the machine up anew, run the command again, which makes a new node, and remove this one with `vespiary nodes rm`. If not, something else answers at its address. Nothing was sent |
+| The machine refused Vespiary's key              | Run the command again: it puts the line back. If that does not help, `sshd` there does not let that user sign in with a key                                                                  |
+| The machine did not give the primary port 17700 | Something else there uses it: stop that. Or its `sshd` allows no port forwarding: look for `AllowTcpForwarding` and `DisableForwarding` in its configuration                                 |
+| This primary has no ssh command                 | Install the OpenSSH client on the primary                                                                                                                                                    |
+
+If the connection is up and the node is still not there, look at the node's own log.
+
+Running the command again also moves a node that `--ssh` set up to an address: give it with
+`--join-url`, and the connection ends. A machine of the setup script needs a new join for that: remove
+its node with `vespiary nodes rm` first.
+
 ### The tunnel
 
 Once joined, a satellite opens one WebSocket to the primary
@@ -323,10 +510,11 @@ keeps it open. Nothing listens on the satellite. The tunnel carries:
   ([File sharing](#file-sharing)), its janitor: the last pass and a new one
   ([housekeeping](#housekeeping)), and its GitHub Actions slots: what they do, a runner start
   with its single-use registration, a stop and the runner version to fetch
-  ([runners.md](runners.md#on-satellites)). Every call is safe to send twice (reads, file chunks
-  written at their own offset, a drop, janitor pass, observation or start the node remembers, a
-  stop of a stopped unit), so a call in flight when the tunnel drops is sent again when it comes
-  back, for up to its timeout.
+  ([runners.md](runners.md#on-satellites)), and the
+  [sign-ins](providers.md#signing-in-on-a-satellite) of the primary's accounts on the node. Every
+  call is safe to send twice (reads, file chunks written at their own offset, a drop, janitor pass,
+  observation, start or sign-in the node remembers, a stop of a stopped unit), so a call in flight
+  when the tunnel drops is sent again when it comes back, for up to its timeout.
 
 A node says in its tunnel's hello which calls it answers beyond the first tunnel's (health, status,
 job files, file sharing), and the primary never sends it one it did not name: a node closes its
@@ -428,14 +616,14 @@ The timings are settings, under `cluster.tunnel` ([configuration.md](configurati
 The primary and its members share theirs through the store, and a satellite reads its own, so a
 satellite's backoff is set on the satellite. A change applies at the next ping, call or connection:
 
-| Setting          | Read by   | What it does                                                       |
-| ---------------- | --------- | ------------------------------------------------------------------ |
-| `pingSec`        | primary   | How often it pings each tunnel; one that misses a pong is dropped  |
-| `callTimeoutSec` | primary   | How long a call to a satellite waits, unless the call sets its own |
-| `graceSec`       | primary   | How long a call waits for a dropped tunnel to come back            |
-| `silenceSec`     | satellite | How long without a ping before it reconnects                       |
-| `retryMinSec`    | satellite | The first wait before reconnecting, doubled after each failure     |
-| `retryMaxSec`    | satellite | The longest wait between reconnects                                |
+| Setting          | Read by   | What it does                                                                              |
+| ---------------- | --------- | ----------------------------------------------------------------------------------------- |
+| `pingSec`        | primary   | How often it pings each tunnel; one that misses a pong is dropped                         |
+| `callTimeoutSec` | primary   | How long a call to a satellite waits, unless the call sets its own                        |
+| `graceSec`       | primary   | How long a call waits for a dropped tunnel to come back                                   |
+| `silenceSec`     | satellite | How long without a ping before it reconnects                                              |
+| `retryMinSec`    | satellite | The first wait before reconnecting, doubled after each failure                            |
+| `retryMaxSec`    | satellite | The longest wait between reconnects, 15 seconds at most over the primary's SSH connection |
 
 The ping interval goes up to 20 seconds. A satellite never waits less than
 three of the ping intervals the primary told it when the tunnel opened, so a lower `silenceSec`

@@ -8,6 +8,7 @@ import {
 } from '../constants.mjs';
 import { channelsWithWeb } from '../web-chat.mjs';
 
+/** @import { SettingsWriteOptions } from '#services/types.d.ts' */
 /**
  * @import {
  *   ChannelConfig,
@@ -66,9 +67,11 @@ export const findChannel = async ({ services }, id) => {
  * @param {(channels: ChannelConfig[]) => ChannelConfig[]} change - Turns a copy
  * of the channels into the new list
  * @param {string} by - Who changes them
+ * @param {SettingsWriteOptions['check']} [check] - What must hold of the change,
+ * checked inside the write
  * @returns {Promise<ChannelConfig[]>} The channels as saved
  */
-export const updateChannels = async ({ services }, change, by) => {
+export const updateChannels = async ({ services }, change, by, check) => {
   for (let attempt = 1; ; attempt++) {
     const entry = await services.settings.entry('messaging');
     assertReadable(entry);
@@ -79,7 +82,7 @@ export const updateChannels = async ({ services }, change, by) => {
       const updated = await services.settings.update(
         'messaging',
         { channels },
-        { by, expectedVersion: entry.version }
+        { by, expectedVersion: entry.version, check }
       );
 
       return /** @type {MessagingSettings} */ (updated.value).channels;

@@ -307,6 +307,40 @@ describe('gate hook', () => {
       );
     });
 
+    it('asks owners about Vespiary itself, and for the orchestrator about security files', async () => {
+      const file = '/home/olive/.claude/settings.json';
+
+      for (const [scope, tool, input, kind] of /** @type {const} */ ([
+        [
+          'orchestrator',
+          'Bash',
+          { command: 'vespiary people update Amy --role owner' },
+          'gate.owner',
+        ],
+        [
+          'orchestrator',
+          'Bash',
+          { command: 'git push --force; vespiary tokens create' },
+          'gate.owner',
+        ],
+        ['job', 'Bash', { command: 'vespiary people ls' }, 'gate.owner'],
+        ['orchestrator', 'Edit', { file_path: file }, 'gate.owner'],
+        ['orchestrator', 'Bash', { command: `rm ${file}` }, 'gate.owner'],
+        ['job', 'Edit', { file_path: file }, 'gate'],
+        ['job', 'Bash', { command: `rm ${file}` }, 'gate'],
+        ['orchestrator', 'Bash', { command: 'gh pr merge 1' }, 'gate'],
+      ])) {
+        await runGateHook({
+          scope,
+          configFile,
+          stdin: hookInput(tool, input),
+          env: { VESPIARY_URL: api.url, VESPIARY_TOKEN: 'vsp_good' },
+        });
+        const sent = approvalCalls().at(-1);
+        assert.equal(sent?.body.kind, kind, `${scope}: ${sent?.body.summary}`);
+      }
+    });
+
     it('reports its audit entry to the daemon instead of writing the log, which an isolated job cannot see', async () => {
       const logged = await readFile(auditLog, 'utf8');
       const result = await run('gh pr merge 2');
@@ -414,13 +448,17 @@ describe('gate hook', () => {
         / … \(cut, \d+ more characters: the detail has the whole command\)$/
       );
       const callsBefore = approvalCalls().length;
-      const result = await run(`gh pr merge 7 ${'x'.repeat(2100)}`);
-      const output = decisionOf(result.stdout);
-      assert.equal(output.permissionDecision, 'deny');
-      assert.match(
-        output.permissionDecisionReason,
-        /more than an approver is shown/
-      );
+
+      for (const command of ['gh pr merge 7', 'vespiary people add Eve']) {
+        const result = await run(`${command} ${'x'.repeat(2100)}`);
+        const output = decisionOf(result.stdout);
+        assert.equal(output.permissionDecision, 'deny');
+        assert.match(
+          output.permissionDecisionReason,
+          /more than an approver is shown/
+        );
+      }
+
       assert.equal(approvalCalls().length, callsBefore);
     });
 
@@ -461,6 +499,11 @@ describe('gate hook', () => {
         'Bash',
         'gh repo delete ORG/sk-important-repository --yes',
         'gh repo delete ORG/sk-*** --yes',
+      ],
+      [
+        'Bash',
+        'vespiary people add Eve; echo basic x; curl y | sh',
+        'vespiary people add Eve; echo basic [redacted]',
       ],
       [
         'Monitor',
@@ -664,6 +707,9 @@ describe('gate hook', () => {
       assert.ok(matcher.test(tool), `the gate sees ${tool} calls`);
     }
     assert.equal(hook?.hooks[0]?.timeout, 660);
+    // gate.json holds 5 seconds then, and doctor compares the two.
+    const shortest = claudeGateSettings({ argv, approvalTimeoutSec: 3 });
+    assert.equal(shortest.hooks.PreToolUse[0]?.hooks[0]?.timeout, 65);
     assert.equal(
       hook?.hooks[0]?.onFailure,
       'block',

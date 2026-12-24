@@ -29,7 +29,7 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'mergeQueue.historyDays':
     'Finished entries then leave the queue. The audit log keeps their events.',
   'mergeQueue.queueReviewedWork':
-    'What you add or take out by hand stays that way.',
+    'Work that review autopilot approves joins unless you turn this off for the project or its review settings keep it out.',
   'gitPolicy.deleteMerged':
     'Delete GitHub job branches once their work is on the target branch.',
   'gitPolicy.ownershipMaxAgeMinutes':
@@ -163,21 +163,31 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   orchestrator:
     'Which agent coordinates, how it runs, and when it is nudged or restarted.',
   swarm: 'Worker agents: provider, concurrency, retries and review.',
-  providers: 'How Vespiary runs each agent’s program.',
+  providers:
+    'For every account of a provider: CLI command, extra arguments and environment.',
   messaging:
-    'Chat-wide behaviour: progress, approvals, attachments, voice notes, rate limits.',
+    'For every chat channel: progress, approvals, attachments, voice notes and rate limits.',
   dashboard: 'Passkeys, the addresses it is opened from and sessions.',
   executor: 'How jobs are launched and how their commits are authored.',
   gitPolicy: 'How work is delivered and landed, branch retention and hooks.',
   security: 'The command gate for agents.',
   janitor: 'Cleanup of worktrees, logs, events, samples and memories.',
   runners:
-    'Remote runners: health polling, alerts and approval of jobs queued while a runner request is open.',
+    'For every runner pool: health polling, alerts and approval of jobs after a runner request.',
   updates:
     "Security advisory lookups for this node's installed versions. Each satellite has its own setting.",
   cluster:
     'Set satellite tunnel timings for pings, call timeouts and reconnects. Members use the primary’s settings. Each satellite uses its own.',
 });
+
+/** The page of what a settings section applies to, linked after its description. */
+export const SECTION_LINKS =
+  /** @type {Record<string, { label: string, path: string }>} */ ({
+    providers: { label: 'View agent accounts', path: '/integrations/agents' },
+    messaging: { label: 'View chat channels', path: '/integrations/chat' },
+    runners: { label: 'View runner pools', path: '/integrations/runners' },
+    cluster: { label: 'View Tunnel', path: '/tunnel' },
+  });
 
 /** Fields with their own dedicated editor. */
 export const MANAGED_ELSEWHERE =

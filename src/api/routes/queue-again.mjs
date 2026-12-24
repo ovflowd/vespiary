@@ -5,7 +5,7 @@ import { enqueueFor } from '#runners/hold.mjs';
 import { accountFields } from '#services/queue/account.mjs';
 import { runAgain } from '#services/queue/rerun.mjs';
 
-import { assertMayIn } from '../auth/rights.mjs';
+import { assertMayIn, isPerson } from '../auth/rights.mjs';
 import { visibleJob, withVisibleParents } from '../auth/scope.mjs';
 import { actorOf, audit, authOf, idParams, validate } from '../helpers.mjs';
 import { rerunActor } from './queue-links.mjs';
@@ -14,9 +14,9 @@ import { rerunActor } from './queue-links.mjs';
 /** @import { RouteContext } from '../types.d.ts' */
 
 /**
- * Throws unless the caller may change the queue in a job's project: a
- * dashboard session's person may be limited to some projects, and a job out
- * of them is answered as a missing one.
+ * Throws unless the caller may change the queue in a job's project: the
+ * person it acts as may be limited to some projects, and a job out of them is
+ * answered as a missing one.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -26,7 +26,7 @@ import { rerunActor } from './queue-links.mjs';
 export const assertMayChangeJob = async (ctx, request, id) => {
   const auth = authOf(request);
 
-  if (auth.via !== 'web' || auth.role === 'admin') {
+  if (!isPerson(auth) || auth.role === 'admin') {
     return;
   }
 
@@ -52,7 +52,7 @@ export const mutationResult = async (ctx, request, job) => {
 /** @param {FastifyRequest} request - Queue request */
 export function mayChangeAccount(request) {
   const auth = authOf(request);
-  return auth.via !== 'web' || auth.role === 'admin';
+  return !isPerson(auth) || auth.role === 'admin';
 }
 
 /** @param {FastifyRequest} request - Queue request
@@ -86,7 +86,10 @@ export const againJob = async (ctx, request) => {
     ctx.services,
     id,
     { actor, ...body, release: auth.role === 'admin' },
-    input => enqueueFor(ctx.services, auth, input, rerunActor(auth, actor))
+    async input => {
+      const queuer = await rerunActor(ctx, auth, actor, input.project);
+      return enqueueFor(ctx.services, auth, input, queuer);
+    }
   );
   await audit(ctx.services, request, {
     action: 'job.run-again',

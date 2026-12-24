@@ -1,4 +1,4 @@
-import { ERROR_STATUS } from '#core/constants.mjs';
+import { forwardedHeaders } from '#api/upgrade.mjs';
 import {
   forbidden,
   hasErrorCode,
@@ -9,7 +9,6 @@ import {
 import { boundNode } from '../binding.mjs';
 
 /** @import { IncomingMessage } from 'node:http' */
-/** @import { Duplex } from 'node:stream' */
 /** @import { FailureThrottle } from '#api/auth/types.d.ts' */
 /** @import { Auth } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -17,7 +16,11 @@ import { boundNode } from '../binding.mjs';
 
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 
-/** Request headers an API call over the tunnel keeps from the upgrade. */
+/**
+ * The upgrade's headers an API call over the tunnel needs to see the same
+ * host and protocol, so URLs the primary hands out (a job's MCP URL) match
+ * what the node reached.
+ */
 const FORWARDED = [
   'host',
   'x-forwarded-for',
@@ -56,29 +59,6 @@ const tokenNode = async (ctx, bearer) => {
 };
 
 /**
- * The upgrade's headers an API call over the tunnel needs to see the same
- * host and protocol, so URLs the primary hands out (a job's MCP URL) match
- * what the node reached.
- *
- * @param {IncomingMessage} req - The upgrade request
- * @returns {Record<string, string>} The headers
- */
-const forwardedHeaders = req => {
-  /** @type {Record<string, string>} */
-  const headers = {};
-
-  for (const name of FORWARDED) {
-    const value = req.headers[name];
-
-    if (typeof value === 'string') {
-      headers[name] = value;
-    }
-  }
-
-  return headers;
-};
-
-/**
  * Who opens a tunnel: a live `node` token, bound to the registered node it
  * names in `x-vespiary-node`. Any other node id is refused, so a token can
  * only ever open its own node's tunnel.
@@ -108,7 +88,7 @@ const authenticateTunnel = async (ctx, req) => {
   return {
     nodeId,
     bearer,
-    headers: forwardedHeaders(req),
+    headers: forwardedHeaders(req, FORWARDED),
     ip: req.socket.remoteAddress ?? '',
   };
 };
@@ -151,13 +131,15 @@ export const loginTunnel = async (ctx, throttle, req) => {
  */
 export const tunnelStillValid = async (ctx, tunnel) => {
   try {
+    // First, as removing a node also revokes its token: the tunnel's history
+    // must say the node was removed.
+    await ctx.services.nodes.get(tunnel.nodeId);
+
     const nodeId = await tokenNode(ctx, tunnel.peer.bearer);
 
     if (nodeId !== tunnel.nodeId) {
       return false;
     }
-
-    await ctx.services.nodes.get(nodeId);
   } catch (error) {
     const gone = ['E_UNAUTHENTICATED', 'E_FORBIDDEN', 'E_NOT_FOUND'].some(
       code => hasErrorCode(error, /** @type {any} */ (code))
@@ -174,26 +156,4 @@ export const tunnelStillValid = async (ctx, tunnel) => {
   }
 
   return true;
-};
-
-/**
- * Answers a refused upgrade with a plain HTTP error, so the node sees the
- * status (404 from an older primary, 401, 403, 429).
- *
- * @param {Duplex} socket - The raw connection
- * @param {unknown} error - Why it is refused
- * @returns {void}
- */
-export const refuseUpgrade = (socket, error) => {
-  const known = isVespiaryError(error);
-  const status = known ? (ERROR_STATUS[error.code] ?? 500) : 500;
-  const body = JSON.stringify({
-    error: known
-      ? error.toJSON()
-      : { code: 'E_INTERNAL', message: 'tunnel failed' },
-  });
-
-  socket.end(
-    `HTTP/1.1 ${status} Tunnel refused\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
-  );
 };

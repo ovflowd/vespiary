@@ -29,6 +29,7 @@ import {
   runnerKind,
 } from './kinds.mjs';
 import { logFile, runnerLayout } from './manifest.mjs';
+import { POOL_ACTIONS } from './pool-action.mjs';
 import { removePoolAndTokens } from './remove.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -520,6 +521,7 @@ const ROUTES = [
     method: 'POST',
     url: '/runners',
     preHandler: requireAdmin(),
+    sensitive: POOL_ACTIONS.add,
     handler: addPool,
   },
   {
@@ -532,6 +534,7 @@ const ROUTES = [
     method: 'PATCH',
     url: '/runners/:pool',
     preHandler: requireAdmin(),
+    sensitive: POOL_ACTIONS.change,
     handler: updatePool,
   },
   {
@@ -544,6 +547,7 @@ const ROUTES = [
     method: 'PUT',
     url: '/runners/:pool/secret',
     preHandler: requireAdmin(),
+    sensitive: POOL_ACTIONS.secret,
     handler: setSecret,
   },
   {

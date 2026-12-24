@@ -231,7 +231,8 @@ const enter = async (args, options) => {
  * @throws {JailError} When the jail does not work. Git never runs without it
  */
 export const runGit = async (args, options) => {
-  const { cwd, input, env, timeoutMs = GIT_TIMEOUTS.default } = options;
+  const { cwd, input, env, encoding } = options;
+  const { timeoutMs = GIT_TIMEOUTS.default } = options;
   let jail;
   try {
     jail = await enter(args, options);
@@ -243,7 +244,7 @@ export const runGit = async (args, options) => {
     throw error;
   }
   if (!jail) {
-    return runCommand('git', args, { cwd, input, env, timeoutMs });
+    return runCommand('git', args, { cwd, input, env, encoding, timeoutMs });
   }
   try {
     const result = await runCommand(jail.command, jail.args, {
@@ -251,6 +252,7 @@ export const runGit = async (args, options) => {
       env: jail.env,
       timeoutMs: jail.timeoutMs,
       input,
+      encoding,
     });
     const answer = jail.read(result);
     if (!jail.finish) {

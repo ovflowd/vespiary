@@ -30,7 +30,10 @@ export const OUTBOX_TTL_MS = DAY_MS;
 export const OUTBOX_RETRY_MS = MINUTE_MS;
 export const DELIVERY_RETRY_MS = MINUTE_MS;
 export const PLATFORM_STOP_MS = 8000;
-/** Time for a submitted HTTP message to return its receipt during shutdown. */
+/**
+ * Time for a submitted HTTP message to return its receipt during shutdown, and
+ * for a Telegram bot's server to answer when the channel connects.
+ */
 export const SUBMISSION_TIMEOUT_MS = 10_000;
 /**
  * A channel in error is restarted after 30 s, then twice as long each time, up

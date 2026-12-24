@@ -285,3 +285,15 @@ it('preserves token placeholders in prose while masking assigned credentials', (
   assert.equal(scrubText('token=ghp_example123'), 'token=[redacted]');
   assert.equal(scrubText('token=...abc'), 'token=[redacted]');
 });
+
+it('masks a Telegram bot token on its own', () => {
+  const token = `8123456789:AAH${'dq3-_'.repeat(6)}ab`;
+  assert.equal(scrubText(`It is ${token}.`), 'It is [redacted].');
+  for (const text of [
+    '12345678: built',
+    `1766448000:${'ab12'.repeat(10)}`,
+    '2026-12-23T01:44:43 job 12345678:ready',
+  ]) {
+    assert.equal(scrubText(text), text);
+  }
+});

@@ -1,8 +1,7 @@
 import { useState } from 'preact/hooks';
 
-import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useAccounts } from '../../lib/resources.mjs';
 import {
   accountMethod,
   AccountStatus,
@@ -92,7 +91,8 @@ export const AccountCards = ({ accounts, onSignIn, reload }) =>
  * @returns {Markup} The form or its button
  */
 export const AddAccount = ({ count, provider, onDone, onCancel }) => {
-  const [open, setOpen] = useState(false);
+  // It stays open when the first account is added elsewhere.
+  const [open, setOpen] = useState(count === 0);
   /** @param {any} account - The account just added */
   const added = account => {
     setOpen(false);
@@ -136,7 +136,7 @@ export const AddAccount = ({ count, provider, onDone, onCancel }) => {
  * @returns {Markup} The cards and the form
  */
 export const ProviderAccounts = ({ provider, onSignIn, onDone, onCancel }) => {
-  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const accounts = useAccounts();
   /** @type {any[]} */
   const list = (accounts.data?.accounts ?? []).filter(
     (/** @type {any} */ account) => !provider || account.provider === provider

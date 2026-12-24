@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
 import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';
@@ -6,6 +7,7 @@ import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';
 import { stubWindow } from '../../__tests__/window.mjs';
 import {
   GROUP_TITLES,
+  integrationPath,
   integrationView,
   SECTIONS,
   sectionOf,
@@ -20,6 +22,8 @@ const { describeIntegration, IntegrationItem, pairsHere } =
 const { countByKind } = await import('../integrations/picker.mjs');
 
 const { listings, actionFor } = await import('../integrations/catalog.mjs');
+const { runnerCards } = await import('../integrations/installed-tools.mjs');
+const { match } = await import('../../lib/router.mjs');
 const { listing } = await import('../integrations/catalogue-detail.mjs');
 const { markOf } = await import('../../components/verified-mark.mjs');
 
@@ -107,6 +111,19 @@ describe('Integrations page sections', () => {
     assert.equal(sectionPath('chat'), '/integrations/chat');
   });
 
+  it('gives each integration a page of its own, below its section', () => {
+    assert.equal(
+      integrationPath({ group: 'file', ref: 'fr_1' }),
+      '/integrations/files/fr_1'
+    );
+    assert.equal(
+      integrationPath({ group: 'chat', ref: 'a/b' }),
+      '/integrations/chat/a%2Fb'
+    );
+    const [card] = runnerCards([{ id: 'rn_1', kind: 'claude', name: 'ci' }]);
+    assert.equal(card?.destination, '/integrations/runners/rn_1');
+  });
+
   it('names what uses an integration', () => {
     assert.equal(
       usersText([
@@ -151,6 +168,8 @@ const componentTexts = node => {
   switch (node.type?.name) {
     case 'RemoveAction':
     case 'NextStep':
+    case 'ItemActions':
+    case 'SignInAction':
       return texts(node.type(node.props));
     case 'Manage':
       return ['Manage'];
@@ -240,7 +259,7 @@ describe('integration card', () => {
     assert.ok(!card({ signIn: false, status: 'untested' }).includes('Sign in'));
   });
 
-  it('keeps removal and runtime settings inside Manage', () => {
+  it('keeps removal and runtime settings behind Manage', () => {
     assert.ok(!card({}).includes('Disconnect'));
     const runtime = card({
       id: 'agent:ollama',
@@ -523,4 +542,38 @@ it('counts sign-in, terms, broken connections and missing CLI nodes once each', 
     git: 1,
     models: 1,
   });
+});
+
+it('opens each older address below Integrations before an integration’s page', async () => {
+  const main = await readFile(
+    new URL('../../main.mjs', import.meta.url),
+    'utf8'
+  );
+  const routes = main.slice(main.indexOf('const ROUTES'));
+  const patterns = [...routes.matchAll(/^\s*\[?\s*'(\/[^']*)',/gm)].map(
+    found => found[1] ?? ''
+  );
+  /** @param {string} path - An address */
+  const first = path => patterns.find(pattern => match(pattern, path));
+
+  for (const [path, pattern] of [
+    ['/integrations/marketplace/servers_x', '/integrations/marketplace/:id'],
+    ['/integrations/catalogue/telegram', '/integrations/catalogue/:id'],
+    ['/integrations/models/qwen3', '/integrations/models/:name'],
+    ['/integrations/git/checks', '/integrations/git/checks'],
+    ['/integrations/agents/ollama', '/integrations/agents/ollama'],
+    ['/integrations/agents/mlx', '/integrations/agents/mlx'],
+    ['/integrations/agents/ac_1', '/integrations/:section/:ref'],
+    ['/integrations/chat', '/integrations/:section'],
+  ]) {
+    assert.equal(first(path ?? ''), pattern);
+  }
+  for (const runtime of ['ollama', 'mlx']) {
+    assert.match(
+      routes,
+      new RegExp(
+        `'/integrations/agents/${runtime}',[^\\]]*to="/settings/providers/${runtime}"`
+      )
+    );
+  }
 });

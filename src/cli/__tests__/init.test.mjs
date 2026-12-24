@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
@@ -14,6 +14,7 @@ import { startDaemon } from '#src/daemon.mjs';
 import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { readText } from '#test/repo.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
 
@@ -788,6 +789,109 @@ describe('vespiary init --join', () => {
     assert.equal(stored.trim(), token);
     const tokenMode = await modeOf(join(home, 'node-token'));
     assert.equal(tokenMode, 0o600);
+  });
+
+  it('swaps the code of nodes add, so the machine has it nowhere and joins without it', async () => {
+    const primaryEnv = { VESPIARY_SOCKET: primary.socket };
+    const added = await cli(['nodes', 'add', 'sat-2', '--json'], {
+      env: primaryEnv,
+    });
+    assert.equal(added.code, 0, added.stderr);
+    const code = added.json().token.token;
+    // Still set when the daemon starts, as after an `export`.
+    const [variable = ''] = added.json().command.split('=');
+    const pasted = { [variable]: code };
+    const home = join(temp.dir, 'c');
+    await using socket = await testDaemonSocket(home);
+    const daemonEnv = { VESPIARY_HOME: home, VESPIARY_SOCKET: socket.path };
+    const init = (value = code) =>
+      cli(
+        [
+          'init',
+          '--accept-terms',
+          '--non-interactive',
+          '--home',
+          home,
+          '--listen',
+          '127.0.0.1:0',
+          '--join',
+          primary.url,
+          '--code',
+          `env:${variable}`,
+        ],
+        {
+          env: {
+            HOME: temp.dir,
+            VESPIARY_SOCKET: socket.path,
+            [variable]: value,
+          },
+        }
+      );
+    /** @param {import('#src/types.d.ts').Module[]} modules */
+    const start = modules =>
+      startDaemon({
+        env: { ...daemonEnv, ...pasted },
+        log: createLogger({ level: 'silent' }),
+        modules,
+        handleSignals: false,
+      });
+    const tokenFile = join(home, 'node-token');
+
+    const first = await init();
+    assert.equal(first.code, 0, first.stderr);
+    assert.doesNotMatch(first.stderr, /restart the daemon/);
+    const lost = await readFile(tokenFile, 'utf8');
+    // A daemon that runs but has not joined, as when the primary is away.
+    const waiting = await start([]);
+    const second = await init();
+    const token = await readFile(tokenFile, 'utf8');
+    const same = await init(token.trim());
+    await waiting.stop();
+    assert.equal(second.code, 0, second.stderr);
+    assert.match(
+      second.stderr,
+      /restart the daemon within 24 hours so it uses the new token/
+    );
+    assert.equal(same.code, 0, same.stderr);
+    assert.doesNotMatch(same.stderr, /restart the daemon/);
+    assert.equal(new Set([code, lost.trim(), token.trim()]).size, 3);
+
+    for (const output of [first, second]) {
+      const shown = output.stdout + output.stderr;
+      for (const secret of [code, lost.trim(), token.trim()]) {
+        assert.ok(!shown.includes(secret));
+      }
+    }
+    const entries = await readdir(home, {
+      recursive: true,
+      withFileTypes: true,
+    });
+    const files = entries.filter(entry => entry.isFile());
+    assert.ok(files.length > 1);
+    for (const file of files) {
+      const text = await readFile(join(file.parentPath, file.name), 'latin1');
+      assert.ok(!text.includes(code), file.name);
+    }
+
+    const satellite = await start([createClusterModule()]);
+    try {
+      const { nodeId } = satellite.ctx;
+      await waitUntil(async () => {
+        const nodes = await primary.services.nodes.list();
+        return nodes.some(node => node.id === nodeId);
+      });
+    } finally {
+      await satellite.stop();
+    }
+
+    const third = await init();
+    assert.equal(third.code, 1);
+    assert.match(third.stderr, /joins one machine and stops after 24 hours/);
+    assert.match(third.stderr, /already joined, run `init` without `--join`/);
+    const kept = await readFile(tokenFile, 'utf8');
+    assert.equal(kept, token, 'the machine keeps its token');
+    const own = await primary.services.tokens.verify(token.trim());
+    assert.equal(own?.label, 'sat-2', 'and it is the one that joined');
   });
 
   it('refuses tokens without the node role', async () => {

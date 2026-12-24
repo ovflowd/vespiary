@@ -12,8 +12,7 @@ const DETAILS = Object.freeze({
   open: 'New events appear as they happen.',
   connecting:
     'Reconnecting to the event stream. New events appear once it’s back.',
-  offline:
-    'The event stream dropped. Vespiary retries in a few seconds, and nothing new appears until then.',
+  offline: 'Nothing new appears until the event stream is back.',
 });
 
 /**
@@ -44,12 +43,10 @@ export const LiveBadge = ({ state = connection.value, paused, toggle }) => {
       ><//
     >`;
   }
-  const name = `${status} – ${paused ? 'resume' : 'pause'} live updates`;
-  return html`<${Tooltip}
-    content=${paused ? name : 'Pause live updates'}
-    toggleOnClick=${false}
-  >
-    <button type="button" class=${look} aria-label=${name} onClick=${toggle}>
+  const word = paused ? 'Paused' : CONNECTION_TEXT[known];
+  const action = `${word} – ${paused ? 'resume' : 'pause'} live updates`;
+  return html`<${Tooltip} content=${action} toggleOnClick=${false}>
+    <button type="button" class=${look} aria-label=${action} onClick=${toggle}>
       ${text}
     </button>
   <//>`;

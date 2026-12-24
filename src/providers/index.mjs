@@ -1,3 +1,4 @@
+import { registerConformRoute } from './conformance/routes.mjs';
 import { createDetector, registerDetector } from './detector.mjs';
 import { serverUserProblem } from './local/local-fetch.mjs';
 import { createModelManager } from './local/manager.mjs';
@@ -6,6 +7,7 @@ import { registerModelManager } from './local/registry.mjs';
 import { createLoginSessions } from './login-sessions.mjs';
 import { clearStaleLogins, createLoginTerminals } from './login-terminal.mjs';
 import { registerLoginTools } from './login-tools.mjs';
+import { registerLoginSessions } from './primary-logins.mjs';
 import { listProviders } from './registry.mjs';
 import { validateProviderRoles } from './roles.mjs';
 import { registerProviderRoutes } from './routes.mjs';
@@ -22,6 +24,7 @@ import { createAccountTester } from './testers.mjs';
  *   AccountTester,
  *   Detector,
  *   LoginTerminalFactory,
+ *   ProviderAdapter,
  * } from './types.d.ts'
  */
 
@@ -73,6 +76,32 @@ const loginSettings = (ctx, env) => ({
 });
 
 /**
+ * What tests a provider's accounts. A login done since the last look shows up
+ * on the next one, instead of after the detection cache runs out.
+ *
+ * @param {ModuleContext} ctx - This node
+ * @param {ProviderAdapter} adapter - The provider
+ * @param {Detector} detector - The caching detector
+ * @param {{ env?: NodeJS.ProcessEnv, fetch?: typeof fetch }} options - CLI
+ * search path, and how provider APIs are reached
+ * @returns {AccountTester} The tester
+ */
+const accountTester = (ctx, adapter, detector, { env, fetch: fetcher }) => {
+  const test = createAccountTester(adapter, {
+    ...loginSettings(ctx, env),
+    fetch: fetcher,
+  });
+
+  return async (account, credential, stage) => {
+    const result = await test(account, credential, stage);
+
+    detector.invalidate(adapter.id);
+
+    return result;
+  };
+};
+
+/**
  * What a change of the settings must respect: who may run a local model
  * server, and what each provider can do.
  *
@@ -98,7 +127,7 @@ const settingsValidator = ctx => (section, value, all, previous) =>
  */
 export const createProvidersModule = (options = {}) => {
   const detector = createDetector({ env: options.env });
-  /** @type {(() => void)[]} */
+  /** @type {(() => void | Promise<void>)[]} */
   let cleanups = [];
   /** @type {LoginSessions | null} */
   let logins = null;
@@ -144,6 +173,7 @@ export const createProvidersModule = (options = {}) => {
 
       registerDetector(ctx, detector);
       models = startModels(ctx, detector, options.fetch);
+      registerLoginSessions(ctx, loginsFor(ctx));
 
       // Tests bring their own terminals and leave the real tmux alone.
       if (!options.terminals) {
@@ -155,32 +185,22 @@ export const createProvidersModule = (options = {}) => {
       );
 
       for (const adapter of listProviders()) {
-        const test = createAccountTester(adapter, {
-          ...loginSettings(ctx, options.env),
-          fetch: options.fetch,
-        });
-        /** @type {AccountTester} */
-        const tester = async (account, credential, stage) => {
-          const result = await test(account, credential, stage);
-
-          // A login done since the last look shows up on the next one,
-          // instead of after the detection cache runs out.
-          detector.invalidate(adapter.id);
-
-          return result;
-        };
+        const tester = accountTester(ctx, adapter, detector, options);
 
         cleanups.push(services.accounts.registerTester(adapter.id, tester));
       }
     },
 
-    /** Unregisters what `start` registered and ends running sign-ins. */
+    /**
+     * Unregisters what `start` registered and ends running sign-ins and
+     * conformance checks, while the store is still open.
+     */
     async stop() {
       await logins?.stopAll();
       models?.stop();
 
       for (const cleanup of cleanups) {
-        cleanup();
+        await cleanup();
       }
 
       cleanups = [];
@@ -196,6 +216,7 @@ export const createProvidersModule = (options = {}) => {
       registerLoginTools(app, ctx, detector, options.env);
       registerProviderRoutes(app, ctx, detector, loginsFor(ctx));
       registerModelRoutes(app, ctx);
+      cleanups.push(registerConformRoute(app, ctx, detector, options.env));
     },
   };
 };

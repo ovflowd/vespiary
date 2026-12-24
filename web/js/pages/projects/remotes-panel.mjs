@@ -18,7 +18,10 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
+import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { integrationPath } from '../integrations/sections.mjs';
+import { useDropSettings } from '../integrations/settings-form.mjs';
 import { AddButton } from './add-button.mjs';
 import { PinForm } from './pin-form.mjs';
 import { RemoteForm } from './remote-form.mjs';
@@ -98,7 +101,7 @@ const removeRemote = async remote => {
  * how to refresh the list
  * @returns {Markup} The button and dialog
  */
-const PinAction = ({ remote, reload }) => {
+export const PinAction = ({ remote, reload }) => {
   const [pinning, setPinning] = useState(false);
 
   return html`<button
@@ -137,8 +140,18 @@ const PinAction = ({ remote, reload }) => {
  * and a reload
  * @returns {Markup} The buttons
  */
-const RemoteActions = ({ remote, reload }) =>
-  html`<div class="row-actions control-row" data-size="small">
+const RemoteActions = ({ remote, reload }) => {
+  const dropSettings = useDropSettings();
+  /** Removes the remote, unless the user backs out. */
+  const remove = async () => {
+    const removed = await removeRemote(remote);
+    if (removed) {
+      dropSettings(remote.id);
+      await reload();
+    }
+  };
+
+  return html`<div class="row-actions control-row" data-size="small">
     ${remote.kind === 'smb' ? null : html`<${PinAction} remote=${remote} reload=${reload} />`}
     <${ActionButton}
       class="small"
@@ -149,15 +162,11 @@ const RemoteActions = ({ remote, reload }) =>
     <${ActionButton}
       class="small icon danger"
       label=${`Remove ${remote.name}`}
-      onClick=${async () => {
-        const removed = await removeRemote(remote);
-        if (removed) {
-          await reload();
-        }
-      }}
+      onClick=${remove}
       ><${Icon} name="trash"
     /><//>
   </div>`;
+};
 
 /**
  * One remote in the table.
@@ -169,7 +178,7 @@ const RemoteActions = ({ remote, reload }) =>
 const RemoteRow = ({ remote, reload }) =>
   html`<tr>
     <th scope="row">
-      ${remote.name}
+      ${isAdmin() ? html`<a href=${href(integrationPath({ group: 'file', ref: remote.id }))}>${remote.name}</a>` : remote.name}
       <div class="muted small">${kindLabel(remote.kind)}</div>
     </th>
     <td class="small" data-label="Server">
@@ -188,16 +197,22 @@ const RemoteRow = ({ remote, reload }) =>
   </tr>`;
 
 /**
+ * The file remotes, kept fresh.
+ *
+ * @returns {import('../../types.d.ts').Resource<any>} GET /sources/remotes
+ */
+export const useRemotes = () =>
+  useResource(signal => api.get('/sources/remotes', { signal }), [], {
+    events: ['source.updated'],
+  });
+
+/**
  * SFTP servers, SCP servers and Samba shares file projects come from.
  *
  * @returns {Markup} The panel
  */
 export const RemotesPanel = () => {
-  const remotes = useResource(
-    signal => api.get('/sources/remotes', { signal }),
-    [],
-    { events: ['source.updated'] }
-  );
+  const remotes = useRemotes();
   const [adding, setAdding] = useState(false);
   /** @type {any[]} */
   const list = remotes.data?.remotes ?? [];

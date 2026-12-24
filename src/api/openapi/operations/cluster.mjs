@@ -7,6 +7,7 @@ import {
   nodeBody,
   runningBody,
   samplesBody,
+  swapBody,
   usageBody,
   tunnelQuery,
 } from '#cluster/schemas.mjs';
@@ -52,7 +53,7 @@ const CLUSTER = [
     tag: 'Cluster',
     summary: 'Read the cluster',
     description:
-      "The nodes, their health and the leader, with each satellite's tunnel. Each node's `capacity` is the `cluster.capacity` its config sets, or null; `jobCapacity` is the limit it applies (`limit`) and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`), less `runnerSlots`. A satellite reads its own settings and reports this in its heartbeat; from an older one `limit` is null unless its `cluster.capacity` is set.",
+      "The nodes, their health and the leader, with each satellite's tunnel. A satellite that cannot open this node has as `forward` the SSH connection this node holds to it: its `target`, its `state` (`connecting`, `connected` or `down`), `since` when, and as `error` why it is down and what to do about it. Each node's `capacity` is the `cluster.capacity` its config sets, or null; `jobCapacity` is the limit it applies (`limit`) and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`), less `runnerSlots`. A satellite reads its own settings and reports this in its heartbeat; from an older one `limit` is null unless its `cluster.capacity` is set. `build` is a short id of the code a node runs, and `sameBuild` whether it is this node's; both are null for a node that does not report it, such as an older satellite or a member sharing PostgreSQL. Other code is a warning only and never stops leasing. On a satellite, its own node has the rules of its primary as `primaryRules`, in the shape of the settings, or null if it has none, and `stats.rulesProblem` says why it could not apply the last ones.",
     roles: READ,
   },
   {
@@ -62,7 +63,7 @@ const CLUSTER = [
     tag: 'Cluster',
     summary: 'Read this instance',
     description:
-      "Its name, version, node id and mode, whether it leads, and a `node` token's own node.",
+      "Its name, version, build id, node id and mode, whether it leads, and a `node` token's own node.",
     roles: NODE_OR_READ,
   },
   {
@@ -83,9 +84,16 @@ const CLUSTER = [
     tag: 'Cluster',
     summary: 'Read the local tunnel endpoint',
     description:
-      "On a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, `transport: hub` gives the listening state, WebSocket URL, authentication method, connected count, satellites with latency and last reconnect, recent connection events and in-memory traffic since startup for the last hour, day and week. Traffic includes startedAt (Unix ms) for the in-memory tracker. Each traffic window (hour, day, week) includes from (Unix ms) and intervalMs (3 minutes, 1 hour or 6 hours respectively). Each calls (operation) or requests (METHOD /path) row includes series (completion counts from oldest interval to current), lastSeen (Unix ms), bytesIn and bytesOut (associated hub frame bytes including retries), and p50Ms and p95Ms (nearest rank of up to 40 recent durations including waits, null without samples). Window errors include failed and timedOut calls. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
+      "On a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, `transport: hub` gives the listening state, WebSocket URL, authentication method, connected count, satellites with latency, last reconnect and `forward` as in `GET /cluster/status`, recent connection events and in-memory traffic since startup for the last hour, day and week. Traffic includes startedAt (Unix ms) for the in-memory tracker. Each traffic window (hour, day, week) includes from (Unix ms) and intervalMs (3 minutes, 1 hour or 6 hours respectively). Each calls (operation) or requests (METHOD /path) row includes series (completion counts from oldest interval to current), lastSeen (Unix ms), bytesIn and bytesOut (associated hub frame bytes including retries), and p50Ms and p95Ms (nearest rank of up to 40 recent durations including waits, null without samples). Window errors include failed and timedOut calls. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
     roles: ADMIN,
   },
+  protocol('node-token', {
+    id: 'swapJoinCode',
+    summary: "Swap a join code for the node's token",
+    description:
+      'Called with the code from `POST /nodes/join-tokens`. Answers `{ "token": "..." }`, with the same label and the same maker, audited as `token.create` with the caller’s address. The code works until a machine joins, so a lost answer can be asked for again, which ends the token of the swap before. The first join ends the code. Until it joins, the new token ends with the code. For any other `node` token the answer is `{ "token": null }`: the machine keeps the one it has.',
+    body: swapBody,
+  }),
   protocol('join', {
     id: 'joinCluster',
     summary: 'Join as a satellite',
@@ -97,14 +105,14 @@ const CLUSTER = [
     id: 'reportNode',
     summary: "Report a satellite's stats",
     description:
-      'Its host stats, and under `jobCapacity` the job limit it applies, which comes from its own settings.',
+      "Its host stats, under `jobCapacity` the job limit it applies, which comes from its own settings, under `build` the id of the code it runs, under `agentUser` whether it can run Git hooks, under `rulesProblem` why it could not apply this node's rules, or null, and under `logins` the accounts it signed in from this node: each `id`, whether it is `signedIn` there, and as `problem` why it does not follow this node's in everything, or null. The answer carries the rules as `rules`, in the shape of the settings: the command gate, the approval timeout and the job time limit. For each reported account, `accounts.byId` has its label, weight, switch and accepted terms, `deleted`, or null for one this node does not know. `accounts.primary` is the id the node keeps them under.",
     body: nodeBody,
   }),
   protocol('lease', {
     id: 'leaseJob',
     summary: 'Lease a job',
     description:
-      'Answers `{ "job": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends. A retry with the same `requestId` gets the lease the lost answer carried.',
+      'Answers `{ "job": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends, and a node that reported no agent user gets no writing job that runs Git hooks. The project carries the checks and pre-push hooks its jobs run, those from the settings also as `gitRules`, and `rules` are those `reportNode` answers. A retry with the same `requestId` gets the lease the lost answer carried.',
     body: leaseBody,
   }),
   {

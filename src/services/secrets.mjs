@@ -5,6 +5,7 @@ import { secretPaths } from '#config/settings.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { createMask } from '#core/mask.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 import { getAt } from '#core/value-path.mjs';
@@ -19,6 +20,18 @@ import { bindOperations, forUpdate, parseInput, toBuffer } from './utils.mjs';
 /** @typedef {{ table: string, id: string }} SecretUser - A record's row */
 
 const REF_PREFIX = 'secret:';
+
+/** Leaves out what people stored for themselves: owners neither see nor change it. */
+const NOT_PERSONAL =
+  "NOT EXISTS (SELECT 1 FROM git_accounts a WHERE a.person_id IS NOT NULL AND a.secret_ref = 'secret:' || secrets.id)";
+
+/**
+ * Leaves out what people typed and no host confirmed. Whoever can sign in may
+ * store an SSH key or a plain host's token, and a word of their choice would
+ * vanish from the diffs and issues that everybody reads.
+ */
+const CONFIRMED =
+  "NOT EXISTS (SELECT 1 FROM git_accounts a WHERE a.person_id IS NOT NULL AND (a.method = 'ssh' OR a.host_type = 'generic') AND a.secret_ref = 'secret:' || secrets.id)";
 
 /** Tables whose records never share a secret they made. */
 const OWNERS = ['git_accounts', 'git_profiles', 'file_remotes', 'runner_pools'];
@@ -123,10 +136,14 @@ const toMeta = (deps, row, plaintext = decrypt(deps, row)) => ({
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} id - The secret id
+ * @param {string} [only] - A condition it has to meet
  * @returns {Promise<Row>} The row
  */
-const getRow = async ({ store }, id) => {
-  const row = await store.get('SELECT * FROM secrets WHERE id = ?', [id]);
+const getRow = async ({ store }, id, only = 'TRUE') => {
+  const row = await store.get(
+    `SELECT * FROM secrets WHERE id = ? AND ${only}`,
+    [id]
+  );
 
   if (!row) {
     throw notFound(`secret ${id} not found`);
@@ -168,16 +185,28 @@ const create = async (deps, input, origin) => {
 };
 
 /**
- * Reads a secret's metadata.
+ * Reads a secret's metadata. A person's own is not found.
  *
  * @param {ServiceDeps} deps - The store and master key
  * @param {string} id - The secret id
  * @returns {Promise<SecretMeta>} The metadata
  */
 const get = async (deps, id) => {
-  const row = await getRow(deps, id);
+  const row = await getRow(deps, id, NOT_PERSONAL);
 
   return toMeta(deps, row);
+};
+
+/**
+ * Refuses a secret that a person stored for themselves, as one that is not
+ * there, without opening it: a secret of another master key can still go.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The secret id
+ * @returns {Promise<void>}
+ */
+const assertNotPersonal = async (deps, id) => {
+  await getRow(deps, id, NOT_PERSONAL);
 };
 
 /**
@@ -277,14 +306,14 @@ const toRef = async (deps, value, meta = {}) => {
 };
 
 /**
- * Lists every secret's metadata, oldest first.
+ * Lists every secret's metadata but that of people's own, oldest first.
  *
  * @param {ServiceDeps} deps - The store and master key
  * @returns {Promise<SecretMeta[]>} The metadata
  */
 const list = async deps => {
   const rows = await deps.store.all(
-    'SELECT * FROM secrets ORDER BY created_at ASC'
+    `SELECT * FROM secrets WHERE ${NOT_PERSONAL} ORDER BY created_at ASC`
   );
 
   return rows.map(row => toMeta(deps, row));
@@ -445,18 +474,17 @@ const resolve = async (deps, ref) => {
 };
 
 /**
- * Scrub remote data using configured credentials before caching it.
- * @template T
+ * Every stored credential to mask, and the tokens inside those kept as JSON.
+ *
  * @param {ServiceDeps} deps - Encrypted secret storage
- * @param {T} data - Decoded remote record
- * @param {string} activeToken - The current grant, which may be ephemeral
- * @returns {Promise<T>} Sanitized data
+ * @returns {Promise<Set<string>>} The plaintexts
  */
-const scrubWithKnownSecrets = async (deps, data, activeToken) => {
+const storedValues = async deps => {
   const rows = await deps.store.all(
-    'SELECT id, nonce, ciphertext, tag FROM secrets'
+    `SELECT id, nonce, ciphertext, tag FROM secrets WHERE ${CONFIRMED}`
   );
-  const credentials = new Set([activeToken]);
+  /** @type {Set<string>} */
+  const credentials = new Set();
   for (const row of rows) {
     const value = decrypt(deps, row).toString('utf8');
     credentials.add(value);
@@ -473,7 +501,34 @@ const scrubWithKnownSecrets = async (deps, data, activeToken) => {
       }
     }
   }
-  return scrubRecord(data, ...credentials);
+  return credentials;
+};
+
+/**
+ * Scrub remote data using configured credentials before caching it.
+ * @template T
+ * @param {ServiceDeps} deps - Encrypted secret storage
+ * @param {T} data - Decoded remote record
+ * @param {string} activeToken - The current grant, which may be ephemeral
+ * @returns {Promise<T>} Sanitized data
+ */
+const scrubWithKnownSecrets = async (deps, data, activeToken) => {
+  const credentials = await storedValues(deps);
+
+  return scrubRecord(data, activeToken, ...credentials);
+};
+
+/**
+ * Masks stored credentials and known tokens in source code, which
+ * `scrubWithKnownSecrets` would rewrite.
+ *
+ * @param {ServiceDeps} deps - Encrypted secret storage
+ * @returns {Promise<(text: string) => string>} Masks one text
+ */
+const masker = async deps => {
+  const credentials = await storedValues(deps);
+
+  return createMask([...credentials]);
 };
 
 /**
@@ -511,6 +566,7 @@ export const createSecretsService = deps =>
     assertUnowned,
     list,
     get,
+    assertNotPersonal,
     update,
     remove,
     replace,
@@ -519,4 +575,5 @@ export const createSecretsService = deps =>
     resolve,
     opens,
     scrubWithKnownSecrets,
+    masker,
   });

@@ -13,8 +13,7 @@ import { createLogger } from '#core/logger.mjs';
 import { drawQr } from '#core/qr.mjs';
 import { VERSION } from '#core/version.mjs';
 import { createGitModule } from '#git/index.mjs';
-import { appKey } from '#test/app-key.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
+import { ownerSession, startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -58,6 +57,7 @@ const host = createFakeHost({
       interval: 60,
     },
   },
+  'GET https://git.example.com/api/v1/version': { body: { version: '1.24.0' } },
   'POST https://git.example.net/login/device/code': {
     body: {
       device_code: 'dev-odd',
@@ -443,6 +443,65 @@ describe('git routes', () => {
     assert.equal(start.status, 403);
   });
 
+  it('goes on with a sign-in whose person confirmed with the passkey meanwhile', async () => {
+    const olive = await d.services.people.create({
+      name: 'Olive',
+      roles: ['owner'],
+    });
+    const { post, confirm } = await ownerSession(d, olive.id);
+    const other = await ownerSession(d, olive.id);
+    await d.services.settings.update('instance', {
+      publicUrl: 'https://hive.example',
+    });
+    /**
+     * Starts a sign-in.
+     *
+     * @param {string} path - Its route
+     * @param {string} kind - The kind of host
+     * @param {Record<string, unknown>} input - What the host needs
+     */
+    const start = async (path, kind, input) => {
+      const terms = await post('/integrations/terms/challenge', { kind });
+      const { challengeId, termsVersion } = terms.body;
+      const started = await post(path, {
+        accepted: true,
+        challengeId,
+        termsVersion,
+        clientId: 'app',
+        ...input,
+      });
+      assert.ok(started.status < 300, JSON.stringify(started.body));
+
+      return started.body;
+    };
+    const device = await start('/git/device', 'gitlab', {
+      label: 'device',
+      host: 'gitlab.example.com',
+      hostType: 'gitlab',
+    });
+    const { url } = await start('/git/hosts/oauth', 'gitea', {
+      label: 'browser',
+      baseUrl: 'https://git.example.com',
+      selection: { profile: 'read' },
+    });
+    const poll = `/git/device/${device.id}/poll`;
+    const answer = {
+      state: new URL(url).searchParams.get('state'),
+      code: 'provider-code',
+    };
+    await confirm();
+    const foreign = await other.post('/git/hosts/oauth/finish', answer);
+    assert.equal(foreign.status, 404);
+    const foreignPoll = await other.post(poll);
+    assert.equal(foreignPoll.status, 404);
+    const polled = await post(poll);
+    assert.equal(polled.status, 200, JSON.stringify(polled.body));
+    // The fake host gives no token for it, so the sign-in itself was found.
+    const finished = await post('/git/hosts/oauth/finish', answer);
+    assert.match(JSON.stringify(finished.body), /could not complete OAuth/);
+    await d.services.settings.update('instance', { publicUrl: null });
+  });
+
   it("draws a device sign-in's link as a QR code for the one who started it, never cached", async () => {
     const gitlabReview = await acknowledge(d, 'gitlab');
     const started = await call('/git/device', {
@@ -779,7 +838,16 @@ describe('git routes', () => {
       { project: 'web', title: 'sign', prompt: 'x', provider: 'claude' },
       { by: 'test' }
     );
-    const leased = await d.services.queue.lease({ nodeId: 'n_signer' });
+    await d.services.nodes.register({
+      id: 'n_signer',
+      name: 'signer',
+      role: 'satellite',
+      version: '1',
+    });
+    const leased = await d.services.queue.lease({
+      nodeId: 'n_signer',
+      noFileProjects: true,
+    });
     assert.equal(leased?.id, job.id);
     const agent = await d.services.tokens.create({
       label: 'job',

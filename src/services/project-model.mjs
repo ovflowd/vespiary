@@ -10,6 +10,18 @@ import { fromFlag, fromJson } from './utils.mjs';
 /** @import { Project } from './types.d.ts' */
 
 /**
+ * Whether a node pushes the branches of a project's writing jobs. A node that
+ * works for others pushes every Git project's: its clone is its own.
+ *
+ * @param {Pick<Project, 'pushBranches' | 'sourceKind'>} project - The project
+ * @param {string} mode - The node's `cluster.mode`
+ * @returns {boolean} True when it does
+ */
+export const pushesBranches = (project, mode) =>
+  project.pushBranches ||
+  (mode !== 'standalone' && project.sourceKind === 'git');
+
+/**
  * Maps a `projects` row.
  *
  * @param {Row} row - The row

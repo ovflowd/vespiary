@@ -1,150 +1,132 @@
 import { z } from 'zod';
 
+import { grantsOf, isGranted } from '#access/groups.mjs';
+
 import { CHAT_KINDS, PERSON_ACTIONS } from './constants.mjs';
 
-/**
- * @import {
- *   PersonAction,
- *   PersonPermissions,
- *   PersonRole,
- *   PermissionScope,
- * } from './types.d.ts'
- */
-
-/**
- * What each role may do when a person has no permissions of their own. An
- * observer only talks; a member may also ask for work.
- *
- * @type {Record<PersonRole, readonly PersonAction[]>}
- */
-const ROLE_ACTIONS = {
-  owner: PERSON_ACTIONS,
-  approver: PERSON_ACTIONS,
-  member: ['ask', 'request'],
-  observer: ['ask'],
-};
+/** @import { Principal } from '#access/groups.mjs' */
+/** @import { PersonAction, PersonPermissions, PermissionScope } from './types.d.ts' */
 
 const scopeName = z.string().trim().min(1).max(100);
 
 /**
- * A person's own permissions, replacing what their roles give. `null` scopes
- * mean everywhere.
+ * The chats a person is limited to and, with `actions`, permissions of their
+ * own that replace what their roles or groups give. `null` scopes mean
+ * everywhere.
  */
-export const permissionsSchema = z.strictObject({
-  actions: z.array(z.enum(PERSON_ACTIONS)).max(PERSON_ACTIONS.length),
-  projects: z.array(scopeName).max(64).nullable().default(null),
-  chats: z
-    .array(z.enum(CHAT_KINDS))
-    .min(1)
-    .max(CHAT_KINDS.length)
-    .default([...CHAT_KINDS]),
-  channels: z.array(scopeName).max(32).nullable().default(null),
-});
+export const permissionsSchema = z
+  .strictObject({
+    actions: z
+      .array(z.enum(PERSON_ACTIONS))
+      .max(PERSON_ACTIONS.length)
+      .optional(),
+    projects: z.array(scopeName).max(64).nullable().default(null),
+    chats: z
+      .array(z.enum(CHAT_KINDS))
+      .min(1)
+      .max(CHAT_KINDS.length)
+      .default([...CHAT_KINDS]),
+    channels: z.array(scopeName).max(32).nullable().default(null),
+  })
+  .refine(({ actions, projects }) => actions || projects === null, {
+    path: ['projects'],
+    message: 'projects need actions: name them in groups instead',
+  });
 
 /**
- * What a person may do: an owner always everything, anywhere, so nobody locks
- * themselves out; anyone else their own permissions when set, else what their
- * roles give.
+ * What a person may do, their groups added up. `actions` and `projects` are
+ * all of them, which does not mean every action in every project: ask `may`
+ * for that. An owner always everything, anywhere, so nobody locks themselves
+ * out.
  *
- * @param {{ roles: readonly string[], permissions?: PersonPermissions | null }}
- * person - Roles and own permissions
+ * @param {Principal} person - The person
  * @returns {PersonPermissions & { custom: boolean }} The permissions in force,
- * and whether they are the person's own
+ * and whether they are the person's own, from before groups
  */
 export const effectivePermissions = person => {
-  const owner = person.roles.includes('owner');
-
-  if (person.permissions && !owner) {
-    return {
-      actions: PERSON_ACTIONS.filter(action =>
-        person.permissions?.actions.includes(action)
-      ),
-      projects: person.permissions.projects,
-      chats: CHAT_KINDS.filter(kind =>
-        person.permissions?.chats.includes(kind)
-      ),
-      channels: person.permissions.channels,
-      custom: true,
-    };
-  }
-
-  const granted = new Set(
-    person.roles.flatMap(
-      role => ROLE_ACTIONS[/** @type {PersonRole} */ (role)] ?? []
-    )
-  );
+  const groups = grantsOf(person);
+  const limits = person.roles.includes('owner') ? null : person.permissions;
 
   return {
-    actions: PERSON_ACTIONS.filter(action => granted.has(action)),
-    projects: null,
-    chats: [...CHAT_KINDS],
-    channels: null,
-    custom: false,
+    actions: PERSON_ACTIONS.filter(action =>
+      groups.some(({ permissions }) => permissions.includes(action))
+    ),
+    projects: groups.some(({ projects }) => projects === null)
+      ? null
+      : groups.flatMap(({ projects }) => projects ?? []),
+    chats: CHAT_KINDS.filter(kind => limits?.chats.includes(kind) ?? true),
+    channels: limits?.channels ?? null,
+    custom: Boolean(limits) && groups.some(({ group }) => group === null),
   };
 };
-
-/**
- * Tells whether a scope list allows a value; `null` allows everything.
- *
- * @param {string[] | null} allowed - The list, or null for all
- * @param {string[]} names - The value's names (id and name)
- * @returns {boolean} True when allowed
- */
-const inList = (allowed, names) =>
-  allowed === null || names.some(name => allowed.includes(name));
 
 /**
  * Tells whether a person may take an action in a scope. Each scope key is
  * checked only when given; a `project` of `null` is something that belongs to
  * no project, which only a person allowed every project may touch.
  *
- * @param {{ roles: readonly string[], permissions?: PersonPermissions | null }}
- * person - Roles and own permissions
+ * @param {Principal} person - The person
  * @param {PersonAction} action - What they want to do
  * @param {PermissionScope} [scope] - Where
  * @returns {boolean} True when allowed
  */
 export const may = (person, action, scope = {}) => {
-  const granted = effectivePermissions(person);
+  const { chats, channels } = effectivePermissions(person);
 
-  if (!granted.actions.includes(action)) {
-    return false;
-  }
-
-  if (scope.chatKind && !granted.chats.includes(scope.chatKind)) {
-    return false;
-  }
-
-  if (scope.channelId && !inList(granted.channels, [scope.channelId])) {
-    return false;
-  }
-
-  if (scope.project === null) {
-    return granted.projects === null;
-  }
-
-  if (scope.project) {
-    return inList(granted.projects, [scope.project.id, scope.project.name]);
-  }
-
-  return true;
+  return (
+    isGranted(person, action, scope.project) &&
+    (!scope.chatKind || chats.includes(scope.chatKind)) &&
+    (!scope.channelId ||
+      channels === null ||
+      channels.includes(scope.channelId))
+  );
 };
 
 /**
- * Tells whether Vespiary listens to a person in a chat at all.
+ * Tells whether Vespiary listens to a person in a chat at all: never to
+ * somebody in no group.
  *
- * @param {{ roles: readonly string[], permissions?: PersonPermissions | null }}
- * person - Roles and own permissions
+ * @param {Principal} person - The person
  * @param {{ chatKind: 'dm' | 'group', channelId: string }} where - The chat
  * @returns {boolean} True when the chat is in their scope
  */
 export const listensTo = (person, where) => {
-  const granted = effectivePermissions(person);
+  const { chats, channels } = effectivePermissions(person);
 
   return (
-    granted.chats.includes(where.chatKind) &&
-    inList(granted.channels, [where.channelId])
+    grantsOf(person).length > 0 &&
+    chats.includes(where.chatKind) &&
+    (channels === null || channels.includes(where.channelId))
   );
+};
+
+/**
+ * Actions and where they count, in words.
+ *
+ * @param {readonly PersonAction[]} actions - The actions
+ * @param {string[] | null} projects - The projects, or null for all
+ * @returns {string} Such as "ask, request; projects web, api"
+ */
+const describeActions = (actions, projects) =>
+  `${actions.join(', ') || 'nothing'}; ${
+    projects ? `projects ${projects.join(', ') || 'none'}` : 'every project'
+  }`;
+
+/**
+ * The chats somebody is limited to, in words.
+ *
+ * @param {Pick<PersonPermissions, 'chats' | 'channels'>} granted - The limits
+ * @returns {string} Such as "DMs only; channels wa"
+ */
+const describeChats = ({ chats, channels }) => {
+  const kinds =
+    chats.length === CHAT_KINDS.length
+      ? 'DMs and groups'
+      : `${chats[0] === 'dm' ? 'DMs' : 'groups'} only`;
+
+  return channels
+    ? `${kinds}; channels ${channels.join(', ') || 'none'}`
+    : kinds;
 };
 
 /**
@@ -153,18 +135,32 @@ export const listensTo = (person, where) => {
  * @param {PersonPermissions} granted - The permissions
  * @returns {string} Such as "ask, request; projects web, api; dm only"
  */
-export const describePermissions = granted => {
-  const actions = granted.actions.join(', ') || 'nothing';
-  const projects = granted.projects
-    ? `projects ${granted.projects.join(', ') || 'none'}`
-    : 'every project';
-  const chats =
-    granted.chats.length === CHAT_KINDS.length
-      ? 'DMs and groups'
-      : `${granted.chats[0] === 'dm' ? 'DMs' : 'groups'} only`;
-  const channels = granted.channels
-    ? `; channels ${granted.channels.join(', ') || 'none'}`
-    : '';
+export const describePermissions = granted =>
+  `${describeActions(granted.actions, granted.projects)}; ${describeChats(granted)}`;
 
-  return `${actions}; ${projects}; ${chats}${channels}`;
+/**
+ * What a person may do in one line, group by group when the groups are for
+ * some projects: added up, it would claim every action everywhere.
+ *
+ * @param {Principal} person - The person
+ * @returns {string} Such as "ask; every project + approve; projects web; DMs
+ * and groups"
+ */
+export const describeRights = person => {
+  const granted = effectivePermissions(person);
+  const groups = grantsOf(person);
+
+  if (groups.length === 0) {
+    return 'nothing (in no group)';
+  }
+
+  if (groups.every(({ projects }) => projects === null)) {
+    return describePermissions(granted);
+  }
+
+  const parts = groups.map(({ permissions, projects, projectNames }) =>
+    describeActions(permissions, projectNames ?? projects)
+  );
+
+  return `${parts.join(' + ')}; ${describeChats(granted)}`;
 };

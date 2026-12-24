@@ -9,6 +9,7 @@ import {
   SESSION_MAX_AGE_MS,
   USER_AGENT_MAX,
 } from './constants.mjs';
+import { readMemberships } from './memberships.mjs';
 import { bindOperations, fromJson } from './utils.mjs';
 import {
   addCredential,
@@ -46,30 +47,56 @@ import {
 
 const SELECT_SESSIONS =
   'SELECT s.*, c.user_label, c.person_id, p.name AS person_name, p.roles AS person_roles, ' +
-  'p.permissions AS person_permissions FROM web_sessions s ' +
+  'p.permissions AS person_permissions, p.member_of AS person_member_of FROM web_sessions s ' +
   'LEFT JOIN webauthn_credentials c ON c.id = s.credential_id LEFT JOIN people p ON p.id = c.person_id';
 
 /**
  * Maps a `web_sessions` row joined with its credential's label and its
- * person's name, roles and permissions.
+ * person's name and rights.
  *
+ * @param {ServiceDeps} deps - The store, for the groups the person is in
  * @param {Row} row - The row
- * @returns {WebSession} The session
+ * @returns {Promise<WebSession>} The session
  */
-const toSession = row => ({
-  idHash: row.id_hash,
-  credentialId: row.credential_id ?? null,
-  userLabel: row.user_label ?? null,
-  personId: row.person_id ?? null,
-  personName: row.person_name ?? null,
-  personRoles: fromJson(row.person_roles, []),
-  personPermissions: fromJson(row.person_permissions, null),
-  createdAt: Number(row.created_at),
-  expiresAt: Number(row.expires_at),
-  lastSeenAt: Number(row.last_seen_at),
-  ip: row.ip ?? null,
-  userAgent: row.user_agent ?? null,
-});
+const toSession = async ({ store }, row) => {
+  const [personGroups = []] = await readMemberships(store, [
+    {
+      roles: row.person_roles,
+      permissions: row.person_permissions,
+      member_of: row.person_member_of,
+    },
+  ]);
+
+  return {
+    idHash: row.id_hash,
+    credentialId: row.credential_id ?? null,
+    userLabel: row.user_label ?? null,
+    personId: row.person_id ?? null,
+    personName: row.person_name ?? null,
+    personRoles: fromJson(row.person_roles, []),
+    personPermissions: fromJson(row.person_permissions, null),
+    personGroups,
+    createdAt: Number(row.created_at),
+    expiresAt: Number(row.expires_at),
+    lastSeenAt: Number(row.last_seen_at),
+    ip: row.ip ?? null,
+    userAgent: row.user_agent ?? null,
+  };
+};
+
+/**
+ * What stays the same when a confirmation gives a session a new id: the hash
+ * of its first id, which every later id starts with. What a browser began
+ * before the confirmation is kept under it, such as a sign-in at a Git host.
+ *
+ * @param {string} sessionId - The raw session id
+ * @returns {string} The key
+ */
+const keyOf = sessionId => {
+  const [key = '', later] = sessionId.split('.');
+
+  return later === undefined ? hash('sha256', sessionId) : key;
+};
 
 /**
  * Starts a dashboard session; only the SHA-256 of its id is stored.
@@ -104,16 +131,55 @@ const create = async ({ store, clock }, input) => {
 };
 
 /**
+ * Renews a live session after its person confirmed with a passkey: it counts
+ * as signed in now, under a new id. The old id ends at once, or a copy of the
+ * cookie taken long ago would be confirmed too. Only a session of that same
+ * person is renewed.
+ *
+ * @param {ServiceDeps} deps - The store, clock and event bus
+ * @param {string} sessionId - The raw session id
+ * @param {{ personId: string, ttlMs: number }} confirmed - Whose passkey it
+ * was, and the session's lifetime
+ * @returns {Promise<{ sessionId: string, expiresAt: number } | null>} Its new
+ * raw id and expiry, or null when it ended or is somebody else's
+ */
+const confirm = async (deps, sessionId, { personId, ttlMs }) => {
+  const { store, clock, events } = deps;
+  const idHash = hash('sha256', sessionId);
+  const renewedId = `${keyOf(sessionId)}.${randomToken(SESSION_ID_BYTES)}`;
+  const now = clock.now();
+  const expiresAt = now + Math.min(ttlMs, SESSION_MAX_AGE_MS);
+  const renewed = await store.run(
+    `UPDATE web_sessions SET id_hash = ?, created_at = ?, last_seen_at = ?, expires_at = ?
+     WHERE id_hash = ? AND expires_at > ?
+       AND credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)`,
+    [hash('sha256', renewedId), now, now, expiresAt, idHash, now, personId]
+  );
+
+  if (renewed.changes === 0) {
+    return null;
+  }
+
+  // Streams opened with the old id connect again with the new one.
+  events.revoke(`session:${idHash}`);
+
+  return { sessionId: renewedId, expiresAt };
+};
+
+/**
  * Checks a session cookie. A valid session's sliding expiry moves to now +
- * `ttlMs`, never past `SESSION_MAX_AGE_MS` after it was created; an expired
- * session is deleted.
+ * `ttlMs`, never past `SESSION_MAX_AGE_MS` after it was created or last
+ * confirmed; an expired session is deleted.
  *
  * @param {ServiceDeps} deps - The store and clock
  * @param {string} sessionId - The raw session id from the cookie
  * @param {{ ttlMs: number }} options - The sliding lifetime
- * @returns {Promise<WebSession | null>} The session, or null
+ * @returns {Promise<(WebSession & { key: string }) | null>} The session with
+ * what a new id does not change, or null
  */
-const verify = async ({ store, clock }, sessionId, options) => {
+const verify = async (deps, sessionId, options) => {
+  const { store, clock } = deps;
+
   if (!sessionId || sessionId.length > SESSION_ID_MAX_LENGTH) {
     return null;
   }
@@ -135,7 +201,8 @@ const verify = async ({ store, clock }, sessionId, options) => {
     return null;
   }
 
-  const session = toSession(row);
+  const found = await toSession(deps, row);
+  const session = { ...found, key: keyOf(sessionId) };
 
   if (now - session.lastSeenAt < LAST_USED_RESOLUTION_MS) {
     return session;
@@ -163,12 +230,15 @@ const verify = async ({ store, clock }, sessionId, options) => {
  * @returns {Promise<WebSession | null>} The session, or null once it ended
  * or expired
  */
-const lookup = async ({ store, clock }, idHash) => {
+const lookup = async (deps, idHash) => {
+  const { store, clock } = deps;
   const row = await store.get(`${SELECT_SESSIONS} WHERE s.id_hash = ?`, [
     idHash,
   ]);
 
-  return row && Number(row.expires_at) > clock.now() ? toSession(row) : null;
+  return row && Number(row.expires_at) > clock.now()
+    ? toSession(deps, row)
+    : null;
 };
 
 /**
@@ -216,13 +286,14 @@ const revokeAll = async ({ store, events }) => {
  * @param {ServiceDeps} deps - The store and clock
  * @returns {Promise<WebSession[]>} The sessions
  */
-const list = async ({ store, clock }) => {
+const list = async deps => {
+  const { store, clock } = deps;
   const rows = await store.all(
     `${SELECT_SESSIONS} WHERE s.expires_at > ? ORDER BY s.last_seen_at DESC`,
     [clock.now()]
   );
 
-  return rows.map(toSession);
+  return Promise.all(rows.map(row => toSession(deps, row)));
 };
 
 /**
@@ -261,6 +332,7 @@ export const createWebSessionsService = (deps, { people }) =>
     { ...deps, people },
     {
       create,
+      confirm,
       verify,
       lookup,
       revoke,

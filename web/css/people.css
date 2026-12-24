@@ -72,10 +72,15 @@
   width: 4rem;
 }
 .people-table.tokens-table thead th:first-child {
-  width: 30%;
+  width: 22%;
 }
-.tokens-table thead th:nth-child(2) {
-  width: 8rem;
+/* Whose it is and what it allows, counted from the end: one's own list has no
+   column for the first. */
+.tokens-table thead th:nth-last-child(6):not(:first-child) {
+  width: 17%;
+}
+.tokens-table thead th:nth-last-child(5) {
+  width: 22%;
 }
 .audit-list thead th:first-child {
   width: 7.5rem;
@@ -127,19 +132,22 @@
     flex-wrap: wrap;
     gap: 0.25rem 0.5rem;
   }
-  /* Leaves room for the longest role and the button on the same line. */
+  /* Leaves room for the button, or the badge in its place, on the same line. */
   .tokens-table tr > [data-label='Label'] {
-    max-width: calc(100% - 9.5rem);
+    max-width: calc(100% - 6rem);
   }
   .tokens-table tr > [data-label='Actions'] {
     order: 1;
     margin-inline-start: auto;
   }
-  .tokens-table tr > [data-label='Created'] {
+  /* Whose it is and what it allows take a line each. */
+  .tokens-table
+    tr
+    > :is([data-label='Whose'], [data-label='Allows'], [data-label='Created']) {
     order: 2;
     flex: 1 0 100%;
   }
-  .tokens-table tr > :is([data-label='Last used'], [data-label='Expires']) {
+  .tokens-table tr > :is([data-label='Last used'], [data-label='Ends']) {
     order: 3;
   }
   .tokens-table
@@ -147,8 +155,8 @@
     > :is([data-label='Created'], [data-label='Last used'])::before {
     content: attr(data-label) ' ';
   }
-  .tokens-table tr > [data-label='Expires']::before {
-    content: '·\2002 Expires ';
+  .tokens-table tr > [data-label='Ends']::before {
+    content: '·\2002 Ends ';
   }
   .tokens-table [data-label='Created'] > div {
     display: inline;

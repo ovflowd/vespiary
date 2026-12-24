@@ -20,16 +20,21 @@ describe('queueJob', () => {
     )) {
       const text = await readFile(join(folder, file), 'utf8');
       for (const match of text.matchAll(
-        /title: `([^`$]+)\$\{(ref|e\.id|job\.id|job\.parentId)\}`/g
+        /title: `([^`$]+)\$\{(ref|e\.id|job\.id|job\.parentId)(?: \?\? '([^']*)')?\}`/g
       )) {
         titles.push(`${match[1]}${match[2] === 'ref' ? BASE : ID}`);
+        // What the title says without the value, such as for a default branch.
+        if (match[3]) {
+          titles.push(match[1] + match[3]);
+        }
       }
       const choice = /title: \(review \? '([^']+)' : '([^']+)'\) \+ e\.id/.exec(
         text
       );
       titles.push(...(choice?.slice(1).map(start => start + ID) ?? []));
     }
-    assert.equal(titles.length, 8);
+    assert.equal(titles.length, 9);
+    assert.ok(titles.includes('Check the default branch'));
     for (const title of titles) {
       const { name } = queueJob({ title, createdBy: QUEUE }) ?? {};
       // Queued in the name of whoever asked for the fix.

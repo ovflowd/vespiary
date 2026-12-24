@@ -8,7 +8,7 @@ import { limitFor } from './rounds.mjs';
 /** The loop goes on from these by itself. */
 const automatic = ['tie-break', 'triage', 'pending', 'reviewing', 'fixing'];
 export const waiting = [...automatic, 'needs owner', 'needs owner decision'];
-const resumable = ['paused', 'fix failed', 'review cancelled'];
+export const resumable = ['paused', 'fix failed', 'review cancelled'];
 export const activeSeries = [...waiting, ...resumable];
 export const manualReviewStatuses = [
   'stopped',

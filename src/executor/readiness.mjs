@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { unavailable } from '#core/errors.mjs';
+import { hasErrorCode, unavailable } from '#core/errors.mjs';
 import { GIT_DIR } from '#git/constants.mjs';
 
 import { READY_BACKOFF_MAX_TICKS } from './constants.mjs';
@@ -178,6 +178,18 @@ const becomeReady = async runtime => {
 };
 
 /**
+ * Why the executor leases nothing, as doctor shows it: what to do about a
+ * refused node token, else the error's own text.
+ *
+ * @param {unknown} error - What the primary, the queue or the launcher threw
+ * @returns {string} The reason
+ */
+export const notReadyReason = error =>
+  hasErrorCode(error, 'E_UNAUTHENTICATED')
+    ? "the primary refuses this node's token: restart the daemon if `init` ran since it started, else it must join again with a new one (run vespiary nodes add on the primary)"
+    : /** @type {Error} */ (error).message;
+
+/**
  * Tries to get ready, backing off (in poll ticks) while the queue, the primary
  * or the agent launcher is away.
  *
@@ -204,7 +216,7 @@ export const tryReady = async runtime => {
     flags.readyFailures += 1;
     flags.readySkips =
       Math.min(2 ** flags.readyFailures, READY_BACKOFF_MAX_TICKS) - 1;
-    flags.notReady = /** @type {Error} */ (error).message;
+    flags.notReady = notReadyReason(error);
     runtime.log.warn(
       { err: error, failures: flags.readyFailures },
       'executor not ready: no jobs are leased until it is'

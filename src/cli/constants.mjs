@@ -58,6 +58,9 @@ export const DAEMON_START_WAIT_MS = 15_000;
 
 export const DAEMON_POLL_MS = 500;
 
+/** How long `nodes add --ssh` waits for the new node to join. */
+export const NODE_ONLINE_WAIT_MS = 90_000;
+
 /** Timeout of one `/healthz` probe. */
 export const HEALTH_TIMEOUT_MS = 2000;
 

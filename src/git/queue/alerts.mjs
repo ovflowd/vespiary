@@ -146,7 +146,7 @@ async function stoppage(ctx, old, { project, name, base, pauseReason }) {
         level: 'warn',
         kind: 'merge.paused',
         alertTitle: 'Merge queue paused',
-        text: `${name} on ${base} stopped landing work. ${pauseReason}. Fix the branch, then resume the queue`,
+        text: `${name} on ${base} stopped landing work. ${pauseReason}. Fix the cause, then resume the queue`,
         details: { message: pauseReason },
       }
     : {

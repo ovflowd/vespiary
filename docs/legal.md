@@ -42,7 +42,7 @@ version. An owner can choose **Review terms** in notifications. Queued jobs and 
 resume after review. Disabled channels and unused accounts do not generate notices.
 Never let an agent supply consent. The local administrative socket represents the local
 operator and logs the CLI actor. Keep it away from jobs and untrusted users. For named
-personal attribution, use an owner dashboard session. Request a challenge with
+personal attribution, use a dashboard session of your own. Request a challenge with
 `vespiary terms <kind>` or POST `{ "kind": "<kind>" }` to
 `/api/v1/integrations/terms/challenge`. Send its `challengeId`, the reviewed `termsVersion`
 and `accepted: true` together from the same session within ten minutes. Each challenge

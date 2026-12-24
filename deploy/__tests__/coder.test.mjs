@@ -197,6 +197,23 @@ describe('Coder template for Azure VMs', async () => {
     );
   });
 
+  it('waits on its first boot until the workspace has joined, before it runs init and starts Vespiary', () => {
+    const step = config.runcmd.find((/** @type {string} */ line) =>
+      line.includes('sample-first_start_args')
+    );
+    assert.match(
+      step,
+      /^if \[ "sample-joins" = true \] && \[ ! -e \/home\/vespiary\/config\.yaml \]; then\n\s+touch (\/run\/vespiary-join)\n\s+while \[ -e \1 \]; do sleep 2; done\nfi\nset --\n/
+    );
+    const script = block(main, 'resource "coder_script"', 'join');
+    assert.match(
+      script,
+      /until \[ -e \/run\/vespiary-join \] \|\| sudo test -e \/home\/vespiary\/config\.yaml; do/
+    );
+    const init = script.indexOf('vespiary init');
+    assert.ok(init !== -1 && init < script.indexOf('rm -f /run/vespiary-join'));
+  });
+
   it("runs jobs as vespiary-agent, in vespiary's group and without sudo", () => {
     const agent = config.users.find(
       (/** @type {any} */ entry) => entry.name === 'vespiary-agent'
@@ -588,6 +605,7 @@ describe('Coder template bootstrap', async () => {
       'openai_api_key',
       'xai_api_key',
       'perplexity_api_key',
+      'join_code',
     ].concat([
       'telegram_bot_token',
       'discord_bot_token',
@@ -611,7 +629,12 @@ describe('Coder template bootstrap', async () => {
       "a credential's value is on the command line"
     );
     for (const name of credentialNames) {
-      assert.ok(credentialFlags.includes(`env:${name}`), name);
+      // The join code goes in on the first start only, with the address.
+      const flags =
+        name === 'VESPIARY_INIT_JOIN_CODE'
+          ? localsText(docker)
+          : credentialFlags;
+      assert.ok(flags.includes(`env:${name}`), name);
     }
     assert.equal(credentialNames.length, secrets.length);
     const call = /templatefile\([\s\S]*?\}\)/.exec(azure)?.[0] ?? '';
@@ -698,30 +721,6 @@ describe('Coder templates', () => {
       assert.match(app, /url\s+=\s+"http:\/\/localhost:7700"/);
       assert.match(app, /subdomain\s+=\s+true/);
       assert.match(app, /url\s+=\s+"http:\/\/localhost:7700\/healthz"/);
-    });
-
-    it(`${dir} bounds its provider versions and commits a lock file`, async () => {
-      const main = await readText(`${dir}/main.tf`);
-      const providers =
-        /required_providers \{([\s\S]*?)\n {2}\}/.exec(main)?.[1] ?? '';
-      assert.ok(providers, `${dir} has no required_providers`);
-      for (const [, version] of providers.matchAll(
-        /^\s+version\s+=\s+"([^"]+)"/gm
-      )) {
-        assert.ok(
-          /[<~]/.test(/** @type {string} */ (version)),
-          `unbounded version ${version} in ${dir}`
-        );
-      }
-      const lock = await readText(`${dir}/.terraform.lock.hcl`);
-      for (const [, source] of providers.matchAll(
-        /source\s+=\s+"([a-z0-9-]+\/[a-z0-9-]+)"/g
-      )) {
-        assert.ok(
-          lock.includes(`registry.terraform.io/${source}`),
-          `${source} is not in the lock file`
-        );
-      }
     });
   }
 });

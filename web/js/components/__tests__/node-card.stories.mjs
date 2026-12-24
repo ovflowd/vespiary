@@ -6,6 +6,7 @@ import { NodeDialog } from '../../pages/nodes.mjs';
 import { NodeCapabilities } from '../../pages/nodes/capabilities.mjs';
 import { NodeActions } from '../../pages/nodes/node-actions.mjs';
 import { reachBadge } from '../../pages/nodes/reach.mjs';
+import { NodeInfo } from '../../pages/nodes/versions.mjs';
 import { Hosts } from '../../pages/overview.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { ListCard } from '../list-card.mjs';
@@ -60,6 +61,7 @@ const NODES = [
     leader: false,
     capabilities: ['agents'],
     tunnel: { connected: false, version: '0.3.0-rc.3', ops: null },
+    stats: { ...node({}).stats, rulesProblem: null, agentUser: false },
     jobs: [
       {
         id: 'j_1',
@@ -296,6 +298,52 @@ export const AtCapacity = {
   },
 };
 
+/**
+ * Removing a satellite ends its token; a member has none and comes back.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const RemoveNode = {
+  render: () =>
+    html`<div class="grid node-grid">
+      ${['satellite', 'member'].map(
+        role =>
+          html`<section aria-label=${role}>
+            <${NodeActions}
+              node=${node({ id: `n_${role}`, name: role, role, leader: false })}
+              selfId="n_primary"
+              updates=${0}
+              open=${() => {}}
+              reload=${async () => {}}
+            />
+          </section>`
+      )}
+    </div>`,
+  play: async ({ canvas }) => {
+    for (const [role, consequence] of [
+      ['satellite', /needs a new one from Add node to come back/],
+      ['member', /registers itself again the next time it starts/],
+    ]) {
+      const actions = within(
+        canvas.getByRole('region', { name: String(role) })
+      );
+      await userEvent.click(
+        actions.getByRole('button', { name: `Remove ${role}` })
+      );
+      const dialog = await canvas.findByRole('alertdialog', {
+        name: `Remove ${role}?`,
+      });
+      await expect(dialog).toHaveTextContent(consequence);
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Cancel' })
+      );
+      await waitFor(() =>
+        expect(canvas.queryByRole('dialog')).not.toBeInTheDocument()
+      );
+    }
+  },
+};
+
 /** @type {StoryObj<typeof NodeCard>} */
 export const ConnectedTunnel = {
   args: {
@@ -395,6 +443,270 @@ export const Details = {
     for (const box of boxes) {
       await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
     }
+  },
+};
+
+/**
+ * Nodes that cannot open the primary: the primary holds an SSH connection to
+ * them. The card says whether that is down, or only the node is.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const OverSsh = {
+  render: () => {
+    const base = {
+      role: 'satellite',
+      leader: false,
+      address: 'ssh://me@203.0.113.7',
+      stats: { ...node({}).stats, rulesProblem: null },
+    };
+    const forward = {
+      target: 'me@203.0.113.7',
+      state: 'connected',
+      since: Date.now() - 3_600_000,
+      error: null,
+    };
+    const down = { state: 'down', since: null, version: '0.4.0' };
+
+    return html`<div class="grid node-grid">
+      ${[
+        node({
+          ...base,
+          id: 'n_up',
+          name: 'gpu-box',
+          tunnel: { state: 'connected', since: Date.now(), latencyMs: 31 },
+          forward,
+        }),
+        node({
+          ...base,
+          id: 'n_cut',
+          name: 'cloud-1',
+          health: 'stale',
+          lastSeenAt: Date.now() - 12 * 60_000,
+          tunnel: down,
+          forward: {
+            ...forward,
+            state: 'down',
+            error:
+              "The machine refused Vespiary's key. Its line is missing in the authorized_keys file of ubuntu, or sshd does not let ubuntu sign in with a key. If this worked before, add the machine again over SSH.",
+          },
+        }),
+        node({
+          ...base,
+          id: 'n_stopped',
+          name: 'cloud-2',
+          health: 'stale',
+          lastSeenAt: Date.now() - 12 * 60_000,
+          tunnel: down,
+          forward,
+        }),
+      ].map(item => html`<${NodeCard} key=${item.id} node=${item} />`)}
+    </div>`;
+  },
+  play: async ({ canvas }) => {
+    const cut = within(canvas.getByRole('article', { name: 'cloud-1' }));
+    await expect(cut.getByText('SSH connection down')).toHaveTextContent(
+      /refused Vespiary's key/
+    );
+    const stopped = within(canvas.getByRole('article', { name: 'cloud-2' }));
+    await expect(stopped.getByText('Down')).toHaveTextContent(
+      /the problem is on the machine/
+    );
+  },
+};
+
+/**
+ * Same version on every node: only the one that runs other code has the badge,
+ * not the one that does not say.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const OtherBuild = {
+  render: () =>
+    html`<div class="grid node-grid">
+      ${[
+        node({ build: '41ed5e8a7517', sameBuild: true }),
+        node({
+          id: 'n_drifted',
+          name: 'drifted',
+          role: 'satellite',
+          leader: false,
+          build: '0123456789ab',
+          sameBuild: false,
+        }),
+        node({
+          id: 'n_older',
+          name: 'older',
+          role: 'satellite',
+          leader: false,
+          build: null,
+          sameBuild: null,
+        }),
+      ].map(item => html`<${NodeCard} key=${item.id} node=${item} />`)}
+    </div>`,
+  play: async ({ canvas }) => {
+    const badge = canvas.getByText('Other build');
+    await expect(
+      canvas.getByRole('article', { name: 'drifted' })
+    ).toContainElement(badge);
+    await expect(badge).toHaveTextContent(
+      'Runs different code from this node, even if the version is the same.'
+    );
+  },
+};
+
+/** @param {Record<string, unknown>} stats - What a satellite reports */
+const satellite = stats => {
+  const base = node({ role: 'satellite', leader: false });
+
+  return { ...base, stats: { ...base.stats, ...stats } };
+};
+
+/**
+ * Whose rules a satellite's jobs follow: the primary's, only its checks and
+ * hooks on an older version, or none it could apply, and then it takes no
+ * jobs.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const Rules = {
+  render: () =>
+    html`<div class="grid node-grid">
+      ${[
+        {
+          ...satellite({ rulesProblem: null, agentUser: true }),
+          id: 'n_follows',
+          name: 'follows',
+        },
+        {
+          ...satellite({
+            rulesProblem:
+              'security.gate: invalid pattern "(rm" (Unterminated group)',
+            agentUser: false,
+          }),
+          id: 'n_cannot',
+          name: 'cannot',
+        },
+        {
+          ...satellite({
+            rulesProblem: 'This version cannot read them. Update the node.',
+            agentUser: true,
+          }),
+          id: 'n_unreadable',
+          name: 'unreadable',
+        },
+        { ...satellite({}), id: 'n_older', name: 'older' },
+      ].map(item => html`<${NodeCard} key=${item.id} node=${item} />`)}
+    </div>`,
+  play: async ({ canvas }) => {
+    const follows = within(canvas.getByRole('article', { name: 'follows' }));
+    await expect(
+      follows.getByText('Rules').nextElementSibling
+    ).toHaveTextContent('From the primary');
+    await expect(follows.queryByText('Agent user')).not.toBeInTheDocument();
+    const cannot = within(canvas.getByRole('article', { name: 'cannot' }));
+    await expect(cannot.getByRole('alert')).toHaveTextContent(
+      /^Takes no jobs: it cannot apply the primary's rules\. security\.gate/
+    );
+    await expect(
+      cannot.getByText('Agent user').nextElementSibling
+    ).toHaveTextContent('None, so no Git hooks');
+    await expect(
+      canvas.getByText('Checks and Git hooks only')
+    ).toHaveAccessibleDescription(/Update the node\.$/);
+  },
+};
+
+/**
+ * On its own dashboard, a satellite says what its primary sets, which is not
+ * always what holds there.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const RulesOnTheNode = {
+  args: {
+    node: {
+      ...satellite({ rulesProblem: null }),
+      primaryRules: {
+        security: {
+          gate: {
+            enabled: true,
+            extraAsk: [],
+            extraDeny: ['terraform destroy', 'kubectl delete'],
+          },
+        },
+        messaging: { approvals: { timeoutSec: 600 } },
+        swarm: { jobTimeoutMin: 30 },
+      },
+    },
+  },
+  render: args => html`<${NodeCard} ...${args} />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText('From the primary')
+    ).toHaveAccessibleDescription(
+      "The primary sets: jobs stop after 30 minutes, approvals expire after 10 minutes, command gate on, 2 extra gate patterns. Where this node's own settings are stricter, they hold."
+    );
+  },
+};
+
+/**
+ * Its own dashboard also says when the first rules did not apply. The primary
+ * did send some, so nothing tells you to update it.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const RulesProblemOnTheNode = {
+  args: {
+    node: {
+      ...satellite({
+        rulesProblem: 'This version cannot read them. Update the node.',
+      }),
+      primaryRules: null,
+    },
+  },
+  render: args => html`<${NodeCard} ...${args} />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('alert')).toHaveTextContent(
+      "Takes no jobs: it cannot apply the primary's rules. This version cannot read them. Update the node."
+    );
+    await expect(
+      canvas.getByText('Rules').nextElementSibling
+    ).toHaveTextContent('Not applied');
+  },
+};
+
+/**
+ * The Info dialog has the build id under the version.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const BuildInfo = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ nodes: [] });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${NodeInfo}
+      node=${node({
+        build: '0123456789ab',
+        sameBuild: false,
+        tunnel: { state: 'down', since: null, version: '0.4.0' },
+        forward: {
+          target: 'me@203.0.113.7',
+          state: 'down',
+          since: Date.now() - 12 * 60_000,
+          error: 'The machine does not answer the primary.',
+        },
+      })}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText('Build').nextElementSibling
+    ).toHaveTextContent('0123456789ab');
+    await expect(
+      canvas.getByText('Tunnel').nextElementSibling
+    ).toHaveTextContent(/^SSH connection down/);
   },
 };
 

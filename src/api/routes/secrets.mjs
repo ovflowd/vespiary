@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
+import { quoted } from '#access/sensitive.mjs';
+
 import { requireAdmin } from '../auth/guard.mjs';
 import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const createBody = z.strictObject({
@@ -40,6 +43,39 @@ const getSecret = (ctx, request) => {
 };
 
 /**
+ * Storing a secret, which commands and connections then use.
+ *
+ * @param {RouteContext} _ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction} The action
+ */
+const stores = (_ctx, request) => {
+  const { label, kind } = validate(createBody, request.body, 'body');
+
+  return {
+    line: 'commands',
+    sentence: `Store the secret ${quoted(label ?? kind ?? 'without a name')}`,
+  };
+};
+
+/**
+ * Replacing a secret's value.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction>} The action
+ */
+const rotates = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const secret = await ctx.services.secrets.get(id);
+
+  return {
+    line: 'commands',
+    sentence: `Replace the secret ${quoted(secret.label || id)}`,
+  };
+};
+
+/**
  * Encrypts and stores a secret (admin only), answering with its metadata only.
  *
  * @param {RouteContext} ctx - The route context
@@ -72,6 +108,7 @@ const createSecret = async (ctx, request, reply) => {
 const rotateSecret = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const { value } = validate(rotateBody, request.body, 'body');
+  await ctx.services.secrets.assertNotPersonal(id);
   const meta = await ctx.services.secrets.update(id, value);
 
   await audit(ctx.services, request, { action: 'secret.rotate', target: id });
@@ -90,6 +127,7 @@ const rotateSecret = async (ctx, request) => {
 const deleteSecret = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
 
+  await ctx.services.secrets.assertNotPersonal(id);
   await ctx.services.secrets.remove(id);
   await audit(ctx.services, request, { action: 'secret.delete', target: id });
 
@@ -102,11 +140,18 @@ const admin = requireAdmin();
 const ROUTES = [
   { method: 'GET', url: '/secrets', preHandler: admin, handler: listSecrets },
   { method: 'GET', url: '/secrets/:id', preHandler: admin, handler: getSecret },
-  { method: 'POST', url: '/secrets', preHandler: admin, handler: createSecret },
+  {
+    method: 'POST',
+    url: '/secrets',
+    preHandler: admin,
+    sensitive: { lines: ['commands'], action: stores },
+    handler: createSecret,
+  },
   {
     method: 'PUT',
     url: '/secrets/:id',
     preHandler: admin,
+    sensitive: { lines: ['commands'], action: rotates },
     handler: rotateSecret,
   },
   {

@@ -140,10 +140,11 @@ export const readyForUse = async (kv, kind, ref, recordUse = true) => {
  */
 const receiptsStore = ({ clock, tx, store }, kv) => ({
   /** Publish only after the receipt is durable, including settings and CLI reviews.
-   * @param {Receipt} receipt - Verified acceptance
+   * @param {Omit<Receipt, 'challengeId'> & {challengeId?:string}} receipt - Verified acceptance
    * @param {string} ref - Connection id
+   * @param {number} [at] - When it was accepted, if that was on another node
    */
-  record(receipt, ref) {
+  record(receipt, ref, at = clock.now()) {
     return tx.run(async () => {
       const { kind } = receipt;
       const row = await store.get(
@@ -157,7 +158,7 @@ const receiptsStore = ({ clock, tx, store }, kv) => ({
           waiting.version === receipt.version && {
             heldAt: Number(row?.updated_at),
           }),
-        at: clock.now(),
+        at,
       });
       await kv.delete(requested, `${kind}:${ref}`);
       tx.append('integration.terms', null, { kind });

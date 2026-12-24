@@ -111,7 +111,7 @@ function Attempt({ round, next, label, commitRoot, job }) {
       ${
         round.head &&
         html`<span><${ReviewCommit} sha=${round.head} /></span>
-          ${commitRoot && html`<a class="small" href=${commitRoot + round.head}>View diff</a>`}`
+          ${commitRoot && html`<a class="small" href=${commitRoot + round.head}>View commit</a>`}`
       }
       <span class="small muted"
         >${[round.model, round.provider].filter(Boolean).join(' · ')}</span

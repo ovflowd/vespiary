@@ -10,6 +10,7 @@ import {
   GROK_LOGIN_FLOWS,
 } from '../login-flows.mjs';
 import {
+  objection,
   plainText,
   readLoginOutput,
   stripTerminalStrings,
@@ -28,8 +29,19 @@ const [grok] = /** @type {LoginFlow[]} */ (GROK_LOGIN_FLOWS);
 describe('reading sign-in output', () => {
   it('rejects Copilot device links on unrelated subdomains', () => {
     const [flow] = /** @type {LoginFlow[]} */ (COPILOT_LOGIN_FLOWS);
+    const url = 'https://pages.github.com/login/device';
+    assert.equal(readLoginOutput(flow, url).url, null);
+    const answer = /** @type {const} */ ({
+      state: 'waiting_for_user',
+      userCode: null,
+      detail: null,
+    });
+    assert.match(
+      String(objection(flow, { ...answer, url })),
+      /not on github\.com/
+    );
     assert.equal(
-      readLoginOutput(flow, 'https://pages.github.com/login/device').url,
+      objection(flow, { ...answer, url: 'https://github.com/login/device' }),
       null
     );
   });

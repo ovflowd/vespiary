@@ -24,7 +24,7 @@ const pathCell = row =>
   row.oldPath ? `${row.oldPath} -> ${row.path}` : row.path;
 
 /** @type {Column[]} */
-const FILE_COLUMNS = [
+export const FILE_COLUMNS = [
   { key: 'status' },
   { key: 'path', get: pathCell, max: 100 },
   { key: 'lines', get: linesCell, align: 'right' },
@@ -35,6 +35,29 @@ const SKIPPED_COLUMNS = [
   { key: 'not written', from: 'path', max: 80 },
   { key: 'reason' },
 ];
+
+/**
+ * Prints the diff of one file.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {any} diff - The API's answer
+ * @returns {void}
+ */
+export const printDiff = (ctx, diff) => {
+  ctx.out.result(diff, data => {
+    if (data.binary) {
+      ctx.out.info(`${data.path}: binary file`);
+    } else if (data.truncated && !data.patch) {
+      ctx.out.info(`${data.path}: too large to show`);
+    } else {
+      ctx.io.stdout.write(escapeLines(data.patch));
+
+      if (data.truncated) {
+        ctx.out.warn('the diff was cut short');
+      }
+    }
+  });
+};
 
 /**
  * Shows a write back's files, or the diff of one of them.
@@ -65,19 +88,7 @@ const showWrite = async (ctx, id, path) => {
     `/sources/writes/${enc(id)}/diff?path=${enc(path)}`
   );
 
-  ctx.out.result(diff, data => {
-    if (data.binary) {
-      ctx.out.info(`${data.path}: binary file`);
-    } else if (data.truncated && !data.patch) {
-      ctx.out.info(`${data.path}: too large to show`);
-    } else {
-      ctx.io.stdout.write(escapeLines(data.patch));
-
-      if (data.truncated) {
-        ctx.out.warn('the diff was cut short');
-      }
-    }
-  });
+  printDiff(ctx, diff);
 };
 
 /**

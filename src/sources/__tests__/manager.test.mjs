@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import {
@@ -17,6 +17,7 @@ import { createSourceGit } from '../git.mjs';
 import {
   browseRemote,
   pinRemoteKey,
+  projectRemote,
   refreshSnapshot,
   scanRemoteKeys,
 } from '../manager.mjs';
@@ -144,6 +145,42 @@ describe('sources manager', () => {
     const entries = await browseRemote(deps, 'web', 'www');
     assert.deepEqual(entries, [{ name: 'index.html', type: 'file', size: 3 }]);
     await assert.rejects(browseRemote(deps, 'web', '../etc'), /unsafe/);
+  });
+
+  it('never pairs a new password with the server from before', async () => {
+    const project = await t.services.projects.create({
+      name: 'site',
+      sourceKind: 'sftp',
+      remote: 'web',
+      source: 'www',
+    });
+    const get = t.store.get.bind(t.store);
+    const reads = mock.method(
+      t.store,
+      'get',
+      /** @type {typeof get} */ (
+        async (sql, params) => {
+          const row = await get(sql, params);
+          reads.mock.restore();
+          await t.services.fileRemotes.update('web', {
+            host: 'new.example',
+            password: 'for the new server',
+          });
+
+          return row;
+        }
+      )
+    );
+    const { remote, credentials } = await projectRemote(deps, project);
+    assert.deepEqual(
+      [remote.host, credentials],
+      ['files.example', { privateKey: FAKE_PRIVATE_KEY }]
+    );
+    const after = await projectRemote(deps, project);
+    assert.deepEqual(
+      [after.remote.host, after.credentials],
+      ['new.example', { password: 'for the new server' }]
+    );
   });
 
   it('writes a job back only after its approval, and never on a denial', async () => {

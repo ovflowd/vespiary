@@ -96,6 +96,37 @@ before it signs.
 Keep speculative group size at 1, the only supported value. Configured bases
 remain protected from ordinary job pushes even if the queue is off.
 
+### Let agents propose checks
+
+Agents read your instructions, but nothing makes them follow "run `npm test` before every commit".
+A check does, for every agent. So every job that writes code is asked to propose what the
+instructions, a memory, its prompt or a hook configuration ask for with
+[`propose_checks`](mcp.md#approvals). If the project has no checks yet, it proposes the
+repository's own test and lint commands.
+
+You get one [decision](decisions.md) for the project. It shows each command, the setup command if
+the project has none, and where the agent read it. Nothing runs before you answer:
+
+- **Add checks** needs an owner's [passkey](security.md#sensitive-actions) on the dashboard.
+  Vespiary then runs the setup command and the checks once on the base branch. If all pass, it adds
+  them to the checks the project already has. From then on the project has a list of its own, so
+  later changes of the checks for all projects do not reach it. Work in the queue
+  [starts over in its place](#change-the-settings). The setup command becomes the project's
+  own and runs before every job. Reviews use it too, in place of the
+  [install without scripts](design/project-sources.md#security) of `reviewInstall`. If a check
+  fails, cannot run or takes too long, nothing is added, and one alert names it and links to the
+  run. A run that a restart or the network ends early starts again, up to three attempts in all.
+- **No** changes nothing.
+
+Nobody is reminded of the question. It ends after a day, and a later job may then ask again. Once
+you have answered, agents cannot ask about these commands again. There are two exceptions: with
+another setup command if the run failed, and if the run never got to a result, for example because
+somebody cancelled it. You can still add them by hand.
+
+This works for every project whose jobs can write, also with the queue off: jobs run the checks
+before their commit [either way](review-convergence.md#completion-checks-and-moving-bases). A folder
+that is not a Git repository has no such jobs, so nothing is run or added there.
+
 ## Queue and review
 
 [Review autopilot](review-autopilot.md) submits the latest pushed work with the
@@ -104,13 +135,16 @@ review id and exact approved commit. Its read-only reviewer must use the
 the old decision. Only a successful read-only review with an APPROVED verdict for that
 commit qualifies. Owner and triage decisions alone cannot enqueue changes-requested work.
 Integration, checks, signatures and landing authorization still apply.
-Autopilot requests enrollment on the first base by default. To keep it manual, set
-`review.autoQueue` or the project's `mergeQueue.queueReviewedWork` to false, or set
-the lane to manual. For work outside autopilot, legacy manual reviews remain supported.
 
-Choose **Add to merge queue** on the job page, or turn on **Queue reviewed work** at the head of
-the queue to add newly approved work by itself. The first configured base gets it. Agents can use `merge_queue_add` to
-add, reorder or remove work in their project. Removal requires confirmation.
+One switch per project, `mergeQueue.queueReviewedWork`, decides whether approved work joins the
+queue of the first base by itself. **Queue reviewed work** at the head of that queue sets it, and so
+do `vespiary merge-queue automatic` and `vespiary merge-queue manual`. If a project does not set it,
+work that autopilot approved joins, and work from other reviews follows the global default, which is
+off. An older `review.autoQueue: false` keeps the work of autopilot out until you use the switch on
+the queue page or in the CLI, which removes that setting.
+
+Choose **Add to merge queue** on the job page to add work yourself. Agents can use
+`merge_queue_add` to add, reorder or remove work in their project. Removal requires confirmation.
 Use `merge_queue_list` to see queues. Owners can use `merge_queue_manage` for pause, resume, retry
 and revocation from a client on the server, such as `vespiary mcp`. Like the API, it refuses a
 token.
@@ -162,6 +196,11 @@ fix jobs by itself. It also does so when work conflicts after the target moved. 
 History lists the newest departures first. It says whether work landed, was already on
 the target, was replaced or was removed, and an earlier failure moves to the status details.
 Who removed an entry comes from the audit log, so older rows can lack it.
+
+If the queue does not take newly approved work, owners see **Approved, but not queued** with
+the reason on the job page and above the queue. The note goes away when the work is queued, when
+another review of it finishes, when its pull request is merged, or after 30 days. The queue does
+not try again by itself, so choose **Add to merge queue** once the reason is gone.
 
 A newer approval in the same parent chain supersedes the previous job and redirects
 dependencies to its replacement. The old row links to the replacement.
@@ -259,10 +298,11 @@ members before it land. That member returns to the end of the queue with the rea
 alone, where it lands, gets repaired, uses its own retries or fails with its own result. The
 members after it start over without spending retries.
 
-With `pauseOnRedBase`, a failing base pauses the queue with all members still waiting, even if the
-change on it would pass. The queue shows the reason and sends one alert. Fix the branch, then select **Resume**. Without
-it, a failure that the base has too only counts if `allowBaselineFailures` is false. Each
-entry then fails with a reason that names the target.
+With `pauseOnRedBase`, a failing base pauses the queue with all members still waiting. The
+queue shows the reason and sends one alert. Fix the cause, then select **Resume**. Without
+it, a failure that the base has too only counts if `allowBaselineFailures` is false or the
+command could not run. Each entry then fails with a reason that names the target or the
+command.
 
 If a member is removed, replaced or loses its approval, the members before it are tested
 again and the ones after it start over. If something else fails before the push, only the
@@ -282,7 +322,10 @@ vespiary merge-queue settings --project demo '{"gateRepairAttempts":2}'
 
 The agent starts from the failing commit and receives the failed commands and the end of
 their output. It uses the fix model of the project's review settings, or else the model of
-the original job. Other entries keep landing in the meantime. The executor folds the repair
+the original job. Other entries keep landing in the meantime. Before the commit, the repair
+must pass the checks that passed on the target, like any other
+[job](review-convergence.md#completion-checks-and-moving-bases). If it still fails after two
+repair turns, nothing is pushed and the attempt is used. The executor folds the repair
 into a single commit on the tested base with the approved message and author, so the
 failing commit never reaches the target.
 

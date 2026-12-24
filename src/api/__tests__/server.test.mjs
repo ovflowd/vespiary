@@ -161,6 +161,45 @@ describe('API server', () => {
     }
   });
 
+  it('names an orchestrator whose question was not filed, also while its proposal of checks waits', async () => {
+    const { approvals, kv } = d.services;
+    await kv.set('orchestrator', 'unfiledDecision', true);
+    const option = { label: 'No', consequence: 'Nothing changes.' };
+    const card = {
+      title: 'Add checks to demo',
+      context: 'An agent asks.',
+      options: [{ ...option, label: 'Add checks' }, option],
+    };
+    const by = 'token:orchestrator';
+    const status = async () => {
+      const response = await d.adminFetch('/api/v1/status');
+      const body = await expectJson(response, 200);
+      return body.approvals.unfiledDecisions;
+    };
+    const action = {
+      type: /** @type {const} */ ('add_checks'),
+      project: 'p_demo',
+      commands: [['npm', 'test']],
+      source: 'AGENTS.md',
+    };
+    const proposal = await approvals.createDecision(
+      {
+        ...card,
+        options: [{ ...option, label: 'Add checks', action }, option],
+      },
+      { by, proposal: true }
+    );
+    const waiting = await status();
+    assert.deepEqual(waiting, ['main']);
+    const question = await approvals.createDecision(card, { by });
+    const filed = await status();
+    assert.deepEqual(filed, []);
+    for (const { ref } of [proposal, question]) {
+      await approvals.cancel(ref, { by: 'test' });
+    }
+    await kv.delete('orchestrator', 'unfiledDecision');
+  });
+
   it('requires authentication over TCP and rejects bad bearer tokens', async () => {
     const anonymous = await d.httpFetch('/api/v1/status');
     const body = await expectJson(anonymous, 401);
@@ -805,7 +844,7 @@ describe('API server', () => {
 
     const token = await d.adminFetch('/api/v1/tokens', {
       method: 'POST',
-      body: { label: 'once', role: 'agent', ttlSec: 3600 },
+      body: { label: 'once', role: 'observer', ttlSec: 3600 },
     });
     const tokenBody = await expectJson(token, 201);
     assert.equal(token.headers.get('cache-control'), 'no-store');
@@ -834,12 +873,13 @@ describe('API server', () => {
       });
       await expectJson(refused, 403);
     }
-    for (const role of ['agent', 'orchestrator', 'admin', 'admin']) {
-      const issued = await d.adminFetch('/api/v1/tokens', {
-        method: 'POST',
-        body: { role, label: 'cli' },
-      });
-      const { token } = await expectJson(issued, 201);
+    for (const role of /** @type {const} */ ([
+      'agent',
+      'orchestrator',
+      'admin',
+      'admin',
+    ])) {
+      const { token } = await d.services.tokens.create({ role, label: 'cli' });
       const asked = await d.httpFetch(path, {
         token,
         method: 'POST',
@@ -865,12 +905,11 @@ describe('API server', () => {
     assert.equal(audit[0]?.data.selfApproved, undefined);
   });
 
-  it('lets the CLI approve a request from a CLI-created agent token', async () => {
-    const created = await d.adminFetch('/api/v1/tokens', {
-      method: 'POST',
-      body: { label: 'cli worker', role: 'agent' },
+  it('lets the CLI approve a request from an agent token', async () => {
+    const { token } = await d.services.tokens.create({
+      label: 'worker',
+      role: 'agent',
     });
-    const { token } = await expectJson(created, 201);
     const asked = await d.httpFetch('/api/v1/approvals', {
       token,
       method: 'POST',

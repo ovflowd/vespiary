@@ -5,7 +5,7 @@ import { it } from 'node:test';
 import { scrubText as scrubDiagnostic } from '#core/scrub.mjs';
 import { scrubText } from '#services/logs.mjs';
 import { assertLinear } from '#test/scaling.mjs';
-import { redactText } from '#web/lib/redact.mjs';
+import { awaitsCredential, redactText } from '#web/lib/redact.mjs';
 import { transcriptRows } from '#web/lib/transcript.mjs';
 
 import { prettyLogs } from '../transcript.mjs';
@@ -421,6 +421,84 @@ it('marks each character once across nested assignments and escaped quotes', t =
     redactText(`PASSWORD="${fragment.repeat(262_144)}private`),
     'PASSWORD=[redacted]'
   );
+});
+
+it('marks each character once across headers after escaped quotes', t => {
+  const fill = t.mock.method(Uint8Array.prototype, 'fill');
+  const header = '\\"Cookie:';
+  assert.equal(redactText(header.repeat(1024)), `${header}[redacted]`);
+  let writes = 0;
+  for (const call of fill.mock.calls) {
+    const [, start = 0, end = 0] = call.arguments;
+    writes += end - start;
+  }
+  assert.equal(writes, header.length * 1023);
+});
+
+/** @param {string} text - One line */
+const maskLine = text => {
+  redactText(text);
+  redactText(text, { pane: true });
+  awaitsCredential(text);
+};
+
+for (const [label, header, end, word] of [
+  ['escaped quotes', '\\"Cookie:', '', ''],
+  ['both quotes', `\\"Cookie:\\'Authorization:`, '', ''],
+  ['headers before one long word', 'Cookie:', '; ', 'x'.repeat(7)],
+  ['headers in one word', 'Authorization:', ' end', ''],
+]) {
+  it(`masks one very long line of ${label} in linear time`, () => {
+    const [small, large] = [3000, 12_000].map(
+      size => header.repeat(size) + end + word.repeat(size)
+    );
+    assertLinear(
+      () => maskLine(small),
+      () => maskLine(large),
+      label,
+      8
+    );
+  });
+}
+
+it('ends each header at its own quote or cookie pair', () => {
+  for (const [input, expected] of [
+    [
+      `"Cookie: a=b; c=d" 'Cookie: e=f; g=h' end`,
+      `"Cookie: [redacted]" 'Cookie: [redacted]' end`,
+    ],
+    [`"Cookie: a; token=b c" end`, `"Cookie: [redacted]" end`],
+    [`'Cookie: a'Cookie: b c' end`, `'Cookie: [redacted] [redacted]' end`],
+    [`\\"Cookie: a; \\'Cookie: b" c' end`, `\\"Cookie: [redacted]' end`],
+    [`{"Cookie": "a b"} end`, `{"Cookie": [redacted] end`],
+    ['token=Cookie:; a=b end', 'token=[redacted] end'],
+    [
+      'Cookie: a=1; b=2\nCookie: c=3; d=4 end',
+      'Cookie: [redacted]\nCookie: [redacted] end',
+    ],
+  ]) {
+    assert.equal(redactText(input), expected);
+  }
+});
+
+it('expects a credential on the next line only after an unfinished header', () => {
+  for (const [line, expected] of /** @type {const} */ ([
+    ['Authorization: a:b ', true],
+    ['Bearer', true],
+    ['Basic', true],
+    ['Authorization: a b', false],
+    ['Authorization:', false],
+    ['Bearer a', false],
+    ['_Basic', false],
+    ['Authorization: a\rb', false],
+  ])) {
+    assert.equal(awaitsCredential(line), expected, line);
+  }
+});
+
+it('expects no credential after a word too long for the regexp stack', () => {
+  const word = '\u{5b57}'.repeat(10_000_000);
+  assert.equal(awaitsCredential(`Basic ${word}`), false);
 });
 
 it('masks assignment schemes and credentials together in all renderers', () => {

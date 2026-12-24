@@ -52,7 +52,7 @@ export const Offline = {
       canvasElement.querySelector('[role="tooltip"]')
     );
     await waitFor(() => expect(tip).toBeVisible());
-    await expect(tip).toHaveTextContent(/retries in a few seconds/);
+    await expect(tip).toHaveTextContent(/until the event stream is back/);
   },
 };
 

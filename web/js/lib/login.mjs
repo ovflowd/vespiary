@@ -54,3 +54,14 @@ export const canSignIn = account =>
   account.authKind === 'cli_login' ||
   (account.authKind === 'oauth_token' &&
     TOKEN_SIGN_IN_PROVIDERS.includes(account.provider));
+
+/**
+ * Whether an account can be signed in on another node from here: a CLI login
+ * the node's CLI can be guided through. A stored key or token never leaves
+ * this node, and OpenCode has no guided sign-in.
+ *
+ * @param {{ authKind: string, provider: string }} account - The account
+ * @returns {boolean} True when its page lists the other nodes
+ */
+export const signsInOnNodes = account =>
+  account.authKind === 'cli_login' && account.provider !== 'opencode';

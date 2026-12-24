@@ -8,6 +8,7 @@ import {
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { FAILURE_KINDS, RESULT_TEXT_MAX } from '#services/constants.mjs';
+import { forwardTarget } from '#services/forwards.mjs';
 import { sampleSchema } from '#services/samples.mjs';
 import { usageSchema } from '#services/usage.mjs';
 
@@ -30,6 +31,8 @@ export const joinBody = z.strictObject({
     .nullable()
     .optional(),
 });
+
+export const swapBody = z.strictObject({});
 
 export const leaseBody = z.strictObject({
   protocol: z.number().int().positive().optional(),
@@ -126,6 +129,10 @@ export const samplesBody = z.strictObject({
 
 export const nodeBody = z.strictObject({
   stats: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const forwardBody = z.strictObject({
+  forward: forwardTarget.nullable(),
 });
 
 export const tunnelQuery = z.strictObject({

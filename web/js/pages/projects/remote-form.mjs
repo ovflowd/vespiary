@@ -10,7 +10,11 @@ import {
   draftFields,
   useDraftForm,
 } from '../../lib/use-draft-form.mjs';
-import { REMOTE_KINDS, remoteBody } from './sources.mjs';
+import {
+  SettingsForm,
+  useSettingsForm,
+} from '../integrations/settings-form.mjs';
+import { REMOTE_KINDS, remoteBody, remoteChanges } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -52,14 +56,19 @@ const SambaFields = ({ draft, set, errors }) =>
       hint="Signing alone does not hide the traffic. The security docs list it as a loosened default."
     />`;
 
+/** What a credential that is stored already shows in its empty field. */
+const STORED = 'stored (leave empty to keep)';
+
 /**
  * The credential: a private key or a password for SSH, a password for Samba.
+ * A stored one only goes to the server it was entered for.
  *
- * @param {{ draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string> }}
- * props - The draft, its setter factory and inline errors
+ * @param {{ draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string>, stored?: 'key' | 'password' }}
+ * props - The draft, its setter factory, inline errors and which one an
+ * existing remote has
  * @returns {Markup} The fields
  */
-const CredentialFields = ({ draft, set, errors }) =>
+const CredentialFields = ({ draft, set, errors, stored }) =>
   html`${
       draft.kind === 'smb'
         ? null
@@ -71,8 +80,8 @@ const CredentialFields = ({ draft, set, errors }) =>
             rows=${4}
             mono=${true}
             spellcheck=${false}
-            placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-            hint="Stored encrypted and never shown again. Leave it empty to use a password instead."
+            placeholder=${stored === 'key' ? STORED : '-----BEGIN OPENSSH PRIVATE KEY-----'}
+            hint=${`Stored encrypted and never shown again. ${stored ? 'A new host or port needs the key or password again.' : 'Leave it empty to use a password instead.'}`}
             error=${errors.privateKey}
           />`
     }
@@ -81,6 +90,8 @@ const CredentialFields = ({ draft, set, errors }) =>
       type="password"
       value=${draft.password}
       onInput=${set('password')}
+      placeholder=${stored === 'password' ? STORED : undefined}
+      hint=${stored && draft.kind === 'smb' ? 'A new host or port needs it again.' : undefined}
       autocomplete="new-password"
       error=${errors.password}
     />`;
@@ -104,9 +115,11 @@ const ServerFields = ({ draft, set, errors }) =>
       />
       <${TextField}
         label="Port"
+        type="number"
+        min=${1}
+        max=${65_535}
         value=${draft.port}
         onInput=${set('port')}
-        inputmode="numeric"
         placeholder=${draft.kind === 'smb' ? '445' : '22'}
         error=${errors.port}
       />
@@ -131,6 +144,88 @@ const ServerFields = ({ draft, set, errors }) =>
     </div>`;
 
 /**
+ * Says what a save did, and that a server without a pinned host key needs one.
+ *
+ * @param {any} remote - The saved remote
+ * @param {string} [done] - What was done
+ * @returns {void}
+ */
+const announce = (remote, done = 'saved') =>
+  toast(
+    remote.kind === 'smb' || remote.hostKey
+      ? `${remote.name} ${done}.`
+      : `${remote.name} ${done}. Pin its host key before using it.`,
+    'ok'
+  );
+
+/**
+ * What the settings form shows of a remote, and where its credential goes.
+ *
+ * @param {any} remote - The remote
+ * @returns {Record<string, string>} The values
+ */
+const valuesOf = remote => {
+  const port = String(remote.port ?? '');
+  const server = `${remote.host}:${port}`;
+
+  return {
+    kind: remote.kind,
+    host: remote.host,
+    port,
+    user: remote.user,
+    root: remote.root === '.' ? '' : remote.root,
+    share: remote.share ?? '',
+    domain: remote.domain ?? '',
+    protection: remote.protection,
+    privateKey: server,
+    password: server,
+  };
+};
+
+/**
+ * Sends what was edited.
+ *
+ * @param {any} remote - The remote
+ * @param {Record<string, string>} edited - The edited values
+ * @returns {Promise<any>} The changed remote
+ */
+const send = ({ id }, edited) =>
+  api.patch(
+    `/sources/remotes/${encodeURIComponent(id)}`,
+    remoteChanges(edited)
+  );
+
+/**
+ * Changes where a remote points and its credential. Its name and kind stay.
+ *
+ * @param {{ remote: any, reload: () => Promise<void> }} props - The remote,
+ * and a reload
+ * @returns {Markup} The form
+ */
+export const RemoteSettings = ({ remote, reload }) => {
+  const { edits, form } = useSettingsForm({
+    record: remote,
+    valuesOf,
+    send,
+    secrets: ['privateKey', 'password'],
+    onSaved: announce,
+    reload,
+  });
+  const fieldProps = {
+    draft: edits.values,
+    set: edits.set,
+    errors: form.errors,
+    stored: remote.auth,
+  };
+
+  return html`<${SettingsForm} edits=${edits} form=${form}>
+    <${ServerFields} ...${fieldProps} />
+    ${remote.kind === 'smb' ? html`<${SambaFields} ...${fieldProps} />` : null}
+    <${CredentialFields} ...${fieldProps} />
+  <//>`;
+};
+
+/**
  * Adds an SFTP server, SCP server or Samba share. POST /sources/remotes.
  *
  * @param
@@ -151,12 +246,7 @@ export const RemoteForm = ({ onDone, onCancel, kind = 'sftp' }) => {
       if (!remote || edits.isDirty()) {
         return;
       }
-      toast(
-        remote.kind === 'smb'
-          ? `${remote.name} added.`
-          : `${remote.name} added. Pin its host key before using it.`,
-        'ok'
-      );
+      announce(remote, 'added');
       onDone(remote);
     }
   );

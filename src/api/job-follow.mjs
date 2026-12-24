@@ -4,9 +4,9 @@ import { every } from '#core/schedule.mjs';
 import { FINISHED_STATES } from '#services/constants.mjs';
 
 import { accessHolds } from './auth/scope.mjs';
-import { FOLLOW_POLL_MS } from './constants.mjs';
+import { FOLLOW_POLL_MS, LIVE_TAIL_BYTES } from './constants.mjs';
 import { authOf } from './helpers.mjs';
-import { openSse } from './sse.mjs';
+import { liveCall, openSse } from './sse.mjs';
 
 /** @import {FastifyRequest,FastifyReply} from 'fastify' */
 /** @import {JobFileKind} from '#cluster/types.d.ts' */
@@ -36,7 +36,9 @@ export const follow = async (
   const initial = await source.tail(
     tail,
     true,
-    paged ? Number.MAX_SAFE_INTEGER : undefined
+    paged ? Number.MAX_SAFE_INTEGER : undefined,
+    // Only so much may wait for a page there.
+    liveCall.getStore() ? LIVE_TAIL_BYTES : undefined
   );
   const holds = await accessHolds(ctx.services, authOf(request));
   const stream = openSse(request, reply, {

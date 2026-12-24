@@ -1,16 +1,21 @@
 import { z } from 'zod';
 
+import { quoted } from '#access/sensitive.mjs';
 import {
   requireAdmin,
   requireRead,
   requireWholeRead,
 } from '#api/auth/guard.mjs';
-import { authOf, audit, validate } from '#api/helpers.mjs';
+import { authOf, audit, mountRoutes, validate } from '#api/helpers.mjs';
 import { nodeByRef } from '#cluster/node-ref.mjs';
 import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
-import { requireTerms, recordTerms } from '#integrations/terms.mjs';
-import { namespace } from '#services/catalog/index.mjs';
+import {
+  readWithoutTerms,
+  recordTerms,
+  requireTerms,
+} from '#integrations/terms.mjs';
+import { namespace } from '#services/catalog.mjs';
 
 import { searchCatalogue } from './catalogue.mjs';
 import { CATALOGUE_TAGS } from './constants.mjs';
@@ -19,7 +24,8 @@ import { modelRequest, runtimeId } from './protocol.mjs';
 import { modelManagerOf } from './registry.mjs';
 import { LOCAL_RUNTIMES } from './runtimes.mjs';
 
-/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { FitNode, NodeHardware, NodeModels } from './types.d.ts' */
@@ -235,17 +241,19 @@ const nodeModels = async (ctx, node, used) => {
   }
 };
 
-/** Keep only the caller identity while the background download runs.
+/** Keep only the caller identity while the background download runs. No token
+ * starts one: its terms are accepted in person.
  * @param {ModuleContext} ctx - Daemon
  * @param {FastifyRequest} request - Authenticated caller
  * @returns {(pull:import('./types.d.ts').ModelPull)=>Promise<void>} Completion recorder */
 function completion(ctx, request) {
-  const { actor, via } = authOf(request);
+  const { actor, personId, via } = authOf(request);
   return async pull => {
     const { model, runtime, state, startedAt } = pull;
     try {
       await ctx.services.audit.record({
         actor,
+        actorPersonId: personId,
         via,
         action: 'models.finished',
         target: ctx.nodeId,
@@ -308,6 +316,38 @@ const modelAction = async (ctx, request, op) => {
 };
 
 /**
+ * Fetching a model. It brings instructions of its own, like a skill, and
+ * could then be the orchestrator.
+ *
+ * @param {ModuleContext} _ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction} The action
+ */
+const fetchesModel = (_ctx, request) => {
+  const { model } = readWithoutTerms(modelActionBody, request);
+
+  return { line: 'commands', sentence: `Download the model ${quoted(model)}` };
+};
+
+/**
+ * Starts pulling a model on a node, once its terms were reviewed.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<unknown>} The node and the pull (202)
+ */
+const pullModel = async (ctx, request, reply) => {
+  const receipt = await requireTerms(ctx.services, request, '/models/pull');
+  const { node, answer: pull } = await modelAction(ctx, request, 'models.pull');
+
+  await recordTerms(ctx.services, receipt, receipt.kind);
+  reply.status(202);
+
+  return { node, pull };
+};
+
+/**
  * Mounts the model browser's routes: the catalogue with what fits each node,
  * the models each node has with its pulls, and pulling and removing a model
  * on a node, admin only and audited.
@@ -345,23 +385,15 @@ export const registerModelRoutes = (app, ctx) => {
     return { nodes: entries };
   });
 
-  app.post(
-    '/models/pull',
-    { preHandler: requireAdmin() },
-    async (request, reply) => {
-      const receipt = await requireTerms(ctx.services, request, '/models/pull');
-      const { node, answer: pull } = await modelAction(
-        ctx,
-        request,
-        'models.pull'
-      );
-
-      await recordTerms(ctx.services, receipt, receipt.kind);
-      reply.status(202);
-
-      return { node, pull };
-    }
-  );
+  mountRoutes(app, ctx, [
+    {
+      method: 'POST',
+      url: '/models/pull',
+      preHandler: requireAdmin(),
+      sensitive: { lines: ['commands'], action: fetchesModel },
+      handler: pullModel,
+    },
+  ]);
 
   app.post('/models/remove', { preHandler: requireAdmin() }, async request => {
     const { node, answer } = await modelAction(ctx, request, 'models.remove');

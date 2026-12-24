@@ -85,7 +85,7 @@ const refusalOf = ({ personId, onlyProject }, target, people) => {
  * project, so a person who may only ask questions cannot get work queued
  * through the orchestrator, whatever the message says.
  *
- * @param {ToolCall} call - The caller and the services
+ * @param {Pick<ToolCall, 'services'>} call - The services
  * @param {string} requestId - The request the job does
  * @param {string} project - The project, by name or id
  * @returns {Promise<void>}

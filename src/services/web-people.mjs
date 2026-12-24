@@ -1,8 +1,11 @@
 import { conflict, invalid } from '#core/errors.mjs';
 
+import { guardNewPasskey } from './git-personal.mjs';
+import { lockPeople } from './people-checks.mjs';
 import { addCredential } from './web-credentials.mjs';
 import { completeSetup, createInvite } from './web-setup.mjs';
 
+/** @import { GitGone } from './git-personal.mjs' */
 /**
  * @import {
  *   Person,
@@ -44,9 +47,10 @@ const resolvePerson = async ({ people }, target, defaults) => {
  * transaction.
  *
  * @param {WebPeopleDeps} deps - The store, transactor, clock and people
- * @param {{ person: PersonTarget, label?: string, ttlMs?: number }} input
+ * @param {{ person: PersonTarget, label?: string, ttlMs?: number, by?: string | null }} input
  * - Whose passkey it adds (a new person is a `member` unless roles are
- * given), a name to suggest for it, and how long the invite stays valid
+ * given), a name to suggest for it, how long the invite stays valid, and who
+ * makes it: a person, or `cli` on the server
  * @returns
  * {Promise<{ code: string, idHash: string, expiresAt: number, label: string, person: { id: string, name: string }, created: boolean }>}
  * The invite code, shown once, the digest prefix that identifies it, its
@@ -61,6 +65,7 @@ export const inviteFor = (deps, input) =>
       personId: person.id,
       label: input.label,
       ttlMs: input.ttlMs,
+      by: input.by,
     });
 
     return { ...invite, person: { id: person.id, name: person.name }, created };
@@ -113,22 +118,29 @@ export const addFirstPasskey = (deps, input) =>
 
 /**
  * Stores a passkey for a person who exists, from an invite or a signed-in
- * session.
+ * session. One that somebody else gave them costs them their Git accounts.
  *
  * @param {WebPeopleDeps} deps - The store, clock and people
  * @param
- * {{ credential: Omit<Parameters<typeof addCredential>[1], 'personId'>, person: string }}
- * input - The passkey from the ceremony, and the person's id or name
- * @returns {Promise<{ credential: WebAuthnCredential, person: Person }>} The
- * passkey and its person
+ * {{ credential: Omit<Parameters<typeof addCredential>[1], 'personId'>, person: string, by?: string | null }}
+ * input - The passkey from the ceremony, the person's id or name, and who gave
+ * it: a person, or `cli` on the server
+ * @returns {Promise<{ credential: WebAuthnCredential, person: Person, git: GitGone }>}
+ * The passkey, its person, and what went of their Git accounts
  */
 export const addPasskeyFor = (deps, input) =>
   deps.tx.run(async () => {
+    await lockPeople(deps);
     const person = await deps.people.get(input.person);
     const credential = await addCredential(deps, {
       ...input.credential,
       personId: person.id,
     });
+    const git = await guardNewPasskey(deps, {
+      personId: person.id,
+      by: input.by,
+      passkey: credential.userLabel,
+    });
 
-    return { credential, person };
+    return { credential, person, git };
   });

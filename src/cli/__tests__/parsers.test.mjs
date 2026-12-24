@@ -9,7 +9,7 @@ import { fakeSystem } from '#updates/__tests__/fake-system.mjs';
 import { imageCommand } from '#updates/system.mjs';
 
 import { capabilityList } from '../arguments.mjs';
-import { attachArgs } from '../commands/orchestrator.mjs';
+import { attach, attachArgs } from '../commands/orchestrator.mjs';
 import { accountBody } from '../commands/queue-changes.mjs';
 import { actionCell, printItems } from '../commands/updates-items.mjs';
 import { uncheckedNames } from '../commands/updates.mjs';
@@ -315,6 +315,38 @@ describe('orchestrator attach', () => {
         '=vespiary-orchestrator-night',
       ]
     );
+  });
+
+  it('says that a headless orchestrator has no terminal, and what to use instead', async () => {
+    for (const { base, pane, nudge } of [
+      {
+        base: undefined,
+        pane: 'vespiary orchestrator pane',
+        nudge: 'vespiary orchestrator nudge',
+      },
+      {
+        base: '/orchestrators/night',
+        pane: 'vespiary orchestrators pane night',
+        nudge: 'vespiary orchestrators nudge night',
+      },
+    ]) {
+      const client = {
+        target: { kind: 'socket' },
+        get: async () => ({
+          mode: 'headless',
+          attach: { socket: 'vespiary-test', session: 'none' },
+        }),
+      };
+      const ctx = /** @type {any} */ ({
+        io: { interactive: true, env: { PATH: '' } },
+        opts: {},
+        client: async () => client,
+      });
+      await assert.rejects(attach(ctx, base), {
+        code: 'E_CONFLICT',
+        message: `this orchestrator runs headless, so it has no terminal: watch it with \`${pane}\` and write to it with \`${nudge}\``,
+      });
+    }
   });
 });
 

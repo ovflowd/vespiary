@@ -854,7 +854,8 @@ hr {
 }
 .card > :last-child,
 .card > :last-child > p:last-child,
-.empty > p:last-child {
+.empty > p:last-child,
+fieldset > p:last-child {
   margin-bottom: 0;
 }
 .card.flush {
@@ -2188,6 +2189,11 @@ td.actions-cell > .row-actions {
   gap: 0.25rem;
   flex: none;
 }
+.queue-job-meta > .sk-text {
+  align-content: center;
+  width: 7rem;
+  min-height: 1lh;
+}
 .queue-job-relation {
   min-width: 0;
   overflow: hidden;
@@ -2347,6 +2353,13 @@ tbody tr:last-child > :is(td, th) {
 .empty .row {
   justify-content: center;
 }
+.empty > .snippet {
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.75rem auto;
+  text-align: start;
+}
 /* A card stretched to its row that only says it is empty: centre the message
    in it, as beside a taller card. */
 .card:not(:has(> header)):has(> .empty) {
@@ -2446,9 +2459,14 @@ dialog:has(.device-dialog, .device-sign-in) {
 dialog::backdrop {
   background: var(--backdrop);
 }
+/* The name of a hub on its buttons may not fit on one line of a phone. */
+.hub-source > button {
+  white-space: normal;
+}
 dialog > form,
 dialog > .dialog-body {
   display: grid;
+  /* A long value to copy wraps, and does not push its button out. */
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   padding: 1.25rem;
@@ -2668,6 +2686,23 @@ dialog button:not(.icon, .badge, .control-row > *) {
 
 .stacked-table tbody :is(th, td) {
   overflow-wrap: anywhere;
+}
+.task-table .job-title {
+  width: 50%;
+}
+@container (width < 54rem) {
+  .task-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .task-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .task-table .job-title {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
 }
 .calls-table tbody th {
   font-weight: 400;
@@ -4022,6 +4057,10 @@ button.checks-toggle {
   min-width: 0;
   max-width: 100%;
 }
+/* Also below a line too long to have them beside it. */
+.setup-list > .between > .row-actions {
+  margin-inline-start: auto;
+}
 .setup-body .stack > p {
   margin: 0;
 }
@@ -5114,11 +5153,18 @@ td .error {
   .approval-header > :not(.approval-heading, .approval-details) {
     grid-column: 1 / -1;
   }
+  .approval-header > .badge {
+    justify-self: start;
+  }
   .approval-details.small {
     padding-inline: 0.25rem;
   }
   .approval-line {
     font-size: 0.78rem;
+  }
+  .approval-actions .badge {
+    font-size: 0.72rem;
+    padding-inline: 0.35rem;
   }
 }
 .landing-change > p {
@@ -5212,6 +5258,37 @@ td .change-list:not(dialog *) {
   background: var(--surface-2);
 }
 
+/* The commits of a job, each subject beside who wrote it and when. A long
+   list scrolls in a box of its own, so the files stay in reach. */
+.commit-list {
+  position: relative;
+  max-height: 18rem;
+  margin: 0;
+  /* Room for the focus ring of the copy buttons. */
+  padding: 0 0.3rem 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.commit-list > li {
+  flex-wrap: nowrap;
+  padding-block: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.commit-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.commit-subject {
+  flex: 1 0 50%;
+}
+@container page (max-width: 40rem) {
+  .commit-list > li {
+    flex-wrap: wrap;
+  }
+  .commit-subject {
+    flex-basis: 100%;
+  }
+}
+
 /* A write back's changes (components/changes-dialog.mjs): its counts and a
    button in a table cell or an approval, and the dialog with the file tree
    beside the selected file's diff. */
@@ -5266,6 +5343,12 @@ dialog.wide.full {
   min-height: 0;
   padding: 0.75rem;
   overflow-y: auto;
+}
+/* Browsers wrap the body in this box, which has to shrink for it to scroll. */
+.changes-files::details-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 .file-tree {
   margin: 0;
@@ -5489,6 +5572,55 @@ dialog.wide.full {
     height: auto;
   }
   .changes-files > .disclosure-body {
+    max-height: 18rem;
+  }
+}
+/* A skill's files (components/skill-browser.mjs): the same tree above a
+   file's source, or beside it when the page leaves room for both. */
+.skill-browser {
+  container-type: inline-size;
+}
+.skill-files {
+  --files-height: min(40rem, calc(100vh - 12rem));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+.skill-files pre {
+  max-height: var(--files-height);
+}
+.skill-file > :last-child {
+  margin: 0;
+}
+/* Any `pre` wraps by default, which would leave Wrap lines without effect. */
+.skill-file pre:not(.md-wrap) {
+  white-space: pre;
+}
+.skill-files .changes-files > .disclosure-body {
+  max-height: 18rem;
+}
+.skill-files .tree-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@container (min-width: 39rem) {
+  .skill-files {
+    grid-template-columns: 14rem minmax(0, 1fr);
+  }
+  .skill-files .changes-files > .disclosure-body {
+    max-height: var(--files-height);
+  }
+}
+/* On a page the sidebar and the docked chat take their width first, so a wide
+   window can leave no room for both. */
+@container page (max-width: 50rem) {
+  .changes:not(dialog *) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(20rem, 1fr);
+    height: auto;
+  }
+  .changes:not(dialog *) > .changes-files > .disclosure-body {
     max-height: 18rem;
   }
 }
@@ -7080,6 +7212,11 @@ tbody.sk-outgoing {
 .merge-toolbar {
   padding: 0.6rem 0.8rem;
 }
+.merge-lane > .merge-refused > .disclosure-body {
+  margin: 0;
+  padding: 0 0.8rem 0.8rem;
+  background: none;
+}
 .merge-toolbar h2 {
   margin: 0;
   font-size: 1rem;
@@ -7268,13 +7405,16 @@ tbody.sk-outgoing {
   font-weight: normal;
   overflow-wrap: anywhere;
 }
-.console-card > header > .row,
-.console-tools {
+.console-card > header > .row {
   flex-wrap: nowrap;
   gap: 0.125rem;
 }
-.console-font {
+.console-font,
+.console-buttons {
   display: inline-flex;
+}
+.console-buttons {
+  gap: 0.375rem;
 }
 .console-tools button.badge {
   cursor: pointer;
@@ -7572,8 +7712,13 @@ body:has(.console-full) {
   min-width: 0;
 }
 .preference-row > .row {
+  justify-content: flex-end;
   margin-left: auto;
   gap: 0.85rem;
+}
+/* Buttons without a switch stand as close as small ones do elsewhere. */
+.preference-row > .row:not(:has(> .preference-switch)) {
+  gap: 0.375rem;
 }
 button.preference-switch {
   width: 2.6rem;
@@ -7600,6 +7745,10 @@ button.preference-switch[aria-checked='true'] {
 }
 .preference-card .preference-row > svg.icon {
   width: 1.75rem;
+}
+.own-passkeys ul {
+  margin: 0;
+  padding-left: 1.25rem;
 }
 .delivery-status {
   position: sticky;
@@ -9278,4 +9427,26 @@ dialog:is([data-size='xl'], [data-size='fullscreen']):has(
   display: flex;
   width: 100%;
   justify-content: flex-start;
+}
+
+/* The passkey prompt of a sensitive action (components/sudo.mjs): what is
+   about to happen is what the person has to read. */
+.sudo-dialog {
+  width: min(26rem, calc(100vw - 2rem));
+}
+.sudo-dialog p {
+  margin: 0;
+}
+.sudo-action {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sudo-action.headline {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+ul.sudo-action {
+  display: grid;
+  gap: 0.5rem;
+  padding-inline-start: 1.25rem;
 }

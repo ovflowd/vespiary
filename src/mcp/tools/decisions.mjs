@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { fileDecision } from '#git/queue/landing-decision.mjs';
+import { askerOf } from '#api/auth/rights.mjs';
+import { fileDecision } from '#git/landing-decision.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
 import { decisionInput } from '#services/decision-input.mjs';
 
@@ -12,7 +13,7 @@ export const decisionTools = [
     title: 'Request a human decision',
     access: 'orchestrator',
     description:
-      'Use this for every decision a human must make. It files an Approval and wakes you with the chosen label and note. Park that work and continue. Context is Markdown. Set recommendation and default to option labels. Omit default to expire without selecting anything. Actions: extend_review_cap adds one review round, cancel_review stops a review series, cancel cancels a job, set_model changes a queued job’s provider or model, and resume queues a parked job again. reauthorize and accept_terms open human dialogs. A land option must name an exact tested merge queue candidate. Never include credentials.',
+      'Use this for every decision a human must make. It files an Approval and wakes you with the chosen label and note. Park that work and continue. Context is Markdown. Set recommendation and default to option labels. Omit default to expire without selecting anything. Actions: extend_review_cap adds one review round, cancel_review stops a review series, cancel cancels a job, set_model changes a queued job’s provider or model, and resume queues a parked job again. reauthorize and accept_terms open human dialogs. A land option must name an exact tested merge queue candidate. To connect or change a chat channel, use propose_channel instead, and propose_checks to add checks to a project. Never include credentials.',
     input: decisionInput,
     annotations: { destructiveHint: false, openWorldHint: true },
     /** @param args - Decision proposal
@@ -28,7 +29,7 @@ export const decisionTools = [
       }
       const origin = {
         by: call.auth.actor,
-        principal: call.auth.personId ?? call.auth.principal,
+        principal: askerOf(call.auth),
       };
       const approval = await fileDecision(call.ctx, args, origin);
       return result(`Decision ${approval.ref} is waiting in Approvals.`, {

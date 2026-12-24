@@ -4,7 +4,11 @@ import { cutText } from '#core/text.mjs';
 
 import { create } from './approval-create.mjs';
 import { DECISION_KIND } from './constants.mjs';
-import { decisionInput, isReviewAction } from './decision-input.mjs';
+import {
+  decisionInput,
+  isReviewAction,
+  proposalDecision,
+} from './decision-input.mjs';
 import { workRoot } from './decisions.mjs';
 import { forUpdate, parseInput } from './utils.mjs';
 
@@ -88,13 +92,13 @@ const escalationReason = context =>
   cutText(context, 2000, { where: 'the approval has the whole text' });
 
 /** @param {ApprovalsDeps} deps - Approval store
- * @param {import('zod').z.input<typeof decisionInput>} input - Decision, without trusted metadata
+ * @param {import('zod').z.input<typeof proposalDecision>} input - Decision, without trusted metadata
  * @param {DecisionOrigin} origin - Trusted filing context
  * @returns {Promise<Approval>} Recorded decision
  */
 export const createDecision = async (deps, input, origin) => {
   const { title, expires_in, ...detail } = parseInput(
-    decisionInput,
+    origin.proposal ? proposalDecision : decisionInput,
     scrubRecord(input),
     'decision'
   );

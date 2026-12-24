@@ -26,7 +26,8 @@ const HOUR = 3_600_000;
  * in-memory one. People: Alice (owner), Bob (approver), Carol (member), Dave
  * (observer), all on WhatsApp.
  * @param {{ channels?: any[], messaging?: Record<string, unknown>, people?: boolean,
- *   transcriber?: Transcriber }} [options]
+ *   transcriber?: Transcriber, created?: (platform: MemoryPlatform) => void }} [options]
+ *   `created` gets every adapter before the hub starts it.
  */
 export async function createHarness(options = {}) {
   const t = await createTestServices({ approvals: { pollMs: 20 } });
@@ -35,6 +36,7 @@ export async function createHarness(options = {}) {
   /** @param {PlatformOptions} platformOptions */
   const factory = platformOptions => {
     const platform = createMemoryPlatform(platformOptions);
+    options.created?.(platform);
     instances.set(platformOptions.channel.id, platform);
     return platform;
   };

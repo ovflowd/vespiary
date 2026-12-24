@@ -192,18 +192,56 @@ export const storeToken = async (
 };
 
 /**
+ * Writes a finished sign-in to the audit log. A person's own is noted without
+ * its label: nobody learns what somebody else calls theirs.
+ *
+ * @param {Pick<Services, 'audit'>} services - The audit log
+ * @param {DeviceOwner} owner - Who started it
+ * @param {DeviceStart} input - Where they signed in
+ * @param {{ id: string, again: boolean }} account - The account, and whether it
+ * was there before
+ * @returns {Promise<unknown>} Once it is written
+ */
+const recordSignIn = (services, owner, input, { id, again }) => {
+  const { label, host, method = 'oauth', connection, replacement } = input;
+
+  if (owner.personId) {
+    return services.audit.record({
+      actor: owner.actor,
+      actorPersonId: owner.personId,
+      via: 'web',
+      action: again ? 'git.personal.renew' : 'git.personal.connect',
+      target: id,
+      data: { host, method },
+    });
+  }
+
+  return services.audit.record({
+    actor: owner.actor,
+    via: method === 'cli' ? 'cli-login' : 'device-flow',
+    action: saveAction(again, replacement),
+    target: id,
+    data: { label, host, method, capabilities: connection?.selection },
+  });
+};
+
+/**
  * Commit the account, terms and history before retiring an old CLI login.
  *
  * @param {Pick<Services, 'git' | 'kv' | 'terms' | 'audit'>} services - Account services
  * @param {DeviceOwner} owner - Who started the sign-in
  * @param {DeviceStart} input - Sign-in destination
  * @param {{id?:string, expectedDir?:string, secret:string,
- * expiresAt:number|null, state?:import('#src/githosts/types.d.ts').Connection}} login - Verified credentials and prior account
+ * expiresAt:number|null, state?:import('#src/githosts/types.d.ts').Connection,
+ * identity?:import('./host-identity.mjs').Identity}} login - Verified credentials, prior account and, for a person's own, whose they are
  * @returns {Promise<string>} The saved account id
  */
 export const saveSignIn = (services, owner, input, login) =>
   services.kv.transaction(async () => {
-    const { id, expectedDir, secret, expiresAt, state } = login;
+    if (owner.personId) {
+      await services.git.of(owner.personId).assertPasskeysSame(owner.given);
+    }
+    const { id, expectedDir, secret, expiresAt, state, identity } = login;
     const { replacement } = input;
     const { label, host, hostType, method = 'oauth', apiUrl = null } = input;
     let account;
@@ -239,29 +277,25 @@ export const saveSignIn = (services, owner, input, login) =>
     if (owner.receipt) {
       await recordTerms(services, owner.receipt, account.id);
     }
-    await services.audit.record({
-      actor: owner.actor,
-      via: method === 'cli' ? 'cli-login' : 'device-flow',
-      action: saveAction(id, replacement),
-      target: account.id,
-      data: {
-        label,
-        host,
-        method,
-        capabilities: input.connection?.selection,
-      },
+    if (identity) {
+      const { check, emails } = identity;
+      await services.git.recordAccountCheck(account.id, { check, emails });
+    }
+    await recordSignIn(services, owner, input, {
+      id: account.id,
+      again: Boolean(id),
     });
     return account.id;
   });
 
 /**
- * @param {string|undefined} id - The account being signed in again
+ * @param {boolean} again - Whether an account was signed in again
  * @param {unknown} replacement - Managed connection being replaced
  * @returns {string} The audit action
  */
-const saveAction = (id, replacement) => {
+const saveAction = (again, replacement) => {
   if (replacement) {
     return 'git.account.permissions';
   }
-  return id ? 'git.account.update' : 'git.account.create';
+  return again ? 'git.account.update' : 'git.account.create';
 };

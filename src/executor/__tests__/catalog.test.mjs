@@ -5,11 +5,8 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { authorize } from '#mcp/tool-decision.mjs';
-import {
-  changeCatalog,
-  payload,
-  readCatalog,
-} from '#services/catalog/index.mjs';
+import { changeCatalog, payload, readCatalog } from '#services/catalog.mjs';
+import { MAX_OPEN_ASKS } from '#services/constants.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -202,6 +199,26 @@ it('enforces tool overrides and asks the owner once per job or per call', async 
   }
   const cached = await call('write');
   assert.ok(cached);
+  const flood = Array.from({ length: MAX_OPEN_ASKS + 1 }, () => call('send'));
+  // The first answer is the call that nobody is asked about.
+  const refused = await Promise.race(flood);
+  assert.equal(refused, false);
+  await waitUntil(async () => {
+    const rows = await services.approvals.pending();
+    return rows.length === MAX_OPEN_ASKS;
+  });
+  const open = await services.approvals.pending();
+  for (const { id } of open) {
+    await services.approvals.cancel(id, { by: 'cli' });
+  }
+  await Promise.all(flood);
+  // Their places are free again.
+  const next = call('send');
+  await waitUntil(async () => {
+    const [approval] = await services.approvals.pending();
+    return approval && services.approvals.cancel(approval.id, { by: 'cli' });
+  });
+  await next;
   const inherited = toolGate(services, job.id, [
     { server: { ...server, policy: 'deny' }, revision: 'v2' },
   ]);

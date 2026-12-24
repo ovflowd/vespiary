@@ -25,6 +25,11 @@ export const unreachable = (node, selfId, op = null, what = 'this') => {
     return `This node holds no tunnels. Open the primary's dashboard to reach ${node.name}.`;
   }
 
+  // Never seen: it may poll over HTTPS on purpose, so it may not be offline.
+  if (!node.tunnel.connected && node.tunnel.version === null) {
+    return `${node.name} has no tunnel to this node, so it can't be reached from here.`;
+  }
+
   if (!node.tunnel.connected) {
     return `${node.name} is offline because its tunnel to this node is down. You can reach it again once it reconnects.`;
   }

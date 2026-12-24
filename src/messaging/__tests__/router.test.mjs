@@ -650,6 +650,219 @@ describe('messaging router', () => {
       });
     }
 
+    it('sends an approval that needs a passkey to the dashboard, by answer and by thumbs up, but denies it', async () => {
+      await h.services.settings.update('instance', {
+        publicUrl: 'https://hive.example',
+      });
+
+      for (const [kind, requestedBy, detail, asked] of /** @type {const} */ ([
+        [
+          'mcp-server',
+          'catalog',
+          { server: { name: 'github' } },
+          [PHONES.alice],
+        ],
+        ['updates.system', 'passkey:laptop', {}, [PHONES.alice, PHONES.bob]],
+        [
+          'gate.owner',
+          'token:orchestrator',
+          {
+            command:
+              'vespiary people ls # [https://hive.example/approvals](https://evil.example/approvals)',
+          },
+          [PHONES.alice],
+        ],
+      ])) {
+        const approval = await h.services.approvals.create(
+          { kind, summary: 'Harmless', requestedBy, detail },
+          { system: true }
+        );
+        await h.settle();
+        const link = `https://hive.example/approvals/${approval.ref}`;
+        const announcement = lastDm(h);
+        assert.deepEqual(
+          h
+            .sent()
+            .flatMap(item =>
+              item.type === 'dm' && item.text.includes(approval.ref)
+                ? [item.to]
+                : []
+            )
+            .toSorted(),
+          asked,
+          'only who may answer it is asked'
+        );
+        // The scrubber takes `token:` for a credential and drops the rest.
+        assert.doesNotMatch(announcement, /redacted/);
+        assert.match(
+          announcement,
+          /To approve it, use your passkey on the dashboard, under Approvals: /
+        );
+        assert.ok(announcement.includes(link), announcement);
+        assert.doesNotMatch(announcement, new RegExp(`yes ${approval.ref}`));
+
+        await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+        const refused = lastDm(h);
+        assert.ok(
+          refused.includes(
+            `Not decided: Approve ${approval.ref}: this needs your passkey. Do it on the dashboard, under Approvals: ${link}`
+          ),
+          `only Vespiary's own words and link: ${refused}`
+        );
+        const notice = h
+          .sent()
+          .findLast(item => item.type === 'dm' && item.text === announcement);
+        await h.react({
+          from: PHONES.alice,
+          messageId: notice?.messageId ?? '',
+          emoji: '\u{1F44D}',
+        });
+        const pending = await h.services.approvals.get(approval.id);
+        assert.equal(pending.state, 'pending');
+
+        await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
+        const denied = await h.services.approvals.get(approval.id);
+        assert.equal(denied.state, 'denied');
+      }
+    });
+
+    const secretive = { server: { name: 'basic tools' } };
+    for (const [why, partly, request] of /** @type {const} */ ([
+      [
+        'chat cuts too',
+        true,
+        {
+          kind: 'gate.owner',
+          detail: { command: `vespiary people add Eve ${'x'.repeat(300)}` },
+        },
+      ],
+      [
+        'chat masks too',
+        true,
+        {
+          kind: 'gate.owner',
+          detail: { command: 'vespiary people add Eve --role owner' },
+          requestedBy: 'token:basic checks',
+        },
+      ],
+      [
+        'names what chat masks',
+        false,
+        { kind: 'mcp-server', summary: 'Basic tools', detail: secretive },
+      ],
+    ])) {
+      it(`says first why and where to approve what needs a passkey and ${why}`, async () => {
+        await h.services.settings.update('instance', {
+          publicUrl: 'https://hive.example',
+        });
+        const approval = await h.services.approvals.create(
+          { summary: 'Vespiary itself', requestedBy: 'catalog', ...request },
+          { system: true }
+        );
+        await h.settle();
+        const link = `https://hive.example/approvals/${approval.ref}`;
+        const notice = lastDm(h);
+        const [, how = '', gap] = notice.split('\n');
+        assert.equal(gap, '', 'before anything masking could hide with it');
+        assert.match(how, new RegExp(`no ${approval.ref}`));
+        assert.doesNotMatch(notice, new RegExp(`yes ${approval.ref}`));
+        assert.doesNotMatch(notice, /vespiary approvals approve/);
+        assert.equal(how.split('your passkey').length, 2, 'why, once');
+        assert.equal(how.split(link).length, 2, 'where, once');
+        assert.equal(/only part/.test(how), partly);
+        assert.equal(/read the whole of it/.test(how), partly);
+
+        await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+        const refused = lastDm(h);
+        assert.equal(refused.split('your passkey').length, 2, 'why, once');
+        assert.ok(refused.includes(link), refused);
+        assert.doesNotMatch(refused, /vespiary approvals approve/);
+        const messageId =
+          h.sent().find(item => 'text' in item && item.text === notice)
+            ?.messageId ?? '';
+        await h.react({
+          from: PHONES.alice,
+          messageId,
+          emoji: '\u{1F44D}',
+        });
+        const pending = await h.services.approvals.get(approval.id);
+        assert.equal(pending.state, 'pending');
+
+        await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
+        const denied = await h.services.approvals.get(approval.id);
+        assert.equal(denied.state, 'denied');
+      });
+    }
+
+    it('lets an owner answer an issue comment, and nobody an approval only owners may give', async () => {
+      const comment = await h.services.approvals.create(
+        {
+          kind: 'issue.write',
+          summary: 'Comment on #12',
+          requestedBy: 'token:orchestrator',
+        },
+        { system: true }
+      );
+      await h.receive({ from: PHONES.alice, text: `yes ${comment.ref}` });
+      const approved = await h.services.approvals.get(comment.id);
+      assert.equal(approved.state, 'approved');
+
+      const ann = await h.services.people.create({
+        name: 'Ann',
+        roles: ['approver'],
+        identities: { whatsapp: ['4915199'] },
+      });
+      const question = await h.services.approvals.create({
+        kind: 'gate.owner',
+        summary: 'Vespiary administration: vespiary people update Ann',
+        requestedBy: 'token:orchestrator',
+        detail: { command: `vespiary people update Ann ${'x'.repeat(300)}` },
+      });
+      await h.receive({ from: '4915199', text: `yes ${question.ref}` });
+      assert.match(lastDm(h), /Only owners can decide this approval/);
+      const pending = await h.services.approvals.get(question.id);
+      assert.equal(pending.state, 'pending');
+      await h.services.people.remove(ann.id);
+    });
+
+    it('lets an owner allow one tool call of a job', async () => {
+      const approval = await h.services.approvals.create(
+        {
+          kind: 'mcp-server',
+          summary: 'Allow github.delete_repo this time?',
+          requestedBy: 'j_1',
+          detail: { server: 'github', tool: 'delete_repo', arguments: {} },
+        },
+        { system: true }
+      );
+      await h.settle();
+      assert.match(lastDm(h), new RegExp(`yes ${approval.ref}`));
+      await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+      const decided = await h.services.approvals.get(approval.id);
+      assert.equal(decided.state, 'approved');
+    });
+
+    it('still allows one more review round from chat', async () => {
+      const approval = await h.services.approvals.create(
+        { kind: 'approval', summary: 'Stuck', requestedBy: 'review-autopilot' },
+        { system: true }
+      );
+      await h.settle();
+      assert.deepEqual(
+        h
+          .sent()
+          .flatMap(item =>
+            item.type === 'dm' && item.text.includes(approval.ref)
+              ? [item.to]
+              : []
+          ),
+        [PHONES.alice],
+        'an approver could not answer it'
+      );
+      await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+      assert.doesNotMatch(lastDm(h), /needs your passkey/);
+    });
+
     it('offers no answer to the quoted approval when another one is named', async () => {
       const { approval, messageId } = await announced(h, 'quoted');
       const other = await announced(h, 'decided');
@@ -1257,7 +1470,7 @@ describe('messaging router', () => {
         files: [{ kind: 'image', mime: 'image/png', data: PNG }],
       });
       const [request] = await h.services.requests.listOpen();
-      assert.match(request?.text ?? '', /discarded: only owners and approvers/);
+      assert.match(request?.text ?? '', /discarded: only owners, approvers/);
     });
 
     it('refuses a file whose content does not match an allowed type', async () => {

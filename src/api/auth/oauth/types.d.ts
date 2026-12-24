@@ -26,7 +26,7 @@ export interface PendingRequest {
   resource: string;
   role: OAuthRole;
   /** The dashboard session that saw the page; only it may answer. */
-  sessionHash: string;
+  sessionKey: string;
   expiresAt: number;
 }
 

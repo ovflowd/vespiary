@@ -12,7 +12,11 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
-import { humanize, SECTION_DESCRIPTIONS } from '../lib/settings-labels.mjs';
+import {
+  humanize,
+  SECTION_DESCRIPTIONS,
+  SECTION_LINKS,
+} from '../lib/settings-labels.mjs';
 import {
   searchSettings,
   settingPaths,
@@ -42,6 +46,21 @@ const sectionCommands = ({ path, target }) => [
     key => `vespiary config set ${key} <value>`
   ),
 ];
+
+/**
+ * What a section holds, with a link to what it applies to.
+ *
+ * @param {{ section: string }} props - The open section
+ * @returns {Markup} The line under the title
+ */
+const SectionDescription = ({ section }) => {
+  const link = SECTION_LINKS[section];
+
+  return html`<p class="muted">
+    ${SECTION_DESCRIPTIONS[section] ?? ''}${' '}
+    ${link ? html`<a class="nowrap" href=${href(link.path)}>${link.label}</a>` : null}
+  </p>`;
+};
 
 /**
  * The editor of the open section, or a note when there is no such section.
@@ -86,10 +105,7 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
       title=${current === 'mergeQueue' ? 'Merge queue defaults' : humanize(current)}
       actions=${html`<${CliCommands} commands=${sectionCommands(tabs)} />`}
     >
-      <p class="muted">
-        ${SECTION_DESCRIPTIONS[current] ?? ''}
-        ${current === 'cluster' ? html`${' '}<a href=${href('/tunnel')}>View Tunnel</a>` : null}
-      </p>
+      <${SectionDescription} section=${current} />
       ${
         matches && !here && matches.sections.size > 0
           ? html`<${Notice}

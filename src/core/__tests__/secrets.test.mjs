@@ -123,6 +123,16 @@ describe('secrets', () => {
     await assert.rejects(loadMasterKey({ file }), { code: 'E_INVALID' });
   });
 
+  it('names a primary by its master key alone, without revealing the key', () => {
+    const key = Buffer.alloc(32, 1);
+    const { primaryId, keyId } = createSecrets(key);
+    assert.match(primaryId, /^[\w-]{22}$/);
+    assert.equal(createSecrets(key).primaryId, primaryId);
+    assert.notEqual(createSecrets(Buffer.alloc(32, 2)).primaryId, primaryId);
+    const decoded = Buffer.from(primaryId, 'base64url').toString('hex');
+    assert.ok(!decoded.startsWith(keyId), 'nor a plain hash of it');
+  });
+
   it('fingerprints with a key derived from the master key, never a plain hash of the value', () => {
     const one = createSecrets(Buffer.alloc(32, 1));
     const two = createSecrets(Buffer.alloc(32, 2));

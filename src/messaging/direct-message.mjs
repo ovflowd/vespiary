@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 
-import { can, matchesRoles } from '#access/index.mjs';
+import { can, matchesRoles, projectResource } from '#access/index.mjs';
 import { forbidden, hasErrorCode, unavailable } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { listensTo, may } from '#services/permissions.mjs';
@@ -174,6 +174,22 @@ const canReceiveReply = (person, visibility, deferred) => {
 };
 
 /**
+ * Whether a person has what a reply needs in one project it is about. Having
+ * it in another one does not count.
+ * @param {Person} person - Current recipient
+ * @param {import('#services/types.d.ts').NotificationVisibility['requiredPermission']} permission - Required grant
+ * @param {{id:string,name:string}} project - The project
+ */
+const holdsIn = (person, permission, project) => {
+  if (!permission) {
+    return true;
+  }
+  return permission === 'queue'
+    ? may(person, permission, { project })
+    : can(person, permission, projectResource(project));
+};
+
+/**
  * Guard a chat reply at every submission attempt, including adapter retries.
  * @param {HubDeps} deps - Current resources and channel state
  * @param {{ person: Person, runtime: ChannelRuntime, destination: string,
@@ -203,8 +219,12 @@ export const guardReply = (
       }
       const projects = await readableProjects(services.projects, latest);
       for (const id of projectIds) {
-        const exists = await services.projects.find(id, { idOnly: true });
-        if (!exists || !seesProject(projects, id)) {
+        const project = await services.projects.find(id, { idOnly: true });
+        if (
+          !project ||
+          !seesProject(projects, id) ||
+          !holdsIn(latest, visibility.requiredPermission, project)
+        ) {
           return;
         }
       }

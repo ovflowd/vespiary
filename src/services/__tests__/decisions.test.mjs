@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { decisionInput } from '#services/decision-input.mjs';
+import { choiceOf } from '#services/decision-result.mjs';
+import { inboxOf } from '#services/notifications.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -692,4 +694,199 @@ for (const driver of DRIVERS) {
       assert.equal(approved.state, 'approved');
     });
   }
+}
+
+for (const driver of DRIVERS) {
+  for (const change of [false, true]) {
+    it(`needs this owner's own ${change ? 'change to' : 'connection of'} the proposed channel (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      const { approvals, audit, people } = t.services;
+      const person = await people.create({ name: 'Owner', roles: ['owner'] });
+      const other = await people.create({ name: 'Other', roles: ['owner'] });
+      const action = {
+        type: /** @type {const} */ ('connect_channel'),
+        platform: /** @type {const} */ ('telegram'),
+        ...(change && { channel: 'team', current: { commands: true } }),
+        values: { commands: false },
+        reason: 'Fewer interruptions.',
+      };
+      const proposal = {
+        ...input,
+        default: null,
+        options: [{ ...input.options[0], action }, input.options[1]],
+      };
+      /** @param {{ by?: string, target?: string, platform?: string, via?: string, action?: string }} [entry] */
+      const saved = ({
+        by = person.id,
+        target = change ? 'team' : 'phone',
+        platform = 'telegram',
+        via = 'web',
+        action: name = change ? 'update' : 'create',
+      } = {}) =>
+        audit.record({
+          actor: 'person',
+          actorPersonId: by,
+          via,
+          action: `messaging.channel.${name}`,
+          target,
+          data: { platform },
+        });
+
+      await assert.rejects(approvals.createDecision(proposal, origin), {
+        code: 'E_INVALID',
+        message: /action/,
+      });
+      const none = await approvals.pending();
+      assert.deepEqual(none, []);
+
+      await saved();
+      t.clock.advance(1);
+      const filed = await approvals.createDecision(proposal, {
+        ...origin,
+        proposal: true,
+      });
+      const answer = { ...owner, principal: person.id, option: 'Proceed' };
+      for (const via of ['cli', 'telegram:team', 'token', 'socket']) {
+        await assert.rejects(
+          approvals.decide(filed.ref, { ...answer, via }),
+          /in the dashboard/,
+          via
+        );
+      }
+      const approver = await people.create({
+        name: 'Approver',
+        roles: ['approver'],
+      });
+      await assert.rejects(
+        approvals.decide(filed.ref, { ...answer, principal: approver.id }),
+        { code: 'E_FORBIDDEN' }
+      );
+      await saved({ by: other.id });
+      await saved({ via: 'socket' });
+      await saved(change ? { target: 'other' } : { platform: 'discord' });
+      await saved({ action: change ? 'create' : 'update' });
+      await assert.rejects(
+        approvals.decide(filed.ref, answer),
+        /Save the channel in its form first/
+      );
+      const open = await approvals.get(filed.ref);
+      assert.equal(open.state, 'pending');
+
+      await saved();
+      const approved = await approvals.decide(filed.ref, answer);
+      assert.equal(approved.state, 'approved');
+      const [wake, ...rest] = await approvals.decisionAnswers(origin.by);
+      assert.deepEqual([wake?.ref, wake?.choice], [filed.ref, 'Proceed']);
+      assert.deepEqual(rest, []);
+      await approvals.recordDecisionWake(origin.by, [filed.ref]);
+      const again = await approvals.decisionAnswers(origin.by);
+      assert.deepEqual(again, []);
+    });
+  }
+}
+
+for (const driver of DRIVERS) {
+  it(`lets only an owner's fresh passkey add checks, and never nags about them (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { approvals, audit, people } = t.services;
+    const person = await people.create({ name: 'Owner', roles: ['owner'] });
+    const approver = await people.create({
+      name: 'Approver',
+      roles: ['approver'],
+    });
+    const action = {
+      type: /** @type {const} */ ('add_checks'),
+      project: 'p_demo',
+      commands: [['npm', 'test']],
+      source: 'AGENTS.md:12',
+    };
+    const proposal = {
+      ...input,
+      default: null,
+      options: [{ ...input.options[0], action }, input.options[1]],
+    };
+    assert.equal(decisionInput.safeParse(proposal).success, false);
+    await assert.rejects(approvals.createDecision(proposal, origin), {
+      code: 'E_INVALID',
+      message: /action/,
+    });
+    const filed = await approvals.createDecision(proposal, {
+      ...origin,
+      key: 'checks:p_demo',
+      proposal: true,
+    });
+    const other = await approvals.createDecision(input, origin);
+
+    t.clock.advance(5 * 3_600_000);
+    await approvals.expireDue();
+    const reminded = t
+      .eventsOf('approval.requested')
+      .filter(({ data }) => data.reminder)
+      .map(({ data }) => data.ref);
+    assert.deepEqual(reminded, [other.ref]);
+    const overdue = await approvals.staleDecisions();
+    assert.equal(overdue, 1);
+    const inbox = await inboxOf(t.services, person, t.clock.now());
+    assert.deepEqual(
+      new Map(inbox.items.map(({ ref, detail }) => [ref, detail])),
+      new Map([
+        [filed.ref, 'orchestrator.decision'],
+        [other.ref, 'Decision overdue'],
+      ])
+    );
+
+    const answer = {
+      ...owner,
+      principal: person.id,
+      option: 'Proceed',
+      passkeyConfirmed: true,
+    };
+    for (const wrong of [
+      { via: 'cli' },
+      { via: 'telegram:team' },
+      { via: 'token' },
+      { via: 'socket' },
+      { passkeyConfirmed: false },
+      { principal: approver.id },
+    ]) {
+      await assert.rejects(
+        approvals.decide(filed.ref, { ...answer, ...wrong }),
+        { code: 'E_FORBIDDEN' },
+        JSON.stringify(wrong)
+      );
+    }
+    await assert.rejects(
+      approvals.approveSelected(filed.id, 'batch', {
+        by: 'Owner',
+        principal: person.id,
+        via: 'web',
+        roles: ['owner'],
+      }),
+      /explicit option/
+    );
+    const open = await approvals.get(filed.ref);
+    assert.equal(open.state, 'pending');
+    // Also once others than owners may answer decisions.
+    for (const [roles, allowed] of /** @type {const} */ ([
+      [['admin'], false],
+      [['owner'], true],
+    ])) {
+      const choose = () => choiceOf(open, { ...answer, roles: [...roles] });
+      if (allowed) {
+        choose();
+      } else {
+        assert.throws(choose, {
+          code: 'E_FORBIDDEN',
+          message: /Only an owner/,
+        });
+      }
+    }
+
+    const approved = await approvals.decide(filed.ref, answer);
+    assert.equal(approved.detail.confirmed, true);
+    const [entry] = await audit.list({ action: 'decision.answer' });
+    assert.equal(entry?.actorPersonId, person.id);
+    const plain = await approvals.decide(other.ref, answer);
+    assert.equal(plain.detail.confirmed, undefined);
+  });
 }

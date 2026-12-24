@@ -8,7 +8,7 @@ import {
   DISCORD_CANNOT_DM,
   SUBMISSION_TIMEOUT_MS,
 } from '../constants.mjs';
-import { runAfter } from '../utils.mjs';
+import { runAfter, settle } from '../utils.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import {
   describeDiscordUser,
@@ -124,6 +124,8 @@ export class DiscordPlatform extends PlatformBase {
   /** @type {Client | null} */
   #client = null;
   #lifetime = new AbortController();
+  /** @type {Promise<void>} The latest login, over or not */
+  #login = Promise.resolve();
   /** @type {AsyncLocalStorage<NonNullable<DirectMessage['dispatch']>>} */
   #dispatch = new AsyncLocalStorage();
   /** @type {Promise<void>} */
@@ -159,13 +161,14 @@ export class DiscordPlatform extends PlatformBase {
     const client = this.#createClient(this.#library, this.#lifetime.signal);
 
     this.#client = client;
-
-    try {
-      await client.login(this.#token);
-    } catch (error) {
-      this.#fail(loginFailure(error));
-      this.#client = null;
-    }
+    this.#login = settle(
+      () => client.login(this.#token),
+      error => {
+        this.#fail(loginFailure(error));
+        this.#client = null;
+      }
+    );
+    await this.#login;
   }
 
   /**
@@ -178,6 +181,8 @@ export class DiscordPlatform extends PlatformBase {
 
     this.#client = null;
     this.#lifetime.abort(unavailable('Messaging delivery is interrupted'));
+    // A client destroyed halfway through its login connects again.
+    await this.#login;
 
     if (client) {
       await client.destroy();

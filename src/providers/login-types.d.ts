@@ -1,4 +1,6 @@
-import type { AuthKind } from './types.d.ts';
+import type { Account, AccountTestResult } from '#services/types.d.ts';
+
+import type { AuthKind, DetectResult, ProviderAdapter } from './types.d.ts';
 
 /**
  * How a guided sign-in reads the CLI: `device` shows a link and a code and
@@ -129,11 +131,48 @@ export interface LoginSessionView {
   detail: string | null;
 }
 
+/**
+ * The first sign-in of an account a node does not have yet: the account is
+ * stored only once the sign-in worked.
+ */
+export interface FirstLogin {
+  /** Refuses a home that is already there, before the CLI starts */
+  prepare(): Promise<void>;
+  /** Tests the login without a stored account */
+  test(stage?: string): Promise<AccountTestResult>;
+  /** Stores the account */
+  save(): Promise<void>;
+  /** Removes the home of a sign-in that ended any other way */
+  discard(): Promise<void>;
+}
+
+export interface LoginStartOptions {
+  method?: string;
+  owner: LoginOwner;
+  /** The id a primary picked for it; one of its own otherwise */
+  id?: string;
+  first?: FirstLogin;
+}
+
 /** Who started a sign-in; only they may read or drive it. */
 export interface LoginOwner {
   actor: string;
   personId?: string | null;
+  tokenId?: string;
   via: string;
   /** The token or web session, so another session of the same person can't */
   key: string;
+}
+
+/** What tells whether a provider is signed in. */
+export interface LoginOptions {
+  adapter: ProviderAdapter;
+  /** Detection with the CLI's default home */
+  detected: DetectResult;
+  /** Every account; only the provider's enabled ones count */
+  accounts: Account[];
+  /** VESPIARY_HOME, where login accounts keep their homes */
+  home: string;
+  /** Detects again with an account's credential variables added */
+  detectWith: (env: Record<string, string>) => Promise<DetectResult>;
 }

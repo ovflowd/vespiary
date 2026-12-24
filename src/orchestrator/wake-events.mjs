@@ -6,8 +6,7 @@ import { blameTurn } from './account.mjs';
 import { RESUME_REASONS } from './constants.mjs';
 import { detectHeadlessDecision, recordAnswers } from './decisions.mjs';
 import { evaluateGuard, holdsWakes } from './guard.mjs';
-import { wakePrompt } from './headless.mjs';
-import { nudgeLine, withRequestWake } from './messages.mjs';
+import { nudgeLine, wakePrompt, withRequestWake } from './messages.mjs';
 import { resumePromptFor } from './resume.mjs';
 import { dropPause } from './usage-pause.mjs';
 import {

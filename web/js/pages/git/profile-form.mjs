@@ -149,7 +149,7 @@ const KeyFields = ({ draft, set }) => {
             mono=${true}
             value=${draft.privateKey}
             onInput=${set('privateKey')}
-            hint="Stored encrypted. Jobs never see it. They ask the daemon for signatures."
+            hint="Stored encrypted. Jobs never see it."
           />`
     }`;
 };

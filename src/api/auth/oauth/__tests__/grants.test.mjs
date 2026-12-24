@@ -168,7 +168,7 @@ for (const driver of DRIVERS) {
     /**
      * The roles of the client's access tokens that still work.
      *
-     * @returns {Promise<string[]>} The roles
+     * @returns {Promise<(string | null)[]>} The roles
      */
     const liveRoles = async () => {
       const tokens = await t.services.tokens.list();

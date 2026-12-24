@@ -16,6 +16,12 @@ for (const provider of /** @type {const} */ (['codex', 'claude'])) {
     await using primary = await createTestServices();
     await using satellite = await createTestServices();
     await createProject(primary.services);
+    await primary.services.nodes.register({
+      id: 'sat',
+      name: 'sat',
+      role: 'satellite',
+      version: '1',
+    });
     const input = /** @type {const} */ ({
       provider,
       label: 'legacy',
@@ -139,6 +145,12 @@ it('leases a failover pin only to a satellite with a usable managed account', as
   await using primary = await createTestServices();
   await using satellite = await createTestServices();
   await createProject(primary.services);
+  await primary.services.nodes.register({
+    id: 'sat',
+    name: 'sat',
+    role: 'satellite',
+    version: '1',
+  });
   const input = /** @type {const} */ ({
     provider: 'claude',
     label: 'team',

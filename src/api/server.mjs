@@ -7,26 +7,38 @@ import { VespiaryError } from '#core/errors.mjs';
 import { formatHost } from '#core/net.mjs';
 
 import { registerCompression } from './compression.mjs';
-import { BODY_LIMIT } from './constants.mjs';
+import { BODY_LIMIT, LIVE_PATH } from './constants.mjs';
 import {
   registerGuards,
   registerProbes,
   registerRequestHooks,
   registerSecurity,
 } from './hooks.mjs';
+import { createLiveHub } from './live.mjs';
 import { registerCoreRoutes } from './routes/index.mjs';
 import { createSocketServer } from './socket.mjs';
+import { refuseUpgrade } from './upgrade.mjs';
 
 /**
  * @import {
  *   FastifyBaseLogger,
  *   FastifyInstance,
  *   FastifyListenOptions,
+ *   RouteOptions,
  * } from 'fastify'
  */
-/** @import { RequestListener, Server } from 'node:http' */
+/** @import { IncomingMessage, RequestListener, Server } from 'node:http' */
+/** @import { Socket } from 'node:net' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
-/** @import { ApiServer, RouteEntry, SseStream } from './types.d.ts' */
+/**
+ * @import {
+ *   ApiServer,
+ *   LiveHub,
+ *   RouteEntry,
+ *   SseStream,
+ *   UpgradeHandler,
+ * } from './types.d.ts'
+ */
 
 /**
  * Mounts the core routes and every module's routes.
@@ -51,6 +63,84 @@ const registerRoutes = async (app, { ctx, modules, streams }) => {
   for (const module of modules) {
     await module.rootRoutes?.(app, ctx);
   }
+};
+
+/**
+ * The exact path a request names, without its query.
+ *
+ * @param {IncomingMessage} req - The request
+ * @returns {string} The path
+ */
+const pathOf = req => req.url?.split('?', 1)[0] ?? '';
+
+/**
+ * Whether a request with an `Upgrade` header is one here. A satellite takes
+ * only the ones it knows and answers the rest as plain requests.
+ *
+ * @param {ModuleContext['config']} config - The bootstrap configuration
+ * @param {Map<string, UpgradeHandler>} upgrades - The handlers by exact path
+ * @returns {(req: IncomingMessage) => boolean} The check, false to answer the
+ * request normally
+ */
+const takesUpgrade = (config, upgrades) => req =>
+  config.cluster.mode !== 'satellite' || upgrades.has(pathOf(req));
+
+/**
+ * Hands each upgrade to who registered its path, and refuses any other.
+ *
+ * @param {Map<string, UpgradeHandler>} upgrades - The handlers by exact path
+ * @returns {UpgradeHandler} The server's `upgrade` listener
+ */
+const routeUpgrades = upgrades => (req, socket, head) => {
+  // Node takes its own listener off with the upgrade, and an error nobody
+  // listens for ends the daemon.
+  socket.on('error', () => socket.destroy());
+
+  const handle = upgrades.get(pathOf(req));
+
+  if (handle) {
+    handle(req, socket, head);
+  } else {
+    refuseUpgrade(socket, 404);
+  }
+};
+
+/**
+ * How a module lets one other machine in, over a unix socket of its own.
+ *
+ * @param {() => RequestListener} handler - Fastify's request handler
+ * @param {Map<string, UpgradeHandler>} upgrades - The handlers by exact path
+ * @returns {FastifyInstance['openEntrance']} Opens such a socket
+ */
+const entranceOpener = (handler, upgrades) => async (path, name) => {
+  const machine = { name, onUpgrade: routeUpgrades(upgrades) };
+  const entrance = createSocketServer({ path, handler, machine });
+
+  await entrance.listen();
+
+  return entrance;
+};
+
+/**
+ * Accepts upgrades on the TCP listener: the dashboard's socket here, and what
+ * a module adds to `app.upgrades`. The entrances of other machines take the
+ * same.
+ *
+ * @param {FastifyInstance} app - The Fastify instance
+ * @param {ModuleContext} ctx - The module context
+ * @param {{ upgrades: Map<string, UpgradeHandler>, handler: () => RequestListener }}
+ * server - The handlers by exact path, and Fastify's request handler
+ * @returns {LiveHub} The dashboard's sockets
+ */
+const mountUpgrades = (app, ctx, { upgrades, handler }) => {
+  const live = createLiveHub(app, ctx);
+
+  app.decorate('upgrades', upgrades);
+  app.decorate('openEntrance', entranceOpener(handler, upgrades));
+  app.server.on('upgrade', routeUpgrades(upgrades));
+  upgrades.set(LIVE_PATH, live.handleUpgrade);
+
+  return live;
 };
 
 /**
@@ -135,6 +225,38 @@ const listenInherited = async (app, listen, fd) => {
 };
 
 /**
+ * What is kept of a route: its methods, its path and the lines of the list
+ * of sensitive actions it names.
+ *
+ * @param {RouteOptions} route - The route, as Fastify registers it
+ * @returns {RouteEntry} The entry
+ */
+const routeEntry = ({ method, url, config }) => {
+  const { sensitive } = /** @type {Pick<RouteEntry, 'sensitive'>} */ (
+    config ?? {}
+  );
+
+  return { method: [method].flat(), url, ...(sensitive && { sensitive }) };
+};
+
+/**
+ * Fastify keeps no list of its routes. Tests read this one to call every
+ * route, and the API reference's tests check its operations against it.
+ *
+ * @param {FastifyInstance} app - The app, before its routes are mounted
+ * @returns {RouteEntry[]} The list, filled as routes are registered
+ */
+const listRoutes = app => {
+  /** @type {RouteEntry[]} */
+  const routes = [];
+  app.addHook('onRoute', route => {
+    routes.push(routeEntry(route));
+  });
+
+  return routes;
+};
+
+/**
  * Builds the Fastify app shared by the TCP listener and the unix socket.
  * Requests arriving over the socket are flagged `isSocket` and get the admin
  * role (that is how the local CLI authenticates).
@@ -149,6 +271,11 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
   /** @type {Set<SseStream>} */
   const streams = new Set();
 
+  /** @type {Map<string, UpgradeHandler>} */
+  const upgrades = new Map();
+
+  const shouldUpgradeCallback = takesUpgrade(config, upgrades);
+
   /** @type {RequestListener | undefined} */
   let handler;
 
@@ -161,7 +288,7 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
   const serverFactory = requestHandler => {
     handler = requestHandler;
 
-    return createServer(requestHandler);
+    return createServer({ shouldUpgradeCallback }, requestHandler);
   };
 
   /**
@@ -191,14 +318,9 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
   app.decorateRequest('auth', null);
   app.decorateRequest('isSocket', false);
 
-  /** @type {RouteEntry[]} */
-  const routes = [];
+  const live = mountUpgrades(app, ctx, { upgrades, handler: sharedHandler });
 
-  // Fastify keeps no list of its routes. Tests read this one to call every
-  // route, and the API reference's tests check its operations against it.
-  app.addHook('onRoute', route => {
-    routes.push({ method: [route.method].flat(), url: route.url });
-  });
+  const routes = listRoutes(app);
 
   registerGuards(app);
   await registerSecurity(app, socket.isSocket);
@@ -232,7 +354,8 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
     },
 
     /**
-     * Ends the SSE streams, the unix socket and the TCP server.
+     * Ends the streams, the dashboard's sockets, the unix socket and the TCP
+     * server.
      *
      * @returns {Promise<void>}
      */
@@ -241,6 +364,7 @@ export const createApiServer = async ({ ctx, modules = [] }) => {
         stream.close();
       }
 
+      live.close();
       await socket.close();
       await app.close();
     },

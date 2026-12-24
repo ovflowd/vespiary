@@ -1,3 +1,5 @@
+import { ownBuild } from '#core/build.mjs';
+
 import { createNodeFiles } from './files/primary.mjs';
 import { createDropDelivery } from './files/queue.mjs';
 import { createNodeMonitor } from './health.mjs';
@@ -8,8 +10,6 @@ import { createSatelliteAgent } from './satellite.mjs';
 import { createTunnelHub } from './tunnel/hub.mjs';
 
 /** @import { FastifyInstance } from 'fastify' */
-/** @import { IncomingMessage } from 'node:http' */
-/** @import { Duplex } from 'node:stream' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /**
  * @import {
@@ -38,8 +38,7 @@ const warnIfInsecure = (ctx, client) => {
 };
 
 /**
- * Accepts node tunnels on the TCP listener. Any other upgrade is refused:
- * nothing else in Vespiary speaks WebSocket.
+ * Accepts node tunnels on the TCP listener.
  *
  * @param {FastifyInstance} app - The root Fastify instance
  * @param {ModuleContext} ctx - The module context
@@ -56,29 +55,7 @@ const mountTunnelHub = async (app, ctx, timings) => {
   await ctx.services.tunnelSessions.recover();
   const hub = createTunnelHub(ctx, { ...timings, inject });
 
-  /**
-   * Hands a tunnel upgrade to the hub and refuses any other.
-   *
-   * @param {IncomingMessage} req - The upgrade request
-   * @param {Duplex} socket - The raw connection
-   * @param {Buffer} head - Bytes read past the headers
-   * @returns {void}
-   */
-  const onUpgrade = (req, socket, head) => {
-    // Node takes its own listener off an upgraded socket, and an error nobody
-    // listens for ends the process.
-    socket.on('error', () => socket.destroy());
-
-    if (req.url?.split('?', 1)[0] !== hub.path) {
-      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
-
-      return;
-    }
-
-    void hub.handleUpgrade(req, socket, head);
-  };
-
-  app.server.on('upgrade', onUpgrade);
+  app.upgrades.set(hub.path, hub.handleUpgrade);
   app.addHook('preClose', async () => {
     await hub.close();
   });
@@ -109,6 +86,10 @@ export const createClusterModule = (options = {}) => {
      * @returns {Promise<void>}
      */
     async start(ctx) {
+      // Now rather than on first use: the files can be replaced under a
+      // running daemon, and the id would then be that of code it does not run.
+      void ownBuild();
+
       const client = getRemoteQueue(ctx);
 
       if (client) {

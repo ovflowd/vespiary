@@ -139,14 +139,14 @@ const MarkdownDiff = ({ patch, markdown }) => {
  * button, then the patch, or why there is none.
  *
  * @param
- * {{ write: string, file: TreeFile, load: (write: string, path: string, signal: AbortSignal) => Promise<any> }}
- * props - The write, the file and what loads its diff
+ * {{ id: string, file: TreeFile, load: (id: string, path: string, signal: AbortSignal) => Promise<any> }}
+ * props - The id of what changed the file, the file and what loads its diff
  * @returns {Markup} The pane
  */
-export const DiffView = ({ write, file, load }) => {
+export const DiffView = ({ id, file, load }) => {
   const diff = useResource(
-    signal => load(write, file.path, signal),
-    [write, file.path]
+    signal => load(id, file.path, signal),
+    [id, file.path]
   );
   let content = null;
 

@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 
+import { settingsInForce } from '#cluster/primary-rules.mjs';
 import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { checkWorker, hunkJob } from '#git/queue/repair-policy.mjs';
@@ -7,15 +8,21 @@ import { prepareTransport } from '#git/transport.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 import { commandsOf } from '#security/deployed-hooks.mjs';
+import { pushesBranches } from '#services/project-model.mjs';
 import { isFileProject } from '#services/projects.mjs';
 
 import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
 import { deliver } from './catalog.mjs';
-import { gateSpec, invocationChecks } from './completion-gate.mjs';
+import {
+  gateSpec,
+  invocationPermissions,
+  requirements,
+} from './completion-gate.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow, claimFolder } from './files.mjs';
-import { agentGit, grantSigningConfig } from './git-access.mjs';
+import { recordStart } from './final-commits.mjs';
+import { agentGit, agentSigning } from './git-access.mjs';
 import { gpuEnv, gpuGrant, wantsGpu } from './gpu.mjs';
 import { isIntegration, isSignedCandidate } from './integration-job.mjs';
 import { resetAttempt } from './job-files.mjs';
@@ -25,7 +32,7 @@ import {
   writeAgentFiles,
   writeLaunchSpec,
 } from './launch-files.mjs';
-import { promptText } from './prompt.mjs';
+import { writePrompt } from './prompt-file.mjs';
 import { removeTree } from './remove-tree.mjs';
 import { repairWorkspace } from './repair-workspace.mjs';
 import { parentReview, reviewCwd } from './review-export.mjs';
@@ -138,14 +145,15 @@ const requestedGpu = async item => {
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
- * @param {{ project: Project, workspace: Workspace, commits: boolean }}
- * target - Where the job runs and whether its agent can commit
+ * @param {{ project: Project, workspace: Workspace, commits: boolean, checks: string[][] }}
+ * target - Where the job runs, whether its agent can commit, and the commands
+ * its work must pass
  * @returns {Promise<{gpu:GpuGrant|null|undefined, scratch:string, reviewExport:boolean}>} Launch directories and GPU grant
  */
 const prepareScratch = async (
   runtime,
   item,
-  { project, workspace, commits }
+  { project, workspace, commits, checks }
 ) => {
   const gpu = await requestedGpu(item);
   const files = runtime.paths.job(item.id);
@@ -181,6 +189,7 @@ const prepareScratch = async (
     project,
     workspace,
     commits,
+    checks,
     gpu,
   });
   return { gpu, scratch, reviewExport };
@@ -265,10 +274,9 @@ const resolveJob = async (runtime, item, all) => {
     );
   }
   item.state.workspace = workspace;
+  await recordStart(runtime, item, workspace);
   item.state.push =
-    job.mode === 'rw' &&
-    (project.pushBranches ||
-      (config.cluster.mode !== 'standalone' && project.sourceKind === 'git'));
+    job.mode === 'rw' && pushesBranches(project, config.cluster.mode);
 
   item.state.localBranches = !item.state.push && !isFileProject(project);
   return { account, workspace, project, detected, grant };
@@ -292,32 +300,12 @@ const writableRootsOf = (job, scratch, workspace) => {
   return roots;
 };
 
-/**
- * The signing config of a read-write job's agent: commits the agent makes
- * itself are signed the same way as the one the executor makes at the end.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @param {GitGrant} grant - The job's grant
- * @param {Settings} all - Every settings section
- * @returns {Promise<GitConfigPair[] | null>} The config, or null
- */
-const agentSigning = async (runtime, item, grant, all) => {
-  if (item.state.job.mode !== 'rw') {
-    return null;
-  }
-
-  const config = await grantSigningConfig(runtime, grant, all.executor.signing);
-
-  return config;
-};
-
 /** @param {ExecutorRuntime} runtime - The executor
  * @param {TrackedJob} item - Job to check
- * @param {ResolvedJob} resolved - Checkout and project
+ * @param {ResolvedJob & {required:ReturnType<typeof requirements>}} resolved - Checkout, project and what the work must pass
  * @param {Settings} all - Instance settings */
 async function prepareInvocation(runtime, item, resolved, all) {
-  const { workspace, project, account, detected } = resolved;
+  const { workspace, project, account, detected, required } = resolved;
   const { job } = item.state;
   const adapter = getProvider(job.provider);
   const settings = providerSettings(all, job.provider);
@@ -325,6 +313,7 @@ async function prepareInvocation(runtime, item, resolved, all) {
     project,
     workspace,
     commits: adapter.canCommit?.(settings) ?? true,
+    checks: required.blocking,
   });
   let endpoint = null;
   if (!hunkJob(job)) {
@@ -333,7 +322,7 @@ async function prepareInvocation(runtime, item, resolved, all) {
   const gate = await gateCommand(runtime, endpoint, job.provider);
 
   const files = runtime.paths.job(job.id);
-  const { commands, permissions } = await invocationChecks(job, resolved, all);
+  const permissions = await invocationPermissions(job, resolved, all);
   const options = {
     ...permissions,
     reviewExport,
@@ -355,9 +344,9 @@ async function prepareInvocation(runtime, item, resolved, all) {
     detected,
   };
   const invocation = adapter.buildExec(options);
-  const completionGate = commands.length
+  const completionGate = [...required.commands, ...required.prePush].length
     ? gateSpec(
-        commands,
+        required.commands,
         adapter.buildExec({ ...options, sessionId: 'VESPIARY_RESUME_SESSION' })
           .args,
         runtime.baseEnv,
@@ -388,9 +377,10 @@ async function prepareInvocation(runtime, item, resolved, all) {
 export const prepare = async (runtime, item) => {
   const { job } = item.state;
   await prepareJobDir(runtime, item);
-  const all = await runtime.ctx.services.settings.getAll();
+  const all = await settingsInForce(runtime.ctx);
   const resolved = await resolveJob(runtime, item, all);
   const { account, workspace, project, detected, grant } = resolved;
+  const required = requirements(item, workspace, all);
   const {
     gpu,
     scratch,
@@ -399,8 +389,13 @@ export const prepare = async (runtime, item) => {
     gate,
     invocation,
     completionGate,
-  } = await prepareInvocation(runtime, item, resolved, all);
-  const signing = await agentSigning(runtime, item, grant, all);
+  } = await prepareInvocation(runtime, item, { ...resolved, required }, all);
+  const signing = await agentSigning(
+    runtime,
+    item,
+    grant,
+    all.executor.signing
+  );
   item.state.hookCommands = commandsOf({ gateCommand: gate });
   if (!hunkJob(job)) {
     await deliver(runtime, item, invocation, detected?.version);
@@ -421,6 +416,7 @@ export const prepare = async (runtime, item) => {
   await writeLaunchSpec(runtime, item, {
     invocation,
     gate: completionGate,
+    prePush: required.prePush,
     workspace,
     setup,
     jobTimeoutMin: item.state.timeoutMin ?? all.swarm.jobTimeoutMin,
@@ -439,48 +435,3 @@ export const prepare = async (runtime, item) => {
 
   return { env: { ...env, ...gpuEnv(gpu) }, account, workspace };
 };
-
-/** @param {ExecutorRuntime} runtime - Worker
- * @param {TrackedJob} item - Active job
- * @param {{scratch:string,project:Project,workspace:Workspace,commits:boolean,gpu:GpuGrant|null|undefined}} input - Prompt context */
-async function writePrompt(
-  runtime,
-  item,
-  { scratch, project, workspace, commits, gpu }
-) {
-  const files = runtime.paths.job(item.id);
-  const { memories } = runtime.ctx.services;
-  let { context = '', suggestionScope } = item.state.job.agent ?? {};
-  if (!item.state.job.agent) {
-    context = await memories.context(item.state.job);
-    suggestionScope = await memories.suggestionScope(item.state.job);
-  }
-  let issueData = item.state.job.agent?.issueData;
-  if (!item.state.job.agent && item.state.job.links?.issues.length) {
-    try {
-      issueData = await runtime.ctx.services.issues.context(
-        item.state.job,
-        project
-      );
-    } catch {
-      runtime.log.warn({ jobId: item.id }, 'Could not load issue context');
-    }
-  }
-  const prompt = promptText(runtime.paths, {
-    scratch,
-    job: { ...item.state.job, prompt: context + item.state.job.prompt },
-    project,
-    workspace,
-    push: item.state.push,
-    commits,
-    isolated: runtime.isolated,
-    gpu,
-    issueData,
-    suggestionScope,
-  });
-  await writeFileAtomic(
-    files.prompt,
-    prompt,
-    runtime.isolated ? { mode: 0o640 } : {}
-  );
-}

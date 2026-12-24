@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { ownBuild } from '#core/build.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { VERSION } from '#core/version.mjs';
@@ -15,8 +16,16 @@ import {
   TUNNEL_OPS_FEATURE,
   WARN_EVERY_FAILURES,
 } from './constants.mjs';
+import {
+  followAccounts,
+  forgetRemoved,
+  loginStats,
+} from './follow-accounts.mjs';
+import { followRules } from './follow-rules.mjs';
+import { longestWait } from './forward-port.mjs';
 import { createNodeOps } from './node-ops.mjs';
-import { tunnelTimings } from './tunnel/settings.mjs';
+import { noteRules, rulesState } from './primary-rules.mjs';
+import { tunnelTimings } from './tunnel-settings.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { JobCapacity } from '#executor/types.d.ts' */
@@ -134,10 +143,35 @@ const capacityStats = async (ctx, log) => {
 };
 
 /**
- * Heartbeats with the host stats and the job limit this node applies, which
- * comes from its own settings the primary cannot read, and mirrors the
- * primary's drain flag and capabilities. The limit rides in the stats, which
- * an older primary keeps without reading.
+ * Sends one heartbeat. While the primary is out of reach its rules may
+ * change, so this node leases nothing again until the next answer.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {RemoteQueueClient} client - The primary's client
+ * @param {Record<string, unknown>} stats - What this node reports
+ * @returns {ReturnType<RemoteQueueClient['nodeHeartbeat']>} The answer
+ */
+const report = async (ctx, client, stats) => {
+  try {
+    const answer = await client.nodeHeartbeat({ stats });
+
+    return answer;
+  } catch (error) {
+    noteRules(ctx, false, rulesState(ctx).problem);
+
+    throw error;
+  }
+};
+
+/**
+ * Heartbeats with the host stats, the job limit this node applies, which
+ * comes from its own settings the primary cannot read, its build id, whether
+ * it has an agent user, which Git hooks need, why it could not apply the
+ * primary's rules, and whether the primary's accounts are signed in here. Then
+ * mirrors the primary's drain flag and capabilities and follows its accounts
+ * and its rules. The rules come last, since jobs may be leased from then on.
+ * What it reports rides in the stats, which an older primary keeps without
+ * reading.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RemoteQueueClient} client - The primary's client
@@ -147,23 +181,15 @@ const capacityStats = async (ctx, log) => {
 const heartbeat = async (ctx, client, log) => {
   const self = await ctx.services.nodes.get(ctx.nodeId);
   const capacity = await capacityStats(ctx, log);
-  const gitSandbox = sandboxProblemOf(ctx.nodeId);
-  const limits = await ctx.services.usageWindows
-    ?.list({ includeUnreportedCodex: true })
-    .catch(() => undefined);
-  const result = await client.nodeHeartbeat({
-    stats: {
-      ...self.stats,
-      ...capacity,
-      ...(limits && {
-        codexLimits: limits
-          .filter(record => record.provider === 'codex')
-          .slice(0, 100),
-      }),
-      // An alert here stays here, and jobs wait on the primary. Nothing is
-      // said before the first try, so the primary keeps what it knows.
-      ...(gitSandbox !== undefined && { gitSandbox }),
-    },
+  const build = await ownBuild();
+  const logins = await loginStats(ctx, log);
+  const result = await report(ctx, client, {
+    ...self.stats,
+    ...capacity,
+    ...logins,
+    build,
+    agentUser: ctx.config.executor.agentUser !== null,
+    rulesProblem: rulesState(ctx).problem,
   });
 
   if (result.draining !== self.draining) {
@@ -173,6 +199,8 @@ const heartbeat = async (ctx, client, log) => {
   }
 
   await mirrorCapabilities(ctx, self, result.capabilities);
+  await followAccounts(ctx, result.accounts, log);
+  await followRules(ctx, result.rules, log);
 };
 
 /**
@@ -218,6 +246,25 @@ const runRounds = async (round, signal) => {
 };
 
 /**
+ * How often to heartbeat, and how long to wait after rounds that failed.
+ *
+ * @param {SatelliteOptions & { client: RemoteQueueClient }} options - The
+ * primary's client and the timings that are given
+ * @returns {{ intervalMs: number, retryMinMs: number, retryMaxMs: number }}
+ * The timings
+ */
+const roundTimings = ({
+  client,
+  intervalMs = HEARTBEAT_MS,
+  retryMinMs = RETRY_MIN_MS,
+  retryMaxMs = RETRY_MAX_MS,
+}) => ({
+  intervalMs,
+  retryMinMs,
+  retryMaxMs: longestWait(client.baseUrl, retryMaxMs),
+});
+
+/**
  * Keeps a satellite registered on its primary: joins (binding the node token
  * to this node id), then heartbeats every 15 s with the host stats the local
  * metrics module keeps on this node's row. Rejoins when the primary forgot
@@ -237,9 +284,7 @@ const runRounds = async (round, signal) => {
 export const createSatelliteAgent = (ctx, options) => {
   const { client } = options;
   const log = ctx.log.child({ component: 'satellite' });
-  const intervalMs = options.intervalMs ?? HEARTBEAT_MS;
-  const retryMinMs = options.retryMinMs ?? RETRY_MIN_MS;
-  const retryMaxMs = options.retryMaxMs ?? RETRY_MAX_MS;
+  const { intervalMs, retryMinMs, retryMaxMs } = roundTimings(options);
   let joined = false;
   let failures = 0;
 
@@ -255,6 +300,8 @@ export const createSatelliteAgent = (ctx, options) => {
    * @returns {Promise<boolean>} True when the round reached the primary
    */
   const round = async () => {
+    await forgetRemoved(ctx, log);
+
     try {
       if (!joined) {
         const instance = await joinPrimary(ctx, client, log);
@@ -291,9 +338,8 @@ export const createSatelliteAgent = (ctx, options) => {
     } catch (error) {
       failures += 1;
 
-      if (isVespiaryError(error) && FORGOTTEN.has(error.code)) {
-        joined = false;
-      }
+      const forgotten = isVespiaryError(error) && FORGOTTEN.has(error.code);
+      joined &&= !forgotten;
 
       const loud = failures === 1 || failures % WARN_EVERY_FAILURES === 0;
 

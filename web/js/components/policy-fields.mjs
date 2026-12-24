@@ -20,7 +20,6 @@ import { InheritedField, SettingRow } from './settings-card.mjs';
 /** What a name does not say, by path or for the key in both sections.
  * @type {Record<string,string>} */
 const help = {
-  queueReviewedWork: 'What you add or take out by hand stays that way.',
   checks:
     'One program per line. Quote arguments containing spaces. Commands run without a shell.',
   rules: 'The first match wins. Human review always opens a pull request.',

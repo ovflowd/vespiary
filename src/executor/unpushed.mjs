@@ -94,7 +94,7 @@ const NEXT_STEP = /\b(?:Retry the job|Queue the job again)\b/;
  * @returns {string} The note
  */
 export const uncommittedNotice = ({ config }, reason, ref) =>
-  `The work is finished but could not be ${/sign[\s\S]*failed to write commit object/.test(reason) ? 'signed' : 'committed'}: ${sentence(reason)} It is kept on node ${config.cluster.nodeName} as ${ref}, unsigned.${NEXT_STEP.test(reason) ? '' : ' Fix the cause, then retry the job.'}`;
+  `The work is finished but could not be ${/could not sign|sign[\s\S]*failed to write commit object/.test(reason) ? 'signed' : 'committed'}: ${sentence(reason.replace(/^could not sign the commits: /, ''))} It is kept on node ${config.cluster.nodeName} as ${ref}, unsigned. Fix the cause, then retry the job.`;
 
 /**
  * Keeps what did not reach the remote until it does.

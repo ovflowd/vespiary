@@ -220,15 +220,6 @@ export const GithubCredentialFields = props => {
       value=${props.draft.credential.source ?? 'account'}
       onChange=${props.setCredential('source')}
       options=${sources}
-      hint=${
-        props.pool === null
-          ? undefined
-          : html`Test the pool's credential and permissions from its card under
-              CI in
-              <a href=${href('/integrations/installed')}
-                >Integrations → Installed</a
-              >.`
-      }
     />
     <${SourceInputs}
       ...${props}

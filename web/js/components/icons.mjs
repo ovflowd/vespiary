@@ -59,6 +59,7 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
     'M3 12h.01',
     'M3 18h.01',
   ],
+  tasks: ['M3 4h6v6H3z', 'M3 17l2.5 2.5L10 15', 'M13 7h8', 'M13 17h8'],
   orchestrator: ['M12 2l8.5 5v10L12 22l-8.5-5V7z', 'M12 8v8', 'M8 12h8'],
   question: [
     'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
@@ -247,6 +248,10 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
   ],
   terminal: ['M4 17l6-6-6-6', 'M12 19h8'],
   code: ['M16 18l6-6-6-6', 'M8 6l-6 6 6 6'],
+  file: [
+    'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z',
+    'M14 2v6h6',
+  ],
   'hard-drive': [
     'M22 12H2',
     'M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z',

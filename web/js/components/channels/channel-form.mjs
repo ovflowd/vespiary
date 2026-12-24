@@ -1,3 +1,5 @@
+import { useLayoutEffect } from 'preact/hooks';
+
 import { api } from '../../lib/api.mjs';
 import { PLATFORMS } from '../../lib/constants.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
@@ -8,6 +10,7 @@ import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { DraftStatus } from '../draft-status.mjs';
 import { CheckField, Fieldset, SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
+import { SubmitForm } from '../forms/submit-form.mjs';
 import { Notice } from '../notice.mjs';
 
 /** @import { Markup, PlatformInfo } from '../../types.d.ts' */
@@ -108,28 +111,81 @@ const BEHAVIOURS = [
 ];
 
 /**
- * The on/off switches of a channel.
+ * The on/off switches of a channel. On its own page the card enables and
+ * disables it, so the form does not offer that a second time.
  *
  * @param
- * {{ values: Record<string, boolean>, onChange: (values: Record<string, boolean>) => void }}
- * props - Switch states and change handler
+ * {{ values: Record<string, any>, set: (key: string) => (on: boolean) => void, onPage: boolean }}
+ * props - Switch states, their change handlers and whether the card is beside
+ * the form
  * @returns {Markup} The fieldset
  */
-const BehaviourFields = ({ values, onChange }) =>
+const BehaviourFields = ({ values, set, onPage }) =>
   html`<${Fieldset} legend="Behaviour">
-    ${BEHAVIOURS.map(
+    ${BEHAVIOURS.filter(item => !onPage || item.key !== 'enabled').map(
       item =>
         html`<${CheckField}
           label=${item.label}
           checked=${values[item.key]}
-          onChange=${(/** @type {boolean} */ on) => onChange({ ...values, [item.key]: on })}
+          onChange=${set(item.key)}
         />`
     )}
   <//>`;
 
 /**
- * Saves the channel: PATCH for an existing one (secrets only when typed), POST
- * for a new one.
+ * A channel's own issue link base; the other options are set over the CLI.
+ *
+ * @param {any} channel - The channel
+ * @returns {string} The address, empty when it uses the instance's
+ */
+const issueBaseOf = channel => {
+  // The API stores whatever a channel's options are given.
+  const issueBase = channel.options?.issueBase;
+
+  return typeof issueBase === 'string' ? issueBase : '';
+};
+
+/**
+ * The issue link base to send, only when it changed: any changed option makes
+ * the channel's last test stale. Empty goes back to the instance's.
+ *
+ * @param {any} channel - The channel as stored
+ * @param {string} typed - The address typed
+ * @returns {{ options?: { issueBase: string | null } }} Its part of the body
+ */
+const issueBaseToSend = (channel, typed) => {
+  const issueBase = typed.trim();
+  if (issueBase === issueBaseOf(channel)) {
+    return {};
+  }
+  // Messages ignore any other address without a word.
+  if (issueBase && !issueBase.startsWith('https://')) {
+    throw new Error('The issue link base must start with https://.');
+  }
+
+  return { options: { issueBase: issueBase || null } };
+};
+
+/**
+ * Where `#123` in a channel's messages leads.
+ *
+ * @param {{ value: string, onChange: (value: string) => void }} props - The
+ * address and its change handler
+ * @returns {Markup} The field
+ */
+const IssueBaseField = ({ value, onChange }) =>
+  html`<${TextField}
+    label="Issue link base"
+    value=${value}
+    onInput=${onChange}
+    placeholder="https://github.com/org/repo/issues/"
+    hint="Where #123 in this channel leads. Empty uses the address in Settings → instance."
+    mono=${true}
+  />`;
+
+/**
+ * Saves the channel: PATCH for an existing one (only what changed), POST for a
+ * new one.
  *
  * @param
  * {{ channel?: any, platform: string, id: string, existingIds: string[], common: Record<string, unknown>, secrets: Record<string, string> }}
@@ -167,9 +223,9 @@ const saveChannel = async ({
 };
 
 /**
- * What an existing channel does, or the defaults for a new one.
+ * What an existing channel or the form does, or the defaults for a new one.
  *
- * @param {any} channel - The channel to edit, if any
+ * @param {any} channel - The channel to edit, if any, or the form's values
  * @returns
  * {{ enabled: boolean, progress: boolean, commands: boolean, dm: boolean }} The
  * behaviour switches
@@ -180,6 +236,20 @@ const behaviourOf = channel => ({
   commands: channel?.commands ?? true,
   dm: channel?.dm ?? true,
 });
+
+/**
+ * The label and switches to send for an existing channel. The others may have
+ * changed since they were loaded, which saving must not undo.
+ *
+ * @param {Record<string, any>} edited - What was edited or proposed
+ * @returns {Record<string, unknown>} Their part of the body
+ */
+const changedFields = edited =>
+  Object.fromEntries(
+    ['label', ...BEHAVIOURS.map(item => item.key)]
+      .filter(key => Object.hasOwn(edited, key))
+      .map(key => [key, key === 'label' ? edited.label.trim() : edited[key]])
+  );
 
 /**
  * The label of a channel and, for a new one, its id.
@@ -199,7 +269,7 @@ const ChannelNaming = ({
   suggestedId,
   placeholder,
 }) =>
-  html`<div class="form-grid">
+  html`<div class=${editing ? undefined : 'form-grid'}>
     <${TextField}
       label="Label"
       value=${label}
@@ -225,9 +295,10 @@ const ChannelNaming = ({
  * encrypted; stored ones show as “stored” and are kept unless replaced.
  *
  * @param
- * {{ channel?: any, existingIds: string[], onDone: (channel: any) => void, onCancel?: () => void, platform?: string }}
+ * {{ channel?: any, existingIds: string[], onDone: (channel: any) => void, onCancel?: () => void, platform?: string, proposal?: Record<string, string | boolean> }}
  * props - The channel to edit (none adds one), ids in use, called with the
- * saved channel, cancel handler and the platform picked first
+ * saved channel, cancel handler, the platform picked first and the values an
+ * agent filled in
  * @returns {Markup} The form
  */
 export const ChannelForm = ({
@@ -236,9 +307,10 @@ export const ChannelForm = ({
   onDone,
   onCancel,
   platform: initialPlatform,
+  proposal,
 }) => {
-  const edits = useChannelDraft(channel, initialPlatform);
-  const { platform, label, id, secrets, behaviour } = edits.values;
+  const edits = useChannelDraft(channel, initialPlatform, proposal);
+  const { platform, label, id, secrets } = edits.values;
   const info = PLATFORMS.find(item => item.id === platform);
   const suggestedId = slugify(label) || platform;
   const form = useChannelSubmit(edits, {
@@ -246,12 +318,15 @@ export const ChannelForm = ({
     existingIds,
     info,
     suggestedId,
+    proposal,
     onDone,
   });
+  const adding = proposal ? 'Connect' : 'Add channel';
+  const onPage = Boolean(channel) && !proposal;
 
-  return html`<form class="form" onSubmit=${form.onSubmit}>
-    ${channel ? null : html`<${SelectField} label="Platform" value=${platform} onChange=${edits.set('platform')} options=${PLATFORM_OPTIONS} />`}
-    <${PlatformGuide} platform=${platform} />
+  return html`<${SubmitForm} submission=${form}>
+    ${channel || proposal ? null : html`<${SelectField} label="Platform" value=${platform} onChange=${edits.set('platform')} options=${PLATFORM_OPTIONS} />`}
+    ${channel ? null : html`<${PlatformGuide} platform=${platform} />`}
     <${ChannelNaming}
       editing=${Boolean(channel)}
       label=${label}
@@ -267,54 +342,74 @@ export const ChannelForm = ({
       values=${secrets}
       onChange=${edits.set('secrets')}
     />
+    ${channel ? html`<${IssueBaseField} value=${edits.values.issueBase} onChange=${edits.set('issueBase')} />` : null}
     <${BehaviourFields}
-      values=${behaviour}
-      onChange=${edits.set('behaviour')}
+      values=${edits.values}
+      set=${edits.set}
+      onPage=${onPage}
     />
     <${DraftStatus} form=${edits} />
     <${FormFooter}
       busy=${form.busy}
-      label=${channel ? 'Save channel' : 'Add channel'}
+      disabled=${onPage && !edits.dirty}
+      label=${channel ? 'Save channel' : adding}
       onCancel=${onCancel}
       error=${form.error}
     />
-  </form>`;
+  <//>`;
 };
 
 /** @param {any} channel - Edited channel
- * @param {string} [initialPlatform] - Creation default */
-function useChannelDraft(channel, initialPlatform) {
+ * @param {string} [initialPlatform] - Creation default
+ * @param {Record<string,string|boolean>} [proposal] - Values an agent filled in */
+export function useChannelDraft(channel, initialPlatform, proposal) {
+  const start = { ...channel, ...proposal };
   const initial = {
     platform: channel?.platform ?? initialPlatform ?? 'whatsapp',
-    label: channel?.label ?? '',
+    label: start.label ?? '',
     id: '',
     secrets: {},
-    behaviour: behaviourOf(channel),
+    ...behaviourOf(start),
+    ...(channel ? { issueBase: issueBaseOf(channel) } : {}),
   };
-  return useDraftForm({
+  const edits = useDraftForm({
     key: channel ? 'messaging-channel' : 'messaging-channel-create',
     entityId: channel?.id ?? initialPlatform,
     serverValue: initial,
     fields: draftFields(initial, ['secrets']),
   });
+  useLayoutEffect(() => {
+    // The form of 0.3.0 had this switch too. Saving would send an edit of it
+    // that the tab still holds, although no switch shows it.
+    if (channel && !proposal) {
+      edits.useTheirs('enabled');
+    }
+  }, []);
+
+  return edits;
 }
 
 /** @param {ReturnType<typeof useDraftForm>} edits - Channel draft
- * @param {{channel:any,existingIds:string[],info:Parameters<typeof secretsToSend>[0],suggestedId:string,onDone:(channel:any)=>void}} options - Save options */
+ * @param {{channel:any,existingIds:string[],info:Parameters<typeof secretsToSend>[0],suggestedId:string,proposal?:Record<string,string|boolean>,onDone:(channel:any)=>void}} options - Save options */
 function useChannelSubmit(
   edits,
-  { channel, existingIds, info, suggestedId, onDone }
+  { channel, existingIds, info, suggestedId, proposal, onDone }
 ) {
   return useSubmit(async () => {
     let channelAfter;
     const saved = await edits.save(
-      async ({ values }) => {
+      async ({ values, patch }) => {
         channelAfter = await saveChannel({
           channel,
           platform: values.platform,
           id: values.id || suggestedId,
           existingIds,
-          common: { label: values.label.trim(), ...values.behaviour },
+          common: channel
+            ? {
+                ...changedFields({ ...proposal, ...patch }),
+                ...issueBaseToSend(channel, values.issueBase),
+              }
+            : { label: values.label.trim(), ...behaviourOf(values) },
           secrets: secretsToSend(info, values.secrets, channel),
         });
         if (!channel) {
@@ -325,11 +420,12 @@ function useChannelSubmit(
             ...values,
             secrets: {},
             label: channelAfter.label,
-            behaviour: behaviourOf(channelAfter),
+            ...behaviourOf(channelAfter),
+            issueBase: issueBaseOf(channelAfter),
           },
         };
       },
-      { unchanged: !channel, reset: !channel }
+      { unchanged: !channel || Boolean(proposal), reset: !channel }
     );
     if (saved && !edits.isDirty()) {
       onDone(channelAfter);

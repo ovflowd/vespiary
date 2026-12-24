@@ -761,12 +761,14 @@ describe('repository files', () => {
     assert.match(owners, /^\* @ovflowd$/m);
   });
 
-  it('keeps the master key and the database of a home inside the checkout out of commits', async () => {
+  it('keeps the master key and the database of a home, and the join code of a cloud machine, out of commits', async () => {
     const paths = [
       '.dev/master.key',
       '.dev/vespiary.db',
       'other/master.key',
       'other/vespiary.db-wal',
+      'deploy/terraform/azure/cloud-1.sh',
+      'deploy/terraform/azure/terraform.tfstate.backup',
     ];
     // Exercise the shipped ignore rules even in a source archive.
     await using repo = await mkdtempDisposable(join(tmpdir(), 'ignore-'));

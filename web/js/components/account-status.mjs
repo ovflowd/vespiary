@@ -6,6 +6,7 @@ import { dateTime, providerLabel, sentenceCase } from '../lib/format.mjs';
 import { useResource, useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
+import { useAccounts } from '../lib/resources.mjs';
 import { toast } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
 import { CheckField, SelectField } from './fields.mjs';
@@ -246,7 +247,7 @@ export const AccountStatus = ({ account }) => {
 };
 /** @param {{target:any,onChange:(value:any)=>void,inherit?:boolean}} props - Same-provider selection */
 export function AccountChoice({ target, onChange, inherit }) {
-  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const accounts = useAccounts();
   const swarm = useResource(
     signal =>
       target.provider

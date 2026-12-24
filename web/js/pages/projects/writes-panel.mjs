@@ -20,9 +20,9 @@ import {
   Time,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { useJobTitles } from '../../lib/job-titles.mjs';
+import { useProjects } from '../../lib/resources.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -106,7 +106,7 @@ export const WritesPanel = () => {
     'writes',
     ['source.updated']
   );
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   /** @type {any[]} */
   const list = writes.items;
   const titles = useJobTitles(list.map(write => write.jobId));

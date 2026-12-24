@@ -28,6 +28,7 @@ export const AUDIT_ACTIONS = new Map([
   ['auth.invite.create', 'Invited a person'],
   ['auth.invite.revoke', 'Revoked an invitation'],
   ['auth.login', 'Signed in'],
+  ['auth.confirm', 'Confirmed with a passkey'],
   ['auth.login.failed', 'Failed to sign in'],
   ['auth.logout', 'Signed out'],
   ['auth.passkey.add', 'Added a passkey'],
@@ -46,6 +47,11 @@ export const AUDIT_ACTIONS = new Map([
   ['git.account.permissions', 'Updated the permissions of a Git account'],
   ['git.account.permission-request', 'Asked for permissions of a Git account'],
   ['git.account.signin', 'Signed in to a Git account'],
+  ['git.personal.connect', 'Connected a personal Git account'],
+  ['git.personal.renew', 'Renewed a personal Git account'],
+  ['git.personal.remove', 'Removed a personal Git account'],
+  ['git.personal.name.add', 'Added a name to commit as'],
+  ['git.personal.name.remove', 'Removed a name to commit as'],
   ['git.branch.deleted', 'Deleted a branch'],
   ['git.branch.restored', 'Restored a branch'],
   ['git.policy.update', 'Updated the Git policy'],
@@ -164,6 +170,7 @@ export const AUDIT_ACTIONS = new Map([
   ['node.drain', 'Started draining a node'],
   ['node.undrain', 'Stopped draining a node'],
   ['node.remove', 'Removed a node'],
+  ['node.forward', 'Changed the SSH connection to a node'],
   ['node.files.accept', 'Accepted a file'],
   ['node.files.reject', 'Rejected a file'],
   ['node.files.fetch', 'Fetched a file'],
@@ -269,6 +276,10 @@ export const AUDIT_ACTIONS = new Map([
   ['agent-catalog.request', 'Requested a marketplace change'],
   ['notifications.read', 'Marked notifications read'],
   ['notifications.unread', 'Marked notifications unread'],
+  ['group.create', 'Made a group'],
+  ['group.update', 'Changed a group'],
+  ['group.delete', 'Deleted a group'],
+  ['provider.conform', 'Checked for real how a provider works'],
 ]);
 
 /** How a row marks that someone approved their own request or work. */

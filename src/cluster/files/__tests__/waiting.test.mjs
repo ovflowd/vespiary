@@ -12,6 +12,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { nodeFileTools } from '#mcp/tools/node-files.mjs';
+import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -424,11 +425,32 @@ describe('drops queued for a node that is asleep', () => {
       role: 'orchestrator',
       scope: 'orchestrator:x',
     });
+    const { people } = d.services;
+    await people.create({ name: 'Otto', roles: ['owner'] });
+    const olga = await people.create({ name: 'Olga', roles: ['owner'] });
+    const hers = await d.services.tokens.createFor({
+      personId: olga.id,
+      label: 'script',
+      permissions: ['owner'],
+    });
 
     if (!supportsAnchoredWalk()) {
       await assert.rejects(queue(d, 'revoked'), { code: 'E_FORBIDDEN' });
       return;
     }
+    await queue(d, 'demoted', {
+      actor: 'token:script',
+      via: 'token',
+      tokenId: hers.id,
+      personId: olga.id,
+    });
+    // As an older member of the cluster does it, which does not end her token.
+    const store = openStore({ driver: 'sqlite', path: d.daemon.ctx.paths.db });
+    await store.run(
+      `UPDATE people SET roles = '["member"]', member_of = NULL WHERE id = ?`,
+      [olga.id]
+    );
+    await store.close();
     await queue(d, 'revoked', {
       actor: 'token:dropper',
       via: 'token',
@@ -469,6 +491,15 @@ describe('drops queued for a node that is asleep', () => {
     assert.deepEqual(left, []);
     const audit = await d.services.audit.list({ limit: 20 });
 
+    assert.ok(
+      audit.some(
+        (/** @type {any} */ row) =>
+          row.action === 'node.files.put' &&
+          row.tokenId === hers.id &&
+          row.actorPersonId === olga.id &&
+          /may no longer drop files/.test(row.data.error ?? '')
+      )
+    );
     assert.ok(
       audit.some(
         (/** @type {any} */ row) =>

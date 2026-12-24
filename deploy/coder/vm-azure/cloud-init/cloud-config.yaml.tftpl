@@ -353,8 +353,13 @@ runcmd:
       npm install --global --prefix /usr/local --no-fund --no-audit "$work"/vespiary-*.tgz
     )
     rm -rf "$work"
-  # The owner, the dashboard URL and the projects go in on the first boot only.
+  # The owner, the dashboard URL and the projects go in on the first boot only. A workspace that joins a primary waits
+  # there: main.tf's coder_script.join has the join code, does the first init and removes the file.
   - |
+    if [ "${joins}" = true ] && [ ! -e /home/vespiary/config.yaml ]; then
+      touch /run/vespiary-join
+      while [ -e /run/vespiary-join ]; do sleep 2; done
+    fi
     set --
     [ -e /home/vespiary/config.yaml ] || set -- ${first_start_args}
     sudo -u vespiary -H env VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary init ${accept_terms} --config /etc/vespiary/bootstrap.yaml --non-interactive "$@" ${init_args}

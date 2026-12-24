@@ -5,6 +5,7 @@ import { seesProject } from '../read-scope.mjs';
 import { bindOperations, fromJson, toJson } from '../utils.mjs';
 import { drainOutcomes, stageOutcome } from './lifecycle.mjs';
 import { closingRefs, issueContext, parseRef, urlItem } from './references.mjs';
+import { tasks } from './tasks.mjs';
 import { appliesTo, policyOf, write, writeOutcome } from './writes.mjs';
 
 /** @import {Job, Project} from '../types.d.ts' */
@@ -40,9 +41,16 @@ const snapshot = (item, authorized) => ({
  * @param {IssueDeps} deps - Issue services
  * @param {JobLinks|undefined} links - Stored links
  * @param {Scope} scope - Accessible projects
+ * @param {(saved: IssueSummary) => void} [unanswered] - Told of a link whose
+ * host could not be asked, which is not a refusal
  * @returns {Promise<JobLinks|undefined>} Fresh associations
  */
-const visibleLinks = async ({ projects, provider }, links, scope) => {
+const visibleLinks = async (
+  { projects, provider },
+  links,
+  scope,
+  unanswered
+) => {
   if (!links?.issues.length) {
     return links;
   }
@@ -54,8 +62,11 @@ const visibleLinks = async ({ projects, provider }, links, scope) => {
     try {
       const project = await projects.get(saved.projectId);
       const adapter = await provider(project);
+      if (!adapter) {
+        unanswered?.(saved);
+        continue;
+      }
       if (
-        !adapter ||
         adapter.repo.projectId !== saved.projectId ||
         !appliesTo(adapter.repo, saved)
       ) {
@@ -75,6 +86,7 @@ const visibleLinks = async ({ projects, provider }, links, scope) => {
       }
     } catch {
       // A linked provider can be unavailable independently of the job.
+      unanswered?.(saved);
     }
   }
   return { ...links, issues };
@@ -231,7 +243,8 @@ const add = async (deps, job, items, writer) => {
     const byUrl = new Map(links.issues.map(item => [item.url, item]));
     for (const item of items) {
       const existing = byUrl.get(item.url);
-      if (!item.authorized && (existing || byUrl.size >= 20)) {
+      const choice = existing?.discovered && !item.discovered;
+      if (!item.authorized && !choice && (existing || byUrl.size >= 20)) {
         continue;
       }
       byUrl.set(item.url, item);
@@ -332,7 +345,7 @@ const discover = async (deps, job, text) => {
     try {
       const item = await adapter.read('issue', ref.slice(1));
       if (item?.kind === 'issue') {
-        items.push(snapshot(item, false));
+        items.push({ ...snapshot(item, false), discovered: true });
       }
     } catch {
       deps.log.warn({ jobId: job.id }, 'Could not verify a discovered issue');
@@ -414,6 +427,7 @@ export const createIssuesService = deps =>
     search,
     resolve,
     add,
+    tasks,
     context,
     write,
     discover,

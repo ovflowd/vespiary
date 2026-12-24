@@ -5,7 +5,8 @@ import { WindowsPoll } from './windows-poll.mjs';
 
 /** @import { ProviderAdapter } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
-/** @import { TranscriptCursor, UsageSource } from './types.d.ts' */
+/** @import { UsageSource } from './tmux-types.d.ts' */
+/** @import { TranscriptCursor } from './types.d.ts' */
 
 /**
  * Counts a tmux session's tokens from the CLI's transcripts, keeping its cursor

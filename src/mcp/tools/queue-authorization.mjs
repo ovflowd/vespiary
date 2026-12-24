@@ -31,6 +31,8 @@ export async function authorizeEnqueue(call, args) {
       }
       return {
         ...call.actor,
+        // The caller's own token would take the person's place.
+        tokenId: undefined,
         personId: sender.person.id,
         referenceScope: scope,
         issueRequestId: sender.request.id,
@@ -46,13 +48,17 @@ export async function authorizeEnqueue(call, args) {
   }
 
   const request = await enqueueRequest(call, id);
+  // The job gets its requester's private notes. What a token posted must not
+  // bring them, as the token could read them in the result.
+  const inPerson =
+    request?.personId && ['chat', 'web'].includes(request.source);
   return {
     ...call.actor,
-    personId: request?.personId,
-    issueRequestId:
-      request?.personId && ['chat', 'web'].includes(request.source)
-        ? request.id
-        : undefined,
+    tokenId: inPerson ? undefined : call.actor.tokenId,
+    personId: inPerson ? request.personId : undefined,
+    // What a program of theirs asked for is still their work.
+    askedFor: inPerson ? undefined : (request?.personId ?? undefined),
+    issueRequestId: inPerson ? request.id : undefined,
     authorizeIssueDelivery: call.auth.role !== 'orchestrator',
   };
 }

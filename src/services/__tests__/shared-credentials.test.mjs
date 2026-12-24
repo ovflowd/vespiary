@@ -157,9 +157,9 @@ const OWNERS = {
     replace: ({ services }, id, password) =>
       services.fileRemotes.update(id, { host: 'new.example', password }),
     read: async ({ services }, id) => {
-      const { password } = await services.fileRemotes.revealCredentials(id);
+      const { credentials } = await services.fileRemotes.getWithCredentials(id);
 
-      return password;
+      return credentials.password;
     },
     remove: ({ services }, id) => services.fileRemotes.remove(id),
   },

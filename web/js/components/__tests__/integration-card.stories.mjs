@@ -11,8 +11,6 @@ import { IntegrationItem } from '../../pages/integrations/card.mjs';
 import { CardAction, CardActions } from '../card-actions.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
-import { InlineCode } from '../markdown.mjs';
-import { modelSetting } from '../model-settings.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -20,16 +18,13 @@ import { expectCardPadding } from './card-padding.mjs';
 /**
  * The details and actions the Integrations page puts below the tags.
  *
- * @param {{ step?: 'pair' | 'setup' }} props - The step left
+ * @param {{ step?: 'pair' }} props - The step left
  * @returns The details and actions
  */
 const Body = ({ step }) =>
   html`<p class="muted small">Used by project acme-web · checked 2 hours ago</p>
     <${CardActions}
-      leading=${html`
-        ${step === 'pair' ? html`<button type="button" class="small">Pair</button>` : null}
-        ${step === 'setup' ? html`<a class="button small" href="#/integrations/files">Set up</a>` : null}
-      `}
+      leading=${step === 'pair' ? html`<button type="button" class="small">Pair</button>` : null}
     >
       <${CardAction} label="Test" icon="check" onClick=${fn()} />
       <${CardAction} label="Manage" icon="settings" onClick=${fn()} />
@@ -70,8 +65,16 @@ export const Connected = {
       );
     }
     await userEvent.click(manage);
-    const menu = canvas.getByRole('dialog', { name: 'Manage Work' });
-    await expect(within(menu).getByText('Open Agents')).toBeVisible();
+    await expect(canvas.queryByRole('dialog')).toBeNull();
+    const menu = canvas.getByRole('group', { name: 'Manage Work' });
+    await expect(
+      [...menu.querySelectorAll('a, button, hr')].map(
+        entry => entry.textContent
+      )
+    ).toEqual(['Open Work', 'Sign in again', 'Disconnect']);
+    await expect(
+      within(menu).getByRole('link', { name: 'Open Work' })
+    ).toHaveAttribute('href', '#/integrations/agents/ac_1');
     await userEvent.click(within(menu).getByText('Sign in again'));
     await expect(onSignIn).toHaveBeenCalled();
     await expect(canvas.queryByRole('dialog')).toBeNull();
@@ -99,7 +102,7 @@ const connect = fn();
 const agent = status =>
   html`<div class="integration-grid">
     <${IntegrationItem}
-      item=${{ name: 'Work', kind: 'codex', group: 'agent', status, signIn: true, removable: true, lastErrorClass: status === 'failing' ? 'auth' : null, detail: 'Codex CLI login', acceptance: { person: 'Owner', at: 1 } }}
+      item=${{ ref: 'ac_1', name: 'Work', kind: 'codex', group: 'agent', status, signIn: true, removable: true, lastErrorClass: status === 'failing' ? 'auth' : null, detail: 'Codex CLI login', acceptance: { person: 'Owner', at: 1 } }}
       onSignIn=${onSignIn}
       onPair=${fn()}
       reload=${fn()}
@@ -151,30 +154,28 @@ export const NeedsPairing = {
 };
 
 /**
- * An SFTP remote whose host key is not pinned yet: Set up before Manage,
- * and the command in its detail as code, not backticks.
+ * An SFTP remote whose host key is not pinned yet: Set up, on its own page,
+ * before Manage, and the command in its detail as code, not backticks.
  *
  * @type {StoryObj<typeof IntegrationCard>}
  */
 export const NeedsSetup = {
-  args: {
-    kind: 'sftp',
-    group: 'file',
-    name: 'web',
-    description: html`<${InlineCode}
-      text="SFTP · deploy@files.example.com:22 · host key not pinned yet: \`vespiary integrations pin file:web\`"
-    />`,
-    tags: ['File remote'],
-    status: INTEGRATION_STATUSES.needs_setup,
-  },
-  render: args =>
+  render: () =>
     html`<div class="integration-grid">
-      <${IntegrationCard} ...${args}><${Body} step="setup" /><//>
+      <${IntegrationItem}
+        item=${{ ref: 'fr_1', name: 'web', kind: 'sftp', group: 'file', status: 'needs_setup', usedBy: 0, users: [], signIn: false, removable: true, detail: 'deploy@files.example.com:22 · host key not pinned yet: `vespiary integrations pin file:web`', acceptance: { person: 'Owner', at: 1 } }}
+        onSignIn=${fn()}
+        onPair=${fn()}
+        reload=${fn()}
+      />
     </div>`,
-  play: async ({ canvasElement }) => {
+  play: async ({ canvas, canvasElement }) => {
     const code = canvasElement.querySelector('.integration-description code');
     await expect(code).toHaveTextContent('vespiary integrations pin file:web');
     await expect(canvasElement.textContent).not.toContain('`');
+    await expect(
+      canvas.getByRole('link', { name: 'Set up web' })
+    ).toHaveAttribute('href', '#/integrations/files/fr_1');
   },
 };
 

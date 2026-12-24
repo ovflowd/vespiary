@@ -48,6 +48,13 @@ export const ceremonyBody = z.strictObject({
   response: credentialJson,
 });
 
+/** Confirms in the caller's session instead of starting another. */
+const confirm = z.boolean().default(false);
+
+export const loginOptionsBody = z.strictObject({ confirm });
+
+export const loginVerifyBody = ceremonyBody.extend({ confirm });
+
 export const sessionParams = z.strictObject({
   id: z.string().regex(/^[0-9a-f]{64}$/, 'a session id'),
 });

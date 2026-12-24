@@ -307,6 +307,8 @@ export const write = async (deps, p, q) => {
   const id = await apply(deps, p, q);
   await createAuditService(deps).record({
     actor: p.actor,
+    actorPersonId: p.actorPersonId,
+    tokenId: p.tokenId,
     via: p.via,
     action: `memory.${q.action}`,
     target: id,

@@ -162,7 +162,7 @@ export const registerReportCommands = (io, program) => {
       intArg({ min: 1, max: 1000 })
     )
     .option('--action <action>', 'only this action, e.g. settings.update')
-    .option('--search <text>', 'match actor, action or target')
+    .option('--search <text>', 'match actor, action, target or token id')
     .option('--since <date>', 'first UTC day (YYYY-MM-DD)')
     .option('--until <date>', 'last UTC day (YYYY-MM-DD)')
     .option('--actor <actor>', 'only this actor')

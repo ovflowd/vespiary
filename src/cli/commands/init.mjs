@@ -328,7 +328,7 @@ export const registerInitCommand = (io, program) => {
     'vespiary init',
     'vespiary init --non-interactive --accept-terms --owner alice --swarm codex --project web=https://github.com/org/web.git@main',
     'vespiary init --config init.yaml --accept-terms',
-    'vespiary init --join https://vespiary.example.com --token env:VESPIARY_NODE_TOKEN',
+    'vespiary init --join https://vespiary.example.com --token env:VESPIARY_JOIN_CODE',
     'vespiary init --join https://vespiary.example.com --token - --capabilities files',
   ]);
   bind(io, command, initHandler);

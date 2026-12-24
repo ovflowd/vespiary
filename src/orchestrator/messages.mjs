@@ -243,3 +243,16 @@ export const teamChangedText = ({ self, peers, fileName }) => {
     MAX_TYPED_LINE
   );
 };
+
+/**
+ * The prompt of a turn woken by events.
+ *
+ * @param {string[]} lines - What changed, one line each
+ * @returns {string} The prompt
+ */
+export const wakePrompt = lines =>
+  [
+    'Vespiary woke you because something changed:',
+    ...lines.map(line => `- ${line}`),
+    'Handle it within your loop (requests, finished jobs, approvals, the queue and your board), then end the turn.',
+  ].join('\n');

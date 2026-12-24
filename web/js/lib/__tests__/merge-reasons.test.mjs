@@ -64,6 +64,14 @@ describe('merge queue failures in plain words', () => {
     ],
     ['VespiaryError: Missing checks', /reported no result/],
     [
+      'VespiaryError: `npm test` could not run: command not found. Base checks failed',
+      "`npm test` could not run: command not found. Fix the command or the project's setup command, then retry.",
+    ],
+    [
+      'VespiaryError: `npm test` could not run: command not found. `./lint` could not run: not executable',
+      "`npm test` could not run: command not found. `./lint` could not run: not executable. Fix the command or the project's setup command, then retry.",
+    ],
+    [
       'VespiaryError: Base Required CI failed: build',
       /fails on the target branch.*Failed: build$/,
     ],
@@ -334,6 +342,32 @@ it('names every way to leave the queue', () => {
     'it had failed for over 72 hours'
   );
   assert.equal(dropReason('Something new'), 'Something new');
+});
+
+it('says in plain words why the queue did not take approved work', () => {
+  for (const [stored, plain] of [
+    [
+      'Enable automatic enrollment for this merge queue',
+      'automatic queuing was off',
+    ],
+    [
+      'Review approval requires manual queue enrollment',
+      'automatic queuing was off',
+    ],
+    ['Queue dependencies first', 'work it depends on is not in the queue'],
+    ['Superseded by another fix round', 'a newer round of the work exists'],
+    [
+      'Latest review must approve this exact head',
+      'its latest review has not approved this commit',
+    ],
+    [
+      'Source branch or reviewed commit already queued',
+      'another job in the queue has the same branch or commit',
+    ],
+    ['Already queued', 'it was removed from the queue before'],
+  ]) {
+    assert.equal(dropReason(stored), plain);
+  }
 });
 
 /** @param {string} action - Audit action

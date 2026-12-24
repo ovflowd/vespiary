@@ -123,8 +123,9 @@ Passkeys need TLS: keep `tls.enabled`.
 ## Configuration as code
 
 `seed` is the `seed:` part of the bootstrap config ([configuration.md](../configuration.md#seed)):
-settings, projects, people and accounts. It fills only what is empty, so the dashboard and the CLI
-stay in charge after the first start. Pass secrets through `extraEnv` and `env:` references:
+settings, projects, people and accounts. On a start, Vespiary adds the settings, projects and people
+that are missing, so the dashboard and the CLI stay in charge after the first one. It adds no
+accounts: you import those below. Pass secrets through `extraEnv` and `env:` references:
 
 ```yaml
 extraEnv:
@@ -140,11 +141,14 @@ seed:
     - { provider: codex, label: team, authKind: api_key, secret: env:OPENAI_API_KEY }
 ```
 
-To apply the seed over what already exists, import the copy in the pod:
+To add the accounts, review the [terms](../legal.md) of their providers and import the copy in the
+pod. Until then, every start logs a warning that names the missing ones.
 
 ```sh
-kubectl -n vespiary exec vespiary-0 -- vespiary config import --force /etc/vespiary/config/config.yaml
+kubectl -n vespiary exec vespiary-0 -- vespiary config import --accept-terms /etc/vespiary/config/config.yaml
 ```
+
+Add `--force` to apply the seed over what already exists.
 
 ## Several members
 

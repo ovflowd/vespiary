@@ -8,14 +8,25 @@ import { decisionDraft } from '../lib/request-drafts.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
 import { ApprovalRow } from './approval-card.mjs';
 import { ActionButton } from './buttons.mjs';
+import { ChannelProposal } from './channels/channel-proposal.mjs';
+import { ChecksProposal } from './checks-proposal.mjs';
 import { QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
 import { Badge, usePrefixedId } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-/** @typedef {{label:string, consequence:string, action?:{type:string, connection?:string, integration?:string, workItem?:string, job?:string, sha?:string, target?:{provider:string,model?:string}}}} DecisionOption */
+/** @import { Proposal } from './channels/channel-proposal.mjs' */
+/** @import { ProposedChecks } from './checks-proposal.mjs' */
+/** @typedef {{label:string, consequence:string, action?:{type:string, connection?:string, integration?:string, workItem?:string, job?:string, sha?:string, target?:{provider:string,model?:string}} & Proposal & ProposedChecks}} DecisionOption */
 /** @typedef {{context:string, options:DecisionOption[], recommendation?:string, default?:string, choice?:string,note?:string,detected?:boolean,landing?:object}} DecisionDetail */
 /** @typedef {(option: DecisionOption, note: string) => Promise<boolean>} ChooseOption */
+
+/** @param {DecisionOption['action']} action - Action behind a choice
+ * @returns {boolean} Whether it opens a dialog that has to be finished first */
+export const opensOwnerDialog = action =>
+  ['reauthorize', 'accept_terms', 'connect_channel'].includes(
+    action?.type ?? ''
+  );
 
 /** @param {DecisionOption['action']} action - Daemon action behind a choice */
 export const actionDescription = action => {
@@ -144,13 +155,19 @@ const Consequences = ({ detail, quoted }) =>
             <strong>${option.label}</strong>
             ${detail.recommendation === option.label && html`<${Badge} plain>Recommended<//>`}
             <p class="small">${option.consequence}</p>
-            ${option.action && html`<p class="small muted">${actionDescription(option.action)}</p>`}
+            ${actionDescription(option.action) && html`<p class="small muted">${actionDescription(option.action)}</p>`}
           </li>`
       )}
     </ul>
   </div>`;
 
-/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:import('../lib/use-approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision and answer controls
+/** @param {{options:DecisionOption[]}} props - Choices of a decision
+ * @returns {Markup} What an agent proposes with them, for the owner to check */
+const Proposals = ({ options }) =>
+  html`${options.map(({ action }) => action?.type === 'connect_channel' && html`<${ChannelProposal} action=${action} />`)}
+  ${options.map(({ action }) => action?.type === 'add_checks' && html`<${ChecksProposal} action=${action} />`)}`;
+
+/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:import('./approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision and answer controls
  * @returns {Markup} Approval card with consequences and an optional note
  */
 export const DecisionCard = ({
@@ -168,7 +185,6 @@ export const DecisionCard = ({
   const detail = /** @type {DecisionDetail} */ (approval.detail);
   const pending = approval.state === 'pending';
   const quoted = isQuoted(approval);
-  const open = pending && approval.expiresAt > Date.now();
   /** @param {DecisionOption} option - Choice activated by the owner */
   const choose = async option => {
     setBusy(true);
@@ -182,7 +198,7 @@ export const DecisionCard = ({
     }
   };
 
-  const answerable = open && onChoose;
+  const answerable = pending && approval.expiresAt > Date.now() && onChoose;
   const landingDenied =
     answerable && !denied ? approval.landingDenied : undefined;
   const actions = answerable
@@ -209,6 +225,7 @@ export const DecisionCard = ({
     onToggle=${toggle}
   >
     ${waiting ?? (quoted ? html`<${QuotedText} text=${detail.context} />` : html`<${ClampedMarkdown} body=${detail.context} />`)}
+    <${Proposals} options=${detail.options} />
     ${detail.detected ? html`<p class="muted small">Created from the orchestrator’s message.</p>` : null}
     <${Outcome} state=${approval.state} detail=${detail} />
     ${answerable && mayAnswer(approval, denied) ? html`<${Note} note=${note} onInput=${edit} />` : null}

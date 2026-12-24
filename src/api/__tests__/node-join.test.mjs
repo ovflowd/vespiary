@@ -43,7 +43,7 @@ describe('tokens for new nodes', () => {
     });
     const { response, body } = await create({
       name: 'gpu-box',
-      ttlSec: 86_400,
+      ttlSec: 7 * 86_400,
       capabilities: ['agents', 'files'],
     });
     assert.equal(response.status, 201);
@@ -55,10 +55,10 @@ describe('tokens for new nodes', () => {
     assert.equal(
       body.command,
       [
-        `VESPIARY_NODE_TOKEN=${body.token.token} \\`,
+        `VESPIARY_JOIN_CODE=${body.token.token} \\`,
         '  vespiary init \\',
         '  --join https://vespiary.example.com \\',
-        '  --token env:VESPIARY_NODE_TOKEN \\',
+        '  --token env:VESPIARY_JOIN_CODE \\',
         '  --node-name gpu-box \\',
         '  --capabilities agents,files',
       ].join('\n')
@@ -78,7 +78,7 @@ describe('tokens for new nodes', () => {
     assert.deepEqual(audit?.data, {
       label: 'gpu-box',
       role: 'node',
-      ttlSec: 86_400,
+      ttlSec: 7 * 86_400,
       capabilities: ['agents', 'files'],
     });
     assert.ok(!JSON.stringify(audits).includes(body.token.token));
@@ -94,6 +94,9 @@ describe('tokens for new nodes', () => {
       version: VERSION,
     });
     assert.equal(joined.node.id, 'n_gpubox', 'the token joins a node');
+    const { expiresAt } = await d.services.tokens.get(body.token.id);
+    const left = Number(expiresAt) - Date.now();
+    assert.ok(Math.abs(left - 7 * 86_400_000) < 60_000, 'ttlSec, from now');
   });
 
   it('ends with the owner who made it, unless a machine has joined with it', async () => {
@@ -110,8 +113,9 @@ describe('tokens for new nodes', () => {
       made[name] = body.token;
     }
 
-    // `init --join` only checks the primary; the daemon's first start joins.
-    await prepareJoin({ url: d.url, token: made.checked.token });
+    // `init --join` only swaps the code; the daemon's first start joins.
+    const plan = await prepareJoin({ url: d.url, token: made.checked.token });
+    made.swapped = { id: '', token: plan.cluster.nodeToken };
     const machine = {
       nodeId: 'n_joined',
       name: 'joined',
@@ -127,7 +131,7 @@ describe('tokens for new nodes', () => {
 
     await people.update(maker.id, { roles: ['member'] });
 
-    for (const name of ['unused', 'checked']) {
+    for (const name of ['unused', 'checked', 'swapped']) {
       await assert.rejects(
         createRemoteQueueClient({
           primaryUrl: d.url,
@@ -194,10 +198,10 @@ describe('tokens for new nodes', () => {
         capabilities: ['files'],
       }),
       [
-        'VESPIARY_NODE_TOKEN=vsp_node_x_y \\',
+        'VESPIARY_JOIN_CODE=vsp_node_x_y \\',
         '  vespiary init \\',
         "  --join 'https://example.com/a b' \\",
-        '  --token env:VESPIARY_NODE_TOKEN \\',
+        '  --token env:VESPIARY_JOIN_CODE \\',
         '  --node-name box \\',
         '  --capabilities files',
       ].join('\n')

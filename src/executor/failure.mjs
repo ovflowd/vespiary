@@ -3,6 +3,7 @@ import { basename } from 'node:path';
 import { readTail } from '#core/fs.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { redactUserinfo } from '#core/url.mjs';
+import { checkName } from '#git/check-name.mjs';
 
 import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
 
@@ -45,14 +46,30 @@ const shortTail = stderrTail =>
     .slice(0, FAILURE_TAIL.chars);
 
 /**
+ * The check that ended the job before it had a result. The status holds the
+ * results of those before it.
+ *
+ * @param {TrackedJob} item - The job
+ * @param {JobStatus | null} status - Its status
+ * @returns {string} Where it ended, or nothing for a job without checks
+ */
+const duringCheck = ({ state }, status) => {
+  const done = status?.mergeReport?.length;
+  const check = done === undefined ? null : state.job.metadata.checks?.[done];
+
+  return check ? ` in ${checkName(check)}` : '';
+};
+
+/**
  * What the agent's status says went wrong: error flag, exit code, signal, error
  * and stderr.
  *
+ * @param {TrackedJob} item - The job
  * @param {JobStatus} status - The status
  * @param {string} tail - The end of stderr
  * @returns {string} The parts that apply, joined
  */
-const describeExit = (status, tail) => {
+const describeExit = (item, status, tail) => {
   const parts = [];
   if (status.isError) {
     parts.push('the agent reported an error');
@@ -63,7 +80,9 @@ const describeExit = (status, tail) => {
   }
 
   if (status.signal) {
-    parts.push(`killed by ${status.signal}`);
+    // Whoever stopped the job stopped the check too, so it is not to blame.
+    const check = status.reason === 'exit' ? duringCheck(item, status) : '';
+    parts.push(`killed by ${status.signal}${check}`);
   }
 
   if (status.error) {
@@ -135,9 +154,11 @@ export const describeFailure = (item, status, rawTail) => {
   if (status?.error?.startsWith('blocked: gate failing')) {
     return scrubText(status.error, Infinity, item.token);
   }
-  const stopped = stopFailure(item, status);
-  if (stopped) {
-    return stopped;
+  if (item.stopping === 'memory-pause') {
+    return 'memory pressure persisted for one minute while the job was paused';
+  }
+  if (timedOut(item, status)) {
+    return `timed out after ${item.state.timeoutMin} min (swarm.jobTimeoutMin)${duringCheck(item, status)}`;
   }
 
   if (!status) {
@@ -175,7 +196,7 @@ export const describeFailure = (item, status, rawTail) => {
     );
   }
 
-  return scrubText(describeExit(status, tail), Infinity, item.token);
+  return scrubText(describeExit(item, status, tail), Infinity, item.token);
 };
 
 /**

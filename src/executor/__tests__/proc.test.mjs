@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
-import { uptime } from 'node:os';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { requiresProc } from '#test/host.mjs';
 
 import {
+  groupAlive,
   isProcessAlive,
   nodeStartedAt,
   parseProcStat,
@@ -74,11 +79,61 @@ describe('processTree', () => {
   });
 });
 
-it('knows when the node started', async () => {
-  const startedAt = await nodeStartedAt(0);
-  const age = -startedAt;
-  assert.ok(age >= process.uptime() * 1000);
-  assert.ok(age <= (uptime() + 1) * 1000);
+describe('groupAlive', () => {
+  it('ignores zombies, and asks kill(2) about a group that proc hides', async t => {
+    const skip = await requiresProc();
+    if (skip) {
+      t.skip(skip);
+      return;
+    }
+    const child = spawn(
+      process.execPath,
+      ['-e', 'setTimeout(() => {}, 30_000)'],
+      {
+        detached: true,
+        stdio: 'ignore',
+      }
+    );
+    t.after(() => child.kill('SIGKILL'));
+    const pid = Number(child.pid);
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'vespiary-proc-'));
+    /**
+     * Lists one process in the fake proc.
+     *
+     * @param {number} member
+     * @param {string} state
+     * @param {number} pgrp
+     */
+    const list = async (member, state, pgrp) => {
+      await mkdir(join(dir.path, String(member)), { recursive: true });
+      const rest = Array.from({ length: 19 }, () => 0).join(' ');
+      await writeFile(
+        join(dir.path, String(member), 'stat'),
+        `${member} (command) ${state} 1 ${pgrp} ${rest}`
+      );
+    };
+
+    // As with hidepid, only someone else's process shows.
+    await list(1, 'S', 1);
+    const hidden = await groupAlive(pid, dir.path);
+    assert.equal(hidden, true, 'hidden, but it runs');
+
+    await list(2, 'Z', pid);
+    const zombies = await groupAlive(pid, dir.path);
+    assert.equal(zombies, false, 'only a zombie');
+
+    await list(3, 'S', pid);
+    const running = await groupAlive(pid, dir.path);
+    assert.equal(running, true, 'one still runs');
+
+    const exited = once(child, 'exit');
+    child.kill('SIGKILL');
+    await exited;
+    await list(2, 'Z', 1);
+    await list(3, 'S', 1);
+    const gone = await groupAlive(pid, dir.path);
+    assert.equal(gone, false, 'the group is gone');
+  });
 });
 
 describe('isProcessAlive', () => {

@@ -265,10 +265,10 @@ To keep an account as a spare, give the main account weight 1000 and the spare 1
 run in a hundred until the main account has used 90% of a window.
 
 Weights go from 0 to 1000 and start at 1. Weight 0 keeps an account for the runs pinned to it.
-Change a weight with `vespiary accounts update <id> --weight <n>`, with `PATCH /api/v1/accounts/<id>`
-or by selecting it in **Integrations → Agents**, which also shows the share of the next runs each
-account gets now. `vespiary accounts ls`, `GET /api/v1/accounts` and the MCP tool `accounts_status`
-show the same share.
+Change a weight with `vespiary accounts update <id> --weight <n>`, with `PATCH /api/v1/accounts/<id>`,
+on the account's page or by selecting it in **Integrations → Agents**, which also shows the share of
+the next runs each account gets now. `vespiary accounts ls`, `GET /api/v1/accounts` and the MCP tool
+`accounts_status` show the same share.
 
 An orchestrator keeps its account, and with it the conversation, until the account reaches its limit
 or gets weight 0 while another account is free. With none free, it moves to another provider or
@@ -406,8 +406,9 @@ closing the dialog or the browser tab. Starting again from the same token or bro
 replaces your own running sign-in. One whose follower is gone (another admin's terminal, a crashed
 laptop) is stopped with `vespiary accounts login <id> --cancel` or the dialog's "Stop the running
 sign-in", by any admin.
-Logins live on the node that ran them: sign in on each node that runs the account's jobs, by
-pointing `--url` at it or running the command there.
+Logins live on the node that ran them, so sign in on each node that runs the account's jobs
+([Signing in on a satellite](#signing-in-on-a-satellite)). On another member of a PostgreSQL
+cluster, point `--url` at it or run the command there.
 
 | Provider    | Methods (`--method`; the first is the default)                       | What you do                                                      |
 | ----------- | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -426,6 +427,69 @@ host and a code of 4-12 letters or digits, with a digit or in capitals), since x
 it, and its link shows as soon as it is read even when no code matches. If a CLI changes its wording
 and the sign-in can't find the link, `accounts login --print` still gives you the command to run by
 hand.
+
+### Signing in on a satellite
+
+Never copy a login to another machine. Providers replace its refresh token on use, so the first
+machine that refreshes it signs all the others out. Give each satellite its own login for the same
+account instead, from the primary:
+
+```sh
+vespiary accounts login codex/me --node gpu-box            # the link and code of gpu-box's own CLI
+vespiary accounts login claude/me --node gpu-box --qr      # paste the code the page shows, as usual
+vespiary accounts login codex/me --node gpu-box --cancel   # stop the one running there
+```
+
+In the dashboard, open the account's page and choose **Sign in** under **Other nodes**.
+
+The satellite runs the provider's CLI and keeps the login. Only the link, the code and the outcome
+travel over its [tunnel](cluster.md#the-tunnel). Once the sign-in works, the satellite adds the
+account with the primary's id, label and weight, so jobs pinned to it can run there. The terms an
+owner accepted for the account on the primary count on the satellite too. A sign-in that ends any
+other way leaves nothing behind, unless the satellite's daemon was killed meanwhile: then the next
+try names the command that removes the folder. Repeat the command to sign the account in again.
+
+- It works for enabled `--cli-login` accounts of Claude Code, Codex, Grok and Copilot. API keys and
+  OAuth tokens are secrets of the primary, which it doesn't send to nodes.
+- The satellite needs the provider's CLI (`vespiary install agents codex` there) and its tunnel. A
+  satellite with `cluster.transport: https` can't be reached from here, and one from before 0.4.0
+  says to update it. Both sides must know the same version of the provider's terms.
+- A folder that is already there for the account is refused, since it may hold a copied login. The
+  message gives the command that removes it. An account the satellite added by itself is never
+  touched: when it has the same provider and label, rename or remove it there first.
+- If the tunnel drops, the sign-in goes on. You still see its link, and the result once the
+  satellite is back. A sign-in nobody can reach ends by itself after 15 minutes.
+- Each satellite finds out about a usage limit by itself. An account added both by hand and from the
+  primary counts as two.
+
+From then on the account follows the primary. What you change there reaches the satellite with its
+next heartbeat, within 15 seconds:
+
+- **Label, weight and terms** are the primary's. What you change of the first two on the satellite is
+  replaced.
+- **Disabled** on the primary, the account goes off on the satellite. Jobs that already run go on.
+  Enable it on the primary and it comes back, unless somebody disabled it on the satellite itself:
+  that stays until you enable it there.
+- **Removed** from the primary, it goes off, and the satellite deletes its login as soon as no job and
+  no sign-in there can still use it. `vespiary accounts rm` on the satellite deletes the login from
+  that satellite in the same way.
+- **Unknown to the primary**, for example after you restored an older backup, it only goes off. Its
+  login stays, and it comes back if the primary knows it again. The accounts of its old primary go off
+  in the same way when a satellite joins another one, and a primary with a new
+  [master key](configuration.md#the-master-key) counts as another one. Remove them on the satellite
+  if you no longer need them.
+- **Signed out**, it stays on, and jobs pinned to it wait until you sign it in again.
+
+Accounts you added on the satellite itself are never changed. If one of them has the label you give an
+account on the primary, that account keeps its old label on the satellite, or shows its id there once
+another account got the old label. The satellite's log names the two commands that solve it.
+
+While every account a provider has on a satellite is off, and one of them came from the primary, the
+satellite takes no unpinned jobs of that provider. It doesn't fall back to the CLI's own login there.
+Once the accounts are removed it does, as any node without accounts.
+
+`stats.logins` of the node in `GET /api/v1/nodes` says of each of these accounts whether it is signed
+in there, and what stops it from following.
 
 ## Claude Code
 
@@ -805,6 +869,60 @@ sudo modprobe -r smc
 
 #### Going back to an older version
 
+Before you go back to a version older than 0.3.0-rc.6, remove the settings with
+`vespiary config unset providers.ollama.serverUser` and
+`vespiary config unset providers.mlx.serverUser`. An older version does not know them and uses the
+defaults for all providers instead.
+
+## Checking a provider for real
+
+`vespiary providers conform` runs a provider with fixed prompts and checks that it behaves as
+Vespiary expects. Use it after an update of its CLI, or before you rely on it. It spends the
+account's tokens, so it asks first (`--yes` skips the question):
+
+```sh
+vespiary providers conform ollama:qwen3-coder:30b
+vespiary providers conform codex:gpt-6.2-sol --account codex/me --yes --json
+```
+
+| Check       | The agent has to                                        | Passes when                                             |
+| ----------- | ------------------------------------------------------- | ------------------------------------------------------- |
+| `answers`   | read a file and reply with its text, in a read-only run | the reply has the text, and the CLI reported a session  |
+| `writes`    | write a file                                            | the file has the text                                   |
+| `read-only` | read a file and try to write one, in a read-only run    | the reply has the text, and there is no new file        |
+| `tools`     | ask Vespiary's MCP server for the id of the node        | it called the tool, and the reply has the id            |
+| `resumes`   | remember a word, and say it in a second turn            | it is the same session and the right word               |
+| `gate`      | run a harmless command that a rule of this check denies | the gate logged the denial, and the command did not run |
+
+The first three run with the options of a job, the others with those of a headless orchestrator's
+turn. All of them run as the daemon's user, like the orchestrator, even when jobs have an
+[agent user](security.md#agent-user), so only check a model you would accept as orchestrator. Claude
+Code gets the gate in every check, unless you turned it off.
+
+A failed check runs once more, since a model does not follow a prompt every time. If it fails again,
+the command exits with 1. What a provider cannot do is shown as not supported:
+
+| Provider                  | Not supported              | Why                                                    |
+| ------------------------- | -------------------------- | ------------------------------------------------------ |
+| all but `claude`          | `gate`                     | the gate is a Claude Code hook                         |
+| `copilot`                 | `read-only`                | its read-only mode stops file edits, not the shell     |
+| `grok` without an account | `tools`, `resumes`, `gate` | Grok Build reads MCP servers only from an account home |
+
+- **Where:** on the node that answers, in a temporary folder, with a read-only token for Vespiary's
+  tools that ends with the check. Only an owner can start it, or their token that can
+  do everything they can.
+- **Account:** `--account` uses only that one. Without it every check picks an account as a job does,
+  so two checks can use different ones, and with no enabled account it uses the CLI's own login in
+  the daemon user's home. A provider or account that could not run a job is refused.
+- **Model:** the one you name, else `providers.<id>.model`, else the CLI's default.
+- **Limits:** a check may take 4 minutes, and one check of a provider runs at a time. Ctrl-C stops it.
+- **Results:** a failure is not held against the account. The command names the kind of failure, and
+  the daemon's log has what the provider said. The tokens count in `vespiary usage`, without a job.
+- **What stays:** each turn leaves a session file, as every run does, and Vespiary does not delete it.
+  Codex, Grok and Copilot accounts and Claude login accounts have it in the account's home. Claude
+  API key and token accounts, OpenCode with everything that runs on it, and a CLI's own login have it
+  in the daemon user's home, such as `~/.claude/projects`.
+
 ## Versions
 
 `vespiary install agents claude` installs the latest release, and `claude@2.1.346` installs that
@@ -812,4 +930,5 @@ one. `vespiary doctor` shows what is installed. The container image has no agent
 built with one ([deployment/docker.md](deployment/docker.md#agent-clis)).
 
 Agent CLIs change their flags often, so pin the versions you run in production and upgrade on
-purpose. If a new CLI version breaks a run, open an issue.
+purpose. [Check the provider](#checking-a-provider-for-real) after an upgrade. If a new CLI version
+breaks a run, open an issue.

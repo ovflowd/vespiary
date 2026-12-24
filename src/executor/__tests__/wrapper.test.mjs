@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import promises, {
   mkdir,
   mkdtempDisposable,
+  readFile,
   stat,
   symlink,
   writeFile,
@@ -27,6 +28,7 @@ import { ACCOUNT_DIR, LAUNCH_FILE } from '../constants.mjs';
 import { exitKind } from '../failure-kind.mjs';
 import { describeFailure } from '../failure.mjs';
 import { clearScratch } from '../job-files.mjs';
+import { setupSpec } from '../launch-files.mjs';
 import { readResultFile, runExecWrapper } from '../wrapper.mjs';
 
 it('preserves the shared commit message while clearing scratch', async () => {
@@ -283,6 +285,113 @@ it('runs merge checks without an agent and records failed command output', async
   ]);
 });
 
+it('tries accepted checks with their setup command and reports a missing program', async t => {
+  const h = await createExecutorHarness();
+  const source = await createSourceRepo();
+  h.track(source);
+  const executor = h.executor();
+  t.after(async () => {
+    await executor.stop();
+    await h.cleanup();
+  });
+  await h.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: `file://${source}`,
+  });
+  const input = {
+    project: 'demo',
+    title: 'Checks',
+    prompt: 'Run checks',
+    mode: /** @type {const} */ ('ro'),
+    provider: /** @type {const} */ ('claude'),
+    maxAttempts: 1,
+    metadata: {
+      setup: 'echo ready > prepared',
+      checks: [
+        ['grep', '-q', 'ready', 'prepared'],
+        ['no-such-program', '--version'],
+        [process.execPath, '--version'],
+      ],
+    },
+  };
+  const accepted = await h.services.queue.enqueue(input, { by: 'merge-queue' });
+  await executor.start();
+  const done = await waitForState(h.services, accepted.id, [
+    'succeeded',
+    'failed',
+    'parked',
+  ]);
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  const [prepared, missing, last] = done.metadata.mergeReport;
+  assert.deepEqual([prepared, last], ['ok', 'ok']);
+  assert.match(missing, /^127-[a-f0-9]{64}$/);
+  // What they leave in their checkout is nobody's work.
+  const alerts = await h.services.eventsLog.recent({ alerts: 'open' });
+  assert.deepEqual(alerts, []);
+  // Nobody else can name a setup command for a job.
+  const own = await h.services.queue.enqueue(input, { by: 'token:agent' });
+  await waitForState(h.services, own.id, ['succeeded', 'failed', 'parked']);
+  await assert.rejects(readFile(h.paths.job(own.id).setup), { code: 'ENOENT' });
+});
+
+it('prefers the setup command of the project over an accepted one', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-setup-'));
+  const runtime = /** @type {any} */ ({
+    paths: createPaths(dir.path),
+    baseEnv: {},
+  });
+  const run = /** @type {any} */ ({
+    job: {
+      id: 'checks',
+      createdBy: 'merge-queue',
+      metadata: { setup: 'npm ci' },
+    },
+    workspace: { created: true },
+  });
+  const own = await setupSpec(runtime, {
+    ...run,
+    project: { setupCommand: 'make deps' },
+  });
+  assert.equal(own?.command, 'make deps');
+  const accepted = await setupSpec(runtime, { ...run, project: {} });
+  assert.equal(accepted?.command, 'npm ci');
+});
+
+it('names a check that takes too long', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-slow-'));
+  const jobId = 'slow';
+  const files = createPaths(dir.path).job(jobId);
+  const checks = [['true'], ['sleep', '30']];
+  await mkdir(files.dir, { recursive: true });
+  await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+    version: 1,
+    jobId,
+    attempt: 'first',
+    provider: 'claude',
+    parser: 'claude',
+    model: null,
+    command: '/bin/false',
+    args: [],
+    cwd: dir.path,
+    stdin: 'ignore',
+    timeoutMs: 1000,
+    setup: null,
+    checks,
+    checksEnv: ['PATH'],
+  });
+  await runExecWrapper({ home: dir.path, jobId });
+  const status = await readJson(files.status, null);
+  const item = /** @type {any} */ ({
+    stopping: null,
+    state: { timeoutMin: 1, job: { metadata: { checks } } },
+  });
+  assert.equal(
+    describeFailure(item, status, ''),
+    'timed out after 1 min (swarm.jobTimeoutMin) in `sleep 30`'
+  );
+});
+
 it('regenerates the lockfile before setup and names the command that failed', async t => {
   const h = await createExecutorHarness();
   const source = await createSourceRepo();
@@ -406,37 +515,42 @@ it('says that the disk was full instead of reporting a failed check', async t =>
   assert.equal(exitKind(item, status, { resource: null, message }), 'disk');
 });
 
-it('turns an otherwise successful launch into a failure on a blocking hook', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-pre-push-'));
-  const home = dir.path;
-  const jobId = 'hooks';
-  const files = createPaths(home).job(jobId);
-  await mkdir(files.scratch, { recursive: true });
-  await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
-    version: 1,
-    jobId,
-    attempt: 'first',
-    provider: 'claude',
-    parser: 'claude',
-    model: null,
-    command: process.execPath,
-    args: ['-e', 'process.exit(0)'],
-    cwd: home,
-    stdin: 'ignore',
-    timeoutMs: 10000,
-    shared: true,
-    prePush: [{ command: [process.execPath, '-e', 'process.exit(1)'] }],
+for (const checks of [undefined, [['true']]]) {
+  it(`turns ${checks ? 'successful checks' : 'an otherwise successful launch'} into a failure on a blocking hook`, async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-pre-push-'));
+    const home = dir.path;
+    const jobId = 'hooks';
+    const files = createPaths(home).job(jobId);
+    await mkdir(files.scratch, { recursive: true });
+    await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+      version: 1,
+      jobId,
+      attempt: 'first',
+      provider: 'claude',
+      parser: 'claude',
+      model: null,
+      command: process.execPath,
+      args: ['-e', 'process.exit(0)'],
+      cwd: home,
+      stdin: 'ignore',
+      timeoutMs: 10000,
+      shared: true,
+      checks,
+      checksEnv: ['PATH'],
+      prePush: [{ command: [process.execPath, '-e', 'process.exit(1)'] }],
+    });
+    const mask = process.umask();
+    try {
+      const env = { PATH: process.env.PATH };
+      const code = await runExecWrapper({ home, jobId, env });
+      const status = await readJson(files.status, null);
+      assert.equal(code, 1);
+      assert.equal(status.exitCode, 1);
+    } finally {
+      process.umask(mask);
+    }
   });
-  const mask = process.umask();
-  try {
-    const code = await runExecWrapper({ home, jobId, env: {} });
-    const status = await readJson(files.status, null);
-    assert.equal(code, 1);
-    assert.equal(status.exitCode, 1);
-  } finally {
-    process.umask(mask);
-  }
-});
+}
 
 for (const scenario of [
   'included prefix',

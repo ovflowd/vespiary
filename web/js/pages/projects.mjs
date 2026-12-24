@@ -27,8 +27,8 @@ import {
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { DraftScope, useClearDraft } from '../lib/draft-scope.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { useProjects } from '../lib/resources.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
@@ -288,13 +288,6 @@ const useProjectDialogs = (list, reload) => {
   return { target, setEditing, close, saved };
 };
 
-/** Refresh projects when a CI observation changes. */
-const useProjects = () =>
-  useResource(signal => api.get('/projects', { signal }), [], {
-    events: ['ci.updated'],
-    intervalMs: 30000,
-  });
-
 /**
  * The projects table, its empty state and its dialogs.
  *
@@ -348,7 +341,7 @@ const ProjectsPanel = () => {
         caption="Projects"
         columns=${COLUMNS}
       >
-        ${list.map(project => html`<${ProjectRow} project=${project} icon=${iconOf(project)} git=${git} onEdit=${setEditing} onRemove=${remove} />`)}
+        ${list.map(project => html`<${ProjectRow} key=${project.id} project=${project} icon=${iconOf(project)} git=${git} onEdit=${setEditing} onRemove=${remove} />`)}
       <//>
     <//>
     <${CiDialogs} list=${list} />

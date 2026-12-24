@@ -14,7 +14,7 @@ import { iconLink } from './merge-actions.mjs';
 
 /** @typedef {(action:string,items?:any[],extra?:object)=>Promise<void>} Run */
 
-/** Whether reviewed work joins by itself.
+/** Whether reviewed work joins by itself. Only one branch of a project has it.
  * @param {{lane:any,run:Run}} props - Queue and its commands */
 function Automatic({ lane, run }) {
   const [busy, setBusy] = useState(false);
@@ -96,7 +96,7 @@ export function MergeHead(props) {
         >${paused ? 'Paused' : status}<//
       >
     </div>
-    ${!approvals && html`<${Automatic} ...${{ lane, run }} />`}
+    ${!approvals && lane.automatic !== undefined && html`<${Automatic} ...${{ lane, run }} />`}
     <div class="merge-controls control-row" data-size="small">
       ${approvals ? html`<${Grants} ...${{ lane, run }} />` : html`<${Controls} ...${{ lane, run, paused, blocked }} />`}
     </div>

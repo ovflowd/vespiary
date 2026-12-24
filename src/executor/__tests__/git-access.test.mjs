@@ -1,20 +1,25 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { getRemoteQueue } from '#cluster/queue.mjs';
-import { notFound } from '#core/errors.mjs';
+import { notFound, unavailable } from '#core/errors.mjs';
 import { generateSshKey, keyTools, signSsh } from '#git/keys.mjs';
+import { SIGNATURE_PREFIX } from '#security/constants.mjs';
 import { ensureSigningKey } from '#security/signer-setup.mjs';
 import { serveSigner } from '#security/signer.mjs';
 import { socketPath } from '#test/socket.mjs';
 
 import {
+  agentSigning,
+  commitSigner,
   createGitGrants,
   grantSigningConfig,
   sshsigKey,
+  UNSIGNED,
 } from '../git-access.mjs';
 
 /**
@@ -43,6 +48,94 @@ const item = /** @type {any} */ ({
   id: 'j_1',
   token: 'lease',
   state: { job: { projectId: 'p_1', mode: 'rw' } },
+});
+
+it('keeps the drafts of an agent unsigned where Vespiary signs, whatever Git config the user has', async () => {
+  const runtime = /** @type {any} */ ({});
+  const legacy = { enabled: false, socket: '/run/sign.sock', publicKey: null };
+  const profile = { name: 'Bot', email: 'bot@example.com' };
+  const signing = { kind: 'ssh', publicKey: 'ssh-ed25519 AA', keyId: null };
+  const noted = /** @type {any} */ ({
+    state: {
+      job: {
+        mode: 'rw',
+        leaseNode: 'n1',
+        metadata: { finalCommits: { node: 'n1' } },
+      },
+    },
+  });
+  /** @param {object} grant - What the profile does
+   * @param {object} [settings] - `executor.signing` */
+  const config = (grant, settings) =>
+    agentSigning(runtime, noted, /** @type {any} */ (grant), {
+      ...legacy,
+      ...settings,
+    });
+  const held = await config({ identity: profile, signing });
+  assert.equal(held, UNSIGNED);
+  const node = { enabled: true, publicKey: 'ssh-ed25519 AA' };
+  const own = await config({ identity: null, signing: null }, node);
+  assert.equal(own, UNSIGNED);
+  // A profile that does not sign leaves the user's own Git config alone.
+  const none = await config({ identity: profile, signing: null }, node);
+  assert.equal(none, null);
+});
+
+it('does not try again to sign when the program for it is missing', async () => {
+  let calls = 0;
+  const runtime = /** @type {any} */ ({
+    git: {
+      sign: async () => {
+        calls += 1;
+        throw unavailable('key tool is not installed on this node');
+      },
+    },
+    timings: { retryMs: 1 },
+    log: { warn() {} },
+  });
+  const grant = /** @type {any} */ ({
+    identity: { name: 'Bot', email: 'bot@example.com' },
+    signing: { kind: 'ssh', publicKey: 'ssh-ed25519 AA', keyId: null },
+  });
+  const legacy = { enabled: false, socket: '/run/sign.sock', publicKey: null };
+  const sign = await commitSigner(runtime, item, grant, legacy);
+  assert.ok(sign);
+  await assert.rejects(sign(Buffer.from('tree 0\n')), /not installed/);
+  assert.equal(calls, 1);
+});
+
+it('asks the signer again when it is away or too busy for a moment', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'vsp-signer-busy-'));
+  const socket = socketPath(dir, 'sign.sock');
+  let calls = 0;
+  const signer = createServer({ allowHalfOpen: true }, client => {
+    calls += 1;
+    client.resume();
+    // Above its limit, it closes a connection without an answer.
+    client.end(calls === 1 ? '' : SIGNATURE_PREFIX);
+  });
+  t.after(async () => {
+    signer.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const runtime = /** @type {any} */ ({
+    timings: { retryMs: 1 },
+    log: {
+      /** It is back once the first request has failed. */
+      warn() {
+        if (!signer.listening) {
+          signer.listen(socket);
+        }
+      },
+    },
+  });
+  const grant = /** @type {any} */ ({ identity: null, signing: null });
+  const legacy = { enabled: true, socket, publicKey: 'ssh-ed25519 AA' };
+  const sign = await commitSigner(runtime, item, grant, legacy);
+  assert.ok(sign);
+  const signature = await sign(Buffer.from('tree 0\n'));
+  assert.equal(signature, SIGNATURE_PREFIX);
+  assert.equal(calls, 2);
 });
 
 describe('satellite git grants', () => {

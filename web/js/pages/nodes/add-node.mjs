@@ -22,7 +22,7 @@ import { toast } from '../../lib/toast.mjs';
 
 const DAY_SEC = 86_400;
 
-/** How long a new node's token lives; the node stops working after it. */
+/** How long a new node works, from its join. */
 const EXPIRIES = [
   { value: '', label: 'Never' },
   { value: String(DAY_SEC), label: '1 day' },
@@ -72,7 +72,20 @@ const CapabilityChoice = ({ value, onChange }) =>
   <//>`;
 
 /**
- * The form that names the new node and creates its token.
+ * The quicker way for a machine the person can open over SSH.
+ *
+ * @returns {Markup} The command, which runs in their terminal only
+ */
+const OverSsh = () =>
+  html`<p class="muted small">
+    If you can open a Linux machine with <code>ssh</code>, run
+    <code>vespiary nodes add ${'<name>'} --ssh ${'<host>'}</code> in your
+    terminal instead. It installs Vespiary there and joins the machine, also
+    when the machine cannot open this primary.
+  </p>`;
+
+/**
+ * The form that names the new node and creates its join code.
  *
  * @param {{ onCreated: (created: any) => void, onCancel: () => void }} props
  * - What to do with the new token and command, and how to back out
@@ -118,6 +131,7 @@ const AddNodeForm = ({ onCreated, onCancel }) => {
       default, satellites connect over an outbound tunnel and need no open port.
       Each satellite’s card on the Nodes page shows its tunnel status.
     </p>
+    <${OverSsh} />
     <${TextField}
       label="Name"
       value=${name}
@@ -131,7 +145,7 @@ const AddNodeForm = ({ onCreated, onCancel }) => {
       value=${ttl}
       onChange=${setTtl}
       options=${EXPIRIES}
-      hint="The node stops working when its token expires."
+      hint="The node stops working when its token expires. The time counts from when the machine joins."
     />
     <${FormError} message=${error} />
     <${FormActions}>
@@ -150,8 +164,8 @@ const ps = value =>
   `([uri]::UnescapeDataString('${encodeURIComponent(value).replaceAll("'", '%27')}'))`;
 
 /**
- * The join command, shown once: the token in it is not stored anywhere it
- * could be read back.
+ * The join command, shown once: the code in it is not stored anywhere it could
+ * be read back.
  *
  * @param {{ created: any, onDone: () => void }} props - The answer of POST
  * /nodes/join-tokens, and how to close
@@ -160,40 +174,40 @@ const ps = value =>
 export const JoinCommand = ({ created, onDone }) =>
   html`<div class="stack">
     <${Notice} tone="warn" title="Shown once">
-      Copy the command now. Its token won’t be shown again. If you lose it,
-      revoke the token under Security and add the node again.
+      Copy the command now. It adds one machine and stops working after 24
+      hours. If you lose it, revoke the token under Security and add the node
+      again.
     <//>
     <p>Choose one command for ${created.name || 'the new machine'}.</p>
     <${Snippet}
       text=${created.command}
       label="Copy command"
-      caption="Linux · installed CLI"
+      filename="Linux · installed CLI"
     />
     <p>These installers join with Files only. Use Node.js 24.12 or newer.</p>
     <${Snippet}
-      caption="macOS · Terminal"
+      filename="macOS · Terminal"
       label="Copy macOS installer"
-      text=${`installer=$(mktemp) && curl -fsSL ${INSTALL}/install.sh -o "$installer" && VESPIARY_NODE_TOKEN=${shell(created.token.token)} sh "$installer" --prefix "$HOME/.local" -- --non-interactive --join ${shell(created.url)} --code env:VESPIARY_NODE_TOKEN${created.name ? ` --node-name ${shell(created.name)}` : ''} --capabilities files && "$HOME/.local/bin/vespiary" install service --launchd && rm "$installer"`}
+      text=${`installer=$(mktemp) && curl -fsSL ${INSTALL}/install.sh -o "$installer" && VESPIARY_JOIN_CODE=${shell(created.token.token)} sh "$installer" --prefix "$HOME/.local" -- --non-interactive --join ${shell(created.url)} --code env:VESPIARY_JOIN_CODE${created.name ? ` --node-name ${shell(created.name)}` : ''} --capabilities files && "$HOME/.local/bin/vespiary" install service --launchd && rm "$installer"`}
     />
     <${Snippet}
-      caption="Windows · PowerShell"
+      filename="Windows · PowerShell"
       label="Copy Windows installer"
       text=${`& ([scriptblock]::Create((Invoke-RestMethod '${INSTALL}/install.ps1'))) -Join ${ps(created.url)}${created.name ? ` -Name ${ps(created.name)}` : ''} -Code ${ps(created.token.token)}`}
     />
     <p class="muted small">
-      The token stays out of <code>ps</code>, but your shell saves the command
-      in its history. Start it with a space if your shell skips such lines
-      (bash's <code>ignorespace</code>, zsh's <code>HIST_IGNORE_SPACE</code>),
-      or delete it from the history afterwards.
+      Keep the command private until the machine has joined. After that it opens
+      nothing, so it can stay in your shell’s history. Only a machine with
+      Vespiary 0.3 or older keeps using what is in it: delete it from the
+      history there.
     </p>
     ${created.warnings.map(
       (/** @type {string} */ warning) =>
         html`<${Notice} tone="warn">${warning}<//>`
     )}
     <p class="muted small">
-      Once it joins, the node appears on this page and the token works only for
-      it. For orchestrator failover rather than more capacity, run members on a
-      shared PostgreSQL instead (<a
+      Once it joins, the node appears on this page. For orchestrator failover
+      rather than more capacity, run members on a shared PostgreSQL instead (<a
         href=${`${DOCS_URL}/cluster.md#members`}
         target="_blank"
         rel="noopener noreferrer"
@@ -237,7 +251,10 @@ export const AddNodeDialog = ({ open, onClose }) =>
     onClose=${onClose}
     wide=${true}
     actions=${html`<${CliCommands}
-      commands=${['vespiary nodes add [name] --capabilities agents']}
+      commands=${[
+        'vespiary nodes add [name] --capabilities agents',
+        'vespiary nodes add [name] --ssh <host>',
+      ]}
     />`}
   >
     <${AddNodeFlow} onClose=${onClose} />

@@ -19,18 +19,21 @@ export const issueKey = item =>
 /**
  * Share revalidation across the page. Only completed reads can supply metadata.
  * @param {Services} services - Issue service
- * @param {Job[]} jobs - Current page
+ * @param {Pick<Job,'links'>[]} jobs - Current page
  * @param {readonly string[]|null} scope - Readable projects
+ * @returns {Promise<Map<string,IssueSummary|null>>} The issues that are still
+ * readable, null for one the host gave no answer about
  */
 export async function pageIssues(services, jobs, scope) {
   /** @type {Map<string,IssueSummary>} */
   const pending = new Map();
-  /** @type {Map<string,IssueSummary>} */
+  /** @type {Map<string,IssueSummary|null>} */
   const fresh = new Map();
   for (const job of jobs) {
     for (const issue of job.links?.issues ?? []) {
       if (seesProject(scope, issue.projectId)) {
         pending.set(issueKey(issue), issue);
+        fresh.set(issueKey(issue), null);
       }
     }
   }
@@ -52,13 +55,22 @@ export async function pageIssues(services, jobs, scope) {
         return;
       }
       const [key, issue] = next.value;
+      let answered = true;
       const links = await services.issues.visibleLinks(
         { issues: [issue] },
-        scope
+        scope,
+        () => {
+          answered = false;
+        }
       );
       const item = links?.issues[0];
-      if (item && !expired) {
+      if (expired) {
+        return;
+      }
+      if (item) {
         fresh.set(key, item);
+      } else if (answered) {
+        fresh.delete(key);
       }
     }
   };

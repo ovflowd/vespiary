@@ -124,12 +124,14 @@ export const describePasskeyError = error => {
     return error.message;
   }
 
-  if (error instanceof WebAuthnError) {
-    return WEBAUTHN_MESSAGES[error.code] ?? error.message;
+  // What cancelling the browser's window throws, also inside the library's
+  // own error, whose message is only a link to the specification.
+  if (error instanceof Error && error.name === 'NotAllowedError') {
+    return 'The passkey prompt was cancelled or timed out.';
   }
 
-  if (error instanceof DOMException && error.name === 'NotAllowedError') {
-    return 'The passkey prompt was cancelled or timed out.';
+  if (error instanceof WebAuthnError) {
+    return WEBAUTHN_MESSAGES[error.code] ?? error.message;
   }
 
   return error instanceof Error ? error.message : String(error);
@@ -158,19 +160,51 @@ export const registerPasskey = async input => {
 };
 
 /**
+ * Asks the browser for a passkey and has the server check it.
+ *
+ * @param {boolean} confirm - Whether it confirms in this session instead of
+ * starting another
+ * @returns {Promise<void>}
+ */
+const usePasskey = async confirm => {
+  // Left out of a sign-in: a member still on an older version refuses it.
+  const extra = confirm ? { confirm } : {};
+  /** @type {{ ceremonyId: string, options: any }} */
+  const begun = await api.post('/auth/login/options', extra);
+  const response = await startAuthentication({ optionsJSON: begun.options });
+  await api.post('/auth/login/verify', {
+    ceremonyId: begun.ceremonyId,
+    response,
+    ...extra,
+  });
+};
+
+/**
  * Signs in with a passkey of this dashboard.
  *
  * @returns {Promise<void>}
  */
 export const signIn = async () => {
-  /** @type {{ ceremonyId: string, options: any }} */
-  const begun = await api.post('/auth/login/options', {});
-  const response = await startAuthentication({ optionsJSON: begun.options });
-  await api.post('/auth/login/verify', {
-    ceremonyId: begun.ceremonyId,
-    response,
-  });
+  await usePasskey(false);
   await refreshAuth();
+};
+
+/**
+ * Confirms with a passkey of the person signed in, who stays signed in.
+ * Meanwhile it may have ended: the dashboard then goes to its sign-in.
+ *
+ * @returns {Promise<void>}
+ */
+export const confirmPasskey = async () => {
+  try {
+    await usePasskey(true);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      await refreshAuth();
+    }
+
+    throw error;
+  }
 };
 
 /**

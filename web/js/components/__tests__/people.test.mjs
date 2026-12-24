@@ -161,4 +161,47 @@ describe('permissionsText', () => {
       'Can ask questions, only in the channels c1 and c2, but for no project. Set for this person, not by a role.'
     );
   });
+
+  it('says what each group allows, and where', () => {
+    const list = { ...own, actions: ['ask'] };
+    const read = { group: 'read', permissions: ['ask'], projects: null };
+    const ops = {
+      group: 'gr_1',
+      permissions: ['approve', 'queue'],
+      projects: ['p_1'],
+      projectNames: ['web'],
+    };
+    for (const [person, text] of [
+      [
+        { roles: ['member'], permissions: null, groups: [read] },
+        'Can ask questions and request work.',
+      ],
+      [
+        { roles: ['observer'], permissions: list, groups: [read, ops] },
+        'Can ask questions in every project; decide approvals and steer the queue for the project web.',
+      ],
+      [
+        { roles: ['observer'], permissions: list, groups: [ops] },
+        'Can decide approvals and steer the queue, only for the project web.',
+      ],
+      [
+        {
+          roles: ['observer'],
+          permissions: { ...list, actions: [], projects: [] },
+          groups: [],
+        },
+        'Can do nothing, not even read, while in no group.',
+      ],
+      [
+        {
+          roles: ['member'],
+          permissions: { ...list, chats: ['dm'], channels: ['wa'] },
+          groups: [{ group: null, permissions: ['ask'], projects: ['web'] }],
+        },
+        'Can ask questions, only in direct messages, in the channel wa and for the project web. Set for this person, not by a role.',
+      ],
+    ]) {
+      assert.equal(permissionsText(person), text);
+    }
+  });
 });

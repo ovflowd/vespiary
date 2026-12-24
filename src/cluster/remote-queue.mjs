@@ -12,10 +12,12 @@ import {
   LEASE_PROTOCOL,
   ROLLOUT_FEATURE,
   MEMORY_POOL_FEATURE,
+  PRIMARY_RULES_FEATURE,
   TERMS_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
 } from './constants.mjs';
 import { termsOffer, recordHeldTerms } from './lease-terms.mjs';
+import { withOwnRules } from './primary-rules.mjs';
 import { createPrimaryClient } from './primary.mjs';
 
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
@@ -218,15 +220,80 @@ const reachableAccess = (baseUrl, agent) =>
   agent && { ...agent, mcpUrl: `${baseUrl}/mcp` };
 
 /**
+ * Whether a node must not lease yet: it does not have the current rules of a
+ * primary that sends them. An older primary sends none to wait for.
+ *
+ * @param {LeaseRequest['rules']} rules - The node's rules
+ * @param {string[] | null} features - What the primary serves
+ * @returns {boolean} True while it waits
+ */
+const awaitsRules = (rules, features) =>
+  rules?.current() === false &&
+  features?.includes(PRIMARY_RULES_FEATURE) === true;
+
+/**
+ * The job in a lease's answer, as this node runs it. Without one, says how
+ * much memory the next job waits for, if the primary knows.
+ *
+ * @param {any} result - The answer
+ * @param {string} baseUrl - The address this node reaches the primary at
+ * @param {LeaseRequest} request - What this node asked with
+ * @returns {RemoteLeasedJob | null} The job with its project and agent
+ * access, or null
+ */
+const leasedJob = (result, baseUrl, request) => {
+  if (!result?.job) {
+    if (result?.memoryBlocked) {
+      request.memoryBlocked?.(result.memoryBlocked);
+    }
+
+    return null;
+  }
+
+  return {
+    ...result.job,
+    project: withOwnRules(result, request.rules),
+    agent: reachableAccess(baseUrl, result.agent),
+  };
+};
+
+/**
+ * Puts the rules that came with a leased job in force before it starts. If
+ * they do not apply here, the job goes back to the queue.
+ *
+ * @param {any} result - The lease's answer
+ * @param {LeaseRequest['rules']} rules - The node's rules
+ * @param {RemoteQueueClient['fail']} fail - Fails a leased job
+ * @returns {Promise<boolean>} Whether the job may start
+ */
+const takesRules = async (result, rules, fail) => {
+  if (!result?.job || !rules) {
+    return true;
+  }
+
+  const problem = await rules.follow(result.rules);
+
+  if (problem !== null) {
+    await fail(result.job.id, result.job.leaseToken, {
+      error: `The node cannot apply the primary's rules. ${problem}`,
+      retryable: true,
+    });
+  }
+
+  return problem === null;
+};
+
+/**
  * Leases work and discovers features even before the background join.
  *
  * @param {string} baseUrl - The address this node reaches the primary at
  * @param {ReturnType<typeof noteFeatures>} call - The primary request
  * @param {{ features: string[] | null }} seen - The last advertised features
- * @param {() => boolean} memorySupported - Whether the primary accepts memory offers
+ * @param {{ memorySupported: () => boolean, fail: RemoteQueueClient['fail'] }} more
+ * - Whether the primary accepts memory offers, and how to fail a leased job
  * @returns {Pick<RemoteQueueClient, 'lease' | 'leasedBy'>} The lease requests
  */
-const leaseRequests = (baseUrl, call, seen, memorySupported) => {
+const leaseRequests = (baseUrl, call, seen, { memorySupported, fail }) => {
   // A lease call whose response never arrived may still have leased a job:
   // its retry carries the same id.
   /** @type {string | null} */
@@ -272,6 +339,11 @@ const leaseRequests = (baseUrl, call, seen, memorySupported) => {
       }
 
       const offer = await availability(request);
+
+      if (awaitsRules(request.rules, seen.features)) {
+        return null;
+      }
+
       const body = {
         ...offer,
         memory: memorySupported() ? request.memory : undefined,
@@ -289,16 +361,9 @@ const leaseRequests = (baseUrl, call, seen, memorySupported) => {
       await recordHeldTerms(request, offer.pendingTerms, result?.heldTerms);
       pendingLease = null;
 
-      if (!result?.job) {
-        if (result?.memoryBlocked) {
-          request.memoryBlocked?.(result.memoryBlocked);
-        }
-        return null;
-      }
+      const starts = await takesRules(result, request.rules, fail);
 
-      const agent = reachableAccess(baseUrl, result.agent);
-
-      return { ...result.job, project: result.project, agent };
+      return starts ? leasedJob(result, baseUrl, request) : null;
     },
 
     /**
@@ -340,6 +405,7 @@ export const createRemoteQueueClient = options => {
   const call = noteFeatures(primary, seen);
   /** @param {string} feature - A `PRIMARY_FEATURES` name */
   const serves = feature => seen.features?.includes(feature) ?? false;
+  const calls = leaseCalls(primary, serves);
 
   return {
     remote: true,
@@ -400,10 +466,12 @@ export const createRemoteQueueClient = options => {
      */
     syncUpdates: body => primary.request('POST', '/cluster/updates', body),
 
-    ...leaseRequests(primary.baseUrl, call, seen, () =>
-      serves(MEMORY_POOL_FEATURE)
-    ),
-    ...leaseCalls(primary, serves),
+    ...leaseRequests(primary.baseUrl, call, seen, {
+      /** Whether the primary accepts memory offers. */
+      memorySupported: () => serves(MEMORY_POOL_FEATURE),
+      fail: calls.fail,
+    }),
+    ...calls,
 
     /**
      * The primary's git grant for a job this node holds: identity, signing

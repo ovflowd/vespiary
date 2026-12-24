@@ -1,4 +1,4 @@
-import { cutText } from '#core/text.mjs';
+import { visibleText } from '#web/lib/visible-text.mjs';
 
 import { SHELL_TOOLS, SUMMARY_COMMAND } from './constants.mjs';
 
@@ -24,25 +24,6 @@ export const describeCall = (tool, input) => {
 };
 
 /**
- * Replaces one character an approver must not see raw: tabs become spaces, and
- * control characters, invisible ones, such as those that reverse the text
- * after them, and blanks the shell takes for part of a word, �.
- *
- * @param {string} char - One character
- * @returns {string} What the approver sees
- */
-const visibleChar = char => {
-  if (char === '\t' || char === ' ') {
-    return ' ';
-  }
-
-  // U+2800 is an empty Braille cell, which Unicode counts as a symbol.
-  return /[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u.test(char)
-    ? '\ufffd'
-    : char;
-};
-
-/**
  * The command as an approver sees it: line breaks shown as ↵ (they separate
  * commands), other control characters and invisible ones as �, and runs of
  * blanks collapsed, so padding cannot push part of the command out of view.
@@ -50,12 +31,8 @@ const visibleChar = char => {
  * @param {string} command - The raw command
  * @returns {string} The displayed command
  */
-export const displayCommand = command => {
-  const lines = command.replaceAll(/\r?\n/g, ' ↵ ');
-  const visible = [...lines].map(visibleChar).join('');
-
-  return visible.replaceAll(/\s+/g, ' ').trim();
-};
+export const displayCommand = command =>
+  visibleText(command).replaceAll('\n', ' ↵ ').replaceAll(/\s+/g, ' ').trim();
 
 /**
  * The approval summary's view of a long command: its start and how much the

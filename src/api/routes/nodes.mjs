@@ -111,7 +111,8 @@ const setCapabilities = async (ctx, request) => {
 };
 
 /**
- * Removes a node from the cluster list (admin only) and audits it.
+ * Removes a node from the cluster (admin only) and audits it with how many
+ * tokens ended.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -121,8 +122,13 @@ const setCapabilities = async (ctx, request) => {
 const removeNode = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
 
-  await ctx.services.nodes.remove(id, actorOf(request));
-  await audit(ctx.services, request, { action: 'node.remove', target: id });
+  const tokens = await ctx.services.nodes.remove(id, actorOf(request));
+  await audit(ctx.services, request, {
+    action: 'node.remove',
+    target: id,
+    // The audit log masks any value whose key contains "token".
+    data: { accessRevoked: tokens },
+  });
 
   reply.status(204);
 };

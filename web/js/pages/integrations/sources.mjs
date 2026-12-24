@@ -72,6 +72,15 @@ export const HubForm = ({ apply }) => {
   </form>`;
 };
 
+/** @param {{set:(open:string)=>void}} props - Opens one of the two dialogs */
+const HubActions = ({ set }) =>
+  html`<${SectionHeader}
+    description="Tools, skills and models to connect or install."
+  >
+    <button onClick=${() => set('manage')}>Manage hubs</button>
+    <button onClick=${() => set('add')}>Add hub</button>
+  <//>`;
+
 /** @param {{data:any,reload:()=>Promise<void>,visible?:boolean}} props - Catalog and refresh */
 export const Sources = ({ data, reload, visible = true }) => {
   const [open, set] = useState('');
@@ -99,20 +108,13 @@ export const Sources = ({ data, reload, visible = true }) => {
       await reload();
       set('manage');
       report('Catalog updated');
+      return true;
     } catch (error) {
       report(String(error));
+      return false;
     }
   };
-  return html` ${
-      visible
-        ? html`<${SectionHeader}
-            description="Tools, skills and models to connect or install."
-          >
-            <button onClick=${() => set('manage')}>Manage hubs</button>
-            <button onClick=${() => set('add')}>Add hub</button>
-          <//>`
-        : null
-    }
+  return html` ${visible ? html`<${HubActions} set=${set} />` : null}
     <${Modal}
       open=${visible && open === 'add'}
       title="Add hub"
@@ -133,12 +135,12 @@ export const Sources = ({ data, reload, visible = true }) => {
       keepMounted
     >
       <div role="status">${message}</div>
-      <${HubSettings} data=${data} apply=${confirmRemovals(apply)} />
+      <${HubSettings} ...${{ data, apply, visible: open === 'manage' }} />
     <//>`;
 };
 
-/** @param {{data:any,apply:(input:any)=>void}} props - Configured hubs and controls */
-const HubSettings = ({ data, apply }) =>
+/** @param {{data:any,visible:boolean,apply:(input:any)=>Promise<boolean>}} props - Configured hubs, whether they are on screen, and controls */
+const HubSettings = ({ data, visible, apply }) =>
   html`<div class="stack">
     <h3>Default hubs</h3>
     ${defaults.map(([name, label, url]) => {
@@ -157,5 +159,5 @@ const HubSettings = ({ data, apply }) =>
       Ollama uses the bundled model list and node API. Refresh the registry to
       load its latest directory page. Review licenses before installation.
     </p>
-    ${Object.values(data.hubs ?? {}).map(hub => html`<${Mirror} key=${hub.source.name} hub=${hub} apply=${apply} />`)}
+    ${Object.values(data.hubs ?? {}).map(hub => html`<${Mirror} key=${hub.source.name} hub=${hub} visible=${visible} apply=${confirmRemovals(apply)} />`)}
   </div>`;

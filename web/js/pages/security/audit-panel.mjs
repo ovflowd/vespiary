@@ -81,6 +81,17 @@ const EntryFacts = ({ entry, names }) =>
       />
       ${' '}<span class="muted">via ${entry.via}</span>
     <//>
+    ${
+      entry.tokenId
+        ? html`<${Entry} term="Token"
+            ><${Reference}
+              evidence
+              id=${entry.tokenId}
+              value=${entry.tokenId}
+              names=${names}
+          /><//>`
+        : null
+    }
     <${Entry} term="Action"><code>${entry.action}</code><//>
     <${Entry} term="When"
       ><span class="time-line"
@@ -315,7 +326,7 @@ const AuditFilters = ({ filters }) => {
       label="Search"
       value=${search}
       onChange=${set('search')}
-      placeholder="Who, action or target"
+      placeholder="Who, action, target or token id"
       maxLength=${200}
     />
     <${SelectField}
@@ -441,6 +452,7 @@ export const AuditTable = ({ entries, busy, paging }) => {
     entries.flatMap(entry => [
       auditActorId(entry),
       targetId(entry),
+      entry.tokenId ?? null,
       ...Object.entries(entry.data ?? {}).map(([key, value]) =>
         dataId(key, value, entry.action)
       ),

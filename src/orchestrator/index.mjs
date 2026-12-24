@@ -255,11 +255,27 @@ class Fleet {
     }
 
     this.#unsubscribers = [];
+    /**
+     * Stops the controllers that run, together: ending a headless turn takes
+     * seconds, and another node may lead soon. One that fails must not cut the
+     * wait for the others short.
+     *
+     * @returns {Promise<PromiseSettledResult<void>[]>} How each stop ended
+     */
+    const stopAll = () =>
+      Promise.allSettled(this.all().map(controller => controller.stop()));
+    const running = stopAll();
+    // A settings change under way can take as long to end an orchestrator it
+    // removes, and can still add one.
     await this.#locks.run('reconcile', async () => {});
-    const controllers = this.all();
+    const added = await stopAll();
+    const stops = await running;
     this.#controllers.clear();
-    for (const controller of controllers) {
-      await controller.stop();
+    const failed = [...stops, ...added].find(
+      stop => stop.status === 'rejected'
+    );
+    if (failed) {
+      throw failed.reason;
     }
   }
 }

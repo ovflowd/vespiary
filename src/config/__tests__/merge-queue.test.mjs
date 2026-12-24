@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { mergeQueueSchema } from '../sections/merge-queue.mjs';
+import { mergeQueueSchema, resolveQueue } from '../sections/merge-queue.mjs';
 
 it('defaults to manual enrollment and parallel preparation with explicit owner approval', () => {
   const settings = mergeQueueSchema.parse(undefined);
@@ -71,4 +71,34 @@ it('rejects invalid refs, commands, durations and retry limits', () => {
   ]) {
     assert.equal(mergeQueueSchema.safeParse(patch).success, false);
   }
+});
+
+it('resolves project overrides over the defaults, the newer policy last', () => {
+  const lint = [['npm', 'run', 'lint']];
+  const test = [['npm', 'test']];
+  const defaults = mergeQueueSchema.parse({ checks: lint, maxRetries: 5 });
+  for (const [overrides, expected] of /** @type {const} */ ([
+    [{}, {}],
+    [{ land: { checks: test } }, { checks: test, queueReviewedWork: true }],
+    [{ land: { queueReviewedWork: false } }, {}],
+    [{ mergeQueue: { checks: test } }, { checks: test }],
+    [
+      {
+        land: { checks: lint, mergeMethod: 'rebase' },
+        mergeQueue: { checks: test },
+      },
+      { checks: test, mergeMethod: 'rebase', queueReviewedWork: true },
+    ],
+    [{ mergeQueue: { checks: [] } }, { checks: [] }],
+    [
+      { land: { checks: test }, mergeQueue: { checks: [] } },
+      { checks: [], queueReviewedWork: true },
+    ],
+  ])) {
+    assert.deepEqual(resolveQueue(defaults, overrides), {
+      ...defaults,
+      ...expected,
+    });
+  }
+  assert.throws(() => resolveQueue(defaults, { mergeQueue: { typo: true } }));
 });

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../lib/api.mjs';
 import { useDebounced, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { useProjects } from '../lib/resources.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { Modal } from './dialog.mjs';
 import { runAgainAction } from './job-actions.mjs';
@@ -15,7 +16,7 @@ import { ErrorNotice, StateBadge, Time } from './ui.mjs';
 const JobCommands = ({ close }) => {
   const [query, setQuery] = useState('');
   const term = useDebounced(query.trim(), 200);
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   /** @type {Map<string,string>} */
   const projectNames = new Map(
     projects.data?.projects.map((/** @type {any} */ p) => [

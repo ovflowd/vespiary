@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { drawQr } from '#core/qr.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
+import { ownerSession, startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { cli } from './fixtures/cli.mjs';
@@ -225,6 +225,31 @@ describe('vespiary accounts login', () => {
     );
     assert.ok(rows.length >= 2);
     assert.doesNotMatch(JSON.stringify(rows), /openai|ABCD/);
+  });
+
+  it('goes on with a sign-in whose person confirmed with the passkey meanwhile', async () => {
+    const id = await addAccount('claude', {});
+    const olive = await d.services.people.create({
+      name: 'Olive',
+      roles: ['owner'],
+    });
+    const { post, confirm } = await ownerSession(d, olive.id);
+    const other = await ownerSession(d, olive.id);
+    const started = await post(`/accounts/${id}/login`, {});
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    const path = `/login-sessions/${started.body.id}/code`;
+    await confirm();
+    const foreign = await other.post(path, { code: 'good-code#state' });
+    assert.equal(foreign.status, 404);
+    await waitUntil(
+      async () => {
+        const pasted = await post(path, { code: 'good-code#state' });
+        assert.notEqual(pasted.status, 404, JSON.stringify(pasted.body));
+
+        return pasted.status === 200;
+      },
+      { what: 'the pasted code' }
+    );
   });
 
   it("draws a sign-in's link as a QR code for the one who started it, never cached", async () => {

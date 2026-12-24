@@ -47,6 +47,17 @@ export const branchOutcome = metadata => {
 };
 
 /**
+ * Whether a job's own commits are drafts, as noted when it was leased: Vespiary
+ * writes and signs the final ones. A note of another node's lease does not
+ * count.
+ *
+ * @param {Pick<Job,'leaseNode'|'metadata'>} job - Leased job
+ * @returns {boolean} False when the job signs its commits itself
+ */
+export const leavesDrafts = ({ leaseNode, metadata }) =>
+  leaseNode !== null && metadata.finalCommits?.node === leaseNode;
+
+/**
  * Include memory outcomes when an executor supplied evidence.
  * @param {Row} row - Job data
  */
@@ -217,6 +228,9 @@ export function completionOutcome(row, result) {
   ]) {
     metadata[key] = result.metadata?.[key];
   }
+
+  // Only another attempt reads these, and a folder can have hundreds.
+  delete metadata.finalCommits?.others;
 
   if (row.kind === 'review') {
     recordReviewOutcome(row, result, metadata);

@@ -20,6 +20,7 @@ const inviteSchema = z.strictObject({
   personId: z.string().min(1).max(64),
   label: z.string().trim().max(100).default(''),
   ttlMs: z.number().int().positive().optional(),
+  by: z.string().max(64).nullable().default(null),
 });
 
 /**
@@ -174,9 +175,9 @@ const toInvite = row => ({
  * Issues an invite to register a passkey for a person.
  *
  * @param {ServiceDeps} deps - The store and clock
- * @param {{ personId: string, label?: string, ttlMs?: number }} input - Whose
- * passkey it adds, a name to suggest for it, and how long the invite stays
- * valid
+ * @param {{ personId: string, label?: string, ttlMs?: number, by?: string | null }}
+ * input - Whose passkey it adds, a name to suggest for it, how long the invite
+ * stays valid, and who made it: a person, or `cli` on the server
  * @returns
  * {Promise<{ code: string, idHash: string, expiresAt: number, label: string }>}
  * The invite code, shown once, and the digest prefix that identifies it
@@ -196,8 +197,8 @@ export const createInvite = async ({ store, clock }, input) => {
   const codeHash = hash('sha256', code);
 
   await store.run(
-    'INSERT INTO registration_invites (code_hash, label, person_id, expires_at) VALUES (?, ?, ?, ?)',
-    [codeHash, data.label, data.personId, expiresAt]
+    'INSERT INTO registration_invites (code_hash, label, person_id, expires_at, created_by) VALUES (?, ?, ?, ?, ?)',
+    [codeHash, data.label, data.personId, expiresAt, data.by]
   );
 
   return { code, idHash: idHashOf(codeHash), expiresAt, label: data.label };
@@ -236,16 +237,23 @@ export const checkInvite = async (deps, code) => {
  *
  * @param {ServiceDeps} deps - The store and clock
  * @param {string} code - The invite code
- * @returns {Promise<{ label: string, personId: string | null } | null>} The
- * invite's label and person, or null when unknown or expired
+ * @returns {Promise<{ label: string, personId: string | null, by: string | null } | null>}
+ * The invite's label and person and who made it, if an older version did not
+ * leave that out, or null when unknown or expired
  */
 export const consumeInvite = async ({ store, clock }, code) => {
   const row = await store.get(
-    'DELETE FROM registration_invites WHERE code_hash = ? AND expires_at > ? RETURNING label, person_id',
+    'DELETE FROM registration_invites WHERE code_hash = ? AND expires_at > ? RETURNING label, person_id, created_by',
     [hash('sha256', code), clock.now()]
   );
 
-  return row ? { label: row.label, personId: row.person_id ?? null } : null;
+  return row
+    ? {
+        label: row.label,
+        personId: row.person_id ?? null,
+        by: row.created_by ?? null,
+      }
+    : null;
 };
 
 /**

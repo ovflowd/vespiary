@@ -40,13 +40,14 @@ const live = (token, now) =>
  */
 const tokenAllowed = async (ctx, by) => {
   const now = ctx.clock.now();
-  const own = await ctx.services.tokens
-    .get(/** @type {string} */ (by.tokenId))
-    .catch(() => null);
+  const id = /** @type {string} */ (by.tokenId);
+  const working = await ctx.services.tokens.lookup(id);
 
-  if (own && live(own, now)) {
+  if (working) {
     return true;
   }
+
+  const own = await ctx.services.tokens.get(id).catch(() => null);
 
   if (!by.scope || !own) {
     return false;

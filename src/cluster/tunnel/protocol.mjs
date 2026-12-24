@@ -11,6 +11,11 @@ import {
   MODEL_OPS,
 } from '#providers/local/protocol.mjs';
 import {
+  LOGIN_OP_PARAMS,
+  LOGIN_OP_RESULTS,
+  LOGIN_OPS,
+} from '#providers/login-protocol.mjs';
+import {
   CI_OP_PARAMS,
   CI_OP_RESULTS,
   CI_OPS,
@@ -65,7 +70,8 @@ export const BASE_TUNNEL_OPS = /** @type {const} */ ([
  * change nothing, a file chunk is written at its own offset, a node answers
  * a resent commit, janitor run, slot observation or slot start with the
  * first one's result, stopping a stopped unit changes nothing, a resent model
- * pull gets the running one and removing a removed model says so.
+ * pull gets the running one, removing a removed model says so, and a resent
+ * step of a sign-in gets the sign-in as it is.
  */
 export const TUNNEL_OPS = /** @type {const} */ ([
   ...BASE_TUNNEL_OPS,
@@ -73,6 +79,7 @@ export const TUNNEL_OPS = /** @type {const} */ ([
   'janitor.run',
   ...CI_OPS,
   ...MODEL_OPS,
+  ...LOGIN_OPS,
 ]);
 
 const frameId = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
@@ -176,6 +183,7 @@ export const OP_PARAMS = Object.freeze({
   'janitor.run': passSchema.extend({ runId: z.string().min(8).max(100) }),
   ...CI_OP_PARAMS,
   ...MODEL_OP_PARAMS,
+  ...LOGIN_OP_PARAMS,
 });
 
 /** What each op answers, checked on the primary before anyone sees it. */
@@ -208,14 +216,15 @@ export const OP_RESULTS = Object.freeze({
   'janitor.run': z.strictObject({ report: reportSchema }),
   ...CI_OP_RESULTS,
   ...MODEL_OP_RESULTS,
+  ...LOGIN_OP_RESULTS,
 });
 
 /**
  * Parses one WebSocket message. Binary frames, broken JSON and anything the
- * schema refuses come back as null, and the caller drops the tunnel.
+ * schema refuses come back as null, and the caller closes the connection.
  *
  * @template {z.ZodType} S
- * @param {S} schema - `nodeFrame` or `primaryFrame`
+ * @param {S} schema - The frames expected
  * @param {unknown} data - The message data
  * @param {boolean} isBinary - Whether it was a binary frame
  * @returns {z.output<S> | null} The frame, or null

@@ -137,14 +137,73 @@ for (const driver of DRIVERS) {
         personId: owner.id,
         label: 'phone',
         ttlMs: 1000,
+        by: 'cli',
       });
       const checked = await t.services.webSessions.checkInvite(invite.code);
       assert.equal(checked?.label, 'phone');
       assert.deepEqual(checked?.person, { id: owner.id, name: 'Owner' });
       const consumed = await t.services.webSessions.consumeInvite(invite.code);
-      assert.deepEqual(consumed, { label: 'phone', personId: owner.id });
+      assert.deepEqual(consumed, {
+        label: 'phone',
+        personId: owner.id,
+        by: 'cli',
+      });
       const twice = await t.services.webSessions.consumeInvite(invite.code);
       assert.equal(twice, null);
+    });
+
+    it('a confirmed session gets a new id, the old one ends, and its key stays', async () => {
+      const { people, webSessions } = t.services;
+      const owner = await people.create({ name: 'Owner', roles: ['owner'] });
+      await webSessions.addCredential({
+        id: 'cred-1',
+        userLabel: 'laptop',
+        personId: owner.id,
+        publicKey: new Uint8Array([1]),
+      });
+      const ttlMs = 60_000;
+      const first = await webSessions.create({ credentialId: 'cred-1', ttlMs });
+      const before = await webSessions.verify(first.sessionId, { ttlMs });
+      assert.ok(before);
+      /** @type {string[]} */
+      const revoked = [];
+      t.events.onRevocation(key => revoked.push(key));
+
+      const stranger = await webSessions.confirm(first.sessionId, {
+        personId: 'pe_other',
+        ttlMs,
+      });
+      assert.equal(stranger, null, 'somebody else confirms nothing');
+      t.clock.advance(1000);
+      let { idHash } = before;
+      let { sessionId } = first;
+
+      for (const round of [1, 2]) {
+        const renewed = await webSessions.confirm(sessionId, {
+          personId: owner.id,
+          ttlMs,
+        });
+        assert.ok(renewed, String(round));
+        const old = await webSessions.verify(sessionId, { ttlMs });
+        assert.equal(old, null, String(round));
+        assert.equal(revoked.at(-1), `session:${idHash}`);
+        const now = await webSessions.verify(renewed.sessionId, { ttlMs });
+        assert.equal(now?.key, before.key, String(round));
+        assert.notEqual(now?.idHash, idHash);
+        assert.equal(now?.createdAt, t.clock.now());
+        ({ idHash } = now);
+        ({ sessionId } = renewed);
+      }
+
+      t.clock.advance(ttlMs + 1);
+      const late = await webSessions.confirm(sessionId, {
+        personId: owner.id,
+        ttlMs,
+      });
+      assert.equal(late, null, 'one that ended stays ended');
+      const other = await webSessions.create({ credentialId: 'cred-1', ttlMs });
+      const apart = await webSessions.verify(other.sessionId, { ttlMs });
+      assert.notEqual(apart?.key, before.key);
     });
 
     it('a session in constant use still ends at its maximum age', async () => {
@@ -239,6 +298,43 @@ for (const driver of DRIVERS) {
         left[0]?.id ?? ''
       );
       assert.equal(unchecked.id, left[0]?.id);
+    });
+
+    it('withdraws the links a person made for themselves with a passkey that goes', async () => {
+      const { people, webSessions } = t.services;
+      const ana = await people.create({ name: 'Ana' });
+      const bob = await people.create({ name: 'Bob' });
+      for (const id of ['moved', 'removed']) {
+        await webSessions.addCredential({
+          id,
+          userLabel: id,
+          personId: ana.id,
+          publicKey: new Uint8Array([1]),
+        });
+      }
+      const others = [
+        { personId: ana.id, label: 'by bob', by: bob.id },
+        { personId: bob.id, label: 'for bob', by: ana.id },
+      ];
+      for (const input of others) {
+        await webSessions.createInvite(input);
+      }
+      const own = { personId: ana.id, label: 'own', by: ana.id };
+      for (const change of [
+        () => webSessions.updateCredential('moved', { personId: bob.id }),
+        () => webSessions.removeCredential('removed'),
+      ]) {
+        await webSessions.createInvite(own);
+        await webSessions.updateCredential('removed', { userLabel: 'desk' });
+        const before = await webSessions.listInvites();
+        assert.equal(before.length, 3, 'a new name withdraws nothing');
+        await change();
+        const left = await webSessions.listInvites();
+        assert.deepEqual(left.map(invite => invite.label).toSorted(), [
+          'by bob',
+          'for bob',
+        ]);
+      }
     });
 
     it("renames and moves passkeys, never to someone who doesn't exist", async () => {

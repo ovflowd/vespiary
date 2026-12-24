@@ -158,6 +158,11 @@ describe('MCP confirmations through elicitation', () => {
     assert.equal(declined.length, 2);
     const sessions = await d.services.audit.list({ action: 'mcp.session' });
     assert.equal(sessions[0]?.target, sessionOf(operator));
+    // A token holds its id, and two can have the same label.
+    assert.match(
+      tokens.operator ?? '',
+      new RegExp(`_${sessions[0]?.tokenId}_`)
+    );
     const [cancelled] = await d.services.audit.list({ action: 'job.cancel' });
     assert.ok(cancelled);
     assert.equal(

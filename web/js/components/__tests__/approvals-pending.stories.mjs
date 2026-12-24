@@ -17,7 +17,10 @@ const ownWork = 'You queued this work, so another person has to approve it.';
  * @param {Record<string, any>} parameters - Story parameters
  * @param {number} i - Position in the list
  */
-const approvalShape = ({ review, questions, upgrades, landings }, i) => {
+const approvalShape = (
+  { review, questions, upgrades, checks, landings },
+  i
+) => {
   if (landings) {
     return {
       kind: 'orchestrator.decision',
@@ -41,6 +44,22 @@ const approvalShape = ({ review, questions, upgrades, landings }, i) => {
       kind: 'updates.system',
       detail: {},
       requesterPersonId: i ? 'person_other' : 'person_story',
+    };
+  }
+  if (checks) {
+    return {
+      kind: 'orchestrator.decision',
+      detail: {
+        context: 'An agent asks to run these commands before every commit.',
+        options: [
+          {
+            label: 'Add checks',
+            consequence: 'Every job has to pass them.',
+            action: { type: 'add_checks', commands: [['npm', 'test']] },
+          },
+          { label: 'No', consequence: 'Nothing changes.' },
+        ],
+      },
     };
   }
   if (questions) {
@@ -297,6 +316,43 @@ export const OwnUpgrade = {
   },
 };
 
+/**
+ * Approving a selection takes a passkey sign-in of its own, before anything is
+ * sent.
+ *
+ * @type {StoryObj<typeof PendingView>}
+ */
+export const ApproveSelected = {
+  parameters: { pendingCount: 2 },
+  play: async ({ canvas }) => {
+    const post = spyOn(api, 'post').mockImplementation(async path => {
+      if (path === '/auth/login/options') {
+        throw new Error('Passkey cancelled');
+      }
+      return {};
+    });
+    try {
+      const first = await canvas.findByLabelText('Select deploy A100');
+      await userEvent.click(first);
+      await userEvent.click(canvas.getByLabelText('Select deploy A101'));
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      await userEvent.click(
+        canvas.getByRole('menuitem', { name: /Approve selected/ })
+      );
+      const dialog = await canvas.findByRole('alertdialog');
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Confirm with passkey' })
+      );
+      await waitFor(() => expect(post).toHaveBeenCalled());
+      await expect(post.mock.calls.map(([path]) => path)).toEqual([
+        '/auth/login/options',
+      ]);
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
 /** @type {StoryObj<typeof PendingView>} */
 export const RejectSelected = {
   parameters: { pendingCount: 2 },
@@ -367,6 +423,24 @@ export const KeepsNoteAfterFailure = {
     const retry = await ask();
     await expect(retry.getByLabelText('Note (required)')).toHaveValue('When?');
     await userEvent.click(retry.getByRole('button', { name: 'Cancel' }));
+  },
+};
+
+/** @type {StoryObj<typeof PendingView>} */
+export const ChecksOnTheirOwnCard = {
+  parameters: { pendingCount: 2, checks: true },
+  play: async ({ canvas }) => {
+    for (const ref of ['A100', 'A101']) {
+      const box = await canvas.findByLabelText(
+        new RegExp(`Select Decision ${ref}`)
+      );
+      await userEvent.click(box);
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await expect(canvas.getByRole('menuitem', { name: /^No/ })).toBeVisible();
+    await expect(
+      canvas.queryByRole('menuitem', { name: /Add checks/ })
+    ).toBeNull();
   },
 };
 

@@ -1,6 +1,6 @@
 import { conflict, invalid, isVespiaryError } from '#core/errors.mjs';
 
-import { toAccount } from './git-records.mjs';
+import { secretLabel, toAccount } from './git-records.mjs';
 import { decrypt } from './secrets.mjs';
 
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -80,12 +80,12 @@ export const currentRef = async ({ store }, id) => {
  * @returns {Promise<void>}
  */
 export const replaceCredential = async (deps, account, value) => {
-  const { id, label, method } = account;
+  const { id, method } = account;
   const held = await currentRef(deps, id);
   const ref = await deps.secretsService.replace(held, {
     user: { table: 'git_accounts', id },
     kind: `git-${method}`,
-    label: `git account ${label}`,
+    label: secretLabel(account),
     value,
   });
 

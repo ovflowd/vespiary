@@ -18,8 +18,19 @@ import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href, location, navigate } from '../lib/router.mjs';
+import { integrationPath } from './integrations/sections.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+
+/**
+ * The chat channels with their status, kept fresh.
+ *
+ * @returns {import('../types.d.ts').Resource<any>} GET /messaging/channels
+ */
+export const useChannels = () =>
+  useResource(signal => api.get('/messaging/channels', { signal }), [], {
+    events: ['messaging.status', 'settings.changed'],
+  });
 
 /**
  * The chat channels, each as a card, and a dialog to add one: the Chat
@@ -28,11 +39,7 @@ import { href, location, navigate } from '../lib/router.mjs';
  * @returns {Markup} The panel
  */
 export const ChannelsPanel = () => {
-  const messaging = useResource(
-    signal => api.get('/messaging/channels', { signal }),
-    [],
-    { events: ['messaging.status', 'settings.changed'] }
-  );
+  const messaging = useChannels();
   const [adding, setAdding] = useState(false);
   /** @type {any[]} */
   const channels = messaging.data?.channels ?? [];
@@ -64,7 +71,7 @@ export const ChannelsPanel = () => {
       fallback=${html`<${Card}><${Empty} title="No channels yet">Add one to reach Vespiary from your phone.<//><//>`}
     >
       <div class="grid wide">
-        ${channels.filter(channel => channel.platform !== 'web').map(channel => html`<${ChannelCard} channel=${channel} allIds=${ids} onChanged=${messaging.reload} />`)}
+        ${channels.filter(channel => channel.platform !== 'web').map(channel => html`<${ChannelCard} channel=${channel} onChanged=${messaging.reload} onEdit=${() => navigate(integrationPath({ group: 'chat', ref: channel.id }))} />`)}
       </div>
     <//>
     <${Modal}

@@ -90,8 +90,8 @@ const PendingRequest = ({ node, reload }) => {
     : `${targetName(node, request.target)} ${request.version}`;
 
   // Not a live region: the detail changes while it waits and the page
-  // reloads every few seconds, so screen readers would repeat it; the toasts
-  // announce what the owner did.
+  // follows it, so screen readers would repeat it; the toasts announce what
+  // the owner did.
   return html`<${Notice} tone="warn" class="row between">
     <span>
       <strong>${what}:</strong> ${state}${

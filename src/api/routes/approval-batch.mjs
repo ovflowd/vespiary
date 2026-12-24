@@ -1,18 +1,26 @@
 import { z } from 'zod';
 
 import { can } from '#access/index.mjs';
-import { principalOf } from '#access/principal.mjs';
+import { assertConfirmed, counted } from '#access/sensitive.mjs';
 import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
-import { checkLandingChoice } from '#git/queue/landing-decision.mjs';
-import { decisionAnswer, isDecision } from '#services/decision-input.mjs';
+import { checkLandingChoice } from '#git/landing-decision.mjs';
+import {
+  decisionAnswer,
+  isDecision,
+  opensOwnerDialog,
+} from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { askerOf, principalOf } from '../auth/rights.mjs';
 import { visibleApproval } from '../auth/scope.mjs';
 import { actorOf, audit, authOf, validate } from '../helpers.mjs';
+import { optionAction } from './landing-action.mjs';
 import { consumePasskey } from './merge-queue.mjs';
 
-/** @import { Approval, PersonPermissions } from '#services/types.d.ts' */
+/** @import { Approval, ApprovalDecision } from '#services/types.d.ts' */
+/** @import { FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const decisionBody = z.strictObject({
@@ -34,21 +42,18 @@ export const bulkDecisionBody = z.discriminatedUnion('action', [
 ]);
 
 /**
- * Who decides, as the approvals service checks it: an admin as an owner, a
- * dashboard session as its person, whose permissions may leave out the
+ * Who decides, as the approvals service checks it: an admin as an owner,
+ * anybody else as the person they act as, whose permissions may leave out the
  * approval's project.
  *
  * @param {Auth} auth - The caller
- * @returns {{ roles: string[], permissions: PersonPermissions | null }} The
- * roles and own permissions to decide with
+ * @returns {Pick<ApprovalDecision, 'roles' | 'permissions'>} The roles, groups
+ * and own permissions to decide with
  */
 export const deciderOf = auth =>
   auth.role === 'admin'
     ? { roles: ['owner'], permissions: null }
-    : {
-        roles: [...(auth.personRoles ?? [])],
-        permissions: auth.personPermissions ?? null,
-      };
+    : { ...principalOf(auth), roles: [...(auth.personRoles ?? [])] };
 
 /** @param {Auth} auth - Caller authenticated at the boundary */
 export const assertOwner = auth => {
@@ -64,11 +69,53 @@ export const assertOwner = auth => {
   }
 };
 
+/**
+ * Approving many requests with one answer.
+ *
+ * @param {RouteContext} _ctx - Services
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction} The action
+ */
+export const approvesMany = (_ctx, request) => {
+  // A token may not, whatever it sends.
+  if (authOf(request).via === 'token') {
+    return { line: 'approvals', sentence: 'Approve many requests at once' };
+  }
+
+  const { ids } = validate(bulkBody, request.body, 'body');
+  const count = new Set(ids).size;
+
+  return {
+    line: 'approvals',
+    sentence: `Approve ${counted(count, 'request')}${count > 1 ? ' at once' : ''}`,
+  };
+};
+
+/**
+ * What one answer to many requests accepts, or null for any other. Choosing
+ * the option that lands keeps the rule of a landing, in `answerDecision`.
+ *
+ * @param {RouteContext} _ctx - Services
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction | null} The action
+ */
+export const landsMany = (_ctx, request) => {
+  const input = validate(bulkDecisionBody, request.body, 'body');
+
+  return input.action === 'review' && input.reviewChoice === 'land'
+    ? {
+        line: 'landing',
+        sentence: `Accept the open findings of ${counted(new Set(input.ids).size, 'review')}`,
+      }
+    : null;
+};
+
 /** @type {RouteSpec['handler']} */
 export const bulkApprove = async (ctx, request) => {
   const auth = authOf(request);
   assertOwner(auth);
   const { ids } = validate(bulkBody, request.body, 'body');
+  // As released: one sign-in of the last five minutes for one bulk approval.
   if (auth.via === 'web') {
     await consumePasskey(ctx, auth, 'bulk approval');
   }
@@ -76,7 +123,7 @@ export const bulkApprove = async (ctx, request) => {
     ctx.services.approvals.approveSelected(id, key, {
       ...deciderOf(auth),
       by: auth.personId ? `person:${auth.personId}` : auth.actor,
-      principal: auth.personId ?? auth.actor,
+      principal: askerOf(auth),
       via: auth.via,
     })
   );
@@ -96,9 +143,13 @@ async function runBatch(ids, apply) {
     } catch (error) {
       if (
         !isVespiaryError(error) ||
-        !['E_CONFLICT', 'E_FORBIDDEN', 'E_INVALID', 'E_NOT_FOUND'].includes(
-          error.code
-        )
+        ![
+          'E_CONFLICT',
+          'E_CONFIRM',
+          'E_FORBIDDEN',
+          'E_INVALID',
+          'E_NOT_FOUND',
+        ].includes(error.code)
       ) {
         throw error;
       }
@@ -120,18 +171,23 @@ export async function answerDecision(
 ) {
   const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
   const landing = await checkLandingChoice(ctx, pending, answer.option, actor);
+  // A landing keeps its own rule: one per passkey sign-in, with no second step.
   if (landing?.lands) {
     const confirm = confirmLanding ?? (() => consumePasskey(ctx, auth));
     await confirm();
   }
+  // The route asked before. What is vouched for below is checked here, in case
+  // the decision only became one that needs it since.
+  const action = await optionAction(ctx, pending, answer.option);
+  await assertConfirmed(ctx, auth, action);
   const { selfDecision: _selfDecision, ...approval } =
     await ctx.services.approvals.decide(pending.id, {
       ...answer,
       approve: true,
       by: actor,
       via: auth.via,
-      principal: principalOf(auth),
-      passkeyConfirmed: landing?.lands === true,
+      principal: askerOf(auth),
+      passkeyConfirmed: landing?.lands === true || action !== null,
       onlyApprover: landing?.alone,
       ...deciderOf(auth),
     });
@@ -187,7 +243,7 @@ export const bulkDecide = async (ctx, request) => {
         reviewChoice,
         approve: input.action === 'review',
         by: auth.actor,
-        principal: principalOf(auth),
+        principal: askerOf(auth),
         via: auth.via,
         ...deciderOf(auth),
       });
@@ -214,10 +270,7 @@ function checkOption(pending, label) {
   if (!option) {
     throw conflict('This decision does not offer that option');
   }
-  if (
-    option.action?.type === 'reauthorize' ||
-    option.action?.type === 'accept_terms'
-  ) {
+  if (opensOwnerDialog(option.action) || option.action?.type === 'add_checks') {
     throw conflict('Complete this option on the individual card');
   }
   return option.action?.type;

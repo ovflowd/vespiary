@@ -59,19 +59,17 @@ export default {
 export const CreateAndEdit = {
   play: async ({ canvas }) => {
     await expect(canvas.getByText(/presses Start once/)).toBeVisible();
+    await expect(canvas.getByLabelText('Enabled')).toBeChecked();
     await userEvent.type(canvas.getByLabelText('Bot token'), 'new-bot-token');
     await userEvent.click(
       canvas.getByRole('button', { name: 'Edit existing bot' })
     );
+    await expect(canvas.queryByLabelText('Enabled')).toBeNull();
     await userEvent.type(canvas.getByLabelText('Label'), ' renamed');
     await userEvent.click(canvas.getByRole('button', { name: 'Save channel' }));
     await waitFor(() =>
       expect(patch).toHaveBeenCalledExactlyOnceWith({
         label: 'Existing bot renamed',
-        enabled: true,
-        progress: true,
-        commands: true,
-        dm: true,
       })
     );
     await userEvent.click(

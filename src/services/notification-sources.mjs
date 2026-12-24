@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { nodeHealth } from '#cluster/health.mjs';
+import { DAY_MS } from '#core/constants.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
 import { signingIdentityWarning } from '#executor/commit-signing.mjs';
@@ -140,6 +141,40 @@ export const fleet = async (s, now, rows) => {
           report.checkedAt,
           '/updates',
           'info',
+        ])
+      );
+    }
+  }
+};
+
+/** How long before a token ends its person is told. */
+const TOKEN_NOTICE_MS = 7 * DAY_MS;
+
+/**
+ * Tells somebody that a token of theirs ends within a week. One made for no
+ * longer than that is no surprise.
+ * @param {Services} s - Live sources
+ * @param {string} personId - Whose tokens
+ * @param {number} now - Clock
+ * @param {Item[]} rows - Destination
+ * @returns {Promise<void>}
+ */
+export const tokenNotices = async (s, personId, now, rows) => {
+  const tokens = await s.tokens.list({ personId });
+  for (const { id, label, createdAt, expiresAt } of tokens) {
+    if (expiresAt === null || expiresAt <= now) {
+      continue;
+    }
+    const due = expiresAt - TOKEN_NOTICE_MS;
+    if (createdAt < due && due <= now) {
+      const day = new Date(expiresAt).toISOString().slice(0, 10);
+      rows.push(
+        item('security', id, [
+          `Your token “${scrubText(label, 120)}” ends on ${day}`,
+          'What uses it stops working then. Make a new one before.',
+          due,
+          '/profile/tokens',
+          'warning',
         ])
       );
     }

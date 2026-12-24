@@ -209,5 +209,6 @@ the bot and press **Start**. In the group, mention the bot to ask something or s
 - [dashboard.md](dashboard.md): the dashboard, and a permanent HTTPS address
 - [configuration.md](configuration.md): every setting
 - [providers.md](providers.md): what each agent can do, accounts and models
-- [cluster.md](cluster.md): more than one machine
+- [cluster.md](cluster.md): more than one machine, which `vespiary nodes add <name> --ssh <host>` sets
+  up for you
 - [security.md](security.md): before you add real credentials

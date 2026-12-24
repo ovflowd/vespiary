@@ -11,6 +11,7 @@ import {
   sweepAlerts,
   withLifecycle,
 } from './alert-lifecycle.mjs';
+import { emitRemoteChanges } from './changes.mjs';
 import {
   EVENT_LIST_LIMIT,
   EVENT_TAIL_BATCH,
@@ -144,6 +145,15 @@ const typeCondition = types => {
  */
 const append = ({ tx }, type, options = {}) =>
   tx.append(type, options.subject ?? null, options.data ?? {});
+
+/**
+ * Tells open pages to read an area again, for a change that is not audited.
+ *
+ * @param {ServiceDeps} deps - The transactor
+ * @param {string} area - One of `CHANGE_AREAS`
+ * @returns {Promise<void>}
+ */
+const changed = ({ tx }, area) => tx.changed(area);
 
 /**
  * Events with an id above `after`, oldest first.
@@ -359,8 +369,9 @@ const emitRemoteEvents = async ({ store, events, nodeId }, last) => {
 /**
  * Cluster members share one events table: poll it for rows written by other
  * nodes and re-emit them on the local bus (flagged `remote`), so SSE clients
- * and modules here see the whole cluster. The first poll only finds where
- * the table ends; a poll still running when the next is due skips it.
+ * and modules here see the whole cluster. Change signals have no row there,
+ * so their marks are read too. The first poll only finds where the table
+ * ends; a poll still running when the next is due skips it.
  *
  * @param {ServiceDeps} deps - The store, the bus, this node's id and logger
  * @param {{ intervalMs?: number }} [options] - The poll interval
@@ -368,6 +379,8 @@ const emitRemoteEvents = async ({ store, events, nodeId }, last) => {
  */
 const startRemoteTail = (deps, options = {}) => {
   let last = -1;
+  /** @type {Map<string, string> | null} */
+  let marks = null;
 
   /**
    * Finds where the table ends on the first poll, then re-emits what other
@@ -381,6 +394,8 @@ const startRemoteTail = (deps, options = {}) => {
     } else {
       last = await emitRemoteEvents(deps, last);
     }
+
+    marks = await emitRemoteChanges(deps, marks);
   };
 
   /**
@@ -431,6 +446,7 @@ export const createEventsLogService = deps =>
     { ...deps, read: createEventReader() },
     {
       append,
+      changed,
       list,
       recent,
       latest,

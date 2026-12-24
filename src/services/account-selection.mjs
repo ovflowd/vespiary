@@ -3,7 +3,8 @@ import { loginStamp } from '#src/orchestrator/login-stamp.mjs';
 
 import { limitedNow } from './account-limits.mjs';
 import * as terms from './account-terms.mjs';
-import { ACCOUNT_COOLDOWN_MS } from './constants.mjs';
+import { ACCOUNT_COOLDOWN_MS, PRIMARY_ACCOUNTS } from './constants.mjs';
+import { getValue } from './kv.mjs';
 import {
   accountShares,
   rankByHeadroom,
@@ -17,6 +18,20 @@ import {
  */
 export const inRotation = account => account.weight > 0;
 
+/** Whether one of the accounts came from this node's primary.
+ * @param {AccountsDeps} deps - The node's store
+ * @param {Account[]} accounts - Accounts of one provider
+ */
+const anyFromPrimary = async (deps, accounts) => {
+  for (const { id } of accounts) {
+    const noted = await getValue(deps, PRIMARY_ACCOUNTS, id);
+    if (noted) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** Resolve without marking an account used so a blocked job consumes no attempt.
  * @param {AccountsDeps} deps - Local logins
  * @param {string} provider - Requested provider
@@ -26,9 +41,13 @@ export const inRotation = account => account.weight > 0;
  */
 export const resolveAccounts = async (deps, provider, options, all) => {
   const { pinned } = options;
-  // Without a pin or an enabled account, runs use the CLI's own login.
+  // Without a pin or an enabled account, runs use the CLI's own login. That is
+  // not what a primary meant when it switched its accounts off.
   if (!pinned && all.every(account => !account.enabled)) {
-    return {};
+    const held = await anyFromPrimary(deps, all);
+    return held
+      ? { reason: `every ${provider} account on this node is switched off` }
+      : {};
   }
   const now = deps.clock.now();
   const { free, holds } = await checkAccounts(deps, all, now, options);
@@ -120,6 +139,19 @@ export const withShares = async (deps, accounts) => {
   }));
 };
 
+/** Whether an account has no login, or its provider refused the one it has.
+ * @param {string} home - Vespiary's home
+ * @param {Account} account - The account
+ */
+export const signedOut = async (home, account) => {
+  const stamp = await loginStamp(home, getProvider(account.provider), account);
+  return (
+    stamp === null ||
+    (account.authKind !== 'cli_login' && !account.secret.set) ||
+    (account.lastErrorClass === 'auth' && stamp <= (account.lastErrorAt ?? 0))
+  );
+};
+
 /** @param {AccountsDeps} deps - Local login homes
  * @param {Account} account - Candidate
  * @param {number} now - Check time
@@ -136,16 +168,8 @@ async function accountHold(deps, account, now, options) {
       until: /** @type {number} */ (account.cooldownUntil),
     };
   }
-  const stamp = await loginStamp(
-    deps.paths.home,
-    getProvider(account.provider),
-    account
-  );
-  if (
-    stamp === null ||
-    (account.authKind !== 'cli_login' && !account.secret.set) ||
-    (account.lastErrorClass === 'auth' && stamp <= (account.lastErrorAt ?? 0))
-  ) {
+  const out = await signedOut(deps.paths.home, account);
+  if (out) {
     return { reason: 'signed out' };
   }
   const coolUntil =

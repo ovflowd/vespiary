@@ -16,6 +16,12 @@ export const GATE_MATCHER =
 export const DEFAULT_APPROVAL_TIMEOUT_SEC = 600;
 
 /**
+ * The shortest wait the approvals API takes. The settings allow a shorter one,
+ * and hooks that read it would drop the whole gate config.
+ */
+export const MIN_APPROVAL_TIMEOUT_SEC = 5;
+
+/**
  * The most an approval request shows of a command; a longer one is denied,
  * never shown cut.
  */

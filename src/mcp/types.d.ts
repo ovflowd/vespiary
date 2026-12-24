@@ -49,7 +49,8 @@ export interface ToolCall {
   ctx: ModuleContext;
   services: ModuleContext['services'];
   auth: Auth;
-  actor: { by: string; principal?: string };
+  /** Who acts, who asks, and the token it is done with. */
+  actor: { by: string; principal?: string; tokenId?: string };
   log: Logger;
   /** The client, when it told us. */
   client?: McpClient | null;

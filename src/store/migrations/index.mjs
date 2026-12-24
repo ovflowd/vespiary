@@ -76,6 +76,9 @@ import * as alertLifecycle from './077_alert_lifecycle.mjs';
 import * as followupTriage from './078_followup_triage.mjs';
 import * as approvalsInDm from './079_approvals_in_dm_notice.mjs';
 import * as perplexityOptIn from './080_perplexity_opt_in.mjs';
+import * as accessGroups from './081_access_groups.mjs';
+import * as personTokens from './082_person_tokens.mjs';
+import * as personGit from './083_person_git.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -159,4 +162,7 @@ export const MIGRATIONS = [
   followupTriage,
   approvalsInDm,
   perplexityOptIn,
+  accessGroups,
+  personTokens,
+  personGit,
 ];

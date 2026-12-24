@@ -58,6 +58,7 @@ updates:
     directories:
       - /deploy/coder/docker
       - /deploy/coder/vm-azure
+      - /deploy/terraform/*
     schedule:
       interval: monthly
     cooldown:

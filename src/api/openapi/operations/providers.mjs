@@ -2,19 +2,19 @@ import { idParams } from '#api/helpers.mjs';
 import { listQuery as accountsQuery } from '#api/routes/accounts.mjs';
 import { signInQrQuery } from '#core/qr.mjs';
 import { acceptance } from '#integrations/terms.mjs';
+import { conformBody } from '#providers/conformance/routes.mjs';
+import { detectQuery, providerListQuery } from '#providers/list-query.mjs';
 import {
   catalogueQuery,
   modelActionBody,
   modelsQuery,
 } from '#providers/local/model-routes.mjs';
-import { loginToolParams } from '#providers/login-tools.mjs';
 import {
-  detectQuery,
+  loginCancelQuery,
   loginCodeBody,
   loginStartBody,
-  providerListQuery,
-  providerModelsQuery,
-} from '#providers/routes.mjs';
+} from '#providers/login-schemas.mjs';
+import { loginToolParams } from '#providers/login-tools.mjs';
 import {
   createSchema as accountCreate,
   updateSchema as accountUpdate,
@@ -89,6 +89,18 @@ export const PROVIDER_OPERATIONS = [
     roles: READ,
     params: idParams,
     query: providerModelsQuery,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/providers/:id/conform`,
+    id: 'conformProvider',
+    tag: 'Providers',
+    summary: 'Run one conformance check',
+    description:
+      "Runs the provider for real on this node, as the daemon's user, with fixed prompts in a temporary folder, and spends the account's tokens. `accountId` uses only that account. The answer comes within 5 minutes and has `ok` (null when the provider does not support the check), `detail`, the time in `ms` and the CLI's `version`. A failed check is a 200, and does not count against the account. A 409 when a job could not run either, or while another check of the provider runs. Dropping the request stops the check. Audited as `provider.conform`.",
+    roles: ADMIN,
+    params: idParams,
+    body: conformBody,
   },
   {
     method: 'GET',
@@ -217,7 +229,7 @@ export const PROVIDER_OPERATIONS = [
     tag: 'Providers',
     summary: 'Start a guided sign-in',
     description:
-      'Runs the CLI\'s sign-in on this node for the account (see "Signing in on a headless server" in the providers guide). Follow it with the login-session routes. The answer is never cached.',
+      'Runs the CLI\'s sign-in on this node for the account (see "Signing in on a headless server" in the providers guide), or on the satellite `node` names (an id or a name) over its tunnel, where the login then stays; the answer names that `node`. A 409 when the node is too old or has a folder or an account of its own in the way, a 503 when it has no tunnel to this node. Follow it with the login-session routes. The answer is never cached.',
     roles: ADMIN,
     params: idParams,
     body: loginStartBody,
@@ -229,9 +241,11 @@ export const PROVIDER_OPERATIONS = [
     id: 'cancelAccountLogin',
     tag: 'Providers',
     summary: "Cancel an account's running sign-in",
-    description: 'Whoever started it. A 404 when none runs.',
+    description:
+      'Whoever started it, on this node or on the satellite `node` names. A 404 when none runs.',
     roles: ADMIN,
     params: idParams,
+    query: loginCancelQuery,
   },
   {
     method: 'GET',

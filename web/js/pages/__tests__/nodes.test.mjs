@@ -397,6 +397,17 @@ describe('reaching a node from the dashboard', () => {
       ),
       /gpu-box is offline/
     );
+    assert.equal(
+      unreachable(
+        {
+          ...satellite,
+          tunnel: { connected: false, version: null, ops: null },
+        },
+        'n_self'
+      ),
+      "gpu-box has no tunnel to this node, so it can't be reached from here.",
+      'one that polls over HTTPS never opens a tunnel'
+    );
     assert.match(
       String(
         unreachable(

@@ -120,6 +120,28 @@ it('checks primary first and admits only one command across pause and resume', a
   assert.equal(end.status, 'complete');
 });
 
+it('tells open pages about each step and a new update channel, not about a look at the plan', async () => {
+  await using f = await fixture();
+  /** Counts the signals since the last call. */
+  const signals = () => {
+    const { length } = f
+      .eventsOf('data.changed')
+      .filter(({ data }) => data.area === 'updates');
+    f.recorded.length = 0;
+    return length;
+  };
+  assert.equal(signals(), 2, 'the channel of each satellite');
+  await exchange(f.ctx, first, worker);
+  assert.equal(signals(), 0, 'the same channel');
+  await f.act('start');
+  assert.equal(signals(), 1);
+  await f.tick();
+  assert.ok(signals() > 0, 'the primary is checked');
+  await f.act('status');
+  await f.act('preview');
+  assert.equal(signals(), 0);
+});
+
 it('bounds draining and cancels without installing', async () => {
   for (const cancel of [true, false]) {
     await using f = await fixture();

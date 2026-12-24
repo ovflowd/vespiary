@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import {
   actionDescription,
   mayChoose,
+  opensOwnerDialog,
   optionLabel,
 } from '../../components/decision-card.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
@@ -60,8 +61,9 @@ function sharedChoices(rows) {
   for (const { label, action } of options(rows[0])) {
     const type = action?.type;
     if (
-      type !== 'reauthorize' &&
-      type !== 'accept_terms' &&
+      !opensOwnerDialog(action) &&
+      // Each project's commands have to be read on their own card.
+      type !== 'add_checks' &&
       rows.every(row =>
         options(row).some(o => o.label === label && o.action?.type === type)
       )

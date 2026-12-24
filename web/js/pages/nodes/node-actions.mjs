@@ -55,7 +55,10 @@ const toggleDrain = async node => {
 const removeNode = async node => {
   const ok = await confirmAction({
     title: `Remove ${node.name}?`,
-    body: 'Only for nodes that are gone for good. A node that is still running registers itself again.',
+    body:
+      node.role === 'satellite'
+        ? 'Only for nodes that are gone for good. Its token stops working, so it needs a new one from Add node to come back. Provider sign-ins on that machine stay there.'
+        : 'Only for nodes that are gone for good. This one registers itself again the next time it starts.',
     confirmLabel: 'Remove node',
     danger: true,
     typed: node.name,

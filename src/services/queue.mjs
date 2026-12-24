@@ -5,6 +5,7 @@ import {
   heartbeat,
   markRunning,
   reclaimExpired,
+  recordFinalCommit,
 } from './queue/active.mjs';
 import { holds, jobHold } from './queue/holds.mjs';
 import { setNode } from './queue/job-node.mjs';
@@ -78,6 +79,7 @@ export const createQueueService = (deps, services, options = {}) =>
       complete,
       fail,
       reclaimExpired,
+      recordFinalCommit,
       memoryHistoryStatus,
       resetMemoryHistory,
       leasedBy,

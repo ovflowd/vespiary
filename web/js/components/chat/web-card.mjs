@@ -22,8 +22,8 @@ export const WebChatCard = () => {
   >
     <p class="muted">
       Receive notifications and chat with the orchestrator from this dashboard.
-      Anyone in People who may ask can use it; owners and approvers can attach
-      files. Turn it ${on ? 'off' : 'on'} in
+      Anyone in People who may ask can use it; owners, approvers and people
+      whose group may approve can attach files. Turn it ${on ? 'off' : 'on'} in
       <a href=${href('/settings/messaging')}>Settings → Messaging</a>.
     </p>
     ${

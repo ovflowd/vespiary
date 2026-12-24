@@ -19,13 +19,13 @@ export const MONITOR_MS = 15_000;
 
 export const KV_NAMESPACE = 'cluster';
 export const KV_STALE_KEY = 'stale-nodes';
-/** The satellites that start no jobs, with the start of their daemon. */
-export const KV_SANDBOX_KEY = 'sandbox-nodes';
-/** The most of a satellite's reason that an alert repeats. */
-export const SANDBOX_REASON_MAX = 1000;
+/** On a satellite, the rules of its primary. */
+export const KV_RULES_KEY = 'primary-rules';
 
 /** How often a satellite heartbeats to its primary. */
 export const HEARTBEAT_MS = 15_000;
+/** How much of a problem with what the primary asks a heartbeat reports. */
+export const PROBLEM_CHARS = 500;
 export const RETRY_MIN_MS = 2_000;
 export const RETRY_MAX_MS = 60_000;
 
@@ -34,6 +34,15 @@ export const WARN_EVERY_FAILURES = 20;
 
 /** The default timeout of a call to the primary. */
 export const PRIMARY_TIMEOUT_MS = 30_000;
+
+/**
+ * Where a node finds a primary it cannot open itself: on its own loopback, at
+ * the end of the SSH connection the primary holds to it.
+ */
+export const FORWARD_PORT = 17_700;
+
+/** The longest a node waits before it tries its primary there again. */
+export const FORWARD_RETRY_MAX_MS = 15_000;
 
 /** The timeout of `vespiary init --join` checking its primary. */
 export const JOIN_TIMEOUT_MS = 15_000;
@@ -139,6 +148,11 @@ export const MEMORY_POOL_FEATURE = 'memory-pool';
 export const TERMS_FEATURE = 'lease-terms';
 export const LEASE_PROTOCOL = 1;
 export const ROLLOUT_FEATURE = 'cluster-update';
+/** The primary serves `/cluster/node-token`. */
+export const JOIN_CODES_FEATURE = 'join-codes';
+
+/** The primary sends its rules with every node heartbeat. */
+export const PRIMARY_RULES_FEATURE = 'primary-rules';
 
 /** The primary says what a held job waits for: sub-jobs and approvals. */
 export const JOB_WAITS_FEATURE = 'job-waits';
@@ -152,7 +166,8 @@ export const PRIMARY_FEATURES = Object.freeze([
   MEMORY_POOL_FEATURE,
   TERMS_FEATURE,
   ACCOUNT_USE_FEATURE,
-  ACCOUNT_LABEL_FEATURE,
+  JOIN_CODES_FEATURE,
+  PRIMARY_RULES_FEATURE,
   FAILURE_KIND_FEATURE,
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,

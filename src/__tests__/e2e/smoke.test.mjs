@@ -402,12 +402,12 @@ describe(
       await vespiary(['nodes', 'undrain', nodeId]);
     });
 
-    it('serves MCP tools to an orchestrator token', async () => {
+    it('serves MCP tools to the token of an MCP client', async () => {
       const token = await vespiary([
         'tokens',
         'create',
         '--role',
-        'orchestrator',
+        'operator',
         '--label',
         'e2e',
       ]);

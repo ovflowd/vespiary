@@ -121,11 +121,18 @@ describe('how the alerts of an orchestrator end', () => {
     const child = new ChildProcess();
     Object.defineProperty(child, 'pid', { value: 4242 });
     const stopping = Promise.withResolvers();
-    child.kill = () => {
-      child.emit('error', new Error('kill failed'));
-      stopping.resolve(null);
-      return false;
-    };
+    // The pid is made up, so no signal may leave this test.
+    const kill = t.mock.method(
+      process,
+      'kill',
+      (/** @type {number} */ _pid, /** @type {unknown} */ signal) => {
+        if (signal === 0) {
+          return true;
+        }
+        stopping.resolve(null);
+        throw new Error('kill failed');
+      }
+    );
     orchestrator.headless.spawn = () => child;
     await services.settings.update('orchestrator', { mode: 'headless' });
     await orchestrator.tick();
@@ -142,6 +149,8 @@ describe('how the alerts of an orchestrator end', () => {
     assert.match(status.error ?? '', /pid 4242 still alive/);
     const stuck = await alerts();
     assert.deepEqual(stuck.open, ['orchestrator.termination_failed']);
+    kill.mock.restore();
+    Object.assign(child, { exitCode: 1 });
     child.emit('close', 1);
     await waitUntil(async () => {
       const { open } = await alerts();
