@@ -100,7 +100,8 @@ export const base = () =>
   git(
     'merge-base',
     'HEAD',
-    process.env.VESPIARY_TEST_BASE || 'origin/main'
+    // On the 0.4.0 branch. Back to origin/main before it merges there.
+    process.env.VESPIARY_TEST_BASE || 'origin/0.4.0'
   ).trim();
 
 /**
@@ -342,7 +343,8 @@ if (import.meta.main) {
   if (args.length) {
     const child = spawnSync(process.execPath, args, {
       stdio: 'inherit',
-      timeout: SUITE_TIMEOUT_MINUTES * 60_000,
+      // The whole suite on a small node with other jobs needs far more than 30 minutes.
+      timeout: 5400000,
     });
     if (child.error) {
       const message =

@@ -50,7 +50,7 @@ main() {
     sleep 10
   done
   apt-get install -y --no-install-recommends -o DPkg::Lock::Timeout=300 \
-    bubblewrap ca-certificates curl git libatomic1 openssh-client polkitd tmux xz-utils
+    bubblewrap ca-certificates curl git libatomic1 nftables openssh-client polkitd tmux xz-utils
 
   # Ubuntu lets only programs with a profile create user namespaces, which Codex's sandbox needs.
   if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -106,6 +106,42 @@ PROFILE
 [ "$(id -un)" != vespiary ] || export VESPIARY_HOME=/var/lib/vespiary
 PROFILE
   vespiary install system-updates
+
+  # On a cloud machine the metadata service can hand out the machine's own login. Vespiary, its jobs and their
+  # containers do not reach it. The daemon and the jobs are system users, so the rule names them.
+  mkdir -p /etc/vespiary
+  cat >/etc/vespiary/metadata.nft <<'RULES'
+table inet vespiary_metadata
+delete table inet vespiary_metadata
+table inet vespiary_metadata {
+  chain output {
+    type filter hook output priority filter; policy accept;
+    meta skuid { "vespiary", "vespiary-agent" } ip daddr { 169.254.0.0/16, 100.100.100.200, 168.63.129.16 } reject
+    meta skuid { "vespiary", "vespiary-agent" } ip6 daddr { fe80::/10, fd00:ec2::254, fd20:ce::254, fd00:c1::a9fe:a9fe } reject
+    meta skuid >= 100000 ip daddr { 169.254.0.0/16, 100.100.100.200, 168.63.129.16 } reject
+    meta skuid >= 100000 ip6 daddr { fe80::/10, fd00:ec2::254, fd20:ce::254, fd00:c1::a9fe:a9fe } reject
+  }
+}
+RULES
+  cat >/etc/systemd/system/vespiary-metadata.service <<'UNIT'
+[Unit]
+Description=Keep Vespiary and its jobs from the cloud metadata service
+Documentation=https://github.com/ovflowd/vespiary/blob/main/docs/security.md#cloud-metadata
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target vespiary.service vespiary-agent.socket
+Conflicts=shutdown.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/vespiary/metadata.nft
+[Install]
+WantedBy=sysinit.target
+RequiredBy=vespiary-agent.socket
+UNIT
+  # Without the rule the node still joins; no job starts there and the dashboard says why.
+  systemctl daemon-reload
+  systemctl enable --now vespiary-metadata || printf 'Vespiary node setup: the metadata rule did not load\n' >&2
 
   cat >/usr/local/sbin/vespiary-join <<'JOIN'
 #!/bin/sh

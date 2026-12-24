@@ -1521,6 +1521,8 @@ Vespiary can prevent it, nor anywhere else in `169.254.0.0/16`:
   effect.
 - **The Coder Azure template** also has a [firewall rule](deployment/coder.md#azure-vm-template) for
   every user but the system's and the workspace owner's.
+- **The [node script](deployment/cloud.md)** also adds a firewall rule for `vespiary`,
+  `vespiary-agent` and the user ids of their containers.
 - **Kubernetes.** The chart's NetworkPolicy, on a CNI that enforces it.
 
 User units, Docker, Compose, macOS and Windows have no such limit from Vespiary. On a cloud machine,

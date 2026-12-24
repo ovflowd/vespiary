@@ -460,6 +460,8 @@ describe('the setup script', { skip: process.platform !== 'linux' }, () => {
           'useradd --system --no-create-home --home-dir /nonexistent --gid vespiary --shell /usr/sbin/nologin vespiary-agent',
           'install -d -o vespiary -g vespiary -m 0700 /var/lib/vespiary/.npm',
           'vespiary install system-updates',
+          'systemctl daemon-reload',
+          'systemctl enable --now vespiary-metadata',
           'runuser vespiary',
           `vespiary init --non-interactive --join ${URL} --token - --node-name cloud-1 --capabilities agents`,
           'vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary --no-start',
@@ -583,7 +585,10 @@ describe('the setup script', { skip: process.platform !== 'linux' }, () => {
 
       assert.equal(failed.status, 1);
       assert.match(failed.stderr, /did not join.*run this script again/);
-      assert.ok(!stopped.some(line => /install service|systemctl/.test(line)));
+      // The metadata rule is no part of the service, and is there before it.
+      assert.ok(
+        !stopped.some(line => /install service|systemctl restart/.test(line))
+      );
 
       const again = box.run();
       const calls = await box.calls();

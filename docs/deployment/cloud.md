@@ -51,7 +51,8 @@ ssh ubuntu@<address> sudo sh < cloud-1.sh
 ```
 
 Give the machine no cloud identity (an instance role on AWS, a managed identity on Azure, a service
-account on Google Cloud). Jobs can open the cloud's metadata address and would get its rights.
+account on Google Cloud). The script keeps Vespiary's users and their containers from the cloud's
+metadata address ([cloud metadata](../security.md#cloud-metadata)), but not other users of the machine.
 
 ## With Terraform
 
