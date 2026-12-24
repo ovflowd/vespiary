@@ -150,14 +150,16 @@ const openRefusal = (path, modes, link) =>
  * @returns {Promise<void>}
  */
 export const assertStays = async (path, link) => {
-  for (let dir = dirname(path); ; dir = dirname(dir)) {
+  const above = [dirname(path)];
+  while (above[0] !== dirname(above[0])) {
+    above.unshift(dirname(above[0]));
+  }
+  // From the top: nobody can move the first open folder, so it is safe to name.
+  for (const dir of above) {
     const info = await lstatOrNull(dir);
     // The mode of a link says nothing.
     if (!info?.isSymbolicLink() && changeable(info)) {
       throw openRefusal(dir, ['go-w', '+t'], link);
-    }
-    if (dir === dirname(dir)) {
-      return;
     }
   }
 };
